@@ -759,6 +759,9 @@ class AnalyzeProgressMixin:
         elif kind == "well_track":
             well, field, fields = payload  # type: ignore[misc]
             self._dashboard.set_well_tracking(str(well), int(field), int(fields))
+        elif kind == "well_not_tracked":
+            well, why = payload  # type: ignore[misc]
+            self._dashboard.set_well_not_tracked_because(str(well), str(why))
         elif kind == "well_untracked":
             well, fields = payload  # type: ignore[misc]
             self._dashboard.set_well_not_tracked(str(well), int(fields))

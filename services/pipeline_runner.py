@@ -247,6 +247,10 @@ _RE_WELL_FAIL = re.compile(r"FAILED well (\S+?)[:\s]")
 # launcher at INFO): one before each field, one last with how many fields came out ``tracked``.
 _RE_TRACK_FIELD = re.compile(r"Well (\S+?): tracking field (\d+) of (\d+)")
 _RE_TRACK_WELL = re.compile(r"Well (\S+?): tracked (\d+) of (\d+) fields")
+# A well that was measured and not tracked, and why (``pipeline.tracking_launch``): the step failed, or the host's
+# tracking environment is not ready. The reason is the line's own words, shown in the well's hover text.
+_RE_TRACK_FAILED = re.compile(r"Well (\S+?): tracking failed \((?P<why>.*)\)\. Measurements are complete")
+_RE_TRACK_SKIPPED = re.compile(r"Well (\S+?): not tracked \((?P<why>.*)\)\.\s*$")
 # Incremental mode: a well with no new FOVs is a cheap no-op — it never emits
 # "— done.", so it needs its own terminal marker to count + colour on the plate.
 _RE_WELL_UPTODATE = re.compile(r"Well (\S+)\s+\S+\s+up to date")
@@ -526,11 +530,16 @@ def _tracking_events(line: str) -> list[tuple]:
     A field line puts the run in the ``track`` stage and says which field of the well is being linked. The well's last
     line settles the well under Tracking only when at least one field came out ``tracked``; when none did, the well is
     never counted as tracked and the line says so instead (``well_untracked``), so its hover text stops claiming a
-    field in progress.
+    field in progress. A well the launcher says it measured and did not track, with its reason, is
+    ``well_not_tracked``, which marks it on the run plate.
     """
     mf = _RE_TRACK_FIELD.search(line)
     if mf:
         return [("stage", "track"), ("well_track", (mf.group(1), int(mf.group(2)), int(mf.group(3))))]
+    for pattern in (_RE_TRACK_FAILED, _RE_TRACK_SKIPPED):
+        mn = pattern.search(line)
+        if mn:
+            return [("well_not_tracked", (mn.group(1), mn.group("why")))]
     mw = _RE_TRACK_WELL.search(line)
     if mw and int(mw.group(2)) >= 1:
         return [("well_stage", (mw.group(1), "track"))]

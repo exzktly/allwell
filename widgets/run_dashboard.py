@@ -112,6 +112,9 @@ _REANCHOR_LEFT_AS_IT_WAS = {
 #: The glyph a partial or unfinished well carries, beside the failed ✕.
 _PARTIAL_GLYPH = "!"
 _FAILED_GLYPH = "✕"
+#: The glyph of a well that was measured and not tracked (``set_well_not_tracked_because``). The well keeps the fill its
+#: lifecycle gives it, because its numbers are whole; only the mark and the hover text say it was not tracked.
+_NOT_TRACKED_GLYPH = "∅"
 #: What a well's hover text says when the run ended while it was still going.
 _UNFINISHED_NOTE = "the run ended before this well finished; it has no complete output"
 
@@ -166,6 +169,8 @@ class RunDashboard(PlateProgress):
         self._tracking_field: dict[str, tuple] = {}
         # well -> how many fields the tracking step ran over when none came out tracked.
         self._untracked: dict[str, int] = {}
+        # well -> why it was measured and not tracked, in the launcher's own words (``set_well_not_tracked_because``).
+        self._not_tracked: dict[str, str] = {}
         self._active_stage = ""
         # Plate-wide transfer, as a fraction, while one is in flight — None
         # when there is not one. State rather than a formatted string because
@@ -204,6 +209,7 @@ class RunDashboard(PlateProgress):
         self._tracking = tracking
         self._tracking_field = {}
         self._untracked = {}
+        self._not_tracked = {}
         self._active_stage = ""
         self._transfer = None
         self._transfer_direction = _XFER_UP
@@ -334,6 +340,22 @@ class RunDashboard(PlateProgress):
             self._tracking_field.pop(w, None)
             self._untracked[w] = int(fields)
 
+    def set_well_not_tracked_because(self, well_id: str, why: str) -> None:
+        """Mark *well_id* as measured and not tracked, and say why.
+
+        Driven by the two lines the launcher prints when a tracked run does not track a well: the step failed, or the
+        host's tracking environment is not ready. Both come *before* the well's ``— done.``, which repaints the well
+        and must not clear this: the mark is state read by ``_glyph`` and the tooltip, not a one-off push. The fill is
+        unchanged (the well's numbers are whole, and the lifecycle colour still says where its data is); the plate
+        gets the ``∅`` glyph, the legend a row for it, and the hover text the reason.
+        """
+        w = canon_well(well_id)
+        if not w:
+            return
+        self._not_tracked[w] = str(why)
+        self._tracking_field.pop(w, None)
+        self._repaint(w)
+
     def set_well_partial(self, well_id: str, why: str) -> None:
         """Record that *well_id*'s output is short of its input, and why.
 
@@ -407,6 +429,8 @@ class RunDashboard(PlateProgress):
             return _FAILED_GLYPH
         if w in self._partial or w in self._unfinished:
             return _PARTIAL_GLYPH
+        if w in self._not_tracked:
+            return _NOT_TRACKED_GLYPH
         return None
 
     def _is_partial(self, w: str) -> bool:
@@ -789,6 +813,8 @@ class RunDashboard(PlateProgress):
         items.append((theme.Colors.run_done, "Downloaded" if self._remote else "Complete"))
         items.append((theme.Colors.run_problem, "Partial / unfinished", _PARTIAL_GLYPH, None))
         items.append((theme.Colors.run_problem, "Failed", _FAILED_GLYPH, theme.Colors.run_failed_mark))
+        if self._tracking:
+            items.append((theme.Colors.run_done, "Measured, not tracked", _NOT_TRACKED_GLYPH, None))
         return "Wells", items
 
     def _detail(self, w: str) -> str:
@@ -852,14 +878,15 @@ class RunDashboard(PlateProgress):
             state = "pending"
         if w in self._errored:
             return f"{w or well_id}: {state}"
+        not_tracked = f" — not tracked: {self._not_tracked[w]}" if w in self._not_tracked else ""
         if w in self._unfinished:
             done, total = self._fov.get(w, (0, 0))
             got = f" ({self._fov_unit.get(w, 'FOV')} {done}/{total} reached)" if total else ""
-            return f"{w}: unfinished — {_UNFINISHED_NOTE}{got}"
+            return f"{w}: unfinished — {_UNFINISHED_NOTE}{got}{not_tracked}"
         if self._is_partial(w):
             # Where the well is, then what its output is missing — every
             # shortfall the pipeline named, in its own words.
             where = "" if not self._remote else (", fetched locally" if self._has("download", w) else ", on server")
-            return f"{w}: partial{where} — {'; '.join(self._partial[w])}"
+            return f"{w}: partial{where} — {'; '.join(self._partial[w])}{not_tracked}"
         missing = f" — {'; '.join(self._partial[w])}" if w in self._partial else ""
-        return f"{w or well_id}: {state}{self._detail(w)}{missing}"
+        return f"{w or well_id}: {state}{self._detail(w)}{missing}{not_tracked}"

@@ -79,20 +79,16 @@ Decision 8a, as it stands before this PR, is in
 R3, not annotated: ARCHITECTURE is a running description, never a changelog
 (`CLAUDE.md` §6).
 
-## 3. Open questions for the user — ask before the row that needs the answer
+## 3. The user's answers to the questions this work raised
 
-`CLAUDE.md` §7.11 #2: excluding or narrowing a user-visible behaviour is the
-user's decision, not yours. These were not settled when this tracker was
-written. Ask each one **before** starting the row it blocks, with the
-recommendation and what each answer would compute, and record the answer in
-the row's notes. Do not build the recommended answer silently.
+These were asked on 2026-12-08 and answered; they are as binding as §2.
 
-| Q | Question | Recommendation | Blocks |
-|---|---|---|---|
-| Q1 | Do re-measured values of an edited cell reach **every Review page** (histograms, plate heatmaps, gating…), or only the Tracking pages? | Every page, through a cache projector registered only when the Tracking feature is in the build, so a deleted cell does not linger in a histogram while the viewer shows it gone. Every page then shows the shortfall marker of row M3. | M2, M3 |
-| Q2 | When the raw frames (`in/<WELL>.zip`) are not on this machine, can a user still edit masks? | Yes. Area and shape are re-measured from the mask; every intensity column of an edited cell is **not measured** (NaN, never 0), and the page says so (row M3). | M2 |
-| Q3 | Is the editor offered in **phone layout**? | No: editing by clicking vertices needs a pointer. In phone layout the action is shown disabled with the reason as its tooltip and in the page's note (*"Editing needs the desk layout"*). | U8 |
-| Q4 | What happens when a returned Motile Tracker bundle was sent **before** further local edits were made? | Refuse the return with a named reason, offering to discard it, rather than merging two divergent edit histories. | R3 |
+| # | Question | Answer |
+|---|---|---|
+| D10 | Where do re-measured values of an edited cell show up? | **On every Review page** (histograms, plate heatmaps, gating and the rest), through a cache projector registered only when the Tracking feature is in the build. A deleted cell disappears everywhere, not only in the viewer. Every page showing edited cells says so (row M3). |
+| D11 | Can masks be edited when the raw frames (`in/<WELL>.zip`) are not on this machine? | **No.** The mask tools (Draw, Redraw, Delete cell, Merge) are disabled, with the reason shown as their tooltip and in the editor's note, until the raw frames are present. Track tools (Link, Cut, Remove from tracks) still work, since they need no re-measurement. A mask edit already saved whose raw frames have since gone is not silently shown with stale numbers: its cells' measured columns are NaN with the reason (row M3). |
+| D12 | Is the editor offered in phone layout? | **Desk only.** In phone layout the action is shown disabled with the reason *"Editing needs the desk layout"* as its tooltip and in the page's note. |
+| D13 | A Motile Tracker bundle returns, but local edits were made after it was sent. | **Refuse it** with a named reason (edits were made since it was sent) and offer to discard it. Two edit histories are never merged. |
 
 ## 4. What already exists — read these before writing code
 
@@ -284,8 +280,8 @@ re-measured rows are an overlay too (D5): computed from the effective mask and
 the raw frames, cached beside nothing on disk unless a measured need appears,
 and projected onto the cells frame by a cache projector. Each row carries
 `track_edited = True` (column name to settle when writing; it must be one
-column, documented in ARCHITECTURE). Scope of the projector: Q1. Missing raw
-frames: Q2. Call `process_microscopy._quantify_image_group` with the same
+column, documented in ARCHITECTURE). The projector applies on every page
+(D10). Mask editing needs the raw frames (D11). Call `process_microscopy._quantify_image_group` with the same
 arguments the pipeline used, read from the run's `pipeline_info.json`; a
 setting that cannot be recovered is a named shortfall, not a guess.
 
@@ -346,7 +342,7 @@ draws one arrow (`CLAUDE.md` §7.12).
 - **Sending (D8):** `write_bundle` writes the **effective** masks (6.2 step 2)
   and the effective links. The bundle records the ids of the mask and track
   operations applied when it was sent, so the return can tell whether local
-  edits happened since (Q4).
+  edits happened since (D13: refuse it).
 - **Returning (D9):** `compare` diffs the returned masks against the
   **effective masks that were sent**, cell by cell: a label present only in
   the return → `paint` (new cell); present only in what was sent → mask
@@ -375,8 +371,8 @@ one before.
 | E2 | A cell removed by a mask edit leaves the tracks visibly: its daughters become roots, and the store's report names it (no silent drop) | todo | |
 | E3 | Effective masks for every reader: one function the viewer, the editor and the bundle all call (a sibling of `load_mask_array`, inside the Tracking feature) | todo | test that the viewer, the editor and `write_bundle` see the same pixels for an edited frame |
 | M1 | Re-measurement of created and reshaped cells through `_quantify_image_group`, with settings read from `pipeline_info.json`; runs off the UI thread | todo | test against the pipeline's own numbers: an `add` whose polygon is exactly an existing cell's mask must re-measure to that cell's pipeline row |
-| M2 | Projector of the re-measured rows, `track_edited` column, scope per Q1, missing raw frames per Q2 | blocked | waits on Q1 and Q2 |
-| M3 | The shortfall is visible: pages showing edited cells say so (caption or badge), and unmeasured intensities are NaN with the reason | blocked | waits on Q1 and Q2 |
+| M2 | Projector of the re-measured rows onto every page (D10), `track_edited` column; registered only with the Tracking feature | todo | test: a mask `delete` removes the cell from a non-Tracking page's data (e.g. the histogram's values), through the real cache path |
+| M3 | The edit is visible: pages showing edited cells say so (caption or badge); a saved edit whose raw frames are gone gives NaN with the reason, never stale or zero values (D11) | todo | |
 | C1 | No parent / no daughter compute of §6.4, with first/last exemptions, from the effective links | todo | tests: a middle-frame isolated cell is both; the first frame's cells never "no parent"; break-it: exempt the first frame shown on screen instead of the field's first |
 | C2 | Colouring in the existing viewer and the editor, theme tokens, a legend, the state in words on the cell card; colour-blind safe | todo | |
 | U1 | Editor view, read-only first: one field, frame stepping, coloured outlines, cell ids, built through the real builder | todo | |
@@ -386,11 +382,11 @@ one before.
 | U5 | Preview and refusal: every op previewed before saving; a refusal shown with its reason and nothing written | todo | break-it: save without previewing and see the refusal test fail |
 | U6 | Undo / Redo by withdrawing and re-adding ops by id | todo | |
 | U7 | `apply_mask_ops` / `withdraw_mask_ops` controller writers, refreshing every view as `apply_track_ops` does | todo | |
-| U8 | Phone layout per Q3 | blocked | waits on Q3; whatever the answer, a test at phone size through the page's real builder (`CLAUDE.md` §7.10 #1) |
+| U8 | Desk only (D12): in phone layout the action is disabled with the reason as tooltip and page note; and the mask tools are disabled without raw frames (D11) | todo | tests at phone size through the page's real builder (`CLAUDE.md` §7.10 #1), and with `in/<WELL>.zip` absent |
 | P1 | The preference of §6.6 and both actions on the button; the menu button draws one arrow | todo | `tests/test_a_menu_button_draws_one_arrow.py` gets a case if the button is hidden until used |
 | R1 | Sending: `write_bundle` writes effective masks and records the applied op ids | todo | test: edit a mask, send, read the bundle's `labels` back, and find the edit in it |
 | R2 | Returning: `compare` / `to_ops` diff against the effective masks sent, and emit `paint` / `delete` mask ops plus track ops, one batch | todo | tests for each of added, deleted and changed cells; break-it: diff against the original archive instead of what was sent |
-| R3 | Decision 8a reversed: `WHY_MASK_CHANGED` and whole-track removal removed, docstrings and ARCHITECTURE rewritten; the divergent-history case per Q4 | blocked | waits on Q4 for the divergent case; the rest can start |
+| R3 | Decision 8a reversed: `WHY_MASK_CHANGED` and whole-track removal removed, docstrings and ARCHITECTURE rewritten; a return sent before later local edits is refused with a named reason and an offer to discard it (D13) | todo | |
 | R4 | `ReturnOffer` and the round-trip summary describe mask edits in words ("3 cells redrawn, 1 added") | todo | |
 | X1 | Removability: everything leaves with the Tracking feature; the mask-edit projector is registered only when Tracking is in the build | todo | `test_feature_removal.py`, `test_track_feature_removable.py` |
 | X2 | Guards and budgets: guard family green, complexity and line budgets not raised (extract instead) | todo | |
@@ -404,6 +400,6 @@ one before.
 ## 8. Counts
 
 Derived from §7's rows when this file was last edited: 33 rows; 0 `done`,
-0 `doing`, 4 `blocked`, 29 `todo`. Recount from the table whenever you edit a
+0 `doing`, 0 `blocked`, 33 `todo`. Recount from the table whenever you edit a
 row; if this line and the table disagree, the table is right and this line is
 the bug.

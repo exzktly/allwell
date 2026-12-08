@@ -16,6 +16,11 @@ label images are no longer the ones the tracks were made from.
 pipeline wrote (``"001"``), never the normalised form the per-cell frame carries; the join normalises both sides
 for the lookup only.
 
+**Corrections apply in one order, here and nowhere else** (tracker section 6.2): the well's mask corrections change
+the label images' cell sets first (:func:`_apply_mask_corrections`: removed cells leave the link table as a track
+``delete`` takes them, created cells join it with no parent), and the track corrections are applied to the table that
+leaves. ``WellTracks.mask_report`` says what happened to each mask operation and to which cells.
+
 Qt-free. This module leaves with the Tracking feature (it owns it, tracker section 5.11) and nothing in the
 always-present core may import it.
 """
@@ -24,17 +29,23 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
 import threading
+import zipfile
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from domain.image_identity import normalize_fov
 from pipeline import track_tables as tt
+from review.data import effective_mask
+from review.domain.mask_edits import apply_mask_edits
 from review.domain.track_edits import EditReport, apply_edits
+from review.persistence.mask_edits import read_mask_edits
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
 from util.well_token import canonical_well_label
 
@@ -51,7 +62,45 @@ _ADDRESS_COLUMNS: tuple[str, ...] = tt.LINK_KEY_COLUMNS
 _LINKS_SUFFIX = "_links.csv.gz"
 _RECORD_SUFFIX = "_record.json"
 _EDITS_SUFFIX = "_edits.json"
+_MASK_EDITS_SUFFIX = "_mask_corrections.json"
 _ARCHIVE_SUFFIX = "_out.zip"
+
+#: Why a mask operation was not applied by the store, beside the reasons ``review.domain.mask_edits`` gives.
+REASON_MASK_FIELD = "the field is not one of the well's tracked fields"
+REASON_MASK_NO_ARCHIVE = "the image archive is not here, so the cell masks cannot be read"
+REASON_MASK_NO_FRAME = "the image archive has no label image for this field and timepoint"
+REASON_MASK_UNUSABLE = "the label image of this frame cannot be used"
+
+
+Cell = tuple[str, str, int]
+
+
+@dataclass(frozen=True)
+class MaskReport:
+    """What applying a well's mask corrections did, by operation id, and what it did to the tracks.
+
+    ``applied``, ``not_applicable`` (``(id, reason)``), ``stale`` and ``unknown`` partition the operations, in
+    file order (an operation with no id is ``"#<its position in the file>"``). Every cell is the raw address
+    ``(fov, timepoint, nucleus_id)`` the links table uses. ``created``, ``reshaped`` and ``removed`` are the net
+    change the edits made to the frames' cell sets; ``emptied`` is ``(cell, id of the operation that emptied it)``.
+    ``unlinked`` is the part of ``removed`` that was a row of the tracks and left them (a removed cell the tracker
+    never linked is not in it), ``orphaned`` the cells whose parent was one of those and which are therefore
+    track starts now, and ``added`` the created cells that were given a row (no parent, position from the mask). ``problem``
+    is the sentence for a mask corrections file that could not be used.
+    """
+
+    applied: tuple[str, ...] = ()
+    not_applicable: tuple[tuple[str, str], ...] = ()
+    stale: tuple[str, ...] = ()
+    unknown: tuple[str, ...] = ()
+    emptied: tuple[tuple[Cell, str], ...] = ()
+    created: frozenset[Cell] = frozenset()
+    reshaped: frozenset[Cell] = frozenset()
+    removed: frozenset[Cell] = frozenset()
+    unlinked: frozenset[Cell] = frozenset()
+    orphaned: frozenset[Cell] = frozenset()
+    added: frozenset[Cell] = frozenset()
+    problem: str | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -66,7 +115,9 @@ class WellTracks:
     corrections removed from tracking (``fov``, ``timepoint``, ``nucleus_id``, sorted), ``ops`` the operations read
     from the edits file as a tuple, and ``edit_report`` what applying them did; ``None`` for a well that has no
     tracks, and, with ``problem`` set, an empty report for a well whose edits file could not be used.
-    ``eq=False``: the frames are not comparable with ``==``, and a result is one object held by the memo.
+    ``mask_ops`` and ``mask_report`` are the same for the well's mask corrections file, applied **before** the
+    track corrections (:func:`_apply_mask_corrections`): ``links`` and ``table`` describe the cells the edited
+    label images hold. ``eq=False``: the frames are not comparable with ``==``, and a result is one object held by the memo.
     """
 
     well: str
@@ -77,6 +128,8 @@ class WellTracks:
     deleted: pd.DataFrame
     ops: tuple
     edit_report: EditReport | None
+    mask_ops: tuple = ()
+    mask_report: MaskReport | None = None
 
 
 # --- Empty results --------------------------------------------------------------------------------------------
@@ -112,6 +165,8 @@ def _without_tracks(well: str, record: dict | None) -> WellTracks:
         deleted=_empty_deleted(),
         ops=(),
         edit_report=None,
+        mask_ops=(),
+        mask_report=None,
     )
 
 
@@ -160,10 +215,26 @@ def correction_notes(tracks: WellTracks) -> tuple[str, ...]:
     The edits file that could not be used (its own sentence), then the operations made on images that have since
     changed (``stale``), then the ones that no longer fit the tracks (``not_applicable``).
     """
+    notes: list[str] = []
+    mask = tracks.mask_report
+    if mask is not None:
+        if mask.problem:
+            notes.append(mask.problem)
+        if mask.stale:
+            notes.append(
+                f"{len(mask.stale)} mask correction(s) for {tracks.well} were made on images that have since changed "
+                "and are not applied."
+            )
+        if mask.not_applicable:
+            notes.append(
+                f"{len(mask.not_applicable)} mask correction(s) for {tracks.well} no longer fit its cells and are "
+                "not applied."
+            )
     report = tracks.edit_report
     if report is None:
-        return ()
-    notes = [report.problem] if report.problem else []
+        return tuple(notes)
+    if report.problem:
+        notes.append(report.problem)
     if report.stale:
         notes.append(
             f"{len(report.stale)} correction(s) for {tracks.well} were made on images that have since changed "
@@ -177,6 +248,24 @@ def correction_notes(tracks: WellTracks) -> tuple[str, ...]:
     return tuple(notes)
 
 
+def removal_notes(tracks: WellTracks) -> tuple[str, ...]:
+    """What mask corrections took out of the tracks, in words: empty when they took nothing.
+
+    Not a problem (the corrections were applied as written) and so not in :func:`correction_notes`; a page that
+    says what an edit did reads this one. A removed cell that was never in the tracks is not mentioned here, it is
+    in ``mask_report.removed``.
+    """
+    mask = tracks.mask_report
+    if mask is None or not mask.unlinked:
+        return ()
+    notes = [f"{len(mask.unlinked)} cell(s) of {tracks.well} were removed by mask corrections and left the tracks."]
+    if mask.orphaned:
+        notes.append(
+            f"{len(mask.orphaned)} cell(s) that followed them have no parent now and start a track of their own."
+        )
+    return tuple(notes)
+
+
 # --- Finding a well's files -----------------------------------------------------------------------------------
 
 
@@ -186,6 +275,7 @@ class _Files:
     links: Path | None
     edits: Path | None
     archive: Path | None
+    mask_edits: Path | None = None
 
 
 def _listing(folder: Path, suffix: str, well: str) -> Path | None:
@@ -216,6 +306,7 @@ def _find_files(out_dir: Path, well: str) -> _Files:
         links=_listing(tracks_dir, _LINKS_SUFFIX, well),
         edits=_listing(tracks_dir, _EDITS_SUFFIX, well),
         archive=_listing(out_dir, _ARCHIVE_SUFFIX, well),
+        mask_edits=_listing(tracks_dir, _MASK_EDITS_SUFFIX, well),
     )
 
 
@@ -232,6 +323,7 @@ def _probe_files(files: _Files, out_dir: Path, well: str) -> _Files:
         links=files.links or tt.links_path(tracks_dir, well),
         edits=files.edits or tt.edits_path(tracks_dir, well),
         archive=files.archive or out_dir / f"{well}{_ARCHIVE_SUFFIX}",
+        mask_edits=files.mask_edits or tracks_dir / f"{well}{_MASK_EDITS_SUFFIX}",
     )
 
 
@@ -246,9 +338,11 @@ def _stat(path: Path | None) -> tuple | None:
     return (str(path), info.st_size, info.st_mtime_ns)
 
 
-def _content(path: Path) -> str | None:
+def _content(path: Path | None) -> str | None:
     """A digest of a small file's bytes, ``None`` when it cannot be read: size and time alone miss a same-size
     rewrite within one clock tick."""
+    if path is None:
+        return None
     try:
         return hashlib.sha256(path.read_bytes()).hexdigest()
     except OSError:
@@ -256,14 +350,16 @@ def _content(path: Path) -> str | None:
 
 
 def _signature(probe: _Files, schema: object, sep: object) -> tuple:
-    """What an entry was built from. The record and the edits file, which are small, count by content as well as
-    size and time; the links file and the archive, which are not, by size and modification time."""
+    """What an entry was built from. The record and the two corrections files, which are small, count by content as
+    well as size and time; the links file and the archive, which are not, by size and modification time."""
     return (
         _stat(probe.record),
         _content(probe.record),
         _stat(probe.links),
         _stat(probe.edits),
         _content(probe.edits),
+        _stat(probe.mask_edits),
+        _content(probe.mask_edits),
         _stat(probe.archive),
         None if schema is None else str(schema),
         None if sep is None else str(sep),
@@ -347,6 +443,158 @@ def _read_corrections(well: str, files: _Files) -> tuple[list[dict], str | None]
         return [], f"The corrections file for {well} could not be read and is not applied: {err.reason}"
 
 
+# --- The mask corrections, applied before the track corrections -----------------------------------------------
+
+
+def _read_mask_corrections(well: str, files: _Files) -> tuple[list[dict], str | None]:
+    """The well's mask operations and, when the file cannot be used, the sentence that says so (as for the tracks')."""
+    if files.mask_edits is None:
+        return [], None
+    try:
+        return read_mask_edits(files.mask_edits.parent.parent, well), None
+    except EditsFormatTooNew:
+        return [], f"The mask corrections file for {well} was written by a newer All-Well and is not applied."
+    except EditsUnreadable as err:
+        return [], f"The mask corrections file for {well} could not be read and is not applied: {err.reason}"
+
+
+def _drifted_centre(mask: np.ndarray, label: int, drift: object) -> tuple[float, float]:
+    """The corrected position of a created cell: the mean row and column of its pixels (what the tracker's
+    centroids are) plus the field's cumulative drift at that timepoint; NaN, "not computed", when the record holds
+    no drift entry for it, never zero."""
+    rows, cols = np.nonzero(mask == label)
+    try:
+        d_row, d_col = (float(v) for v in drift)  # type: ignore[union-attr]
+    except (TypeError, ValueError):
+        return (math.nan, math.nan)
+    if not (math.isfinite(d_row) and math.isfinite(d_col)):
+        return (math.nan, math.nan)
+    return (round(float(rows.mean()) + d_row, 3), round(float(cols.mean()) + d_col, 3))
+
+
+def _created_rows(raw: pd.DataFrame, created: Mapping[Cell, tuple[float, float]]) -> pd.DataFrame:
+    """Rows for created cells in *raw*'s columns and dtypes: no parent, the position given, and nothing else."""
+    rows = [
+        {"fov": fov, "timepoint": tp, "nucleus_id": label, "prev_timepoint": None, "prev_nucleus_id": None,
+         "corrected_row_px": row, "corrected_col_px": col}
+        for (fov, tp, label), (row, col) in sorted(created.items())
+    ]
+    frame = pd.DataFrame(rows).reindex(columns=list(raw.columns))
+    for column in raw.columns:
+        frame[column] = frame[column].astype(raw[column].dtype)
+    return frame
+
+
+def _children_of(raw: pd.DataFrame, parents: frozenset[Cell]) -> frozenset[Cell]:
+    """The cells of *raw* whose parent is one of *parents*."""
+    gone = pd.DataFrame(
+        {
+            "fov": pd.Series([c[0] for c in parents], dtype="string"),
+            "prev_timepoint": pd.Series([c[1] for c in parents], dtype="string"),
+            "prev_nucleus_id": pd.Series([c[2] for c in parents], dtype="Int64"),
+        }
+    )
+    kids = raw[list(_ADDRESS_COLUMNS) + ["prev_timepoint", "prev_nucleus_id"]].merge(
+        gone, on=["fov", "prev_timepoint", "prev_nucleus_id"], how="inner"
+    )
+    return frozenset((str(f), str(t), int(n)) for f, t, n in kids[list(_ADDRESS_COLUMNS)].itertuples(index=False))
+
+
+def _apply_mask_corrections(
+    well: str, files: _Files, record: dict, raw: pd.DataFrame, states: Mapping[str, str],
+    digests: Mapping | None, schema: object, sep: object,
+) -> tuple[pd.DataFrame, list[dict], MaskReport, frozenset[Cell]]:
+    """The links *raw* once the well's mask corrections have changed its cells, and what they did.
+
+    Per field-frame an operation addresses, the archive's label image is read and ``apply_mask_edits`` applied with
+    the archive's frame checksum; the cells the edits **removed** then leave the table the way a track ``delete``
+    takes them (their daughters become roots), and the cells they **created** join it with no parent and a position
+    from their pixels; **reshaped** cells keep their links. Returns the table, the operations read, the
+    :class:`MaskReport` and the cells whose track the edits changed. An operation naming a stale field is stale; one
+    that cannot be judged (no archive, no such frame) is ``not_applicable`` with the reason, never dropped.
+    """
+    ops, problem = _read_mask_corrections(well, files)
+    if not ops:
+        return raw, [], MaskReport(problem=problem), frozenset()
+    ids = [_op_id(op, i) for i, op in enumerate(ops)]
+    outcome: dict[int, tuple[str, str]] = {}
+    groups: dict[tuple[str, str], list[int]] = {}
+    token_of = {normalize_fov(f): f for f in record["fields"]}
+    for i, op in enumerate(ops):
+        fov = token_of.get(normalize_fov(op["fov"])) if isinstance(op.get("fov"), str) else None
+        if fov is None:
+            outcome[i] = ("na", REASON_MASK_FIELD)
+        elif states.get(fov) == "stale":
+            outcome[i] = ("stale", "")
+        else:
+            groups.setdefault((fov, str(op.get("timepoint"))), []).append(i)
+    archive = files.archive if digests is not None else None
+    index = {} if archive is None else effective_mask.frame_index(
+        archive, schema=_parameter(record, "filename_schema", schema), sep=_parameter(record, "filename_sep", sep)
+    )
+    created: dict[Cell, tuple[float, float]] = {}
+    created_all: set[Cell] = set()
+    reshaped: set[Cell] = set()
+    removed: set[Cell] = set()
+    emptied: list[tuple[Cell, str]] = []
+    position = {op_id: i for i, op_id in reversed(list(enumerate(ids)))}
+    for (fov, tp), members in groups.items():
+        entry = index.get((normalize_fov(fov), tp))
+        why = REASON_MASK_NO_ARCHIVE if archive is None else REASON_MASK_NO_FRAME if entry is None else ""
+        original = None
+        if not why:
+            try:
+                original = effective_mask.read_label_frame(archive, entry.member)
+            except (OSError, zipfile.BadZipFile, ValueError) as err:
+                why = f"{REASON_MASK_UNUSABLE} ({err})"
+        if original is None:
+            outcome.update({i: ("na", why) for i in members})
+            continue
+        mask, rep = apply_mask_edits(original, [dict(ops[i], id=ids[i]) for i in members], entry.checksum)
+        for key, found in (("applied", rep.applied), ("stale", rep.stale), ("unknown", rep.unknown)):
+            outcome.update({position[op_id]: (key, "") for op_id in found})
+        outcome.update({position[op_id]: ("na", reason) for op_id, reason in rep.not_applicable})
+        reshaped.update((fov, tp, int(v)) for v in rep.reshaped)
+        removed.update((fov, tp, int(v)) for v in rep.removed)
+        emptied.extend(((fov, tp, int(label)), op_id) for label, op_id in rep.emptied)
+        drift = (record["fields"][fov].get("drift") or {}).get(tp)
+        for label in rep.created:
+            created_all.add((fov, tp, int(label)))
+            created[(fov, tp, int(label))] = _drifted_centre(mask, label, drift)
+    present = set(zip(raw["fov"].astype(str), raw["timepoint"].astype(str), raw["nucleus_id"].astype(int)))
+    created = {cell: at for cell, at in created.items() if cell not in present}
+    links, unlinked, orphaned, touched = raw, frozenset(), frozenset(), set()
+    if removed:
+        synthetic = [{"op": "delete", "cell": list(c), "frames": {c[1]: ""}, "id": f"removed-{k}"}
+                     for k, c in enumerate(sorted(removed))]
+        links, dropped = apply_edits(raw, synthetic, None)
+        unlinked = dropped.deleted
+        orphaned = _children_of(raw, unlinked) - unlinked if unlinked else frozenset()
+        touched |= dropped.touched
+    if created:
+        links = pd.concat([links, _created_rows(raw, created)], ignore_index=True)
+        touched |= set(created)
+
+    def listed(kind: str) -> tuple[str, ...]:
+        return tuple(ids[i] for i in sorted(outcome) if outcome[i][0] == kind)
+
+    report = MaskReport(
+        applied=listed("applied"),
+        not_applicable=tuple((ids[i], outcome[i][1]) for i in sorted(outcome) if outcome[i][0] == "na"),
+        stale=listed("stale"),
+        unknown=listed("unknown"),
+        emptied=tuple(emptied),
+        created=frozenset(created_all),
+        reshaped=frozenset(reshaped),
+        removed=frozenset(removed),
+        unlinked=frozenset(unlinked),
+        orphaned=frozenset(orphaned),
+        added=frozenset(created),
+        problem=problem,
+    )
+    return links, ops, report, frozenset(touched)
+
+
 def _apply_corrections(
     well: str, files: _Files, record: dict, raw: pd.DataFrame, states: Mapping[str, str],
     digests: Mapping | None, schema: object, sep: object,
@@ -394,13 +642,16 @@ def _names_a_field_of(op: Mapping, fields: set[str]) -> bool:
     return False
 
 
-def _log_corrections(well: str, files: _Files, tracks_report: EditReport) -> None:
-    """A warning, naming the well and the edits file, for each way its corrections were not applied."""
-    notes = correction_notes(WellTracks(well, None, _empty_links(), _empty_table(), {}, _empty_deleted(), (),
-                                        tracks_report))
+def _log_corrections(well: str, files: _Files, tracks_report: EditReport, mask_report: MaskReport) -> None:
+    """A warning, naming the well and the file, for each way its corrections were not applied."""
     name = files.edits.name if files.edits is not None else f"{well}{_EDITS_SUFFIX}"
-    for note in notes:
+    for note in correction_notes(WellTracks(well, None, _empty_links(), _empty_table(), {}, _empty_deleted(), (),
+                                            tracks_report)):
         _logger.warning("Tracks of well %s, %s: %s", well, name, note)
+    mask_name = files.mask_edits.name if files.mask_edits is not None else f"{well}{_MASK_EDITS_SUFFIX}"
+    for note in correction_notes(WellTracks(well, None, _empty_links(), _empty_table(), {}, _empty_deleted(), (),
+                                            None, (), mask_report)):
+        _logger.warning("Tracks of well %s, %s: %s", well, mask_name, note)
 
 
 def _mark_edited(cells: pd.DataFrame, touched: frozenset) -> pd.DataFrame:
@@ -453,22 +704,30 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
                                 "shown unverified.", well, err)
         states = _field_states(record, digests)
         ops: list[dict] = []
+        mask_ops: list[dict] = []
+        mask_report = MaskReport()
+        mask_touched: frozenset = frozenset()
         report = _no_report()
         if raw is None:
             links, table = _empty_links(), _empty_table()
             # no field has tracks to correct, but a broken edits file is still said so
             report = _no_report(_read_corrections(well, files)[1])
+            mask_report = MaskReport(problem=_read_mask_corrections(well, files)[1])
         else:
-            # Corrections first, then every column derived over every field and filtered afterwards, so a
+            # Mask corrections first (the cells the label images hold are the cells the tracks may name), then the
+            # track corrections, then every column derived over every field and filtered afterwards, so a
             # field's track ids are the ones written to the files and the exchange formats whether or not an
             # earlier field is stale.
+            raw, mask_ops, mask_report, mask_touched = _apply_mask_corrections(
+                well, files, record, raw, states, digests, schema, sep
+            )
             raw, ops, report = _apply_corrections(well, files, record, raw, states, digests, schema, sep)
             derived = tt.derive_track_columns(
                 raw,
                 timepoints,
                 field_timepoints={f: e.get("timepoints", []) for f, e in fields.items() if isinstance(e, Mapping)},
             )
-            derived = _mark_edited(derived, report.touched)
+            derived = _mark_edited(derived, report.touched | mask_touched)
             margin = _parameter(record, "edge_margin_px", None)
             table = tt.track_table(
                 derived,
@@ -481,7 +740,7 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
             table = table[~table["fov"].isin(stale)].reset_index(drop=True)
     except tt.TrackError as err:
         return _unreadable(well, str(err))
-    _log_corrections(well, files, report)
+    _log_corrections(well, files, report, mask_report)
     return WellTracks(
         well=well,
         record=record,
@@ -491,6 +750,8 @@ def _build(well: str, files: _Files, schema: object, sep: object) -> WellTracks:
         deleted=_deleted_frame(report.deleted),
         ops=tuple(ops),
         edit_report=report,
+        mask_ops=tuple(mask_ops),
+        mask_report=mask_report,
     )
 
 
@@ -529,7 +790,7 @@ def load_well_tracks(out_dir: Path | str, well: str, *, schema: object, sep: obj
     ``["separator"]``), with which a field's digest is recomputed from ``<well>_out.zip``. ``None`` for either
     means the record's own ``parameters["filename_schema"]`` / ``["filename_sep"]``, which are what its digests
     were made with. The memo is keyed on the resolved ``(out_dir, well)`` and holds a result only while the files
-    it was built from are unchanged: the record and the edits file by content, size and time, the links file and
+    it was built from are unchanged: the record and both corrections files (tracks and masks) by content, size and time, the links file and
     the archive by size and modification time, and the schema and separator passed. A hit stats those files and
     lists no folder; a miss lists them once.
     """
@@ -554,8 +815,8 @@ def load_well_tracks(out_dir: Path | str, well: str, *, schema: object, sep: obj
 def invalidate(out_dir: Path | str, well: str) -> None:
     """Drop one well's entry, so the next :func:`load_well_tracks` reads again.
 
-    The refresh path of an edit calls it after writing the edits file: two writes within one clock tick can leave
-    a file's size and modification time unchanged.
+    The refresh path of an edit calls it after writing the edits file or the mask corrections file: two writes
+    within one clock tick can leave a file's size and modification time unchanged.
     """
     with _LOCK:
         _MEMO.pop(_key(out_dir, well), None)

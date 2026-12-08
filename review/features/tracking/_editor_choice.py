@@ -7,7 +7,7 @@ controller in turn.
 
 from __future__ import annotations
 
-from core.app_settings import app_settings
+from core import app_settings as settings      # looked up per call, so a test's scratch settings file is honoured
 
 #: The QSettings key holding which editor the button leads with, beside ``tracking/motile_python``, and its two values.
 EDITOR_KEY = "tracking/editor"
@@ -20,11 +20,11 @@ EDITOR_NAMES = {ALL_WELL: "All-Well", MOTILE: "Motile Tracker"}
 
 def editor_preference() -> str:
     """The stored editor, :data:`ALL_WELL` or :data:`MOTILE`; anything else (unset, hand-edited) reads as the default."""
-    value = app_settings().value(EDITOR_KEY, DEFAULT_EDITOR)
+    value = settings.app_settings().value(EDITOR_KEY, DEFAULT_EDITOR)
     return value if value in EDITOR_NAMES else DEFAULT_EDITOR
 
 
 def set_editor_preference(editor: str) -> None:
     if editor not in EDITOR_NAMES:
         raise ValueError(f"unknown editor {editor!r}")
-    app_settings().setValue(EDITOR_KEY, editor)
+    settings.app_settings().setValue(EDITOR_KEY, editor)

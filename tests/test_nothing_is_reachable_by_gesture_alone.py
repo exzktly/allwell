@@ -71,8 +71,15 @@ def test_no_new_gestures():
         ":\n  " + "\n  ".join(found))
 
 
+def _in_this_build(file: str) -> bool:
+    """False only for a Tracking file that is absent from disk: the feature is not in this build
+    (tests/test_track_feature_removable.py), so its roster entry has no site to describe and is let off."""
+    return not file.startswith("review/features/tracking/") or (scan.REPO_ROOT / file).is_file()
+
+
 def test_gestures_describes_only_real_sites():
-    gone = scan.stale(scan.gesture_sites(scan.app_trees()), GESTURES)
+    roster = {key: why for key, why in GESTURES.items() if _in_this_build(key[0])}
+    gone = scan.stale(scan.gesture_sites(scan.app_trees()), roster)
     assert not gone, (
         "these GESTURES entries no longer match a site — delete them, so the "
         "roster only shrinks:\n  " + "\n  ".join(gone))

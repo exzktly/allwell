@@ -185,14 +185,16 @@ def test_the_cell_under_the_scrubber_and_the_track_on_show(qtbot, tmp_path):
     assert viewer.position() == 2
 
 
-def test_the_edit_row_is_an_empty_hidden_flow_between_the_filmstrip_and_the_relatives(qtbot, tmp_path):
+def test_the_edit_row_is_a_flow_between_the_filmstrip_and_the_relatives_holding_only_the_editors_entry(qtbot, tmp_path):
     from review.features.tracking.viewer_view import EDIT_ROW_NAME
 
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     row = ctx.widgets.get("_tr_viewer_edit_row")
     assert row is viewer.edit_row and row.objectName() == EDIT_ROW_NAME == "TrackViewerEditRow"
-    assert row.parent() is viewer and row.isHidden() and row.findChildren(QWidget) == []
+    entry = ctx.widgets.get("_tr_viewer_edit_btn")             # row U1 filled it: the editor's entry, and nothing else
+    assert row.parent() is viewer and not row.isHidden() and row.findChildren(QWidget) == [entry]
+    assert entry.text() == "Edit in All-Well…"
     lay = viewer.layout()
     strip, relatives = viewer._sections["strip"], viewer._relatives_box
     assert lay.indexOf(row) == lay.indexOf(strip) + 1 and lay.indexOf(relatives) == lay.indexOf(row) + 1

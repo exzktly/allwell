@@ -49,7 +49,8 @@ def _open(ctx):
 
 
 def test_the_default_is_all_well_and_it_leads_the_menu_disabled_with_its_reason(qtbot, tmp_path):
-    ctx, _rt = _page(qtbot, tmp_path)
+    ctx, rt = _page(qtbot, tmp_path)
+    rt.editor_opener = None                       # no editor attached: the page attaches the in-app one when it is built
     assert editor_preference() == ALL_WELL
     actions = _open(ctx)
     assert list(actions)[:2] == [ALL_WELL_ACTION, MOTILE_ACTION]

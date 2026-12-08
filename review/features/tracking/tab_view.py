@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedWidget, QTabBar, QVBo
 from review.features.export.service import export_cell_data_from
 from review.features.tracking._narrow_watch import NarrowWatch
 from review.features.tracking import controller as trc
-from review.features.tracking import controls, renderer, table_view
+from review.features.tracking import controls, editor_view, renderer, table_view
 from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
@@ -174,4 +174,5 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     refresh_controls()
     round_trip = reg.get_or_none("_tr_roundtrip")
     if round_trip is not None:
+        round_trip.editor_opener = lambda well, fov: editor_view.open_editor(ctx, well, fov)    # Correct … in All-Well…
         round_trip.dataset_changed()            # a return an earlier session left is found when the page is first built

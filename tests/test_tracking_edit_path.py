@@ -557,6 +557,11 @@ TRACK_STORE = "review/data/track_store.py"
 ALLOWED_USES: dict[tuple[str, str, str | None], str] = {
     ("append_ops", CONTROLLER, "apply_track_ops"): "the one place a correction is saved",
     ("remove_ops", CONTROLLER, "withdraw_track_ops"): "the one place a correction is withdrawn",
+    ("append_ops", CONTROLLER, "apply_mask_ops"):
+        "the one place a segmentation correction is saved (review.persistence.mask_edits.append_ops, a different file "
+        "with its own writer: <WELL>_mask_corrections.json)",
+    ("remove_ops", CONTROLLER, "withdraw_mask_ops"):
+        "the one place a segmentation correction is withdrawn (review.persistence.mask_edits.remove_ops)",
     ("edits_path", TRACK_EDITS, None): "finds the file under any spelling of the label, for read, append and remove",
     ("edits_path", TRACK_STORE, None): "names the path an absent edits file would have, to stat it",
     ("edits_path", "datasets/core/track_files.py", None):
@@ -652,3 +657,9 @@ def test_the_controller_is_allowed_to_write_by_function_not_by_file():
     assert not _allowed("remove_ops", CONTROLLER, "tr_refresh_well", "load")
     assert not _allowed("edits_path", CONTROLLER, "apply_track_ops", "load")
     assert not _allowed("append_ops", CONTROLLER, None, "load")                     # nor module scope
+    # the mask writers are the same: one function each, and neither may write the other's file
+    assert _allowed("append_ops", CONTROLLER, "apply_mask_ops", "load")
+    assert _allowed("remove_ops", CONTROLLER, "withdraw_mask_ops", "load")
+    assert not _allowed("append_ops", CONTROLLER, "withdraw_mask_ops", "load")
+    assert not _allowed("remove_ops", CONTROLLER, "apply_mask_ops", "load")
+    assert not _allowed("append_ops", CONTROLLER, "preview_mask_ops", "load")

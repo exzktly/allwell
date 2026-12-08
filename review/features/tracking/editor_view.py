@@ -1,0 +1,521 @@
+"""The in-app editor's window: one field, one frame at a time, every cell outlined in the ink of its link state.
+
+**Read-only so far.** This is the view the drawing and linking tools (rows U2 to U6) are added to; today it shows a
+field and steps through it. It is opened by *Correct tracks in All-Well…* (:func:`open_editor`, which
+``tab_view`` attaches to ``RoundTrip.editor_opener``) and by the entry :func:`add_entry` puts in the track viewer's action
+row. It is a non-modal window, one per application, registered as ``_tr_editor``.
+
+**Why a ``QGraphicsView`` and not the viewer's painting.** :class:`viewer_view.TrackViewer` paints a fixed square window
+around *one* cell into a ``QImage`` shown by a ``QLabel``: it outlines only that cell (``viewer_view._paint``), cuts the
+image to the cell's window, and has no coordinate system a mouse could be asked about. The editor shows the *whole field*,
+outlines *every* cell, zooms, and in the next rows must turn a click into a pixel of the label image (the polygon's
+vertices are full-frame pixel coordinates, ``review.domain.mask_edits``) and pick the cell under it. A ``QGraphicsView``
+gives that for free (``mapToScene`` is the pixel under the pointer at any zoom) and keeps the picture, the outlines and the
+ids as separate scene items, so a tool can later add a rubber-band polygon above them without repainting a ``QImage``. What
+is shared with the viewer is what must agree with it, not the painting: the inks (``viewer_view.link_ink`` through
+``LINK_INKS``), the legend (:func:`viewer_view.make_legend`), the words for each state (``link_state_compute``).
+
+**What it draws.** The raw frame in grey (the channel the page has chosen, else the first the dataset has; the frame is
+read in the same worker as the mask, never on the GUI thread), over it one image of outline pixels (``editor_compute``),
+and each cell's label as text at its centre in the cell's own ink, so a colour is never the only signal. A cell with no row
+in the links is outlined as a cell with no parent and no daughter (``editor_compute.unlinked_state``). Hovering a cell reads
+its label and state in words under the picture. Where the raw frames are not on this machine the outlines are drawn on an
+empty field and a note says so.
+
+**Where the masks come from.** One call, ``controller.frame_mask``: the original label image with the frame's saved mask
+operations applied, until the effective-mask function (row E3) replaces its body.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+import numpy as np
+import shiboken6
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPixmap, QTransform
+from PySide6.QtWidgets import (
+    QDialog, QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QHBoxLayout, QLabel, QSlider,
+    QVBoxLayout, QWidget,
+)
+
+from core.worker_bridge import run_off_thread
+from domain.image_identity import normalize_fov
+from review.data import frame_load, track_join
+from review.data.cell_crop import normalise
+from review.features.tracking import _viewer_phone, editor_compute
+from review.features.tracking import controller as trc
+from review.features.tracking import link_state_compute as states
+from review.features.tracking.viewer_view import link_ink, make_legend, popup_channels
+from ui import buttons, theme
+
+log = logging.getLogger(__name__)
+
+#: The widget names a test or another module finds the editor's parts by.
+WINDOW_KEY = "_tr_editor"
+TOOL_ROW_NAME = "TrackEditorToolRow"
+ENTRY_KEY = "_tr_viewer_edit_btn"
+ENTRY_TEXT = "Edit in All-Well…"
+ENTRY_TIP = "Open this field in the editor, at this frame"
+
+#: The most cell labels written on the picture; a frame with more is drawn outlined, and the note says so.
+MAX_ID_LABELS = 2000
+#: The picture's grey range: these percentiles of the finite pixels of the frame.
+GREY_PERCENTILES = (1.0, 99.9)
+#: One wheel notch zooms by this factor.
+ZOOM_STEP = 1.25
+
+NO_LABELS = "This frame has no label image on this machine, so there is nothing to outline."
+NO_IMAGES = "The raw images are not on this machine: the cells are outlined on an empty field."
+
+
+@dataclass(frozen=True)
+class EditorFrame:
+    """One frame as the worker read it: the label image (``None`` when it is not on this machine) and the raw frame as 8-bit
+    grey (``None`` likewise)."""
+
+    timepoint: str
+    mask: np.ndarray | None
+    grey: np.ndarray | None
+
+
+def read_frame(ctx, cache: dict, well: str, fov: str, timepoint: str, channel: str) -> EditorFrame:
+    """Read one field-frame: its effective label image and its raw frame in *channel* scaled to 8-bit grey."""
+    mask = trc.frame_mask(ctx, well, fov, timepoint, cache=cache)
+    grey = None
+    image = (frame_load.load_frame_array(ctx, cache, well, channel.upper(), timepoint, fov, use_tophat=False)
+             if channel else None)
+    if image is not None:
+        image = np.asarray(image, dtype=np.float32)
+        finite = image[np.isfinite(image)]
+        if finite.size:
+            lo, hi = np.percentile(finite, GREY_PERCENTILES)
+            grey = (normalise(image, (lo, hi)) * 255.0).astype(np.uint8)
+    return EditorFrame(timepoint, mask, grey)
+
+
+class _Canvas(QGraphicsView):
+    """The picture: wheel zoom about the pointer, and the pixel under the pointer reported as it moves."""
+
+    hovered = Signal(int, int)               # row, column of the label image under the pointer (-1, -1 outside it)
+
+    def __init__(self, scene: QGraphicsScene, parent=None) -> None:
+        super().__init__(scene, parent)
+        self.setMouseTracking(True)
+        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setBackgroundBrush(QColor(theme.Colors.control))
+        self.setFrameShape(QGraphicsView.NoFrame)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.fitted = True
+
+    def fit(self) -> None:
+        self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
+        self.fitted = True
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().resizeEvent(event)
+        if self.fitted and not self.sceneRect().isEmpty():
+            self.fit()
+
+    def wheelEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        notches = event.angleDelta().y() / 120.0
+        if notches:
+            factor = ZOOM_STEP ** notches
+            self.scale(factor, factor)
+            self.fitted = False
+        event.accept()
+
+    def pixel_at(self, point) -> tuple[int, int]:
+        """``(row, column)`` of the scene pixel under the viewport point *point*; ``(-1, -1)`` outside the picture."""
+        spot = self.mapToScene(point)
+        rect = self.sceneRect()
+        if not rect.contains(spot):
+            return -1, -1
+        return int(spot.y()), int(spot.x())
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().mouseMoveEvent(event)
+        self.hovered.emit(*self.pixel_at(event.position().toPoint()))
+
+
+class TrackEditor(QDialog):
+    """The editor window for one field of one well (see the module docstring)."""
+
+    frameShown = Signal(str)                  # the timepoint now on show, once its frame has been drawn
+
+    def __init__(self, parent, ctx) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.setModal(False)
+        self.setWindowTitle("Correct tracks")
+        self.well: str | None = None
+        self.fov: str | None = None
+        self._timepoints: list[str] = []
+        self._pos = -1
+        self._channel = ""
+        self._cache: dict = {}
+        self._link_states: dict[tuple[str, str, int], str] = {}
+        self._bounds: dict[str, tuple[str, str]] = {}
+        self._request = 0
+        self._bridge = None
+        self._in_flight = False
+        self._wanted: int | None = None
+        self._frame: EditorFrame | None = None
+        self._cell_state: dict[int, str] = {}
+        self._rgba: np.ndarray | None = None
+        self._texts: dict[int, QGraphicsSimpleTextItem] = {}
+        self._build()
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            self.resize(int(area.width() * 0.6), int(area.height() * 0.8))
+
+    # ── building ────────────────────────────────────────────────────────────────────────────────────────────
+
+    def _build(self) -> None:
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
+        lay.setSpacing(theme.Spacing.xs)
+        self._heading = QLabel("", self)
+        lay.addWidget(self._heading)
+        # The place the tools' buttons go (rows U2 to U6): empty and hidden until a tool is added.
+        self._tool_row = QWidget(self)
+        self._tool_row.setObjectName(TOOL_ROW_NAME)
+        QHBoxLayout(self._tool_row).setContentsMargins(0, 0, 0, 0)
+        self._tool_row.hide()
+        lay.addWidget(self._tool_row)
+        self._scene = QGraphicsScene(self)
+        self._picture = QGraphicsPixmapItem()
+        self._outlines = QGraphicsPixmapItem()
+        self._outlines.setTransformationMode(Qt.SmoothTransformation)   # a thin line survives being zoomed out
+        self._scene.addItem(self._picture)
+        self._scene.addItem(self._outlines)
+        self._canvas = _Canvas(self._scene, self)
+        self._canvas.hovered.connect(self._on_hover)
+        lay.addWidget(self._canvas, 1)
+        self._readout = QLabel("", self)
+        self._readout.setWordWrap(True)
+        self._readout.setProperty("textRole", "help")
+        lay.addWidget(self._readout)
+        self._legend = make_legend(self)
+        lay.addWidget(self._legend)
+        scrub = QWidget(self)
+        row = QHBoxLayout(scrub)
+        row.setContentsMargins(0, 0, 0, 0)
+        self._back = buttons.icon_button("chevron-left", "Previous frame", scrub, on_click=lambda: self.step(-1))
+        self._fwd = buttons.icon_button("chevron-right", "Next frame", scrub, on_click=lambda: self.step(1))
+        self._slider = QSlider(Qt.Horizontal, scrub)
+        self._slider.setRange(0, 0)
+        self._slider.valueChanged.connect(self.set_position)
+        self._position = QLabel("", scrub)
+        self._position.setProperty("textRole", "help")
+        for widget in (self._back, self._fwd):
+            row.addWidget(widget)
+        row.addWidget(self._slider, 1)
+        row.addWidget(self._position)
+        lay.addWidget(scrub)
+        self._note = QLabel("", self)
+        self._note.setWordWrap(True)
+        self._note.setProperty("textRole", "help")
+        lay.addWidget(self._note)
+
+    # ── the interface tools and tests rely on ───────────────────────────────────────────────────────────────
+
+    @property
+    def tool_row(self) -> QWidget:
+        """The empty, hidden row the editing tools' buttons go in."""
+        return self._tool_row
+
+    def legend(self) -> QWidget:
+        """The legend of the outline colours, the viewer's."""
+        return self._legend
+
+    def canvas(self) -> QGraphicsView:
+        return self._canvas
+
+    def timepoints(self) -> list[str]:
+        return list(self._timepoints)
+
+    def position(self) -> int:
+        return self._pos
+
+    def current_timepoint(self) -> str | None:
+        return self._timepoints[self._pos] if 0 <= self._pos < len(self._timepoints) else None
+
+    def shown_timepoint(self) -> str | None:
+        """The timepoint whose frame is drawn now (it trails :meth:`current_timepoint` while a frame loads)."""
+        return None if self._frame is None else self._frame.timepoint
+
+    def mask(self) -> np.ndarray | None:
+        """The label image on show, or ``None``."""
+        return None if self._frame is None else self._frame.mask
+
+    def cell_states(self) -> dict[int, str]:
+        """``{label: link state}`` of the cells on show."""
+        return dict(self._cell_state)
+
+    def outline_ink_at(self, row: int, col: int) -> str | None:
+        """The ``#RRGGBB`` ink of the outline pixel at ``(row, col)`` of the label image, or ``None`` where there is none."""
+        rgba = self._rgba
+        if rgba is None or not (0 <= row < rgba.shape[0] and 0 <= col < rgba.shape[1]) or rgba[row, col, 3] == 0:
+            return None
+        r, g, b = (int(v) for v in rgba[row, col, :3])
+        return f"#{r:02X}{g:02X}{b:02X}"
+
+    def id_texts(self) -> dict[int, str]:
+        """``{label: the text written on its cell}``."""
+        return {label: item.text() for label, item in self._texts.items()}
+
+    def id_ink(self, label: int) -> str | None:
+        """The ``#RRGGBB`` its id is written in."""
+        item = self._texts.get(label)
+        return None if item is None else item.brush().color().name().upper()
+
+    def readout_text(self) -> str:
+        return self._readout.text()
+
+    def note_text(self) -> str:
+        return self._note.text()
+
+    def heading_text(self) -> str:
+        return self._heading.text()
+
+    def position_text(self) -> str:
+        return self._position.text()
+
+    def has_picture(self) -> bool:
+        """Whether a raw frame is drawn under the outlines."""
+        return not self._picture.pixmap().isNull()
+
+    # ── which field ─────────────────────────────────────────────────────────────────────────────────────────
+
+    def set_field(self, well: str, fov: str, timepoint: str | None = None) -> None:
+        """Show field *fov* of *well*, at *timepoint* (else its first frame). *fov* is matched to the record's own spelling
+        of the field (``1`` is ``001``), which is what the archives and the operations name."""
+        self._request += 1
+        self.well = well
+        self._cache = {}
+        self._read_links(well, fov)
+        channels = popup_channels(self.ctx)
+        chosen = getattr(self.ctx.state.feature_slice("tracking"), "channel", "") or ""
+        self._channel = chosen if chosen in channels else (channels[0] if channels else "")
+        self._heading.setText(f"{well} · field {self.fov}")
+        self._slider.blockSignals(True)
+        self._slider.setRange(0, max(len(self._timepoints) - 1, 0))
+        self._slider.blockSignals(False)
+        self._frame = None
+        self._note.setText("" if self._timepoints else "The tracking record lists no frames for this field.")
+        start = self._timepoints.index(timepoint) if timepoint in self._timepoints else 0
+        self._pos = -1
+        self.set_position(start if self._timepoints else -1)
+
+    def _read_links(self, well: str, fov: str) -> None:
+        """The field's raw token, its timepoints and the link state of every tracked cell, from the well's effective
+        links (the viewer's rule: bounds from the record, never from the frames on screen)."""
+        tracks = track_join.load_for(self.ctx, well)
+        fields = (tracks.record or {}).get("fields") or {}
+        raw = next((str(k) for k in fields if normalize_fov(k) == normalize_fov(fov)), str(fov))
+        links = tracks.links
+        links = links[links["fov"].astype(str) == raw] if len(links) else links
+        self.fov = raw
+        self._bounds = states.field_bounds(tracks.record, links)
+        self._link_states = states.states_by_cell(links, self._bounds)
+        self._timepoints = editor_compute.field_timepoints(
+            tracks.record, raw, links["timepoint"].astype(str).tolist() if len(links) else [])
+
+    def refresh(self) -> None:
+        """Read the field's links and the frame on show again: a correction was saved."""
+        if self.well is None or self.fov is None:
+            return
+        self._request += 1
+        self._read_links(self.well, self.fov)
+        self._cache = {}
+        shown = self.current_timepoint()
+        self._frame = None
+        self._pos = -1
+        self.set_position(self._timepoints.index(shown) if shown in self._timepoints else (0 if self._timepoints else -1))
+
+    # ── stepping and loading ────────────────────────────────────────────────────────────────────────────────
+
+    def step(self, delta: int) -> None:
+        self.set_position(editor_compute.stepped(self._pos, delta, len(self._timepoints)))
+
+    def set_position(self, index: int) -> None:
+        count = len(self._timepoints)
+        if count == 0 or not 0 <= index < count or index == self._pos and self._frame is not None:
+            self._update_scrub()
+            return
+        self._pos = index
+        self._update_scrub()
+        self._wanted = index
+        self._start_load()
+
+    def _update_scrub(self) -> None:
+        count = len(self._timepoints)
+        self._slider.blockSignals(True)
+        self._slider.setValue(max(self._pos, 0))
+        self._slider.blockSignals(False)
+        self._back.setEnabled(self._pos > 0)
+        self._fwd.setEnabled(0 <= self._pos < count - 1)
+        tp = self.current_timepoint()
+        self._position.setText("" if tp is None else f"{tp} · frame {self._pos + 1} of {count}")
+
+    def _start_load(self) -> None:
+        """Read the wanted frame off the GUI thread, one read at a time: a step made while one is running is read when it
+        lands (only the last wanted frame is, so holding the key does not queue a read per press)."""
+        if self._in_flight or self._wanted is None or self.well is None or self.fov is None:
+            return
+        index, self._wanted = self._wanted, None
+        timepoint, request = self._timepoints[index], self._request
+        ctx, cache, well, fov, channel = self.ctx, self._cache, self.well, self.fov, self._channel
+
+        def job() -> EditorFrame:
+            return read_frame(ctx, cache, well, fov, timepoint, channel)
+
+        def done(frame: EditorFrame) -> None:
+            self._landed(request, index, frame)
+
+        def failed(message: str) -> None:
+            log.error("Tracking editor: frame %s of %s could not be read: %s", timepoint, well, message)
+            self._landed(request, index, EditorFrame(timepoint, None, None))
+
+        self._in_flight = True
+        self._bridge = run_off_thread(job, on_done=done, on_failed=failed)
+
+    def _landed(self, request: int, index: int, frame: EditorFrame) -> None:
+        if not shiboken6.isValid(self):
+            return
+        self._in_flight = False
+        if request == self._request and index == self._pos:
+            self._draw(frame)
+        self._start_load()                       # the step made while this one was reading, if any
+
+    # ── drawing ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    def _draw(self, frame: EditorFrame) -> None:
+        self._frame = frame
+        for item in self._texts.values():
+            self._scene.removeItem(item)
+        self._texts = {}
+        self._rgba, self._cell_state = None, {}
+        mask = frame.mask
+        if mask is None:
+            self._picture.setPixmap(QPixmap())
+            self._outlines.setPixmap(QPixmap())
+            self._scene.setSceneRect(QRectF())
+            self._readout.setText("")
+            self._note.setText(NO_LABELS)
+            self.frameShown.emit(frame.timepoint)
+            return
+        height, width = mask.shape
+        self._scene.setSceneRect(QRectF(0, 0, width, height))
+        if frame.grey is not None and frame.grey.shape == mask.shape:
+            grey = np.ascontiguousarray(frame.grey)
+            self._picture.setPixmap(QPixmap.fromImage(QImage(grey.data, width, height, width, QImage.Format_Grayscale8).copy()))
+        else:
+            self._picture.setPixmap(QPixmap())
+        self._cell_state = editor_compute.cell_states(mask, self.fov, frame.timepoint, self._link_states, self._bounds)
+        self._rgba = editor_compute.outline_rgba(mask, self._cell_state, link_ink)
+        rgba = np.ascontiguousarray(self._rgba)
+        self._outlines.setPixmap(QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
+        self._write_ids(mask)
+        notes = []
+        if frame.grey is None:
+            notes.append(NO_IMAGES)
+        if len(self._cell_state) > MAX_ID_LABELS:
+            notes.append(f"{len(self._cell_state)} cells: only the first {MAX_ID_LABELS} are numbered.")
+        self._note.setText(" ".join(notes))
+        self._readout.setText(f"{len(self._cell_state)} cells in this frame. Hover a cell to read its state.")
+        if self._canvas.fitted:
+            self._canvas.fit()
+        self.frameShown.emit(frame.timepoint)
+
+    def _write_ids(self, mask: np.ndarray) -> None:
+        font = QFont(self.font())
+        for label, (row, col) in list(editor_compute.label_centres(mask).items())[:MAX_ID_LABELS]:
+            item = QGraphicsSimpleTextItem(str(label))
+            item.setFont(font)
+            item.setBrush(QColor(link_ink(self._cell_state.get(label, states.NEITHER))))
+            item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+            box = item.boundingRect()
+            item.setTransform(QTransform.fromTranslate(-box.width() / 2.0, -box.height() / 2.0))
+            item.setPos(QPointF(col + 0.5, row + 0.5))
+            self._scene.addItem(item)
+            self._texts[label] = item
+
+    def _on_hover(self, row: int, col: int) -> None:
+        mask = self.mask()
+        if mask is None or row < 0 or col < 0 or row >= mask.shape[0] or col >= mask.shape[1]:
+            return
+        label = int(mask[row, col])
+        if label == 0:
+            self._readout.setText(f"{len(self._cell_state)} cells in this frame. Hover a cell to read its state.")
+            return
+        state = self._cell_state.get(label, states.NEITHER)
+        self._readout.setText(f"Cell {label} · {states.WORDS[state]}. {states.MEANINGS[state]}")
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        if event.key() in (Qt.Key_Left, Qt.Key_Right):
+            self.step(-1 if event.key() == Qt.Key_Left else 1)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+# ── opening it ──────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def open_editor(ctx, well: str, fov: str, timepoint: str | None = None) -> TrackEditor | None:
+    """Open the editor on field *fov* of *well* (at *timepoint*, else its first frame), or say why it cannot be opened.
+
+    One window serves the application: a second call points it at another field. In phone layout nothing opens and the
+    status line gives the reason (:data:`_viewer_phone.EDITING_NEEDS_DESK`); the layout is read there and nowhere here.
+    """
+    reason = _viewer_phone.editing_reason()
+    if reason is not None:
+        ctx.notify.set_status(reason)
+        return None
+    editor = ctx.widgets.get_or_none(WINDOW_KEY)
+    if editor is None or not shiboken6.isValid(editor):
+        editor = TrackEditor(ctx.window, ctx)
+        ctx.widgets.register(WINDOW_KEY, editor)
+    editor.set_field(well, fov, timepoint)
+    editor.show()
+    editor.raise_()
+    editor.activateWindow()
+    return editor
+
+
+def add_entry(ctx, viewer) -> QWidget:
+    """Put the editor's entry in the track viewer's action row and show the row. The button opens the editor on the field
+    and frame the viewer shows; in phone layout it is disabled with the reason as its tooltip (decision D12)."""
+    button = buttons.default(ENTRY_TEXT, viewer.edit_row)
+    viewer.edit_row.layout().addWidget(button)
+    viewer.edit_row.show()
+
+    def apply() -> None:
+        reason = _viewer_phone.editing_reason()
+        button.setEnabled(reason is None)
+        button.setToolTip(reason or ENTRY_TIP)
+
+    def pressed() -> None:
+        focused, cell = viewer.focused_track(), viewer.current_cell()
+        if focused is None:
+            return
+        if cell is None:                                  # a gap has no cell: the field the track is in, from its first frame
+            from review.features.tracking._roundtrip_controller import pick_target
+
+            target = pick_target(ctx)
+            if target is None:
+                ctx.notify.set_status("There are no tracks to correct in the selected wells.")
+                return
+            open_editor(ctx, target.well, target.fov)
+            return
+        open_editor(ctx, focused[0], cell[0], cell[1])
+
+    button.clicked.connect(pressed)
+    _viewer_phone.follow(button, lambda _on: apply())
+    apply()
+    ctx.widgets.register(ENTRY_KEY, button)
+    return button

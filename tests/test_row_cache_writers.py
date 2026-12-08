@@ -56,6 +56,11 @@ _INCLUSION_COLUMNS = frozenset({
     "Included", "QC_Pass", "Crop_Pass", "Gate_Pass", "Gate_On",
 })
 
+#: The name a write that adds a ROW (``df.loc[new_label] = values``) is listed under: it changes what every aggregate
+#: of the well counts, and no column-literal scan would see it. The mask-edit projector appends the cells the editor
+#: created this way.
+ROW_GROWTH = "__row_growth__"
+
 #: The known writers, each with the reason it is allowed to exist.
 #:
 #: Keyed by ``"<path>::<column>"``. The value is why this site is sound — which
@@ -106,6 +111,14 @@ _KNOWN_WRITERS: dict[str, str] = {
         "name the scan could not attribute to the row cache; writing it as "
         "``dataset.cache[label]`` in one place is what put it in view here."
     ),
+    "review/features/tracking/mask_projection_compute.py::__row_growth__": (
+        "project_mask_edits appends a row (``df.loc[new_label] = row``) for each cell the editor created, in place, onto "
+        "the frame ``load_and_project`` has just built and pinned (or onto a narrow frame in ``narrow_rows``' scratch "
+        "cache). It is a registered cache projector, reached only from ``run_projectors`` and so only on a fresh frame "
+        "(a frame that already has ``mask_edited`` is left alone), which cannot have a memoized aggregate yet: no bump, "
+        "for the reason ``cache_projectors.project_verdict_column`` gives. A change of the edit set afterwards goes "
+        "through ``_mask_projector.refresh_well``, which drops the held frame and calls ``note_rows_changed``."
+    ),
     "review/data/curation.py::Included": (
         "apply_curation_to_cache projects manual per-cell curation onto the "
         "cached frame via df.loc. This is the site a grep for 'df[' missed. "
@@ -131,6 +144,9 @@ def _frame_writes(tree: ast.AST) -> set[str]:
         if isinstance(base, ast.Attribute) and base.attr in ("loc", "iloc", "at", "iat"):
             base = base.value
             key = node.slice
+            # ``df.loc[new_label] = row``: one index label and no column, which grows the frame by a row.
+            if base is not None and _is_frame(base) and not isinstance(key, ast.Tuple) and node.value.attr == "loc":
+                return ROW_GROWTH
             if isinstance(key, ast.Tuple) and len(key.elts) == 2:
                 col = key.elts[1]
                 if isinstance(col, ast.Constant) and isinstance(col.value, str):
@@ -162,7 +178,7 @@ def _frame_writes(tree: ast.AST) -> set[str]:
             targets = [node.target]
         for t in targets:
             col = _target_column(t)
-            if col in _INCLUSION_COLUMNS:
+            if col in _INCLUSION_COLUMNS or col == ROW_GROWTH:
                 found.add(col)
         # inplace=True mutates with no assignment statement to find.
         if isinstance(node, ast.Call):
@@ -253,6 +269,8 @@ def test_the_roster_describes_real_sites():
                     _repo_has(path)):
                 stale.append(key)
             continue
+        if path.startswith("review/features/tracking/") and not _repo_has(path):
+            continue                  # the Tracking feature is not in this build (tests/test_track_feature_removable.py)
         if col not in discovered.get(path, set()):
             stale.append(key)
     assert not stale, (
@@ -300,6 +318,10 @@ def test_the_scan_separates_the_row_cache_from_every_other_cache(source, should_
     ('df.loc[mask, "QC_Pass"] = 0', True),
     ('frame["Gate_Pass"] = mask.astype(int)', True),
     ('cached["Crop_Pass"] = verdict', True),
+    ('df.loc[start + i] = row', True),
+    ('df.loc[mask, "area_px"] = 0', False),
+    ('df.loc[3] = row', True),
+    ('other.loc[3] = row', False),
     ('df["some_scratch_column"] = 1', False),
     ('other["Included"] = 1', False),
     ('x = df["Included"]', False),
@@ -309,5 +331,5 @@ def test_the_scan_fires_on_the_shapes_it_claims_to_catch(source, should_fire):
     handed a clean equivalent, must not. Without this the scan can silently
     stop matching and the suite stays green."""
     tree = ast.parse(source)
-    hits = {c for c in _frame_writes(tree) if c in _INCLUSION_COLUMNS}
+    hits = {c for c in _frame_writes(tree) if c in _INCLUSION_COLUMNS or c == ROW_GROWTH}
     assert bool(hits) is should_fire, f"{source!r} -> {hits!r}"

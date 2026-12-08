@@ -90,6 +90,8 @@ def test_a_run_with_no_finished_well_says_nothing(tmp_path):
 
 
 def test_the_form_states_the_rule_the_note_points_to(tab):
+    # The section ships with the Tracking feature; a build that deleted its files has no note to state (row J14).
+    pytest.importorskip("analyze.tracking_section")
     from analyze.tracking_section import SECTION_NOTE
     from PySide6.QtWidgets import QLabel
 

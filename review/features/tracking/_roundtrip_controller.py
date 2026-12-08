@@ -37,6 +37,36 @@ log = logging.getLogger(__name__)
 #: The button's tooltip while nothing disables it.
 BUTTON_TIP = "Send one field's tracks to Motile Tracker to correct them there, and bring the corrections back."
 
+#: The QSettings key holding which editor the button leads with, beside ``tracking/motile_python``, and its two values.
+EDITOR_KEY = "tracking/editor"
+ALL_WELL = "all-well"
+MOTILE = "motile-tracker"
+#: What the default is: All-Well's own editor needs nothing installed.
+DEFAULT_EDITOR = ALL_WELL
+EDITOR_NAMES = {ALL_WELL: "All-Well", MOTILE: "Motile Tracker"}
+
+#: Why *Correct in All-Well…* is disabled while no editor is attached to :attr:`RoundTrip.editor_opener`.
+EDITOR_NOT_BUILT = "The in-app editor is not built yet."
+#: The button's tooltip while the in-app editor leads and nothing disables it.
+EDITOR_TIP = "Correct one field's tracks in All-Well, or in Motile Tracker from the menu."
+
+
+def editor_preference() -> str:
+    """The stored editor, :data:`ALL_WELL` or :data:`MOTILE`; anything else (unset, hand-edited) reads as the default."""
+    from core.app_settings import app_settings
+
+    value = app_settings().value(EDITOR_KEY, DEFAULT_EDITOR)
+    return value if value in EDITOR_NAMES else DEFAULT_EDITOR
+
+
+def set_editor_preference(editor: str) -> None:
+    from core.app_settings import app_settings
+
+    if editor not in EDITOR_NAMES:
+        raise ValueError(f"unknown editor {editor!r}")
+    app_settings().setValue(EDITOR_KEY, editor)
+
+
 #: A field with tracks that a correction can be about: a record-failed or skipped field has none.
 _FIELDS_WITH_TRACKS = ("tracked", "unverified", "stale")
 
@@ -224,6 +254,9 @@ class RoundTrip(QObject):
         self.state = "idle"
         self.launcher: Path | None = None
         self.process_factory = QProcess
+        #: What *Correct in All-Well…* calls with ``(well, fov)``. ``None`` until the in-app editor attaches itself here;
+        #: while it is ``None`` the action is disabled with :data:`EDITOR_NOT_BUILT` rather than doing nothing.
+        self.editor_opener = None
         #: The field the session is about and its bundle folder; ``None`` while ``idle``.
         self.well: str | None = None
         self.fov: str | None = None
@@ -342,8 +375,9 @@ class RoundTrip(QObject):
         """Set the button's tooltip when it is about to be shown, so it states why sending is disabled as of now."""
         if obj is self.button and event.type() == QEvent.ToolTip:
             self.ensure_check()
-            reason = disabled_reason(self.ctx, pick_target(self.ctx), self.check, self._session(), closing=self._closing())
-            self.button.setToolTip(reason or BUTTON_TIP)
+            target = pick_target(self.ctx)
+            reason = disabled_reason(self.ctx, target, self.check, self._session(), closing=self._closing())
+            self.button.setToolTip(self._button_tip(editor_preference(), self._editor_reason(target), reason))
         return False
 
     def _about_to_show(self) -> None:
@@ -361,11 +395,24 @@ class RoundTrip(QObject):
         self.menu.clear()
         label = (f"Correct {target.well} · field {target.fov} in Motile Tracker" if target
                  else "Correct tracks in Motile Tracker")
-        send = owned_action(self.menu, label)
-        send.setEnabled(reason is None)
-        send.setToolTip(reason or "")
-        if target is not None:
-            send.triggered.connect(lambda _=False, t=target: self.send_field(t.well, t.fov))
+        editor_label = (f"Correct {target.well} · field {target.fov} in All-Well…" if target
+                        else "Correct tracks in All-Well…")
+        editor_reason = self._editor_reason(target)
+        preferred = editor_preference()
+        # The preferred editor's action leads the menu and its reason is the button's tooltip; the other follows it.
+        for which in ((ALL_WELL, MOTILE) if preferred == ALL_WELL else (MOTILE, ALL_WELL)):
+            if which == ALL_WELL:
+                action = owned_action(self.menu, editor_label)
+                action.setEnabled(editor_reason is None)
+                action.setToolTip(editor_reason or "")
+                if target is not None and self.editor_opener is not None:
+                    action.triggered.connect(lambda _=False, t=target: self.open_editor(t.well, t.fov))
+            else:
+                action = owned_action(self.menu, label)
+                action.setEnabled(reason is None)
+                action.setToolTip(reason or "")
+                if target is not None:
+                    action.triggered.connect(lambda _=False, t=target: self.send_field(t.well, t.fov))
         if self.state in _SESSION_OPEN:
             owned_action(self.menu, "Cancel the Motile Tracker session").triggered.connect(
                 lambda _=False: self.cancel_session())
@@ -378,7 +425,37 @@ class RoundTrip(QObject):
             owned_action(self.menu, f"Discard corrections of {target.well} · field {target.fov}").triggered.connect(
                 lambda _=False, t=target, ids=discardable: self.discard_corrections(t.well, t.fov, ids))
         owned_action(self.menu, "Set Motile Tracker location…").triggered.connect(lambda _=False: self.choose_location())
-        self.button.setToolTip(reason or BUTTON_TIP)
+        for which in (ALL_WELL, MOTILE):
+            choice = owned_action(self.menu, f"Default editor: {EDITOR_NAMES[which]}")
+            choice.setCheckable(True)
+            choice.setChecked(preferred == which)
+            choice.triggered.connect(lambda _=False, w=which: self.choose_editor(w))
+        self.button.setToolTip(self._button_tip(preferred, editor_reason, reason))
+
+    def _editor_reason(self, target) -> str | None:
+        """Why *Correct in All-Well…* is disabled; ``None`` when it may be pressed."""
+        if self.editor_opener is None:
+            return EDITOR_NOT_BUILT
+        return None if target is not None else "There are no tracks to correct in the selected wells."
+
+    @staticmethod
+    def _button_tip(preferred: str, editor_reason: str | None, motile_reason: str | None) -> str:
+        """The button's tooltip: the reason its leading action is disabled, else what the button does."""
+        if preferred == ALL_WELL:
+            return editor_reason or EDITOR_TIP
+        return motile_reason or BUTTON_TIP
+
+    def choose_editor(self, editor: str) -> None:
+        """Store *editor* as the one the button leads with and rebuild the menu so it leads with it now."""
+        set_editor_preference(editor)
+        self.rebuild_menu()
+
+    def open_editor(self, well: str, fov: str) -> None:
+        """The slot of *Correct in All-Well…*: hand the field to the in-app editor, or say there is none."""
+        if self.editor_opener is None:
+            self._say(EDITOR_NOT_BUILT)
+            return
+        self.editor_opener(well, fov)
 
     def discard_corrections(self, well: str, fov: str, ids: list[str]) -> None:
         """The menu's *Discard corrections* slot: withdraw these operations through the one write path and say what went.

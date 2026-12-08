@@ -13,8 +13,8 @@ from core import phone_layout
 from ui import theme
 
 #: The viewer's parts, top to bottom, at a desk and on a phone. Every part is in both; only the order differs.
-DESK_ORDER = ("heading", "facts", "combos", "frame", "scrub", "strip", "edit", "relatives", "actions", "brightness")
-PHONE_ORDER = ("heading", "frame", "scrub", "strip", "edit", "relatives", "facts", "combos", "actions", "brightness")
+DESK_ORDER = ("heading", "facts", "combos", "frame", "legend", "scrub", "strip", "edit", "relatives", "actions", "brightness")
+PHONE_ORDER = ("heading", "frame", "legend", "scrub", "strip", "edit", "relatives", "facts", "combos", "actions", "brightness")
 
 #: A filmstrip thumbnail's side in pixels at a desk and on a phone (the shell's touch scaling is applied on top).
 DESK_THUMB_PX = 38

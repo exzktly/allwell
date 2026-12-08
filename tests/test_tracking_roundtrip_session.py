@@ -132,6 +132,9 @@ def _page(qtbot, tmp_path, *, selected=("A02",), prebuilt=None, **kwargs):
     ctx, _window, _frame, _bands = build_page(qtbot, "Tracking", ds.out_dir)
     ctx.state.dataset.in_dir = ds.in_dir                # load_dataset leaves it unset
     ctx.state.selection.selected_wells = set(selected)
+    from review.features.tracking._roundtrip_controller import MOTILE, set_editor_preference
+
+    set_editor_preference(MOTILE)                       # these cases are about the Motile Tracker action leading the button
     rt = ctx.widgets.get("_tr_roundtrip")
     rt.check = GOOD
     return ctx, rt, ds
@@ -159,7 +162,7 @@ def _actions(ctx):
 
 def _press_send(ctx):
     actions = _actions(ctx)
-    [text] = [t for t in actions if t.startswith("Correct ")]
+    [text] = [t for t in actions if t.startswith("Correct ") and t.endswith("in Motile Tracker")]
     actions[text].trigger()
 
 
@@ -525,7 +528,7 @@ def test_a_return_that_names_no_field_is_not_offered(qtbot, tmp_path):
 
 
 def _disabled_with(ctx, sentence):
-    send = [a for t, a in _actions(ctx).items() if t.startswith("Correct ")][0]
+    send = [a for t, a in _actions(ctx).items() if t.startswith("Correct ") and t.endswith("in Motile Tracker")][0]
     assert not send.isEnabled()
     assert send.toolTip() == sentence
     assert ctx.widgets.get("_tr_correct_btn").toolTip() == sentence
@@ -540,7 +543,7 @@ def test_sentence_5_names_the_open_field_whichever_field_is_the_target(qtbot, tm
     table = track_join.load_for(ctx, "B01").table
     ctx.state.feature_slice("tracking").focus = (
         "B01", int(table.loc[table["fov"].astype(str) == "002", "track_id"].iloc[0]))
-    assert [t for t in _actions(ctx) if t.startswith("Correct ")] == [SEND.format("B01", "002")]
+    assert [t for t in _actions(ctx) if t.startswith("Correct ") and t.endswith("in Motile Tracker")] == [SEND.format("B01", "002")]
     _disabled_with(ctx, sentence)
     assert rt.state == "open"
 
@@ -563,7 +566,7 @@ def test_a_failed_session_does_not_disable_sending_again(qtbot, tmp_path):
     ctx, rt, _ds, proc = _open_session(qtbot, tmp_path)
     proc.finished.emit(0, QProcess.NormalExit)
     assert rt.state == "failed"
-    send = [a for t, a in _actions(ctx).items() if t.startswith("Correct ")][0]
+    send = [a for t, a in _actions(ctx).items() if t.startswith("Correct ") and t.endswith("in Motile Tracker")][0]
     assert send.isEnabled()
 
 

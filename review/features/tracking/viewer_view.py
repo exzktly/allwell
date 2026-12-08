@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
 
 from core.worker_bridge import run_off_thread
 from review.data.cell_crop import normalise, outline
-from review.features.tracking import _film_load, _viewer_phone, film_compute
+from review.features.tracking import _film_load, _viewer_phone, film_compute, link_state_compute
 from review.features.tracking._film_load import Loaded
 from review.features.tracking._page_reads import chosen
 from ui import buttons, theme
@@ -80,6 +80,7 @@ _STRIP_EDGES = 2 * _STRIP_GAP
 
 EDIT_ROW_NAME = "TrackViewerEditRow"
 CARD_NAME = "TrackRelativeCard"
+LEGEND_NAME = "TrackLinkLegend"
 _PLACE = control.card("Track viewer")
 # The viewer's own inputs are built by the one control builder (``build_control``); it keeps no page state, so they
 # are never bound (``bind`` is only the spec's required name) and the viewer reads and writes them directly.
@@ -104,23 +105,49 @@ def popup_channels(ctx) -> list[str]:
     return chans
 
 
-def _compose(frame, crop, mask_crop, window) -> QImage:
-    """One frame of the track on show as a picture: *crop* in grey against *window*, with the nucleus outlined in
-    ``theme.Colors.cell_outline`` when the mask is there. The only place a frame of the track on show becomes pixels, so
-    a test can watch what is drawn (a relative's card is made by :func:`_paint` directly)."""
-    return _paint(frame, crop, mask_crop, window)
+#: The theme token each link state outlines the cell in (:mod:`link_state_compute`): ``cell_outline`` for a cell linked
+#: both ways, as it always was.
+LINK_INKS = {
+    link_state_compute.NEITHER: "cell_outline",
+    link_state_compute.NO_PARENT: "track_no_parent",
+    link_state_compute.NO_DAUGHTER: "track_no_daughter",
+    link_state_compute.BOTH: "track_no_parent_no_daughter",
+}
 
 
-def _paint(frame, crop, mask_crop, window) -> QImage:
-    """*crop* in grey against *window*, with the nucleus outlined when the mask is there."""
+def link_ink(state: str) -> str:
+    """The ``#RRGGBB`` outline of a cell in link *state*, read from the theme when asked."""
+    return getattr(theme.Colors, LINK_INKS[state])
+
+
+def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER) -> QImage:
+    """One frame of the track on show as a picture: *crop* in grey against *window*, with the nucleus outlined in the ink
+    of its link *state* (``cell_outline`` for a linked cell) when the mask is there. The only place a frame of the track on
+    show becomes pixels, so a test can watch what is drawn (a relative's card is made by :func:`_paint` directly)."""
+    return _paint(frame, crop, mask_crop, window, state)
+
+
+def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER) -> QImage:
+    """*crop* in grey against *window*, with the nucleus outlined in the ink of *state* when the mask is there."""
     grey = (normalise(crop, window) * 255.0).astype(np.uint8)
     rgb = np.stack([grey, grey, grey], axis=-1)
     if mask_crop is not None and np.shape(mask_crop) == rgb.shape[:2]:
-        ink = theme.Colors.cell_outline.lstrip("#")
+        ink = link_ink(state).lstrip("#")
         rgb[outline(mask_crop, frame.nucleus_id)] = [int(ink[i:i + 2], 16) for i in (0, 2, 4)]
     rgb = np.ascontiguousarray(rgb)
     h, w, _ = rgb.shape
     return QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+
+
+def _swatch(ink: str, px: int = 12) -> QPixmap:
+    """A legend swatch: a square outlined in *ink*, as the cell is, with nothing inside."""
+    pm = QPixmap(px, px)
+    pm.fill(QColor(theme.Colors.control))
+    p = QPainter(pm)
+    p.setPen(QPen(QColor(ink), 2))
+    p.drawRect(1, 1, px - 3, px - 3)
+    p.end()
+    return pm
 
 
 def _tile(px: int, *, hatched: bool = False) -> QPixmap:
@@ -186,11 +213,11 @@ class _FrameLabel(QLabel):
     def heightForWidth(self, w: int) -> int:  # noqa: N802 — Qt naming
         return max(FRAME_MIN_PX, w)
 
-    def set_image(self, image: QImage, caption: str, bar) -> None:
+    def set_image(self, image: QImage, caption: str, bar, tooltip: str = "") -> None:
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
         self._message = ""
         self.setText("")
-        self.setToolTip("")
+        self.setToolTip(tooltip)
         self.update()
 
     def set_message(self, text: str, *, dashed: bool = False) -> None:
@@ -318,6 +345,8 @@ class TrackViewer(QWidget):
         self._relatives = film_compute.Relatives(None, ())
         self._cards: list[_Card] = []
         self._card_bridge = None
+        #: ``(fov, timepoint, nucleus_id)`` to a link state, for the field on show (:meth:`_read_link_states`).
+        self._link_states: dict[tuple[str, str, int], str] = {}
         self._phone = _viewer_phone.is_phone()
         self._timer = QTimer(self)
         self._timer.setInterval(PLAY_MS)
@@ -385,6 +414,24 @@ class TrackViewer(QWidget):
 
         self._frame = _FrameLabel(self)
         self._sections["frame"] = self._frame
+
+        self._legend = QWidget(self)
+        self._legend.setObjectName(LEGEND_NAME)
+        lflow = FlowLayout(self._legend, 0, theme.Spacing.sm, theme.Spacing.xs)
+        for state in link_state_compute.STATES:
+            entry = QWidget(self._legend)
+            erow = QHBoxLayout(entry)
+            erow.setContentsMargins(0, 0, 0, 0)
+            erow.setSpacing(theme.Spacing.xs)
+            swatch = QLabel(entry)
+            swatch.setPixmap(_swatch(link_ink(state)))
+            erow.addWidget(swatch)
+            word = QLabel(link_state_compute.WORDS[state], entry)
+            word.setProperty("textRole", "help")
+            erow.addWidget(word)
+            entry.setToolTip(link_state_compute.MEANINGS[state])
+            lflow.addWidget(entry)
+        self._sections["legend"] = self._legend
 
         scrub = QWidget(self)
         self._scrub_lay = QVBoxLayout(scrub)
@@ -595,6 +642,28 @@ class TrackViewer(QWidget):
             return None
         return frame.fov, frame.timepoint, frame.nucleus_id
 
+    def state_of(self, frame) -> str | None:
+        """The link state of *frame*'s cell (:mod:`link_state_compute`), or ``None`` when the links were not read for it."""
+        return None if frame is None else self._link_states.get((frame.fov, frame.timepoint, frame.nucleus_id))
+
+    def current_state(self) -> str | None:
+        """The link state of the cell under the scrubber; ``None`` at a gap, with no track on show, or when unread."""
+        if not self._frames or not 0 <= self._pos < len(self._frames):
+            return None
+        return self.state_of(self._frames[self._pos])
+
+    def state_text(self, frame) -> str:
+        """The state of *frame*'s cell in words, with what it means: what the cell card and tooltips say beside the
+        colour. A cell whose links were not read says so, and is drawn in the ordinary outline."""
+        state = self.state_of(frame)
+        if state is None:
+            return "Links not read for this cell."
+        return f"{link_state_compute.WORDS[state]}. {link_state_compute.MEANINGS[state]}"
+
+    def legend(self) -> QWidget:
+        """The legend of the outline colours (one swatch and one name per link state)."""
+        return self._legend
+
     def position(self) -> int:
         return self._pos
 
@@ -716,12 +785,28 @@ class TrackViewer(QWidget):
         areas = [f.area_px for f in frames if f is not None]
         self._side = film_compute.window_side(float(np.nanmax(areas)) if areas and not np.all(np.isnan(areas)) else 0.0)
         self._loaded = {}
+        self._read_link_states(well)
         self._rebuild_thumbs()
         self._header(data, cells, track_id, first)
         self._fill_relatives(data, cells, track_id, raw)
         self._chain_tab_order()
         self._slider_sync()
         return True
+
+    def _read_link_states(self, well: str) -> None:
+        """The link state of every cell of the field on show, from the well's effective links (``WellTracks.links``) and
+        the field's first and last timepoint in the tracks record: never from the frames on screen."""
+        from review.data import track_join
+
+        shown = next((f for f in self._frames if f is not None), None)
+        self._link_states = {}
+        if shown is None:
+            return
+        tracks = track_join.load_for(self.ctx, well)
+        links = tracks.links
+        links = links[links["fov"].astype(str) == shown.fov]
+        bounds = link_state_compute.field_bounds(tracks.record, links)
+        self._link_states = link_state_compute.states_by_cell(links, bounds)
 
     def _raw_fields(self, well: str) -> dict[str, str]:
         """The field tokens as the archives and the edits file write them (``001``), by the normalised token the per-cell
@@ -801,7 +886,7 @@ class TrackViewer(QWidget):
             if frame is None:
                 self._mark_cards([card], f"Track #{rel_id} has no cell to show.")
             else:
-                button.setToolTip(f"Open track #{rel_id} at {frame.timepoint}")
+                button.setToolTip(f"Open track #{rel_id} at {frame.timepoint}\n{self.state_text(frame)}")
             self._cards_flow.addWidget(button)
         self._relatives_box.show()
         self._light_relatives()
@@ -907,8 +992,9 @@ class TrackViewer(QWidget):
                 self._mark_cards([card], hit.problem)
             elif window is not None:
                 card.problem = ""
-                card.button.setIcon(QIcon(QPixmap.fromImage(_paint(hit.frame, hit.crop, hit.mask_crop, window))))
-                card.button.setToolTip(f"Open track #{card.track_id} at {card.frame.timepoint}")
+                card.button.setIcon(QIcon(QPixmap.fromImage(_paint(hit.frame, hit.crop, hit.mask_crop, window,
+                                                            self.state_of(card.frame) or link_state_compute.NEITHER))))
+                card.button.setToolTip(f"Open track #{card.track_id} at {card.frame.timepoint}\n{self.state_text(card.frame)}")
 
     def _remember(self, loaded: Loaded, side: int | None = None) -> None:
         """Keep a read frame in the bounded cache, least recently used leaving first. A card's frame is kept under the
@@ -943,7 +1029,8 @@ class TrackViewer(QWidget):
             t = _Thumb(i, host)
             t.setFixedSize(px, px)
             t.setIconSize(QSize(px - 6, px - 6))
-            t.setToolTip(f"{self._timepoints[i]} · {self._time_text(i)}")
+            t.setToolTip(f"{self._timepoints[i]} · {self._time_text(i)}"
+                         + ("" if frame is None else f"\n{self.state_text(frame)}"))
             t.setIcon(QIcon(_tile(px, hatched=frame is None)))
             t.set_current(i == self._pos)
             t.clicked.connect(lambda _c=False, k=i: self.set_position(k))
@@ -1241,7 +1328,8 @@ class TrackViewer(QWidget):
             for i in (self._loaded if everything or done else new):
                 loaded = self._loaded.get(i)
                 if loaded is not None and loaded.crop is not None and i < len(self._thumbs):
-                    image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window)
+                    image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window,
+                                     self.state_of(loaded.frame) or link_state_compute.NEITHER)
                     self._thumbs[i].setIcon(QIcon(QPixmap.fromImage(image)))
         self._update_note()
         self._brightness_text()
@@ -1292,10 +1380,14 @@ class TrackViewer(QWidget):
         if loaded.crop is None:
             self._frame.set_message(loaded.problem)
             return
-        image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window)
+        state = self.state_of(loaded.frame)
+        image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER)
         bar = film_compute.scale_bar(self._um_per_px, self._side)
-        self._frame.set_image(image, f"{tp} · {self._time_text(self._pos)}",
-                              None if bar is None else (bar[0], bar[1], self._side))
+        caption = f"{tp} · {self._time_text(self._pos)}"
+        if state is not None and state != link_state_compute.NEITHER:
+            caption += f" · {link_state_compute.WORDS[state]}"      # the colour is never the only signal
+        self._frame.set_image(image, caption, None if bar is None else (bar[0], bar[1], self._side),
+                              self.state_text(loaded.frame))
 
     # ── actions ─────────────────────────────────────────────────────────────────────────────────────────────
 

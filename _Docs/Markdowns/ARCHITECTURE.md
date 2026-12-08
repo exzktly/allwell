@@ -2212,9 +2212,9 @@ well measured and *not tracked*, its record's status `skipped`, with the reason 
 host (run Bootstrap)*, and §6.2m describes how the pipeline launches the step in the env's interpreter. Readiness for tracking is
 `aw_track_env_ready`, defined in `services/remote_conda.py::TRACK_ENV_SHELL_HELPERS` and deliberately **not** part of
 `CONDA_ENV_SHELL_HELPERS`: that constant is inlined into every run's command by `_conda_env_guard`, where the command-line limit
-leaves no room for a helper most runs never call, so the tracking helper is meant to be appended to the guard of a run that
-tracks only. It calls `aw_cellpose_env_ready` and `aw_env_ready`, which the shared helpers define. Nothing in the tree appends it
-yet: the launch guard's use of it, and with it the supply of `--track_python`, is not built.
+leaves no room for a helper most runs never call, so `_conda_env_guard(selector, track=True)` appends it to the guard of a run
+that tracks only, and that guard supplies `--track_python` (§6.6). It calls `aw_cellpose_env_ready` and `aw_env_ready`, which the
+shared helpers define.
 
 Neither BTrack nor LapTrack is a dependency of any file. The BaSiC flat-field is a pure-numpy
 reimplementation (`pipeline.flatfield`), with no `jax`. `read_pipeline_info`

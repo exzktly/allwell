@@ -1736,8 +1736,10 @@ def _register_cache_projectors(registry: FeatureRegistry) -> None:
     the list without naming anything, so this stays the one place that knows
     what the list contains.
 
-    **Every registration here is unconditional except the track join, which
-    is made only when *registry* has the Tracking feature.** An earlier version
+    **Every registration here is unconditional except the two the Tracking
+    feature owns, the mask-edit projector (registered first, so every verdict
+    below judges the edited and created cells) and the track join, which
+    are made only when *registry* has the Tracking feature.** An earlier version
     of this paragraph said "a profile that strips a feature strips its
     projector with it", which was not true of the code beneath it: nothing here
     consulted the feature registry or the active profile, and each
@@ -1750,7 +1752,11 @@ def _register_cache_projectors(registry: FeatureRegistry) -> None:
     on disk. The track join is the one projector that is not an inclusion
     layer: it adds columns and decides no cell's inclusion, so a build without
     the Tracking feature loads a tracked dataset with no track columns and
-    leaves its ``out/tracks/`` folder untouched.
+    leaves its ``out/tracks/`` folder untouched. The mask-edit projector is
+    the one that does decide which cells count (a removed cell is excluded,
+    a created one is added), and it is registered only with the feature on
+    purpose: the edits are made in the Tracking page's editor, and a build
+    without that page reads the dataset as the run wrote it.
 
     **The curation projector is bound with ``note_change=False``.** It is
     writing onto a frame ``load_and_project`` created a moment ago, which
@@ -1774,6 +1780,14 @@ def _register_cache_projectors(registry: FeatureRegistry) -> None:
     )
 
     clear_cache_projectors()
+    # The mask edits of the Tracking feature, first of all: they change which cells exist and what their measurements
+    # are, and every verdict below judges those cells (the gating pass would otherwise never see a created cell, and
+    # would judge a reshaped one on its old numbers). Registered only when the registry has the Tracking descriptor; a
+    # build without it reads the dataset as the run wrote it.
+    if registry.get("Tracking") is not None:
+        register_cache_projector(_lazy_projector(
+            "review.features.tracking._mask_projector", "apply_mask_edits_to_cache"),
+            columns=_lazy_projector("review.features.tracking._mask_projector", "mask_edit_input_columns"))
     # Gating before curation, the order the gating pass itself uses: it writes
     # ``Included`` from the gates and then re-asserts the user's per-cell
     # overrides on top. The other way round, a reloaded well would lose every

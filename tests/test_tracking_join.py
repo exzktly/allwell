@@ -521,12 +521,14 @@ def test_the_projector_is_registered_only_when_the_registry_has_tracking():
         _register_cache_projectors(_Registry(False))
         absent = [p.__name__ for p in iter_cache_projectors()]
         assert "apply_tracks_to_cache" not in absent
+        assert "apply_mask_edits_to_cache" not in absent
         assert "apply_field_exclusions_to_cache" in absent    # the inclusion layers are unconditional
 
         _register_cache_projectors(_Registry(True))
         present = [p.__name__ for p in iter_cache_projectors()]
         assert present.count("apply_tracks_to_cache") == 1
-        assert [n for n in present if n != "apply_tracks_to_cache"] == absent
+        # the feature's two projectors are the only difference; the mask edits' is the first (test_tracking_mask_projector)
+        assert [n for n in present if n not in ("apply_tracks_to_cache", "apply_mask_edits_to_cache")] == absent
         (declared,) = [cols for fn, cols in iter_projector_declarations() if fn.__name__ == "apply_tracks_to_cache"]
         assert tuple(declared(None, "A01")) == ()
     finally:

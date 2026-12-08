@@ -210,7 +210,8 @@ def test_a_plate_opened_without_its_rows_reads_no_well_s_tracks_and_neither_does
     assert sorted(dataset.well_paths) == ["A01", "A02", "B01"]
     # the loader read the first wells' rows, met the budget, and registered the rest without rows; the cache projector
     # read tracks for the wells whose rows were read and for no other
-    assert joined == ["A01", "A02"] and calls == ["A01", "A02"]
+    # the track join and the mask-edit projector each ask the store's memo once per well they project
+    assert joined == ["A01", "A02"] and calls == ["A01", "A01", "A02", "A02"]
     assert "B01" not in dataset.cache
     before = (list(joined), list(calls))
     controller.tr_on_dataset_loaded(ctx)

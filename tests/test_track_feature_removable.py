@@ -353,6 +353,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_every_recursive_delete_goes_through_the_layer.py": "a table of ``(file, function)`` sites, read as data",
     "tests/test_export_menu_acts_on_its_own_card.py": "a list of page files; one that is not on disk is skipped",
     "tests/test_pixel_constants_only_move_down.py": "a table of file paths and counts, read as data",
+    "tests/test_row_cache_writers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
+                                       "Tracking file that is absent from disk, and no other",
     "tests/test_row_cache_readers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
                                        "feature file that is absent from disk, and no other",
     "tests/test_track_finished_note.py": "the one test that reads the section's note skips itself when "

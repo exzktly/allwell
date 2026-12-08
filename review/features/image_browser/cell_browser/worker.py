@@ -21,6 +21,7 @@ from review.features.image_browser.cell_browser.collect import CellDescriptor
 from widgets.lut_cmaps import resolve_channel_tint
 from review.data.cell_crop import bbox_for, display_window, normalise, outline
 from review.data.frame_load import load_frame_array, load_mask_array
+from review.data.mask_source import edit_frame_mask
 
 _logger = logging.getLogger("review")
 
@@ -80,7 +81,8 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     mask_full = load_mask_array(ctx, cache, desc.well, desc.tp_token, desc.fov)
     if mask_full is None:
         return None
-    mask_full = np.asarray(mask_full)
+    # The cell's outline and crop box follow the saved mask corrections (``review.data.mask_source``).
+    mask_full = np.asarray(edit_frame_mask(ctx, desc.well, desc.fov, desc.tp_token, mask_full))
     box = _bbox_for(mask_full, nid, _CROP_PAD_PX)
     if box is None:
         return None

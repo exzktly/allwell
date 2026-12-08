@@ -89,7 +89,7 @@ def test_the_full_profile_has_a_tracking_entry_that_names_the_page_s_files_and_t
         "review/features/tracking", "review/data/track_store.py", "review/data/track_join.py",
         "review/domain/track_edits.py", "review/domain/track_time.py", "review/persistence/track_edits.py",
         "review/domain/mask_edits.py", "review/persistence/mask_edits.py", "review/data/effective_mask.py",
-        "analyze/tracking_section.py", "analyze/tracking_controls.py"]
+        "review/data/effective_mask_source.py", "analyze/tracking_section.py", "analyze/tracking_controls.py"]
     assert entries[0]["tests"] == ["tests/test_tracking_*.py"]
     for path in entries[0]["paths"]:
         assert (REPO_ROOT / path).exists(), path

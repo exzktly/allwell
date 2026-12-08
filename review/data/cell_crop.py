@@ -119,6 +119,7 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
     the GUI thread, as the Cell Browser's loader does.
     """
     from review.data.frame_load import load_frame_array, load_mask_array
+    from review.data.mask_source import edit_frame_mask
 
     cache: dict = {}
     scan_misses: set = set()
@@ -126,6 +127,9 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
                                    use_tophat=use_tophat, scan_misses=scan_misses)
               for ch in channels}
     mask = load_mask_array(ctx, cache, well, tp, fov)
+    if mask is not None:
+        # Where the cell sits is where the saved mask corrections put it (``review.data.mask_source``).
+        mask = edit_frame_mask(ctx, well, fov, tp, mask)
     if mask is None:
         return CellCrops(problem=f"No segmentation mask was found for {well}, field {fov}, "
                                  f"timepoint {tp}, so the cell cannot be located.")

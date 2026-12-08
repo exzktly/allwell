@@ -1642,6 +1642,7 @@ def build_feature_registry(profile=None) -> FeatureRegistry:
     for key, factory in _SUPPORT_SERVICES.items():
         registry.register_service(key, factory, owner=key.split(".", 1)[0])
     _register_cache_projectors(registry)
+    _register_mask_source(registry)
     return registry
 
 
@@ -1844,6 +1845,29 @@ def _register_cache_projectors(registry: FeatureRegistry) -> None:
         register_cache_projector(_lazy_projector(
             "review.data.track_join", "apply_tracks_to_cache"),
             columns=lambda ctx, label: ())
+
+
+def _register_mask_source(registry: FeatureRegistry) -> None:
+    """Tell the image pages which label image to draw (``review.data.mask_source``).
+
+    With the Tracking feature in the build the source applies a well's saved mask corrections; without it none is
+    registered, so Segmentation, the Image Table, the Cell Browser and the cell crops draw the run's own masks. Cleared
+    first, like the projectors, so repeated app construction in a process cannot leave a stale one behind. The hooks
+    resolve their module on first call, as every hook here does.
+    """
+    from review.data import mask_source
+
+    mask_source.clear_mask_source()
+    if registry.get("Tracking") is None:
+        return
+
+    def _edit(ctx, well, fov, tp, original):
+        return _import_attr("review.data.effective_mask_source", "edit_frame")(ctx, well, fov, tp, original)
+
+    def _signature(ctx, well):
+        return _import_attr("review.data.effective_mask_source", "signature")(ctx, well)
+
+    mask_source.register_mask_source(_edit, _signature)
 
 
 def attach_feature_state(state, registry: FeatureRegistry | None = None) -> None:

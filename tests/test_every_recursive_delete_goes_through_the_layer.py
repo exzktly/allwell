@@ -39,11 +39,6 @@ _RM_SHELL = re.compile(r"(?<![\w./-])rm\s+(?:-[A-Za-z-]*\s+)*-[A-Za-z]*[rR]|-exe
 from tests._track_build import keep  # noqa: E402
 
 EXEMPT: dict[tuple[str, str], str] = {
-    ("pipeline/tracking_launch.py", "remove_well_files"):
-        "removes only what the tracking step staged for one well: each staging entry is found by the whole file name of "
-        "one of that well's four tracking files (``__aw_tmp_<name>.*``, the name glob-escaped, so A1's cannot match "
-        "A10's), inside the tracks folder the pipeline was handed; the launcher runs on the host, where the delete "
-        "layer's remote half does not exist",
     # ── remote ────────────────────────────────────────────────────────────────────────────────────────────────────
     ("services/remote_commands.py", "_batch_driver_snippet"):
         "the node-side driver's `rm -rf --one-file-system -- in` of the run's own input directory, a fixed name under "

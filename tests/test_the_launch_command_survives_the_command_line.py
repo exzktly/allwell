@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from services import remote_commands as rc
-from services.remote_transport import CommandTooLong
+from services.remote_transport import AW_TRACK_PY_ARG, CommandTooLong
 from services.remote_commands import (
     UNPACK_FAILED_EXIT,
     pack_for_login_shell,
@@ -44,9 +44,9 @@ def _run_dir(i: int) -> str:
 
 
 #: What a tracked run adds to the pipeline's own argument list on the host: ``--track`` and its companions, and the
-#: host's interpreter as the unquoted shell expansion ``_remote_quote`` lets through (row D2).
+#: host's interpreter as the one unquoted word `--track_python="$AW_TRACK_PY"` ``_remote_quote`` lets through (row D2).
 _TRACK_ARGS = ["--track", "greedy_nodiv", "--track_model", "general_2d", "--track_no_drift",
-               "--track_interval_min", "30", "--track_python", '"$AW_TRACK_PY"']
+               "--track_interval_min", "30", AW_TRACK_PY_ARG]
 
 
 def _the_reported_batched_launch(aliases: int = 0, track: bool = False) -> str:
@@ -104,7 +104,7 @@ def test_the_whole_windows_command_line_stays_under_the_limit(aliases, track):
     blank, 0 / 1 / 21 earlier attempts (the most the journal can name), with and without every tracking flag and the
     tracking guard (``track=True``), and measures the whole line: ssh, its options, the host and the command. Measured: 834
     characters, 588 of them the command (830 and 584 in one case, a shorter checksum), in all six cases (the script is
-    20,906 to 24,575 bytes; the command holds
+    20,906 to 24,591 bytes; the command holds
     its path and its checksum, so it differs between cases by the digits' count at most). The old line was 7,294 /
     7,350 / 8,110 untracked at 0 / 1 / 21 aliases, 7,386 / 7,438 / 8,202 with the tracking flags, and about 8,500
     packed with the guard, past the transport's own cap of 8,000, where the launch raised ``CommandTooLong``. The
@@ -134,8 +134,8 @@ def test_the_whole_windows_command_line_stays_under_the_limit(aliases, track):
 
 def test_the_single_shot_launch_with_tracking_still_packs_under_the_cap():
     """The single-shot launch is still one packed command on the line (``RemoteRunner``), so it has to fit
-    ``MAX_COMMAND_LINE`` with every tracking flag and the tracking guard (``track=True``). Measured here: 6,444 packed
-    without tracking and 7,100 with it, against 8,000, for a pipeline argv of a real run's length (47 options)
+    ``MAX_COMMAND_LINE`` with every tracking flag and the tracking guard (``track=True``). Measured here: 6,472 packed
+    without tracking and 7,128 with it, against 8,000, for a pipeline argv of a real run's length (47 options)
     and the upload-overlap sentinel, which is the longest shape."""
     from services.remote_transport import MAX_COMMAND_LINE
 

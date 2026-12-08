@@ -115,7 +115,9 @@ def remove_well_files(tracks_dir: Path, well: str) -> None:
         (tracks_dir / name).unlink(missing_ok=True)
         for staging in tracks_dir.glob("__aw_tmp_" + glob.escape(name) + ".*"):
             if staging.is_dir():
-                with swallow(f"removing the staging folder {staging}"):     # best effort, as the unlinks beside it
+                # Best effort, like the unlinks beside it, but logged as a warning: a folder that cannot be removed (or
+                # that `safe_rmtree` refuses) is left behind, and that must be visible in the log, not only at DEBUG.
+                with swallow(f"removing the staging folder {staging}", level=logging.WARNING):
                     safe_rmtree(staging, inside=tracks_dir)
             else:
                 staging.unlink(missing_ok=True)

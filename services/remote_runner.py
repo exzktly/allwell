@@ -1103,7 +1103,7 @@ class RemoteRunner:
         if self.track_requested:
             # The interpreter the launch guard resolved on the host, never one of ours (decision 12: the run's
             # address is computed from the local argument list, which does not carry it).
-            out += ["--track_python", AW_TRACK_PY_ARG]
+            out.append(AW_TRACK_PY_ARG)
         if suppress_run_check:
             out.append("--no_run_check")
         # The wells' stored registration, sent from this computer (``services.remote_registration``).

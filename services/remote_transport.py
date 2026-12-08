@@ -71,10 +71,12 @@ def _fmt_secs(s: float) -> str:
 #: can know, so ``conda run -p`` must read it from the shell rather than from the argv.
 AW_PREFIX_ARG = '"$AW_PREFIX"'
 
-#: The other: the interpreter the launch guard resolved for the tracking step (``AW_TRACK_PY``, empty when the host's
-#: tracking environment is not ready), given to ``--track_python``. Single-quoted it would reach the host as the
-#: literal ``$AW_TRACK_PY``, and the host would look for an interpreter of that name.
-AW_TRACK_PY_ARG = '"$AW_TRACK_PY"'
+#: The other: the whole ``--track_python`` argument, with the interpreter the launch guard resolved for the tracking step
+#: (``AW_TRACK_PY``, empty when the host's tracking environment is not ready). One word, flag and value together: as two
+#: words an empty value is an empty argument, which older conda's ``conda run`` joins unquoted and so loses, leaving
+#: ``--track_python`` with the next flag as its value. Single-quoted it would reach the host as the literal
+#: ``$AW_TRACK_PY``, and the host would look for an interpreter of that name.
+AW_TRACK_PY_ARG = '--track_python="$AW_TRACK_PY"'
 
 
 def _remote_quote(s: str) -> str:

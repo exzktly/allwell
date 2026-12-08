@@ -19330,11 +19330,12 @@ timepoints counted at two precisions, and nothing in its tables says so.
 
 A run that tracks (`--track`, `remote_conda.runs_tracking`) has the guard resolve one more thing, for every kind of
 selector: `_conda_env_guard(selector, track=True)` ends by asking `aw_track_env_ready` about the Cellpose env and exports
-`AW_TRACK_PY`, that env's python when it is ready for tracking and empty when it is not, with a note saying so. It never
+`AW_TRACK_PY`, that env's python when it is ready for tracking and empty when it is not, with a note saying so and why (`$AW_NOT_READY`). It never
 exits and never touches the guard's own failure: an environment that cannot track leaves the well measured, and the
 launcher marks it not tracked (`pipeline/tracking_launch.py`). `RemoteRunner._build_remote_argv` records
-`track_requested` beside `env_selector` and appends `--track_python "$AW_TRACK_PY"` (`remote_transport.AW_TRACK_PY_ARG`,
-the second argument `_remote_quote` passes through unquoted) to the host's argument list only, never to the local one
+`track_requested` beside `env_selector` and appends `--track_python="$AW_TRACK_PY"` as one word (`remote_transport.AW_TRACK_PY_ARG`,
+which `_remote_quote` passes through unquoted; one word because an empty value sent as a separate argument is lost by older
+conda's `conda run`, which joins its arguments unquoted) to the host's argument list only, never to the local one
 the run's address comes from. The `track` keyword is threaded through `_compose_remote_cmd`, `_compose_driver_cmd` and
 the two hand-over bodies, and the four call sites pass `track_requested`; `tests/test_track_remote_guard.py` runs the
 guard under bash and drives each site.

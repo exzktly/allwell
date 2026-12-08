@@ -319,6 +319,29 @@ def test_the_exchange_writers_scratch_folder_is_removed_with_the_well_and_a_neig
     assert edits.is_file(), "the user's corrections were removed with the step's files"
 
 
+def test_a_staging_folder_that_cannot_be_removed_is_a_warning_and_the_rest_is_still_removed(
+        tmp_path, monkeypatch, caplog):
+    """The removal is best effort, but a folder left behind has to be visible in the log (WARNING), not only at
+    DEBUG where nobody reads it, and the well's own files beside it are still removed."""
+    tracks = tmp_path / "tracks"
+    tracks.mkdir()
+    stuck = tracks / "__aw_tmp_A1_exchange.zip.geff-x1y2"
+    stuck.mkdir()
+    links = tracks / "A1_links.csv.gz"
+    links.write_text("x")
+
+    def refuse(path, **kw):
+        raise OSError(errno.EBUSY, "device or resource busy")
+
+    monkeypatch.setattr("util.safe_delete.safe_rmtree", refuse)
+    with caplog.at_level(logging.DEBUG):
+        tl.remove_well_files(tracks, "A1")
+    [record] = [r for r in caplog.records if "removing the staging folder" in r.getMessage()]
+    assert record.levelno == logging.WARNING and str(stuck) in record.getMessage()
+    assert record.exc_info and record.exc_info[0] is OSError
+    assert stuck.is_dir() and not links.exists()
+
+
 # (6) the remote refusal -----------------------------------------------------------------------------------------------
 
 

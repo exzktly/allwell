@@ -454,13 +454,14 @@ def _conda_env_guard(selector: EnvSelector, *, track: bool = False) -> str:
 
 
 #: What a run that tracks adds to the end of the launch guard (``track=True``): the interpreter the tracking step runs
-#: under, or none. No double quote of its own, because the guard is embedded in double-quoted strings by its callers.
+#: under, or none. It uses double quotes freely: every caller either runs the guard as it is or hands the whole script
+#: to ``shlex.quote`` or ``pack_for_login_shell``, so no quote in it is ever read by an enclosing string.
 _TRACK_RESOLVE = (
     'AW_TRACK_PY=""\n'
     '_aw_tp="$(aw_env_prefix __CELLPOSE_ENV__)"\n'
     'if aw_track_env_ready "$_aw_tp"; then AW_TRACK_PY="$_aw_tp/bin/python"\n'
-    'else echo "[remote] note: tracking is not available on $(hostname): wells will be measured and not tracked. '
-    'Run Analyze, Remotes, Bootstrap."\n'
+    'else echo "[remote] note: tracking is not available on $(hostname): wells will be measured and not tracked '
+    '($AW_NOT_READY). Run Analyze, Remotes, Bootstrap."\n'
     'fi\n'
     'export AW_TRACK_PY'
 ).replace("__CELLPOSE_ENV__", CELLPOSE_CONDA_ENV)

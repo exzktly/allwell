@@ -1436,8 +1436,14 @@ def _manual_column_rows(heading: str) -> list[tuple[str, str, str, str]]:
     text = (Path(__file__).resolve().parents[1] / "_Docs" / "Markdowns" / "README_WellViewer.md").read_text(encoding="utf-8")
     start = text.index(f"#### {heading}\n")
     end = text.index("\n#### ", start + 1)
-    row = re.compile(r"^\| `(\w+)` \| (\w+) \| ([^|]+?) \| ([^|]+?) \|$", re.MULTILINE)
-    return row.findall(text[start:end])
+    section = text[start:end]
+    row = re.compile(r"^\| `([^`]+)` \| (\w+) \| ([^|]+?) \| ([^|]+?) \|$", re.MULTILINE)
+    rows = row.findall(section)
+    # every table line that is not a header or a separator must have been read as a row, whatever its name holds
+    body = [line for line in section.splitlines()
+            if line.startswith("| ") and not line.startswith("| Column ") and not line.startswith("|---")]
+    assert len(body) == len(rows), [line for line in body if not row.match(line)]
+    return rows
 
 
 def test_the_manual_s_column_tables_are_what_describe_columns_says():

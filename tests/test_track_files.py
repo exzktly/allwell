@@ -149,7 +149,7 @@ def test_merge_plates_carries_a_renamed_wells_tracks_inside_the_files_and_in_the
             tile_max_cells=record["parameters"]["tile_max_cells"]), fov
     assert [line for line in logs if "cell tracks" in line] == [CARRIED]
     assert [line for line in logs if "exchange" in line] == [
-        "The exchange files of 1 renamed well(s) were not carried; export them again from the Tracking page."]
+        "The exchange files of 1 renamed well(s) were not carried; their tracks are kept, and the exchange file can be made again by running the well with Track cells."]
     assert not (dest / "out" / ".aw_roundtrip").exists()
 
 

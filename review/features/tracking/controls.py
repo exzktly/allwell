@@ -163,15 +163,6 @@ LINES_TIP = ("The most single tracks drawn, a random sample that stays the same 
              "track. 0 draws no single track.")
 
 SPECS: tuple[ControlSpec, ...] = (
-    # ── the band: what the Lineage view draws (Channel and Property are the Traces view's two controls) ──
-    ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(), bind="lineage",
-                options=_lineage_options, visible=_lineage, tooltip=LINEAGE_TIP, registry="_tr_lineage_cb"),
-    ControlSpec(id="colour_by", kind=k.SEGMENTED, label="Color by", place=k.band(), bind="colour_by",
-                options=(Option("measurement", "Property"), Option("none", "None")), visible=_lineage,
-                tooltip=COLOUR_BY_TIP, registry="_tr_colour_by_seg"),
-)
-
-SPECS: tuple[ControlSpec, ...] = (
     # ── the band: the Lineage view's choice of lineage comes first, then Channel and Property (the Traces view's two
     #    controls, shown in the Lineage view too), the Traces view's own, and the Lineage view's Color by ──
     ControlSpec(id="lineage", kind=k.CHOICE, label="Lineage", place=k.band(), bind="lineage",

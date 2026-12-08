@@ -81,7 +81,8 @@ DRIFT = row_check(
 INTERVAL = replace(row_text(
     "analyze_track_interval", "Frame interval (min)", "analyze.track_interval_min", _TRACK,
     placeholder="from the data", disabled=_off,
-    tooltip="Minutes between timepoints. Blank takes it from the acquisition record, else the images' timestamps."),
+    tooltip="Minutes between timepoints. Used only when the acquisition record and the timepoint labels give no "
+            "time; blank leaves it to them, and without any, durations are in frames."),
     max_width=theme.Metrics.form_column_w)
 
 SPECS: tuple[ControlSpec, ...] = (TRACK_ON, LINKING, MODEL, DRIFT, INTERVAL)

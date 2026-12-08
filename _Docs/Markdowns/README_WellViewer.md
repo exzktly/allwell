@@ -746,8 +746,8 @@ well under two spellings). *Validate* checks the tables against the grid record 
 
 Tracking runs only on a remote host, and the app bundle leaves the tracking software out on purpose (a local run's
 TensorFlow cannot hold its requirements), so there is nothing to install on the computer that runs All-Well in order to
-track cells or to read tracks. What a host needs is installed by **Bootstrap** (**Analyze ▸ Run on ▸ Manage…**, select the
-host, **Bootstrap**), the button that installs the pipeline. After the Cellpose environment is in place, Bootstrap:
+track cells or to read tracks. What a host needs is installed by **Bootstrap…** (the **Manage…** button beside **Run on**,
+select the host, **Bootstrap…**), the button that installs the pipeline. After the Cellpose environment is in place, Bootstrap:
 
 1. installs the tracking packages (`requirements-remote-tracking.txt`) into the host's `allwell-cellpose` environment, as a step
    of its own: if it fails, the log says so and names the log file on the host, the Cellpose environment stays complete and
@@ -757,7 +757,7 @@ host, **Bootstrap**), the button that installs the pipeline. After the Cellpose 
 3. runs a short self-test that links a small synthetic movie in each of the *Greedy* and *Optimised (ILP)* modes, and keeps its
    result for the next run to read.
 
-A host bootstrapped before tracking existed picks all of this up the next time you press **Bootstrap**. The pipeline asks the
+A host bootstrapped without tracking picks all of this up the next time you press **Bootstrap…**. The pipeline asks the
 host whether its tracking environment is ready; if it is not, the plate is still analysed and each well is marked as not
 tracked. *Optimised (ILP)* uses an open-source solver, so nothing that needs a licence is installed. The size and time of the
 install, and the GPU time and memory that tracking takes at your cell density, have not been measured on a real host here.
@@ -2138,8 +2138,8 @@ so. **Linking** chooses *Greedy* (links each cell to its best match and allows d
 (never splits a track) or *Optimised (ILP)* (solves the whole well at once, which is slower); **Model** chooses *General 2D* or
 *Cell Tracking Challenge*, the pretrained model that scores how likely two cells in neighbouring timepoints are the same cell;
 **Correct stage drift** estimates the shift of the whole field between timepoints from the masks and removes it before linking;
-**Frame interval (min)** is the minutes between timepoints and, when blank, is read from the acquisition record, else from the
-images' timestamps. The four boxes under **Track cells** are greyed until it is ticked.
+**Frame interval (min)** is the minutes between timepoints, used only when neither the acquisition record's clock nor the
+hours in the timepoint labels give them (blank leaves it to those, and without any the page works in frames). The four boxes under **Track cells** are greyed until it is ticked.
 Wells already analysed are not tracked; to track them, choose **Redo it** for wells that already have output (the run log says
 how many wells that applies to before uploading).
 
@@ -3010,9 +3010,9 @@ recently. The log line for a folder the automatic clean-up kept says the same.
 │                              end, and which of those held no cells
 ├── .aw_settings/, .aw_complete/  ← the settings each well was made under, and
 │                              a seal on each well whose output is whole
-├── tracks/                 ← cell tracks, when Track cells was ticked on a remote run:
+├── tracks/                 ← cell tracks, when a remote run tracked the cells:
 │                              <well>_links / _tracks / _exchange / _record, and your
-│                              corrections in <well>_edits.json (see Cell tracking)
+│                              corrections in <well>_edits.json
 ├── provenance.jsonl        ← the dataset's history (see below)
 └── (transient tmp_<well>/  ← deleted on success)
 ```
@@ -8109,11 +8109,11 @@ whichever segmenter the plate used, as a separate process started when each well
 It does not run in a local run, and it does not run for nanowell arrays: the **Track cells** box is greyed, with its
 reason, while **Run on** is Local or **Plate type** is **Nanowell array**.
 
-The host must have been bootstrapped (**Analyze ▸ Run on ▸ Manage…**, then **Bootstrap**; see *Tracking cells over time
-(remote runs)* under Install). Bootstrap installs the tracking packages into the `allwell-cellpose` environment, fetches the
+The host must have been bootstrapped (the **Manage…** button beside **Run on**, then **Bootstrap…**; see *Tracking cells
+over time (remote runs)* under Install). Bootstrap installs the tracking packages into the `allwell-cellpose` environment, fetches the
 linking model's weights onto the host's own disk (a run never downloads them) and runs a short self-test. A host whose
 tracking environment is not ready still analyses the plate: each well is measured and marked as skipped, with the reason
-in its record, and the run log says so once. Only wells the run itself processes are tracked. A well that already has
+in its record, and the run log says so. Only wells the run itself processes are tracked, and a well in which no cell was found has no tracking record at all. A well that already has
 output is skipped by the run and so is never tracked; to track it, choose **Redo it** under **If a well already has
 output**, or name it under **Force these wells**. The run log says, before uploading, how many such wells there are. A
 tracked run cannot add to a well part-way, so a resume of one goes well by well: every well finished under these settings
@@ -8138,7 +8138,8 @@ the well, and a well whose tracking files did not all arrive is not counted as d
 - `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, the frame
   interval), each field's status (tracked, skipped or failed, with the reason), its drift, how many cells were linked and
   not, and what every column means. A well the run did not track holds a record that says so and why, and no other file.
-- `<WELL>_edits.json` — your corrections (below). The run never writes or deletes it.
+- `<WELL>_edits.json` — your corrections (below). A tracking run never writes or deletes it; the Datasets tools may
+  (see *The Datasets tools and tracks*).
 
 `pipeline_info.json` also gains a `tracking` block saying what the run asked for. Review joins the per-well files to the
 per-cell table when it loads it, so every cell carries its `track_id`, `parent_track_id`, `root_track_id`, `generation`,
@@ -8203,8 +8204,8 @@ view is open. Every group statistic takes the **well** as the unit: a group's va
 across a pool of its cells, so a well of 20 cells counts as much as one of 2. Lengths are shown in micrometres when the
 acquisition record gives one pixel size that is the same at every timepoint, otherwise in pixels; durations are shown in
 hours when the frame interval is known, otherwise in frames, and a box that sets a length of time is in the same unit. The
-interval is taken from the acquisition record's clock, else from the timepoint labels, else from **Frame interval (min)**
-on the Analyze form.
+interval is taken from the acquisition record's clock, else from the hours in the timepoint labels, and only as a last
+resort from the value typed in **Frame interval (min)** on the Analyze form (the record keeps that value, or none).
 
 When some selected wells have no usable tracks (not tracked, skipped, failed, out of date or unreadable) and others do,
 the page draws the others, names the left-out wells and why in a notice, in the status line and in the figure's first caption
@@ -8249,8 +8250,8 @@ top-hat output) choose the picture, **min** and **max** type a display range and
 scrubber with step-back, play and step-forward buttons moves through the track, and a filmstrip shows every frame of it;
 a timepoint in which the track has no cell is a named placeholder, never a black square. Under the filmstrip, a track that
 has a parent or daughters shows a card for each (`Parent #<id>`, `Daughter #<id>`); pressing a card focuses that track, and the
-card to look at next is lit at the track's first or last frame. **Open in Segmentation** opens the field at the current
-timepoint in the Image Browser, and **Pop out** puts the viewer in a window of its own. The scrubber and the Traces
+card to look at next is lit at the track's first or last frame. **Open in Segmentation** (only in a build that has the
+Image Browser) opens the field at the current timepoint in the Image Browser, and **Pop out** puts the viewer in a window of its own. The scrubber and the Traces
 view's cursor follow each other. Images load off the main window, and an image that cannot be found is named in the viewer.
 
 #### Correcting tracks with Motile Tracker
@@ -8259,22 +8260,22 @@ Tracking is not perfect, and All-Well has no track editor of its own. Correction
 program, and brought back: **Correct tracks** on the Tracking page's band sends one field out, you correct it there, and
 **Send back to All-Well** returns the result.
 
-*Install Motile Tracker once* into an environment of its own (it needs Python 3.11 or later and its own versions of numpy
-and Qt, so it cannot share All-Well's):
+*Install Motile Tracker once* into an environment of its own (Motile Tracker itself requires Python 3.11 or later and its own versions of numpy and Qt, so it cannot share
+All-Well's):
 
 ```sh
 conda create -n motile python=3.11
 conda activate motile
-python -m pip install motile-tracker
+python -m pip install motile-tracker==5.0.1
 ```
 
 Then open the **Correct tracks** menu, choose **Set Motile Tracker location…** and pick that environment's Python
 (`…/envs/motile/bin/python`, or `python.exe` on Windows). All-Well asks that Python which versions of `motile-tracker`,
-`funtracks`, `geff` and `napari` it holds, and says what it found; a different version of Motile Tracker from the one the
-round trip was checked with is allowed, with a warning that names the checked version. Until the check passes, the send
+`funtracks`, `geff` and `napari` it holds, and says which version of `motile-tracker` it found; a different version of Motile Tracker from the one the
+round trip was checked with (the one pinned above) is allowed, with a warning that names the checked version. Until the check passes, the send
 action is disabled and its tooltip says why. It is also disabled when no selected well has tracks, when the field's tracks
-are out of date, when the well's images (`in/<WELL>.zip` and `<WELL>_out.zip`) are not on this computer, while another field
-is open in Motile Tracker or has a return waiting, and for a movie too long to number (see the limits below).
+are out of date, when the well's images (`in/<WELL>.zip` and `<WELL>_out.zip`) are not on this computer, while any session
+is open in Motile Tracker or has a return waiting (this field's included), and for a movie too long to number (see the limits below).
 
 *The round trip.*
 
@@ -8302,16 +8303,20 @@ Applied corrections are stored as operations in `<WELL>_edits.json` and applied 
 well is read: the tracks, lineages and every figure change, the cells carry `track_edited`, and the Table gains its
 **Corrected** column. An operation that no longer applies, because the field was tracked again or its images changed, is
 reported and left out. **Discard corrections of** *well* **· field** *field* in the **Correct tracks** menu (shown when the
-field has any) removes that field's corrections and returns it to what tracking found; it asks nothing first and cannot be
+field has any and has no session open or return waiting) removes that field's corrections and returns it to what tracking found; it asks nothing first and cannot be
 undone except by correcting the field again. Each session's files stay in `out/.aw_roundtrip/` until its return is applied
-or discarded.
+or discarded; the folder of a session that was cancelled or failed is kept, and may be deleted by hand.
 
 #### The Datasets tools and tracks
 
-Merge Plates and Subset carry a well's track files with the well (Merge Plates renames them in step with a renamed well).
+Merge Plates and Subset carry a well's track files with the well. Merge Plates renames them in step with a renamed well,
+except that the well's `_exchange.zip` (which names the well inside it) is not carried for a renamed well, and the log says
+so.
 Subset does so only when it takes nothing from inside a well, because a timepoint, field or channel cut changes what the
 tracks were made from; it says which wells' tracks it left out. **Concatenate** makes a new movie, so tracks are not
-carried and the log says so for each well that had them; run the result with **Track cells** to track it. **Validate &
+carried and the log says so for each well that had them; run the result with **Track cells** to track it. Concatenating in
+place deletes the tracking files of every well it appended to, `<WELL>_edits.json` (your corrections) included, and removes the
+`tracking` block of `pipeline_info.json` when no tracked well is left. **Validate &
 Repair** reports each well's track files (present, not tracked and why, out of date, unverified because the archive is
 missing, orphaned, or without a record) and repairs nothing; tracking findings are never errors.
 

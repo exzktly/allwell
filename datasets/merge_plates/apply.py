@@ -434,7 +434,7 @@ def _carry_plate_tracks(plan: PlateMergePlan, emit) -> dict | None:
         left = renamed_exchange_wells(source.out_dir, well_map)
         if left:
             emit(f"The exchange files of {len(left)} renamed well(s) were not carried; "
-                 "export them again from the Tracking page.")
+                 "their tracks are kept, and the exchange file can be made again by running the well with Track cells.")
     note = tracking_merge_note(carried_blocks)
     if note:
         emit(note)

@@ -637,7 +637,9 @@ def test_the_traces_time_axis_choice_is_short_and_its_tooltip_says_what_each_cho
     """The Traces band's five controls and its Correct tracks button asked for about 930 px and the desk's window gives it
     916, so the band wrapped to two rows (120 px where it reserves 64). The user's decision: a narrower control, nothing
     collapsed. The Time axis choice reads *Real time* and *Since birth*, 180 px wide where *Acquisition time* made it 219
-    (measured in the app's own fonts), and its tooltip carries the full wording. That the band is one row at 916 px is
+    (measured in the app's own fonts), and its tooltip carries the full wording; the Tracks choice reads *Whole movie*
+    and *Born in movie*, because a dataset with no frame interval labels its Shortest track box in frames, which is wider
+    than in hours, and the band was 8 px short with the Time axis alone. That the band is one row at 916 px is
     measured on the built application, which this minimal shell is not (its fonts and its inspector's tabs are not the
     app's, and a phone moves the band into the Controls sheet): ``test_every_page_renders`` runs
     ``_layout_checks.band_is_one_row`` on ``Tracking/Traces`` and on its Display page at the desk, and
@@ -651,6 +653,8 @@ def test_the_traces_time_axis_choice_is_short_and_its_tooltip_says_what_each_cho
     qtbot.waitExposed(window)
     for key in ("_tr_channel_cb", "_tr_metric_cb", "_tr_x_seg", "_tr_tracks_cb", "_tr_min_steps_spin", "_tr_correct_btn"):
         assert ctx.widgets.get(key).isVisibleTo(window), key
+    tracks = ctx.widgets.get("_tr_tracks_cb")
+    assert [tracks.itemText(i) for i in range(tracks.count())] == ["All tracks", "Whole movie", "Born in movie"]
     seg = ctx.widgets.get("_tr_x_seg")
     assert [seg.segmentText(i) for i in range(seg.count())] == ["Real time", "Since birth"]
     assert seg.toolTip().startswith("Real time: x is the acquisition time") and "Since birth: each track" in seg.toolTip()

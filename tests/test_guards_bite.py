@@ -6705,19 +6705,20 @@ def test_wrapped_buttons_check_lets_a_gallery_of_picture_cards_wrap_and_nothing_
 
 
 def test_clipped_text_flags_a_wrapped_label_whose_widest_word_is_wider_than_the_label(qtbot):
-    """A word-wrapped label breaks at spaces and at a zero-width space and nowhere else, so a path with no space in it
-    is cut off at the label's edge however many lines the rest takes (K4's "A01.zip is not in /long/folder/path", 765 px
-    in a 334 px frame). The same sentence with a zero-width space after each ``/`` breaks there and is clean, and a
-    label of short words is clean."""
+    """A word-wrapped label breaks at spaces, after a hyphen or a slash and at a zero-width space (measured in Qt: not
+    after an underscore or a dot), so a folder name made of underscores is cut off at the label's edge however many lines
+    the rest takes (K4's "A01.zip is not in <folder>" was drawn 765 px wide in a 334 px frame). The same sentence with a
+    zero-width space after each underscore breaks there and is clean, and a label of short words is clean."""
     from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
     from tests import _layout_checks as lc
 
-    path = "/Users/someone/Experiments/2024/plate_17/in_images/day_three"
+    path = "/Users/someone/an_experiment_folder_named_with_underscores_and_no_spaces_at_all/day_three"
     win = QWidget()
     qtbot.addWidget(win)
     label = QLabel(f"The images for A01 were not found: A01.zip is not in {path}.", win)
     label.setWordWrap(True)
+    label.setFixedWidth(200)             # a layout that cannot give the label its longest word's width (a sheet, a column)
     QVBoxLayout(win).addWidget(label)
     win.resize(200, 400)
     win.show()
@@ -6725,7 +6726,7 @@ def test_clipped_text_flags_a_wrapped_label_whose_widest_word_is_wider_than_the_
         QApplication.processEvents()
     found = lc.clipped_text(win)
     assert [f.check for f in found] == ["text"] and "breaks only at spaces" in found[0].detail, [str(f) for f in found]
-    label.setText(label.text().replace("/", "/\u200b"))
+    label.setText(label.text().replace("_", "_\u200b"))
     for _ in range(3):
         QApplication.processEvents()
     assert lc.clipped_text(win) == []

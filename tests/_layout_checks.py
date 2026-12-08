@@ -134,13 +134,15 @@ def clipped_text(window: QWidget) -> list[Finding]:
                     need = fm.boundingRect(0, 0, max(room.width(), 1), 10_000, int(Qt.TextWordWrap), text).height()
                     if need > room.height() + WRAPPED_SLACK_PX:
                         found.append(Finding("text", _name(w), f"wrapped text needs {need}px, has {room.height()}px: {text[:40]!r}"))
-                    # A label breaks its text at spaces and at a zero-width space, and nowhere else: a word wider than the
-                    # label is cut off at the label's edge however many lines the rest takes, and the height above, which
-                    # Qt computes for the lines it could make, says nothing of it.
-                    word = max(re.split(r"[\s\u200b]+", text), key=lambda part: fm.horizontalAdvance(part))
+                    # A label breaks its text at spaces, after a hyphen or a slash and at a zero-width space (measured:
+                    # not after an underscore or a dot): a piece wider than the label is cut off at the label's edge
+                    # however many lines the rest takes, and the height above, which Qt computes for the lines it could
+                    # make, says nothing of it.
+                    pieces = [piece for part in re.split(r"[\s\u200b]+", text) for piece in re.split(r"(?<=[/-])", part)]
+                    word = max(pieces, key=lambda piece: fm.horizontalAdvance(piece))
                     if fm.horizontalAdvance(word) > room.width() + TEXT_SLACK_PX:
                         found.append(Finding("text", _name(w), f"word {fm.horizontalAdvance(word)}px wide in {room.width()}px "
-                                                               f"and a label breaks only at spaces: {word[:40]!r}"))
+                                                               f"and a label breaks only at spaces, hyphens and slashes: {word[:40]!r}"))
                 elif room.width() > 0 and _widest_line(fm, text) > room.width() + TEXT_SLACK_PX:
                     found.append(Finding("text", _name(w), f"text {_widest_line(fm, text)}px wide in {room.width()}px: {text[:40]!r}"))
             elif isinstance(w, QAbstractButton) and w.text() and w.width() > 0:

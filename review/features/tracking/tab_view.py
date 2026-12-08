@@ -11,7 +11,7 @@ own them; this module builds the places they go.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget
 
 from review.features.export.service import export_cell_data_from
@@ -20,6 +20,7 @@ from review.features.tracking import controls, renderer, table_view
 from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
+from ui import theme
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, render_band, render_rows
 from widgets.control_band import ControlBand
@@ -74,28 +75,6 @@ def _pick_row(ctx, well: str, track_id: int) -> None:
     """A row the user selected in the Table: focus its track (the track's first timepoint), unless it is already the one."""
     if ctx.state.feature_slice("tracking").focus != (well, track_id):
         trc.set_focus(ctx, well, track_id)
-
-
-class _ReadWhenFirstShown(QObject):
-    """Collect the page's wells the first time the page is on screen.
-
-    The page is built lazily, while the tab change that chooses it runs, and its ``on_activate`` hook runs before the
-    page is visible: the collection a hidden page skips (``controller.tr_recompute``) was skipped, and nothing asked
-    again, so a page opened with wells already selected stayed on "Reading tracks…" until the selection changed. With no
-    wells selected there is nothing to read, and the page is left as it was.
-    """
-
-    def __init__(self, ctx, page: QWidget) -> None:
-        super().__init__(page)
-        self._ctx = ctx
-        page.installEventFilter(self)
-
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
-        if event.type() == QEvent.Show:
-            st = self._ctx.state.feature_slice("tracking")
-            if st is not None and st.data is None and st.bridge is None and self._ctx.state.selection.selected_wells:
-                trc.tr_on_activate(self._ctx)
-        return False
 
 
 def build_tracking_tab(ctx, parent: QWidget) -> None:
@@ -173,6 +152,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     status.setWordWrap(True)
     status.setProperty("textRole", "help")
     status.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+    status.setContentsMargins(theme.Metrics.page_inset, 0, 0, 0)       # every Review page's inset (ui.theme.Metrics)
     reg.register("_tr_status", status)
     layout.addWidget(status)
 
@@ -188,7 +168,6 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     # The page's own area, never its band: phone layout lends the band to its Controls sheet, which hides it while the
     # page is on screen, and judged by the band the page would skip every read a selection asked for.
     reg.register("_tr_page_visible", plot_area.isVisible)
-    _ReadWhenFirstShown(ctx, plot_area)
     refresh_controls()
     round_trip = reg.get_or_none("_tr_roundtrip")
     if round_trip is not None:

@@ -58,6 +58,7 @@ from ui import buttons, theme
 from ui.controls import spec as control
 from ui.controls.build import build_control
 from widgets.flow_layout import FlowLayout
+from widgets.overflow_row import OverflowRow
 
 log = logging.getLogger(__name__)
 
@@ -305,6 +306,15 @@ class TrackViewer(QWidget):
 
     # ── building ────────────────────────────────────────────────────────────────────────────────────────────
 
+    @staticmethod
+    def _pair(label: str, parent: QWidget) -> tuple[QWidget, QHBoxLayout]:
+        """A caption and the room for the control that follows it, as one widget a flow keeps on one line."""
+        host = QWidget(parent)
+        row = QHBoxLayout(host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(QLabel(label, host))
+        return host, row
+
     def _build(self) -> None:
         self._lay = QVBoxLayout(self)
         self._lay.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.sm, theme.Spacing.sm)
@@ -316,6 +326,7 @@ class TrackViewer(QWidget):
         row.setContentsMargins(0, 0, 0, 0)
         self._title = QLabel("Track", heading)
         self._title.setProperty("textRole", "sectionHeading")
+        self._title.setWordWrap(True)         # a long heading wraps beside Clear focus rather than widening the sheet
         row.addWidget(self._title, 1)
         self._clear_btn = buttons.default("Clear focus", heading)
         self._clear_btn.setToolTip("Stop following this track: its highlight and this viewer go")
@@ -328,46 +339,52 @@ class TrackViewer(QWidget):
         self._facts.setProperty("textRole", "help")
         self._sections["facts"] = self._facts
 
+        # Channel and Source are two pairs in a flow, so that a sheet narrower than both (the unfolded Duo's, 374 px)
+        # puts the second pair on a second line instead of scrolling the whole sheet sideways.
         combos = QWidget(self)
-        crow = QHBoxLayout(combos)
-        crow.setContentsMargins(0, 0, 0, 0)
-        crow.addWidget(QLabel("Channel", combos))
-        self._channel, _ = build_control(_CHANNEL, combos)
+        crow = FlowLayout(combos, 0, theme.Spacing.sm, theme.Spacing.xs)
+        channel_pair, channel_row = self._pair("Channel", combos)
+        self._channel, _ = build_control(_CHANNEL, channel_pair)
         self._channel.currentIndexChanged.connect(self._on_choice)
-        crow.addWidget(self._channel)
-        crow.addSpacing(theme.Spacing.sm)
-        crow.addWidget(QLabel("Source", combos))
-        self._source, _ = build_control(_SOURCE, combos)
+        channel_row.addWidget(self._channel)
+        crow.addWidget(channel_pair)
+        source_pair, source_row = self._pair("Source", combos)
+        self._source, _ = build_control(_SOURCE, source_pair)
         for name in SOURCES:
             self._source.addItem(name, name)
         self._source.setToolTip("Raw: the unprocessed input frame.\n"
                                 "Corrected: the pipeline's top-hat output (raw where a field was not corrected).")
         self._source.currentIndexChanged.connect(self._on_choice)
-        crow.addWidget(self._source)
-        crow.addStretch(1)
+        source_row.addWidget(self._source)
+        crow.addWidget(source_pair)
         self._sections["combos"] = combos
 
         self._frame = _FrameLabel(self)
         self._sections["frame"] = self._frame
 
         scrub = QWidget(self)
-        srow = QHBoxLayout(scrub)
+        self._scrub_lay = QVBoxLayout(scrub)
+        self._scrub_lay.setContentsMargins(0, 0, 0, 0)
+        self._scrub_lay.setSpacing(theme.Spacing.xs)
+        controls = QWidget(scrub)
+        self._scrub_row = srow = QHBoxLayout(controls)
         srow.setContentsMargins(0, 0, 0, 0)
-        self._back_btn = buttons.icon_button("chevron-left", "Step back one frame", scrub)
+        self._scrub_lay.addWidget(controls)
+        self._back_btn = buttons.icon_button("chevron-left", "Step back one frame", controls)
         self._back_btn.clicked.connect(lambda: self.set_position(self._pos - 1))
-        self._play_btn = buttons.icon_button("play", "Play the track, one frame every quarter of a second", scrub)
+        self._play_btn = buttons.icon_button("play", "Play the track, one frame every quarter of a second", controls)
         self._play_btn.clicked.connect(self.toggle_play)
-        self._fwd_btn = buttons.icon_button("chevron-right", "Step forward one frame", scrub)
+        self._fwd_btn = buttons.icon_button("chevron-right", "Step forward one frame", controls)
         self._fwd_btn.clicked.connect(lambda: self.set_position(self._pos + 1))
         for b in (self._back_btn, self._play_btn, self._fwd_btn):
             srow.addWidget(b)
-        self._slider = QSlider(Qt.Horizontal, scrub)
+        self._slider = QSlider(Qt.Horizontal, controls)
         self._slider.setRange(0, 0)
         self._slider.valueChanged.connect(self.set_position)
         srow.addWidget(self._slider, 1)
         self._position = QLabel("", scrub)
         self._position.setProperty("textRole", "help")
-        srow.addWidget(self._position)
+        srow.addWidget(self._position)          # beside the slider at a desk, under it on a phone (_arrange)
         self._sections["scrub"] = scrub
 
         strip = QWidget(self)
@@ -418,18 +435,19 @@ class TrackViewer(QWidget):
         self._relatives_box.hide()
         self._sections["relatives"] = self._relatives_box
 
-        actions = QWidget(self)
-        FlowLayout(actions)
+        # One line at any width, what does not fit in a ⋯ menu (``widgets.overflow_row``): a row of actions that wraps no
+        # longer reads as one row of choices, and the unfolded Duo's sheet is narrower than the two together.
+        actions = OverflowRow(self, theme.Spacing.xs)
         # Out to the field (row K3): built only in a build that has the Segmentation page's service.
         self._open_btn = None
         if self.ctx.features.service("image_browser.show_cell") is not None:
             self._open_btn = buttons.default("Open in Segmentation", actions)
             self._open_btn.clicked.connect(self.open_in_segmentation)
-            actions.layout().addWidget(self._open_btn)
+            actions.add(self._open_btn, keep=True)
         self._pop_btn = buttons.default("Pop out", actions)
         self._pop_btn.setToolTip("Show this viewer in a window of its own")
         self._pop_btn.clicked.connect(self.pop_out)
-        actions.layout().addWidget(self._pop_btn)
+        actions.add(self._pop_btn)
         self._sections["actions"] = actions
 
         bright = QWidget(self)
@@ -439,23 +457,27 @@ class TrackViewer(QWidget):
         self._brightness.setWordWrap(True)
         self._brightness.setProperty("textRole", "help")
         bvl.addWidget(self._brightness)
-        brow = QHBoxLayout()
-        brow.addWidget(QLabel("min", bright))
-        self._lo_edit, _ = build_control(_LOW, bright)
+        # The two limits and Auto are a flow, as Channel and Source are: the row that did not fit the unfolded Duo's
+        # 374 px sheet moves Auto to a second line instead of scrolling the whole sheet sideways.
+        brow_host = QWidget(bright)
+        brow = FlowLayout(brow_host, 0, theme.Spacing.sm, theme.Spacing.xs)
+        lo_pair, lo_row = self._pair("min", brow_host)
+        self._lo_edit, _ = build_control(_LOW, lo_pair)
         self._lo_edit.setMaximumWidth(theme.Metrics.num_field_w)
         self._lo_edit.editingFinished.connect(self._on_typed)
-        brow.addWidget(self._lo_edit)
-        brow.addWidget(QLabel("max", bright))
-        self._hi_edit, _ = build_control(_HIGH, bright)
+        lo_row.addWidget(self._lo_edit)
+        brow.addWidget(lo_pair)
+        hi_pair, hi_row = self._pair("max", brow_host)
+        self._hi_edit, _ = build_control(_HIGH, hi_pair)
         self._hi_edit.setMaximumWidth(theme.Metrics.num_field_w)
         self._hi_edit.editingFinished.connect(self._on_typed)
-        brow.addWidget(self._hi_edit)
-        self._auto_btn = buttons.default("Auto", bright)
+        hi_row.addWidget(self._hi_edit)
+        brow.addWidget(hi_pair)
+        self._auto_btn = buttons.default("Auto", brow_host)
         self._auto_btn.setToolTip("Go back to one range for the whole track")
         self._auto_btn.clicked.connect(self._auto_range)
         brow.addWidget(self._auto_btn)
-        brow.addStretch(1)
-        bvl.addLayout(brow)
+        bvl.addWidget(brow_host)
         self._sections["brightness"] = bright
 
         self._pad = QWidget(self)
@@ -469,6 +491,15 @@ class TrackViewer(QWidget):
             self._lay.addWidget(self._sections[name])
         self._lay.addWidget(self._pad)
         self._phone = phone
+        # On a phone the inspector's slot already pads its page by a margin on each side, and a second one here is 12 px of
+        # the unfolded Duo's 350 px viewport that the Open in Segmentation button and its ⋯ need.
+        sm = 0 if phone else theme.Spacing.sm
+        self._lay.setContentsMargins(sm, theme.Spacing.xs, sm, theme.Spacing.sm)
+        # The position text beside the slider takes the room a touch-sized slider needs on a narrow sheet (the unfolded
+        # Duo's left the slider 15 px wide), so on a phone it goes on a line of its own under the controls.
+        self._scrub_row.removeWidget(self._position)
+        self._scrub_lay.removeWidget(self._position)
+        (self._scrub_lay if phone else self._scrub_row).addWidget(self._position)
         self._flow_host.setVisible(not phone)
         self._row_host.setVisible(phone)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded if phone else Qt.ScrollBarAlwaysOff)
@@ -495,7 +526,11 @@ class TrackViewer(QWidget):
     def _fit_strip(self) -> None:
         px = _viewer_phone.thumb_px(self._phone)
         if self._phone:
-            self._scroll.setFixedHeight(px + _STRIP_EDGES + self._scroll.horizontalScrollBar().sizeHint().height())
+            # The row is as tall as its thumbnails are drawn, which is more than *px* where the touch sizes put a floor
+            # under a button taller than the side the viewer asked for (82 px for a 66 px thumbnail on the unfolded
+            # Duo): a strip made *px* tall scrolled down by the difference.
+            row = max(px, self._row_host.minimumSizeHint().height()) if self._thumbs else px
+            self._scroll.setFixedHeight(row + _STRIP_EDGES + self._scroll.horizontalScrollBar().sizeHint().height())
             return
         width = max(self._scroll.viewport().width(), px)
         rows = max(1, (self._flow.heightForWidth(width) + _STRIP_GAP) // (px + _STRIP_GAP)) if self._thumbs else 1
@@ -728,6 +763,7 @@ class TrackViewer(QWidget):
         for label, rel_id, last in wanted:
             button = buttons.tool_button(self._cards_host)
             button.setObjectName(CARD_NAME)
+            button.setProperty("galleryCard", True)      # a picture card in a gallery that wraps, not a command in a row
             button.setText(f"{label} #{rel_id}")
             button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             button.setIcon(QIcon(_tile(px)))
@@ -1288,8 +1324,7 @@ class TrackViewer(QWidget):
             return
         from review.core import inspector_service
 
-        inspector_service.show_detail(self.ctx, self, "Track", anchor=self.ctx.widgets.get_or_none("_tr_card"),
-                                      fill=True)
+        inspector_service.show_detail(self.ctx, self, "Track", anchor=self.ctx.widgets.get_or_none("_tr_card"))
 
 
 class TrackViewerWindow(QDialog):

@@ -37,6 +37,9 @@ def build_table(parent: QWidget, on_pick: Callable[[str, int], None]) -> QTableW
     """An empty table: whole rows are selected, nothing is edited, a click on a header sorts, and a row the user selects
     calls ``on_pick(well, track_id)``."""
     table = QTableWidget(0, 0, parent)
+    # Fourteen columns are wider than a phone: the table scrolls sideways inside itself and keeps its header
+    # (``tests._layout_checks.SCROLLS_SIDEWAYS``), as a table of that width must.
+    table.setProperty("scrollsSideways", True)
     header = table.horizontalHeader()
     header.setSectionResizeMode(QHeaderView.Interactive)
     header.setHighlightSections(False)
@@ -70,6 +73,16 @@ def selected_key(table: QTableWidget) -> tuple[str, int] | None:
     return (str(key[0]), int(key[1])) if key else None
 
 
+def fit_headers(table: QTableWidget) -> None:
+    """Every column at least as wide as its own header (the text, its padding, the heavier weight the theme draws headings
+    in, and the sort arrow): ``resizeColumnsToContents`` sizes a column for its cells and a short cell under a long
+    heading cut the heading ("Net displacement (px)" in 161 px)."""
+    header = table.horizontalHeader()
+    for i in range(table.columnCount()):
+        if header.sectionSize(i) < header.sectionSizeHint(i):
+            header.resizeSection(i, header.sectionSizeHint(i))
+
+
 def fill_table(table: QTableWidget, data: table_compute.TrackTable | None) -> None:
     """Show *data*'s header and rows (nothing, with ``None``), keeping the column the user sorted by."""
     header = table.horizontalHeader()
@@ -97,6 +110,7 @@ def fill_table(table: QTableWidget, data: table_compute.TrackTable | None) -> No
         else:
             header.setSortIndicator(-1, Qt.AscendingOrder)
         table.setSortingEnabled(True)
+        fit_headers(table)
     finally:
         table.blockSignals(blocked)
 

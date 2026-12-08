@@ -816,6 +816,37 @@ def test_plots_get_220_points_per_row_of_axes_and_their_own_height_back(qapp):
     assert canvas.minimumHeight() == 150
 
 
+def test_a_height_a_page_pinned_is_the_floor_phone_layout_builds_on_and_not_overwritten(qapp):
+    """A page that pins its canvas taller than ``rows * PLOT_ROW_PT`` (Tracking's stacked Divisions and Motility, which
+    need 15 and 23 inches) after phone layout first looked at the canvas had the pin replaced by the first look's
+    minimum or the rows' share on the next resize: a 1,656 px pin became 990 and the figure, drawn for 15 inches,
+    was squeezed into 10."""
+    from types import SimpleNamespace
+
+    from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+    from matplotlib.figure import Figure
+
+    from ui.phone_shell import PhoneShell
+    from widgets.canvas import pin_min_height, release_min_height
+
+    fig = Figure()
+    for i in range(3):
+        fig.add_subplot(3, 1, i + 1)
+    canvas = FigureCanvasQTAgg(fig)
+    shell = SimpleNamespace(pt=lambda p: int(p * 2), _swipe_plot_area=lambda _c, _on: None)
+    PhoneShell.size_canvas(shell, canvas, True)                  # the first look: no minimum of its own
+    assert canvas.minimumHeight() == 3 * 440
+    pin_min_height(canvas, 1656)
+    PhoneShell.size_canvas(shell, canvas, True)                  # a resize, or a draw that found the rows changed
+    assert canvas.minimumHeight() == 1656
+    release_min_height(canvas)
+    PhoneShell.size_canvas(shell, canvas, True)
+    assert canvas.minimumHeight() == 3 * 440, "the rows' share is back once the page lets go"
+    pin_min_height(canvas, 2000)
+    PhoneShell.size_canvas(shell, canvas, False)                 # phone layout off: the pin is the page's, so it stays
+    assert canvas.minimumHeight() == 2000
+
+
 def test_a_matplotlib_toolbar_shown_in_phone_layout_is_hidden(qapp, app_sheet):
     from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
     from matplotlib.figure import Figure

@@ -32,6 +32,19 @@ MARKS = ("Bar: the mean of the wells' medians, ± SD across wells (n = 1). Large
          "tracks; n is the number of tracks.")
 
 
+@pytest.fixture(autouse=True)
+def _the_figures_rc_the_app_pins():
+    """Figures drawn against the rc values the app pins (``startup.mpl_rc``): a machine whose site ``matplotlibrc`` says
+    ``figure.dpi: 200`` (this container's does) halves every figure's inches, and a figure under ``NARROW_IN`` is laid out
+    as a phone's."""
+    import matplotlib
+
+    from startup import mpl_rc
+
+    with matplotlib.rc_context(mpl_rc.APP_RC):
+        yield
+
+
 @pytest.fixture(autouse=False)
 def clean_memo():
     from review.data import track_store
@@ -535,7 +548,8 @@ def test_a_narrow_figure_stacks_its_three_column_panels_and_a_wide_one_puts_them
     for width in (4.5, 10.0):
         fig = Figure(figsize=(width, 6.0))
         renderer.draw_motility(fig, data, groups, colours={"G": "#112233"}, labels=labels)
-        top = [ax for ax in fig.axes if ax.get_title(loc="left") in ("Speed", "Straightness", "Displacement")]
+        # A narrow figure writes the unit in each title ("Speed (px/h)") instead of turning a label on its side.
+        top = [ax for ax in fig.axes if ax.get_title(loc="left").startswith(("Speed", "Straightness", "Displacement"))]
         lefts = {round(ax.get_position().x0, 3) for ax in top}
         heights[width] = renderer.motility_height(fig, labels.caption, 1)
         assert len(lefts) == (1 if width == 4.5 else 3)

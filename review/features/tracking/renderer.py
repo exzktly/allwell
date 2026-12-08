@@ -18,11 +18,13 @@ every pixel, so positions become pixels at the moment of a click.
 from __future__ import annotations
 
 import math
+import re
 import textwrap
 from dataclasses import dataclass, field
 
 import numpy as np
 
+from core import phone_layout
 from review.features.tracking import caption_compute
 from ui import theme
 
@@ -371,7 +373,7 @@ def _column_label(name: str, note: str | None, line: str | None, width: int) -> 
 
 
 def _dot_panel(ax, kind: str, shown, data, colours, values, group_values, notes, labels, hits, ink, fg, *,
-               specks=False) -> None:
+               specks=False, width: int | None = None) -> None:
     """One value per well as a large point and each group's value as a bar, one column per drawn group.
 
     *kind* names the panel in each artist's ``gid`` (``cycle`` or ``fraction``). A well with no value in a cycle panel
@@ -401,15 +403,38 @@ def _dot_panel(ax, kind: str, shown, data, colours, values, group_values, notes,
                 for i, (track, token) in enumerate(zip(c.track_ids, c.first_timepoints)):
                     hits.append(Hit((well, track), ax, np.array([[sx[i], c.lengths[i]]]), (token,)))
     ax.set_xticks(range(len(shown)))
-    ax.set_xticklabels([_column_label(name, notes.get(name), labels.group_lines.get(name), NOTE_WIDTH[kind])
+    ax.set_xticklabels([_column_label(name, notes.get(name), labels.group_lines.get(name), width or NOTE_WIDTH[kind])
                         for name in shown], fontsize=theme.PlotType.caption)
     ax.set_xlim(-0.6, len(shown) - 0.4)
     ax.grid(False, axis="x")
     mark_column_names(ax)
 
 
-def _steps_panel(ax, shown, data, colours, labels, fg, ink) -> None:
+def _spread_names(ax, names: list) -> None:
+    """Move group names written at the ends of curves that end close together apart, so none is written over another:
+    each name is lifted or dropped (in points) until the ones below it are a line of text clear."""
+    if len(names) < 2:
+        return
+    fig = ax.figure
+    ax.relim()
+    ax.autoscale_view()
+    low, high = ax.get_ylim()
+    if high <= low:
+        return
+    height_px = ax.get_position().height * fig.get_figheight() * fig.dpi
+    gap_pt = theme.PlotType.small * 1.35
+    pt_per_px = 72.0 / fig.dpi
+    placed = sorted((((y - low) / (high - low) * height_px * pt_per_px, ann) for y, ann in names), key=lambda t: t[0])
+    last = None
+    for natural, ann in placed:
+        pos = natural if last is None or natural - last >= gap_pt else last + gap_pt
+        ann.xyann = (ann.xyann[0], pos - natural)
+        last = pos
+
+
+def _steps_panel(ax, shown, data, colours, labels, fg, ink, *, narrow: bool = False) -> None:
     """Divisions per starting cell, cumulative: a thin step line per well, a thick one per group named at its end."""
+    ends = []
     for name in shown:
         colour = colours[name]
         for well in data.group_wells[name]:
@@ -421,56 +446,95 @@ def _steps_panel(ax, shown, data, colours, labels, fg, ink) -> None:
         if curve is not None:
             _weighted(ax.plot(curve[0], curve[1], color=colour, lw=GROUP_PT, zorder=3,
                               gid=f"group:steps:{name}")[0], GROUP_PT)
-            _paired_name(ax.annotate(name, (curve[0][-1], curve[1][-1]), xytext=(5, 0), textcoords="offset points",
-                                     va="center", fontsize=theme.PlotType.small, color=_name_ink(ax, colour),
-                                     fontweight="bold", annotation_clip=False, gid=f"end:{name}"), ax, colour)
+            ann = ax.annotate(name, (curve[0][-1], curve[1][-1]), xytext=(5, 0), textcoords="offset points",
+                              va="center", fontsize=theme.PlotType.small, color=_name_ink(ax, colour),
+                              fontweight="bold", annotation_clip=False, gid=f"end:{name}")
+            _paired_name(ann, ax, colour)
+            ends.append((curve[1][-1], ann))
     ax.margins(x=0.0)
     low, high = ax.get_xlim()
     ax.set_xlim(low, high + 0.22 * (high - low))
-    _ink(ax.text(0.98, 0.03, "Thick: group mean of wells · thin: wells", transform=ax.transAxes, ha="right",
+    _spread_names(ax, ends)
+    note = "Thick: group mean of wells · thin: wells"
+    _ink(ax.text(0.98, 0.03, "\n".join(textwrap.wrap(note, 20)) if narrow else note, transform=ax.transAxes, ha="right",
                  fontsize=theme.PlotType.small, color=ink, gid="note:steps"), muted=True)
     _ink(ax.set_xlabel(labels.x_time, color=fg))
-    _ink(ax.set_ylabel("Divisions per starting cell (cumulative)", color=fg))
+    if not narrow:
+        _ink(ax.set_ylabel("Divisions per starting cell (cumulative)", color=fg))
 
 
-def draw_divisions(fig, data, groups, *, colours: dict, labels: DivisionsLabels) -> list[Hit]:
+#: A Divisions figure narrower than ``NARROW_IN`` (a phone's) stacks its three panels in one column, as the Traces figure
+#: stacks its own, laid out in inches for its own height: the room above the first panel for its title, one panel's height,
+#: the gap under a panel (its column names or x label, then the next title), and the room under the last for its column
+#: names. ``DIVISIONS_NARROW_CHARS`` is the characters a column's name and note are broken to there.
+DIVISIONS_TOP_IN, DIVISIONS_PANEL_IN, DIVISIONS_GAP_IN, DIVISIONS_FOOT_IN = 0.7, 3.2, 1.2, 1.0
+DIVISIONS_NARROW_CHARS = 9
+
+
+def divisions_height(fig, caption, warns: bool = False) -> float | None:
+    """The Divisions figure's height in inches when it is narrow (three panels stacked), else ``None`` (the card's own)."""
+    if not traces_narrow(fig):
+        return None
+    block = sum(len(w) for w in _wrapped(fig, caption, warns))
+    return (DIVISIONS_TOP_IN + 3 * DIVISIONS_PANEL_IN + 2 * DIVISIONS_GAP_IN + DIVISIONS_FOOT_IN
+            + CAPTION_LINE_IN * block + 0.3)
+
+
+def draw_divisions(fig, data, groups, *, colours: dict, labels: DivisionsLabels, height_in: float | None = None) -> list[Hit]:
     """Draw the Divisions view onto *fig* and return a :class:`Hit` per single-cycle point.
 
-    Three panels side by side, each one question: the cell-cycle length, one column per group (a large point per well
-    at its median, a small point per complete cycle, the group's mean ± SD of the wells' medians as a bar); the
-    divisions over time; and the fraction of the cells present at the first timepoint that divided. *data* is
-    :class:`divisions_compute.DivisionsData`, *groups* ``[(name, [wells])]`` and *colours* each group's colour by name.
-    A group with no usable well is not drawn. The caller ends the redraw with the style pass.
+    Three panels side by side (one column on a figure narrower than ``NARROW_IN``), each one question: the cell-cycle
+    length, one column per group (a large point per well at its median, a small point per complete cycle, the group's
+    mean ± SD of the wells' medians as a bar); the divisions over time; and the fraction of the cells present at the first
+    timepoint that divided. *data* is :class:`divisions_compute.DivisionsData`, *groups* ``[(name, [wells])]`` and
+    *colours* each group's colour by name. A group with no usable well is not drawn. The caller ends the redraw with the
+    style pass.
     """
     fig.clear()
     shown = [name for name, _wells in groups if name in data.group_wells]
     wrapped = _wrapped(fig, labels.caption, labels.warns)
     block = sum(len(w) for w in wrapped)
-    grid = fig.add_gridspec(1, 3, left=0.08, right=0.985, top=0.90, bottom=min(0.17 + 0.026 * block, 0.6),
-                            wspace=0.42, width_ratios=(1.1, 1.1, 1.1))
-    ax_cycle, ax_steps, ax_fraction = (fig.add_subplot(grid[i]) for i in range(3))
+    stacked = traces_narrow(fig)
+    total = (height_in or divisions_height(fig, labels.caption, labels.warns)) if stacked else fig.get_figheight()
+    unit = BASE_HEIGHT_IN / total if stacked else 1.0
+    if stacked:
+        bottom_in = DIVISIONS_FOOT_IN + 0.3 + CAPTION_LINE_IN * block
+        grid = fig.add_gridspec(3, 1, left=0.2, right=0.96, top=1 - DIVISIONS_TOP_IN / total, bottom=bottom_in / total,
+                                hspace=DIVISIONS_GAP_IN / DIVISIONS_PANEL_IN)
+        ax_cycle, ax_steps, ax_fraction = (fig.add_subplot(grid[i]) for i in range(3))
+        _margins(fig, left=0.2, right=0.96, top=1 - DIVISIONS_TOP_IN / total, bottom=bottom_in / total,
+                 hspace=DIVISIONS_GAP_IN / DIVISIONS_PANEL_IN)
+    else:
+        grid = fig.add_gridspec(1, 3, left=0.08, right=0.985, top=0.90, bottom=min(0.17 + 0.026 * block, 0.6),
+                                wspace=0.42, width_ratios=(1.1, 1.1, 1.1))
+        ax_cycle, ax_steps, ax_fraction = (fig.add_subplot(grid[i]) for i in range(3))
     hits: list[Hit] = []
     ink = fg = theme.CPub.text_muted
-    for ax, title in ((ax_cycle, "Cell-cycle length"), (ax_steps, "Divisions over time"),
-                      (ax_fraction, "Fraction divided")):
+    unit_text = re.search(r"\([^()]*\)\s*$", labels.y_cycle)
+    titles = ((ax_cycle, "Cell-cycle length" + (f" {unit_text.group(0)}" if unit_text and stacked else "")),
+              (ax_steps, "Divisions per starting cell" if stacked else "Divisions over time"),
+              (ax_fraction, "Fraction divided"))
+    for ax, title in titles:
         _theme_axes(ax)
         _bg, fg, ink = _inks(ax)
         ax.grid(alpha=0.3)
         _ink(ax.set_title(title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg, pad=10))
     _dot_panel(ax_cycle, "cycle", shown, data, colours, data.median, data.cycle_value, labels.cycle_notes, labels, hits,
-               ink, fg, specks=True)
-    _ink(ax_cycle.set_ylabel(labels.y_cycle, color=fg))
+               ink, fg, specks=True, width=DIVISIONS_NARROW_CHARS if stacked else None)
+    if not stacked:      # on a phone the unit is in the title: a label turned on its side takes more width than the plot has
+        _ink(ax_cycle.set_ylabel(labels.y_cycle, color=fg))
     ax_cycle.set_ylim(bottom=0)
-    _steps_panel(ax_steps, shown, data, colours, labels, fg, ink)
+    _steps_panel(ax_steps, shown, data, colours, labels, fg, ink, narrow=stacked)
     ax_steps.set_ylim(bottom=0)
     _dot_panel(ax_fraction, "fraction", shown, data, colours, data.well_fraction, data.fraction_value,
-               labels.fraction_notes, labels, hits, ink, fg)
-    _ink(ax_fraction.set_ylabel("Fraction of starting cells that divided", color=fg))
+               labels.fraction_notes, labels, hits, ink, fg, width=DIVISIONS_NARROW_CHARS if stacked else None)
+    if not stacked:
+        _ink(ax_fraction.set_ylabel("Fraction of starting cells that divided", color=fg))
     ax_fraction.set_ylim(0, 1.02)
-    y = 0.012 + 0.026 * block
+    y = (0.012 + 0.026 * block) * unit
     for k, lines in enumerate(wrapped):
         _caption_text(fig, y, lines, k, warns=labels.warns, ink=ink)
-        y -= 0.026 * len(lines)
+        y -= 0.026 * len(lines) * unit
     return hits
 
 
@@ -486,7 +550,7 @@ TRACES_ALONE_IN = 3.2
 
 def traces_narrow(fig) -> bool:
     """Whether *fig* is narrower than a desk's: a phone's, whose panels stack and whose legend goes under them."""
-    return fig.get_figwidth() < NARROW_IN
+    return _narrow(fig.get_figwidth())
 
 
 def traces_height(fig, n_panels: int, caption, warns: bool = False) -> float | None:
@@ -740,9 +804,12 @@ def _focus_rails(ax, well, track, box) -> None:
 
 def _colour_bar(fig, ax, mappable, title: str, fg: str, ink: str) -> None:
     """The color bar to the right of the branches, in the room reserved for it, headed by what is measured."""
-    width = fig.get_figwidth()
-    box = ax.get_position()
-    cax = fig.add_axes([box.x1 + BAR_GAP_IN / width, box.y0, BAR_WIDTH_IN / width, box.height])
+    from mpl_toolkits.axes_grid1 import make_axes_locatable
+
+    # Placed by a divider, in inches beside the branches: a phone's layout engine moves the branches' axes and leaves an
+    # axes it does not own where it was, so a bar placed at the branches' edge as drawn ended up past the figure's edge
+    # ('GFP Mean Intensity' at 261..440 of 388 px). ``margin_fit`` makes the room a divider's bar and its text need.
+    cax = make_axes_locatable(ax).append_axes("right", size=BAR_WIDTH_IN, pad=BAR_GAP_IN)
     bar = fig.colorbar(mappable, cax=cax)
     setattr(cax, "_aw_colorbar", True)
     cax.set_title("\n".join(textwrap.wrap(title, BAR_TITLE_CHARS)), loc="right", fontsize=theme.PlotType.small,
@@ -775,7 +842,7 @@ def draw_lineage(fig, layout, *, well: str, values: dict, timepoints: dict, labe
     bottom_in = 0.8 + line_in * block
     coloured = colour is not None
     top_in = TOP_IN + (BAR_TITLE_IN if coloured else 0.0)
-    right = 1 - BAR_ROOM_IN / width if coloured else 0.98
+    right = 1 - (BAR_ROOM_IN - BAR_GAP_IN - BAR_WIDTH_IN) / width if coloured else 0.98
     fig.subplots_adjust(left=0.07, right=right, top=1 - top_in / total, bottom=bottom_in / total)
     ax = fig.add_subplot(111)
     _theme_axes(ax)
@@ -860,6 +927,15 @@ MOTILITY_TOP_IN, MOTILITY_PANEL_IN, MOTILITY_GAP_IN = 0.55, 3.0, 1.25
 PATH_GAP_IN, PATH_BOTTOM_IN = 1.0, 0.65
 CAPTION_BASE_IN, CAPTION_LINE_IN = 0.3, 0.026 * BASE_HEIGHT_IN
 NARROW_IN, PATH_PANEL_IN = 7.5, 2.0
+
+
+def _narrow(width: float) -> bool:
+    """Whether a figure *width* inches wide is laid out as a phone's: its panels stacked in one column, each as tall as
+    its text needs, on a card that scrolls. That is any figure narrower than ``NARROW_IN``, and every figure in phone
+    layout whatever its width: held sideways a phone's figure is 8.6 inches wide and 3 high, drawn in the same 18 point
+    type as a desk's, and side-by-side panels with their titles, wrapped labels and notes overlapped there (the page
+    render run, sideways and on the unfolded Duo). A phone's page scrolls, so stacked panels cost a swipe, not a clip."""
+    return width < NARROW_IN or phone_layout.is_on()
 EDGE_IN, Y_AXIS_IN = 0.3, 0.8
 #: The most a path panel's side is, so one group on a wide figure is not a square as wide as the figure.
 PATH_SIDE_MAX_IN = 3.2
@@ -892,13 +968,13 @@ class MotilityLabels:
 
 def _top_grid(width: float) -> tuple[int, int]:
     """Rows and columns of the three column panels: one row on a figure wide enough, else one column."""
-    return (1, 3) if width >= NARROW_IN else (3, 1)
+    return (3, 1) if _narrow(width) else (1, 3)
 
 
 def _edges(width: float) -> tuple[float, float, float]:
     """``(top_left, path_left, right)`` as figure fractions: where the column panels and the path panels start and where
     every panel ends."""
-    top_left = 0.08 if width >= NARROW_IN else 0.17
+    top_left = 0.17 if _narrow(width) else 0.08
     return top_left, max(0.12, Y_AXIS_IN / width), 1 - EDGE_IN / width
 
 
@@ -908,7 +984,7 @@ def _path_grid(n: int, width: float) -> tuple[int, int, float]:
     if n == 0:
         return 0, 0, 0.0
     _top_left, left, right = _edges(width)
-    cols = 1 if width < NARROW_IN else max(1, min(n, MAX_COLUMNS, int(width // PATH_PANEL_IN)))
+    cols = 1 if _narrow(width) else max(1, min(n, MAX_COLUMNS, int(width // PATH_PANEL_IN)))
     side = min(PATH_SIDE_MAX_IN, width * (right - left) / (cols + (cols - 1) * PATH_WSPACE))
     return math.ceil(n / cols), cols, side
 
@@ -1070,7 +1146,8 @@ def _msd_panel(ax, shown, data, colours, labels, fg, ink) -> None:
         _ink(ax.text(0.02, 0.97 - line * len(note) - 0.01, "\n".join(textwrap.wrap(f"{named}: no displacement", chars)),
                      transform=ax.transAxes, va="top", fontsize=size, color=ink, gid="none:msd"), muted=True)
     _ink(ax.set_xlabel(labels.x_lag, color=fg))
-    _ink(ax.set_ylabel(labels.y_msd, color=fg))
+    if not _narrow(ax.figure.get_figwidth()):
+        _ink(ax.set_ylabel(labels.y_msd, color=fg))
 
 
 def _path_panel(ax, name, colour, lines, kept, limit, labels, focus, hits, ink, fg) -> None:
@@ -1107,8 +1184,10 @@ def _path_panel(ax, name, colour, lines, kept, limit, labels, focus, hits, ink, 
     _ink(ax.text(0.98, 0.98, "\n".join(textwrap.wrap(corner, _chars(width_in, theme.PlotType.small) - 2)),
                  transform=ax.transAxes, ha="right", va="top", multialignment="right", fontsize=theme.PlotType.small,
                  color=ink, gid=f"corner:{name}"), muted=True)
-    _ink(ax.set_xlabel(labels.x_path, color=fg))
-    _ink(ax.set_ylabel(labels.y_path, color=fg))
+    narrow = _narrow(ax.figure.get_figwidth())
+    _ink(ax.set_xlabel(labels.x_path.replace(" from start", "") if narrow else labels.x_path, color=fg))
+    if not narrow:
+        _ink(ax.set_ylabel(labels.y_path, color=fg))
 
 
 def _path_limit(data, shown) -> float:
@@ -1131,6 +1210,9 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
     style pass.
     """
     fig.clear()
+    # Two grids, one over the other, laid out in inches: the phone's layout engine solves them apart and draws one over the
+    # other (``plot_style.OWN_LAYOUT``).
+    setattr(fig, "_aw_own_layout", _narrow(fig.get_figwidth()))
     shown = [name for name, _wells in groups if name in data.group_wells]
     width = fig.get_figwidth()
     total = height_in or motility_height(fig, labels.caption, len(shown), labels.warns)
@@ -1146,18 +1228,24 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
     ax_speed, ax_straight, ax_msd = axes
     hits: list[Hit] = []
     ink = fg = theme.CPub.text_muted
-    for ax, title in zip(axes, ("Speed", "Straightness", "Displacement")):
+    narrow = _narrow(width)
+    # On a phone a label turned on its side takes the width a panel has: the unit is written in the panel's title instead.
+    titles = ((labels.y_speed, "Straightness (net ÷ path)", f"Displacement · {labels.y_msd}") if narrow
+              else ("Speed", "Straightness", "Displacement"))
+    for ax, title in zip(axes, titles):
         _theme_axes(ax)
         _bg, fg, ink = _inks(ax)
         ax.grid(alpha=0.3)
         _ink(ax.set_title(title, fontsize=theme.PlotType.emph, fontweight="bold", loc="left", color=fg, pad=10))
     _value_panel(ax_speed, "speed", shown, data, colours, data.speed_median, data.speed_value, data.speed,
                  labels.speed_notes, labels, "no speed", hits, ink, fg, focus)
-    _ink(ax_speed.set_ylabel(labels.y_speed, color=fg))
+    if not narrow:
+        _ink(ax_speed.set_ylabel(labels.y_speed, color=fg))
     ax_speed.set_ylim(bottom=0)
     _value_panel(ax_straight, "straightness", shown, data, colours, data.straightness_median, data.straightness_value,
                  data.straightness, labels.straightness_notes, labels, "no straightness", hits, ink, fg, focus)
-    _ink(ax_straight.set_ylabel("Straightness (net ÷ path)", color=fg))
+    if not narrow:
+        _ink(ax_straight.set_ylabel("Straightness (net ÷ path)", color=fg))
     ax_straight.set_ylim(0, 1.02)
     _msd_panel(ax_msd, shown, data, colours, labels, fg, ink)
     if shown:

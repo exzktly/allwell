@@ -275,6 +275,17 @@ def fit_text_inside(t, fig, renderer) -> bool:
                 fitted = True
                 break
         if not fitted:
+            if not upright:
+                # The room a line has is what is left between where it starts and the figure's edge, not the figure's
+                # width: a note that starts at a panel's left edge, a third of the way across, is off the figure at
+                # every width under the figure's own.
+                box = t.get_window_extent(renderer)
+                ha = t.get_horizontalalignment()
+                if ha == "left" and box.x0 >= 0:
+                    room = min(room, fig.bbox.width - box.x0 - 2.0)
+                elif ha == "right" and box.x1 <= fig.bbox.width:
+                    room = min(room, box.x1 - 2.0)
+                room = max(room, 0.25 * fig.bbox.width)
             prop = t.get_fontproperties()
             t.set_text(_greedy(text, lambda s: renderer.get_text_width_height_descent(s, prop, ismath=False)[0],
                                room))

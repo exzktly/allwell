@@ -56,6 +56,7 @@ from core.safe import swallowed
 from ui import phone_inspector, phone_window, theme
 from ui.metrics import MEASURES_ITSELF
 from widgets import form_registry, touch_glyph
+from widgets.canvas import PINNED_MIN_HEIGHT
 from widgets.list_row import literal_ampersands
 from widgets.menu_marks import mark_current
 from widgets.control_band import ControlBand
@@ -2111,15 +2112,16 @@ class PhoneShell(QObject):
 
     def size_canvas(self, c, on: bool) -> None:
         base = c.property("_awMinH")
+        pinned = int(c.property(PINNED_MIN_HEIGHT) or 0)      # a height the page set (widgets.canvas.pin_min_height)
         if on:
             if base is None:
-                base = c.minimumHeight()
+                base = 0 if pinned else c.minimumHeight()      # the pin is not the code's own minimum
                 c.setProperty("_awMinH", base)
             rows = _rows_of(c.figure)
             c.setProperty("_awRows", rows)
-            c.setMinimumHeight(max(int(base), rows * self.pt(PLOT_ROW_PT)))
+            c.setMinimumHeight(max(int(base), pinned, rows * self.pt(PLOT_ROW_PT)))
         elif base is not None:
-            c.setMinimumHeight(int(base))
+            c.setMinimumHeight(max(int(base), pinned))
             c.setProperty("_awMinH", None)
         self._swipe_plot_area(c, on)
 

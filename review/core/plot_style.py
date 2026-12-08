@@ -2547,6 +2547,13 @@ def layout_engine_is_the_phone_s() -> bool:
     return bool(phone_layout.is_on())
 
 
+#: A figure attribute a renderer sets when it lays its panels out itself, in inches, across more than one grid (the
+#: Tracking page's Motility figure: a row of column panels over a grid of path panels): the phone's constrained layout
+#: solves each grid on its own and put one over the other, so such a figure keeps its places and ``margin_fit`` makes the
+#: room its text hangs out of, as it does for a divider's.
+OWN_LAYOUT = "_aw_own_layout"
+
+
 def _apply_layout_engine(fig, prefs: dict) -> None:
     if layout_engine_is_the_phone_s():
         # Phone layout draws plot text at true phone sizes (a larger DPI,
@@ -2568,7 +2575,7 @@ def _apply_layout_engine(fig, prefs: dict) -> None:
             _fit_labels_to_phone(fig)
         except Exception:
             swallowed()  # an unmeasurable label keeps its one line
-        if margin_fit.divider_placed(fig):
+        if margin_fit.divider_placed(fig) or getattr(fig, OWN_LAYOUT, False):
             # A divider places these axes and ignores the engine, so constrained
             # layout would only move the ones it can reach; ``margin_fit`` makes
             # the room the divider's colour bar needs instead.

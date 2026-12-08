@@ -32,6 +32,19 @@ MARKS = ("Bar: the mean of the wells' values, ± SD across wells. Large points: 
          "median). Small points: single cycles.")
 
 
+@pytest.fixture(autouse=True)
+def _the_figures_rc_the_app_pins():
+    """Figures drawn against the rc values the app pins (``startup.mpl_rc``): a machine whose site ``matplotlibrc`` says
+    ``figure.dpi: 200`` (this container's does) halves every figure's inches, and a figure under ``NARROW_IN`` is laid out
+    as a phone's."""
+    import matplotlib
+
+    from startup import mpl_rc
+
+    with matplotlib.rc_context(mpl_rc.APP_RC):
+        yield
+
+
 @pytest.fixture(autouse=False)
 def clean_memo():
     from review.data import track_store

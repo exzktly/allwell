@@ -206,7 +206,7 @@ SPECS: tuple[ControlSpec, ...] = (
                 options=TABLE_FATE_OPTIONS, visible=_table, tooltip=TABLE_FATE_TIP, registry="_tr_table_fate_cb"),
     ControlSpec(id="table_search", kind=k.TEXT, label="Search", place=k.band(), bind="table_search",
                 placeholder="Well, track or lineage…", commit="change", visible=_table, tooltip=TABLE_SEARCH_TIP,
-                registry="_tr_table_search", extra={"sample": "a01"}),
+                registry="_tr_table_search", extra={"sample": "a01", "fit_placeholder": True}),
     # ── the band: what the Motility view is made from (its Shortest track is the Traces view's box) ──
     ControlSpec(id="msd_min_steps", kind=k.NUMBER, label=_shortest_displacement_label, place=k.band(),
                 bind="msd_min_steps", minimum=0, maximum=9999, step=_shortest_step, decimals=_shortest_places,

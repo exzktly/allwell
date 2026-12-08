@@ -6680,6 +6680,56 @@ def test_wrapped_buttons_check_catches_a_row_of_buttons_on_two_lines(qtbot):
     assert lc.wrapped_buttons(win) == []
 
 
+def test_wrapped_buttons_check_lets_a_gallery_of_picture_cards_wrap_and_nothing_else(qtbot):
+    """The Tracking viewer's relatives are picture cards in a gallery, which wraps as a contact sheet does: marked
+    ``GALLERY_CARD`` they are not a row of commands; the same buttons unmarked are (a card cannot opt out by being
+    built the same way as a command)."""
+    from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+    from widgets.button_row import ButtonRow
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    lay = QVBoxLayout(win)
+    cards = [QPushButton(t) for t in ("Parent #2", "Daughter #8", "Daughter #9", "Daughter #10")]
+    lay.addWidget(ButtonRow(win, *cards))
+    win.resize(220, 300)
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert [f.check for f in lc.wrapped_buttons(win)] == ["wrapped buttons"]
+    for card in cards:
+        card.setProperty(lc.GALLERY_CARD, True)
+    assert lc.wrapped_buttons(win) == []
+
+
+def test_wide_tables_check_flags_a_table_that_scrolls_sideways_unless_it_does_so_on_purpose(qtbot):
+    """A table with more columns than its window is wide needs sideways scroll to show them and is a finding; the
+    same table marked ``SCROLLS_SIDEWAYS`` (the Tracking table, fourteen columns by design) is not. The mark is the
+    owner's, set where the table is built, never a list of names here."""
+    from PySide6.QtWidgets import QApplication, QTableWidget, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    table = QTableWidget(3, 10, win)
+    table.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)      # as the Tracking table is: the bar counts pixels
+    for col in range(10):
+        table.setColumnWidth(col, 120)
+    QVBoxLayout(win).addWidget(table)
+    win.resize(300, 200)
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    bar = table.horizontalScrollBar()
+    assert bar.isVisibleTo(win) and bar.maximum() > lc.TABLE_SLACK_PX, (bar.isVisibleTo(win), bar.maximum())
+    assert [f.check for f in lc.wide_tables(win)] == ["table"]
+    table.setProperty(lc.SCROLLS_SIDEWAYS, True)
+    assert lc.wide_tables(win) == []
+
+
 def test_spec_label_check_reads_a_captioned_command_row_across_its_caption_and_button(qtbot):
     """A command on a captioned inspector row (Bar Plots' *Order* ▸ *Reset*) names itself across the row: clean while
     the caption is shown, a finding once the caption is lost — and a plain command still needs its whole label."""

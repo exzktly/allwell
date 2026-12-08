@@ -277,10 +277,15 @@ class SegmentedControl(QWidget):
         if on and getattr(self, "_collapsed", None) is None:
             from PySide6.QtWidgets import QComboBox
 
+            from widgets.elided_combo import elide_text
+
             combo = QComboBox(self)
             combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(4)
             combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            # Sized to four characters, it is narrower than the choice it shows ("Acquisition time" in 118 px on the
+            # unfolded Duo's sheet): it writes the entry shortened with an ellipsis, as every combo held narrow does.
+            elide_text(combo)
             combo.activated.connect(self._choose)
             combo.hide()
             self._collapsed = combo

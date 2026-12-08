@@ -29,6 +29,7 @@ from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking import _units_page as units_page
 from review.features.tracking._table_page import plan_table
 from review.features.tracking.viewer_view import TrackViewer
+from widgets.canvas import pin_min_height, release_min_height
 from review.features.tracking._motility_page import plan_motility
 from review.features.tracking._page_reads import TrackingReads, chosen
 from review.features.tracking.state import VIEWS, TrackingState
@@ -359,11 +360,11 @@ def _fit_height(ctx, inches: float | None) -> None:
         return
     if inches is None:
         if canvas.property("trHeightPinned"):
-            canvas.setMinimumHeight(0)
+            release_min_height(canvas)
             canvas.setProperty("trHeightPinned", False)
         return
     ratio = getattr(canvas, "device_pixel_ratio", 1.0) or 1.0
-    canvas.setMinimumHeight(int(math.ceil(inches * fig.dpi / ratio)))
+    pin_min_height(canvas, int(math.ceil(inches * fig.dpi / ratio)))
     canvas.setProperty("trHeightPinned", True)
 
 
@@ -430,8 +431,10 @@ def _draw_divisions(ctx, st) -> None:
         cycle_notes={n: caption_compute.cycle_note(c) for n, c in data.counts.items()},
         fraction_notes={n: caption_compute.fraction_note(c) for n, c in data.counts.items()},
         group_lines={g.name: caption_compute.group_label_line(g) for g in cover.groups})
+    height_in = renderer.divisions_height(fig, labels.caption, labels.warns)       # None unless a phone's width
+    _fit_height(ctx, height_in)
     st.hits = renderer.draw_divisions(fig, data, groups, colours={g.name: g.colour for g in page_groups},
-                                      labels=labels)
+                                      labels=labels, height_in=height_in)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = caption_compute.divisions_status(cover, divisions=data.divisions)
@@ -782,8 +785,8 @@ def show_viewer(ctx) -> None:
         return                                       # the track is not in the collected data: nothing to show
     if viewer.popped_out():
         return
-    inspector_service.show_detail(ctx, viewer, "Track", anchor=ctx.widgets.get_or_none("_tr_card"), fill=True,
-                                  reveal=changed)
+    inspector_service.show_detail(ctx, viewer, "Track", anchor=ctx.widgets.get_or_none("_tr_card"),
+                                  reveal=changed)       # not ``fill``: the viewer has a height of its own to ask for
 
 
 def _open_relative(ctx, track_id: int, timepoint: str) -> None:

@@ -53,106 +53,28 @@ from tests._screens import SCREENS, is_phone
 KNOWN: dict[tuple[str, str, str, str], str] = {
 }
 
-_PHONES = ("phone-upright", "phone-sideways", "phone-duo-upright", "phone-duo-sideways", "phone-duo-folded")
-_DUOS = ("phone-duo-upright", "phone-duo-sideways", "phone-duo-folded")
-_DESK = ("desk",)
 _T = "Tracking/"
 
-#: What the first every-page run with a tracked dataset (row J12) found on the Tracking page, each as ``(check, pages,
-#: screens, reason)``: the reason says what was measured, and the row that owns the fix is in it. The pages are the
-#: Tracking pages and the stops over them (``▸ Controls``, ``▸ Appearance``, ``▸ Detail``, ``▸ Display``); the screens are
-#: the ones the finding was seen on, and an entry that no longer fires fails ``test_the_known_findings_are_all_still_found``.
-#: J12 recorded these and fixed none of them: each is in a renderer or a widget another row owns.
-TRACKED_FINDINGS: tuple[tuple[str, tuple[str, ...], tuple[str, ...], str], ...] = (
-    ("page inset", tuple(_T + v for v in ("Traces", "Traces ▸ Display", "Lineage", "Divisions", "Motility", "Table")),
-     _DESK, "the status line under the figure starts at the page's edge (0 px), not 12 px in; the Tracking page adds the "
-            "label to its layout without the page margin"),
-    ("field", (_T + "Table",), _DESK + _PHONES,
-     "the Table's Search placeholder ('Well, track or lineage…', 140 px in 119 px on the desk) and every column header "
-     "(for 'Well', 70 px in 48 px) are wider than the widget that holds them: the headers are sized to the figure's "
-     "units, not to their text"),
-    ("field", (_T + "Table ▸ Controls",), _PHONES, "the same Table headers and Search placeholder, seen behind the sheet"),
-    ("field", (_T + "Table ▸ Appearance",), ("phone-upright",), "the same Table headers, seen behind the Appearance tab"),
-    ("table", (_T + "Table", _T + "Table ▸ Controls"), _PHONES,
-     "the Table scrolls sideways inside itself by design (row J8: fourteen columns, 664 px of scroll on a sideways phone, "
-     "1,168 px on an upright one); the check reports a table that cannot show its columns"),
-    ("table", (_T + "Table ▸ Appearance",), ("phone-upright",), "the same Table, seen behind the Appearance tab"),
-    ("figure", (_T + "Lineage", _T + "Lineage ▸ Controls"), _PHONES,
-     "the Lineage colour bar's title ('DAPI Mean Intensity') runs past the figure's right edge (829..922 of 910 px "
-     "sideways, 335..428 of 406 px upright): the figure is laid out for a wider canvas than a phone's"),
-    ("figure", (_T + "Lineage ▸ Appearance", _T + "Lineage ▸ Detail"), ("phone-upright",),
-     "the same Lineage colour bar title, seen behind the Appearance and Detail tabs"),
-    ("figure", (_T + "Divisions",), ("phone-upright", "phone-duo-upright", "phone-duo-folded"),
-     "the Divisions figure draws its three panels side by side on a canvas under two inches wide, and the text of the "
-     "right panel ('Fraction divided', 402..479 of 406 px) runs past the edge: the renderer stacks only its Traces and "
-     "Motility panels"),
-    ("figure", (_T + "Divisions ▸ Controls",), ("phone-upright", "phone-sideways", "phone-duo-upright", "phone-duo-folded"),
-     "the same Divisions figure, seen behind the sheet"),
-    ("figure", (_T + "Divisions ▸ Appearance", _T + "Divisions ▸ Detail"), ("phone-upright",),
-     "the same Divisions figure, seen behind the Appearance and Detail tabs"),
-    ("layout collapsed", (_T + "Divisions",), ("phone-upright", "phone-duo-upright", "phone-duo-folded"),
-     "matplotlib's constrained layout gives up on the Divisions figure ('constrained layout gave up on a 406x760 canvas')"),
-    ("layout collapsed", (_T + "Divisions ▸ Controls",), ("phone-upright", "phone-sideways", "phone-duo-upright", "phone-duo-folded"),
-     "the same Divisions figure, seen behind the sheet"),
-    ("layout collapsed", (_T + "Divisions ▸ Appearance", _T + "Divisions ▸ Detail"), ("phone-upright",),
-     "the same Divisions figure, seen behind the Appearance and Detail tabs"),
-    ("overlap", (_T + "Divisions",), _DESK + _PHONES,
-     "on the Divisions figure the well names 'A01' and 'A02' overlap each other on the cumulative panel, and on a phone "
-     "the notes and axis labels overlap too"),
-    ("overlap", (_T + "Divisions ▸ Controls",), _PHONES, "the same Divisions overlaps, seen behind the sheet"),
-    ("overlap", (_T + "Divisions ▸ Appearance", _T + "Divisions ▸ Detail"), ("phone-upright",),
-     "the same Divisions overlaps, seen behind the Appearance and Detail tabs"),
-    ("squeezed plot", (_T + "Divisions",), _PHONES,
-     "the Divisions cumulative panel is drawn 0 px wide on an upright phone and 113 x 88 px on a sideways one"),
-    ("squeezed plot", (_T + "Divisions ▸ Controls",), ("phone-sideways", "phone-duo-upright", "phone-duo-sideways", "phone-duo-folded"),
-     "the same squeezed Divisions panel, seen behind the sheet"),
-    ("overlap", (_T + "Motility", _T + "Motility ▸ Controls"), ("phone-sideways", "phone-duo-upright", "phone-duo-sideways"),
-     "Motility's axis labels and its notes overlap each other ('Speed (px/h)' over 'y from start (px)', 'Straightness' "
-     "over '9 of 9 paths') on a figure under five inches wide"),
-    ("overlap", (_T + "Traces", _T + "Traces ▸ Controls", _T + "Traces ▸ Display"), ("phone-sideways",),
-     "the Traces caption's lines overlap one another ('24 tracks left out: 6 one fram…' over 'Thick line: the mean of the "
-     "gr…'). Cause not established: the same figure at the same width in the minimal shell "
-     "(tests/test_tracking_fits_a_phone.py, sideways, with and without short tracks left out) is clean; the picture of "
-     "this run shows the figure squeezed into the card's height with the track viewer docked beside it"),
-    ("scroll", (_T + "Traces", _T + "Traces ▸ Controls"), ("phone-duo-upright", "phone-duo-sideways"),
-     "on the unfolded Duo the Tracking page's Controls sheet holds content 514 px wide in a 398 px viewport with no sideways "
-     "scroll bar"),
-    ("sheet", (_T + "Traces", _T + "Traces ▸ Controls"), ("phone-duo-upright", "phone-duo-sideways"),
-     "the same sheet 'needs 514px of its 398px: it scrolls sideways'"),
-    ("touch target", (_T + "Traces", _T + "Traces ▸ Controls"), _DUOS,
-     "the viewer's frame thumbnails are 56 px wide on the Duo, whose floor is 66 px (the 44 px floor "
-     "tests/test_tracking_fits_a_phone.py holds is the single-screen phone's)"),
-)
-
-for _check, _pages, _screens, _reason in TRACKED_FINDINGS:
-    for _page in _pages:
-        for _screen in _screens:
-            KNOWN[("tracked", _screen, _page, _check)] = _reason
-
-#: The same page over a dataset with no tracks (its empty state, with its band): the controls are the same, so the same
-#: fields are clipped, on the screens where the run found them. ``(pages, screens, reason)``.
-NO_TRACKS_FINDINGS: tuple[tuple[tuple[str, ...], tuple[str, ...], str], ...] = (
-    ((_T + "Table",), _DESK + ("phone-duo-upright", "phone-duo-sideways"),
-     "the Table's Search placeholder 'Well, track or lineage…' is wider than its field (140 px in 119 px on the desk, 237 px "
-     "in 168 px on the Duo), as with a tracked dataset"),
-    ((_T + "Table ▸ Controls",), ("phone-duo-upright", "phone-duo-sideways"), "the same Search placeholder, in the sheet"),
-    ((_T + "Traces", _T + "Traces ▸ Controls"), ("phone-duo-upright",),
-     "the Traces band's first combo ('Acquisition time', 166 px in 142 px) is clipped on an upright Duo"),
-)
-
-for _kind in ("mini", "nanowell", "images"):
-    for _pages, _screens, _reason in NO_TRACKS_FINDINGS:
-        for _page in _pages:
-            for _screen in _screens:
-                KNOWN[(_kind, _screen, _page, "field")] = _reason
+# Nothing is recorded as known for the Tracking page: an every-page run with a tracked dataset (row J12) found a status
+# line without the page's inset, a Table whose headers and Search placeholder were wider than their widgets, a Lineage
+# colour-bar title past the figure's edge, Divisions, Motility and Traces figures laid out for a width a phone does not
+# have, and on the unfolded Duo a Controls sheet that scrolled sideways, thumbnails under the touch floor and a Time axis
+# choice clipped. Each was fixed in the Tracking page, with a test in ``tests/test_tracking_fits_a_phone.py`` that fails
+# without the fix. What the run still finds there is the one design question in ``DESIGN_PENDING`` and the Image Browser's
+# empty states in ``EMPTY``, which belong to other pages.
 
 #: ``(page, check)`` -> why the page does not follow the check yet, for the design language's measured checks
 #: (``tests._layout_checks.DESIGN_CHECKS``). Held across every dataset and screen, because a page that breaks a rule
 #: of the language breaks it wherever it is drawn. Only shrinks: ``test_the_design_pending_findings_still_fire``
 #: fails on an entry no case finds any more.
 DESIGN_PENDING: dict[tuple[str, str], str] = {
-    (_T + "Traces", "band rows"): "on the desk the Traces band's controls need two rows (120 px) at 916 px wide and the band "
-                                  "reserves one (64 px); the Tracking band is row K5's",
+    (_T + "Traces", "band rows"): "on the desk the Traces band's five controls (Channel 167 px, Metric 128, Time axis 219, "
+                                  "Show 147, Shortest track 99) and its Correct tracks button (111) need about 930 px with "
+                                  "their gaps and the window gives 916, so the band wraps to two rows (120 px) where it reserves "
+                                  "one (64 px). A design question, not a defect of one widget: the way out is to take a control "
+                                  "out of the band (the Time axis into the Display page) or to let the Time axis collapse into "
+                                  "a pop-up in the band as it does in an inspector row (a band's controls are never collapsible "
+                                  "today), and either changes what a user sees on the page's first row, which is row K5's",
     (_T + "Traces ▸ Display", "band rows"): "the same Traces band, behind the Display page",
 }
 

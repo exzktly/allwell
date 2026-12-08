@@ -31,11 +31,12 @@ pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 pytest.importorskip("tifffile")
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QAbstractScrollArea, QWidget  # noqa: E402
 
 from tests import _layout_checks as lc  # noqa: E402
 from tests._minimal_shell import build_page  # noqa: E402
-from tests._screens import PHONE_SIDEWAYS, PHONE_UPRIGHT, FakeScreen, pump  # noqa: E402
+from tests._screens import DUO_UPRIGHT, PHONE_SIDEWAYS, PHONE_UPRIGHT, FakeScreen, pump  # noqa: E402
 from tests.fixtures.tracked_dataset import build_tracked_dataset  # noqa: E402
 from tests.test_a_spec_page_fits_once_its_row_is_pressed import _sideways_sheet  # noqa: E402
 from tests.test_nanowell_subset_fits_a_phone import _Sheet  # noqa: E402
@@ -67,7 +68,24 @@ def phone_layout_on():
 
 
 @contextmanager
-def _phone(qtbot, qapp, tmp_path, held: str, *, wells=("A01", "A02"), select=None, min_steps=0, **dataset):
+def _phone(qtbot, qapp, tmp_path, held: str, **kwargs):
+    """:func:`_phone_page` with the figures laid out against the rc values the app pins (``startup.mpl_rc``).
+
+    The app pins ``figure.dpi`` to 100 before its first figure; this test process does not, and a machine whose site
+    ``matplotlibrc`` says 200 (this container's does) draws every figure at twice the app's type size in half its
+    inches. The first version of these tests ran there, and passed figures that the page-render run, which does pin,
+    found overlapping on the same screens."""
+    import matplotlib
+
+    from startup import mpl_rc
+
+    with matplotlib.rc_context(mpl_rc.APP_RC):
+        with _phone_page(qtbot, qapp, tmp_path, held, **kwargs) as phone:
+            yield phone
+
+
+@contextmanager
+def _phone_page(qtbot, qapp, tmp_path, held: str, *, wells=("A01", "A02"), select=None, min_steps=0, **dataset):
     """The Tracking page built on a tracked dataset, in a phone held *held*: ``SimpleNamespace(ctx, window, sheet, unit,
     screen, state)`` with *select* (default *wells*) chosen and collected, GFP shown, the touch sizes applied to every
     widget that exists and the sheet registered as the inspector's host."""
@@ -78,9 +96,15 @@ def _phone(qtbot, qapp, tmp_path, held: str, *, wells=("A01", "A02"), select=Non
     from tests._touch_sizes import touch_sizes
     from ui import theme
 
-    upright = held == "upright"
-    screen = PHONE_UPRIGHT if upright else PHONE_SIDEWAYS
-    window_size, sheet_size = ((432, 900), (432, 818)) if upright else ((900, 432), _sideways_sheet())
+    if held == "duo":
+        # The unfolded Duo held upright (939 x 1335): the Controls sheet is a column at the left of the page, 374 px
+        # wide (the page-render run's figure), and the page keeps the 514 that are left. The viewer needs more than
+        # the sheet's 1,250 px at that width (its wrapped captions), so it scrolls down, as the real sheet does.
+        screen, window_size, sheet_size = DUO_UPRIGHT, (514, 1250), (374, 1250)
+    elif held == "upright":
+        screen, window_size, sheet_size = PHONE_UPRIGHT, (432, 900), (432, 818)
+    else:
+        screen, window_size, sheet_size = PHONE_SIDEWAYS, (900, 432), _sideways_sheet()
     dataset.setdefault("fovs", ("001",))
     dataset.setdefault("gap_fov", None)
     dataset.setdefault("copies", {})
@@ -195,11 +219,14 @@ OWN_CONTROL = {"traces": "x_mode", "lineage": "lineage", "divisions": "min_cycle
                "table": "table_search"}
 
 
-@pytest.mark.parametrize("held", HELD)
+@pytest.mark.parametrize("held", (*HELD, "duo"))
 def test_the_controls_sheet_of_each_view_reads_downward_and_never_scrolls_sideways(
         held, qtbot, qapp, tmp_path, phone_layout_on):
     with _phone(qtbot, qapp, tmp_path, held) as phone:
-        for view in VIEWS:
+        # On the unfolded Duo only the Traces form: it is the one whose Time axis choice (the segmented control that
+        # collapses into a combo) was clipped there. The other views' forms are measured on the Duo in the real app by
+        # the every-page run (this fixture's sheet is a fixed 374 px column, which the Table's form does not follow).
+        for view in (("traces",) if held == "duo" else VIEWS):
             _show_view(phone, view)
             with _form(phone) as page:
                 spec_ids = {w.property("specId") for w in lc.visible_widgets(page)}
@@ -217,7 +244,7 @@ def test_the_controls_sheet_of_each_view_reads_downward_and_never_scrolls_sidewa
 # ── the viewer, in the Detail tab ───────────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("held", HELD)
+@pytest.mark.parametrize("held", (*HELD, "duo"))
 def test_the_viewer_is_the_detail_tab_of_the_sheet_and_every_part_fits_it(held, qtbot, qapp, tmp_path, phone_layout_on):
     from review.core import inspector_service as svc
     from review.features.tracking import _viewer_phone, controller
@@ -237,6 +264,9 @@ def test_the_viewer_is_the_detail_tab_of_the_sheet_and_every_part_fits_it(held, 
         assert sorted((n for n, i in placed.items() if i >= 0), key=placed.get) == list(_viewer_phone.PHONE_ORDER)
         limit = phone.sheet.holder.width()
         assert viewer.width() <= limit and viewer.minimumSizeHint().width() <= limit
+        # Nothing squeezed: the viewer is as tall as its wrapped captions need at its width (the Detail tab scrolls down
+        # when that is more than the sheet, and a viewer lent with ``fill`` was given the sheet's height instead).
+        assert viewer.height() >= viewer.heightForWidth(viewer.width()), (viewer.height(), viewer.heightForWidth(viewer.width()))
         assert not _sideways_scroll_outside_strip(phone.sheet, viewer), "the Detail tab scrolls sideways"
         # No part wider than the tab; the filmstrip is the one thing that scrolls sideways, inside its own area.
         cut = []
@@ -258,7 +288,7 @@ def test_the_viewer_is_the_detail_tab_of_the_sheet_and_every_part_fits_it(held, 
         small += [f"thumbnail {t.index}: {t.width()} x {t.height()}" for t in viewer._thumbs
                   if min(t.width(), t.height()) < TOUCH_PX]
         assert len(viewer._thumbs) == 12 and not small, f"held {held}: under {TOUCH_PX} px: {small}"
-        findings = [f for check in (lc.clipped_text, lc.cut_off_controls, lc.off_window, lc.small_touch_targets)
+        findings = [f for check in (lc.clipped_text, lc.cut_off_controls, lc.off_window, lc.small_touch_targets, lc.wrapped_buttons)
                     for f in check(phone.sheet.holder)]
         assert not findings, f"held {held}:\n" + _say(findings)
 
@@ -357,30 +387,10 @@ def test_a_traces_figure_with_two_groups_stacks_its_panels_and_keeps_every_text_
             assert not findings, f"Panels {panels}:\n" + _say(findings)
 
 
-#: ``(view, held) -> what is wrong``: the figures that do not keep every text inside them at the phone's page width
-#: (388 px of a 432 px phone, which the shell draws at twice the desk's type scale, so the figure is under two inches
-#: wide). Each is ``xfail(strict=True)``, so the fix that makes one fit fails the run until its entry goes. They were found
-#: by this file and are not Traces: the Lineage, Divisions and Motility renderers are laid out in inches for a wider figure
-#: (their own phone tests draw them at 4.32 in), and none was changed here.
-FIGURE_DOES_NOT_FIT: dict[tuple[str, str], str] = {
-    ("lineage", "upright"): "the color bar's title 'GFP Mean Intensity' runs 52 px past the figure's right edge and the "
-                            "title overlaps a branch name",
-    ("lineage", "sideways"): "the color bar's title 'GFP Mean Intensity' runs 43 px past the figure's right edge",
-    ("divisions", "upright"): "three panels side by side, not stacked: axis labels and notes run past both edges and "
-                              "text overlaps text",
-    ("divisions", "sideways"): "axis labels run past the edges, notes overlap, and the cumulative panel is squeezed to "
-                               "5 px",
-    ("motility", "upright"): "the group note 'Thick: group mean of wells · thin: wells' runs 174 px past the right edge, "
-                             "the y labels of the path panels past the left, and two axis labels overlap",
-}
-
-
 def _figure_cases():
     for view in ("lineage", "divisions", "motility"):
         for held in HELD:
-            reason = FIGURE_DOES_NOT_FIT.get((view, held))
-            marks = [pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)] if reason else []
-            yield pytest.param(view, held, marks=marks, id=f"{view}-{held}")
+            yield pytest.param(view, held, id=f"{view}-{held}")
 
 
 @pytest.mark.parametrize("view, held", list(_figure_cases()))
@@ -395,15 +405,105 @@ def test_the_other_figures_keep_every_text_inside_at_a_phone_width(view, held, q
         assert not findings, f"{view} held {held}:\n" + _say(findings)
 
 
-def test_the_table_keeps_its_own_width_and_the_status_line_wraps(qtbot, qapp, tmp_path, phone_layout_on):
+@pytest.mark.parametrize("view", ("divisions", "motility"))
+@pytest.mark.parametrize("held", HELD)
+def test_phone_layouts_sizing_of_the_canvas_keeps_the_height_the_figure_was_drawn_for(
+        view, held, qtbot, qapp, tmp_path, phone_layout_on):
+    """The page-render run found stacked Divisions and Motility figures squeezed into a quarter of their height with
+    their panels over one another, which this file's own figure tests did not: they never ran ``PhoneShell.size_canvas``,
+    which every resize and every draw that finds the rows changed runs, and which replaced the page's pin (15 and 23
+    inches) with the first look's minimum or the rows' share (990 px). The figure is drawn in inches, so a canvas
+    shorter than the inches it was drawn for is the defect."""
+    from types import SimpleNamespace
+
+    from ui.phone_shell import PhoneShell
+
+    with _phone(qtbot, qapp, tmp_path, held) as phone:
+        canvas = phone.ctx.widgets.get("_tr_canvas")
+        shell = SimpleNamespace(pt=lambda p: round(p * phone.unit), _swipe_plot_area=lambda _c, _on: None)
+        PhoneShell.size_canvas(shell, canvas, True)          # the first look, when the page has pinned nothing yet
+        _show_view(phone, view)
+        _redraw(phone)
+        pinned = canvas.minimumHeight()
+        assert pinned > 0, f"{view}: the page did not pin its canvas"
+        for _ in range(2):                                   # a resize, then a draw that found the rows changed
+            PhoneShell.size_canvas(shell, canvas, True)
+            assert canvas.minimumHeight() >= pinned, (view, held, canvas.minimumHeight(), pinned)
+        _redraw(phone)
+        assert canvas.height() >= pinned
+        findings = [f for check in (lc.figure_text_outside, lc.figure_text_overlap, lc.figure_axes_squeezed)
+                    for f in check(phone.window)]
+        assert not findings, f"{view} held {held} after the canvas was sized:\n" + _say(findings)
+
+
+@pytest.mark.parametrize("held", HELD)
+def test_the_table_keeps_its_own_width_and_the_status_line_wraps(held, qtbot, qapp, tmp_path, phone_layout_on):
+    with _phone(qtbot, qapp, tmp_path, held) as phone:
+        _show_view(phone, "table")
+        table = phone.ctx.widgets.get("_tr_table")
+        qtbot.waitUntil(lambda: table.rowCount() > 0, timeout=10000)
+        limit = phone.window.width()
+        assert table.isVisibleTo(phone.window) and table.width() <= limit
+        assert sum(table.columnWidth(c) for c in range(table.columnCount())) > table.width()
+        assert table.horizontalScrollBar().maximum() > 0
+        status = phone.ctx.widgets.get("_tr_status")
+        assert status.wordWrap() and status.text() and status.width() <= limit
+        findings = [f for check in (lc.clipped_text, lc.clipped_fields, lc.wide_tables, lc.off_window)
+                    for f in check(phone.window)]
+        assert not findings, _say(findings)
+
+
+def test_every_column_of_the_table_is_as_wide_as_its_header(qtbot, qapp, tmp_path, phone_layout_on):
+    """``resizeColumnsToContents`` sizes a column for its cells, so a short cell under 'Net displacement (px)' cut the
+    heading ("header 183px wide in 161px"); a column is now at least its header's own size hint."""
     with _phone(qtbot, qapp, tmp_path, "upright") as phone:
         _show_view(phone, "table")
         table = phone.ctx.widgets.get("_tr_table")
         qtbot.waitUntil(lambda: table.rowCount() > 0, timeout=10000)
-        assert table.isVisibleTo(phone.window) and table.width() <= 432
-        assert sum(table.columnWidth(c) for c in range(table.columnCount())) > table.width()
-        assert table.horizontalScrollBar().maximum() > 0
+        header = table.horizontalHeader()
+        short = [(table.model().headerData(c, Qt.Horizontal), header.sectionSize(c), header.sectionSizeHint(c))
+                 for c in range(table.columnCount()) if header.sectionSize(c) < header.sectionSizeHint(c)]
+        assert not short, short
+
+
+def test_the_search_field_is_wide_enough_for_its_placeholder(qtbot, qapp, tmp_path, phone_layout_on):
+    """'Well, track or lineage…' was cut at 119 px of 140 on the desk and at 168 of 237 on a Duo; the field is as wide as
+    its placeholder (the sheet's form builds the field again, so the sheet's is measured too)."""
+    from PySide6.QtGui import QFontMetrics
+
+    with _phone(qtbot, qapp, tmp_path, "upright") as phone:
+        _show_view(phone, "table")
+        with _form(phone) as page:
+            edits = [w for w in lc.visible_widgets(page) if w.property("specId") == "table_search"]
+            assert edits, "the sheet's form holds no Search field"
+            for edit in edits:
+                need = QFontMetrics(edit.font()).horizontalAdvance(edit.placeholderText())
+                assert edit.width() >= need + 12, (edit.width(), need)
+            findings = lc.clipped_fields(phone.sheet.holder)
+            assert not findings, _say(findings)
+
+
+def test_the_status_line_starts_at_the_pages_inset(qtbot, qapp, tmp_path, phone_layout_on):
+    from ui import theme
+
+    with _phone(qtbot, qapp, tmp_path, "upright") as phone:
         status = phone.ctx.widgets.get("_tr_status")
-        assert status.wordWrap() and status.text() and status.width() <= 432
-        findings = [f for check in (lc.clipped_text, lc.off_window) for f in check(phone.window)]
-        assert not findings, _say(findings)
+        assert status.contentsMargins().left() == theme.Metrics.page_inset
+
+
+def test_the_search_field_of_the_band_is_as_wide_as_its_placeholder_at_the_desk(qtbot, tmp_path):
+    """The band gave the field 119 px for a 140 px placeholder at the desk; the field now asks for the placeholder's width."""
+    from PySide6.QtGui import QFontMetrics
+
+    from review.features.tracking import controller
+
+    ds = build_tracked_dataset(tmp_path / "ds", wells=("A01",), fovs=("001",), gap_fov=None, copies={}, with_images=False)
+    ctx, window, _frame, _bands = build_page(qtbot, "Tracking", ds.out_dir)
+    controller.set_view(ctx, "table")
+    qtbot.wait(100)
+    edit = ctx.widgets.get("_tr_table_search")
+    need = QFontMetrics(edit.font()).horizontalAdvance(edit.placeholderText())
+    # The text itself plus the style's frame and padding: more than the bare advance, which is what 119 px was short of.
+    assert edit.minimumWidth() > need, (edit.minimumWidth(), need)
+    assert edit.width() > need, (edit.width(), need)
+    assert not [f for f in lc.clipped_fields(window) if "placeholder" in f.detail]

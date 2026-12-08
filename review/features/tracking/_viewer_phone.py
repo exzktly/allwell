@@ -10,6 +10,7 @@ facts, the Channel and Source choices and the actions follow the filmstrip and t
 from __future__ import annotations
 
 from core import phone_layout
+from ui import theme
 
 #: The viewer's parts, top to bottom, at a desk and on a phone. Every part is in both; only the order differs.
 DESK_ORDER = ("heading", "facts", "combos", "frame", "scrub", "strip", "edit", "relatives", "actions", "brightness")
@@ -29,7 +30,13 @@ def order(phone: bool) -> tuple[str, ...]:
 
 
 def thumb_px(phone: bool) -> int:
-    return PHONE_THUMB_PX if phone else DESK_THUMB_PX
+    """A thumbnail's side. On a phone it is at least :data:`PHONE_THUMB_PX` and at least the touch floor at the shell's
+    unit (``phone_layout.TOUCH_MIN_PT`` points): a thumbnail is pressed to open its frame, and on the unfolded Duo, whose
+    unit is larger than a phone's, 56 px is under the floor a thumb needs."""
+    if not phone:
+        return DESK_THUMB_PX
+    unit = theme.touch_unit()
+    return max(PHONE_THUMB_PX, round(phone_layout.TOUCH_MIN_PT * unit)) if unit else PHONE_THUMB_PX
 
 
 def follow(viewer, fn) -> None:

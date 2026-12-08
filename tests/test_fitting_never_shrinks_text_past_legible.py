@@ -72,3 +72,18 @@ def test_an_axis_label_longer_than_its_axis_stops_at_the_floor():
     ax.set_ylabel("A y label much longer than this very short axis", fontsize=9.0)
     figure_fit.fit_label_to_axis(ax, fig.canvas.get_renderer())
     assert ax.yaxis.label.get_fontsize() >= FLOOR - 1e-9           # 9 × 0.5 would be 4.5 pt
+
+
+@pytest.mark.parametrize("ha, x", (("left", 0.55), ("right", 0.45)))
+def test_a_sentence_broken_to_fit_has_the_room_between_where_it_starts_and_the_figures_edge(ha, x):
+    """A note anchored a third of the way across a figure was broken to the figure's whole width, so its lines ran off the
+    edge it started toward: the Tracking page's Motility note under a panel's left edge, on a phone. The room a line has
+    is what is left on the side it grows into."""
+    fig = _figure(2.4, 3.0)
+    t = fig.text(x, 0.5, "Displacement is drawn to a lag of 2.5 h, half the movie, not the 10.0 h asked for.", fontsize=FLOOR,
+                 ha=ha)
+    renderer = fig.canvas.get_renderer()
+    assert figure_fit.fit_text_inside(t, fig, renderer)
+    box = t.get_window_extent(renderer)
+    assert box.x0 >= -0.5 and box.x1 <= fig.bbox.width + 0.5, (ha, box.x0, box.x1, fig.bbox.width)
+    assert "\n" in t.get_text()

@@ -25,7 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy, QToolButton,
     QWidget,
@@ -266,6 +266,32 @@ class _TextAdapter:
             self.w.returnPressed.connect(committed)
         else:
             self.w.editingFinished.connect(committed)
+
+
+class _FitPlaceholder(QObject):
+    """Keeps a text field as wide as its placeholder (``extra["fit_placeholder"]``): the field's width is the band's to give
+    and a band narrower than the placeholder cut it ("Well, track or lineage…" in 119 px of 140). The width is measured
+    again whenever the field's font or style changes, because a phone's type scale is applied after the field is built."""
+
+    _EVENTS = (QEvent.Show, QEvent.FontChange, QEvent.StyleChange, QEvent.Polish)
+    def __init__(self, edit) -> None:
+        super().__init__(edit)
+        self._edit = edit
+        edit.installEventFilter(self)
+        self._fit()
+
+    def _fit(self) -> None:
+        from ui.metrics import text_width
+
+        # The width the style gives a line edit for that text: its frame, padding and text margins included.
+        need = text_width(self._edit, self._edit.placeholderText())
+        if self._edit.minimumWidth() != need:
+            self._edit.setMinimumWidth(need)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
+        if event.type() in self._EVENTS:
+            self._fit()
+        return False
 
 
 class _PageRowAdapter:
@@ -515,6 +541,8 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     elif kind == k.TEXT:
         w = QLineEdit(parent)
         w.setPlaceholderText(spec.placeholder)
+        if spec.extra.get("fit_placeholder"):
+            _FitPlaceholder(w)
         adapter = _TextAdapter(w, spec)
     elif kind == k.PATH:
         from widgets.path_field import PathField, folder_picker

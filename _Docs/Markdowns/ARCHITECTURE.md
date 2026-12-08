@@ -1372,7 +1372,10 @@ compact mode bar pads each label `MODE_PAD_PT` (6) a side, which upright leaves 
 ☰, ‹ and ⋯. The rail is 360 pt; the Controls
 and Wells sheets are 390 pt right-hand panels; plots get at least 220 pt per row of axes
 (`size_canvas`, upright too) and the page scrolls rather than squashing a
-three-panel figure into the screen's height. Analyze turns two-column
+three-panel figure into the screen's height. A page that draws a figure to a height of its
+own (Tracking's Divisions and Traces, in inches) pins it with `widgets.canvas.pin_min_height`
+and releases it with `release_min_height`; `size_canvas` takes the pin as a floor under its
+rows rule, where a plain `setMinimumHeight` was overwritten the next time it looked. Analyze turns two-column
 (`_apply_analyze_columns`): the run summary and plate on the left, an equal
 share of the row up to 440 pt, the log on the right. In that column the stage
 rail sits beside the plate rather than above it (`PlateProgress.setRailBeside`,

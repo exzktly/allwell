@@ -1,8 +1,8 @@
 """Applying a well's track corrections to its link table.
 
 A correction is one operation addressing cells, never tracks (``cut``, ``link`` or ``delete``; the file they
-live in is read and written by ``review/persistence/track_edits.py``, and its format is row L1 of
-``_Docs/Markdowns/CELL_TRACKING_TRACKER.md``). :func:`apply_edits` takes the link table the tracker wrote and
+live in is read and written by ``review/persistence/track_edits.py``, and its format is described in
+``_Docs/Markdowns/ARCHITECTURE.md`` §6.2m). :func:`apply_edits` takes the link table the tracker wrote and
 the operations in file order and returns the table the operations leave, plus an :class:`EditReport` saying
 what happened to each one. It reads no file and builds no widget, so an in-app editor can call it on a
 proposed operation to preview it or to refuse it before anything is saved.

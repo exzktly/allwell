@@ -1,6 +1,6 @@
 """Reading one well's cell tracks: the files, the staleness check, the derived columns, and a memo of the result.
 
-Row C3 of ``_Docs/Markdowns/CELL_TRACKING_TRACKER.md``. Everything the Tracking page, the track viewer and the
+Described in ``_Docs/Markdowns/ARCHITECTURE.md`` §6.2m. Everything the Tracking page, the track viewer and the
 cache projector (:mod:`review.data.track_join`) show about a well comes from the one :class:`WellTracks`
 :func:`load_well_tracks` returns, so they cannot disagree. The work is done once per well and kept in a memo keyed
 on the size and modification time of every file it read; the projector runs on every narrow read as well as every

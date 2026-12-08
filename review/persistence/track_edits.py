@@ -3,7 +3,7 @@
 The file is ``{"format_version": 1, "ops": [...]}``; each operation is a dictionary (``cut``, ``link``,
 ``delete``, or a kind a later All-Well wrote) carrying an ``id``, a ``source``, a ``written_at`` and, where it
 came with others, a ``batch``. Applying them to a link table is ``review/domain/track_edits.py``; the format is
-row L1 of ``_Docs/Markdowns/CELL_TRACKING_TRACKER.md``.
+described in ``_Docs/Markdowns/ARCHITECTURE.md`` §6.2m.
 
 The file is held as the parsed dictionaries, and every rewrite writes each one back unchanged and in order, so an
 operation (or a key of one, or a top-level key) that a later All-Well wrote survives an earlier one's append or

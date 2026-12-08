@@ -1,6 +1,6 @@
 """The cache projector that puts each cell's track onto the per-cell frame.
 
-Row C4 of ``_Docs/Markdowns/CELL_TRACKING_TRACKER.md``. Review's parquet cache holds the raw parse of the per-cell
+Described in ``_Docs/Markdowns/ARCHITECTURE.md`` §6.2m. Review's parquet cache holds the raw parse of the per-cell
 CSV and never a track column; every well's frame, lazily or bulk loaded, and every narrow read passes through the
 projector registry, so the tracks are joined here and both load paths get them.
 

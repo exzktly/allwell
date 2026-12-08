@@ -4,8 +4,8 @@
 the per-cell CSV, ``pipeline_info.json`` and ``out/tracks/`` made by ``pipeline.track_tables``: the link table is
 hand-built from the script below, positions come from ``add_positions``, the derived columns from
 ``derive_track_columns``, the per-track table from ``track_table`` and the record from ``build_record``. Nothing
-under ``out/tracks/`` is written by hand. The specification is row J13 of
-``_Docs/Markdowns/CELL_TRACKING_TRACKER.md``.
+under ``out/tracks/`` is written by hand. The files it writes are those
+``_Docs/Markdowns/ARCHITECTURE.md`` §6.2m describes.
 
 **The script.** One block of 64 rows by 64 columns holds nine nuclei. A well with ``copies[well] = k`` repeats the
 block ``k`` times side by side (field shape ``(64, 64 * k)``): copy ``c`` is shifted ``64 * c`` columns and its

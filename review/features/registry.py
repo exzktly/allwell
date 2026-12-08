@@ -1641,9 +1641,17 @@ def build_feature_registry(profile=None) -> FeatureRegistry:
                                if profile.includes(d))
     for key, factory in _SUPPORT_SERVICES.items():
         registry.register_service(key, factory, owner=key.split(".", 1)[0])
+    register_hooks(registry)
+    return registry
+
+
+def register_hooks(registry: FeatureRegistry) -> None:
+    """Register every process-wide hook that depends on which features *registry* holds: the cache projectors and
+    the image pages' mask source. Each clears what an earlier registry registered, so a registry built again with
+    fewer features (another profile, a test that drops a descriptor) leaves none of the dropped feature's hooks behind.
+    One function, so a caller that rebuilds a registry cannot re-run one hook and forget the other."""
     _register_cache_projectors(registry)
     _register_mask_source(registry)
-    return registry
 
 
 #: Services offered by the **support libraries** — QC, crop, the export-style

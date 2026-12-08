@@ -465,8 +465,9 @@ def test_the_blocker_is_not_bypassed_by_a_module_an_earlier_test_imported(monkey
 
 
 def _registry_without_the_descriptor(monkeypatch):
-    """The registry a build whose ``FEATURES`` lacks the Tracking line would have: the descriptor gone *and* the cache
-    projectors registered against what is left, which is what ``build_feature_registry`` does there."""
+    """The registry a build whose ``FEATURES`` lacks the Tracking line would have: the descriptor gone *and* every
+    registry-derived hook (the cache projectors, the image pages' mask source) registered against what is left, which
+    is what ``build_feature_registry`` does there through ``register_hooks``."""
     import review.features.registry as registry_module
     import review.runtime_app as rt
     from review.core.feature_registry import FeatureRegistry
@@ -475,7 +476,7 @@ def _registry_without_the_descriptor(monkeypatch):
 
     def build(profile=None):
         pruned = FeatureRegistry(d for d in real(profile).all() if d.name != FEATURE)
-        registry_module._register_cache_projectors(pruned)
+        registry_module.register_hooks(pruned)
         return pruned
 
     monkeypatch.setattr(rt, "build_feature_registry", build)

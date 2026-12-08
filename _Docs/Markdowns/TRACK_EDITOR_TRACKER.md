@@ -536,7 +536,7 @@ one before.
 
 ## 8. Counts
 
-Derived from §7's rows when this file was last edited: 38 rows; 19 `done`,
-1 `doing`, 0 `blocked`, 18 `todo`. Recount from the table whenever you edit a
+Derived from §7's rows when this file was last edited: 38 rows; 20 `done`,
+1 `doing`, 0 `blocked`, 17 `todo`. Recount from the table whenever you edit a
 row; if this line and the table disagree, the table is right and this line is
 the bug.

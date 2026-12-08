@@ -949,6 +949,19 @@ a migration, a sweep:
 7. **Delete the tracker in the PR that closes its last row**, and say in the body
    that it is gone. A tracker left behind at zero outstanding becomes a stale
    document claiming work is owed.
+8. **Once the user has asked for parallel workers on a tracker, keep them on
+   it.** When a round of workers reports, merge it, and in the same turn start
+   the next round on the rows that are now unblocked and do not share files —
+   do not let the workers sit idle while a verification run of the last round
+   goes on. The run checks what was merged; the next round builds on top of it,
+   and a failure the run then finds is fixed on the branch the next round
+   merges into. Hold a round back only when the rows left all depend on what
+   the run is checking, or when the container cannot take another test run
+   (§2: workers share its CPUs, so each runs its own tests with
+   `ALLWELL_TEST_WORKERS=1` and none runs the whole lane). Say which rows each
+   worker has, and why the rest wait. This is the exception §7.2's "default to
+   inline" makes room for: the user chose the spend, so idling the workers
+   saves nothing they asked to save, and costs them the time.
 
 An item that turns out not to be a defect is `declined` with the reason written
 at the site *and* in the row — never silently dropped, because a dropped row is

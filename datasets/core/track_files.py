@@ -1,7 +1,8 @@
 """What the Datasets tools do with a dataset's ``out/tracks/`` files (tracker row C6).
 
-A tracked dataset keeps up to five files per well in ``out/tracks/``: ``<WELL>_links.csv.gz``,
-``<WELL>_tracks.csv.gz``, ``<WELL>_exchange.zip``, ``<WELL>_edits.json`` and, written last, ``<WELL>_record.json``
+A tracked dataset keeps up to six files per well in ``out/tracks/``: ``<WELL>_links.csv.gz``,
+``<WELL>_tracks.csv.gz``, ``<WELL>_exchange.zip``, ``<WELL>_edits.json``, ``<WELL>_mask_corrections.json`` and,
+written last, ``<WELL>_record.json``
 (:mod:`pipeline.track_tables` names them). A Datasets tool that rewrites a dataset's wells and knows nothing of
 them would write a destination with no tracks and nothing to say so. So each tool either carries them
 (:func:`carry_track_files`, used by Merge plates and by Subset when it removes nothing from inside a well) or
@@ -93,11 +94,11 @@ def carry_track_files(src_out, dest_out, well_map: Mapping[str, str]) -> list[st
     *well_map* maps a canonical source well to a canonical destination well, as
     :func:`datasets.core.nanowell_tables.carry_nanowell_tables` takes it; a source well it does not name is not
     carried, and a source spelling such as ``A1_*`` is found from ``A01``. Returns the destination wells carried,
-    sorted. For each, the five files that exist are copied in the order links, tracks, exchange, edits, record
-    (the record last, so a destination holding a record holds the files it describes), each written beside its
+    sorted. For each, the six files that exist are copied in the order links, tracks, exchange, edits, mask
+    corrections, record (the record last, so a destination holding a record holds the files it describes), each written beside its
     destination and renamed into place and named with the destination well. The record's ``well`` becomes the
-    destination well. The edits file addresses cells by field, timepoint and nucleus and names no well, so it is
-    copied as it is. The exchange archive stores the well in its metadata, so it is carried only when the well
+    destination well. The edits file and the mask corrections file address cells by field, timepoint and label and name no
+    well, so each is copied as it is. The exchange archive stores the well in its metadata, so it is carried only when the well
     keeps its name (:func:`renamed_exchange_wells` names the ones left behind). The round-trip bundles under ``out/.aw_roundtrip/`` are never carried. The tracks stay valid
     under a rename because the labels digest hashes no member names.
     """
@@ -109,7 +110,8 @@ def carry_track_files(src_out, dest_out, well_map: Mapping[str, str]) -> list[st
         if dest_well is None:
             continue
         dest_tracks.mkdir(parents=True, exist_ok=True)
-        for path_of in (tt.links_path, tt.tracks_path, tt.exchange_path, tt.edits_path):
+        for path_of in (tt.links_path, tt.tracks_path, tt.exchange_path, tt.edits_path,
+                        tt.mask_corrections_path):
             if path_of is tt.exchange_path and dest_well != src_well:
                 continue            # the archive's metadata names the well; a copy under a new name would lie
             src = path_of(src_tracks, stem)
@@ -121,14 +123,14 @@ def carry_track_files(src_out, dest_out, well_map: Mapping[str, str]) -> list[st
 
 
 #: The kinds of file a well's name may start, as the path functions of :mod:`pipeline.track_tables` spell them.
-_KINDS = ("links.csv.gz", "tracks.csv.gz", "exchange.zip", "edits.json", "record.json")
+_KINDS = ("links.csv.gz", "tracks.csv.gz", "exchange.zip", "edits.json", "mask_corrections.json", "record.json")
 
 
 def track_file_names(out_dir) -> dict[str, list[str]]:
     """Every well with any file under ``<out_dir>/tracks/`` (a record or not), mapped to its file names, sorted.
 
     Keys are canonical wells, so ``A1_links.csv.gz`` and ``A01_record.json`` are one well's. A file that is not
-    ``<well>_<kind>`` for one of the five kinds is not a tracking file and is left out.
+    ``<well>_<kind>`` for one of the six kinds is not a tracking file and is left out.
     """
     folder = tracks_dir(out_dir)
     found: dict[str, list[str]] = {}

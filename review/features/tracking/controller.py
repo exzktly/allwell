@@ -1057,24 +1057,12 @@ def frame_mask(ctx, well: str, fov: str, timepoint: str, *, cache: dict | None =
     """The label image of one field-frame as the editor draws it and a preview judges against; ``None`` when the
     pipeline's label image is not on this machine.
 
-    The seam row E3 replaces: until the track store applies the mask edits file (row E1), this is the original label
-    image with the frame's saved mask operations applied (:mod:`._frame_masks`). *cache* is the image-loading dict
+    It is the frame's effective label image, the original with the saved mask corrections applied, read through the
+    one effective-mask function the viewer and the store use (:mod:`._frame_masks`). *cache* is the image-loading dict
     (:func:`review.data.frame_load.load_mask_array`'s); with none, a fresh one is used and the scan of the well repeats.
     """
     cache = {} if cache is None else cache
-    tracks = track_join.load_for(ctx, well)
-    sums, _problem = _checksums(ctx, well, tracks)
-    checksum = _checksum_reader(sums)(fov, timepoint)
-    return _frame_masks.frame_mask(ctx, cache, well, fov, timepoint, _saved_mask_ops(ctx, well, fov, timepoint), checksum)
-
-
-def _saved_mask_ops(ctx, well: str, fov: str, timepoint: str) -> list[dict]:
-    """The saved mask operations of one field-frame, in file order."""
-    from domain.image_identity import normalize_fov
-
-    wanted = normalize_fov(fov)
-    return [op for op in mask_file.read_mask_edits(_out_dir(ctx), well)
-            if normalize_fov(str(op.get("fov"))) == wanted and op.get("timepoint") == timepoint]
+    return _frame_masks.frame_mask(ctx, cache, well, fov, timepoint)
 
 
 def preview_mask_ops(ctx, well: str, ops: list[dict], *, cache: dict | None = None) -> MaskEditReport:
@@ -1098,8 +1086,7 @@ def preview_mask_ops(ctx, well: str, ops: list[dict], *, cache: dict | None = No
     read = _checksum_reader(sums)
     return mask_preview_compute.preview(
         ops,
-        lambda fov, timepoint: _frame_masks.frame_mask(
-            ctx, cache, well, fov, timepoint, _saved_mask_ops(ctx, well, fov, timepoint), read(fov, timepoint)),
+        lambda fov, timepoint: _frame_masks.frame_mask(ctx, cache, well, fov, timepoint),
         read, mask_file.op_problem)
 
 

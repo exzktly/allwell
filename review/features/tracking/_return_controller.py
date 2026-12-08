@@ -155,9 +155,9 @@ class ReturnOffer:
     # -- the two buttons --
 
     def _mask_apply(self):
-        """The writer of mask operations: the one set on this object, else the Tracking controller's ``apply_mask_ops``
-        (``None`` when there is none)."""
-        return self.mask_writer or getattr(controller, "apply_mask_ops", None)
+        """The writer of mask operations: the one set on this object (a test's), else the Tracking controller's
+        ``apply_mask_ops``, the one writer the editor also saves through."""
+        return self.mask_writer or controller.apply_mask_ops
 
     def _refuse_edited(self, offer: roundtrip_compute.Offer, where: str, well: str, fov: str) -> bool:
         """Check the return against the field's operations as they are now (the check of the offer, made again because
@@ -212,10 +212,6 @@ class ReturnOffer:
         saved_masks: list[dict] = []
         if mask_ops:
             writer = self._mask_apply()
-            if writer is None:
-                rt._say(f"The mask corrections of {where} cannot be saved by this version, so nothing was written. "
-                        "Discard the return to dismiss it.")
-                return
             try:
                 report = writer(rt.ctx, well, mask_ops)
             except failures as exc:

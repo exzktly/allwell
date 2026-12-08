@@ -381,16 +381,6 @@ def test_a_mask_file_that_cannot_be_written_is_said_nothing_is_written_and_the_n
     assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()            # the track operations wait for the masks
 
 
-def test_without_a_mask_writer_nothing_is_written_and_the_return_stays(qtbot, tmp_path, monkeypatch):
-    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
-    rt._return.mask_writer = None
-    monkeypatch.delattr(controller, "apply_mask_ops", raising=False)         # absent today, present with the editor's writers
-    notice.action_button().click()
-    assert rt.status_text() == ("The mask corrections of A01 · field 001 cannot be saved by this version, so nothing was "
-                                "written. Discard the return to dismiss it.")
-    assert rt.state == "returned" and not (ds.out_dir / "tracks" / "A01_edits.json").exists()
-
-
 def test_the_controllers_mask_writer_is_used_when_none_is_set_on_the_offer(qtbot, tmp_path, monkeypatch):
     ctx, rt, ds, notice = _returned(qtbot, tmp_path)
     rt._return.mask_writer = None

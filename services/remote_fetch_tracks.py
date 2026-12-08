@@ -2,17 +2,22 @@
 
 A run started with ``--track`` makes the pipeline write four files per well beside its other output, under
 ``<output dir>/tracks/``: the links table, the tracks table, the exchange archive and the record, in that order
-(:func:`track_file_names`; the record is last, so a record never exists before the tables it describes). The Fetcher
+(:func:`track_file_names`; the record is last, so a record is requested after the tables it describes). The Fetcher
 pulls them into ``out/tracks/`` with the well (:func:`fetch_track_files`, called from ``Fetcher._fetch_one`` through
 :func:`fetch_tracks_of`) and a batched run deletes them from the remote with the well's other files
 (:func:`track_paths_to_delete`, appended by ``remote_fetch_nanowells.well_files_to_delete``).
 
-Names are exact, never a pattern built on the well label: a glob on ``A1`` would also match ``A10``. There are no
-transit directories (those exist for incremental fetches, and a tracked run is never incremental), so a file lands
-directly in ``tracks/``.
+Names are exact, never a pattern built on the well label: a glob on ``A1`` would also match ``A10``. The four are
+listed in **one** remote call and, when the well is first fetched, pulled in **one** rsync. There are no transit
+directories (those exist for incremental fetches, and a tracked run is never incremental), so a file lands directly
+in ``tracks/``.
 
-A well whose tracking files could not be *listed* is recorded in the fetcher's ``_track_fetch_failed``: its tracking
-files are then kept on the remote when the well's other files are deleted, rather than removed unseen.
+**A well whose tracking files did not all arrive is not done.** It is recorded in ``_RemoteRun.tracks_unfetched``
+(the listing failed, or a pull did not land): its tracking files are kept out of the batched per-well delete, and
+``remote_fetch_verify.well_shortfall`` names it, so verification fails and the end-of-run cleanup, the storage
+bookkeeping and the clean-up of an earlier attempt's directory all wait. The end-of-run retry
+(:func:`pull_tracks_again`) lists and pulls again, and takes the well out of the set only when the listing succeeded
+and every pull landed.
 
 This lives in its own module because ``services/remote_fetch.py`` is line-budgeted: the hooks there are single calls.
 """
@@ -21,8 +26,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from services.remote_config import resolve_rsync_binary, to_rsync_path
+from services.remote_transport import _rsync_ssh_transport
+
 #: The folder of a run's output the tracking files are in, locally and on the host.
 TRACKS_DIR = "tracks"
+
+#: What ``well_shortfall`` says of a well in ``run.tracks_unfetched``, after the well's label.
+UNFETCHED = "its tracking files could not be fetched"
 
 
 def track_file_names(well: str) -> tuple[str, str, str, str]:
@@ -43,41 +54,49 @@ def track_paths_to_delete(run, well: str) -> list[str]:
     return [f"{run.remote_output_dir}/{TRACKS_DIR}/{name}" for name in track_file_names(well)]
 
 
-def fetch_track_files(fetcher, well: str) -> int | None:
-    """Pull *well*'s tracking files into ``out/tracks/``; return how many landed, or ``None`` when a remote listing
-    failed and the caller must treat the well's fetch as incomplete.
+def _glob_of(run, alias: str, well: str) -> str:
+    """The four exact paths as one listing argument (``<alias>:<path> <path> …``): no pattern, so ``A1`` never lists
+    ``A10``'s files."""
+    return f"{alias}:{' '.join(track_paths_to_delete(run, well))}"
 
-    ``0`` at once for a run that is not tracked. The four exact names are listed, in order, before anything is pulled:
-    if any listing fails nothing is pulled, so a record can never land without the tables it describes. A well with
-    no tracking files returns ``0`` and logs nothing. After the pull the local record is read, and a record that names
-    a tracked field with no links file beside it says so (the well would read as untracked in Review).
+
+def fetch_track_files(fetcher, well: str) -> int | None:
+    """Pull *well*'s tracking files into ``out/tracks/``; return how many landed, or ``None`` when the well's fetch
+    is incomplete: a listing failed, or a listed file did not land.
+
+    ``0`` at once for a run that is not tracked. A well with no tracking files returns ``0`` and logs nothing. After
+    a pull the local record is read, and a record that names a tracked field with no links file beside it says so (the
+    well would read as untracked in Review).
     """
+    return _fetch(fetcher, well)[0]
+
+
+def _fetch(fetcher, well: str) -> tuple[int | None, str]:
+    """:func:`fetch_track_files`, and what went wrong when it is ``None``: ``"listed"`` or ``"pulled"``."""
     run = fetcher.run
     if not run.tracked:
-        return 0
-    listed: list[tuple[str, list[str]]] = []
-    for name in track_file_names(well):
-        host, files, _bytes = fetcher._list_remote_glob(
-            f"{fetcher.host.ssh_alias}:{run.remote_output_dir}/{TRACKS_DIR}/{name}")
-        if files is None:
-            return None
-        if files:
-            listed.append((host, files))
+        return 0, ""
+    host, files, _bytes = fetcher._list_remote_glob(_glob_of(run, fetcher.host.ssh_alias, well))
+    if files is None:
+        return None, "listed"
+    if not files:
+        return 0, ""
     dest = Path(run.local_output_dir) / TRACKS_DIR
-    pulled = 0
-    for host, files in listed:
-        dest.mkdir(parents=True, exist_ok=True)
-        pulled += fetcher._pull_listed(host, files, dest)
-    if pulled:
-        _warn_of_a_record_without_links(fetcher, well, dest)
-    return pulled
+    dest.mkdir(parents=True, exist_ok=True)
+    argv = [resolve_rsync_binary(), *_rsync_ssh_transport(fetcher.host), "-a", "--timeout=120",
+            *[f"{host}:{f}" for f in files], to_rsync_path(dest).rstrip("/") + "/"]
+    if not fetcher._rsync(argv):
+        return None, "pulled"
+    _warn_of_a_record_without_links(fetcher, well, dest)
+    return len(files), ""
 
 
 def fetch_tracks_of(fetcher, well: str) -> None:
-    """``Fetcher._fetch_one``'s call: :func:`fetch_track_files`, and what a failed listing means for the well."""
-    if fetcher.run.tracked and fetch_track_files(fetcher, well) is None:
-        fetcher._track_fetch_failed.add(well)
-        fetcher._log(f"[fetch] Well {well}: its tracking files could not be listed, so they stay on the remote; "
+    """``Fetcher._fetch_one``'s call: :func:`fetch_track_files`, and what an incomplete fetch means for the well."""
+    landed, why = _fetch(fetcher, well)
+    if landed is None:
+        fetcher.run.tracks_unfetched.add(well)
+        fetcher._log(f"[fetch] Well {well}: its tracking files could not be {why}, so they stay on the remote; "
                      f"the well is shown as untracked until they are fetched.\n")
 
 
@@ -101,15 +120,37 @@ def _warn_of_a_record_without_links(fetcher, well: str, folder: Path) -> None:
 
 
 def pull_tracks_again(verifier, well: str, log) -> None:
-    """The end-of-run retry's pull of *well*'s tracking files, once it has re-pulled the well's output.
+    """The end-of-run retry's pull of *well*'s tracking files.
 
-    Each name is an optional pull (a source the host does not have is not an error), the record last, into
-    ``out/tracks/``.
+    The four exact names are listed in one call and each listed file is an optional pull into ``out/tracks/`` (record
+    last), so a well with no tracking files makes no pull and writes no note. The well leaves
+    ``run.tracks_unfetched`` only when the listing succeeded and every pull landed.
     """
+    from services.remote_listing import list_remote_glob
+
     run = verifier._run
     if run is None or not run.tracked:
         return
-    remote = f"{verifier.host.ssh_alias}:{run.remote_output_dir}/{TRACKS_DIR}"
+    host, files, _bytes = list_remote_glob(
+        verifier.host, _glob_of(run, verifier.host.ssh_alias, well),
+        on_failure=lambda why: log(f"[remote] end-of-run retry: {well}'s tracking files could not be listed ({why}); "
+                                    f"the remote copy is kept.\n"))
+    if files is None:
+        return
     dest = Path(run.local_output_dir) / TRACKS_DIR
-    for name in track_file_names(well):
-        verifier._rsync_optional(f"{remote}/{name}", dest / name, log_fn=log)
+    landed = [verifier._rsync_optional(f"{host}:{f}", dest / Path(f).name, log_fn=log) for f in files]
+    if all(landed):
+        run.tracks_unfetched.discard(well)
+
+
+def wells_with_tracks_not_here(host, remote_output_dir: str, local_output_dir) -> list[str] | None:
+    """The wells whose tracking record an output directory on the remote holds and ``out/tracks/`` here does not, or
+    ``None`` when the remote could not be listed. For ``remote_reuse``: an earlier attempt's directory with such a
+    well still holds work this run did not bring home, and is not removed."""
+    from services.remote_listing import list_remote_glob
+
+    _host, files, _bytes = list_remote_glob(host, f"{host.ssh_alias}:{remote_output_dir}/{TRACKS_DIR}/*_record.json")
+    if files is None:
+        return None
+    here = Path(local_output_dir) / TRACKS_DIR
+    return sorted(Path(f).name.removesuffix("_record.json") for f in files if not (here / Path(f).name).is_file())

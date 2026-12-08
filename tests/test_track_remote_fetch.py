@@ -104,6 +104,7 @@ def _seed_well(remote, run, well: str, *, tracks: dict[str, bytes] | None) -> No
     (out / f"measurements_{well}.csv.gz").write_bytes(gzip.compress(f"well,fov\n{well},1\n".encode()))
     for name, body in (tracks or {}).items():
         (out / "tracks" / name).write_bytes(body)
+    (out / "pipeline_info.json").write_text("{}")           # the sidecar verification pulls
 
 
 def _fetch(runner, well, monkeypatch, log):
@@ -129,13 +130,13 @@ def _local_tracks(plate):
 
 
 def _track_listings(listed):
-    """The tracking names asked of the remote, in order, as ``tracks/<name>`` (the CSV listing is not tracking's)."""
-    return [src.split("/out/", 1)[1] for src in listed if "/out/tracks/" in src]
+    """The listings that asked for tracking files (the CSV listing is not tracking's): each one's names, in order."""
+    return [[Path(p).name for p in src.split(":", 1)[1].split()] for src in listed if "/out/tracks/" in src]
 
 
 def _tracking_pulls(remote):
-    """The names of the tracking files rsync was asked to move, in order."""
-    return [Path(srcs[0]).name for srcs, _dest in remote.transfers if "/tracks/" in srcs[0]]
+    """The names of the tracking files rsync was asked to move, in order, over all its calls."""
+    return [Path(src).name for srcs, _dest in remote.transfers for src in srcs if "/tracks/" in src]
 
 
 def _fetch_lines(log):
@@ -149,8 +150,9 @@ def test_a_well_s_four_tracking_files_arrive_with_the_well_and_a_neighbour_s_do_
     log: list[str] = []
     listed = _fetch(runner, "A1", monkeypatch, log)
     assert _local_tracks(plate) == sorted(_names("A1"))                       # exactly A1's four, none of A10's
-    assert _track_listings(listed) == [f"tracks/{n}" for n in _names("A1")]    # exact names, not "tracks/A1*"
+    assert _track_listings(listed) == [_names("A1")]                          # ONE call, exact names, not "A1*"
     assert _tracking_pulls(remote) == _names("A1")                            # the record last
+    assert len([t for t in remote.transfers if any("/tracks/" in x for x in t[0])]) == 1   # in one rsync
     assert _fetch_lines(log) == []                                            # a whole, tracked well says nothing
 
 
@@ -207,6 +209,28 @@ def test_a_record_that_cannot_be_read_says_so(plate, spawn, remote, monkeypatch)
     assert line.startswith("[fetch] Well A1: its tracking record cannot be read (A1_record.json cannot be read as JSON")
 
 
+def _fail_listing_of_tracks(monkeypatch):
+    """Every remote listing of tracking files fails (the Fetcher's and the end-of-run retry's, which are two callers of
+    the one ``list_remote_glob``) until ``state["fail"]`` is cleared."""
+    import services.remote_listing as rl
+
+    real = rl.list_remote_glob
+    state = {"fail": True}
+
+    def listing(host_, src_glob, **kw):
+        if state["fail"] and "/tracks/" in src_glob:
+            return host_.ssh_alias, None, None
+        return real(host_, src_glob, **kw)
+
+    monkeypatch.setattr(rl, "list_remote_glob", listing)
+    monkeypatch.setattr(rf, "list_remote_glob", listing)
+    return state
+
+
+def _remote_tracks(remote, run):
+    return sorted(p.name for p in (remote.path(run.remote_output_dir) / "tracks").iterdir())
+
+
 def test_a_failed_listing_returns_none_warns_pulls_nothing_and_keeps_the_files_on_the_remote(
         plate, spawn, remote, monkeypatch):
     from services.remote_fetch_tracks import fetch_track_files
@@ -214,12 +238,9 @@ def test_a_failed_listing_returns_none_warns_pulls_nothing_and_keeps_the_files_o
     runner = spawn(plate, "--track", "greedy")
     fetcher = runner._fetcher
     _seed_well(remote, runner._run, "A1", tracks=_track_files("A1"))
-    real = Fetcher._list_remote_glob
-    monkeypatch.setattr(
-        Fetcher, "_list_remote_glob",
-        lambda self, src: ("test-host", None, None) if src.endswith("A1_tracks.csv.gz") else real(self, src))
+    _fail_listing_of_tracks(monkeypatch)
     assert fetch_track_files(fetcher, "A1") is None
-    assert _local_tracks(plate) == []                         # nothing pulled, so no record without its tables
+    assert _local_tracks(plate) == []                         # nothing pulled
     log: list[str] = []
     fetcher._log = log.append
     monkeypatch.setattr(Fetcher, "_pull_settings_marker", lambda self, w: None)
@@ -233,6 +254,126 @@ def test_a_failed_listing_returns_none_warns_pulls_nothing_and_keeps_the_files_o
     (paths,) = deleted
     assert any(p.endswith("/A1_out.zip") for p in paths)       # its other files go
     assert not any("/tracks/" in p for p in paths)             # its tracks stay
+    assert runner._run.tracks_unfetched == {"A1"}
+
+
+def test_a_failed_tracking_listing_fails_verification_and_deletes_nothing_then_a_retry_that_lists_clears_it(
+        plate, spawn, remote, monkeypatch):
+    """The reviewer's repro, end to end: a listing that fails must not let cleanup delete what the log says stays."""
+    runner = spawn(plate, "--track", "greedy")
+    run = runner._run
+    _seed_well(remote, run, "A1", tracks=_track_files("A1"))
+    state = _fail_listing_of_tracks(monkeypatch)
+    monkeypatch.setattr(FetchedOutputVerifier, "_list_remote_completed_wells", lambda self: {"A1"})
+    log: list[str] = []
+    _fetch(runner, "A1", monkeypatch, log)
+    assert run.tracks_unfetched == {"A1"}
+    lines: list[str] = []
+    assert runner.verify_and_cleanup(True, cleanup_mode="all", log_fn=lines.append) is False
+    assert _remote_tracks(remote, run) == sorted(_names("A1"))             # all four still on the host
+    assert remote.path(run.remote_output_dir).is_dir()                    # and the run directory was not removed
+    assert any("A1: its tracking files could not be fetched" in ln for ln in lines), lines
+    assert any("Well A1: its tracking files could not be listed" in ln for ln in log), log
+    assert _local_tracks(plate) == []
+    # The listing works again: the next verification pulls them, clears the well, and cleanup proceeds.
+    state["fail"] = False
+    lines.clear()
+    assert runner.verify_and_cleanup(True, cleanup_mode="all", log_fn=lines.append) is True, lines
+    assert _local_tracks(plate) == sorted(_names("A1"))
+    assert run.tracks_unfetched == set()
+    assert not remote.path(run.remote_output_dir).exists()                 # the run directory went, tracks and all
+
+
+def test_a_failed_pull_keeps_all_four_remote_files_marks_the_well_and_fails_verification(
+        plate, spawn, remote, monkeypatch):
+    """Listed, but the pull did not land: the batched delete must not remove files that never arrived."""
+    runner = spawn(plate, "--track", "greedy", batch_size=2)
+    run = runner._run
+    _seed_well(remote, run, "A1", tracks=_track_files("A1"))
+    real = Fetcher._rsync
+    failing = {"on": True}
+    monkeypatch.setattr(
+        Fetcher, "_rsync", lambda self, argv, *a, **k: False if failing["on"] and any("A1_links" in x for x in argv)
+        else real(self, argv, *a, **k))
+    real_optional = FetchedOutputVerifier._rsync_optional
+    monkeypatch.setattr(          # the end-of-run retry cannot bring A1_links home either
+        FetchedOutputVerifier, "_rsync_optional",
+        lambda self, src, dest, **k: False if failing["on"] and "A1_links" in src else real_optional(self, src, dest, **k))
+    deleted: list[list[str]] = []
+    real_delete = rf.delete_remote_paths
+    monkeypatch.setattr(rf, "delete_remote_paths", lambda host_, paths, **k: deleted.append(list(paths)) or True)
+    log: list[str] = []
+    _fetch(runner, "A1", monkeypatch, log)
+    assert run.tracks_unfetched == {"A1"}
+    assert any("its tracking files could not be pulled" in ln for ln in log), log
+    (paths,) = deleted
+    assert not any("/tracks/" in p for p in paths)                         # not one of the four is deleted
+    assert _remote_tracks(remote, run) == sorted(_names("A1"))
+    assert _local_tracks(plate) == []
+    monkeypatch.setattr(rf, "delete_remote_paths", real_delete)
+    monkeypatch.setattr(FetchedOutputVerifier, "_list_remote_completed_wells", lambda self: {"A1"})
+    lines: list[str] = []
+    assert runner.verify_and_cleanup(True, cleanup_mode="all", log_fn=lines.append) is False
+    assert any("A1: its tracking files could not be fetched" in ln for ln in lines), lines
+    assert _remote_tracks(remote, run) == sorted(_names("A1"))
+    assert run.tracks_unfetched == {"A1"}                       # the retry landed three of four: not credited
+    failing["on"] = False                                       # the link recovers
+    lines.clear()
+    assert runner.verify_and_cleanup(True, cleanup_mode="all", log_fn=lines.append) is True, lines
+    assert _local_tracks(plate) == sorted(_names("A1")) and run.tracks_unfetched == set()
+
+
+def test_the_failed_well_is_named_by_verification_for_an_unpadded_label_beside_a_neighbour(
+        plate, spawn, remote, monkeypatch):
+    """A1 is retried and A10 is not drawn in: ``A1`` is not found inside ``A10`` and a one-digit label parses."""
+    runner = spawn(plate, "--track", "greedy")
+    run = runner._run
+    _seed_well(remote, run, "A1", tracks=_track_files("A1"))
+    _seed_well(remote, run, "A10", tracks=_track_files("A10"))
+    run.tracks_unfetched.add("A1")
+    logs: list[str] = []
+    verifier = FetchedOutputVerifier(runner.host, run, runner._cache, threading.Event())
+    assert verifier._retry_missing_wells(["A1: its tracking files could not be fetched"], log=logs.append) == {"A1"}
+    assert _local_tracks(plate) == sorted(_names("A1"))                     # A1's four, none of A10's
+    assert run.tracks_unfetched == set()
+    run.tracks_unfetched.add("A10")
+    verifier._retry_missing_wells(["A10: its tracking files could not be fetched"], log=logs.append)
+    assert run.tracks_unfetched == set() and sorted(_local_tracks(plate)) == sorted(_names("A1") + _names("A10"))
+
+
+def test_the_retry_of_a_well_without_tracking_files_pulls_nothing_and_says_nothing_of_them(plate, spawn, remote):
+    runner = spawn(plate, "--track", "greedy")
+    _seed_well(remote, runner._run, "A1", tracks=None)
+    logs: list[str] = []
+    verifier = FetchedOutputVerifier(runner.host, runner._run, runner._cache, threading.Event())
+    verifier._retry_missing_wells(["missing CSV for A1"], log=logs.append)
+    assert _tracking_pulls(remote) == [] and _local_tracks(plate) == []
+    assert not [ln for ln in logs if "tracks" in ln or "rc=23" in ln or "not pulled" in ln and "tracks" in ln], logs
+
+
+def test_the_retry_pulls_only_the_files_the_listing_returned(plate, spawn, remote):
+    runner = spawn(plate, "--track", "greedy")
+    _seed_well(remote, runner._run, "A1", tracks={n: b for n, b in _track_files("A1").items() if n != "A1_exchange.zip"})
+    runner._run.tracks_unfetched.add("A1")
+    logs: list[str] = []
+    verifier = FetchedOutputVerifier(runner.host, runner._run, runner._cache, threading.Event())
+    verifier._retry_missing_wells(["A1: its tracking files could not be fetched"], log=logs.append)
+    assert _tracking_pulls(remote) == ["A1_links.csv.gz", "A1_tracks.csv.gz", "A1_record.json"]
+    assert runner._run.tracks_unfetched == set()
+
+
+def test_well_shortfall_names_a_well_whose_tracking_files_did_not_arrive(tmp_path):
+    from services.remote_fetch_verify import well_shortfall
+
+    (tmp_path / "measurements_A1.csv.gz").write_bytes(gzip.compress(b"well,fov\nA1,1\n"))
+    with zipfile.ZipFile(tmp_path / "A1_out.zip", "w") as zf:
+        zf.writestr("x.png", b"\0")
+    run = _a_run(tracked=True)
+    run.local_output_dir = tmp_path
+    assert well_shortfall(run, "A1", replace=False) == []
+    run.tracks_unfetched.add("A1")
+    assert well_shortfall(run, "A1", replace=False) == ["A1: its tracking files could not be fetched"]
+    assert well_shortfall(run, "A10", replace=False) == ["missing CSV for A10"]       # the set is per well
 
 
 def test_a_batched_run_deletes_a_well_s_four_tracking_files_with_its_other_files(plate, spawn, remote, monkeypatch):
@@ -316,3 +457,21 @@ def test_the_names_are_the_ones_the_launcher_and_the_tables_module_write():
 
     for well in ("A1", "A10", "B03"):
         assert list(track_file_names(well)) == _names(well) == list(launcher_names(well))
+
+
+# ── an earlier attempt's directory ──────────────────────────────────────────────────────────────────
+
+def test_an_earlier_attempt_holding_tracking_files_not_brought_home_is_kept(plate, spawn, remote):
+    from services.remote_reuse import _all_brought_home
+
+    runner = spawn(plate, "--track", "greedy")
+    run = runner._run
+    _seed_well(remote, run, "A01", tracks=_track_files("A01"))
+    (plate / "out" / "measurements_A01.csv.gz").write_bytes(gzip.compress(b"well,fov\nA01,1\n"))   # its CSV is here
+    log: list[str] = []
+    assert _all_brought_home(runner, run.remote_output_dir, log=log.append) is False
+    assert "holds the tracking files of 1 well(s) not downloaded here (A01)" in "".join(log), log
+    tracks = plate / "out" / "tracks"
+    tracks.mkdir()
+    (tracks / "A01_record.json").write_text("{}")                          # now they are
+    assert _all_brought_home(runner, run.remote_output_dir, log=log.append) is True

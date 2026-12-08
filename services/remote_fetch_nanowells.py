@@ -40,6 +40,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from services.remote_fetch_tracks import track_paths_to_delete
+
 NANOWELL_DIR = "nanowells"
 #: ``pipeline.nanowell_masks.MASKS_SUFFIX``, restated so this module stays free of the pipeline's numeric imports
 #: (``tests/test_a_remote_rerun_reuses_registration.py`` holds the two equal).
@@ -113,8 +115,6 @@ def well_files_to_delete(run, well: str, *, keep_tracks: bool = False) -> list[s
         return []
     paths = _per_well_remote_paths(run, well)
     if run.tracked and not keep_tracks:
-        from services.remote_fetch_tracks import track_paths_to_delete
-
         paths += track_paths_to_delete(run, well)
     return paths
 

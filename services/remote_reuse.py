@@ -27,6 +27,7 @@ from pathlib import Path
 
 from pipeline.run_report import cross_build_note
 from services import remote_finished_wells as _finished
+from services.remote_fetch_tracks import wells_with_tracks_not_here
 from services.remote_run_id import _choose_remote_output_dir, _forced_from_argv, _pipeline_launch_is_pointless
 from services.slurm_ids import squeue_listing
 from util.aw_safe import swallowed
@@ -260,4 +261,13 @@ def _all_brought_home(runner, out: str, *, log: Callable[[str], None]) -> bool:
             + ("it could not be listed" if missing is None else
                f"it holds {len(missing)} well(s) not downloaded here ({_sample(missing)})") + ".\n")
         return False
+    if runner._run.tracked:
+        # Their tracking files are not a CSV, so the check above cannot see a well whose tracks were never brought home.
+        untracked = wells_with_tracks_not_here(runner.host, out, local)
+        if untracked is None or untracked:
+            log(f"[remote] kept an earlier attempt's output {out}: "
+                + ("its tracking files could not be listed" if untracked is None else
+                   f"it holds the tracking files of {len(untracked)} well(s) not downloaded here "
+                   f"({_sample(untracked)})") + ".\n")
+            return False
     return True

@@ -39,8 +39,10 @@ def test_a_well_line_with_tracked_fields_settles_the_well_under_tracking():
     assert ProgressTracker().parse(PROGRESS_DONE.format(well="B03", k=1, n=5)) == [("well_stage", ("B03", "track"))]
 
 
-def test_a_well_line_with_no_tracked_field_yields_nothing():
-    assert ProgressTracker().parse(PROGRESS_DONE.format(well="B03", k=0, n=5)) == []
+def test_a_well_line_with_no_tracked_field_never_counts_the_well_and_says_none_were_tracked():
+    events = ProgressTracker().parse(PROGRESS_DONE.format(well="B03", k=0, n=5))
+    assert events == [("well_untracked", ("B03", 5))]
+    assert not any(kind == "well_stage" for kind, _payload in events)
 
 
 def test_the_lines_survive_the_pipeline_s_prefix_and_classify_as_info():
@@ -53,8 +55,9 @@ def test_the_lines_survive_the_pipeline_s_prefix_and_classify_as_info():
     assert ProgressTracker().parse(done) == [("well_stage", ("B03", "track"))]
 
 
-def test_a_well_whose_label_is_not_a_plain_well_id_is_named_as_printed():
-    assert ProgressTracker().parse(PROGRESS_FIELD.format(well="A01", i=1, n=1))[1] == ("well_track", ("A01", 1, 1))
+def test_an_unpadded_well_label_is_named_as_printed():
+    assert ProgressTracker().parse(PROGRESS_FIELD.format(well="A1", i=1, n=1))[1] == ("well_track", ("A1", 1, 1))
+    assert ProgressTracker().parse(PROGRESS_DONE.format(well="A1", k=1, n=1)) == [("well_stage", ("A1", "track"))]
 
 
 def test_the_well_line_is_a_state_a_full_queue_never_drops():
@@ -176,3 +179,38 @@ def test_a_tracking_tick_is_the_run_computing_so_it_retracts_the_transfer_label(
     assert tab._dashboard.transfer() == pytest.approx(0.92)
     tab._apply_progress_event("well_track", ("A01", 1, 7))
     assert tab._dashboard.transfer() is None
+
+
+# ── a well whose tracking found nothing, or whose step died, stops saying "tracking field" ──────────
+
+def _hover_after(qapp, *events):
+    d = _dashboard()
+    d.reset(remote=True, total=2, tracking=True)
+    d.set_well_stage("A01", "active")
+    d.set_well_fov("A01", 12, 12)
+    for kind, payload in events:
+        if kind == "well_track":
+            d.set_well_tracking(*payload)
+        elif kind == "well_untracked":
+            d.set_well_not_tracked(*payload)
+        else:
+            d.set_well_stage(*payload)
+    return d._well_tooltip("A01")
+
+
+def test_a_well_with_no_tracked_field_says_so_in_its_hover_text_and_not_that_it_is_tracking(qapp):
+    last_field = ProgressTracker().parse(PROGRESS_FIELD.format(well="A01", i=5, n=5))[1]
+    none = ProgressTracker().parse(PROGRESS_DONE.format(well="A01", k=0, n=5))[0]
+    tip = _hover_after(qapp, last_field, none, ("well_stage", ("A01", "process")), ("well_stage", ("A01", "download")))
+    assert tip == "A01: fetched locally — not tracked (0 of 5 fields)"
+
+
+def test_a_step_that_dies_mid_well_leaves_no_tracking_field_once_the_well_is_over(qapp):
+    assert _hover_after(qapp, ("well_track", ("A01", 3, 5)), ("well_stage", ("A01", "process"))) == "A01: processed"
+    assert _hover_after(qapp, ("well_track", ("A01", 3, 5)), ("well_stage", ("A01", "error"))) == "A01: failed"
+
+
+def test_the_form_applies_a_well_untracked_event_to_the_dashboard(tab):
+    tab._dashboard.reset(tracking=True, total=2)
+    tab._apply_progress_event("well_untracked", ("A01", 7))
+    assert tab._dashboard._well_tooltip("A01").endswith("not tracked (0 of 7 fields)")

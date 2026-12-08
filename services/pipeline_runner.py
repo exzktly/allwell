@@ -524,8 +524,9 @@ def _tracking_events(line: str) -> list[tuple]:
     """The events a tracking progress line yields.
 
     A field line puts the run in the ``track`` stage and says which field of the well is being linked. The well's last
-    line settles the well under Tracking only when at least one field came out ``tracked``, so a well whose tracking was
-    skipped or failed is never counted as tracked.
+    line settles the well under Tracking only when at least one field came out ``tracked``; when none did, the well is
+    never counted as tracked and the line says so instead (``well_untracked``), so its hover text stops claiming a
+    field in progress.
     """
     mf = _RE_TRACK_FIELD.search(line)
     if mf:
@@ -533,6 +534,8 @@ def _tracking_events(line: str) -> list[tuple]:
     mw = _RE_TRACK_WELL.search(line)
     if mw and int(mw.group(2)) >= 1:
         return [("well_stage", (mw.group(1), "track"))]
+    if mw:
+        return [("well_untracked", (mw.group(1), int(mw.group(3))))]
     return []
 
 
@@ -2322,7 +2325,8 @@ class PipelineRunner:
         remote run does not upload again (:mod:`services.remote_finished_wells`).
         Asked of every well with a per-well CSV here; an empty-well blank is
         never one (it is the correction's input), and the log names the rest."""
-        from services.remote_finished_wells import finished_here, tracking_skip_note, wells_with_csvs
+        from services.remote_finished_wells import (
+            finished_here, tracking_skip_note, untracked_finished_wells, wells_with_csvs)
 
         extras_of = getattr(self._remote_runner, "_host_argv_extras", None)
         extras = extras_of(OutputFilter(self._output_filter)) if callable(extras_of) else ()
@@ -2336,9 +2340,9 @@ class PipelineRunner:
         if finished:
             shown = ", ".join(finished[:12]) + (f" and {len(finished) - 12} more" if len(finished) > 12 else "")
             self._enqueue(("line", f"[remote] {len(finished)} well(s) already finished here under these "
-                                   f"settings — not uploaded or recomputed (tick Force, or name them in Force "
-                                   f"wells, to redo them): {shown}\n"))
-            note = tracking_skip_note(len(finished), "--track" in args)
+                                   f"settings — not uploaded or recomputed (tick Force, or name them under Force "
+                                   f"these wells, to redo them): {shown}\n"))
+            note = tracking_skip_note(len(untracked_finished_wells(output_dir, finished, args)), "--track" in args)
             if note:
                 self._enqueue(("line", note + "\n"))
         return finished

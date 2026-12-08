@@ -17,7 +17,7 @@ from tests._analyze_tab import tab  # noqa: E402, F401
 from tests.test_a_remote_rerun_skips_finished_wells import _opts, _plate, _record, _run  # noqa: E402
 
 _SENTENCE = ("[remote] Tracking: these {n} well(s) are already analysed and will not be tracked. To track them, "
-             "choose Redo it under If a well already has output, or name them in Force wells.")
+             "choose Redo it under If a well already has output, or name them under Force these wells.")
 
 
 def test_the_sentence_names_the_count_and_the_two_ways_to_track_them():
@@ -96,3 +96,39 @@ def test_the_form_states_the_rule_the_note_points_to(tab):
     assert SECTION_NOTE == ("Wells already analysed are not tracked; to track them, choose “Redo it” for wells that "
                             "already have output.")
     assert SECTION_NOTE in [lb.text() for lb in tab.findChildren(QLabel)]
+
+
+def _a_record(out, well):
+    folder = out / "tracks"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{well}_record.json").write_text('{"format_version": 1, "fields": {}}')
+
+
+def test_a_finished_well_that_already_has_tracks_is_not_counted(tmp_path):
+    inp, out, opts = _four_wells_two_sealed(tmp_path, track="greedy")
+    _a_record(out, "A01")                                   # tracked by an earlier run; B02 is not
+    _sent, lines = _run(inp, out, opts)
+    assert _note_lines(lines) == [_SENTENCE.format(n=1) + "\n"]
+    assert any("2 well(s) already finished here" in ln for ln in lines)       # both are still finished
+
+
+def test_when_every_finished_well_already_has_tracks_the_run_says_nothing_of_the_kind(tmp_path):
+    inp, out, opts = _four_wells_two_sealed(tmp_path, track="greedy")
+    _a_record(out, "A01")
+    _a_record(out, "B02")
+    _sent, lines = _run(inp, out, opts)
+    assert _note_lines(lines) == []
+
+
+def test_a_finished_well_outside_only_wells_is_not_part_of_the_run_and_not_counted(tmp_path):
+    inp, out, opts = _four_wells_two_sealed(tmp_path, track="greedy", only_wells=["A01", "C03"])
+    sent, lines = _run(inp, out, opts)
+    assert sent == ["C03"]
+    assert _note_lines(lines) == [_SENTENCE.format(n=1) + "\n"]            # A01 only; B02 is outside the scope
+
+
+def test_the_finished_line_names_the_control_by_its_label(tmp_path):
+    inp, out, opts = _four_wells_two_sealed(tmp_path)
+    _sent, lines = _run(inp, out, opts)
+    (line,) = [ln for ln in lines if "already finished here" in ln]
+    assert "name them under Force these wells" in line and "Force wells" not in line

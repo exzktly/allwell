@@ -164,6 +164,8 @@ class RunDashboard(PlateProgress):
         # is on, for its hover text until the well's ``track`` stage arrives.
         self._tracking = False
         self._tracking_field: dict[str, tuple] = {}
+        # well -> how many fields the tracking step ran over when none came out tracked.
+        self._untracked: dict[str, int] = {}
         self._active_stage = ""
         # Plate-wide transfer, as a fraction, while one is in flight — None
         # when there is not one. State rather than a formatted string because
@@ -201,6 +203,7 @@ class RunDashboard(PlateProgress):
         self._unfinished = set()
         self._tracking = tracking
         self._tracking_field = {}
+        self._untracked = {}
         self._active_stage = ""
         self._transfer = None
         self._transfer_direction = _XFER_UP
@@ -284,6 +287,9 @@ class RunDashboard(PlateProgress):
         w = canon_well(well_id)
         if not w or stage not in _STAGE_KEYS and stage != "error":
             return
+        if stage in ("process", "error"):
+            # The well is over: a field the step was last heard on is not one it is still on (it died mid-well).
+            self._tracking_field.pop(w, None)
         if stage == "error":
             self._errored.add(w)
             self._active.discard(w)
@@ -320,6 +326,13 @@ class RunDashboard(PlateProgress):
         if not w:
             return
         self._tracking_field[w] = (int(field), int(fields))
+
+    def set_well_not_tracked(self, well_id: str, fields: int) -> None:
+        """Record that the tracking step finished *well_id* with none of its *fields* tracked."""
+        w = canon_well(well_id)
+        if w:
+            self._tracking_field.pop(w, None)
+            self._untracked[w] = int(fields)
 
     def set_well_partial(self, well_id: str, why: str) -> None:
         """Record that *well_id*'s output is short of its input, and why.
@@ -802,6 +815,8 @@ class RunDashboard(PlateProgress):
             direction, frac = xfer
             verb = "uploading" if direction == _XFER_UP else "downloading"
             return f" — {verb} {int(round(frac * 100))}%"
+        if w in self._untracked:
+            return f" — not tracked (0 of {self._untracked[w]} fields)"
         tracking = self._tracking_field.get(w)
         if tracking is not None and not self._has("track", w):
             return f" — tracking field {tracking[0]}/{tracking[1]}"

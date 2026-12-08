@@ -113,6 +113,10 @@ class _RemoteRun:
     #: ``--track`` was on the run's arguments: each well also has tracking files under ``tracks/``, fetched with the
     #: well and deleted with it in a batched run (``remote_fetch_tracks``).
     tracked: bool = False
+    #: Wells whose tracking files did not all arrive (the listing failed, or a pull did not land). Their tracking
+    #: files stay out of the batched per-well delete and verification fails for them until the end-of-run retry
+    #: fetches them (``remote_fetch_tracks``).
+    tracks_unfetched: set[str] = field(default_factory=set)
     #: The nanowell wells whose remote files ``release_batch`` has already pulled again and deleted.
     nanowell_released: set[str] = field(default_factory=set)
     #: Wells an earlier attempt held for an end-of-run re-anchoring it never ran, taken into this run's ``keep/``

@@ -624,7 +624,7 @@ class AnalyzeProgressMixin:
     #: last tick before rsync exits can be any value, and in batched mode it is
     #: scaled per batch. The label used to be left holding whatever that last
     #: number was for the whole compute phase.
-    _COMPUTE_PHASE_EVENTS = ("well_total", "well_done", "well_fov", "well_sites", "well_track")
+    _COMPUTE_PHASE_EVENTS = ("well_total", "well_done", "well_fov", "well_sites", "well_track", "well_untracked")
 
     def _on_remote_xfer(self, payload: object) -> None:
         """The plate-wide transfer moved: ``("up"|"down", fraction)``.
@@ -759,6 +759,9 @@ class AnalyzeProgressMixin:
         elif kind == "well_track":
             well, field, fields = payload  # type: ignore[misc]
             self._dashboard.set_well_tracking(str(well), int(field), int(fields))
+        elif kind == "well_untracked":
+            well, fields = payload  # type: ignore[misc]
+            self._dashboard.set_well_not_tracked(str(well), int(fields))
         elif kind == "well_reanchor":
             well, what, timepoints = payload  # type: ignore[misc]
             self._dashboard.set_well_reanchor(str(well), str(what), str(timepoints))

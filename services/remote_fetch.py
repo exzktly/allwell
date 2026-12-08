@@ -65,7 +65,7 @@ from pipeline.run_report import (
 from pipeline.settings_record import SETTINGS_DIRNAME
 from pipeline.sidecar import (
     install_provisional_sidecar, read_user_blocks, restore_user_blocks)
-from util.well_token import canonical_well_label as _canonical_well_label
+from util.well_token import WELL_LABEL_PATTERN, canonical_well_label as _canonical_well_label
 from services import run_journal
 from util.aw_safe import swallow, swallowed
 from services.remote_csv import (
@@ -128,7 +128,7 @@ from util.bounded_run import run_bounded
 #: there is no boundary after ``A01``. Anchor on a leading boundary and forbid
 #: only a trailing digit, so all four parse without over-matching ``A012``.
 #: Named once because two readers now ask the same question of the same list.
-_WELL_IN_MESSAGE = re.compile(r"\b([A-H]\d{2})(?![0-9])")
+_WELL_IN_MESSAGE = re.compile(rf"\b({WELL_LABEL_PATTERN})(?![0-9])")
 
 
 
@@ -436,7 +436,6 @@ class Fetcher:
         self._log = log_fn or (lambda _msg: None)
         self._progress = getattr(progress_fn, "download", progress_fn)  # its own direction (TransferProgress)
         self._delete_after_download = delete_after_download
-        self._track_fetch_failed: set[str] = set()   # wells whose tracking listing failed: kept on the remote
         # Told each well whose remote files were deleted: a batched run sends a well of its next batch in its place
         # (``remote_batch_step.well_removed``).
         self.on_well_removed: Callable[[str], None] | None = None
@@ -1120,7 +1119,8 @@ class Fetcher:
         """rm the remote input + output zips + per-well CSVs for ``well`` once
         its download is safe — bounds peak remote disk to about one well's
         output. Non-fatal; ``verify_and_cleanup`` is the backstop."""
-        paths = well_files_to_delete(self.run, well, keep_tracks=well in self._track_fetch_failed)      # none for a nanowell run: see remote_fetch_nanowells
+        # None for a nanowell run (see remote_fetch_nanowells); a well whose tracking files did not arrive keeps them.
+        paths = well_files_to_delete(self.run, well, keep_tracks=well in self.run.tracks_unfetched)
         if paths and delete_remote_paths(self.host, paths, what=f"per-well files of {well}", log_fn=self._log):
             removed = getattr(self, "on_well_removed", None)
             if removed is not None:
@@ -1828,6 +1828,7 @@ class FetchedOutputVerifier:
                 pulled_all = pull(f"{run.remote_output_dir}/{well}_out.zip") and pulled_all
         if shortfall and pulled_all:
             run.fetch_shortfalls.pop(well, None)         # everything it was short of has been pulled again whole
+        pull_tracks_again(self, well, log)            # before the check: a well in `tracks_unfetched` fails it
         still = well_shortfall(run, well, replace=replace)
         if still:
             log(f"[remote] end-of-run retry: {well} is still not complete ({still[0]}); the remote copy is kept.\n")
@@ -1843,7 +1844,6 @@ class FetchedOutputVerifier:
         pull_done_record(pull_small_file, self.host, run.remote_output_dir, run.local_output_dir, well,
                          incremental=run.incremental, stop_event=self._cancelled,
                          what=f"the record of finished FOV-groups for {well}")
-        pull_tracks_again(self, well, log)
         run.fetched_wells.add(well)
         return True
 

@@ -1,7 +1,8 @@
 """The in-app editor's window: one field, one frame at a time, every cell outlined in the ink of its link state.
 
-**Read-only so far.** This is the view the drawing and linking tools (rows U2 to U6) are added to; today it shows a
-field and steps through it. It is opened by *Correct tracks in All-Well…* (:func:`open_editor`, which
+**The tools** (Draw, Redraw, Erase cell, Merge, Link, Cut, Remove from tracks, Undo, Redo) are
+:class:`~review.features.tracking.editor_tools_view.EditorTools`, built in the tool row and given the canvas's clicks and keys; this
+module is the picture, the stepping and the frame reads. It is opened by *Correct tracks in All-Well…* (:func:`open_editor`, which
 ``tab_view`` attaches to ``RoundTrip.editor_opener``) and by the entry :func:`add_entry` puts in the track viewer's action
 row. It is a non-modal window, one per application, registered as ``_tr_editor``.
 
@@ -46,6 +47,7 @@ from review.data import frame_load, track_join
 from review.data.cell_crop import normalise
 from review.features.tracking import _viewer_phone, editor_compute
 from review.features.tracking import controller as trc
+from review.features.tracking.editor_tools_view import EditorTools
 from review.features.tracking import link_state_compute as states
 from review.features.tracking.viewer_view import link_ink, make_legend, popup_channels
 from ui import buttons, theme
@@ -55,6 +57,7 @@ log = logging.getLogger(__name__)
 #: The widget names a test or another module finds the editor's parts by.
 WINDOW_KEY = "_tr_editor"
 TOOL_ROW_NAME = "TrackEditorToolRow"
+MESSAGE_NAME = "TrackEditorMessage"
 ENTRY_KEY = "_tr_viewer_edit_btn"
 ENTRY_TEXT = "Edit in All-Well…"
 ENTRY_TIP = "Open this field in the editor, at this frame"
@@ -102,6 +105,7 @@ class _Canvas(QGraphicsView):
 
     def __init__(self, scene: QGraphicsScene, parent=None) -> None:
         super().__init__(scene, parent)
+        self.handler = None                  # the editor's tools (editor_tools_view.EditorTools), which take the clicks and keys
         self.setMouseTracking(True)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setBackgroundBrush(QColor(theme.Colors.control))
@@ -125,6 +129,27 @@ class _Canvas(QGraphicsView):
             self.scale(factor, factor)
             self.fitted = False
         event.accept()
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        if self.handler is not None and event.button() == Qt.LeftButton:
+            point = event.position().toPoint()
+            if self.handler.press(self.mapToScene(point), point):
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        if self.handler is not None and event.button() == Qt.LeftButton:
+            if self.handler.double_click(self.mapToScene(event.position().toPoint())):
+                event.accept()
+                return
+        super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        if self.handler is not None and self.handler.key(event):
+            event.accept()
+            return
+        event.ignore()                       # the window steps frames on the arrows and closes on Esc
 
     def pixel_at(self, point) -> tuple[int, int]:
         """``(row, column)`` of the scene pixel under the viewport point *point*; ``(-1, -1)`` outside the picture."""
@@ -179,12 +204,16 @@ class TrackEditor(QDialog):
         lay.setSpacing(theme.Spacing.xs)
         self._heading = QLabel("", self)
         lay.addWidget(self._heading)
-        # The place the tools' buttons go (rows U2 to U6): empty and hidden until a tool is added.
+        # The tools' buttons (editor_tools_view), and under them the line that says what the active tool wants next.
         self._tool_row = QWidget(self)
         self._tool_row.setObjectName(TOOL_ROW_NAME)
         QHBoxLayout(self._tool_row).setContentsMargins(0, 0, 0, 0)
-        self._tool_row.hide()
         lay.addWidget(self._tool_row)
+        self._message = QLabel("", self)
+        self._message.setObjectName(MESSAGE_NAME)
+        self._message.setWordWrap(True)
+        self._message.setProperty("textRole", "help")
+        lay.addWidget(self._message)
         self._scene = QGraphicsScene(self)
         self._picture = QGraphicsPixmapItem()
         self._outlines = QGraphicsPixmapItem()
@@ -219,13 +248,24 @@ class TrackEditor(QDialog):
         self._note.setWordWrap(True)
         self._note.setProperty("textRole", "help")
         lay.addWidget(self._note)
+        self._tools = EditorTools(self)
 
     # ── the interface tools and tests rely on ───────────────────────────────────────────────────────────────
 
     @property
     def tool_row(self) -> QWidget:
-        """The empty, hidden row the editing tools' buttons go in."""
+        """The row the editing tools' buttons are in."""
         return self._tool_row
+
+    def tools(self) -> EditorTools:
+        return self._tools
+
+    def set_message(self, text: str) -> None:
+        """Say what the tools want next, or why an edit was not saved."""
+        self._message.setText(text)
+
+    def message_text(self) -> str:
+        return self._message.text()
 
     def legend(self) -> QWidget:
         """The legend of the outline colours, the viewer's."""
@@ -301,6 +341,7 @@ class TrackEditor(QDialog):
         chosen = getattr(self.ctx.state.feature_slice("tracking"), "channel", "") or ""
         self._channel = chosen if chosen in channels else (channels[0] if channels else "")
         self._heading.setText(f"{well} · field {self.fov}")
+        self._tools.field_changed()
         self._slider.blockSignals(True)
         self._slider.setRange(0, max(len(self._timepoints) - 1, 0))
         self._slider.blockSignals(False)
@@ -331,6 +372,7 @@ class TrackEditor(QDialog):
         self._request += 1
         self._read_links(self.well, self.fov)
         self._cache = {}
+        self._tools.refresh_availability()
         shown = self.current_timepoint()
         self._frame = None
         self._pos = -1
@@ -425,6 +467,8 @@ class TrackEditor(QDialog):
             notes.append(NO_IMAGES)
         if len(self._cell_state) > MAX_ID_LABELS:
             notes.append(f"{len(self._cell_state)} cells: only the first {MAX_ID_LABELS} are numbered.")
+        if self._tools.mask_reason:
+            notes.append(self._tools.mask_reason)
         self._note.setText(" ".join(notes))
         self._readout.setText(f"{len(self._cell_state)} cells in this frame. Hover a cell to read its state.")
         if self._canvas.fitted:
@@ -456,6 +500,9 @@ class TrackEditor(QDialog):
         self._readout.setText(f"Cell {label} · {states.WORDS[state]}. {states.MEANINGS[state]}")
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        if self._tools.key(event):
+            event.accept()
+            return
         if event.key() in (Qt.Key_Left, Qt.Key_Right):
             self.step(-1 if event.key() == Qt.Key_Left else 1)
             event.accept()

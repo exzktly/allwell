@@ -788,3 +788,25 @@ def test_the_viewer_and_the_bundle_see_the_same_pixels_of_an_edited_frame(tmp_pa
         data_dir=str(ds.out_dir), pipeline_info={"schema": SCHEMA, "separator": SEPARATOR})))
     seen = effective_mask.load_effective_mask(ctx, {}, WELL, ds.timepoints[EDITED_INDEX], FOV)
     assert np.array_equal(seen, sent) and not (seen == 1).any() and (_archive_frame(ds, EDITED_INDEX) == 1).any()
+
+
+def test_the_editor_and_the_bundle_see_the_same_pixels_of_an_edited_frame(tmp_path, memo, monkeypatch):
+    """The editor draws from ``controller.frame_mask``, which reads through ``load_effective_mask`` as the viewer does;
+    the bundle writes ``effective_frame``'s. An editor that applied the saved operations its own way, or not at all,
+    would draw a frame Motile Tracker never receives."""
+    from types import SimpleNamespace
+
+    from review.data import frame_load
+    from review.features.tracking import _frame_masks, controller
+
+    ds = _dataset(tmp_path)
+    _mask_op(ds, EDITED_INDEX, label=1)
+    dest = tmp_path / "same"
+    _write(ds, _load(ds), dest)
+    sent = tifffile.imread(dest / "labels.tif")[EDITED_INDEX]
+    monkeypatch.setattr(frame_load, "load_mask_array", lambda *a, **k: _archive_frame(ds, EDITED_INDEX).astype(np.int32))
+    monkeypatch.setattr(_frame_masks, "_prime", lambda *a, **k: None)          # the listing scan; the archive read is stubbed above
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
+        data_dir=str(ds.out_dir), pipeline_info={"schema": SCHEMA, "separator": SEPARATOR})))
+    drawn = controller.frame_mask(ctx, WELL, FOV, ds.timepoints[EDITED_INDEX])
+    assert np.array_equal(drawn, sent) and not (drawn == 1).any() and (_archive_frame(ds, EDITED_INDEX) == 1).any()

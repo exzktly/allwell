@@ -42,6 +42,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from domain.image_identity import normalize_fov
 from review.domain import mask_edits as mask_domain
 from review.features.tracking import bundle_compute
 from review.features.tracking.bundle_compute import ReturnRejected
@@ -351,9 +352,12 @@ EditIds = tuple[frozenset[str], frozenset[str]]
 
 def edit_ids(track_ops: Iterable[Mapping], mask_ops: Iterable[Mapping], fov: str) -> EditIds:
     """``(track operation ids, mask operation ids)`` of field *fov*: what the bundle records when it is sent and what
-    the return is checked against. An operation with no id cannot be told apart and is left out."""
+    the return is checked against. An operation with no id cannot be told apart and is left out. A field token is
+    compared normalised (``1`` is ``001``), as ``effective_frame`` does when it applies the mask operations."""
     return (_ids(field_track_ops(track_ops, fov)),
-            _ids(op for op in mask_ops if isinstance(op, Mapping) and str(op.get("fov")) == fov))
+            _ids(op for op in mask_ops
+                 if isinstance(op, Mapping) and isinstance(op.get("fov"), str)
+                 and normalize_fov(op["fov"]) == normalize_fov(fov)))
 
 
 def edits_since(sent: EditIds, now: EditIds, where: str) -> str | None:

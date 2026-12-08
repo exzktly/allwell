@@ -126,6 +126,11 @@ CELLPOSE_CONDA_ENV = "allwell-cellpose"
 _CELLPOSE_METHODS = ("cellpose", "cellpose_labelfree")
 
 
+def runs_tracking(argv) -> bool:
+    """Whether a pipeline argv tracks the cells of each finished well: ``--track`` is in it."""
+    return any(str(a) == "--track" or str(a).startswith("--track=") for a in argv)
+
+
 def runs_cellpose(argv) -> bool:
     """Whether a pipeline argv segments with Cellpose: a nanowell run (its count is Cellpose's), or a Cellpose method."""
     argv = [str(a) for a in argv]
@@ -315,7 +320,7 @@ aw_track_env_ready() {
     .replace("__TRACK_MARKER__", TRACK_SELFTEST_MARKER)
 
 
-def _conda_env_guard(selector: EnvSelector) -> str:
+def _conda_env_guard(selector: EnvSelector, *, track: bool = False) -> str:
     """Bash that aborts with an actionable message if *selector* has no usable env.
 
     Without this the run reaches ``conda run`` and dies on conda's own
@@ -341,6 +346,11 @@ def _conda_env_guard(selector: EnvSelector) -> str:
     on a scheduler-backed host it runs **inside the allocation** — the compute
     node is where the env has to exist, and it is not always the login node's
     filesystem.
+
+    With *track* the guard ends by resolving the interpreter the tracking step runs under (:data:`_TRACK_RESOLVE`),
+    for every kind of selector: ``AW_TRACK_PY`` is the Cellpose environment's python when that environment is ready
+    for tracking, and empty when it is not, with a note. It never sets the guard's own failure and never exits: an
+    environment that cannot track leaves the well measured, and the launcher marks it not tracked.
     """
     kind, value = selector
     value_q = _remote_quote(value)
@@ -439,8 +449,21 @@ def _conda_env_guard(selector: EnvSelector) -> str:
         f'echo "[remote] ERROR: {what} on $(hostname) is not ready to run the pipeline: $AW_NOT_READY." >&2; '
         f'echo "[remote] {ready_fix}" >&2; '
         f'exit 127; '
-        f'fi'
+        f'fi' + (f'\n{TRACK_ENV_SHELL_HELPERS}{_TRACK_RESOLVE}' if track else '')
     )
+
+
+#: What a run that tracks adds to the end of the launch guard (``track=True``): the interpreter the tracking step runs
+#: under, or none. No double quote of its own, because the guard is embedded in double-quoted strings by its callers.
+_TRACK_RESOLVE = (
+    'AW_TRACK_PY=""\n'
+    '_aw_tp="$(aw_env_prefix __CELLPOSE_ENV__)"\n'
+    'if aw_track_env_ready "$_aw_tp"; then AW_TRACK_PY="$_aw_tp/bin/python"\n'
+    'else echo "[remote] note: tracking is not available on $(hostname): wells will be measured and not tracked. '
+    'Run Analyze, Remotes, Bootstrap."\n'
+    'fi\n'
+    'export AW_TRACK_PY'
+).replace("__CELLPOSE_ENV__", CELLPOSE_CONDA_ENV)
 
 
 def _bootstrap_ready_fix(env: str) -> str:

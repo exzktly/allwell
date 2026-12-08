@@ -24,7 +24,6 @@ from pathlib import Path
 import pytest
 
 from services import remote_commands as rc
-from services.remote_conda import TRACK_ENV_SHELL_HELPERS
 from services.remote_transport import CommandTooLong
 from services.remote_commands import (
     UNPACK_FAILED_EXIT,
@@ -50,25 +49,14 @@ _TRACK_ARGS = ["--track", "greedy_nodiv", "--track_model", "general_2d", "--trac
                "--track_interval_min", "30", "--track_python", '"$AW_TRACK_PY"']
 
 
-#: What row D2's launch guard adds to a tracked run's composed command (its spec's text, as one line, for the
-#: environment named ``allwell-cellpose``): the guard itself is not built yet, so a tracked run's script gets this
-#: prefix, which is what it will weigh.
-_D2_GUARD = (
-    'AW_TRACK_PY=""\n_aw_tp="$(aw_env_prefix allwell-cellpose)"\n'
-    'if aw_track_env_ready "$_aw_tp"; then AW_TRACK_PY="$_aw_tp/bin/python"\n'
-    'else echo "[remote] note: tracking is not available on $(hostname): wells will be measured and not tracked. '
-    'Run Analyze, Remotes, Bootstrap."\nfi\nexport AW_TRACK_PY\n'
-    + TRACK_ENV_SHELL_HELPERS)
-
-
 def _the_reported_batched_launch(aliases: int = 0, track: bool = False) -> str:
     """The composed batched launch for the reporting cluster's L4 profile, with a
     pipeline argv the length of a real Analyze run's (47 arguments) and what
     ``_BatchedRemoteProcess._start_driver`` appends to it: the auto-threshold
     switch, the suspend request, and — for every run with an empty-well blank —
     ``--background_dir`` plus one ``--background_dir_alias`` per earlier
-    attempt the journal recorded. With *track*, the run also carries every tracking flag, and row D2's guard text
-    (:data:`_D2_GUARD`) is in front of the command. This is the text the run writes to ``launch.sh``."""
+    attempt the journal recorded. With *track*, the run also carries every tracking flag and the launch guard
+    resolves the tracking interpreter (``track=True``, row D2). This is the text the run writes to ``launch.sh``."""
     run = _run_dir(0)
     argv = (["/home/zakary.singer/miniforge3/envs/allwell/bin/python"]
             + [f"--option_{i:02d}_with_a_realistic_length" for i in range(46)]
@@ -78,11 +66,10 @@ def _the_reported_batched_launch(aliases: int = 0, track: bool = False) -> str:
     driver = rc._batch_driver_snippet(
         run, 4, argv, heartbeat=f"{run}/.aw_heartbeat",
         suspend_request=f"{run}/.aw_suspend")
-    composed = rc._compose_driver_cmd(
+    return rc._compose_driver_cmd(
         "srun --partition=gpu-large-queue --mem=60G --gres=gpu:l4:1 "
         "--constraint=g6.4xlarge --cpus-per-task=16",
-        f"{run}/run.pid", driver)
-    return _D2_GUARD + composed if track else composed
+        f"{run}/run.pid", driver, track=track)
 
 
 #: The most earlier attempts a launch can name: the journal keeps ``REMOTE_HISTORY_MAX`` addresses, and the
@@ -114,9 +101,10 @@ def test_the_whole_windows_command_line_stays_under_the_limit(aliases, track):
     ssh.exe parses again, which cut a launch past 8,191 characters. A batched launch is now a script written to the
     run directory (``services.remote_launch_script``) and a short command that sources it after checking its
     ``cksum``, so the line does not grow with the run. Each case builds the script it would write, for a run with a
-    blank, 0 / 1 / 21 earlier attempts (the most the journal can name), with and without every tracking flag and row
-    D2's guard text, and measures the whole line: ssh, its options, the host and the command. Measured: 834
-    characters, 588 of them the command, in all six cases (the script is 20,906 to 24,553 bytes; the command holds
+    blank, 0 / 1 / 21 earlier attempts (the most the journal can name), with and without every tracking flag and the
+    tracking guard (``track=True``), and measures the whole line: ssh, its options, the host and the command. Measured: 834
+    characters, 588 of them the command (830 and 584 in one case, a shorter checksum), in all six cases (the script is
+    20,906 to 24,575 bytes; the command holds
     its path and its checksum, so it differs between cases by the digits' count at most). The old line was 7,294 /
     7,350 / 8,110 untracked at 0 / 1 / 21 aliases, 7,386 / 7,438 / 8,202 with the tracking flags, and about 8,500
     packed with the guard, past the transport's own cap of 8,000, where the launch raised ``CommandTooLong``. The
@@ -146,20 +134,23 @@ def test_the_whole_windows_command_line_stays_under_the_limit(aliases, track):
 
 def test_the_single_shot_launch_with_tracking_still_packs_under_the_cap():
     """The single-shot launch is still one packed command on the line (``RemoteRunner``), so it has to fit
-    ``MAX_COMMAND_LINE`` with every tracking flag and row D2's guard text in front. Measured here: 6,532 packed with the
-    flags and 7,112 with the emulated guard, against 8,000, for a pipeline argv of a real run's length (47 options)
+    ``MAX_COMMAND_LINE`` with every tracking flag and the tracking guard (``track=True``). Measured here: 6,444 packed
+    without tracking and 7,100 with it, against 8,000, for a pipeline argv of a real run's length (47 options)
     and the upload-overlap sentinel, which is the longest shape."""
     from services.remote_transport import MAX_COMMAND_LINE
 
     run = _run_dir(0)
-    argv = (["/home/zakary.singer/miniforge3/envs/allwell/bin/python"]
-            + [f"--option_{i:02d}_with_a_realistic_length" for i in range(46)] + _TRACK_ARGS)
-    cmd = rc._compose_remote_cmd(
-        "srun --partition=gpu-large-queue --mem=60G --gres=gpu:l4:1 --constraint=g6.4xlarge --cpus-per-task=16",
-        f"{run}/run.pid", argv, cache_hit=False, upload_sentinel=f"{run}/.aw_upload_done",
-        upload_heartbeat=f"{run}/.aw_upload_heartbeat")
-    bare = len(pack_for_login_shell(cmd))
-    tracked = len(pack_for_login_shell(_D2_GUARD + cmd))
+    plain_argv = (["/home/zakary.singer/miniforge3/envs/allwell/bin/python"]
+                  + [f"--option_{i:02d}_with_a_realistic_length" for i in range(46)])
+
+    def packed(argv, track):
+        return len(pack_for_login_shell(rc._compose_remote_cmd(
+            "srun --partition=gpu-large-queue --mem=60G --gres=gpu:l4:1 --constraint=g6.4xlarge --cpus-per-task=16",
+            f"{run}/run.pid", argv, cache_hit=False, upload_sentinel=f"{run}/.aw_upload_done",
+            upload_heartbeat=f"{run}/.aw_upload_heartbeat", track=track)))
+
+    bare = packed(plain_argv, False)
+    tracked = packed(plain_argv + _TRACK_ARGS, True)
     assert bare < tracked < MAX_COMMAND_LINE, (bare, tracked)
     assert MAX_COMMAND_LINE - tracked > 500, "the single-shot launch has no room left for the guard to grow"
 

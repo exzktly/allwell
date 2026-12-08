@@ -770,7 +770,8 @@ class _BatchedRemoteProcess:
             try:
                 proc = reservation.hand_over(
                     _handover_driver_body(driver, env_selector=self._runner.env_selector,
-                                          scratch_dir=host.remote_scratch_dir),
+                                          scratch_dir=host.remote_scratch_dir,
+                                          track=self._runner.track_requested),
                     run_pidfile=run.remote_pidfile, run_heartbeat=heartbeat)
             except QueueWaitSpent as spent:
                 # Nothing launched and nothing uploaded: the run ends on the wait it already spent.
@@ -827,7 +828,8 @@ class _BatchedRemoteProcess:
         # fails raises `LaunchScriptError`, and `_launch` ends the run on it.
         script = _compose_driver_cmd(launcher, run.remote_pidfile, driver,
                                      env_selector=self._runner.env_selector,
-                                     scratch_dir=host.remote_scratch_dir, queue_wait_s=queue_wait_seconds(host))
+                                     scratch_dir=host.remote_scratch_dir, queue_wait_s=queue_wait_seconds(host),
+                                     track=self._runner.track_requested)
         script_path = write_launch_script(host, run.remote_pidfile, script)
         if self._stop.is_set():
             return None

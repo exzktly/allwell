@@ -71,6 +71,11 @@ def _fmt_secs(s: float) -> str:
 #: can know, so ``conda run -p`` must read it from the shell rather than from the argv.
 AW_PREFIX_ARG = '"$AW_PREFIX"'
 
+#: The other: the interpreter the launch guard resolved for the tracking step (``AW_TRACK_PY``, empty when the host's
+#: tracking environment is not ready), given to ``--track_python``. Single-quoted it would reach the host as the
+#: literal ``$AW_TRACK_PY``, and the host would look for an interpreter of that name.
+AW_TRACK_PY_ARG = '"$AW_TRACK_PY"'
+
 
 def _remote_quote(s: str) -> str:
     """Shell-quote ``s`` for embedding in a remote bash command line,
@@ -97,7 +102,7 @@ def _remote_quote(s: str) -> str:
     """
     if s == "~":
         return '"$HOME"'
-    if s == AW_PREFIX_ARG:
+    if s in (AW_PREFIX_ARG, AW_TRACK_PY_ARG):
         return s
     if s.startswith("~/"):
         return '"$HOME"' + shlex.quote(s[1:])

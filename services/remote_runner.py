@@ -51,7 +51,9 @@ from services.subprocess_text import TEXT_UTF8
 from services.remote_config import (
     RemoteHost,
 )
-from services.remote_conda import _conda_env_selector, _conda_run_prefix_for, cellpose_env_selector, describe_env
+from services.remote_conda import (
+    _conda_env_selector, _conda_run_prefix_for, cellpose_env_selector, describe_env, runs_tracking,
+)
 from services import run_journal
 from util.aw_safe import swallow, swallowed
 from util.settings_digest import registration_identity
@@ -93,6 +95,7 @@ from services.remote_fetch import (
     _snapshot_local_artifacts,
 )
 from services.remote_transport import (
+    AW_TRACK_PY_ARG,
     _fmt_secs,
     _remote_join,
 )
@@ -222,6 +225,9 @@ class RemoteRunner:
         # read it, so they can never disagree about which env is being used.
         self.env_selector, self._env_warning = _conda_env_selector(
             host.remote_python)
+        #: Whether the run being built tracks its wells (``--track``), which the launch guard needs to resolve the
+        #: tracking interpreter. Set with ``env_selector`` by :meth:`_build_remote_argv`, the one place both are decided.
+        self.track_requested = False
         self._run: _RemoteRun | None = None
         self._cache: DatasetCache = DatasetCache(host)
         # The Fetcher created in spawn(), kept so cancel() can interrupt an
@@ -712,7 +718,7 @@ class RemoteRunner:
             remote_pidfile,
             remote_argv,
             cache_hit=cache_hit,
-            env_selector=self.env_selector,
+            env_selector=self.env_selector, track=self.track_requested,
             upload_sentinel=remote_sentinel if overlap else "",
             upload_heartbeat=remote_heartbeat if overlap else "",
             scratch_dir=self.host.remote_scratch_dir, queue_wait_s=queue_wait_seconds(self.host),
@@ -751,7 +757,7 @@ class RemoteRunner:
         ) + ["--suspend_file", own.suspend_request]
         body = _handover_job_body(remote_argv, env_selector=self.env_selector,
                                   upload_sentinel=own.sentinel, upload_heartbeat=own.heartbeat,
-                                  scratch_dir=self.host.remote_scratch_dir)
+                                  scratch_dir=self.host.remote_scratch_dir, track=self.track_requested)
         return reservation.hand_over(body, run_pidfile=own.pidfile, run_heartbeat=own.heartbeat)
 
     def _start_ssh(self, ssh_argv: list[str]) -> subprocess.Popen:
@@ -1046,6 +1052,7 @@ class RemoteRunner:
         # surrounding shell prefix in ``spawn`` sources conda.sh first.
         self.env_selector = cellpose_env_selector(_conda_env_selector(self.host.remote_python)[0], local_argv)
         remote_script = f"{getattr(self, '_code_dir', '') or self.host.remote_project_dir}/process_microscopy.py"
+        self.track_requested = runs_tracking(local_argv)
         out = [*_conda_run_prefix_for(self.env_selector), "python", remote_script]
         i = 2  # skip the interpreter + script slots
         named_registration = ""   # the folder a person named to take the located timepoints from, if any
@@ -1093,6 +1100,10 @@ class RemoteRunner:
             else:
                 out.append(arg)
                 i += 1
+        if self.track_requested:
+            # The interpreter the launch guard resolved on the host, never one of ours (decision 12: the run's
+            # address is computed from the local argument list, which does not carry it).
+            out += ["--track_python", AW_TRACK_PY_ARG]
         if suppress_run_check:
             out.append("--no_run_check")
         # The wells' stored registration, sent from this computer (``services.remote_registration``).

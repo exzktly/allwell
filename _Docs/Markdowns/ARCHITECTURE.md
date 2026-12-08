@@ -19327,6 +19327,17 @@ float32 otherwise) is in no reuse key — neither `NanowellSettings.key()` nor t
 settings digest — since it depends on the host rather than on the options: a
 half-finished well resumed after a bootstrap installed the Cellpose env holds
 timepoints counted at two precisions, and nothing in its tables says so.
+
+A run that tracks (`--track`, `remote_conda.runs_tracking`) has the guard resolve one more thing, for every kind of
+selector: `_conda_env_guard(selector, track=True)` ends by asking `aw_track_env_ready` about the Cellpose env and exports
+`AW_TRACK_PY`, that env's python when it is ready for tracking and empty when it is not, with a note saying so. It never
+exits and never touches the guard's own failure: an environment that cannot track leaves the well measured, and the
+launcher marks it not tracked (`pipeline/tracking_launch.py`). `RemoteRunner._build_remote_argv` records
+`track_requested` beside `env_selector` and appends `--track_python "$AW_TRACK_PY"` (`remote_transport.AW_TRACK_PY_ARG`,
+the second argument `_remote_quote` passes through unquoted) to the host's argument list only, never to the local one
+the run's address comes from. The `track` keyword is threaded through `_compose_remote_cmd`, `_compose_driver_cmd` and
+the two hand-over bodies, and the four call sites pass `track_requested`; `tests/test_track_remote_guard.py` runs the
+guard under bash and drives each site.
 `tests/test_bootstrap_cellpose_env.py` and `tests/test_remote_cellpose_env.py` hold
 both halves, the second running the guard under bash against a stub conda. Version drift — a package present
 at the wrong pin — is not detected; pip resolves that only when the install

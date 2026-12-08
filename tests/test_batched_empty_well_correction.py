@@ -234,6 +234,7 @@ def test_the_pipeline_is_told_where_the_blank_is(tmp_path):
     runner = object.__new__(RemoteRunner)
     runner.host = RemoteHost(name="h", ssh_alias="h")
     runner.env_selector = ("name", "allwell")
+    runner.track_requested = False
     argv = ["py", "process_microscopy.py", "--input_dir", "/local/in",
             "--output_dir", "/local/out", "--background", "empty_well"]
     from services.remote_runner import LocalInputMode, OutputFilter
@@ -369,7 +370,7 @@ def _stub_runner(p, proc, upload_subset):
         host=types.SimpleNamespace(
             remote_staging_dir="/r", compute_launcher="srun --time=1:00:00", launch_command="srun --time=1:00:00",
             remote_scratch_dir="", ssh_argv=lambda **kw: ["ssh", "h"]),
-        env_selector=("name", "allwell"),
+        env_selector=("name", "allwell"), track_requested=False,
         _build_remote_argv=lambda *a, **k: ["python", "pm.py"],
         _sweep_orphaned_allocation=lambda *a, **k: None,
         _claim_run_dirs=lambda *a, **k: "",

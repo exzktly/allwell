@@ -45,6 +45,7 @@ from review.data.cell_crop import AUTO_WINDOW, display_window, normalise
 from review.data.data_loading import get_rows
 from ui import theme
 from ui import buttons
+from widgets.overflow_row import OverflowRow
 
 _logger = logging.getLogger(__name__)
 
@@ -195,13 +196,13 @@ class ScatterCellViewer(QWidget):
         lut.addStretch(1)
         layout.addLayout(lut)
 
-        jump = QHBoxLayout()
+        jump = OverflowRow(self)
         self._show_in_seg_btn = buttons.default("Show in Segmentation")
         self._show_in_seg_btn.setToolTip("Open this cell's field in Image Browser → Segmentation, "
                                          "with the cell outlined")
         self._show_in_seg_btn.clicked.connect(self._show_in_segmentation)
         self._show_in_seg_btn.setEnabled(False)
-        jump.addWidget(self._show_in_seg_btn)
+        jump.add(self._show_in_seg_btn)
         # Across to the Tracking page: built only where that page's service exists (it is removable), and shown only for
         # a cell that is in a track (:meth:`_refresh_show_track`). Reached by service name; Scatter imports no feature.
         self._show_track_btn = None
@@ -209,10 +210,10 @@ class ScatterCellViewer(QWidget):
             self._show_track_btn = buttons.default("Show track")
             self._show_track_btn.setToolTip("Open this cell's track on the Tracking page, at this timepoint")
             self._show_track_btn.clicked.connect(self._show_track)
-            self._show_track_btn.hide()
-            jump.addWidget(self._show_track_btn)
-        jump.addStretch(1)
-        layout.addLayout(jump)
+            jump.add(self._show_track_btn)
+            jump.set_offered(self._show_track_btn, False)
+        layout.addWidget(jump)
+        self._jump_row = jump
 
     def _show_in_segmentation(self) -> None:
         a = self.address
@@ -237,7 +238,7 @@ class ScatterCellViewer(QWidget):
         a = self.address
         track = None if a is None else self.ctx.features.query(
             "tracking.track_of", self.ctx, a.well, a.fov, a.tp, a.nucleus_id, default=None)
-        btn.setVisible(track is not None)
+        self._jump_row.set_offered(btn, track is not None)
 
     def _close_dock(self) -> None:
         """Nothing is picked any more: the Detail tab empties."""

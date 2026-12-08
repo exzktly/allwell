@@ -128,6 +128,12 @@ ROSTER: dict[str, list[tuple]] = {
     "Well %s: %d image(s) -> %s": [((W, 3, "A01_out.zip"), "I", "note", "")],             # the out.zip it wrote
     "Well %s: merged %d new image(s) -> %s": [((W, 3, "A01_out.zip"), "I", "note", "")],
     "Well %s — temporary directories removed.": [((W,), "I", "note", "")],                # after "— done."
+    # tracking runs after the well's measurements are written and sealed: the well's CSV and out.zip are whole whatever
+    # the step does, so neither line changes the well's state on the plate. A well that was not tracked says so in its
+    # own `tracks/<well>_record.json` (status "failed" or "skipped") and on the Tracking page, not by recolouring a
+    # measured well as partial -- the line itself says "Measurements are complete".
+    "Well %s: tracking failed (%s). Measurements are complete.": [((W, "the step exited 1"), "W", "note", "")],
+    "Well %s: not tracked (%s).": [((W, "the tracking environment is not ready"), "I", "note", "")],
     "Well %s: removing stale tmp dir %s": [((W, ".tmp"), "W", "note", "")],
     "Well %s: resuming from %d FOV checkpoint(s) in %s": [((W, 3, ".s"), "I", "note", "")],
     "Well %s — keeping its %d FOV checkpoint(s) for the resume.": [((W, 3), "I", "note", "")],

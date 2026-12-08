@@ -20,6 +20,8 @@ import pytest
 
 import pipeline.tracking_launch as tl
 import process_microscopy as pm
+from pipeline.run_report import seal_well_complete
+from pipeline.settings_record import record_well_settings
 from pipeline import track_tables as tt
 from pipeline.cli_args import build_parser, tracking_options_from_args
 from tests._analyze_tab import tab  # noqa: F401 — a fixture, used by name
@@ -185,8 +187,8 @@ def test_through_main_the_record_exists_before_the_well_is_sealed(tmp_path, monk
     """The app's own sequence: ``main`` -> ``process_well_zip_task`` -> the launcher -> the seal -> the done line."""
     plate = _plate(tmp_path)
     stub = make_stub(tmp_path)
-    real_seal = pm.seal_well_complete
-    real_settings = pm.record_well_settings
+    real_seal = seal_well_complete
+    real_settings = record_well_settings
     sealed: list[tuple[str, bool]] = []
     settings: list[tuple[str, bool]] = []
 
@@ -337,7 +339,7 @@ def test_an_unavailable_step_is_skipped_keeps_its_record_and_the_well_is_sealed(
         tmp_path, monkeypatch, stubbed_segmenter, caplog):
     plate = _plate(tmp_path)
     stub = make_stub(tmp_path, exit=3, write="skipped")
-    real_seal = pm.seal_well_complete
+    real_seal = seal_well_complete
     sealed: list[str] = []
     monkeypatch.setattr(pm, "seal_well_complete", lambda out, well, **kw: sealed.append(well) or real_seal(out, well, **kw))
     with caplog.at_level(logging.INFO):

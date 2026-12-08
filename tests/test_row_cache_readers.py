@@ -41,6 +41,11 @@ _HELD_ONLY_READERS: dict[str, str] = {
         "Asks which wells are not held, to decide whether a view's draw would read from disk and so go to a worker."),
     "review/data/observations.py::_occupied_in": (
         "One well: a held frame is counted as held, and a missing one read as its two address columns from disk."),
+    "review/features/tracking/controller.py::_refresh_after_write": (
+        "One well: after a correction is written, projects the new tracks onto the well's frame only when that frame "
+        "is held. A well that is not held is projected by the registered cache projector (`register_cache_projector`) when it is next read, from the store "
+        "this function has just invalidated, so loading it here would read a well from disk only to project what the "
+        "next read projects anyway."),
     "review/features/lineplot/controller.py::_nuclei_counted": (
         "The Line Graphs status line's included count, refreshed on every redraw: counts the held wells through "
         "df_included_mask, takes an unheld well's total from its summary, and says the included count does not "

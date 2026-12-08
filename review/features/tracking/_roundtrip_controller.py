@@ -25,8 +25,9 @@ from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QTime
 
 from pipeline import track_tables as tt
 from review.data import track_join, track_store
-from review.features.tracking import bundle_compute, collect, controller
-from review.features.tracking._return_controller import ReturnOffer
+from review.features.tracking import bundle_compute, collect, controller, roundtrip_compute
+from review.features.tracking._return_controller import ReturnOffer, current_edit_ids
+from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 from review.features.tracking._motile_env import (
     SETTING_KEY, MotileCheck, check_motile_python, child_environment, launcher_path,
 )
@@ -139,9 +140,7 @@ def pick_target(ctx) -> Target | None:
 
 def field_ops(tracks: track_store.WellTracks, fov: str) -> list[dict]:
     """The saved operations that name a cell (``cell``, ``parent`` or ``child``) of field *fov* (raw token), in file order."""
-    return [op for op in tracks.ops
-            if any(isinstance(c, (list, tuple)) and c and str(c[0]) == fov
-                   for c in (op.get(key) for key in ("cell", "parent", "child")))]
+    return roundtrip_compute.field_track_ops(tracks.ops, fov)
 
 
 def field_op_ids(target: Target) -> list[str]:
@@ -558,6 +557,13 @@ class RoundTrip(QObject):
             # An unapplied return is never overwritten (decision 9): offer it again, write nothing.
             self._enter_returned()
             return
+        try:
+            track_ids, mask_ids = current_edit_ids(self.ctx, well, fov, tracks)
+        except (EditsFormatTooNew, EditsUnreadable, OSError) as exc:
+            self._set_state("idle")
+            self._say(f"The mask corrections of {well} cannot be read ({str(exc).rstrip('.')}), so the field cannot be "
+                      "sent.")
+            return
         self._set_state("starting", f"Preparing {self._where()} for Motile Tracker…")
         in_zip, out_zip = bundle_sources(self.ctx, well)
         record = tracks.record or {}
@@ -575,7 +581,8 @@ class RoundTrip(QObject):
             checksums = tt.frame_checksums(out_zip, schema=schema, sep=sep)
             return bundle_compute.write_bundle(
                 bundle, well=well, fov=fov, in_zip=in_zip, out_zip=out_zip, record=record, cells=tracks.links,
-                frame_checksums=checksums, session=session, created_at=created_at)
+                frame_checksums=checksums, session=session, created_at=created_at,
+                track_op_ids=sorted(track_ids), mask_op_ids=sorted(mask_ids))
 
         epoch = self._epoch
 

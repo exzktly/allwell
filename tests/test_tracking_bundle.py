@@ -92,13 +92,13 @@ def _sums(ds):
     return tt.frame_checksums(ds.out_dir / f"{WELL}_out.zip", schema=SCHEMA, sep=SEPARATOR)
 
 
-def _write(ds, tracks, dest: Path, *, record=None, fov=FOV, cells=None, sums=None, session=SESSION):
+def _write(ds, tracks, dest: Path, *, record=None, fov=FOV, cells=None, sums=None, session=SESSION, **ids):
     dest.mkdir(parents=True, exist_ok=True)
     return bc.write_bundle(
         dest, well=WELL, fov=fov, in_zip=ds.in_dir / f"{WELL}.zip", out_zip=ds.out_dir / f"{WELL}_out.zip",
         record=_record(tracks) if record is None else record,
         cells=tracks.links if cells is None else cells,
-        frame_checksums=_sums(ds) if sums is None else sums, session=session, created_at=CREATED,
+        frame_checksums=_sums(ds) if sums is None else sums, session=session, created_at=CREATED, **ids,
     )
 
 
@@ -273,9 +273,19 @@ def test_bundle_json_is_the_expected_dictionary(sent):
         "nuclear_dtype": "uint16",
         "labels_dtype": "int32",
         "nuclear_token": "DAPI",
+        "track_op_ids": [],
+        "mask_op_ids": [],
     }
     assert frames[6] is None and sum(f is None for f in frames) == 1
     assert info == bc.BundleInfo(n_nodes=138, n_links=114, shape_px=(64, 192))
+
+
+def test_the_manifest_records_the_ids_of_the_track_and_mask_operations_it_was_sent_with(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    dest = tmp_path / "with-ids"
+    _write(ds, _load(ds), dest, track_op_ids=["a" * 32, "b" * 32], mask_op_ids=("c" * 32,))
+    written = json.loads((dest / "bundle.json").read_text(encoding="utf-8"))
+    assert (written["track_op_ids"], written["mask_op_ids"]) == (["a" * 32, "b" * 32], ["c" * 32])
 
 
 def test_a_record_on_another_base_gives_ids_on_that_base(tmp_path, memo):

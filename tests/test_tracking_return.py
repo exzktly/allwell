@@ -1,4 +1,4 @@
-"""Rows L7 and L8, the pure half: what a Motile Tracker return changes, as ``roundtrip_compute`` states it.
+"""Rows L7 and L8, the pure half: what a Motile Tracker return changes, as ``roundtrip_compute`` states it (rows L7, L8 and R2 to R4).
 
 Every case builds the two ``links.csv`` tables and the two label stacks by hand, small enough to read: a cell is a
 two-pixel bar in a row of its own, so a deleted cell, a repainted cell and an added cell are each one visible edit.
@@ -11,7 +11,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pipeline import track_tables as tt
 from review.domain.track_edits import apply_edits
 from review.features.tracking import roundtrip_compute as rc
 from review.features.tracking.bundle_compute import ReturnRejected
@@ -110,13 +109,19 @@ EXAMPLE_SENT = (
     + [(n(3, 2), n(2, 1)), (n(3, 3), n(2, 1)), (n(4, 2), n(3, 2)), (n(4, 3), n(3, 3))]
     + [(n(0, 5), None)] + [(n(t, 5), n(t - 1, 5)) for t in range(1, 5)]
 )
-#: Cuts T2 to T3 of b, deletes cell 5 at T4 (bridged T3 to T5), repaints cell 2 at T5, adds node 4,000,777 under cell 3.
+#: Cuts T2 to T3 of b, erases cell 5 at T4 (bridged T3 to T5), repaints cell 2 at T5, adds node 4,000,777 under cell 3.
 EXAMPLE_RETURNED = (
     [(n(0, 1), None), (n(1, 1), n(0, 1)), (n(2, 1), n(1, 1))]
     + [(n(3, 2), n(2, 1)), (n(3, 3), n(2, 1)), (n(4, 2), n(3, 2)), (n(4, 3), n(3, 3))]
     + [(n(0, 5), None), (n(1, 5), n(0, 5)), (n(2, 5), None), (n(4, 5), n(2, 5))]
     + [(4_000_777, n(3, 3))]
 )
+#: Where the pixels are, worked out by hand: a bar is the two pixels ``[row, 0:2]`` of a (10, 4) frame with
+#: ``row = node % 8``, so flat indices ``4 * row`` and ``4 * row + 1``. Cell 2 at T5 (node 4,000,002: row 2) keeps only
+#: column 0, flat 8: the run ``(8, 1)``. The new cell, node 4,000,777, is in row 1 by the fixture's rule (flat 4 and 5)
+#: and in the row the test adds, row 9 (flat 36 and 37): the runs ``(4, 2, 36, 2)``.
+REPAINTED_RLE = (8, 1)
+ADDED_RLE = (4, 2, 36, 2)
 
 
 def example():
@@ -125,39 +130,59 @@ def example():
 
 def test_the_worked_example_is_exactly_this_comparison():
     assert example() == rc.Comparison(
-        deletes=((FOV, "T4", 5),),
+        deletes=(),                                    # cell 5 at T4 is gone from the graph and from the frame: erased
         cuts=((FOV, "T3", 5),),
-        links=(((FOV, "T3", 5), (FOV, "T5", 5)),),
-        mask_changed=((FOV, "T5", 2),),
-        mask_tracks=(((FOV, "T4", 2), (FOV, "T5", 2)),),
-        added_nodes=(4_000_777,),
-        links_not_importable=1,
+        links=(((FOV, "T3", 5), (FOV, "T5", 5)), ((FOV, "T4", 3), (FOV, "T5", 777))),
+        mask_erased=((FOV, "T4", 5),),
+        mask_redrawn=(rc.MaskPaint((FOV, "T5", 2), REPAINTED_RLE, n(4, 2)),),
+        mask_added=(rc.MaskPaint((FOV, "T5", 777), ADDED_RLE, 4_000_777),),
+        links_not_importable=0,
     )
 
 
-def test_the_worked_example_is_exactly_these_five_operations():
+def test_the_worked_example_is_exactly_these_six_operations_masks_first():
     ids = iter(f"{i:032x}" for i in range(1, 99))
     frames = {t: f"{t}:00000000:1" for t in TP5}
     ops = rc.to_ops(example(), frames, batch="b" * 32, written_at="2026-01-02T03:04:05Z", new_id=lambda: next(ids))
-    common = {"source": "motile", "batch": "b" * 32, "written_at": "2026-01-02T03:04:05Z"}
+    common = {"source": "motile-tracker", "batch": "b" * 32, "written_at": "2026-01-02T03:04:05Z"}
     assert ops == [
-        {"id": f"{1:032x}", "op": "delete", "cell": [FOV, "T4", 5], "frames": {"T4": frames["T4"]}, **common},
-        {"id": f"{2:032x}", "op": "cut", "cell": [FOV, "T3", 5], "frames": {"T3": frames["T3"]}, **common},
-        {"id": f"{3:032x}", "op": "link", "parent": [FOV, "T3", 5], "child": [FOV, "T5", 5],
-         "frames": {"T3": frames["T3"], "T5": frames["T5"]}, **common},
-        {"id": f"{4:032x}", "op": "delete", "cell": [FOV, "T4", 2], "why": "mask_changed",
+        {"id": f"{1:032x}", "op": "delete", "fov": FOV, "timepoint": "T4", "label": 5,
          "frames": {"T4": frames["T4"]}, **common},
-        {"id": f"{5:032x}", "op": "delete", "cell": [FOV, "T5", 2], "why": "mask_changed",
+        {"id": f"{2:032x}", "op": "paint", "fov": FOV, "timepoint": "T5", "label": 2, "rle": [8, 1],
          "frames": {"T5": frames["T5"]}, **common},
+        {"id": f"{3:032x}", "op": "paint", "fov": FOV, "timepoint": "T5", "label": 777, "rle": [4, 2, 36, 2],
+         "frames": {"T5": frames["T5"]}, **common},
+        {"id": f"{4:032x}", "op": "cut", "cell": [FOV, "T3", 5], "frames": {"T3": frames["T3"]}, **common},
+        {"id": f"{5:032x}", "op": "link", "parent": [FOV, "T3", 5], "child": [FOV, "T5", 5],
+         "frames": {"T3": frames["T3"], "T5": frames["T5"]}, **common},
+        {"id": f"{6:032x}", "op": "link", "parent": [FOV, "T4", 3], "child": [FOV, "T5", 777],
+         "frames": {"T4": frames["T4"], "T5": frames["T5"]}, **common},
     ]
+    mask_ops, track_ops = rc.split_ops(ops)
+    assert [op["id"] for op in mask_ops] == [f"{i:032x}" for i in (1, 2, 3)]
+    assert [op["id"] for op in track_ops] == [f"{i:032x}" for i in (4, 5, 6)]
 
 
-def test_the_worked_example_summary_is_the_trackers_text():
+def test_the_worked_example_summary_words_the_masks():
     assert rc.summary(example(), WELL, FOV) == (
         "Corrections came back from Motile Tracker.",
-        "A01 · field 001: 1 link removed, 1 link added, 1 cell deleted. 1 track (2 cells) will be deleted because a "
-        "mask was changed. 1 cell added in Motile Tracker is not imported.",
+        "A01 · field 001: 1 link removed, 2 links added. Masks: 1 cell redrawn, 1 added, 1 erased.",
     )
+
+
+def test_applying_the_mask_operations_to_the_sent_frames_gives_exactly_the_returned_frames():
+    """The operations are the return: run through the domain's own applier, each frame ends as the editor left it."""
+    from review.domain import mask_edits as domain
+
+    c = example()
+    sent_labels, returned_labels = stacks(EXAMPLE_SENT, EXAMPLE_RETURNED, 5, repaint=[n(4, 2)], extra=[(4_000_777, 9)])
+    mask_ops, _track = rc.split_ops(ops_of(c, TP5))
+    for t, token in enumerate(TP5):
+        mine = [op for op in mask_ops if op["timepoint"] == token]
+        after, report = domain.apply_mask_edits(sent_labels[t], mine, None)
+        assert report.not_applicable == () and report.stale == ()
+        expected = np.where(returned_labels[t] > 0, returned_labels[t] - t * BASE, 0)
+        assert after.tolist() == expected.tolist(), token
 
 
 # --- one case per rule -----------------------------------------------------------------------------------------------
@@ -171,10 +196,21 @@ def test_a_returned_graph_identical_to_the_sent_one_is_an_empty_comparison_even_
     assert rc.is_empty(c)
 
 
-def test_a_cell_whose_label_is_gone_but_whose_row_remains_is_a_changed_mask_not_a_deletion():
+def test_a_cell_whose_label_is_gone_but_whose_row_remains_is_an_erased_cell_not_a_track_deletion():
     rows = [(n(0, 1), None), (n(1, 1), n(0, 1))]
     c = compare(rows, rows, TP5, erase=[n(1, 1)])
-    assert c.deletes == () and c.mask_changed == ((FOV, "T2", 1),)
+    assert c.deletes == () and c.mask_erased == ((FOV, "T2", 1),) and c.mask_redrawn == ()
+    assert c.links_not_importable == 1                       # the row names a cell that no longer exists
+    assert (c.cuts, c.links) == ((), ())
+
+
+def test_a_cell_the_graph_lost_but_whose_pixels_stayed_is_only_a_track_deletion():
+    rows = [(n(0, 1), None), (n(1, 1), n(0, 1))]
+    sent_labels, returned_labels = stacks(rows, rows, 5)     # the frames keep every bar
+    c = rc.compare(sent_table(rows), returned_table(rows[:1]), sent_labels, returned_labels,
+                   well=WELL, fov=FOV, timepoints=TP5, node_id_base=BASE)
+    assert c.deletes == ((FOV, "T2", 1),)
+    assert (c.mask_erased, c.mask_redrawn, c.mask_added) == ((), (), ())
 
 
 def test_a_reparented_child_is_one_link_and_no_cut():
@@ -189,11 +225,11 @@ def test_a_reparented_child_is_one_link_and_no_cut():
         ("cut", [FOV, "T2", 3], None), ("link", None, [FOV, "T2", 3])]
 
 
-def test_a_child_whose_parent_was_deleted_and_not_bridged_is_only_the_delete():
+def test_a_child_whose_parent_was_erased_and_not_bridged_is_only_the_erasure():
     sent = [(n(0, 1), None), (n(1, 1), n(0, 1)), (n(2, 1), n(1, 1))]
     returned = [(n(0, 1), None), (n(2, 1), None)]
     c = compare(sent, returned, TP5)
-    assert (c.deletes, c.cuts, c.links) == (((FOV, "T2", 1),), (), ())
+    assert (c.mask_erased, c.deletes, c.cuts, c.links) == (((FOV, "T2", 1),), (), (), ())
 
 
 def test_a_link_the_user_set_between_unlinked_cells_is_a_link_and_a_removed_one_is_a_cut():
@@ -203,13 +239,21 @@ def test_a_link_the_user_set_between_unlinked_cells_is_a_link_and_a_removed_one_
     assert (c.cuts, c.links) == (((FOV, "T2", 2),), (((FOV, "T1", 1), (FOV, "T2", 1)),))
 
 
-def test_a_link_to_an_added_node_is_not_importable_and_removes_the_old_link_of_a_sent_child():
+def test_a_link_to_a_new_cell_is_a_link_to_the_label_it_was_given():
     sent = [(n(0, 1), None), (n(1, 1), n(0, 1))]
-    returned = [(n(0, 1), None), (n(1, 1), 7_000_009), (7_000_009, None)]
-    c = compare(sent, returned, TP5 + ["T6", "T7", "T8"])
-    assert c.added_nodes == (7_000_009,)
-    assert c.links_not_importable == 1
-    assert c.cuts == ((FOV, "T2", 1),) and c.links == ()
+    returned = sent + [(n(2, 9), n(1, 1))]                   # a cell the editor added at T3 under cell 1
+    c = compare(sent, returned, TP5)
+    assert c.links == (((FOV, "T2", 1), (FOV, "T3", 9)),)
+    assert [p.cell for p in c.mask_added] == [(FOV, "T3", 9)] and c.links_not_importable == 0
+
+
+def test_a_link_from_a_sent_child_to_a_new_cell_replaces_the_old_parent():
+    sent = [(n(0, 1), None), (n(1, 1), n(0, 1))]
+    returned = [(n(0, 1), None), (n(1, 1), n(0, 12)), (n(0, 12), None)]
+    c = compare(sent, returned, TP5)
+    assert [p.cell for p in c.mask_added] == [(FOV, "T1", 12)]
+    assert c.links == (((FOV, "T1", 12), (FOV, "T2", 1)),)
+    assert c.reparented == ((FOV, "T2", 1),)                  # cut from cell 1 at T1 first, then linked to the new one
 
 
 def test_two_rows_for_one_node_reject_the_return_with_the_sentence():
@@ -220,19 +264,49 @@ def test_two_rows_for_one_node_reject_the_return_with_the_sentence():
                               "cannot hold. Nothing was imported.")
 
 
-def test_an_added_node_whose_remainder_equals_a_sent_nucleus_id_changes_no_mask():
+# --- the label of a new cell ------------------------------------------------------------------------------------------
+
+
+def added_in_one_frame(values, *, mask_ops=()):
+    """Frame T2 (index 1) holds sent cells 1 and 3; the editor adds a cell for each of *values* (node ids), each a
+    two-pixel bar of its own row (rows 4, 5, ...), and the sent cells are untouched."""
     rows = [(n(0, 1), None), (n(1, 1), n(0, 1)), (n(1, 3), None)]
-    # node 9,000,003 is the editor's own number; its remainder is 3, the id of a sent cell in this very frame
-    returned = rows + [(9_000_003, None)]
-    tokens = [f"T{i}" for i in range(1, 11)]
     sent_labels, returned_labels = stacks(rows, rows, 10)
-    returned_labels[1, 8, 0:2] = 9_000_003               # pixels elsewhere in the frame that holds cell 3
-    c = rc.compare(sent_table(rows), returned_table(returned), sent_labels, returned_labels,
-                   well=WELL, fov=FOV, timepoints=tokens, node_id_base=BASE)
-    assert c.mask_changed == () and c.added_nodes == (9_000_003,)
+    for k, value in enumerate(values):
+        returned_labels[1, 4 + k, 0:2] = value
+    returned = rows + [(value, None) for value in values]
+    tokens = [f"T{i}" for i in range(1, 11)]
+    return rc.compare(sent_table(rows), returned_table(returned), sent_labels, returned_labels,
+                      well=WELL, fov=FOV, timepoints=tokens, node_id_base=BASE, mask_ops=mask_ops)
 
 
-def test_an_added_cell_painted_over_a_sent_cell_changes_that_cells_mask():
+def test_a_new_cell_keeps_the_label_the_editor_gave_it_when_that_label_is_free():
+    c = added_in_one_frame([n(1, 12)])
+    assert [(p.cell, p.renumbered) for p in c.mask_added] == [(((FOV, "T2", 12)), False)]
+
+
+def test_a_new_cell_whose_returned_label_is_taken_by_a_saved_mask_operation_is_given_the_next_free_one():
+    taken = [{"op": "add", "fov": FOV, "timepoint": "T2", "label": 12, "polygon": [[0, 0], [1, 0], [1, 1]]}]
+    c = added_in_one_frame([n(1, 12)], mask_ops=taken)
+    # one more than the largest of the sent frame's labels (3) and the operation's (12), and the cell says it was renumbered
+    assert [(p.cell, p.renumbered, p.returned) for p in c.mask_added] == [((FOV, "T2", 13), True, n(1, 12))]
+    assert "T2 number 13" in rc.summary(c, WELL, FOV)[1]
+
+
+def test_a_new_cell_numbered_outside_a_nucleus_id_is_given_the_next_free_label_and_not_the_remainder():
+    # 9,000,003 less this frame's 1,000,000 is 8,000,003, not a nucleus id; its remainder 3 is a sent cell's
+    c = added_in_one_frame([9_000_003])
+    assert [(p.cell, p.renumbered) for p in c.mask_added] == [((FOV, "T2", 4), True)]
+    assert c.mask_redrawn == ()                             # and no sent cell's mask changed because of it
+
+
+def test_two_new_cells_in_one_frame_never_share_a_label_even_when_one_was_chosen_here():
+    # 1,000,004 keeps label 4; 9,000,003 needs one chosen, and 4 (just given out) is not free
+    c = added_in_one_frame([n(1, 4), 9_000_003])
+    assert [p.cell for p in c.mask_added] == [(FOV, "T2", 4), (FOV, "T2", 5)]
+
+
+def test_an_added_cell_painted_over_a_sent_cell_redraws_that_cell_and_is_a_new_one():
     rows = [(n(0, 1), None), (n(1, 1), n(0, 1))]
     returned = rows + [(8_000_001, None)]
     tokens = [f"T{i}" for i in range(1, 11)]
@@ -240,7 +314,154 @@ def test_an_added_cell_painted_over_a_sent_cell_changes_that_cells_mask():
     returned_labels[1, 1, 1] = 8_000_001                 # one pixel of cell 1 at T2 now belongs to the new cell
     c = rc.compare(sent_table(rows), returned_table(returned), sent_labels, returned_labels,
                    well=WELL, fov=FOV, timepoints=tokens, node_id_base=BASE)
-    assert c.mask_changed == ((FOV, "T2", 1),)
+    # cell 1 at T2 keeps flat pixel 4 (row 1, column 0); the new cell, numbered 2 (next after the frame's 1), has flat 5
+    assert [(p.cell, p.rle) for p in c.mask_redrawn] == [((FOV, "T2", 1), (4, 1))]
+    assert [(p.cell, p.rle) for p in c.mask_added] == [((FOV, "T2", 2), (5, 1))]
+
+
+# --- the masks, cell by cell --------------------------------------------------------------------------------------------
+
+
+def test_every_changed_cell_is_a_paint_of_its_returned_pixels_and_nothing_else_changes():
+    rows = lineage_rows()
+    c = compare(rows, rows, TP7, repaint=[n(3, 2)])
+    assert [(p.cell, p.rle) for p in c.mask_redrawn] == [((FOV, "T4", 2), (8, 1))]    # 3,000,002: row 2, column 0
+    assert (c.mask_erased, c.mask_added, c.deletes, c.cuts, c.links) == ((), (), (), (), ())
+    ops = ops_of(c, TP7)
+    assert [(op["op"], op["timepoint"], op["label"], op["rle"]) for op in ops] == [("paint", "T4", 2, [8, 1])]
+
+
+def test_a_cell_the_editor_erased_is_a_mask_delete_with_no_track_operation_of_its_own():
+    rows = lineage_rows()
+    c = compare(rows, rows[:3] + rows[4:], TP7, erase=[n(3, 2)])
+    assert c.mask_erased == ((FOV, "T4", 2),)
+    ops = ops_of(c, TP7)
+    assert [(op["op"], op["timepoint"], op["label"]) for op in ops if "label" in op] == [("delete", "T4", 2)]
+    assert not [op for op in ops if op["op"] == "delete" and "cell" in op]
+
+
+def test_a_cell_the_sent_stack_never_held_is_not_erased_and_one_it_did_hold_that_comes_back_is_unchanged():
+    """The sent stack is the bundle's, which may hold fewer cells than the archive (a cell erased here before sending)."""
+    rows = [(n(0, 1), None), (n(1, 1), n(0, 1)), (n(1, 2), None)]
+    sent_labels, returned_labels = stacks(rows, rows, 5)
+    sent_labels[1][sent_labels[1] == 2] = 0                          # the sent frame has no cell 2 at T2
+    returned_labels[1][returned_labels[1] == n(1, 2)] = 0            # and the editor did not bring it back
+    c = rc.compare(sent_table(rows[:2]), returned_table(rows[:2]), sent_labels, returned_labels,
+                   well=WELL, fov=FOV, timepoints=TP5, node_id_base=BASE)
+    assert c == rc.Comparison((), (), (), (), (), (), 0)
+
+
+def test_the_run_length_encoding_of_a_cell_with_two_runs_is_hand_counted():
+    rows = [(n(0, 1), None)]
+    sent_labels, returned_labels = stacks(rows, rows, 5)
+    returned_labels[0, 5, 3] = n(0, 1)                                # row 5, column 3: flat 23
+    returned_labels[0, 6, 0:2] = n(0, 1)                              # row 6, columns 0 and 1: flat 24, 25
+    c = rc.compare(sent_table(rows), returned_table(rows), sent_labels, returned_labels,
+                   well=WELL, fov=FOV, timepoints=TP5, node_id_base=BASE)
+    # node 1 sits in row 1 (1 % 8): flat 4, 5 are still its own; the cell is now flat 4,5 + 23 + 24,25
+    assert [p.rle for p in c.mask_redrawn] == [(4, 2, 23, 3)]
+
+
+# --- the bundle's own labels are what is diffed -----------------------------------------------------------------------
+
+
+def _bundle_folder(tmp_path, sent_labels, returned_labels, rows, *, ids=None):
+    """A bundle folder as ``write_bundle`` and the launcher leave it, built by hand, for ``load_and_compare``."""
+    import json
+
+    import tifffile
+
+    folder = tmp_path / "bundle"
+    (folder / "returned").mkdir(parents=True)
+    manifest = {"format_version": 1, "session": "a" * 32, "well": WELL, "fov": FOV, "timepoints": TP5,
+                "frames": [f"{t}:00000000:1" for t in TP5], "node_id_base": BASE, "shape_px": [10, 4]}
+    if ids is not None:
+        manifest["track_op_ids"], manifest["mask_op_ids"] = ids
+    (folder / "bundle.json").write_text(json.dumps(manifest))
+    sent_table(rows).to_csv(folder / "links.csv", index=False)
+    tifffile.imwrite(folder / "labels.tif", sent_labels.astype(np.int32))
+    returned_table(rows).to_csv(folder / "returned" / "links.csv", index=False)
+    tifffile.imwrite(folder / "returned" / "labels.tif", returned_labels.astype(np.int32))
+    (folder / "returned" / "done.json").write_text(json.dumps({"session": "a" * 32}))
+    return folder
+
+
+def test_the_diff_is_against_the_labels_that_were_sent_not_against_the_archive(tmp_path):
+    """A mask edit made here before sending is in the bundle's ``labels.tif`` and not in the archive. The editor leaves
+    it as it was shown: that is no change. Against the archive's frame it would read as an erasure."""
+    rows = [(n(0, 1), None), (n(1, 1), n(0, 1)), (n(1, 2), None)]
+    archive_labels, _ = stacks(rows, rows, 5)                         # the archive: cell 2 at T2 is there
+    sent_labels = archive_labels.copy()
+    sent_labels[1][sent_labels[1] == 2] = 0                           # what was sent: it had been erased here
+    _, returned_labels = stacks(rows, rows, 5)
+    returned_labels[1][returned_labels[1] == n(1, 2)] = 0             # and the return keeps it erased
+    folder = _bundle_folder(tmp_path, sent_labels, returned_labels, rows[:2])
+    offer = rc.load_and_compare(folder, None, well=WELL)
+    assert offer.comparison == rc.Comparison((), (), (), (), (), (), 0)
+
+
+def test_a_cell_erased_before_sending_that_the_editor_draws_again_is_a_new_cell_not_a_redrawn_one(tmp_path):
+    rows = [(n(0, 1), None), (n(1, 1), n(0, 1))]
+    archive_labels, returned_labels = stacks(rows, rows, 5)
+    sent_labels = archive_labels.copy()
+    sent_labels[1][sent_labels[1] == 1] = 0                           # cell 1 at T2 had been erased before sending
+    folder = _bundle_folder(tmp_path, sent_labels, returned_labels, rows)
+    offer = rc.load_and_compare(folder, None, well=WELL)
+    assert (offer.comparison.mask_redrawn, offer.comparison.mask_erased) == ((), ())
+    assert [(p.cell, p.renumbered) for p in offer.comparison.mask_added] == [((FOV, "T2", 1), False)]
+
+
+# --- a return after later local edits (decision D13) ------------------------------------------------------------------------
+
+IDS = (["a" * 32, "b" * 32], ["c" * 32])          # the track and mask operation ids the bundle was sent with
+
+
+def _changed_return(tmp_path, ids=IDS):
+    rows = [(n(0, 1), None), (n(1, 1), n(0, 1))]
+    sent_labels, returned_labels = stacks(rows, rows, 5)
+    returned_labels[1, 1, 1] = 0                                      # a real change, so a comparison would not be empty
+    return _bundle_folder(tmp_path, sent_labels, returned_labels, rows, ids=ids)
+
+
+def test_a_return_of_a_field_edited_since_it_was_sent_is_refused_with_the_count_and_never_compared(tmp_path):
+    folder = _changed_return(tmp_path)
+    now = (frozenset(["a" * 32, "b" * 32, "d" * 32]), frozenset())     # one track operation added, the mask one withdrawn
+    offer = rc.load_and_compare(folder, None, well=WELL, current_ids=now)
+    assert offer.comparison is None and offer.stale is True
+    assert offer.rejected == (
+        "Edits were made to A01 · field 001 after it was sent to Motile Tracker (1 added, 1 withdrawn), so its "
+        "corrections cannot be applied: two edit histories are never merged. Discard them, then send the field "
+        "again to correct it as it stands now.")
+    assert offer.sent_ids == (frozenset(IDS[0]), frozenset(IDS[1]))
+
+
+@pytest.mark.parametrize("now", [
+    (frozenset(IDS[0]), frozenset(IDS[1]) | {"e" * 32}),              # a mask operation added
+    (frozenset(IDS[0][:1]), frozenset(IDS[1])),                       # a track operation withdrawn
+    (frozenset(IDS[0]), frozenset()),                                 # a mask operation withdrawn
+])
+def test_any_added_or_withdrawn_operation_of_either_kind_refuses_the_return(tmp_path, now):
+    offer = rc.load_and_compare(_changed_return(tmp_path), None, well=WELL, current_ids=now)
+    assert offer.stale is True and offer.comparison is None
+
+
+def test_a_field_whose_operations_are_the_ones_it_was_sent_with_is_compared_as_usual(tmp_path):
+    now = (frozenset(IDS[0]), frozenset(IDS[1]))
+    offer = rc.load_and_compare(_changed_return(tmp_path), None, well=WELL, current_ids=now)
+    assert offer.stale is False and [p.cell for p in offer.comparison.mask_redrawn] == [(FOV, "T2", 1)]
+
+
+def test_a_bundle_that_recorded_no_operation_ids_is_not_refused(tmp_path):
+    offer = rc.load_and_compare(_changed_return(tmp_path, ids=None), None, well=WELL,
+                                current_ids=(frozenset({"x" * 32}), frozenset()))
+    assert offer.stale is False and offer.comparison is not None
+
+
+def test_edit_ids_name_the_ids_of_one_field_only_and_leave_out_an_operation_with_no_id():
+    track = [{"id": "a" * 32, "op": "cut", "cell": ["001", "T1", 1]}, {"id": "b" * 32, "op": "cut", "cell": ["002", "T1", 1]},
+             {"op": "cut", "cell": ["001", "T1", 2]}]
+    masks = [{"id": "c" * 32, "op": "delete", "fov": "001"}, {"id": "d" * 32, "op": "delete", "fov": "002"}]
+    assert rc.edit_ids(track, masks, "001") == (frozenset({"a" * 32}), frozenset({"c" * 32}))
 
 
 # --- the order of operations: any valid returned graph is accepted ------------------------------------------------
@@ -283,7 +504,8 @@ def test_a_rotation_of_daughters_among_three_parents_is_applied_whatever_the_ord
         assert parents_after(out) == parents_after(link_table(returned, TP5))
 
 
-# --- decision 8a --------------------------------------------------------------------------------------------------
+
+# --- a redrawn cell keeps its track (decision D9; the earlier rule took the whole track out) --------------------------
 
 TP7 = [f"T{i}" for i in range(1, 8)]
 
@@ -297,74 +519,33 @@ def lineage_rows():
     return rows
 
 
-M_CELLS = tuple((FOV, TP7[t], 2) for t in (2, 3, 4))
-
-
-def test_one_removed_pixel_in_the_middle_of_a_track_selects_exactly_that_track():
+def test_a_redrawn_cell_leaves_the_tracks_exactly_as_they_were():
     rows = lineage_rows()
     c = compare(rows, rows, TP7, repaint=[n(3, 2)])
-    assert c.mask_changed == ((FOV, "T4", 2),)
-    assert c.mask_tracks == (M_CELLS,)
-    assert (c.deletes, c.cuts, c.links) == ((), (), ())
+    mask_ops, track_ops = rc.split_ops(ops_of(c, TP7))
+    assert [(op["op"], op["timepoint"], op["label"]) for op in mask_ops] == [("paint", "T4", 2)]
+    assert track_ops == []
+    out, report = apply_edits(link_table(rows, TP7), track_ops, None)
+    assert report.deleted == frozenset()
+    assert parents_after(out) == parents_after(link_table(rows, TP7))       # no track left, none cut, none re-rooted
 
 
-def test_after_the_operations_the_track_is_out_of_tracking_and_its_relatives_are_recomputed():
-    rows = lineage_rows()
-    c = compare(rows, rows, TP7, repaint=[n(3, 2)])
-    frames = {t: f"{t}:00000000:1" for t in TP7}
-    ids = iter(f"{i:032x}" for i in range(1, 99))
-    ops = rc.to_ops(c, frames, batch="b" * 32, written_at="2026-01-02T03:04:05Z", new_id=lambda: next(ids))
-    assert [op["cell"] for op in ops] == [list(cell) for cell in M_CELLS]
-    assert {op["why"] for op in ops} == {"mask_changed"}
-
-    links = pd.DataFrame({
-        "fov": [FOV] * len(rows),
-        "timepoint": [TP7[r[0] // BASE] for r in rows],
-        "nucleus_id": [r[0] % BASE for r in rows],
-        "prev_timepoint": [None if r[1] is None else TP7[r[1] // BASE] for r in rows],
-        "prev_nucleus_id": pd.array([None if r[1] is None else r[1] % BASE for r in rows], dtype="Int64"),
-        "corrected_row_px": 1.0,
-        "corrected_col_px": 1.0,
-    })
-    before = tt.derive_track_columns(links, TP7)
-    p_track = int(before[(before["timepoint"] == "T1") & (before["nucleus_id"] == 1)]["track_id"].iloc[0])
-    out, report = apply_edits(links, ops, None)
-    assert report.deleted == frozenset(M_CELLS)
-    after = tt.derive_track_columns(out, TP7)
-    assert not ((after["nucleus_id"] == 2).any())
-    n_cells = after[after["nucleus_id"] == 3]
-    assert set(n_cells["track_id"]) == {p_track}                              # N now continues P
-    for nucleus in (4, 5):
-        mine = after[after["nucleus_id"] == nucleus]
-        assert len(mine) == 2 and mine["track_id"].notna().all()
-        assert mine["parent_track_id"].isna().all()
-    fields = {FOV: {"timepoints": TP7, "gaps": [], "drift": {t: [0.0, 0.0] for t in TP7}, "shape_px": [10, 4]}}
-    per_track = tt.track_table(after, well_timepoints=TP7, fields=fields).set_index("track_id")
-    for nucleus in (4, 5):
-        track = int(after[after["nucleus_id"] == nucleus]["track_id"].iloc[0])
-        assert per_track.loc[track, "start"] == "appeared"
-
-
-def test_the_changed_tracks_are_listed_by_their_first_cell_in_time_then_id():
-    """Two unrelated tracks with changed masks. By first cell P (T1, id 7) comes before Q (T2, id 1); by id, or by last
-    cell, Q would come first."""
-    rows = [(n(0, 7), None), (n(1, 7), n(0, 7)), (n(2, 7), n(1, 7)), (n(3, 7), n(2, 7)),
-            (n(1, 1), None), (n(2, 1), n(1, 1))]
-    c = compare(rows, rows, TP5, repaint=[n(1, 7), n(1, 1)])
-    assert c.mask_tracks == (
-        ((FOV, "T1", 7), (FOV, "T2", 7), (FOV, "T3", 7), (FOV, "T4", 7)),
-        ((FOV, "T2", 1), (FOV, "T3", 1)),
-    )
+def test_the_module_no_longer_has_the_whole_track_removal_of_decision_8a():
+    assert not hasattr(rc, "WHY_MASK_CHANGED")
+    assert not [f for f in rc.Comparison.__dataclass_fields__ if f.startswith("mask_track") or f == "mask_changed"]
+    c = compare(lineage_rows(), lineage_rows(), TP7, repaint=[n(3, 2)])
+    assert not [op for op in ops_of(c, TP7) if "why" in op]
 
 
 # --- summary ------------------------------------------------------------------------------------------------------
 
 
-def comparison(cuts=0, links=0, deletes=0, tracks=(), added=0) -> rc.Comparison:
+def comparison(cuts=0, links=0, deletes=0, redrawn=0, added=0, erased=0, renumbered=False) -> rc.Comparison:
     cells = lambda k: tuple((FOV, "T1", i + 1) for i in range(k))   # noqa: E731
+    paints = lambda k: tuple(rc.MaskPaint((FOV, "T2", i + 1), (0, 1), 0, renumbered) for i in range(k))   # noqa: E731
     return rc.Comparison(
-        deletes=cells(deletes), cuts=cells(cuts), links=tuple((c, c) for c in cells(links)), mask_changed=(),
-        mask_tracks=tuple(cells(k) for k in tracks), added_nodes=tuple(range(added)), links_not_importable=0)
+        deletes=cells(deletes), cuts=cells(cuts), links=tuple((c, c) for c in cells(links)), mask_erased=cells(erased),
+        mask_redrawn=paints(redrawn), mask_added=paints(added), links_not_importable=0)
 
 
 @pytest.mark.parametrize("c, text", [
@@ -375,12 +556,22 @@ def comparison(cuts=0, links=0, deletes=0, tracks=(), added=0) -> rc.Comparison:
     (comparison(links=2), "A01 · field 001: 2 links added."),
     (comparison(deletes=1), "A01 · field 001: 1 cell deleted."),
     (comparison(deletes=2), "A01 · field 001: 2 cells deleted."),
-    (comparison(tracks=(1,)), "A01 · field 001: 1 track (1 cell) will be deleted because a mask was changed."),
-    (comparison(tracks=(2, 3)), "A01 · field 001: 2 tracks (5 cells) will be deleted because a mask was changed."),
-    (comparison(added=1), "A01 · field 001: 1 cell added in Motile Tracker is not imported."),
-    (comparison(added=2), "A01 · field 001: 2 cells added in Motile Tracker are not imported."),
+    (comparison(redrawn=1), "A01 · field 001: Masks: 1 cell redrawn."),
+    (comparison(redrawn=3, added=1, erased=2), "A01 · field 001: Masks: 3 cells redrawn, 1 added, 2 erased."),
+    (comparison(added=1), "A01 · field 001: Masks: 1 cell added."),
+    (comparison(added=2, erased=1), "A01 · field 001: Masks: 2 cells added, 1 erased."),
+    (comparison(erased=1), "A01 · field 001: Masks: 1 cell erased."),
+    (comparison(redrawn=2, erased=1), "A01 · field 001: Masks: 2 cells redrawn, 1 erased."),
     (comparison(cuts=2, deletes=1), "A01 · field 001: 2 links removed, 1 cell deleted."),
-    (comparison(links=1, deletes=2), "A01 · field 001: 1 link added, 2 cells deleted."),
+    (comparison(links=1, deletes=2, added=1), "A01 · field 001: 1 link added, 2 cells deleted. Masks: 1 cell added."),
+    (comparison(added=1, renumbered=True),
+     "A01 · field 001: Masks: 1 cell added. 1 added cell was given a new number because the one it came back with was "
+     "taken or not usable (T2 number 1)."),
 ])
 def test_summary_counts_are_digits_nouns_follow_the_count_and_zero_clauses_are_left_out(c, text):
     assert rc.summary(c, WELL, FOV) == ("Corrections came back from Motile Tracker.", text)
+
+
+def test_a_comparison_with_only_mask_edits_is_not_empty_and_one_with_nothing_is():
+    assert not rc.is_empty(comparison(redrawn=1)) and not rc.is_empty(comparison(added=1)) and not rc.is_empty(comparison(erased=1))
+    assert rc.is_empty(comparison())

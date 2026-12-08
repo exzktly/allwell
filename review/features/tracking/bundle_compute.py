@@ -13,7 +13,7 @@ A bundle is a folder of exactly four files, written by :func:`write_bundle`:
     one row per cell of the field in the link table it is given (a cell a correction deleted is not in it),
     ``node_id,t,y,x,nucleus_id,parent_node_id``, sorted by ``node_id``.
 ``bundle.json``
-    the manifest, written last.
+    the manifest, written last; it records the ids of the field's track and mask operations at the moment of sending.
 
 The pixels are read with the tracking step's own readers (``pipeline.tracking.list_well_frames`` and
 ``read_field_stacks``), straight from ``in/<WELL>.zip`` and ``<WELL>_out.zip``, so what the editor shows is what the
@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -260,6 +260,8 @@ def write_bundle(
     frame_checksums: Mapping[tuple[str, str], str],
     session: str,
     created_at: str,
+    track_op_ids: Sequence[str] = (),
+    mask_op_ids: Sequence[str] = (),
 ) -> BundleInfo:
     """Write the four files of *fov*'s bundle into the existing, empty folder *dest*.
 
@@ -268,6 +270,10 @@ def write_bundle(
     written, when the record does not say how the images are named, when the field's largest node id exceeds the
     editor's limit, when *session* is not 32 lower-case hex digits, or when the reader cannot read the field. A
     ``TrackFormatError`` from the reader (an input or output archive that cannot be opened) propagates unchanged.
+
+    *track_op_ids* and *mask_op_ids* are the ids of the field's saved track and mask operations at the moment it is
+    sent; they are written to the manifest so that the return can tell whether either history changed since (a return
+    of a field edited in the meantime is refused, never merged).
     """
     import tifffile
 
@@ -314,6 +320,8 @@ def write_bundle(
             "nuclear_dtype": nuclear.dtype.name,
             "labels_dtype": labels.dtype.name,
             "nuclear_token": nuclear_token,
+            "track_op_ids": [str(i) for i in track_op_ids],
+            "mask_op_ids": [str(i) for i in mask_op_ids],
             "created_at": created_at,
         },
     )

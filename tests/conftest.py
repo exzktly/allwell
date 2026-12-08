@@ -831,18 +831,38 @@ def launch_script_written(monkeypatch):
     from services import remote_launch_script, remote_process
 
     class Written(list):
-        """``(pidfile, script)`` per write. ``install`` patches again after a test's own ``monkeypatch.undo()``."""
+        """``(pidfile, script)`` per write. ``install`` patches again after a test's own ``monkeypatch.undo()``.
+
+        ``commands`` is ``(path, script, command)`` per ``launch_command`` the run built: the line it then spawns."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.commands: list[tuple[str, str, str]] = []
 
         def install(self, patcher) -> None:
             def record(host, remote_pidfile, script):
                 self.append((remote_pidfile, script))
                 return remote_launch_script.launch_script_path(remote_pidfile)
 
+            real_command = remote_launch_script.launch_command
+
+            def command(path, script):
+                out = real_command(path, script)
+                self.commands.append((path, script, out))
+                return out
+
             patcher.setattr(remote_process, "write_launch_script", record)
+            patcher.setattr(remote_process, "launch_command", command)
 
     written = Written()
     written.install(monkeypatch)
-    return written
+    yield written
+    # Every script a run wrote was launched by the command made for it: a run that wrote the script and then sent
+    # the composed command some other way (the old line) built no such command.
+    for pidfile, script in written:
+        path = remote_launch_script.launch_script_path(pidfile)
+        assert (path, script) in [(p, s) for p, s, _c in written.commands], (
+            f"the script written to {path} was never launched through launch_command")
 
 
 @pytest.fixture

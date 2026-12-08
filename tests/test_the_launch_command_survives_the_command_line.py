@@ -112,13 +112,15 @@ _LAUNCH_BOUND = 1_000
 def test_the_whole_windows_command_line_stays_under_the_limit(aliases, track):
     """What the limit is about: the ssh command line Windows builds (``list2cmdline``) and Git for Windows'
     ssh.exe parses again, which cut a launch past 8,191 characters. A batched launch is now a script written to the
-    run directory (``services.remote_launch_script``) and a short command that sources it, so the line no longer
-    grows with the run. Measured whole — ssh, its options, the host and the command — for a run with a blank, as
-    many earlier attempts as the journal can name, every tracking flag and row D2's guard text: the line is the
-    same few hundred characters for every case, 694 characters, 448 of them the command (the old line was 7,294 / 7,350 / 8,110 untracked at
-    0 / 1 / 21 aliases, 7,386 / 7,438 / 8,202 with the tracking flags, and about 8,500 packed with the guard, past
-    the transport's own cap of 8,000, where the launch raised ``CommandTooLong``). The script itself is
-    24,497 characters at the most, which goes on stdin and has no limit."""
+    run directory (``services.remote_launch_script``) and a short command that sources it after checking its
+    ``cksum``, so the line does not grow with the run. Each case builds the script it would write, for a run with a
+    blank, 0 / 1 / 21 earlier attempts (the most the journal can name), with and without every tracking flag and row
+    D2's guard text, and measures the whole line: ssh, its options, the host and the command. Measured: 834
+    characters, 588 of them the command, in all six cases (the script is 20,906 to 24,553 bytes; the command holds
+    its path and its checksum, so it differs between cases by the digits' count at most). The old line was 7,294 /
+    7,350 / 8,110 untracked at 0 / 1 / 21 aliases, 7,386 / 7,438 / 8,202 with the tracking flags, and about 8,500
+    packed with the guard, past the transport's own cap of 8,000, where the launch raised ``CommandTooLong``. The
+    script goes on stdin and has no limit."""
     from services.remote_launch_script import launch_command, launch_script_path
     from services.run_journal import REMOTE_HISTORY_MAX
 
@@ -126,15 +128,40 @@ def test_the_whole_windows_command_line_stays_under_the_limit(aliases, track):
     ssh = [r"C:\Program Files\Git\usr\bin\ssh.exe", "-tt", "-i", r"C:\Users\zakary.singer\.ssh\allwell_ed25519",
            "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=20",
            "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=20", "hpc-login.example.org"]
-    command = launch_command(launch_script_path(f"{_run_dir(0)}/run.pid"))
+    path = launch_script_path(f"{_run_dir(0)}/run.pid")
+    script = _the_reported_batched_launch(aliases, track)
+    command = launch_command(path, script)
     line = subprocess.list2cmdline(ssh + [command])
     assert len(line) < _LAUNCH_BOUND, len(line)
+    # It does not grow with what the script holds: the same command for a script with nothing in it, give or take
+    # the checksum's digits. A launch that put the script, or a list of the attempts, back on the line fails this.
+    bare = launch_command(path, "true")
+    assert abs(len(command) - len(bare)) <= 12, (len(command), len(bare))
+    assert len(script) > 20_000
     # The reason for the change, kept visible: the old composition does not fit at the top of the range.
     if track and aliases == _MOST_ALIASES:
         with pytest.raises(CommandTooLong):
-            pack_for_login_shell(_the_reported_batched_launch(aliases, track))
-    # And the launch command is the same bytes for every run in the same directory: it holds nothing of the run.
-    assert launch_command(launch_script_path(f"{_run_dir(0)}/run.pid")) == command
+            pack_for_login_shell(script)
+
+
+def test_the_single_shot_launch_with_tracking_still_packs_under_the_cap():
+    """The single-shot launch is still one packed command on the line (``RemoteRunner``), so it has to fit
+    ``MAX_COMMAND_LINE`` with every tracking flag and row D2's guard text in front. Measured here: 6,532 packed with the
+    flags and 7,112 with the emulated guard, against 8,000, for a pipeline argv of a real run's length (47 options)
+    and the upload-overlap sentinel, which is the longest shape."""
+    from services.remote_transport import MAX_COMMAND_LINE
+
+    run = _run_dir(0)
+    argv = (["/home/zakary.singer/miniforge3/envs/allwell/bin/python"]
+            + [f"--option_{i:02d}_with_a_realistic_length" for i in range(46)] + _TRACK_ARGS)
+    cmd = rc._compose_remote_cmd(
+        "srun --partition=gpu-large-queue --mem=60G --gres=gpu:l4:1 --constraint=g6.4xlarge --cpus-per-task=16",
+        f"{run}/run.pid", argv, cache_hit=False, upload_sentinel=f"{run}/.aw_upload_done",
+        upload_heartbeat=f"{run}/.aw_upload_heartbeat")
+    bare = len(pack_for_login_shell(cmd))
+    tracked = len(pack_for_login_shell(_D2_GUARD + cmd))
+    assert bare < tracked < MAX_COMMAND_LINE, (bare, tracked)
+    assert MAX_COMMAND_LINE - tracked > 500, "the single-shot launch has no room left for the guard to grow"
 
 
 @pytest.mark.parametrize("shell", ["sh", "bash"])

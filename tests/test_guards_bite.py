@@ -7056,3 +7056,28 @@ def test_edit_path_guard_clears_a_module_that_only_reads_the_corrections(tmp_pat
                   "from review.persistence.track_edits import read_edits\n\n\ndef ops(d, w):\n    return read_edits(d, w)\n")
     assert _run_scan(monkeypatch, "tests.test_tracking_edit_path",
                      "test_no_module_writes_or_locates_the_edits_file_except_the_one_write_path", [good]) is None
+
+
+# ── every ssh command is packed ─────────────────────────────────────────────
+
+SSH_SENDS = {
+    "unpacked": "def go(host, cmd):\n    return host.ssh_argv() + [cmd]\n",
+    "a_function_named_like_a_packer_only_in_part": "def go(host, cmd):\n    return host.ssh_argv() + [launch_commands(cmd)]\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(SSH_SENDS))
+def test_the_packed_command_guard_catches_an_unpacked_send(tmp_path, monkeypatch, shape):
+    bad = _write(tmp_path, "bad_send.py", SSH_SENDS[shape])
+    exc = _run_scan(monkeypatch, "tests.test_every_ssh_command_is_packed",
+                    "test_every_command_sent_after_ssh_argv_is_packed_or_a_grouped_script", [bad])
+    assert exc is not None, f"the {shape} send went uncaught"
+    assert "bad_send.py" in str(exc)
+
+
+def test_the_packed_command_guard_clears_the_launch_command_and_the_packer(tmp_path, monkeypatch):
+    good = _write(tmp_path, "good_send.py",
+                  "def a(host, p):\n    return host.ssh_argv() + [launch_command(p)]\n\n\n"
+                  "def b(host, c):\n    return host.ssh_argv() + [pack_for_login_shell(c)]\n")
+    assert _run_scan(monkeypatch, "tests.test_every_ssh_command_is_packed",
+                     "test_every_command_sent_after_ssh_argv_is_packed_or_a_grouped_script", [good]) is None

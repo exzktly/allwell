@@ -817,8 +817,8 @@ _PACKED_RE = re.compile(r"printf %s ([A-Za-z0-9+/=]+) \| base64 -d \| gzip -dc")
 #: affected machine (``scripts/ssh_command_line_probe.py``), a command of 8,168 characters arrived whole and one of
 #: 8,208 arrived as its first 8,186 -- and the old handshake clear, cut there, ended in a bare ``"$HOME"``. The cap is
 #: on the command itself, not on the whole Windows command line with ssh's options. A batched launch no longer rides
-#: it: its composed command (24,497 characters at the most) is written to ``<run dir>/launch.sh`` over stdin and the line
-#: is a fixed 448-character command that sources it (``services/remote_launch_script.py``; the old composition packed
+#: it: its composed command (24,553 bytes at the most) is written to ``<run dir>/launch.sh`` over stdin and the line
+#: is a fixed 588-character command that checks its checksum and sources it (``services/remote_launch_script.py``; the old composition packed
 #: to 7,864 untracked and past this cap with the tracking guard).
 MAX_COMMAND_LINE = 8_000
 

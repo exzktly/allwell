@@ -8,7 +8,8 @@ attempts the journal keeps, 7,956 with the tracking flags, and about 8,500 with 
 ``CommandTooLong`` on every OS.
 
 So the composed command is written, byte for byte, to ``<run directory>/launch.sh`` over one ssh whose stdin carries it
-(stdin has no length limit), and the launch is a short fixed command that sources it in the login shell. Sourcing is
+(stdin has no length limit), and the launch is a short command that checks the file is the one written (its ``cksum``)
+and sources it in the login shell. Sourcing is
 what the packed command did (it ``eval``'d in the login shell): ``$$`` is still the login shell's PID, ``exec`` still
 replaces it, ``exit`` still ends it, so the pidfile, the ``srun`` wrapper and the exit code mean what they meant.
 
@@ -28,7 +29,7 @@ import posixpath
 
 from services.remote_transport import _remote_quote, pack_for_login_shell, ssh_control
 
-__all__ = ["LAUNCH_SCRIPT_MISSING_EXIT", "LaunchScriptError", "launch_command", "launch_script_path",
+__all__ = ["LAUNCH_SCRIPT_STALE_MESSAGE", "cksum", "LAUNCH_SCRIPT_MISSING_EXIT", "LaunchScriptError", "launch_command", "launch_script_path",
            "write_launch_script", "write_command"]
 
 LAUNCH_SCRIPT_NAME = "launch.sh"
@@ -50,10 +51,31 @@ def launch_script_path(remote_pidfile: str) -> str:
 
 
 def write_command(path: str) -> str:
-    """The remote command that stores its stdin at *path*: written beside the name and renamed into place, so a
-    launch never sources half of it."""
+    """The remote command that stores its stdin at *path*.
+
+    The text goes to ``<path>.tmp`` and is renamed into place only after ``cat`` has returned success, and ``set -e``
+    ends the command, non-zero, the moment a step fails. So a ``cat`` that dies part-way leaves a partial ``.tmp``
+    and an unchanged *path* (the previous launch's file, or none), and ssh reports the failure."""
     path_q, tmp_q = _remote_quote(path), _remote_quote(f"{path}.tmp")
     return f"set -e; mkdir -p {_remote_quote(posixpath.dirname(path))}; cat > {tmp_q}; mv -f {tmp_q} {path_q}"
+
+
+def cksum(data: bytes) -> str:
+    """What the POSIX ``cksum`` utility prints for *data* on stdin: ``<crc> <byte count>``."""
+    crc = 0
+    for b in data + _length_bytes(len(data)):
+        crc ^= b << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF if crc & 0x80000000 else (crc << 1) & 0xFFFFFFFF
+    return f"{~crc & 0xFFFFFFFF} {len(data)}"
+
+
+def _length_bytes(n: int) -> bytes:
+    out = bytearray()
+    while n:
+        out.append(n & 0xFF)
+        n >>= 8
+    return bytes(out)
 
 
 def write_launch_script(host, remote_pidfile: str, script: str) -> str:
@@ -72,10 +94,23 @@ def write_launch_script(host, remote_pidfile: str, script: str) -> str:
     return path
 
 
-def launch_command(path: str) -> str:
-    """The short, fixed command the login shell runs: source the script, or say it is missing and exit."""
+#: Said, with exit 98, when the file on the login node is not the one this launch wrote.
+LAUNCH_SCRIPT_STALE_MESSAGE = ("[remote] ERROR the launch script in the run directory is not the one written for "
+                               "this launch (an earlier run's, a cut copy, or cksum is missing); nothing was started")
+
+
+def launch_command(path: str, script: str) -> str:
+    """The short command the login shell runs: source the script if it is byte-for-byte *script*, else say so and exit.
+
+    The write goes over the shared connection and the launch over a fresh one, which a round-robin login alias can
+    send to another login node; a resume or restart reuses the run directory, so an attribute-cached network
+    filesystem can show that node the previous launch's file. The command carries the ``cksum`` of what was written
+    (the utility is POSIX; :func:`cksum` computes the same figures) and sources nothing that does not match. The
+    figures are digits, so the command's length varies by a few characters and not with the script's size."""
     path_q = _remote_quote(path)
+    want = cksum(script.encode("utf-8"))
     return pack_for_login_shell(
-        f"if [ -r {path_q} ]; then . {path_q}; else "
-        'echo "[remote] ERROR the launch script is not in the run directory; nothing was started"; '
+        f'if [ -r {path_q} ] && [ "$(cksum < {path_q})" = "{want}" ]; then . {path_q}; else '
+        f'if [ -r {path_q} ]; then echo "{LAUNCH_SCRIPT_STALE_MESSAGE}"; else '
+        'echo "[remote] ERROR the launch script is not in the run directory; nothing was started"; fi; '
         f"exit {LAUNCH_SCRIPT_MISSING_EXIT}; fi")

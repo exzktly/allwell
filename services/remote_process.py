@@ -790,6 +790,11 @@ class _BatchedRemoteProcess:
                 fail(self, f"[remote] ERROR {exc}\n")
                 self._returncode = 1
                 return False
+            if proc is None:
+                # Stop was pressed while the script was being written: nothing is queued after it.
+                self._log("[remote] stopped before the first batch\n")
+                self._returncode = 130
+                return False
         with self._current_proc_lock:
             self._current_proc = proc
         self._n_batches = total     # the final pass too: the driver lost during it is lost, not stopped
@@ -804,8 +809,10 @@ class _BatchedRemoteProcess:
         self._reader.start()
         return True
 
-    def _launch_driver(self, host, run, driver: str, total: int) -> subprocess.Popen:
-        """Ask the scheduler for the node the driver holds for the whole run, and start the ssh that waits on it."""
+    def _launch_driver(self, host, run, driver: str, total: int) -> subprocess.Popen | None:
+        """Ask the scheduler for the node the driver holds for the whole run, and start the ssh that waits on it.
+
+        ``None`` when Stop was pressed while the launch script was being written: nothing is spawned."""
         launcher, note = scale_launcher_time(self._runner.launcher(), total)
         if note:
             self._log(note)
@@ -818,12 +825,13 @@ class _BatchedRemoteProcess:
         # sources it: the command's length grows with the run and no longer fits a command line past a few hundred
         # attempts and flags (`services.remote_launch_script`). Written before anything is launched; a write that
         # fails raises `LaunchScriptError`, and `_launch` ends the run on it.
-        script_path = write_launch_script(
-            host, run.remote_pidfile,
-            _compose_driver_cmd(launcher, run.remote_pidfile, driver,
-                                env_selector=self._runner.env_selector,
-                                scratch_dir=host.remote_scratch_dir, queue_wait_s=queue_wait_seconds(host)))
-        ssh_argv = host.ssh_argv(allocate_tty=True, share_connection=False) + [launch_command(script_path)]
+        script = _compose_driver_cmd(launcher, run.remote_pidfile, driver,
+                                     env_selector=self._runner.env_selector,
+                                     scratch_dir=host.remote_scratch_dir, queue_wait_s=queue_wait_seconds(host))
+        script_path = write_launch_script(host, run.remote_pidfile, script)
+        if self._stop.is_set():
+            return None
+        ssh_argv = host.ssh_argv(allocate_tty=True, share_connection=False) + [launch_command(script_path, script)]
         return subprocess.Popen(
             ssh_argv,
             stdout=subprocess.PIPE,

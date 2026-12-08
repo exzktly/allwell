@@ -111,6 +111,9 @@ class TrackingReads:
         return max(1, resolve_steps(self.st.max_lag_steps, "max_lag_steps", self.interval))
 
     def read(self, path: str) -> Any:
+        if path == "editor":
+            from review.features.tracking._roundtrip_controller import editor_preference
+            return editor_preference()          # an app setting, not the page's state: it holds for every dataset
         if path == "channel":
             return self.chosen.channel
         if path == "metric":

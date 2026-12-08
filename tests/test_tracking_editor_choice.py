@@ -21,7 +21,6 @@ pytest.importorskip("tifffile")
 GOOD = MotileCheck(True, f"Motile Tracker {VERIFIED_MOTILE_TRACKER} found.", {})
 ALL_WELL_ACTION = "Correct A02 · field 001 in All-Well…"
 MOTILE_ACTION = "Correct A02 · field 001 in Motile Tracker"
-PREFERENCES = ["Default editor: All-Well", "Default editor: Motile Tracker"]
 
 
 @pytest.fixture(autouse=True)
@@ -60,17 +59,19 @@ def test_the_default_is_all_well_and_it_leads_the_menu_disabled_with_its_reason(
     assert ctx.widgets.get("_tr_correct_btn").toolTip() == EDITOR_NOT_BUILT       # the leading action's reason
 
 
-def test_choosing_motile_tracker_in_the_menu_stores_the_setting_and_makes_it_lead(qtbot, tmp_path):
+def test_choosing_motile_tracker_on_the_data_page_stores_the_setting_and_makes_it_lead(qtbot, tmp_path):
+    """The preference is a control on the page's Data panel (a menu holds commands only), and the menu holds no setting."""
     from core.app_settings import app_settings
 
     ctx, _rt = _page(qtbot, tmp_path)
-    actions = _open(ctx)
-    assert [actions[t].isChecked() for t in PREFERENCES] == [True, False]
-    actions["Default editor: Motile Tracker"].trigger()
+    seg = ctx.widgets.get("_tr_editor_seg")
+    assert seg.count() == 2
+    assert seg.currentData() == ALL_WELL
+    assert not any(a.isCheckable() for a in _open(ctx).values())
+    seg.setCurrentIndex(1)                                                       # Motile Tracker, as a click picks it
     assert app_settings().value("tracking/editor") == MOTILE == editor_preference()
     actions = _open(ctx)
     assert list(actions)[:2] == [MOTILE_ACTION, ALL_WELL_ACTION]
-    assert [actions[t].isChecked() for t in PREFERENCES] == [False, True]
     assert "Motile Tracker" in ctx.widgets.get("_tr_correct_btn").toolTip()
 
 

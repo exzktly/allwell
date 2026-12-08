@@ -1,4 +1,4 @@
-"""The mask edits file: ``<out_dir>/tracks/<WELL>_mask_edits.json``.
+"""The mask edits file: ``<out_dir>/tracks/<WELL>_mask_corrections.json``.
 
 The sibling of the track corrections file (``review/persistence/track_edits.py``), with the same envelope --
 ``{"format_version": 1, "ops": [...]}`` -- the same two errors (:class:`EditsFormatTooNew`,
@@ -11,8 +11,8 @@ Each operation is one of ``add``, ``redraw``, ``delete``, ``merge``, ``paint`` (
 specifies them and applies them) and carries ``id``, ``fov``, ``timepoint``, ``frames``, ``source``, ``batch`` and
 ``written_at``; a kind this version does not know is stored as given.
 
-The file name ends ``_mask_edits.json``, which also ends ``_edits.json``: a listing for the track corrections file
-compares each *whole* stem to the well (``A01_mask`` is not ``A01``), so neither finds the other's file.
+The name deliberately does not end the way the track corrections file's does, so no listing for one can find the
+other, and the guard that holds the corrections file to its one write path never has to tell the two apart.
 
 Only the Tracking controller's mask writers call :func:`append_ops` and :func:`remove_ops`; nothing else writes
 this file. Like the corrections file it joins neither the persistence registry nor ``provenance.STORED_AT`` nor
@@ -55,12 +55,12 @@ __all__ = [
 ]
 
 MASK_EDITS_FORMAT_VERSION = 1
-_SUFFIX = "_mask_edits.json"
+_SUFFIX = "_mask_corrections.json"
 
 
 def mask_edits_path(out_dir: Path, well: str) -> Path:
-    """The well's mask edits file: the one that exists under any spelling of its label (``A1_mask_edits.json``
-    for ``A01``), else ``<out_dir>/tracks/<WELL>_mask_edits.json``.
+    """The well's mask edits file: the one that exists under any spelling of its label (``A1_mask_corrections.json``
+    for ``A01``), else ``<out_dir>/tracks/<WELL>_mask_corrections.json``.
 
     Reading, appending and removing all go through this, so a write lands in the file that is read and never beside it.
     """

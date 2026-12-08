@@ -380,7 +380,7 @@ def test_dismissing_the_failure_returns_to_idle_and_leaves_the_folder(qtbot, tmp
     assert _notice(ctx).isHidden()
     assert (_bundle(ds) / "bundle.json").is_file()
     assert list(_actions(ctx)) == [SEND.format("A02", "001"), "Correct A02 · field 001 in All-Well…",
-                                   "Set Motile Tracker location…", "Default editor: All-Well", "Default editor: Motile Tracker"]
+                                   "Set Motile Tracker location…"]
 
 
 # --- the return ---------------------------------------------------------------------------------------------

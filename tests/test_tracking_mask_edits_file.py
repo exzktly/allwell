@@ -35,23 +35,23 @@ def _complete(op, ident, **extra):
 
 
 def test_the_path_is_the_wells_mask_edits_file_in_the_tracks_folder(tmp_path):
-    assert pm.mask_edits_path(tmp_path, WELL) == tmp_path / "tracks" / "A01_mask_edits.json"
+    assert pm.mask_edits_path(tmp_path, WELL) == tmp_path / "tracks" / "A01_mask_corrections.json"
 
 
 def test_the_path_finds_the_file_under_any_spelling_of_the_label(tmp_path):
     tracks = tmp_path / "tracks"
     tracks.mkdir()
-    (tracks / "A1_mask_edits.json").write_text('{"format_version": 1, "ops": []}')
-    assert pm.mask_edits_path(tmp_path, "A01") == tracks / "A1_mask_edits.json"
-    assert pm.mask_edits_path(tmp_path, "A10") == tracks / "A10_mask_edits.json"  # not A1's file
+    (tracks / "A1_mask_corrections.json").write_text('{"format_version": 1, "ops": []}')
+    assert pm.mask_edits_path(tmp_path, "A01") == tracks / "A1_mask_corrections.json"
+    assert pm.mask_edits_path(tmp_path, "A10") == tracks / "A10_mask_corrections.json"  # not A1's file
 
 
 def test_an_append_lands_in_the_existing_files_spelling_and_never_beside_it(tmp_path):
     tracks = tmp_path / "tracks"
     tracks.mkdir()
-    (tracks / "A1_mask_edits.json").write_text('{"format_version": 1, "ops": []}')
+    (tracks / "A1_mask_corrections.json").write_text('{"format_version": 1, "ops": []}')
     pm.append_ops(tmp_path, WELL, [_add()])
-    assert sorted(p.name for p in tracks.iterdir()) == ["A1_mask_edits.json"]
+    assert sorted(p.name for p in tracks.iterdir()) == ["A1_mask_corrections.json"]
     assert len(pm.read_mask_edits(tmp_path, WELL)) == 1
 
 
@@ -59,7 +59,7 @@ def test_the_mask_file_and_the_track_corrections_file_never_find_each_other(tmp_
     tracks = tmp_path / "tracks"
     tracks.mkdir()
     (tracks / "A01_edits.json").write_text('{"format_version": 1, "ops": []}')
-    assert pm.mask_edits_path(tmp_path, WELL) == tracks / "A01_mask_edits.json"
+    assert pm.mask_edits_path(tmp_path, WELL) == tracks / "A01_mask_corrections.json"
     pm.append_ops(tmp_path, WELL, [_add()])
     assert pt.edits_path(tmp_path, WELL) == tracks / "A01_edits.json"  # still the track file, not the mask one
     assert pt.read_edits(tmp_path, WELL) == []

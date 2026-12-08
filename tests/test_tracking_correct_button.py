@@ -83,8 +83,7 @@ def test_the_button_is_in_the_band_with_the_menu_the_row_lists(qtbot, tmp_path):
     assert button.text().startswith("Correct tracks") and button.text().count("▾") == 1
     assert button.menu() is rt.menu
     assert rt.parent() is not None and rt.parent().isWidgetType()      # destroyed with the page
-    assert list(_open(ctx)) == [SEND.format("A02", "001"), "Correct A02 · field 001 in All-Well…", LOCATION,
-                                "Default editor: All-Well", "Default editor: Motile Tracker"]
+    assert list(_open(ctx)) == [SEND.format("A02", "001"), "Correct A02 · field 001 in All-Well…", LOCATION]
     # Correct tracks leads the band's actions; Share, Display and Style are gathered into the tab group after it
     # (``finish_band`` moves them there whatever order they were added in, so their relative order is not asked here).
     from widgets.control_band import ControlBand
@@ -100,8 +99,7 @@ def test_a_session_in_progress_adds_the_cancel_action(qtbot, tmp_path):
     ctx, rt, _ds = _page(qtbot, tmp_path)
     rt.state = "open"
     assert list(_open(ctx)) == [SEND.format("A02", "001"), "Correct A02 · field 001 in All-Well…",
-                                "Cancel the Motile Tracker session", LOCATION,
-                                "Default editor: All-Well", "Default editor: Motile Tracker"]
+                                "Cancel the Motile Tracker session", LOCATION]
 
 
 # --- which field --------------------------------------------------------------------------------------------

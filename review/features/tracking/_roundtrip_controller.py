@@ -425,11 +425,6 @@ class RoundTrip(QObject):
             owned_action(self.menu, f"Discard corrections of {target.well} · field {target.fov}").triggered.connect(
                 lambda _=False, t=target, ids=discardable: self.discard_corrections(t.well, t.fov, ids))
         owned_action(self.menu, "Set Motile Tracker location…").triggered.connect(lambda _=False: self.choose_location())
-        for which in (ALL_WELL, MOTILE):
-            choice = owned_action(self.menu, f"Default editor: {EDITOR_NAMES[which]}")
-            choice.setCheckable(True)
-            choice.setChecked(preferred == which)
-            choice.triggered.connect(lambda _=False, w=which: self.choose_editor(w))
         self.button.setToolTip(self._button_tip(preferred, editor_reason, reason))
 
     def _editor_reason(self, target) -> str | None:
@@ -444,11 +439,6 @@ class RoundTrip(QObject):
         if preferred == ALL_WELL:
             return editor_reason or EDITOR_TIP
         return motile_reason or BUTTON_TIP
-
-    def choose_editor(self, editor: str) -> None:
-        """Store *editor* as the one the button leads with and rebuild the menu so it leads with it now."""
-        set_editor_preference(editor)
-        self.rebuild_menu()
 
     def open_editor(self, well: str, fov: str) -> None:
         """The slot of *Correct in All-Well…*: hand the field to the in-app editor, or say there is none."""

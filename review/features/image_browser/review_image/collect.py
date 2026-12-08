@@ -254,6 +254,7 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
 #: unreachable from any surface in the app.
 EXCLUSION_LAYERS = (
     ("Curation_Pass", "deleted here"),
+    ("MaskEdit_Pass", "removed in the track editor"),
     ("Included", "below the intensity gate"),
     ("QC_Pass", "debris gate"),
     ("Crop_Pass", "outside the crop"),

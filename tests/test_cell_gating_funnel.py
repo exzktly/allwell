@@ -36,11 +36,26 @@ def test_funnel_reports_each_layer_on_top_of_the_previous():
     # Two steps, not one "Curation + intensity gate": they write different columns.
     assert stages[1] == ("Intensity gate", 1, 5)
     assert stages[2] == ("Deleted by hand", 1, 4)
-    assert stages[3] == ("QC debris gate", 1, 3)
-    assert stages[4] == ("Crop region", 1, 2)
+    # No MaskEdit_Pass column in this frame: the track editor never ran, which is "not applied", not "removed 0".
+    assert stages[3] == ("Removed in the track editor", None, 4)
+    assert stages[4] == ("QC debris gate", 1, 3)
+    assert stages[5] == ("Crop region", 1, 2)
     # No Gate_Pass column at all — never applied, which is not the same as
     # applied and removing nothing.
-    assert stages[5] == ("Scatter gates", None, 2)
+    assert stages[6] == ("Scatter gates", None, 2)
+
+
+def test_a_cell_removed_in_the_track_editor_is_its_own_funnel_step():
+    """``MaskEdit_Pass`` is not folded into "Deleted by hand": a cell erased from the mask and a cell deleted from
+    Segmentation's overlay are different acts, written by different features, and each is counted on its own."""
+    df = _frame(
+        Curation_Pass=[1, 1, 0, 1, 1],
+        MaskEdit_Pass=[1, 0, 0, 1, 0],     # cell 2 is out for both reasons: counted once, at the earlier step
+    )
+    stages = inclusion_funnel([df])
+    assert stages[2] == ("Deleted by hand", 1, 4)
+    assert stages[3] == ("Removed in the track editor", 2, 2)
+    assert stages[-1][2] == 2
 
 
 def test_a_layer_that_removed_nothing_is_not_a_layer_that_never_ran():

@@ -565,8 +565,10 @@ def _warn_no_area_column(where: str) -> None:
 #: fail-closed (its blanks mean dropped rather than kept), and its absence means
 #: no gating pass has run. ``Curation_Pass`` is the user's own deletions from
 #: Segmentation (``review/data/curation.py``), first because it is the one layer
-#: a person decided cell by cell.
-VERDICT_LAYERS = ("Curation_Pass", "QC_Pass", "Crop_Pass", "Gate_Pass", "Field_Pass", "Focus_Pass", "NW_Focus_Pass",
+#: a person decided cell by cell. ``MaskEdit_Pass`` (0 = the cell's mask was removed in
+#: the track editor) follows it for the same reason; the column is written only by the Tracking feature's projector,
+#: so in a build without that feature it is simply absent, which every verdict reads as pass.
+VERDICT_LAYERS = ("Curation_Pass", "MaskEdit_Pass", "QC_Pass", "Crop_Pass", "Gate_Pass", "Field_Pass", "Focus_Pass", "NW_Focus_Pass",
                   "Border_Pass", "Excluded_Field_Pass", "FOV_Pass", "Saved_Cells_Pass", "Population_Pass")
 
 
@@ -576,7 +578,8 @@ def df_included_mask(df: pd.DataFrame, *, include_gate: bool = True,
     crop, scatter-gate and field-quality layers.
 
     Cell gating owns the ``Included`` column; manual curation owns
-    ``Curation_Pass`` (0 = deleted by hand in Segmentation); the QC layer owns
+    ``Curation_Pass`` (0 = deleted by hand in Segmentation); ``MaskEdit_Pass`` (0 = the cell's mask was removed in
+    the track editor); the QC layer owns
     a separate ``QC_Pass`` column (1 = passes debris gating); the crop layer owns
     a ``Crop_Pass`` column (1 = centroid inside the crop region); the scatter-gate
     inclusion mode owns ``Gate_Pass`` (1 = inside the drawn scatter gates). The

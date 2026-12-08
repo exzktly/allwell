@@ -80,4 +80,5 @@ def test_the_chokepoint_and_the_export_rule_name_the_layer():
 
     assert VERDICT_LAYERS[0] == CURATION_COLUMN
     assert CURATION_COLUMN in OPTIONAL_VERDICT_COLUMNS
-    assert inclusion_rule(True).startswith("Included AND Curation_Pass AND QC_Pass")
+    assert inclusion_rule(True).startswith(
+        "Included AND Curation_Pass AND MaskEdit_Pass AND QC_Pass")

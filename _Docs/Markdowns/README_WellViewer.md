@@ -8261,6 +8261,12 @@ Tracking is not perfect, and All-Well has no track editor of its own. Correction
 program, and brought back: **Correct tracks** on the Tracking page's band sends one field out, you correct it there, and
 **Send back to All-Well** returns the result.
 
+All-Well's own track editor (**Correct … in All-Well…** in the same menu, and **Edit in All-Well…** under the track viewer's
+frame) is for the desk. In a phone layout both are greyed out with the reason *Editing needs the desk layout*, which is also
+written in the Tracking page's status line, and they come back when the window is made wide again. **Correct … in Motile
+Tracker** is not affected by the layout. Inside the editor, the tools that draw, redraw, erase or merge a cell need the field's
+raw images (`in/<well>.zip`); without them those four tools are greyed out with the reason, and the track tools still work.
+
 *Install Motile Tracker once* into an environment of its own (Motile Tracker itself requires Python 3.11 or later and its own versions of numpy and Qt, so it cannot share
 All-Well's):
 

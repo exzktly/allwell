@@ -17868,6 +17868,16 @@ reason, or `stale`; nothing is dropped silently and nothing is half applied. **E
 columns and call `tr_refresh_well`, which redraws every view and the viewer. An in-app editor is therefore one more caller of the
 same two functions; the *Correct tracks* menu's *Discard corrections* item is the first caller of the withdrawal.
 
+**The editor is desk only.** `_viewer_phone.editing_reason()` is the one read of the layout for the in-app editor: it returns
+`EDITING_NEEDS_DESK` ("Editing needs the desk layout") in phone layout and `None` otherwise. Every entry point asks it:
+`editor_view.open_editor` (says the reason in the status line and opens nothing), `editor_view.add_entry` (the viewer's
+*Edit in All-Well…* button, re-derived through `_viewer_phone.follow`), and `RoundTrip._editor_reason` (the *Correct … in
+All-Well…* menu action and the button's tooltip, rebuilt by `rebuild_menu` when phone layout turns on or off), while
+`controller.refresh_status` appends the same sentence to the page's status line. The Motile Tracker action is not gated by the
+layout. The mask tools' second precondition, the raw frames (`editor_tools_compute.raw_frames_reason`), is read by
+`EditorTools.mask_reason`. `tests/test_tracking_editor_is_desk_only.py` drives the page's real builder at phone size and
+switches the layout while the page is open.
+
 **The round trip with Motile Tracker.** All-Well has no track editor of its own: the page's *Correct tracks* button sends one
 field (the focused track's, else the first tracked field of the first selected well) to Motile Tracker, a napari application
 that cannot share All-Well's environment (its Python and numpy versions and its own Qt), and takes the corrections back. The user

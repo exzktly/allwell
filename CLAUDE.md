@@ -375,8 +375,41 @@ it prints its total, and four commits later that total is a number about
 nothing — I quoted one into a PR body before catching it. Guards in particular
 read the source from disk *during* the run, so a lane straddling an edit is not
 even internally consistent. Either hold off starting the lane until the last
-commit is in, or re-run it afterwards; and when reporting, say which commit the
-number belongs to.
+commit is in, or re-run what the later commits can reach (next paragraph); and
+when reporting, say which commit the number belongs to.
+
+**A lane that got through most of its tests is not run again whole.** When a
+run of the whole lane finished nearly every test — it failed a few, or it was
+stopped at its time limit near the end — and the fixes since touch a handful
+of files, running all ~17,000 tests again spends most of an hour re-proving
+what has not changed. Re-run only what the earlier run did not settle:
+
+1. **The tests that failed**, and the files they are in.
+2. **The tests it never reported.** Run with `-v` so each result is printed as
+   it lands and survives a run that is killed; then compare the node ids it
+   reported against `--collect-only -q` of the same lane. A parametrised id can
+   hold spaces, so compare whole lines, not the first word.
+3. **The test files the fixes since that run can reach**:
+   `git diff --name-only <the commit it ran on> HEAD`, the tests of the changed
+   modules (`scripts/lane_needed.py fast` answers this against `origin/main`;
+   against the earlier commit, name them from the diff), and the guard family
+   (§2's list), which reads the whole tree and so is reached by any change.
+
+State in the report that the whole lane ran on commit X and these files on
+commit Y, rather than quoting X's total as Y's. The whole lane is run again
+only when the fixes touch the harness (`conftest.py`, `scripts/test.sh`, the
+pytest configuration, `requirements-dev.txt`), when they are broad enough that
+the reach cannot be named, or before opening the PR if the selected re-run is
+the only evidence for the final commit and the change is shared code.
+
+**A run that hits its time limit gets a longer limit only once something else
+is ruled out.** A run that stops at the limit having reported nearly every test
+has usually not run slowly: a worker that stopped answering at the end
+(`OSError: cannot send (already closed?)` in `pytest_sessionfinish`) or one
+test that never returned looks the same from outside. Find which tests never
+reported, and what their worker was doing, first. Only when nothing explains
+the time — no hung test, no crashed worker, no other job contending for the
+container (§2's timing table) — raise the limit for that run.
 
 ### Waiting on a long run
 

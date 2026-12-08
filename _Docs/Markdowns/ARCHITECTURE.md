@@ -17809,15 +17809,21 @@ lookup and writes no column. What is written onto the frame, which is changed in
 **Pages say so.** Every plot's redraw ends in `plot_style.apply_export_style_to_current`, which draws one figure-level notice
 (`_apply_grouping_notice`, tag `_NOTICE_TAG`): the Group-by sentence and, below it on its own line, the edit notice, so a tab added
 later inherits it. The edit notice comes through a seam in the data layer, `review/data/mask_source.py::register_edit_notice` /
-`edit_notice(ctx)` (`""` with nothing registered, so a build without Tracking draws none), registered by
+`edit_notice(ctx, wells=None)` (`""` with nothing registered, so a build without Tracking draws none), registered by
 `features/registry._register_mask_source` and cleared with the mask source. Its Tracking half, `features/tracking/_mask_notice.py::edit_notice`,
 reads the plans the projector already built (`_mask_projector.built_plan`, which reads no image and starts no measurement, so a redraw
 stays cheap) for every well of the dataset and says how many cells were removed, reshaped and created and in which wells; when
 `shortfall_notes` has reasons (`in/<WELL>.zip` absent, a setting the run did not record) it adds that the edited cells are `NaN`, not
-zero, with each reason. It names the dataset's edited wells, not the wells one figure draws, because a figure does not say which it
-holds. Refreshing a well (`refresh_well`) drops its plan, so withdrawing the edits clears the notice at the next redraw. The image
-pages that draw the edited outlines (§ above, `mask_source.edit_frame_mask`) state edits through their own status text, not this
-notice. `review/data/auto_threshold.py` samples the run's own label images and is not routed through `edit_frame_mask` (it also runs
+zero, with each reason. With `wells=None` (a plot) it names the dataset's edited wells, not the wells one figure draws, because a figure does not say
+which it holds. Refreshing a well (`refresh_well`) drops its plan, so withdrawing the edits clears the notice at the next redraw. The
+image pages that draw the edited outlines (§ above, `mask_source.edit_frame_mask`) know which wells they show, so each passes them
+(`mask_source.edit_notice_line(ctx, wells)`, the same sentence joined onto one line) and counts and names only those: Segmentation
+appends it to its status line for the selected well (`review_image/renderer._edit_notice_suffix`), the Image Table to its Generate
+status line for the wells in the grid (`image_table/image_compose.edit_notice_clause`, called by `generate_status_message`, so it is as current as the grid it describes), and
+the Cell Browser after its count label for the wells of the cells it has loaded (`cell_browser/controller._edit_notice_suffix`, inside
+`_update_count`). A page that does not show an edited well says nothing. Each page recomputes the text whenever it redraws or
+recounts, from the plans the projector holds, so saving or withdrawing an edit shows at the next refresh of the page (tests:
+`test_tracking_edited_cells_are_stated_on_image_pages.py`). `review/data/auto_threshold.py` samples the run's own label images and is not routed through `edit_frame_mask` (it also runs
 inside the pipeline, which has no edits and no `ctx`); a suggested cut-off therefore does not follow edited outlines.
 
 `mask_edited` and `mask_created` exist only on a frame whose well has edits that applied (an absent column reads as "nothing

@@ -110,6 +110,7 @@ def build_cell_browser_tab(ctx, parent: QWidget) -> None:
     render_band(ctrl, [s for s in controls.SPECS if s.id in ("image", "page_size")], binder, registry=reg)
 
     count_lbl = QLabel("Showing 0 / 0 cells")
+    count_lbl.setWordWrap(True)         # the edited-cells sentence follows the count
     count_lbl.setProperty("textRole", "help")
     ctrl.add_scope("", count_lbl)
     reg.register("_cell_browser_count_label", count_lbl)

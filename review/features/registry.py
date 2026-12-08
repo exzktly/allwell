@@ -1890,7 +1890,8 @@ def _register_mask_source(registry: FeatureRegistry) -> None:
         return _import_attr("review.data.effective_mask_source", "signature")(ctx, well)
 
     mask_source.register_mask_source(_edit, _signature)
-    mask_source.register_edit_notice(lambda ctx: _import_attr("review.features.tracking._mask_notice", "edit_notice")(ctx))
+    mask_source.register_edit_notice(
+        lambda ctx, wells=None: _import_attr("review.features.tracking._mask_notice", "edit_notice")(ctx, wells))
 
 
 def attach_feature_state(state, registry: FeatureRegistry | None = None) -> None:

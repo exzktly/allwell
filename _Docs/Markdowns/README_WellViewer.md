@@ -3278,6 +3278,10 @@ What this means in use:
   setting or come back to the tab to try again; the sentence goes as soon as the
   plot is drawn.
 
+The image pages that draw the edited outlines say it too, for the wells they show and no others: Segmentation at the end of its
+status line, the Image Table at the end of its status line after Generate, and the Cell Browser after the "Showing n / m cells"
+count. A page showing only unedited wells says nothing.
+
 To change the budget, set the environment variable `ALLWELL_ROW_CACHE_MB` before
 starting the app, for example `ALLWELL_ROW_CACHE_MB=8192 python allwell.py` for
 8 GB. `python tests/perf/bench_large_plate.py --dir <folder> --wells 24` writes a

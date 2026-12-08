@@ -28,6 +28,7 @@ __all__ = [
     "clear_mask_source",
     "edit_frame_mask",
     "edit_notice",
+    "edit_notice_line",
     "has_mask_source",
     "mask_signature",
     "register_edit_notice",
@@ -63,20 +64,34 @@ def clear_mask_source() -> None:
 
 
 def register_edit_notice(notice: Callable) -> None:
-    """Install the one notice source: *notice* maps ``ctx`` to the sentence(s) a page that shows edited cells says,
-    ``""`` when no cell it shows is edited. Cheap and thread-free: every plot's redraw calls it."""
+    """Install the one notice source: *notice* maps ``(ctx, wells)`` to the sentence(s) a page that shows edited
+    cells says, ``""`` when no cell it shows is edited. *wells* is ``None`` (every well of the dataset, for a figure
+    that cannot say which it holds) or the well labels a page shows. Cheap and thread-free: every plot's redraw calls
+    it."""
     global _NOTICE
     _NOTICE = notice
 
 
-def edit_notice(ctx) -> str:
-    """What a page showing this dataset's cells must say about the saved mask edits (tracker row M3): ``""`` with no
-    notice source, no ``ctx`` or no edited cell. Every plot figure carries it through
-    ``review.core.plot_style.apply_export_style_to_current``."""
+def edit_notice(ctx, wells=None) -> str:
+    """What a page showing this dataset's cells must say about the saved mask edits (tracker rows M3 and M5): ``""``
+    with no notice source, no ``ctx`` or no edited cell. Every plot figure carries it through
+    ``review.core.plot_style.apply_export_style_to_current``, naming the dataset's edited wells. A page that knows which
+    wells it shows (Segmentation, the Image Table, the Cell Browser) passes them as *wells* and hears only about those."""
     notice = _NOTICE
     if notice is None or ctx is None:
         return ""
-    return notice(ctx) or ""
+    return notice(ctx, wells) or ""
+
+
+def edit_notice_line(ctx, wells) -> str:
+    """:func:`edit_notice` for *wells* on one line, for a status label or caption that has no second row. A notice
+    that raises is logged and reads as none: the page's own text matters more than this sentence."""
+    from core.safe import swallow
+
+    # A status line must still say what it says if the notice cannot be worked out (the failure is logged).
+    with swallow("state the saved mask edits on an image page"):
+        return " ".join(edit_notice(ctx, wells).split("\n"))
+    return ""
 
 
 def has_mask_source() -> bool:

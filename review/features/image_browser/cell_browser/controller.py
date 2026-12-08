@@ -356,7 +356,19 @@ def _update_count(ctx) -> None:
     lbl = getattr(ctx.runtime.cell_browser, "count_label", None)
     if lbl is None:
         return
-    lbl.setText(count_text(ctx.runtime.cell_browser.state))
+    st = ctx.runtime.cell_browser.state
+    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st))
+
+
+def _edit_notice_suffix(ctx, st) -> str:
+    """The saved mask edits of the wells whose cells the gallery shows, in the plots' words
+    (``mask_source.edit_notice``), after the count; ``""`` when none is edited. The gallery cuts each thumbnail from
+    the edited label image, so a count that did not say so would read as the run's own cells."""
+    from review.data.mask_source import edit_notice_line
+
+    wells = {getattr(c, "well", None) for c in st.cells[:st.loaded]}
+    notice = edit_notice_line(ctx, sorted(w for w in wells if w))
+    return f"  ·  {notice}" if notice else ""
 
 
 def count_text(st) -> str:

@@ -39,13 +39,23 @@ def _corrections(n: int) -> str:
 
 
 def current_edit_ids(ctx, well: str, fov: str, tracks=None) -> roundtrip_compute.EditIds:
-    """The ids of field *fov*'s track and mask operations as they stand now, which a bundle records when it is sent and a
-    return is checked against. *tracks* is the well's store entry when the caller holds it. Raises ``EditsFormatTooNew``,
-    ``EditsUnreadable`` or ``OSError`` for a mask file that cannot be read."""
+    """The ids of field *fov*'s track and mask operations that are **applied** as they stand now, which a bundle records
+    when it is sent and a return is checked against. An operation the store judged stale or not applicable is not in
+    what a bundle holds, so it is left out on both sides of the comparison (``review.data.track_store``'s two reports
+    name the applied ones; the bundle's own mask ids are the ones ``effective_frame`` applied, by the same rule).
+    *tracks* is the well's store entry when the caller holds it. Raises ``EditsFormatTooNew``, ``EditsUnreadable`` or
+    ``OSError`` for a mask file that cannot be read."""
     from review.data import track_join
 
     tracks = tracks if tracks is not None else track_join.load_for(ctx, well)
-    return roundtrip_compute.edit_ids(tracks.ops, read_mask_edits(Path(ctx.state.dataset.data_dir), well), fov)
+    mask_ops = read_mask_edits(Path(ctx.state.dataset.data_dir), well)
+    applied_tracks = set(tracks.edit_report.applied) if tracks.edit_report is not None else set()
+    applied_masks = set(tracks.mask_report.applied) if tracks.mask_report is not None else set()
+    return roundtrip_compute.edit_ids(
+        [op for op in tracks.ops if op.get("id") in applied_tracks],
+        [op for op in mask_ops if op.get("id") in applied_masks],
+        fov,
+    )
 
 
 def _alive(obj) -> bool:

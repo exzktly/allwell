@@ -502,8 +502,8 @@ def _own_mask_op(ctx, ds):
     written as it will be, by its persistence module."""
     from review.persistence import mask_edits
 
-    mask_edits.append_ops(ds.out_dir, "A01", [{"op": "delete", "fov": "001", "timepoint": tp(1), "label": 3,
-                                               "frames": _frames(ds, ("001", tp(1), 3)), "source": "all-well"}])
+    mask_edits.append_ops(ds.out_dir, "A01", [{"op": "delete", "fov": "001", "timepoint": tp(1), "label": 2,
+                                               "frames": _frames(ds, ("001", tp(1), 2)), "source": "all-well"}])
 
 
 @pytest.mark.parametrize("made", ["track", "mask"])
@@ -743,3 +743,19 @@ def test_a_dataset_change_drops_the_read_in_flight_and_the_offer_it_makes_stands
     assert notice.isHidden()
     held.land(1)
     assert not notice.isHidden() and notice.text() == SCRIPTED_TEXT
+
+
+def test_an_operation_that_was_not_applied_when_the_field_was_sent_neither_is_recorded_nor_refuses_the_return(qtbot, tmp_path):
+    """The bundle holds the masks the applied operations made, so it records only those ids; the return is checked
+    against the applied ids of now, so a stale operation that was already on file at the send is on neither side."""
+    from review.persistence import mask_edits
+
+    def stale(ctx, ds):
+        mask_edits.append_ops(ds.out_dir, "A01", [{"op": "delete", "fov": "001", "timepoint": tp(1), "label": 3,
+                                                   "frames": {tp(1): "deadbeef"}, "source": "all-well"}])
+
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path, before=stale)
+    manifest = json.loads((_bundle(ds, "A01_001") / "bundle.json").read_text())
+    assert manifest["mask_op_ids"] == []
+    assert len(json.loads((ds.out_dir / "tracks" / "A01_mask_corrections.json").read_text())["ops"]) == 1
+    assert notice.lead() != "The corrections are out of date." and not notice.action_button().isHidden()

@@ -558,7 +558,7 @@ class RoundTrip(QObject):
             self._enter_returned()
             return
         try:
-            track_ids, mask_ids = current_edit_ids(self.ctx, well, fov, tracks)
+            track_ids, _mask_ids = current_edit_ids(self.ctx, well, fov, tracks)   # the bundle records its own applied mask ids
         except (EditsFormatTooNew, EditsUnreadable, OSError) as exc:
             self._set_state("idle")
             self._say(f"The mask corrections of {well} cannot be read ({str(exc).rstrip('.')}), so the field cannot be "
@@ -566,6 +566,7 @@ class RoundTrip(QObject):
             return
         self._set_state("starting", f"Preparing {self._where()} for Motile Tracker…")
         in_zip, out_zip = bundle_sources(self.ctx, well)
+        out_dir = Path(self.ctx.state.dataset.data_dir)
         record = tracks.record or {}
         session = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -582,7 +583,7 @@ class RoundTrip(QObject):
             return bundle_compute.write_bundle(
                 bundle, well=well, fov=fov, in_zip=in_zip, out_zip=out_zip, record=record, cells=tracks.links,
                 frame_checksums=checksums, session=session, created_at=created_at,
-                track_op_ids=sorted(track_ids), mask_op_ids=sorted(mask_ids))
+                track_op_ids=sorted(track_ids), out_dir=out_dir)
 
         epoch = self._epoch
 

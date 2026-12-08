@@ -256,6 +256,15 @@ class Colors:
     # on every plot that draws it and outlined in Segmentation, the overlay's
     # default "selected" ink.
     cell_outline      = "#FF4040"
+    # The track viewer's cell outline by what its links say (``review.features.tracking.link_state_compute``): a cell
+    # with no parent, with no daughter, and with neither, against ``cell_outline`` for a cell linked both ways. Cyan,
+    # yellow and violet beside the red: measured CIEDE2000 >= 21 between every pair of the four under normal vision,
+    # deuteranopia, deuteranomaly, protanopia, protanomaly and tritanopia, and >= 3:1 against black, the dark
+    # background a crop is drawn on (``tests/test_tracking_link_inks_are_colour_blind_safe.py``). The words in the legend and
+    # on the cell's card carry the state as well, so colour is never the only signal.
+    track_no_parent    = "#00E5FF"
+    track_no_daughter  = "#FFE640"
+    track_no_parent_no_daughter = "#B040FF"
     focused_cell      = "#FFE640"
     # The highlighted saved cells on the per-cell Scatter: solid points over a
     # faded cloud. Cyan, apart from the focused yellow and the khaki the same

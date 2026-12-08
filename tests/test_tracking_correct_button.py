@@ -46,6 +46,9 @@ def _page(qtbot, tmp_path, *, selected=("A02",), images=True, **kwargs):
     if images:
         ctx.state.dataset.in_dir = ds.in_dir                # load_dataset leaves it unset
     ctx.state.selection.selected_wells = set(selected)
+    from review.features.tracking._roundtrip_controller import MOTILE, set_editor_preference
+
+    set_editor_preference(MOTILE)                       # these cases are about the Motile Tracker action leading the button
     rt = ctx.widgets.get("_tr_roundtrip")
     rt.check = GOOD
     return ctx, rt, ds
@@ -60,7 +63,7 @@ def _open(ctx):
 
 def _send(ctx):
     actions = _open(ctx)
-    [text] = [t for t in actions if t.startswith("Correct ")]
+    [text] = [t for t in actions if t.startswith("Correct ") and t.endswith("in Motile Tracker")]
     return actions[text]
 
 
@@ -80,7 +83,8 @@ def test_the_button_is_in_the_band_with_the_menu_the_row_lists(qtbot, tmp_path):
     assert button.text().startswith("Correct tracks") and button.text().count("▾") == 1
     assert button.menu() is rt.menu
     assert rt.parent() is not None and rt.parent().isWidgetType()      # destroyed with the page
-    assert list(_open(ctx)) == [SEND.format("A02", "001"), LOCATION]
+    assert list(_open(ctx)) == [SEND.format("A02", "001"), "Correct A02 · field 001 in All-Well…", LOCATION,
+                                "Default editor: All-Well", "Default editor: Motile Tracker"]
     # Correct tracks leads the band's actions; Share, Display and Style are gathered into the tab group after it
     # (``finish_band`` moves them there whatever order they were added in, so their relative order is not asked here).
     from widgets.control_band import ControlBand
@@ -95,7 +99,9 @@ def test_the_button_is_in_the_band_with_the_menu_the_row_lists(qtbot, tmp_path):
 def test_a_session_in_progress_adds_the_cancel_action(qtbot, tmp_path):
     ctx, rt, _ds = _page(qtbot, tmp_path)
     rt.state = "open"
-    assert list(_open(ctx)) == [SEND.format("A02", "001"), "Cancel the Motile Tracker session", LOCATION]
+    assert list(_open(ctx)) == [SEND.format("A02", "001"), "Correct A02 · field 001 in All-Well…",
+                                "Cancel the Motile Tracker session", LOCATION,
+                                "Default editor: All-Well", "Default editor: Motile Tracker"]
 
 
 # --- which field --------------------------------------------------------------------------------------------
@@ -219,7 +225,7 @@ def test_cause_7_while_the_check_runs_the_gui_thread_is_not_held(qtbot, tmp_path
     assert len(ran_on) == 1
     # the answer reached the menu and the button's tooltip by itself, with nothing opened again
     button = ctx.widgets.get("_tr_correct_btn")
-    [action] = [a for a in button.menu().actions() if a.text().startswith("Correct ")]
+    [action] = [a for a in button.menu().actions() if a.text().startswith("Correct ") and a.text().endswith("in Motile Tracker")]
     assert action.toolTip() == "slow answer" and button.toolTip() == "slow answer"
     _assert_disabled(ctx, "slow answer")
 

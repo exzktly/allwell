@@ -99,10 +99,10 @@ def composed(monkeypatch):
     calls = Calls()
     real = viewer_view._paint
 
-    def spy(frame, crop, mask_crop, window):
+    def spy(frame, crop, mask_crop, window, *state):
         viewer = calls.viewer
         calls.append((frame, crop, window, None if viewer is None else viewer.loaded_count()))
-        return real(frame, crop, mask_crop, window)
+        return real(frame, crop, mask_crop, window, *state)
 
     monkeypatch.setattr(viewer_view, "_paint", spy)
     return calls
@@ -390,7 +390,8 @@ def test_on_a_phone_the_frame_and_scrubber_come_first_and_the_filmstrip_is_one_s
     assert viewer._thumbs[0].parent() is viewer._flow_host and viewer._thumbs[0].width() == 38
     viewer._on_phone(True)
     assert order() == list(_viewer_phone.PHONE_ORDER)
-    assert order().index("frame") < order().index("facts") and order().index("scrub") == order().index("frame") + 1
+    assert order().index("frame") < order().index("facts") and order().index("legend") == order().index("frame") + 1
+    assert order().index("scrub") == order().index("legend") + 1
     assert all(t.parent() is viewer._row_host and t.width() == 56 for t in viewer._thumbs)
     assert viewer._row_host.isHidden() is False and viewer._flow_host.isHidden()
     viewer._on_phone(False)
@@ -1327,7 +1328,9 @@ def test_a_card_shows_the_frame_it_opens_a_parents_last_and_a_daughters_first(qt
     centre = lambda c: _picture(c).pixelColor(_picture(c).width() // 2, _picture(c).height() // 2).red()  # noqa: E731
     assert all(_picture(c) != blank for c in (parent, first, second))
     assert centre(parent) < centre(first)                                        # frame 3 of the script is dimmer than frame 8
-    assert viewer.relative_cards()[0].toolTip() == "Open track #2 at 01h30m"
+    from review.features.tracking import link_state_compute as ls
+
+    assert viewer.relative_cards()[0].toolTip() == f"Open track #2 at 01h30m\n{ls.WORDS[ls.NEITHER]}. {ls.MEANINGS[ls.NEITHER]}"
 
 
 def test_a_card_whose_frame_has_no_image_says_so_in_its_tile_and_tooltip(qtbot, tmp_path, worker, monkeypatch):
@@ -1347,7 +1350,8 @@ def test_a_card_whose_frame_has_no_image_says_so_in_its_tile_and_tooltip(qtbot, 
     assert _picture(first) == hatched and _picture(second) == hatched and _picture(parent) != hatched
     assert first.toolTip().splitlines() == ["Open track #8 at 04h00m",
                                             "No image was found for A01, field 001, 04h00m (gfp)."]
-    assert parent.toolTip() == "Open track #2 at 01h30m"
+    assert parent.toolTip().splitlines()[:2] == ["Open track #2 at 01h30m", "Linked. " + __import__(
+        "review.features.tracking.link_state_compute", fromlist=["x"]).MEANINGS["linked"]]
 
 
 def test_a_card_whose_read_failed_says_so_and_does_not_look_like_loading(qtbot, tmp_path, worker):

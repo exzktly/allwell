@@ -1275,6 +1275,8 @@ class _AutoThresholdWorker(QThread):
         _log = _logging.getLogger("review.data.auto_threshold")
         try:
             from review.data.auto_threshold import compute_auto_thresholds
+            from review.data.mask_source import edit_frame_mask
+            ctx = self._ctx
             result = compute_auto_thresholds(
                 self._out_dir,
                 fluor_channels=self._channels,
@@ -1286,6 +1288,9 @@ class _AutoThresholdWorker(QThread):
                 # ``except Exception``, so a cancel signalled that way is
                 # swallowed and the scan runs to completion regardless.
                 should_cancel=lambda: self._cancelled,
+                # The cells sampled are the edited ones (tracker row M6). Reads files and the
+                # dataset's plain fields only, never a widget, so it is safe on this thread.
+                mask_edit=lambda well, fov, tp, labels: edit_frame_mask(ctx, well, fov, tp, labels),
             )
 
         except Exception as exc:

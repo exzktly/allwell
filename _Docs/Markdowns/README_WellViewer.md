@@ -3929,6 +3929,8 @@ Two helpers sit beside the fraction-on section:
 
 - **Auto-threshold all channels** — an Otsu pass over per-cell + matched
   background pixels, to derive sensible ON cutoffs for every channel at once.
+  Cells are sampled from the masks as you have edited them in the track editor,
+  so a deleted or redrawn cell counts as it now stands.
 - **Optimize ON cutoff…** — opens the optimizer in its own window (which you can
   leave open while you read the CDFs behind it). Pick two wells and a timepoint,
   and it applies the cutoff that best separates them, opening a validation graph

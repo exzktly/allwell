@@ -17817,8 +17817,13 @@ stays cheap) for every well of the dataset and says how many cells were removed,
 zero, with each reason. It names the dataset's edited wells, not the wells one figure draws, because a figure does not say which it
 holds. Refreshing a well (`refresh_well`) drops its plan, so withdrawing the edits clears the notice at the next redraw. The image
 pages that draw the edited outlines (§ above, `mask_source.edit_frame_mask`) state edits through their own status text, not this
-notice. `review/data/auto_threshold.py` samples the run's own label images and is not routed through `edit_frame_mask` (it also runs
-inside the pipeline, which has no edits and no `ctx`); a suggested cut-off therefore does not follow edited outlines.
+notice. Cell Gating's Auto-threshold follows the edited cells: `review/data/auto_threshold.py::compute_auto_thresholds` takes an optional
+`mask_edit(well, fov, timepoint, labels)` hook, applied to each decoded label image before cell means and background pixels are
+sampled, and `cell_gating/controller.py::_AutoThresholdWorker` passes `edit_frame_mask(ctx, ...)` through it. The hook is a parameter and
+not an import because the module is shared by nobody on the pipeline side (the pipeline's end-of-run pass uses
+`pipeline/auto_threshold.py`, which has no edits and no `ctx`) and a caller without the hook, such as
+`apply_auto_thresholds_to_pipeline_info`, samples the run's own masks exactly as before. The hook runs on the worker thread and reads
+files and plain dataset fields only, never a widget.
 
 `mask_edited` and `mask_created` exist only on a frame whose well has edits that applied (an absent column reads as "nothing
 edited", like an absent verdict). The Parquet cache and the well summaries describe the CSV: the projected columns never reach the

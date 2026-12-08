@@ -26298,6 +26298,21 @@ you're in before you type the command.
     every change are about a third of the lane's test time, and selection leaves
     about 41% of it out on average after about 40 s of selecting; eight of the
     61 ran whole. An unanswerable question runs everything.
+  - **How a selection reaches pytest**, for this lane and the gated ones alike:
+    `scripts/test.sh` writes the selected files to a temporary file and runs
+    `pytest -p tests._lane_files --lane-files=<path>` with no test arguments.
+    pytest walks `tests/` once, and the plugin's `pytest_ignore_collect` skips
+    every `test_*.py` the file does not name. Naming the files instead costs
+    about 0.12 s a file before any test runs, because pytest collects a named
+    file's directory again for every argument: 1,155 selected files took 142 s
+    to collect against 12 s for the whole directory, each xdist worker paid it,
+    and that held CI's fast lane past its 15-minute cap with nothing failing.
+    The plugin is a module loaded by name rather than a `conftest.py` hook so
+    that the stand-in repositories the harness tests build carry it by copying
+    one file. `tests/test_a_narrowed_lane_collects_tests_once.py` checks both
+    routes collect the same tests and that the script never hands a selection
+    over as arguments. Files named on the command line are never narrowed and
+    still go to pytest as arguments.
 
   `scripts/test.sh` narrows itself for the default lane and `--no-ui` when no
   test files are named; `--ui`, the gated lanes and a run that names its files

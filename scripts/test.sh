@@ -108,6 +108,19 @@ esac
 # touches what every test receives (a harness file, the pytest configuration, a conftest hook). A
 # lane nothing can reach runs nothing. Naming test files, or ALLWELL_FULL_LANE=1, runs exactly what
 # was asked; CI sets ALLWELL_FULL_LANE on a push to main and on a pull request labelled full-ci.
+# Hand pytest a selection as a file rather than as arguments. pytest collects a named file's directory again
+# for every argument, which cost 142 s for 1,155 files against 12 s for the whole of tests/, paid again by each
+# xdist worker; with --lane-files it walks tests/ (testpaths) once and the tests/_lane_files.py plugin
+# skips every test file the selection leaves out. The file stays in TMPDIR: pytest is exec-ed and reads it
+# through the run, so there is no shell left to remove it.
+LANE_ARGS=()
+narrow_to_selected() {
+    LANE_FILES=$(mktemp "${TMPDIR:-/tmp}/allwell-lane-files.XXXXXX")
+    printf '%s\n' "${SELECTED[@]}" > "$LANE_FILES"
+    # One word: as two, pytest reads the path as a test argument before the plugin has declared the option.
+    LANE_ARGS=(-p tests._lane_files "--lane-files=$LANE_FILES")
+}
+
 GATE=""
 case "$MARK" in
     "nanowell_e2e and not slow")     GATE=nanowell-e2e ;;
@@ -136,7 +149,7 @@ if [[ -n "$GATE" && -z "${ALLWELL_FULL_LANE:-}" ]]; then
         else
             echo "scripts/test.sh: running the ${#SELECTED[@]} $GATE test files this change can reach" \
                  "(ALLWELL_FULL_LANE=1 runs the whole lane; scripts/lane_needed.py $GATE says why)" >&2
-            set -- "${SELECTED[@]}" "$@"
+            narrow_to_selected
         fi
     fi
 fi
@@ -189,7 +202,7 @@ if [[ -z "${ALLWELL_FULL_LANE:-}" && ( "$MARK" == "$FAST" || "$MARK" == "$FAST a
                 else
                     echo "scripts/test.sh: running the ${#SELECTED[@]} fast-lane test files this change can reach" \
                          "(ALLWELL_FULL_LANE=1 runs the whole lane; scripts/lane_needed.py fast says why)" >&2
-                    set -- "${SELECTED[@]}" "$@"
+                    narrow_to_selected
                 fi
             fi ;;
     esac
@@ -202,6 +215,7 @@ if [[ "$workers" != "0" ]] && python -c "import xdist" 2>/dev/null; then
 fi
 
 exec python -m pytest -m "$MARK" -q \
+    "${LANE_ARGS[@]+"${LANE_ARGS[@]}"}" \
     "${XDIST[@]+"${XDIST[@]}"}" \
     --timeout=90 --timeout-method=signal \
     "${COV[@]+"${COV[@]}"}" \

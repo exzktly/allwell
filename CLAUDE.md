@@ -97,7 +97,9 @@ the container**:
   Each lane has its own gate, and on a branch it runs **only the test files the
   change can reach** — `scripts/test.sh --nanowell` / `--nanowell-features` /
   `--remote` ask `scripts/lane_needed.py nanowell-e2e|nanowell-features|remote`
-  and pass it the files, or skip the lane when nothing is reached. A file is
+  and hand pytest the files as one list (`-p tests._lane_files --lane-files=…`;
+  named as arguments, pytest re-collects `tests/` once per file, which pushed
+  CI's fast lane past its cap), or skip the lane when nothing is reached. A file is
   reached when it changed, when it names a changed file by path
   (`process_microscopy.py`, which the stand-in cluster runs;
   `requirements-remote.txt`), or when a changed definition reaches it through

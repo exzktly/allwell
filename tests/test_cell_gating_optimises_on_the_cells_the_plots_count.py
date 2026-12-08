@@ -46,7 +46,7 @@ def _optimise(a, b):
 
 def test_the_roster_is_every_layer_but_the_fluorescence_decision():
     assert VALIDITY_COLUMNS == set(INDEPENDENT_LAYERS)
-    assert len(INDEPENDENT_LAYERS) == 11
+    assert len(INDEPENDENT_LAYERS) == 12
 
 
 @pytest.mark.parametrize("layer", INDEPENDENT_LAYERS)

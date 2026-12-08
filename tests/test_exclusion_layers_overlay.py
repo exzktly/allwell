@@ -115,6 +115,32 @@ def test_a_focus_excluded_cell_is_named_and_shown_excluded():
     assert review_build_include_map(ctx, _mask(2), WELL, FOV, TP) == {1: True, 2: False}
 
 
+def test_a_cell_removed_in_the_track_editor_is_named_and_shown_excluded():
+    """``MaskEdit_Pass`` = 0 (the cell's mask was erased in the editor) is a layer of its own, with its own phrase,
+    and not "deleted here", which is Segmentation's hand curation."""
+    df = _frame(Included=[1, 1], MaskEdit_Pass=[1, 0])
+    ctx = _ctx(df)
+    why = review_build_exclusion_reasons(ctx, _mask(2), WELL, FOV, TP)
+    assert why[1] == ()
+    assert why[2] == ("removed in the track editor",)
+    assert review_build_include_map(ctx, _mask(2), WELL, FOV, TP) == {1: True, 2: False}
+
+
+def test_the_hover_readout_gives_the_track_editor_phrase():
+    from review.features.image_browser.review_image.collect import exclusion_phrase
+
+    ctx = SimpleNamespace(state=SimpleNamespace(review_image=SimpleNamespace(
+        exclusion_reasons_by_nid={4: ("removed in the track editor",)})))
+    assert exclusion_phrase(ctx, 4) == "  removed by: removed in the track editor"
+
+
+def test_the_track_editor_ink_is_its_own_theme_token():
+    from review.features.image_browser.review_image.renderer import _layer_inks
+    from ui import theme
+
+    assert _layer_inks()["removed in the track editor"] == theme.Colors.exclusion_mask_edit == "#8CA50A"
+
+
 def test_a_field_excluded_cell_is_named_too():
     """Its sibling layer, which the overlay was equally blind to."""
     df = _frame(Included=[1, 1], Field_Pass=[1, 0])

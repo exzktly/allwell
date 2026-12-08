@@ -250,6 +250,11 @@ class Colors:
     # measured CIE76 ΔE ≥ 39 to every other overlay ink, to the kept and focused outlines and to both class inks;
     # relative luminance 0.77.
     exclusion_population = "#00FFDD"
+    # Segmentation overlay: a cell whose mask was removed in the track editor (MaskEdit_Pass). Olive-chartreuse
+    # (hue 70): of a 5-step sweep of every colour at relative luminance >= 0.28 outside the greens, the one furthest
+    # from everything else drawn. Measured CIE76 ΔE 35.4 to the nearest of the overlay's other thirteen inks, the
+    # kept and focused outlines and both size-class inks; relative luminance 0.33.
+    exclusion_mask_edit = "#8CA50A"
     # One cell shown on its own (the Scatter cell popup): its boundary, the
     # Segmentation overlay's default boundary ink so a cell reads the same in
     # both. And the focused cell — the one the status-bar chip names — ringed

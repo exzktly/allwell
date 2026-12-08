@@ -1208,6 +1208,7 @@ def _layer_inks():
     from ui import theme
     return {
         "deleted here": theme.Colors.exclusion_deleted,
+        "removed in the track editor": theme.Colors.exclusion_mask_edit,
         "below the intensity gate": theme.Colors.exclusion_intensity,
         "in the excluded saved cells": theme.Colors.exclusion_saved_cells,
         "debris gate": theme.Colors.warn,

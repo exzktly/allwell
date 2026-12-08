@@ -1426,3 +1426,26 @@ def test_a_record_format_version_must_be_a_positive_integer(tmp_path):
         assert "A01_record.json" in str(err.value) and "positive" in str(err.value)
     path.write_text(json.dumps({"format_version": 1}))
     assert tt.read_record(path)["format_version"] == 1
+
+
+def _manual_column_rows(heading: str) -> list[tuple[str, str, str, str]]:
+    """The ``| `column` | kind | unit | meaning |`` rows of the manual's ``#### <heading>`` section, in order."""
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[1] / "_Docs" / "Markdowns" / "README_WellViewer.md").read_text(encoding="utf-8")
+    start = text.index(f"#### {heading}\n")
+    end = text.index("\n#### ", start + 1)
+    row = re.compile(r"^\| `(\w+)` \| (\w+) \| ([^|]+?) \| ([^|]+?) \|$", re.MULTILINE)
+    return row.findall(text[start:end])
+
+
+def test_the_manual_s_column_tables_are_what_describe_columns_says():
+    """The two tables in the manual's tracking-files section are `describe_columns()` pasted: a column added, renamed or
+    reworded there without the manual changing fails here, as does a manual row nobody generated."""
+    rows = _manual_column_rows("The tracking files")
+    described = tt.describe_columns()
+    expected = [(c, e["kind"], e["unit"] or "—", e["meaning"]) for part in ("links", "tracks")
+                for c, e in described[part].items()]
+    assert rows == expected
+    assert len(rows) == len(tt.LINK_COLUMNS) + len(tt.TRACK_COLUMNS)

@@ -134,6 +134,7 @@ README_SECTION_FEATURES = {
     "Multivariate analysis": "Multivariate",
     "Spatial analysis": "Spatial",
     "Cell tracking": "Tracking",
+    "11. Track cells": "Tracking",
     "Image Browser": "Image Browser",
     "smFISH": "smFISH",
     "Review CSV": "Review CSV",

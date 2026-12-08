@@ -742,6 +742,29 @@ record. Each tool checks the tables before it writes anything,
 and refuses tables it cannot carry whole (a well with a grid record and no sites table, an unreadable record, one
 well under two spellings). *Validate* checks the tables against the grid record and the archives.
 
+#### Tracking cells over time (remote runs)
+
+Tracking runs only on a remote host, and the app bundle leaves the tracking software out on purpose (a local run's
+TensorFlow cannot hold its requirements), so there is nothing to install on the computer that runs All-Well in order to
+track cells or to read tracks. What a host needs is installed by **Bootstrap** (**Analyze ▸ Run on ▸ Manage…**, select the
+host, **Bootstrap**), the button that installs the pipeline. After the Cellpose environment is in place, Bootstrap:
+
+1. installs the tracking packages (`requirements-remote-tracking.txt`) into the host's `allwell-cellpose` environment, as a step
+   of its own: if it fails, the log says so and names the log file on the host, the Cellpose environment stays complete and
+   Cellpose runs are unaffected, and only tracking is unavailable;
+2. fetches the linking model's weights into `~/.allwell-models/trackastra/` on the host (a tracked run never downloads them);
+   and
+3. runs a short self-test that links a small synthetic movie in each of the *Greedy* and *Optimised (ILP)* modes, and keeps its
+   result for the next run to read.
+
+A host bootstrapped before tracking existed picks all of this up the next time you press **Bootstrap**. The pipeline asks the
+host whether its tracking environment is ready; if it is not, the plate is still analysed and each well is marked as not
+tracked. *Optimised (ILP)* uses an open-source solver, so nothing that needs a licence is installed. The size and time of the
+install, and the GPU time and memory that tracking takes at your cell density, have not been measured on a real host here.
+
+To **correct** tracks you also need Motile Tracker on your own computer, in an environment of its own; the commands are under
+*Correcting tracks with Motile Tracker* in *Cell tracking*.
+
 ### Windows (from source)
 
 Native Windows runs CPU-only — TensorFlow dropped native Windows GPU
@@ -2109,10 +2132,20 @@ waiting for a granted node another run is using.
 The **Track cells** section of Analyze belongs to the Tracking feature, so a build made from a profile without it shows no such
 section. Tick **Track cells** to link each cell to the same cell at the next timepoint after a well is analysed. Tracking runs
 on a remote host and not for nanowell arrays, so the box is greyed, with its reason, while **Run on** is Local or **Plate type**
-is **Nanowell array**; once ticked, the box stays available so that it can always be unticked. **Linking** chooses Greedy,
-Greedy with no divisions, or Optimised (ILP); **Model** chooses General 2D or Cell Tracking Challenge; **Correct stage drift**
-removes the shift of the whole field between timepoints before linking; **Frame interval (min)** is read from the data when blank.
-Wells already analysed are not tracked; to track them, choose **Redo it** for wells that already have output.
+is **Nanowell array**; once ticked, the box stays available so that it can always be unticked, and a run with it ticked on a
+form that cannot track (Local, nanowell, or **Fill in what's missing**) is stopped before it starts with a message that says
+so. **Linking** chooses *Greedy* (links each cell to its best match and allows divisions; the default), *Greedy, no divisions*
+(never splits a track) or *Optimised (ILP)* (solves the whole well at once, which is slower); **Model** chooses *General 2D* or
+*Cell Tracking Challenge*, the pretrained model that scores how likely two cells in neighbouring timepoints are the same cell;
+**Correct stage drift** estimates the shift of the whole field between timepoints from the masks and removes it before linking;
+**Frame interval (min)** is the minutes between timepoints and, when blank, is read from the acquisition record, else from the
+images' timestamps. The four boxes under **Track cells** are greyed until it is ticked.
+Wells already analysed are not tracked; to track them, choose **Redo it** for wells that already have output (the run log says
+how many wells that applies to before uploading).
+
+The host must have been bootstrapped for tracking; a host whose tracking environment is not ready leaves each well measured
+and marked skipped. See *Cell tracking* under Review mode for what is written and how to read it, and *Tracking cells over
+time (remote runs)* under Install for the host.
 
 ### Keeping a node between runs
 
@@ -2977,6 +3010,9 @@ recently. The log line for a folder the automatic clean-up kept says the same.
 │                              end, and which of those held no cells
 ├── .aw_settings/, .aw_complete/  ← the settings each well was made under, and
 │                              a seal on each well whose output is whole
+├── tracks/                 ← cell tracks, when Track cells was ticked on a remote run:
+│                              <well>_links / _tracks / _exchange / _record, and your
+│                              corrections in <well>_edits.json (see Cell tracking)
 ├── provenance.jsonl        ← the dataset's history (see below)
 └── (transient tmp_<well>/  ← deleted on success)
 ```
@@ -8059,6 +8095,242 @@ timepoint to timepoint, and the page reads the track files each analysed well ho
 It acts on the wells selected on the plate, or on the active groups in replicate mode, and its view tabs are **Traces**,
 **Lineage**, **Divisions**, **Motility** and **Table**. A dataset with no tracks opens as an ordinary dataset, and the page
 says why it has nothing to show.
+
+Tracking is made on a remote host and only read here: Review needs no tracking software, so a tracked dataset opens on any
+computer. The page is absent from a build made from a profile without the Tracking feature; such a build still opens the
+dataset, and the Datasets tools still look after its track files (see *The Datasets tools and tracks*, below).
+
+#### What tracking is, and what the host needs
+
+After a well has been segmented and measured, a tracking step links every cell to the same cell in the next timepoint of
+the same field. It follows the well's segmentation masks and raw nuclear frames, so it works whether the plate was
+segmented with StarDist or with Cellpose. It runs on the **remote host**, in the host's `allwell-cellpose` environment
+whichever segmenter the plate used, as a separate process started when each well finishes, one well at a time on a node.
+It does not run in a local run, and it does not run for nanowell arrays: the **Track cells** box is greyed, with its
+reason, while **Run on** is Local or **Plate type** is **Nanowell array**.
+
+The host must have been bootstrapped (**Analyze ▸ Run on ▸ Manage…**, then **Bootstrap**; see *Tracking cells over time
+(remote runs)* under Install). Bootstrap installs the tracking packages into the `allwell-cellpose` environment, fetches the
+linking model's weights onto the host's own disk (a run never downloads them) and runs a short self-test. A host whose
+tracking environment is not ready still analyses the plate: each well is measured and marked as skipped, with the reason
+in its record, and the run log says so once. Only wells the run itself processes are tracked. A well that already has
+output is skipped by the run and so is never tracked; to track it, choose **Redo it** under **If a well already has
+output**, or name it under **Force these wells**. The run log says, before uploading, how many such wells there are. A
+tracked run cannot add to a well part-way, so a resume of one goes well by well: every well finished under these settings
+is kept, and every other well is sent whole.
+
+A field with a missing timepoint is tracked on both sides of the gap and its tracks are split at it. Each field is tracked
+on its own, so a track never crosses from one field to another. A well that fails or is skipped is recorded as such, in its
+record and in the log, and does not stop the run or stop the well being sealed. On the run dashboard a tracked run gains a
+**Tracking** row.
+
+#### The tracking files
+
+Each tracked well adds up to five files to `<output_dir>/tracks/`, named for the well. They are fetched from the host with
+the well, and a well whose tracking files did not all arrive is not counted as done and is fetched again.
+
+- `<WELL>_links.csv.gz` — one row per cell: which cell it came from in the previous timepoint, its drift-corrected
+  position, and the track numbers derived from the links.
+- `<WELL>_tracks.csv.gz` — one row per track: where it starts and ends and how it moved.
+- `<WELL>_exchange.zip` — the tracks in two standard exchange formats, for other software: for each field, a GEFF store
+  (`tracks.geff`), a Cell Tracking Challenge track table (`man_track.txt`) and the well's timepoint list
+  (`timepoints.txt`). It holds no masks.
+- `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, the frame
+  interval), each field's status (tracked, skipped or failed, with the reason), its drift, how many cells were linked and
+  not, and what every column means. A well the run did not track holds a record that says so and why, and no other file.
+- `<WELL>_edits.json` — your corrections (below). The run never writes or deletes it.
+
+`pipeline_info.json` also gains a `tracking` block saying what the run asked for. Review joins the per-well files to the
+per-cell table when it loads it, so every cell carries its `track_id`, `parent_track_id`, `root_track_id`, `generation`,
+`track_n_cells`, `spans_movie`, `step_px` and `track_edited`; the per-cell CSV itself is not changed. A field whose
+segmentation changed after it was tracked (its label images no longer match the ones the tracks were made from) is
+out of date: its tracks are not joined, the page says so, and running the well again with **Track cells** ticked makes
+them again.
+
+The two tables, column by column. **key** columns say which cell a row is, **stored** columns are what the link step
+wrote, and **derived** columns are computed from the links every time they are read, so a correction changes them. Lengths
+are in pixels and durations in frames in the files; the page converts them for display.
+
+*The links file, one row per cell:*
+
+| Column | Kind | Unit | Meaning |
+|---|---|---|---|
+| `fov` | key | — | The field of view, exactly as the per-cell table names it. |
+| `timepoint` | key | — | The cell's timepoint token, exactly as the per-cell table names it. |
+| `nucleus_id` | key | — | The cell's label in its frame, unique only within one field and timepoint. |
+| `prev_timepoint` | stored | — | Timepoint of the cell this one came from, in the same field; empty where a track starts. |
+| `prev_nucleus_id` | stored | — | Label of the cell this one came from; empty where a track starts. Two cells sharing one link are the daughters of a division. |
+| `corrected_row_px` | stored | px | Row of the cell's centroid with the field's cumulative drift added. |
+| `corrected_col_px` | stored | px | Column of the cell's centroid with the field's cumulative drift added. |
+| `track_id` | derived | — | The cell's track, unique within the well and numbered across its fields. |
+| `parent_track_id` | derived | — | The track this one divided from; empty for a track with no parent. |
+| `root_track_id` | derived | — | The first ancestor's track: one value per lineage. |
+| `generation` | derived | — | Divisions between the lineage's root and this track. |
+| `track_n_cells` | derived | — | How many cells the track has. |
+| `spans_movie` | derived | — | Whether the track runs from the field's first timepoint to its last. |
+| `step_px` | derived | px | Distance from the cell's predecessor on the corrected positions; empty where the cell has no link. |
+
+*The tracks file, one row per track:*
+
+| Column | Kind | Unit | Meaning |
+|---|---|---|---|
+| `fov` | derived | — | The field of view the track is in. |
+| `track_id` | derived | — | The track, unique within the well. |
+| `parent_track_id` | derived | — | The track this one divided from; empty for a track with no parent. |
+| `root_track_id` | derived | — | The first ancestor's track: one value per lineage. |
+| `generation` | derived | — | Divisions between the lineage's root and this track. |
+| `first_timepoint` | derived | — | Timepoint token of the track's first cell. |
+| `last_timepoint` | derived | — | Timepoint token of the track's last cell. |
+| `n_cells` | derived | — | How many cells the track has. |
+| `span_frames` | derived | frames | How many timepoints of the well the track spans, first to last inclusive. |
+| `start` | derived | — | Why the track begins: first_frame, born (a daughter of a division), after_gap or appeared. |
+| `fate` | derived | — | Why the track ends: divided, present_at_end, before_gap, left_field or lost. |
+| `cycle_frames` | derived | frames | span_frames, only for a track that is born and divides: a whole cell cycle; otherwise empty. |
+| `path_px` | derived | px | Distance travelled along the track, over consecutive frames, on corrected positions. |
+| `net_px` | derived | px | Distance from the track's first position to its last, on corrected positions. |
+| `mean_step_px` | derived | px | Mean distance per frame over consecutive frames; empty when the track has no such step. |
+| `straightness` | derived | — | net_px divided by path_px; empty when the track did not move. |
+
+A track's **start** is one of `first_frame`, `born` (a daughter of a division), `after_gap` or `appeared`; its **fate** is
+`divided`, `present_at_end`, `before_gap`, `left_field` or `lost`. *Lost* means the link ends: a missed link, a missed
+segmentation, or the cell's death, which tracking cannot tell apart.
+
+#### The Tracking page
+
+The band holds the view tabs, the controls of the open view and, at its end, **Correct tracks**, the **Share** menu,
+**Display** and **Style**. **Share ▸ Save track table…** writes the Table view's rows, as its filters leave them, whichever
+view is open. Every group statistic takes the **well** as the unit: a group's value is taken across its wells, never
+across a pool of its cells, so a well of 20 cells counts as much as one of 2. Lengths are shown in micrometres when the
+acquisition record gives one pixel size that is the same at every timepoint, otherwise in pixels; durations are shown in
+hours when the frame interval is known, otherwise in frames, and a box that sets a length of time is in the same unit. The
+interval is taken from the acquisition record's clock, else from the timepoint labels, else from **Frame interval (min)**
+on the Analyze form.
+
+When some selected wells have no usable tracks (not tracked, skipped, failed, out of date or unreadable) and others do,
+the page draws the others, names the left-out wells and why in a notice, in the status line and in the figure's first caption
+line, and labels a group drawn from fewer wells than it has (for example `2 of 3 wells`). When none of them has tracks the
+page says that instead of drawing.
+
+- **Traces** — a measurement against time, one thin line per track, with each well's mean and each group's mean over
+  them. **Channel** and **Property** choose the measurement; **Time axis** is *Real time* or *Since birth*, which starts each
+  track at the division that made it (only tracks born in the movie are drawn, and a mean stops where fewer than five
+  tracks of a well remain). **Tracks** is *All tracks*, *Whole movie* or *Born in movie*; **Shortest track** leaves out
+  shorter ones (a one-frame track is always left out). On **Display**: **Panels** (*One per group* or *Together*),
+  **Lines drawn at most** (a random sample that stays the same on a redraw; the means always use every track), and the
+  switches **Single tracks**, **Well means** and **Band: ± SD across wells**.
+- **Lineage** — the family tree of one lineage: time along x, one branch per track, forks at divisions. **Lineage** picks it
+  (*Of the focused track*, or any lineage of the selected wells, the largest first); **Color by** is *Property* (with
+  **Channel** and **Property**) or *None*, and the caption says what range the color runs over.
+- **Divisions** — three panels: **Cell-cycle length**, divisions over time and **Fraction divided**. A cycle counts only when
+  it was seen from one division to the next; the caption says how many of the cells born that is (`<n> of <m> cells born`)
+  and, when fewer than half were seen whole, that the estimate is biased short because the end of the movie cut the rest
+  off. **Shortest cycle counted** leaves out a cycle shorter than it, most often one division linked as two.
+- **Motility** — **Speed**, **Straightness** (net distance over path length) and **Displacement** against lag, with a panel of
+  **Paths**, each drawn from its own start. **Shortest track**, **Shortest track for displacement** and **Longest lag** set
+  what is counted; displacement is never drawn beyond half the movie, and the caption says when that cut it short. The caption
+  says whether positions are drift-corrected.
+- **Table** — one row per track: well, field, track, parent, lineage, generation, first and last time, frames, start, fate,
+  cell-cycle length, speed, net and path length and straightness, plus a **Corrected** column once any track holds a
+  corrected cell. **Start**, **Fate** and **Search** (a well, track or lineage number) filter it, and a column header sorts it.
+
+A click on a track in any figure view, or a click on a row of the Table, **follows** that cell: the track is highlighted in
+every view and the track viewer opens. Changing view keeps it; **Clear focus** in the viewer, selecting wells that leave its
+well out, or loading another dataset clears it. The focus and the open view are kept by a Saved Plot. A cell can also be
+followed from another page: **Show track** in the Scatter Plot's cell viewer opens the Tracking page on the track that holds
+that cell.
+
+#### The track viewer
+
+The viewer is in the inspector's **Detail** tab. It answers one question: *is this track really one cell?* It shows the
+track's own images, cut to one square window centred on the cell, with the nucleus outlined; the window is the same size at
+every timepoint (so the cell does not seem to grow or shrink), and the display range is one pair of numbers for the whole
+track (so a cell that gets brighter looks brighter). **Channel** and **Source** (*Raw*, or *Corrected*, the pipeline's
+top-hat output) choose the picture, **min** and **max** type a display range and **Auto** returns to the track's own. A
+scrubber with step-back, play and step-forward buttons moves through the track, and a filmstrip shows every frame of it;
+a timepoint in which the track has no cell is a named placeholder, never a black square. Under the filmstrip, a track that
+has a parent or daughters shows a card for each (`Parent #<id>`, `Daughter #<id>`); pressing a card focuses that track, and the
+card to look at next is lit at the track's first or last frame. **Open in Segmentation** opens the field at the current
+timepoint in the Image Browser, and **Pop out** puts the viewer in a window of its own. The scrubber and the Traces
+view's cursor follow each other. Images load off the main window, and an image that cannot be found is named in the viewer.
+
+#### Correcting tracks with Motile Tracker
+
+Tracking is not perfect, and All-Well has no track editor of its own. Corrections are made in **Motile Tracker**, a separate
+program, and brought back: **Correct tracks** on the Tracking page's band sends one field out, you correct it there, and
+**Send back to All-Well** returns the result.
+
+*Install Motile Tracker once* into an environment of its own (it needs Python 3.11 or later and its own versions of numpy
+and Qt, so it cannot share All-Well's):
+
+```sh
+conda create -n motile python=3.11
+conda activate motile
+python -m pip install motile-tracker
+```
+
+Then open the **Correct tracks** menu, choose **Set Motile Tracker location…** and pick that environment's Python
+(`…/envs/motile/bin/python`, or `python.exe` on Windows). All-Well asks that Python which versions of `motile-tracker`,
+`funtracks`, `geff` and `napari` it holds, and says what it found; a different version of Motile Tracker from the one the
+round trip was checked with is allowed, with a warning that names the checked version. Until the check passes, the send
+action is disabled and its tooltip says why. It is also disabled when no selected well has tracks, when the field's tracks
+are out of date, when the well's images (`in/<WELL>.zip` and `<WELL>_out.zip`) are not on this computer, while another field
+is open in Motile Tracker or has a return waiting, and for a movie too long to number (see the limits below).
+
+*The round trip.*
+
+1. **Correct** *well* **· field** *field* **in Motile Tracker** (the menu's first item) sends the field of the focused track, or, with
+   no track focused, the first field with tracks of the first tracked well of the selection. All-Well writes a bundle (the
+   nuclear frames, the label images, the links and a manifest) to a folder under `out/.aw_roundtrip/` and starts Motile
+   Tracker on it, with the variables that would point it at All-Well's own Python and Qt removed from its environment. The
+   status line names the well and field as open in Motile Tracker and says to press **Send back to All-Well** there when
+   you are done. **Cancel the Motile Tracker session** ends it and changes nothing.
+2. In Motile Tracker, remove or add links and delete cells, then press **Send back to All-Well**. Closing the window without
+   pressing it changes nothing.
+3. A notice appears under the band: `Corrections came back from Motile Tracker.`, then `<well> · field <field>:` and up to five
+   counts, each left out when it is 0: links removed, links added, cells deleted, tracks (and their cells) that will be
+   deleted because a mask was changed, and cells added in Motile Tracker that are not imported. With every count 0 it says
+   nothing was changed. Nothing has been written yet and the figures are as they were.
+4. **Apply** writes the corrections to `<WELL>_edits.json` and redraws the page; the notice's close symbol, **Discard**,
+   drops the return and writes nothing. A return left by an earlier session, or by closing All-Well, is offered again when
+   the page is next built or the dataset is loaded.
+
+All-Well **never imports a mask**. A cell whose mask you changed in Motile Tracker would have to be measured again, which
+only the pipeline can do, so the whole track that holds it is deleted from tracking instead, and the notice says how many
+tracks and cells that is. A cell you added is counted and ignored. Only link corrections and deletions are kept.
+
+Applied corrections are stored as operations in `<WELL>_edits.json` and applied on top of the tracking files every time the
+well is read: the tracks, lineages and every figure change, the cells carry `track_edited`, and the Table gains its
+**Corrected** column. An operation that no longer applies, because the field was tracked again or its images changed, is
+reported and left out. **Discard corrections of** *well* **· field** *field* in the **Correct tracks** menu (shown when the
+field has any) removes that field's corrections and returns it to what tracking found; it asks nothing first and cannot be
+undone except by correcting the field again. Each session's files stay in `out/.aw_roundtrip/` until its return is applied
+or discarded.
+
+#### The Datasets tools and tracks
+
+Merge Plates and Subset carry a well's track files with the well (Merge Plates renames them in step with a renamed well).
+Subset does so only when it takes nothing from inside a well, because a timepoint, field or channel cut changes what the
+tracks were made from; it says which wells' tracks it left out. **Concatenate** makes a new movie, so tracks are not
+carried and the log says so for each well that had them; run the result with **Track cells** to track it. **Validate &
+Repair** reports each well's track files (present, not tracked and why, out of date, unverified because the archive is
+missing, orphaned, or without a record) and repairs nothing; tracking findings are never errors.
+
+#### What tracking does not do
+
+- It tracks within a field, never across fields.
+- It makes no death call. A track that ends before the movie does is *lost*, and the cause (a missed link, a missed
+  segmentation, the cell dying) is not told apart.
+- It does not run locally, and does not run for nanowell arrays.
+- It does not track a well the run did not process (see above).
+- Mask edits made in Motile Tracker, and cells added there, are not imported.
+- A movie of more than about 2,147 timepoints cannot be sent for correction: Motile Tracker numbers a cell by its timepoint
+  and label together, and the largest number it accepts is 2,147,483,647. The tables, the page and the exchange archive are
+  unaffected.
+- It was planned for frames at most 30 minutes apart, where linking is expected to work; the interval is recorded from the
+  data, and a movie with longer gaps is linked in the same way.
+- A field with more than a few hundred cells per frame is linked in overlapping tiles and stitched, and the record keeps the
+  grid. How long a plate takes, and the GPU memory it needs, depends on the host and on how dense the cells are; this manual
+  gives no figure for either, so time one well before a plate-wide run.
 
 ### Image Browser
 

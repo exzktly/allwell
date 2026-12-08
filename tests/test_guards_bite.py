@@ -6704,6 +6704,37 @@ def test_wrapped_buttons_check_lets_a_gallery_of_picture_cards_wrap_and_nothing_
     assert lc.wrapped_buttons(win) == []
 
 
+def test_clipped_text_flags_a_wrapped_label_whose_widest_word_is_wider_than_the_label(qtbot):
+    """A word-wrapped label breaks at spaces and at a zero-width space and nowhere else, so a path with no space in it
+    is cut off at the label's edge however many lines the rest takes (K4's "A01.zip is not in /long/folder/path", 765 px
+    in a 334 px frame). The same sentence with a zero-width space after each ``/`` breaks there and is clean, and a
+    label of short words is clean."""
+    from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+
+    path = "/Users/someone/Experiments/2024/plate_17/in_images/day_three"
+    win = QWidget()
+    qtbot.addWidget(win)
+    label = QLabel(f"The images for A01 were not found: A01.zip is not in {path}.", win)
+    label.setWordWrap(True)
+    QVBoxLayout(win).addWidget(label)
+    win.resize(200, 400)
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    found = lc.clipped_text(win)
+    assert [f.check for f in found] == ["text"] and "breaks only at spaces" in found[0].detail, [str(f) for f in found]
+    label.setText(label.text().replace("/", "/\u200b"))
+    for _ in range(3):
+        QApplication.processEvents()
+    assert lc.clipped_text(win) == []
+    label.setText("A short sentence of short words that wraps on two lines or three.")
+    for _ in range(3):
+        QApplication.processEvents()
+    assert lc.clipped_text(win) == []
+
+
 def test_wide_tables_check_flags_a_table_that_scrolls_sideways_unless_it_does_so_on_purpose(qtbot):
     """A table with more columns than its window is wide needs sideways scroll to show them and is a finding; the
     same table marked ``SCROLLS_SIDEWAYS`` (the Tracking table, fourteen columns by design) is not. The mark is the

@@ -74,11 +74,14 @@ def test_an_axis_label_longer_than_its_axis_stops_at_the_floor():
     assert ax.yaxis.label.get_fontsize() >= FLOOR - 1e-9           # 9 × 0.5 would be 4.5 pt
 
 
-@pytest.mark.parametrize("ha, x", (("left", 0.55), ("right", 0.45)))
-def test_a_sentence_broken_to_fit_has_the_room_between_where_it_starts_and_the_figures_edge(ha, x):
+@pytest.mark.parametrize("ha, x, ends_aligned", (("left", 0.55, "left"), ("right", 0.45, "right"),
+                                                  ("left", 0.85, "right"), ("right", 0.15, "left")))
+def test_a_sentence_broken_to_fit_has_the_room_between_where_it_starts_and_the_figures_edge(ha, x, ends_aligned):
     """A note anchored a third of the way across a figure was broken to the figure's whole width, so its lines ran off the
     edge it started toward: the Tracking page's Motility note under a panel's left edge, on a phone. The room a line has
-    is what is left on the side it grows into."""
+    is what is left on the side it grows into. Anchored past three quarters of the way across (or under a quarter, right
+    aligned) less than a quarter of the figure is left, which a column of words cannot be held to without running off
+    the figure (31 px of it, at the quarter's floor), so the sentence grows the other way and ends where it started."""
     fig = _figure(2.4, 3.0)
     t = fig.text(x, 0.5, "Displacement is drawn to a lag of 2.5 h, half the movie, not the 10.0 h asked for.", fontsize=FLOOR,
                  ha=ha)
@@ -87,3 +90,7 @@ def test_a_sentence_broken_to_fit_has_the_room_between_where_it_starts_and_the_f
     box = t.get_window_extent(renderer)
     assert box.x0 >= -0.5 and box.x1 <= fig.bbox.width + 0.5, (ha, box.x0, box.x1, fig.bbox.width)
     assert "\n" in t.get_text()
+    assert t.get_horizontalalignment() == ends_aligned, (ha, x, t.get_horizontalalignment())
+    again = t.get_text()
+    figure_fit.fit_text_inside(t, fig, renderer)                       # drawn again: the same text, the same side
+    assert (t.get_text(), t.get_horizontalalignment()) == (again, ends_aligned)

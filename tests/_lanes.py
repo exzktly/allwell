@@ -49,6 +49,7 @@ from __future__ import annotations
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
+    "test_tracking_fits_a_phone.py": "the Tracking page's Controls sheet, track viewer, notices, return surfaces and figures at a phone's size, measured in geometry, upright and sideways",
     "test_a_narrow_field_says_its_text_is_cut.py": "a narrow combo drawn with an ellipsis and a header held at its label, measured in pixels and geometry",
     "test_alternate_rows_follow_the_theme.py": "a tree's alternating rows drawn in the theme's colour, measured in pixels",
     "test_a_spec_page_fits_once_its_row_is_pressed.py": "every make_spec_panel page, opened by its row, measured at the desk and on a phone",
@@ -287,7 +288,6 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_page_on_a_phone.py": "The Nanowells page's site detail, crop strip and footer in phone layout, in a minimal shell",
     "test_nanowell_conditions_and_layers_rows.py": "the Conditions page's Match row and ⋯ menu, and the Layers page's check rows and preset rows, each still writing what its control wrote",
     "test_nanowell_subset_fits_a_phone.py": "The Nanowells page's Subset editor at a phone's size, upright and sideways, in a minimal shell",
-    "test_tracking_fits_a_phone.py": "The Tracking page's Controls sheet, track viewer and notices at a phone's size, upright and sideways, in a minimal shell",
     "test_phone_nanowell_popout.py": "The nanowell crops pop-out in phone layout covers the phone and closes from its foot",
     "test_nanowell_counts_follow_cell_gating.py": "The Nanowells page counts only the cells Home's Cell Gating includes …",
     "test_nanowell_size_classes.py": "Two labelled size classes, counted per nanowell over the cells Cell Gating keeps …",

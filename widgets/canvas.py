@@ -57,7 +57,8 @@ def pin_min_height(canvas, pixels: int) -> None:
     """Make *canvas* at least *pixels* tall, and say so, so that phone layout keeps it.
 
     Phone layout gives every canvas at least a height per row of axes (``PhoneShell.size_canvas``) from the minimum
-    it first saw, and gives it again whenever the canvas is resized or a draw changes the rows. A page that sets
+    it first saw, and gives it again when phone layout is switched on, when the canvas is shown and when a draw finds
+    the figure's rows changed. A page that sets
     ``setMinimumHeight`` itself, after that first look, was overwritten by the next resize with the first look's
     value plus the rows' share: the Tracking page's stacked Divisions and Motility figures, drawn for 15 and 23 inches
     of height, were squeezed into 990 px at a quarter of that. A height set here is the floor phone layout builds on;

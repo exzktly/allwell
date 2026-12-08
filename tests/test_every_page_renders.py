@@ -5,10 +5,10 @@ puts the app on a real screen — a 1640×980 desktop, a phone held upright (432
 sideways (936×432), the iPhone Duo unfolded upright (939×1335) and sideways (1335×939), where the page's
 Controls are docked beside it, and folded (699×1017) — loads a dataset that carries data for the pages it covers, visits every page
 (``tests/_page_tour.py``) and measures each for the defects a person finds by looking
-(``tests/_layout_checks.py``). Three datasets, six screens: eighteen app constructions, each in a
+(``tests/_layout_checks.py``). Four datasets, six screens: twenty-four app constructions, each in a
 process of its own (a full app's widgets are never reclaimed in-process, and nine in one process
-slowed from seconds per page to minutes per page), three at a time, about nineteen minutes in all, so
-it is a slow-lane file run on its own::
+slowed from seconds per page to minutes per page), a few at a time, about thirty-three minutes in all
+with two workers (97 tests), so it is a slow-lane file run on its own::
 
     scripts/test.sh tests/test_every_page_renders.py -m ""
 
@@ -60,23 +60,15 @@ _T = "Tracking/"
 # colour-bar title past the figure's edge, Divisions, Motility and Traces figures laid out for a width a phone does not
 # have, and on the unfolded Duo a Controls sheet that scrolled sideways, thumbnails under the touch floor and a Time axis
 # choice clipped. Each was fixed in the Tracking page, with a test in ``tests/test_tracking_fits_a_phone.py`` that fails
-# without the fix. What the run still finds there is the one design question in ``DESIGN_PENDING`` and the Image Browser's
-# empty states in ``EMPTY``, which belong to other pages.
+# without the fix. The Traces band, two rows at the 916 px the desk's window gives it, is one row now: its Time axis choice
+# reads *Real time* and *Since birth*, the full wording in its tooltip (the user's decision: a narrower control, nothing
+# collapsed). What the run still finds is the Image Browser's empty states in ``EMPTY``, which belong to other pages.
 
 #: ``(page, check)`` -> why the page does not follow the check yet, for the design language's measured checks
 #: (``tests._layout_checks.DESIGN_CHECKS``). Held across every dataset and screen, because a page that breaks a rule
 #: of the language breaks it wherever it is drawn. Only shrinks: ``test_the_design_pending_findings_still_fire``
 #: fails on an entry no case finds any more.
-DESIGN_PENDING: dict[tuple[str, str], str] = {
-    (_T + "Traces", "band rows"): "on the desk the Traces band's five controls (Channel 167 px, Metric 128, Time axis 219, "
-                                  "Show 147, Shortest track 99) and its Correct tracks button (111) need about 930 px with "
-                                  "their gaps and the window gives 916, so the band wraps to two rows (120 px) where it reserves "
-                                  "one (64 px). A design question, not a defect of one widget: the way out is to take a control "
-                                  "out of the band (the Time axis into the Display page) or to let the Time axis collapse into "
-                                  "a pop-up in the band as it does in an inspector row (a band's controls are never collapsible "
-                                  "today), and either changes what a user sees on the page's first row, which is row K5's",
-    (_T + "Traces ▸ Display", "band rows"): "the same Traces band, behind the Display page",
-}
+DESIGN_PENDING: dict[tuple[str, str], str] = {}
 
 def _design_key(page: str, check: str) -> tuple[str, str]:
     return page.removesuffix(SHEET_SUFFIX), check

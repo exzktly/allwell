@@ -9,7 +9,8 @@ chosen (CLAUDE.md section 7.10 #1), which the every-page render test measures as
   downward);
 * the track viewer in the inspector's Detail tab, once a track is focused;
 * the notice that names the wells a figure leaves out;
-* the Traces figure with two groups, in both ``Panels`` settings, and the figures of the other views.
+* the Traces figure with two groups, in both ``Panels`` settings, and the figures of the other views;
+* the viewer's sentence for missing images, the return notice and the Correct menu.
 
 The phone is the minimal shell's: a window of the phone's size, the touch sizes of ``tests/_touch_sizes.py`` applied to
 every widget (a width a builder fixed is multiplied there, and a width that fits at the desk's sizes does not fit at the
@@ -17,7 +18,10 @@ phone's), and a ``_Sheet`` registered as the phone's host for the inspector, as 
 built upright (``432 x 900`` in a ``432 x 936`` screen, its sheet ``432 x 818``) and sideways (``900 x 432`` in
 ``936 x 432``, its sheet the right-hand panel).
 
-Row L7's corrections strip is not measured here: that row has not landed, so there is no strip to build.
+The surfaces rows K4, L7 and L10 added are measured too, through the same page: the sentence the viewer shows when the
+images are not there (a folder's path has no space in it), the notice that offers a Motile Tracker return (its sentence
+and its Apply and Discard buttons, on a return made as ``tests/test_tracking_return_notice.py`` makes it), and the
+Correct menu with its *Discard corrections of <well> · field <fov>* entry, whose width is held to the screen's.
 """
 
 from __future__ import annotations
@@ -471,14 +475,20 @@ def test_the_search_field_is_wide_enough_for_its_placeholder(qtbot, qapp, tmp_pa
     its placeholder (the sheet's form builds the field again, so the sheet's is measured too)."""
     from PySide6.QtGui import QFontMetrics
 
+    from ui.metrics import text_width
+
     with _phone(qtbot, qapp, tmp_path, "upright") as phone:
         _show_view(phone, "table")
         with _form(phone) as page:
             edits = [w for w in lc.visible_widgets(page) if w.property("specId") == "table_search"]
             assert edits, "the sheet's form holds no Search field"
             for edit in edits:
-                need = QFontMetrics(edit.font()).horizontalAdvance(edit.placeholderText())
-                assert edit.width() >= need + 12, (edit.width(), need)
+                # The width the style gives a line edit for its placeholder, the page's own measure: the field is no
+                # narrower than it, and the minimum the page holds is that and nothing more.
+                need = text_width(edit, edit.placeholderText())
+                assert edit.minimumWidth() == need, (edit.minimumWidth(), need)
+                assert edit.width() >= need, (edit.width(), need)
+                assert need > QFontMetrics(edit.font()).horizontalAdvance(edit.placeholderText())
             findings = lc.clipped_fields(phone.sheet.holder)
             assert not findings, _say(findings)
 
@@ -488,7 +498,11 @@ def test_the_status_line_starts_at_the_pages_inset(qtbot, qapp, tmp_path, phone_
 
     with _phone(qtbot, qapp, tmp_path, "upright") as phone:
         status = phone.ctx.widgets.get("_tr_status")
-        assert status.contentsMargins().left() == theme.Metrics.page_inset
+        assert status.isVisibleTo(phone.window) and status.text()
+        # Where its first letter is drawn, in the page's own coordinates: the label's place in the page plus the room
+        # Qt leaves inside it, read from the laid-out widget and not from the margin the page set.
+        starts = status.geometry().left() + status.contentsRect().left()
+        assert starts == theme.Metrics.page_inset, (starts, status.geometry().left(), status.contentsRect().left())
 
 
 def test_the_search_field_of_the_band_is_as_wide_as_its_placeholder_at_the_desk(qtbot, tmp_path):
@@ -502,8 +516,141 @@ def test_the_search_field_of_the_band_is_as_wide_as_its_placeholder_at_the_desk(
     controller.set_view(ctx, "table")
     qtbot.wait(100)
     edit = ctx.widgets.get("_tr_table_search")
-    need = QFontMetrics(edit.font()).horizontalAdvance(edit.placeholderText())
-    # The text itself plus the style's frame and padding: more than the bare advance, which is what 119 px was short of.
-    assert edit.minimumWidth() > need, (edit.minimumWidth(), need)
-    assert edit.width() > need, (edit.width(), need)
+    from ui.metrics import text_width
+
+    advance = QFontMetrics(edit.font()).horizontalAdvance(edit.placeholderText())
+    need = text_width(edit, edit.placeholderText())
+    # The text plus the style's frame and padding, which is what 119 px of a 140 px placeholder was short of.
+    assert need > advance and edit.minimumWidth() == need, (edit.minimumWidth(), need, advance)
+    assert edit.width() >= need, (edit.width(), need)
     assert not [f for f in lc.clipped_fields(window) if "placeholder" in f.detail]
+
+
+# ── what the viewer says when the images are not there, and the return of a Motile Tracker session ──────────────
+
+
+@pytest.mark.parametrize("held", (*HELD, "duo"))
+def test_the_sentence_for_missing_images_wraps_inside_the_viewer_and_names_the_folder_whole(
+        held, qtbot, qapp, tmp_path, phone_layout_on):
+    """"The images for A01 were not found: A01.zip is not in <folder>." has no space inside the folder's path, so a label
+    broke it nowhere and drew 765 px of it in a 334 px frame on the Duo; the frame's text may break after each ``/`` and
+    its tooltip holds the sentence whole."""
+    from review.features.tracking import controller
+
+    with _phone(qtbot, qapp, tmp_path, held, wells=("A01",), with_images=False) as phone:
+        ctx = phone.ctx
+        ctx.state.dataset.in_dir = phone.dataset.in_dir / "a_folder_with_a_long_name" / "and_another_one_inside_it"
+        controller.set_focus(ctx, "A01", 1)
+        viewer = ctx.widgets.get("_tr_viewer")
+        pump(phone.qapp, 20, 150)
+        want = f"The images for A01 were not found: A01.zip is not in {ctx.state.dataset.in_dir}."
+        assert viewer.frame_text().splitlines()[0] == want, viewer.frame_text()
+        frame = viewer._frame
+        assert frame.toolTip().splitlines()[0] == want
+        assert frame.contentsRect().width() <= phone.sheet.holder.width()
+        findings = [f for check in (lc.clipped_text, lc.cut_off_controls, lc.off_window, lc.wrapped_buttons)
+                    for f in check(phone.sheet.holder)]
+        assert not findings, f"held {held}:\n" + _say(findings)
+
+
+# Row L7's surfaces: the notice that offers a return, and the Correct menu with L10's Discard entry. Both appear only
+# after something is pressed, so no page-render tour measures them (CLAUDE.md section 7.10 #1).
+
+@pytest.fixture
+def _return_patches(monkeypatch):
+    """What ``tests/test_tracking_return_notice.py`` holds for its sessions: the monkeypatch ``_synchronous`` patches with,
+    and the memo cleared around the test."""
+    from tests import test_tracking_return_notice as rn
+
+    rn._PATCH["mp"] = monkeypatch
+    yield rn
+    rn._PATCH.clear()
+
+
+def _returned_on_a_phone(phone, rn):
+    """The page of *phone* with one Motile Tracker session sent and its return found, as ``rn._returned`` does for the
+    desk: the notice of ``_tr_return_notice``."""
+    from PySide6.QtCore import QProcess
+
+    from tests.test_tracking_roundtrip_session import GOOD, _bundle, _fake, _press_send
+
+    ctx = phone.ctx
+    rn._synchronous()
+    rt = ctx.widgets.get("_tr_roundtrip")
+    rt.check = GOOD
+    made = _fake(rt, ctx)
+    _press_send(ctx)
+    [proc] = made
+    proc.started.emit()
+    rn.write_return(_bundle(phone.dataset, "A01_001"), rn._scripted)
+    proc.finished.emit(0, QProcess.NormalExit)
+    assert rt.state == "returned"
+    pump(phone.qapp, 20, 100)
+    return ctx.widgets.get("_tr_return_notice")
+
+
+@pytest.mark.parametrize("held", HELD)
+def test_the_notice_that_offers_a_return_fits_the_page_and_its_buttons_are_whole(
+        held, qtbot, qapp, tmp_path, phone_layout_on, _return_patches):
+    with _phone(qtbot, qapp, tmp_path, held, wells=("A01",)) as phone:
+        width = phone.window.width()
+        notice = _returned_on_a_phone(phone, _return_patches)
+        assert notice is not None and notice.isVisibleTo(phone.window)
+        assert notice.text() == _return_patches.SCRIPTED_TEXT, notice.text()
+        # The notice never widens the page: a notice that asked for more than the page has would push the window's
+        # minimum width past the phone's.
+        assert phone.window.width() == width and phone.window.minimumSizeHint().width() <= width, (
+            phone.window.width(), width, phone.window.minimumSizeHint().width())
+        assert notice.width() <= width and notice.height() >= notice.heightForWidth(notice.width())
+        findings = [f for check in (lc.clipped_text, lc.off_window, lc.cut_off_controls, lc.wrapped_buttons,
+                                    lc.small_touch_targets)
+                    for f in check(phone.window)]
+        assert not findings, f"held {held}:\n" + _say(findings)
+
+
+@pytest.mark.parametrize("held", HELD)
+def test_the_correct_menu_with_its_discard_entry_is_no_wider_than_the_screen(
+        held, qtbot, qapp, tmp_path, phone_layout_on):
+    from review.features.tracking import controller
+    from tests.test_tracking_edit_path import CUT_AT, DISCARD, _cut, _wait
+
+    with _phone(qtbot, qapp, tmp_path, held, wells=("A01",)) as phone:
+        ctx = phone.ctx
+        controller.apply_track_ops(ctx, "A01", [_cut(phone.dataset, ("001", CUT_AT, 1), source="app")])
+        _wait(qtbot, phone.state)
+        menu = ctx.widgets.get("_tr_correct_btn").menu()
+        menu.aboutToShow.emit()
+        actions = {a.text(): a for a in menu.actions()}
+        assert DISCARD in actions, list(actions)
+        qapp.processEvents()
+        menu.ensurePolished()
+        width = menu.sizeHint().width()
+        assert width <= phone.screen.width(), f"held {held}: the menu is {width} px, the screen {phone.screen.width()}"
+        longest = max(menu.fontMetrics().horizontalAdvance(t) for t in actions)
+        assert longest <= phone.screen.width(), (longest, list(actions))
+
+
+# ── the Traces band at 916 px ───────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_traces_time_axis_choice_is_short_and_its_tooltip_says_what_each_choice_is(qtbot, tmp_path):
+    """The Traces band's five controls and its Correct tracks button asked for about 930 px and the desk's window gives it
+    916, so the band wrapped to two rows (120 px where it reserves 64). The user's decision: a narrower control, nothing
+    collapsed. The Time axis choice reads *Real time* and *Since birth*, 180 px wide where *Acquisition time* made it 219
+    (measured in the app's own fonts), and its tooltip carries the full wording. That the band is one row at 916 px is
+    measured on the built application, which this minimal shell is not (its fonts and its inspector's tabs are not the
+    app's, and a phone moves the band into the Controls sheet): ``test_every_page_renders`` runs
+    ``_layout_checks.band_is_one_row`` on ``Tracking/Traces`` and on its Display page at the desk, and
+    ``DESIGN_PENDING`` no longer holds the band."""
+    from review.features.tracking import controller
+
+    ds = build_tracked_dataset(tmp_path / "ds", wells=("A01",), fovs=("001",), gap_fov=None, copies={}, with_images=False)
+    ctx, window, _frame, _bands = build_page(qtbot, "Tracking", ds.out_dir, size=(1500, 800))
+    controller.set_view(ctx, "traces")
+    window.show()
+    qtbot.waitExposed(window)
+    for key in ("_tr_channel_cb", "_tr_metric_cb", "_tr_x_seg", "_tr_tracks_cb", "_tr_min_steps_spin", "_tr_correct_btn"):
+        assert ctx.widgets.get(key).isVisibleTo(window), key
+    seg = ctx.widgets.get("_tr_x_seg")
+    assert [seg.segmentText(i) for i in range(seg.count())] == ["Real time", "Since birth"]
+    assert seg.toolTip().startswith("Real time: x is the acquisition time") and "Since birth: each track" in seg.toolTip()

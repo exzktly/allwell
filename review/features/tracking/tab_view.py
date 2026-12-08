@@ -15,6 +15,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget
 
 from review.features.export.service import export_cell_data_from
+from review.features.tracking._narrow_watch import NarrowWatch
 from review.features.tracking import controller as trc
 from review.features.tracking import controls, renderer, table_view
 from review.features.tracking._roundtrip_controller import build_correct_button
@@ -137,6 +138,8 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     apply_plot_card_decorators(ctx, card, "Tracking")
     card.plotThemeChanged.connect(lambda _m: trc.tr_redraw(ctx))
     card.canvas.mpl_connect("button_press_event", lambda event: trc.on_press(ctx, event))
+    NarrowWatch(card.canvas, narrow=lambda: trc.narrow_figure(card.figure), drawn=lambda: st.narrow_drawn,
+                redraw=lambda: trc.tr_redraw(ctx))
 
     table = table_view.build_table(main, lambda well, track_id: _pick_row(ctx, well, track_id))
     reg.register("_tr_table", table)

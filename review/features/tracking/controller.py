@@ -15,6 +15,7 @@ import math
 from collections.abc import Iterable
 from pathlib import Path
 
+from core import phone_layout
 from pipeline import track_tables as tt
 from review.core.csv_export import write_csv_rows
 from review.core.figure_toolbar import toolbar_owns
@@ -185,6 +186,7 @@ def _draw_view(ctx) -> None:
     """Draw the open view into the card's figure and say what it shows on the status line. A view with nothing to draw
     (the page's empty state is showing, or its tracks are still being read) leaves the figure as it is."""
     st = _state(ctx)
+    st.narrow_drawn = None                    # the views that stack set it; the others have no layout to change
     if st.view != "lineage":
         _fit_height(ctx, None)
     if st.view == "traces":
@@ -262,11 +264,12 @@ def _draw_traces(ctx, st) -> None:
     # On a figure narrower than a desk's the panels stack, and the card is as tall as they need (it scrolls when taller
     # than the window), or the card's own height again when they do not.
     n_panels = 1 if st.panels == "together" else max(1, sum(1 for name, _w in groups if name in data.group_means))
-    height_in = renderer.traces_height(fig, n_panels, labels.caption, labels.warns)
+    narrow = _mark_narrow(ctx, st, fig)
+    height_in = renderer.traces_height(fig, n_panels, labels.caption, labels.warns, narrow=narrow)
     _fit_height(ctx, height_in)
     st.hits = renderer.draw_traces(fig, data, groups, colours={g.name: g.colour for g in page_groups},
                                    labels=labels, options=options, focus=st.focus, cursor_x=_cursor_x(st),
-                                   height_in=height_in)
+                                   height_in=height_in, narrow=narrow)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     totals = traces_compute.selection_totals(st.data, groups)
@@ -350,6 +353,19 @@ def show_track(ctx, well: str, fov: str, timepoint: str, nucleus_id) -> bool:
     return True
 
 
+def narrow_figure(fig) -> bool:
+    """Whether the Tracking figure is laid out as a phone's: one column of stacked panels. That is a figure narrower than
+    ``renderer.NARROW_IN`` and every figure in phone layout, which is drawn in the same type as a desk's however wide it
+    is. The renderer takes the answer as an argument and reads no global state; this is where phone layout is read."""
+    return phone_layout.is_on() or renderer.is_narrow(fig)
+
+
+def _mark_narrow(ctx, st, fig) -> bool:
+    """:func:`narrow_figure` of *fig*, remembered as the layout this drawing is made with."""
+    st.narrow_drawn = narrow_figure(fig)
+    return st.narrow_drawn
+
+
 def _fit_height(ctx, inches: float | None) -> None:
     """Make the figure's canvas at least *inches* tall (a lineage is never compressed, so a large one scrolls), or leave
     the height to the window again with ``None``. The size is in logical pixels: the figure's dpi is the screen's, scaled
@@ -431,10 +447,11 @@ def _draw_divisions(ctx, st) -> None:
         cycle_notes={n: caption_compute.cycle_note(c) for n, c in data.counts.items()},
         fraction_notes={n: caption_compute.fraction_note(c) for n, c in data.counts.items()},
         group_lines={g.name: caption_compute.group_label_line(g) for g in cover.groups})
-    height_in = renderer.divisions_height(fig, labels.caption, labels.warns)       # None unless a phone's width
+    narrow = _mark_narrow(ctx, st, fig)
+    height_in = renderer.divisions_height(fig, labels.caption, labels.warns, narrow=narrow)   # None unless narrow
     _fit_height(ctx, height_in)
     st.hits = renderer.draw_divisions(fig, data, groups, colours={g.name: g.colour for g in page_groups},
-                                      labels=labels, height_in=height_in)
+                                      labels=labels, height_in=height_in, narrow=narrow)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = caption_compute.divisions_status(cover, divisions=data.divisions)
@@ -470,11 +487,13 @@ def _draw_motility(ctx, st) -> None:
     if not page_groups:
         return _say_nothing(ctx, st, fig, canvas)
     cover = caption_compute.coverage(page_groups, {w: st.data[w].status for g in page_groups for w in g.wells})
-    plan = plan_motility(fig, st, TrackingReads(ctx), page_groups, cover,
+    narrow = _mark_narrow(ctx, st, fig)
+    plan = plan_motility(fig, st, TrackingReads(ctx), page_groups, cover, narrow=narrow,
                          hours_known=_hours_known(st.data, [w for g in page_groups for w in g.wells]))
     _fit_height(ctx, plan.height_in)
     st.hits = renderer.draw_motility(fig, plan.data, plan.groups, colours={g.name: g.colour for g in page_groups},
-                                     labels=plan.labels, focus=st.focus, height_in=plan.height_in)
+                                     labels=plan.labels, focus=st.focus, height_in=plan.height_in,
+                                     narrow=narrow)
     apply_export_style_to_current(ctx, fig, canvas)
     canvas.draw_idle()
     st.summary = plan.status

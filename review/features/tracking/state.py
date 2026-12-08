@@ -6,11 +6,12 @@ Qt-free and dataclass only. The page's settings are not written to the dataset's
 values it recognises, so a block written by another version, or edited by hand, cannot put the page in a state its
 controls cannot show.
 
-Seven fields are not settings and are left out of ``to_config``: ``data`` (what the last collection returned),
+Eight fields are not settings and are left out of ``to_config``: ``data`` (what the last collection returned),
 ``hits`` (what the last draw left for picking), ``request`` (the collection counter) and ``bridge`` (the
 ``WorkerBridge`` of the collection in flight, kept here so it is not garbage-collected; ``ctx.runtime`` has a fixed
 set of namespaces and Tracking adds none), ``summary`` (the status line's sentence), ``restored`` (whether the focus came from a Saved Plot and has not been
-checked yet) and ``refocus`` (a refresh after an edit waiting for its collection).
+checked yet) ``refocus`` (a refresh after an edit waiting for its collection) and ``narrow_drawn`` (whether the figure on show was drawn
+stacked, which ``_narrow_watch`` compares with the page's width and phone state).
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ TABLE_STARTS = ("", "first_frame", "born", "after_gap", "appeared")
 TABLE_FATES = ("", "divided", "present_at_end", "before_gap", "left_field", "lost")
 
 #: The fields that are not settings (see the module docstring).
-_NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary", "restored", "refocus"})
+_NOT_STORED = frozenset({"data", "hits", "request", "bridge", "summary", "restored", "refocus", "narrow_drawn"})
 
 
 def _one_of(value, allowed, default):
@@ -96,6 +97,9 @@ class TrackingState:
     table_start: str = ""
     table_fate: str = ""
     table_search: str = ""
+    #: Whether the figure on show was drawn stacked (``controller.narrow_figure`` at that draw); ``None`` before any
+    #: figure view is drawn. ``_narrow_watch`` draws again when the answer changes.
+    narrow_drawn: bool | None = None
     #: The focused track: a well and a ``track_id``. Not an event-bus signal and not the app-wide focused cell.
     focus: tuple[str, int] | None = None
     #: The timepoint token under the track viewer's scrubber.
@@ -172,3 +176,4 @@ class TrackingState:
         self.summary = ""
         self.restored = False
         self.refocus = None
+        self.narrow_drawn = None

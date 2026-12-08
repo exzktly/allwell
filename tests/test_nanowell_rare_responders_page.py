@@ -153,6 +153,40 @@ def test_the_rare_page_grows_its_canvas_to_what_it_needs_and_another_test_gives_
     qtbot.waitUntil(lambda: scroll.verticalScrollBar().maximum() == 0, timeout=10000)
 
 
+def test_phone_layouts_sizing_of_the_canvas_keeps_the_height_the_rare_page_asked_for_and_gives_it_back(page, qtbot):
+    """``PhoneShell.size_canvas`` runs when phone layout is switched on, when the canvas is shown and when a draw finds
+    the figure's rows changed. The rare page's height was a plain ``setMinimumHeight``, which that call replaced with
+    the first look's minimum or the rows' share: the page, drawn for its inches, was squeezed into a fraction of them.
+    The page pins its height now, and a test that is not the rare one releases it, so phone layout sizes the canvas
+    from its rows again."""
+    import math
+    from types import SimpleNamespace
+
+    from review.features.nanowell._rare_render import needed_height
+    from ui.phone_shell import PLOT_ROW_PT, PhoneShell
+
+    st = _open(qtbot, page)
+    canvas, fig = page.widgets.get("_nw_canvas"), page.widgets.get("_nw_fig")
+    shell = SimpleNamespace(pt=lambda p: int(p * 2), _swipe_plot_area=lambda _c, _on: None)
+    PhoneShell.size_canvas(shell, canvas, True)               # the first look: the page has asked for nothing yet
+    rows_share = canvas.minimumHeight()
+    assert rows_share == int(PLOT_ROW_PT * 2), rows_share      # one row of axes
+    _choose(page, "_nw_stats_test_cb", "rare")
+    _choose(page, "_nw_control_cb", "ctrl")
+    qtbot.waitUntil(lambda: st.rare_footer is not None and canvas.minimumHeight() > 0, timeout=30000)
+    need = needed_height(fig)
+    ratio = getattr(canvas, "device_pixel_ratio", 1.0) or 1.0
+    asked = math.ceil(need * fig.dpi / ratio)
+    assert asked > rows_share, (asked, rows_share)            # else a squeeze to the rows' share could not be told apart
+    for _ in range(2):                                        # a switch, a Show, a draw that found the rows changed
+        PhoneShell.size_canvas(shell, canvas, True)
+        assert canvas.minimumHeight() >= asked, (canvas.minimumHeight(), asked)
+    _choose(page, "_nw_stats_test_cb", "welch")
+    qtbot.waitUntil(lambda: needed_height(fig) is None, timeout=10000)
+    PhoneShell.size_canvas(shell, canvas, True)
+    assert canvas.minimumHeight() < asked, "the rare page's height is still pinned under another test"
+
+
 def test_review_flagged_crops_shows_them_in_the_pop_out(page, qtbot):
     st = _open(qtbot, page)
     _choose(page, "_nw_stats_test_cb", "rare")

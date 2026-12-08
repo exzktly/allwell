@@ -141,8 +141,8 @@ TABLE_SEARCH_TIP = "Keep the tracks whose well, track number or lineage number c
 
 CHANNEL_TIP = "The channel, or the shape feature, whose value each track's line follows."
 PROPERTY_TIP = "What is measured in that channel: the value of each cell at each timepoint."
-X_TIP = ("Acquisition time: x is the time of the timepoint. Since birth: each track starts at the division that made "
-         "it, so only tracks born in the movie are drawn.")
+X_TIP = ("Real time: x is the acquisition time of the timepoint. Since birth: each track starts at the division that "
+         "made it, so only tracks born in the movie are drawn.")
 TRACKS_TIP = "Which tracks are drawn: all of them, those that last the whole movie, or those born in it."
 SHORTEST_TIP = ("The shortest track drawn. A track is as long as the time from its first timepoint to its last; one "
                 "frame long is left out whatever this is. In hours when the movie's frame interval is known, in "
@@ -182,7 +182,7 @@ SPECS: tuple[ControlSpec, ...] = (
                 options=_metric_options, visible=_traces_or_lineage, disabled=_metric_disabled, tooltip=PROPERTY_TIP,
                 registry="_tr_metric_cb"),
     ControlSpec(id="x_mode", kind=k.SEGMENTED, label="Time axis", place=k.band(), bind="x_mode",
-                options=(Option("time", "Acquisition time"), Option("since_birth", "Since birth")), visible=_traces,
+                options=(Option("time", "Real time"), Option("since_birth", "Since birth")), visible=_traces,
                 tooltip=X_TIP, registry="_tr_x_seg"),
     ControlSpec(id="tracks", kind=k.CHOICE, label="Tracks", place=k.band(), bind="tracks",
                 options=(Option("all", "All tracks"), Option("whole_movie", "Whole movie only"),
@@ -206,7 +206,7 @@ SPECS: tuple[ControlSpec, ...] = (
                 options=TABLE_FATE_OPTIONS, visible=_table, tooltip=TABLE_FATE_TIP, registry="_tr_table_fate_cb"),
     ControlSpec(id="table_search", kind=k.TEXT, label="Search", place=k.band(), bind="table_search",
                 placeholder="Well, track or lineage…", commit="change", visible=_table, tooltip=TABLE_SEARCH_TIP,
-                registry="_tr_table_search", extra={"sample": "a01", "fit_placeholder": True}),
+                registry="_tr_table_search", extra={"sample": "a01", "size_to_placeholder": True}),
     # ── the band: what the Motility view is made from (its Shortest track is the Traces view's box) ──
     ControlSpec(id="msd_min_steps", kind=k.NUMBER, label=_shortest_displacement_label, place=k.band(),
                 bind="msd_min_steps", minimum=0, maximum=9999, step=_shortest_step, decimals=_shortest_places,

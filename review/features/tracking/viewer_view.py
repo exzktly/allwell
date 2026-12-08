@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+import re
 from collections import OrderedDict
 from pathlib import Path
 
@@ -147,6 +148,17 @@ class _Card:
     problem: str = ""
 
 
+#: A word longer than this many characters may break after a separator inside it (:func:`_breakable`).
+LONG_WORD_CHARS = 20
+
+
+def _breakable(text: str) -> str:
+    """*text* with a zero-width space (which draws nothing) after each ``/``, ``\\``, ``_``, ``-`` and ``.`` inside a word
+    longer than :data:`LONG_WORD_CHARS`: a label breaks at spaces only, and a folder's path has none."""
+    return re.sub(r"\S+", lambda m: re.sub(r"([/\\_.\-])(?=\w)", "\\1\u200b", m.group(0))
+                  if len(m.group(0)) > LONG_WORD_CHARS else m.group(0), text)
+
+
 class _FrameLabel(QLabel):
     """The frame on show: the composed picture with its timepoint at the top left and a scale bar at the bottom right, or
     a sentence in its place (the frame is loading, has no image, or its images are not there)."""
@@ -157,6 +169,7 @@ class _FrameLabel(QLabel):
         self._caption = ""
         self._bar: tuple[int, float, int] | None = None     # (micrometres, length in window pixels, window side)
         self._dashed = False
+        self._message = ""
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(True)
         self.setMinimumSize(FRAME_MIN_PX, FRAME_MIN_PX)
@@ -175,13 +188,24 @@ class _FrameLabel(QLabel):
 
     def set_image(self, image: QImage, caption: str, bar) -> None:
         self._image, self._caption, self._bar, self._dashed = image, caption, bar, False
+        self._message = ""
         self.setText("")
+        self.setToolTip("")
         self.update()
 
     def set_message(self, text: str, *, dashed: bool = False) -> None:
+        """Show *text* in the frame's place. A label breaks its text at spaces only, and a folder's path has none, so the
+        shown text may break inside a long word (:func:`_breakable`); :meth:`message` is the text as given, and the
+        tooltip carries it whole."""
         self._image, self._caption, self._bar, self._dashed = None, "", None, dashed
-        self.setText(text)
+        self._message = text
+        self.setText(_breakable(text))
+        self.setToolTip(text)
         self.update()
+
+    def message(self) -> str:
+        """The sentence set in the frame's place, as given."""
+        return self._message
 
     def has_image(self) -> bool:
         return self._image is not None
@@ -588,7 +612,7 @@ class TrackViewer(QWidget):
 
     def frame_text(self) -> str:
         """The sentence in the frame's place, or an empty string while the frame shows a picture."""
-        return "" if self._frame.has_image() else self._frame.text()
+        return "" if self._frame.has_image() else self._frame.message()
 
     def note_text(self) -> str:
         return self._note.text()

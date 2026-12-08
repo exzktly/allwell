@@ -24,7 +24,6 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from core import phone_layout
 from review.features.tracking import caption_compute
 from ui import theme
 
@@ -471,16 +470,17 @@ DIVISIONS_TOP_IN, DIVISIONS_PANEL_IN, DIVISIONS_GAP_IN, DIVISIONS_FOOT_IN = 0.7,
 DIVISIONS_NARROW_CHARS = 9
 
 
-def divisions_height(fig, caption, warns: bool = False) -> float | None:
+def divisions_height(fig, caption, warns: bool = False, *, narrow: bool | None = None) -> float | None:
     """The Divisions figure's height in inches when it is narrow (three panels stacked), else ``None`` (the card's own)."""
-    if not traces_narrow(fig):
+    if not is_narrow(fig, narrow):
         return None
     block = sum(len(w) for w in _wrapped(fig, caption, warns))
     return (DIVISIONS_TOP_IN + 3 * DIVISIONS_PANEL_IN + 2 * DIVISIONS_GAP_IN + DIVISIONS_FOOT_IN
             + CAPTION_LINE_IN * block + 0.3)
 
 
-def draw_divisions(fig, data, groups, *, colours: dict, labels: DivisionsLabels, height_in: float | None = None) -> list[Hit]:
+def draw_divisions(fig, data, groups, *, colours: dict, labels: DivisionsLabels, height_in: float | None = None,
+                   narrow: bool | None = None) -> list[Hit]:
     """Draw the Divisions view onto *fig* and return a :class:`Hit` per single-cycle point.
 
     Three panels side by side (one column on a figure narrower than ``NARROW_IN``), each one question: the cell-cycle
@@ -494,8 +494,8 @@ def draw_divisions(fig, data, groups, *, colours: dict, labels: DivisionsLabels,
     shown = [name for name, _wells in groups if name in data.group_wells]
     wrapped = _wrapped(fig, labels.caption, labels.warns)
     block = sum(len(w) for w in wrapped)
-    stacked = traces_narrow(fig)
-    total = (height_in or divisions_height(fig, labels.caption, labels.warns)) if stacked else fig.get_figheight()
+    stacked = is_narrow(fig, narrow)
+    total = (height_in or divisions_height(fig, labels.caption, labels.warns, narrow=True)) if stacked else fig.get_figheight()
     unit = BASE_HEIGHT_IN / total if stacked else 1.0
     if stacked:
         bottom_in = DIVISIONS_FOOT_IN + 0.3 + CAPTION_LINE_IN * block
@@ -548,15 +548,10 @@ TRACES_PANEL_IN, TRACES_TOP_IN, TRACES_LEGEND_IN = 2.0, 0.8, 0.7
 TRACES_ALONE_IN = 3.2
 
 
-def traces_narrow(fig) -> bool:
-    """Whether *fig* is narrower than a desk's: a phone's, whose panels stack and whose legend goes under them."""
-    return _narrow(fig.get_figwidth())
-
-
-def traces_height(fig, n_panels: int, caption, warns: bool = False) -> float | None:
+def traces_height(fig, n_panels: int, caption, warns: bool = False, *, narrow: bool | None = None) -> float | None:
     """The Traces figure's height in inches when it is narrow (panels stacked, one group above the other, or the one
     panel of every group together), else ``None`` (the card's own height)."""
-    if not traces_narrow(fig):
+    if not is_narrow(fig, narrow):
         return None
     block = sum(len(w) for w in _wrapped(fig, caption, warns))
     panel = TRACES_PANEL_IN if n_panels > 1 else TRACES_ALONE_IN
@@ -570,7 +565,7 @@ TRACES_HSPACE = 0.55
 
 
 def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, options: TraceOptions, focus=None,
-                cursor_x: float | None = None, height_in: float | None = None) -> list[Hit]:
+                cursor_x: float | None = None, height_in: float | None = None, narrow: bool | None = None) -> list[Hit]:
     """Draw the Traces view onto *fig* and return a :class:`Hit` per drawn track.
 
     *groups* is ``[(name, [wells])]`` and *colours* each group's colour by name. One panel per group sharing the y axis
@@ -583,13 +578,13 @@ def draw_traces(fig, data, groups, *, colours: dict, labels: TraceLabels, option
     shown = [(name, wells) for name, wells in groups if name in data.group_means]
     together = options.panels == "together"
     n_axes = 1 if together or not shown else len(shown)
-    stacked = traces_narrow(fig)
+    stacked = is_narrow(fig, narrow)
     rows, cols = (n_axes, 1) if stacked else _grid(n_axes)
     wrapped = _wrapped(fig, labels.caption, labels.warns)
     block = sum(len(w) for w in wrapped)
     # A stacked figure is laid out in inches for its own height, so the fractions below are scaled by what the base
     # height's fractions were: ``unit`` is one base-height fraction in this figure's own.
-    total = (height_in or traces_height(fig, n_axes, labels.caption, labels.warns)) if stacked else fig.get_figheight()
+    total = (height_in or traces_height(fig, n_axes, labels.caption, labels.warns, narrow=True)) if stacked else fig.get_figheight()
     unit = BASE_HEIGHT_IN / total if stacked else 1.0
     bottom = (0.10 + 0.026 * block) * unit
     top = 1 - TRACES_TOP_IN / total if stacked else (0.80 if rows == 1 else 0.84)
@@ -929,13 +924,15 @@ CAPTION_BASE_IN, CAPTION_LINE_IN = 0.3, 0.026 * BASE_HEIGHT_IN
 NARROW_IN, PATH_PANEL_IN = 7.5, 2.0
 
 
-def _narrow(width: float) -> bool:
-    """Whether a figure *width* inches wide is laid out as a phone's: its panels stacked in one column, each as tall as
-    its text needs, on a card that scrolls. That is any figure narrower than ``NARROW_IN``, and every figure in phone
-    layout whatever its width: held sideways a phone's figure is 8.6 inches wide and 3 high, drawn in the same 18 point
-    type as a desk's, and side-by-side panels with their titles, wrapped labels and notes overlapped there (the page
-    render run, sideways and on the unfolded Duo). A phone's page scrolls, so stacked panels cost a swipe, not a clip."""
-    return width < NARROW_IN or phone_layout.is_on()
+def is_narrow(fig, narrow: bool | None = None) -> bool:
+    """Whether *fig* is laid out as a phone's: its panels stacked in one column, each as tall as its text needs, on a card
+    that scrolls. *narrow* is the caller's answer (the controller's: a figure under ``NARROW_IN``, or phone layout on,
+    in which a figure is drawn in the same 18 point type as a desk's however wide it is, 8.6 inches held sideways, and
+    side-by-side panels with their titles, wrapped labels and notes overlapped); ``None`` asks the figure's width alone,
+    so a renderer reads no global state. A phone's page scrolls, so stacked panels cost a swipe, not a clip."""
+    return bool(fig.get_figwidth() < NARROW_IN) if narrow is None else narrow
+
+
 EDGE_IN, Y_AXIS_IN = 0.3, 0.8
 #: The most a path panel's side is, so one group on a wide figure is not a square as wide as the figure.
 PATH_SIDE_MAX_IN = 3.2
@@ -966,25 +963,25 @@ class MotilityLabels:
     group_lines: dict = field(default_factory=dict)
 
 
-def _top_grid(width: float) -> tuple[int, int]:
+def _top_grid(narrow: bool) -> tuple[int, int]:
     """Rows and columns of the three column panels: one row on a figure wide enough, else one column."""
-    return (3, 1) if _narrow(width) else (1, 3)
+    return (3, 1) if narrow else (1, 3)
 
 
-def _edges(width: float) -> tuple[float, float, float]:
+def _edges(width: float, narrow: bool) -> tuple[float, float, float]:
     """``(top_left, path_left, right)`` as figure fractions: where the column panels and the path panels start and where
     every panel ends."""
-    top_left = 0.17 if _narrow(width) else 0.08
+    top_left = 0.17 if narrow else 0.08
     return top_left, max(0.12, Y_AXIS_IN / width), 1 - EDGE_IN / width
 
 
-def _path_grid(n: int, width: float) -> tuple[int, int, float]:
+def _path_grid(n: int, width: float, narrow: bool) -> tuple[int, int, float]:
     """``(rows, columns, side_in)`` of *n* path panels: one column on a narrow figure, else as many as the width holds, at
     most :data:`MAX_COLUMNS`; *side_in* is the side of each panel's square in inches."""
     if n == 0:
         return 0, 0, 0.0
-    _top_left, left, right = _edges(width)
-    cols = 1 if _narrow(width) else max(1, min(n, MAX_COLUMNS, int(width // PATH_PANEL_IN)))
+    _top_left, left, right = _edges(width, narrow)
+    cols = 1 if narrow else max(1, min(n, MAX_COLUMNS, int(width // PATH_PANEL_IN)))
     side = min(PATH_SIDE_MAX_IN, width * (right - left) / (cols + (cols - 1) * PATH_WSPACE))
     return math.ceil(n / cols), cols, side
 
@@ -993,11 +990,12 @@ def _path_grid(n: int, width: float) -> tuple[int, int, float]:
 PATH_WSPACE = 0.35
 
 
-def motility_height(fig, caption, n_groups: int, warns: bool = False) -> float:
+def motility_height(fig, caption, n_groups: int, warns: bool = False, *, narrow: bool | None = None) -> float:
     """The Motility figure's height in inches for *n_groups* path panels and *caption* at *fig*'s current width."""
     width = fig.get_figwidth()
-    top_rows, _cols = _top_grid(width)
-    path_rows, _cols, side = _path_grid(n_groups, width)
+    narrow = is_narrow(fig, narrow)
+    top_rows, _cols = _top_grid(narrow)
+    path_rows, _cols, side = _path_grid(n_groups, width, narrow)
     paths = path_rows * side + max(0, path_rows - 1) * PATH_GAP_IN + PATH_BOTTOM_IN if path_rows else 0.0
     block = sum(len(w) for w in _wrapped(fig, caption, warns))
     return (MOTILITY_TOP_IN + top_rows * (MOTILITY_PANEL_IN + MOTILITY_GAP_IN) + paths
@@ -1088,7 +1086,7 @@ def _spread(wanted: list[float], heights: list[float], low: float, high: float) 
     return [put[i] for i in range(len(wanted))]
 
 
-def _msd_panel(ax, shown, data, colours, labels, fg, ink) -> None:
+def _msd_panel(ax, shown, data, colours, labels, fg, ink, narrow: bool) -> None:
     """Mean squared displacement against lag: a thin line per well, a thick one per group named at its end.
 
     The names are wrapped and sit inside the axes, to the right of the curves, apart from each other and from the notes
@@ -1146,11 +1144,11 @@ def _msd_panel(ax, shown, data, colours, labels, fg, ink) -> None:
         _ink(ax.text(0.02, 0.97 - line * len(note) - 0.01, "\n".join(textwrap.wrap(f"{named}: no displacement", chars)),
                      transform=ax.transAxes, va="top", fontsize=size, color=ink, gid="none:msd"), muted=True)
     _ink(ax.set_xlabel(labels.x_lag, color=fg))
-    if not _narrow(ax.figure.get_figwidth()):
+    if not narrow:
         _ink(ax.set_ylabel(labels.y_msd, color=fg))
 
 
-def _path_panel(ax, name, colour, lines, kept, limit, labels, focus, hits, ink, fg) -> None:
+def _path_panel(ax, name, colour, lines, kept, limit, labels, focus, hits, ink, fg, narrow: bool) -> None:
     """One group's paths: each from the cross at its own start, y running down as in the image, the same limits and
     scale in every panel, the focused path last in the focus colour with its name. A vertex with no neighbour (a track
     of one cell, or a piece of a broken path) gets a mark, or nothing of it would be drawn."""
@@ -1184,7 +1182,6 @@ def _path_panel(ax, name, colour, lines, kept, limit, labels, focus, hits, ink, 
     _ink(ax.text(0.98, 0.98, "\n".join(textwrap.wrap(corner, _chars(width_in, theme.PlotType.small) - 2)),
                  transform=ax.transAxes, ha="right", va="top", multialignment="right", fontsize=theme.PlotType.small,
                  color=ink, gid=f"corner:{name}"), muted=True)
-    narrow = _narrow(ax.figure.get_figwidth())
     _ink(ax.set_xlabel(labels.x_path.replace(" from start", "") if narrow else labels.x_path, color=fg))
     if not narrow:
         _ink(ax.set_ylabel(labels.y_path, color=fg))
@@ -1199,7 +1196,7 @@ def _path_limit(data, shown) -> float:
 
 
 def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, focus=None,
-                  height_in: float | None = None) -> list[Hit]:
+                  height_in: float | None = None, narrow: bool | None = None) -> list[Hit]:
     """Draw the Motility view onto *fig* and return a :class:`Hit` per small point and per path.
 
     *data* is :class:`motility_compute.MotilityData`, *groups* ``[(name, [wells])]`` and *colours* each group's colour by
@@ -1212,15 +1209,18 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
     fig.clear()
     # Two grids, one over the other, laid out in inches: the phone's layout engine solves them apart and draws one over the
     # other (``plot_style.OWN_LAYOUT``).
-    setattr(fig, "_aw_own_layout", _narrow(fig.get_figwidth()))
+    from review.core.plot_style import OWN_LAYOUT
+
+    narrow = is_narrow(fig, narrow)
+    setattr(fig, OWN_LAYOUT, narrow)
     shown = [name for name, _wells in groups if name in data.group_wells]
     width = fig.get_figwidth()
-    total = height_in or motility_height(fig, labels.caption, len(shown), labels.warns)
+    total = height_in or motility_height(fig, labels.caption, len(shown), labels.warns, narrow=narrow)
     wrapped = _wrapped(fig, labels.caption, labels.warns)
     block = sum(len(w) for w in wrapped)
-    top_rows, top_cols = _top_grid(width)
-    path_rows, path_cols, side = _path_grid(len(shown), width)
-    top_left, path_left, right = _edges(width)
+    top_rows, top_cols = _top_grid(narrow)
+    path_rows, path_cols, side = _path_grid(len(shown), width, narrow)
+    top_left, path_left, right = _edges(width, narrow)
     head = MOTILITY_TOP_IN + top_rows * MOTILITY_PANEL_IN + (top_rows - 1) * MOTILITY_GAP_IN
     top_grid = fig.add_gridspec(top_rows, top_cols, left=top_left, right=right, top=1 - MOTILITY_TOP_IN / total,
                                 bottom=1 - head / total, wspace=0.42, hspace=MOTILITY_GAP_IN / MOTILITY_PANEL_IN)
@@ -1228,7 +1228,6 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
     ax_speed, ax_straight, ax_msd = axes
     hits: list[Hit] = []
     ink = fg = theme.CPub.text_muted
-    narrow = _narrow(width)
     # On a phone a label turned on its side takes the width a panel has: the unit is written in the panel's title instead.
     titles = ((labels.y_speed, "Straightness (net ÷ path)", f"Displacement · {labels.y_msd}") if narrow
               else ("Speed", "Straightness", "Displacement"))
@@ -1247,7 +1246,7 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
     if not narrow:
         _ink(ax_straight.set_ylabel("Straightness (net ÷ path)", color=fg))
     ax_straight.set_ylim(0, 1.02)
-    _msd_panel(ax_msd, shown, data, colours, labels, fg, ink)
+    _msd_panel(ax_msd, shown, data, colours, labels, fg, ink, narrow)
     if shown:
         limit = _path_limit(data, shown)
         bottom_in = CAPTION_BASE_IN + CAPTION_LINE_IN * block + PATH_BOTTOM_IN
@@ -1261,7 +1260,7 @@ def draw_motility(fig, data, groups, *, colours: dict, labels: MotilityLabels, f
             _bg, fg, ink = _inks(ax)
             ax.grid(alpha=0.3)
             _path_panel(ax, name, colours[name], data.paths[name], data.path_kept[name], limit, labels, focus, hits,
-                        ink, fg)
+                        ink, fg, narrow)
     y = (CAPTION_BASE_IN * 0.25 + CAPTION_LINE_IN * block) / total
     for k, lines in enumerate(wrapped):
         _caption_text(fig, y, lines, k, warns=labels.warns, ink=ink)

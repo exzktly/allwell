@@ -269,7 +269,7 @@ class _TextAdapter:
 
 
 class _FitPlaceholder(QObject):
-    """Keeps a text field as wide as its placeholder (``extra["fit_placeholder"]``): the field's width is the band's to give
+    """Keeps a text field as wide as its placeholder (``extra["size_to_placeholder"]``): the field's width is the band's to give
     and a band narrower than the placeholder cut it ("Well, track or lineage…" in 119 px of 140). The width is measured
     again whenever the field's font or style changes, because a phone's type scale is applied after the field is built."""
 
@@ -541,7 +541,7 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
     elif kind == k.TEXT:
         w = QLineEdit(parent)
         w.setPlaceholderText(spec.placeholder)
-        if spec.extra.get("fit_placeholder"):
+        if spec.extra.get("size_to_placeholder"):
             _FitPlaceholder(w)
         adapter = _TextAdapter(w, spec)
     elif kind == k.PATH:

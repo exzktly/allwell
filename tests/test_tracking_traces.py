@@ -144,8 +144,8 @@ def test_a_track_is_drawn_against_time_in_timepoint_order_whatever_the_row_order
     assert time.timepoints[("A01", 6)] == ("02h00m", "02h30m", "03h00m", "03h30m")
 
 
-def test_the_default_shortest_track_keeps_four_tracks_and_counts_why_the_others_are_left_out(qtbot, tmp_path,
-                                                                                            clean_memo):
+def test_the_default_shortest_track_keeps_every_track_seen_in_four_frames_and_counts_the_one_frame_one(
+        qtbot, tmp_path, clean_memo):
     from review.features.tracking.time_compute import resolve_steps
 
     ctx = _page(qtbot, tmp_path)
@@ -153,8 +153,10 @@ def test_the_default_shortest_track_keeps_four_tracks_and_counts_why_the_others_
     steps = resolve_steps(None, "min_steps", data["A01"].interval)
     assert steps == 4
     got = _traces(data, min_steps=steps)
-    assert sorted(t for _w, t in got.tracks) == [1, 3, 4, 7]
-    assert (got.counts["kept"], got.counts["one_frame"], got.counts["short"]) == (4, 1, 4)
+    # tracks 2, 6, 8 and 9 have three steps: they are seen in four frames, so the box's 4 keeps them (a cell cycle of
+    # four frames is kept by a 4 as well); only track 5, one frame long, is left out
+    assert sorted(t for _w, t in got.tracks) == [1, 2, 3, 4, 6, 7, 8, 9]
+    assert (got.counts["kept"], got.counts["one_frame"], got.counts["short"]) == (8, 1, 0)
     assert (got.counts["no_birth"], got.counts["not_whole_movie"], got.counts["excluded"]) == (0, 0, 0)
 
 
@@ -251,17 +253,17 @@ def _caption(counts, **kw):
 
 def test_the_default_caption_says_what_is_drawn_and_what_is_left_out(qtbot, tmp_path, clean_memo):
     data = _collected(_page(qtbot, tmp_path))
-    got = _traces(data, min_steps=4)
-    lines = _caption(got.counts)
+    got = _traces(data, min_steps=5)
+    lines = _caption(got.counts, short_text="2.5 h")
     assert lines[0] == "All 4 tracks drawn."
-    assert lines[1] == "5 tracks left out: 1 one frame long, 4 shorter than 2.0 h."
+    assert lines[1] == "5 tracks left out: 1 one frame long, 4 shorter than 2.5 h."
     assert lines[2] == ("Thick line: the mean of the group's well means (n = 1 well). One well: no spread. "
                         "Thin lines: single tracks.")
     assert len(lines) == 3
 
 
 def test_a_one_frame_track_is_not_counted_as_short(qtbot, tmp_path, clean_memo):
-    counts = _traces(_collected(_page(qtbot, tmp_path)), min_steps=4).counts
+    counts = _traces(_collected(_page(qtbot, tmp_path)), min_steps=5).counts
     assert _caption(counts)[1].startswith("5 tracks left out: 1 one frame long, 4 shorter")
     assert "5 shorter" not in _caption(counts)[1]
 
@@ -312,14 +314,14 @@ def test_the_page_draws_track_one_as_a_line_of_its_twelve_values(qtbot, tmp_path
     assert line.get_xdata().tolist() == [i * 0.5 for i in range(12)]
 
 
-def test_the_default_page_draws_exactly_the_four_kept_tracks_and_says_what_it_shows(qtbot, tmp_path, clean_memo):
+def test_the_page_draws_exactly_the_four_kept_tracks_and_says_what_it_shows(qtbot, tmp_path, clean_memo):
     ctx = _page(qtbot, tmp_path)
-    _show(qtbot, ctx, "A01")
+    _show(qtbot, ctx, "A01", min_steps=5)
     assert sorted(ln.get_gid() for ln in _lines(ctx, "track:")) == [f"track:A01:{t}" for t in (1, 3, 4, 7)]
     assert ctx.widgets.get("_tr_status").text() == (
         "1 well in 1 group · 12 timepoints, 0 to 5.5 h · 9 tracks in 5 lineages · Click a line to follow that cell")
     assert _caption_texts(ctx)[:2] == ["All 4 tracks drawn.",
-                                       "5 tracks left out: 1 one frame long, 4 shorter than 2.0 h."]
+                                       "5 tracks left out: 1 one frame long, 4 shorter than 2.5 h."]
     ax = _fig(ctx).axes[0]
     assert (ax.get_xlabel(), ax.get_ylabel()) == ("Time (h)", "GFP Mean Intensity")
 
@@ -349,9 +351,9 @@ def test_the_shortest_track_box_is_in_hours_and_stores_steps(qtbot, tmp_path, cl
     st = _show(qtbot, ctx, "A01")
     binder = ctx.widgets.get("_tr_binder")
     assert ctx.widgets.get("_tr_min_steps_spin").value() == 2.0
-    binder.write("min_steps", 3.0)                       # 3 h at 0.5 h a frame: 6 steps, so track 3 (5 steps) goes
+    binder.write("min_steps", 3.5)       # 3.5 h at 0.5 h a frame: 7 frames, so track 3 (5 steps, 6 frames) goes
     qtbot.waitUntil(lambda: st.bridge is None, timeout=10000)
-    assert st.min_steps == 6
+    assert st.min_steps == 7
     assert sorted(ln.get_gid() for ln in _lines(ctx, "track:")) == ["track:A01:1", "track:A01:4", "track:A01:7"]
 
 
@@ -624,3 +626,26 @@ def test_only_refresh_status_writes_the_status_line():
                         and not (path.name == "controller.py" and fn.name == "refresh_status")):
                     offenders.append(f"{path.name}:{node.lineno} in {fn.name}")
     assert offenders == []
+
+
+def test_a_track_and_a_cycle_seen_in_the_same_frames_have_one_length_and_one_verdict_at_the_boundary(
+        qtbot, tmp_path, clean_memo):
+    """Row J4 against H4 and J6: track 6 is born at timepoint 4, divides, and is seen in frames 4 to 7. Its track length
+    and its cell cycle are the same four frames (2.0 h at 0.5 h a frame), so a box value of 4 keeps both, 5 leaves both
+    out, and the Traces, Motility and Divisions filters agree at each value. Counting the track by last index minus
+    first (3) would leave the track out at 4, where the cycle is kept."""
+    from review.features.tracking import divisions_compute as dc
+    from review.features.tracking import motility_compute as mc
+    from review.features.tracking import units_compute
+
+    well = _collected(_page(qtbot, tmp_path))["A01"]
+    row = well.table.set_index("track_id").loc[6]
+    assert (int(row["span_frames"]), int(row["cycle_frames"]), int(row["steps"])) == (4, 4, 3)
+    shown, _labels = units_compute.to_display(well.table, well.units)
+    shown = shown.set_index("track_id").loc[6]
+    assert (shown["span"], shown["cycle"]) == (2.0, 2.0)
+    for box, kept in ((3, True), (4, True), (5, False)):
+        in_traces = 6 in {t for _w, t in _traces({"A01": well}, min_steps=box).tracks}
+        in_motility = 6 in set(mc.kept_tracks(well, box)[1]["track_id"])
+        cycle_kept = dc.cycles(well, box).n_short == 0
+        assert (in_traces, in_motility, cycle_kept) == (kept, kept, kept), box

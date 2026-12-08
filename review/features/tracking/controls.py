@@ -144,8 +144,8 @@ PROPERTY_TIP = "What is measured in that channel: the value of each cell at each
 X_TIP = ("Real time: x is the acquisition time of the timepoint. Since birth: each track starts at the division that "
          "made it, so only tracks born in the movie are drawn.")
 TRACKS_TIP = "Which tracks are drawn: all of them, those that last the whole movie, or those born in it."
-SHORTEST_TIP = ("The shortest track drawn. A track is as long as the time from its first timepoint to its last; one "
-                "frame long is left out whatever this is. In hours when the movie's frame interval is known, in "
+SHORTEST_TIP = ("The shortest track drawn. A track is as long as the frames it was seen in, as a cell cycle is "
+                "(a track seen in 4 frames is 4 frames long); one frame long is left out whatever this is. In hours when the movie's frame interval is known, in "
                 "frames when it is not.")
 CYCLE_TIP = ("The shortest cell cycle counted. A cycle shorter than this is left out of the cell-cycle length, most "
              "often because one division was linked as two; the caption says how many. In hours when the movie's "

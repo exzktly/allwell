@@ -25,7 +25,7 @@ from tests.fixtures.tracked_dataset import build_tracked_dataset
 pytest.importorskip("tifffile")
 
 COLUMN = "gfp_mean_intensity"
-SPEED_LINE = ("Speed and straightness: 4 of 9 tracks; 5 shorter than 2.0 h left out. "
+SPEED_LINE = ("Speed and straightness: 4 of 9 tracks; 5 shorter than 2.5 h left out. "
               "Displacement: 1 track; 8 shorter than 5.0 h left out.")
 LAG_LINE = "Displacement is drawn to a lag of 2.5 h, half the movie, not the 10.0 h asked for."
 MARKS = ("Bar: the mean of the wells' medians, ± SD across wells (n = 1). Large points: wells. Small points: single "
@@ -157,11 +157,11 @@ def test_speeds_are_the_mean_counted_step_of_the_kept_tracks_and_a_daughter_does
     from review.features.tracking import motility_compute as mc
 
     well = _well(_page(qtbot, tmp_path))
-    speeds = mc.track_speeds(well, 4).to_dict()
+    speeds = mc.track_speeds(well, 5).to_dict()
     # tracks 4 and 7 are born from track 2, 6 px away: their first cell's step is that jump and belongs to no path
     assert speeds == {1: 2.0, 3: 7.0, 4: 0.0, 7: 0.0}
-    assert mc.median_or_none(mc.track_speeds(well, 4)) == 1.0
-    shown, label = mc.display_speeds(mc.track_speeds(well, 4), well.units)
+    assert mc.median_or_none(mc.track_speeds(well, 5)) == 1.0
+    shown, label = mc.display_speeds(mc.track_speeds(well, 5), well.units)
     assert (label, shown.median()) == ("Speed (px/h)", 2.0)               # 1.0 px a frame at 0.5 h a frame
 
 
@@ -169,14 +169,14 @@ def test_straightness_is_the_tables_for_kept_tracks_that_moved(qtbot, tmp_path, 
     from review.features.tracking import motility_compute as mc
 
     well = _well(_page(qtbot, tmp_path))
-    assert mc.track_straightness(well, 4).to_dict() == {1: 1.0, 3: 1.0}   # 4 and 7 did not move: not computed, not 0
+    assert mc.track_straightness(well, 5).to_dict() == {1: 1.0, 3: 1.0}   # 4 and 7 did not move: not computed, not 0
 
 
 def test_a_track_shorter_than_the_box_is_left_out_and_counted(qtbot, tmp_path, clean_memo):
     from review.features.tracking import motility_compute as mc
 
     well = _well(_page(qtbot, tmp_path))
-    seen, kept = mc.kept_tracks(well, 4)
+    seen, kept = mc.kept_tracks(well, 5)
     assert (len(seen), sorted(kept["track_id"])) == (9, [1, 3, 4, 7])
     assert sorted(mc.track_speeds(well, 0).index) == [1, 2, 3, 4, 6, 7, 8, 9]    # track 5 is one cell: no step at all
 
@@ -190,7 +190,7 @@ def test_displacement_uses_only_the_tracks_the_second_box_keeps_and_is_four_sixt
     assert msd["lag"].tolist() == [1, 2, 3, 4, 5]                          # twenty asked, half of twelve frames drawn
     assert msd["msd_px2"].tolist()[:3] == [4.0, 16.0, 36.0]               # track 1 alone, 2 px a frame
     assert msd["n_tracks"].tolist() == [1] * 5                              # kept in the data, not drawn
-    assert mc.well_msd(well, 4, 20)["n_tracks"].tolist()[0] == 4          # tracks 1, 3, 4 and 7
+    assert mc.well_msd(well, 5, 20)["n_tracks"].tolist()[0] == 4          # tracks 1, 3, 4 and 7
 
 
 def test_the_lag_is_never_beyond_half_the_movie_and_never_below_one():
@@ -207,7 +207,7 @@ def test_the_path_of_track_one_ends_two_pixels_a_frame_to_the_right_of_its_start
 
     well = _well(_page(qtbot, tmp_path))
     units = mc.page_units({"A01": well}, in_hours=True)
-    found, kept = mc.paths({"A01": well}, [("A01", ["A01"])], units, min_steps=4)
+    found, kept = mc.paths({"A01": well}, [("A01", ["A01"])], units, min_steps=5)
     by_key = {p.key: p for p in found["A01"]}
     one = by_key[("A01", 1)]
     assert (one.x[-1], one.y[-1], len(one.x), one.pieces) == (22.0, 0.0, 12, 1)    # (30, 8) if not moved to its start
@@ -232,10 +232,10 @@ def test_an_excluded_cell_mid_track_leaves_the_speed_gives_no_straightness_and_b
     edited = dataclasses.replace(well, cells=cells, table=table)
     counted = mc.counted_steps(edited.cells)
     assert int(counted[counted["track_id"] == 1]["counted"].sum()) == 9      # eleven steps, two touch the excluded cell
-    assert mc.track_speeds(edited, 4).to_dict()[1] == 2.0
-    assert 1 not in mc.track_straightness(edited, 4) and 3 in mc.track_straightness(edited, 4)
+    assert mc.track_speeds(edited, 5).to_dict()[1] == 2.0
+    assert 1 not in mc.track_straightness(edited, 5) and 3 in mc.track_straightness(edited, 5)
     units = mc.page_units({"A01": edited}, in_hours=True)
-    found, _kept = mc.paths({"A01": edited}, [("A01", ["A01"])], units, min_steps=4)
+    found, _kept = mc.paths({"A01": edited}, [("A01", ["A01"])], units, min_steps=5)
     path = {p.key: p for p in found["A01"]}[("A01", 1)]
     assert (path.pieces, int(np.isfinite(path.x).sum())) == (2, 11)          # two pieces, the excluded cell not drawn
     assert path.x[-1] == 22.0                                                # still measured from the track's own start
@@ -248,7 +248,7 @@ def test_a_track_that_loses_its_excluded_cell_is_still_counted_and_one_with_no_i
     well = _well(_page(qtbot, tmp_path))
     table = well.table.copy()
     table.loc[table["track_id"] == 3, "any_included"] = False
-    seen, kept = mc.kept_tracks(dataclasses.replace(well, table=table), 4)
+    seen, kept = mc.kept_tracks(dataclasses.replace(well, table=table), 5)
     assert (len(seen), sorted(kept["track_id"])) == (8, [1, 4, 7])
 
 
@@ -341,13 +341,13 @@ def test_two_fields_and_a_gap_give_the_same_tracks_in_every_panel(qtbot, tmp_pat
 
     ctx = _page(qtbot, tmp_path, fovs=("001", "002"), gap_fov="002")
     well = _well(ctx)
-    speeds = mc.track_speeds(well, 4)
+    speeds = mc.track_speeds(well, 5)
     fields = well.table.set_index("track_id")["fov"].astype(str)
     by_field = {f: sorted(float(v) for t, v in speeds.items() if fields[int(t)] == f) for f in ("001", "002")}
     # field 002's nucleus 1 is two tracks (before and after the gap), each at 2 px a frame; a track that joined them would
     # count the 4 px jump across the gap as a step and give 2.2; its nucleus 4 and 8 stand still and its nucleus 7 walks 7
     assert by_field == {"001": [0.0, 0.0, 2.0, 7.0], "002": [0.0, 0.0, 2.0, 2.0, 7.0]}
-    found, _kept = mc.paths({"A01": well}, [("A01", ["A01"])], mc.page_units({"A01": well}, in_hours=True), min_steps=4)
+    found, _kept = mc.paths({"A01": well}, [("A01", ["A01"])], mc.page_units({"A01": well}, in_hours=True), min_steps=5)
     ends = sorted((fields[p.key[1]], float(p.x[-1])) for p in found["A01"] if p.y[-1] == 0.0 and p.x[-1] > 0)
     assert ends == [("001", 22.0), ("002", 8.0), ("002", 10.0)]               # the pieces end at 5 and 4 steps of 2 px
 
@@ -390,7 +390,7 @@ def test_the_paths_sentence_says_sampled_or_all_and_says_when_positions_are_not_
 
 def test_the_motility_page_draws_four_tracks_and_says_what_it_left_out(qtbot, tmp_path, clean_memo):
     ctx = _page(qtbot, tmp_path)
-    st = _show(qtbot, ctx, "A01")
+    st = _show(qtbot, ctx, "A01", min_steps=5)
     assert _caption(ctx) == [SPEED_LINE, LAG_LINE,
                              "All paths drawn, each from its own start at the cross. y runs down, as in the image.",
                              MARKS + " One well: no spread."]
@@ -419,7 +419,7 @@ def test_the_motility_page_draws_four_tracks_and_says_what_it_left_out(qtbot, tm
 
 def test_the_hits_are_a_point_per_track_in_each_column_panel_and_a_path_with_its_timepoints(qtbot, tmp_path, clean_memo):
     ctx = _page(qtbot, tmp_path)
-    st = _show(qtbot, ctx, "A01")
+    st = _show(qtbot, ctx, "A01", min_steps=5)
     singles = [h for h in st.hits if len(h.xy_data) == 1]
     first = {1: "00h00m", 3: "00h00m", 4: "00h00m", 7: "02h00m"}              # track 7 is born at index 4
     assert sorted((h.key[1], h.timepoints) for h in singles) == sorted(
@@ -469,11 +469,11 @@ def test_a_movie_with_no_interval_has_its_speeds_lags_and_boxes_in_frames(qtbot,
 
     monkeypatch.setattr(track_time, "frame_interval", lambda *a, **k: None)
     ctx = _page(qtbot, tmp_path)
-    st = _show(qtbot, ctx, "A01")
+    st = _show(qtbot, ctx, "A01", min_steps=5)
     speed, _straight, msd, _paths = _fig(ctx).axes
     assert speed.get_ylabel() == "Speed (px/frame)" and (msd.get_xlabel(), msd.get_ylabel()) == ("Lag (frames)", "MSD (px²)")
     assert {ln.get_gid(): ln for ln in speed.get_lines()}["bar:speed:A01"].get_ydata().tolist() == [1.0, 1.0]
-    assert _caption(ctx)[0] == ("Speed and straightness: 4 of 9 tracks; 5 shorter than 4 frames left out. "
+    assert _caption(ctx)[0] == ("Speed and straightness: 4 of 9 tracks; 5 shorter than 5 frames left out. "
                                 "Displacement: 1 track; 8 shorter than 10 frames left out.")
     assert _caption(ctx)[1] == "Displacement is drawn to a lag of 5 frames, half the movie, not the 20 frames asked for."
     assert ctx.widgets.get("_tr_max_lag_steps_spin").decimals() == 0
@@ -491,7 +491,7 @@ def test_a_record_that_did_not_correct_drift_says_so_in_the_status_and_the_capti
 
 def test_a_failed_well_is_named_first_and_the_other_is_drawn(qtbot, tmp_path, clean_memo):
     ctx = _page(qtbot, tmp_path, wells=("A01", "B01"), failed=("B01",))
-    _show(qtbot, ctx, "A01", "B01")
+    _show(qtbot, ctx, "A01", "B01", min_steps=5)
     lines = _caption(ctx)
     assert lines[0] == "1 of 2 selected wells are not drawn: B01 (tracking failed (out of memory))."
     assert lines[1] == SPEED_LINE

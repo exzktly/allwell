@@ -8216,7 +8216,8 @@ page says that instead of drawing.
   them. **Channel** and **Property** choose the measurement; **Time axis** is *Real time* or *Since birth*, which starts each
   track at the division that made it (only tracks born in the movie are drawn, and a mean stops where fewer than five
   tracks of a well remain). **Tracks** is *All tracks*, *Whole movie* or *Born in movie*; **Shortest track** leaves out
-  shorter ones (a one-frame track is always left out). On **Display**: **Panels** (*One per group* or *Together*),
+  tracks seen in fewer frames than it says, counted the way a cell cycle's length is (a track seen in 4 frames, 0.5 h
+  apart, is 4 frames or 2.0 h long, and a box of 4 frames or 2.0 h keeps it; a one-frame track is always left out). On **Display**: **Panels** (*One per group* or *Together*),
   **Lines drawn at most** (a random sample that stays the same on a redraw; the means always use every track), and the
   switches **Single tracks**, **Well means** and **Band: ± SD across wells**.
 - **Lineage** — the family tree of one lineage: time along x, one branch per track, forks at divisions. **Lineage** picks it
@@ -8227,7 +8228,7 @@ page says that instead of drawing.
   and, when fewer than half were seen whole, that the estimate is biased short because the end of the movie cut the rest
   off. **Shortest cycle counted** leaves out a cycle shorter than it, most often one division linked as two.
 - **Motility** — **Speed**, **Straightness** (net distance over path length) and **Displacement** against lag, with a panel of
-  **Paths**, each drawn from its own start. **Shortest track**, **Shortest track for displacement** and **Longest lag** set
+  **Paths**, each drawn from its own start. **Shortest track**, **Shortest track for displacement** (both counted in frames seen, as above) and **Longest lag** set
   what is counted; displacement is never drawn beyond half the movie, and the caption says when that cut it short. The caption
   says whether positions are drift-corrected.
 - **Table** — one row per track: well, field, track, parent, lineage, generation, first and last time, frames, start, fate,

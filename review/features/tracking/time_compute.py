@@ -22,6 +22,15 @@ def steps_from_hours(hours: float, interval_hours: float) -> int:
     return max(0, round(hours / interval_hours))
 
 
+def frames_seen(steps: int) -> int:
+    """How many frames a track of *steps* (last timepoint index minus first) was seen in: ``steps + 1``.
+
+    This is the length ``span_frames`` stores and the length a cell cycle's ``cycle_frames`` is, so a track and a
+    cycle seen in the same N frames are N long, and the *Shortest track* and *Shortest cycle counted* boxes compare
+    the same quantity against the same number."""
+    return steps + 1
+
+
 def resolve_steps(stored: int | None, key: str, interval: Interval | None) -> int:
     """*stored* when the user has chosen a length, else the default of *key* for this movie's interval."""
     if stored is not None:

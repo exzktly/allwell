@@ -2,7 +2,7 @@
 
 Qt-free; a function of the collected wells (``collect.WellData``) and the view's three settings, so the figure, the
 caption and a test read the same numbers. Every function leaves out first the tracks with no included cell
-(``any_included`` false), and a *kept* track is then one whose ``steps`` reach the box's minimum.
+(``any_included`` false), and a *kept* track is then one seen in at least the box's minimum of frames.
 
 **A step counts** when the cell is not its track's first, its predecessor is the track's previous cell at the previous
 timepoint index (so a step across a skipped timepoint never counts), and both cells are included. A track's first cell
@@ -30,6 +30,7 @@ from pipeline import track_tables
 from review.features.tracking import units_compute
 from review.features.tracking.divisions_compute import group_curve, group_value
 from review.features.tracking.traces_compute import sample_keys
+from review.features.tracking.time_compute import frames_seen
 
 #: How many paths a group draws (the focused one is added to them).
 MAX_PATHS = 60
@@ -47,13 +48,13 @@ from review.features.tracking._units_page import page_units  # noqa: E402,F401
 
 
 def kept_tracks(well, min_steps: int) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """``(seen, kept)``: the well's per-track rows with at least one included cell, and those of them whose ``steps``
-    (last timepoint index minus first) are at least *min_steps*. A track whose ``steps`` is not known is neither: it is
+    """``(seen, kept)``: the well's per-track rows with at least one included cell, and those of them seen in at
+    least *min_steps* frames (``steps``, last timepoint index minus first, plus one: the length a cell cycle has). A track whose ``steps`` is not known is neither: it is
     not counted as short."""
     table = well.table
     seen = table[table["any_included"].astype(bool).to_numpy() & table["steps"].notna().to_numpy()]
     steps = seen["steps"].astype("float64").to_numpy()
-    return seen, seen[steps >= min_steps]
+    return seen, seen[frames_seen(steps) >= min_steps]
 
 
 def counted_steps(cells: pd.DataFrame) -> pd.DataFrame:
@@ -112,8 +113,9 @@ def effective_lag(well, max_lag_steps: int) -> int:
 
 
 def well_msd(well, msd_min_steps: int, max_lag_steps: int) -> pd.DataFrame:
-    """``track_tables.mean_squared_displacement`` of the included cells of the tracks with ``steps >= msd_min_steps``,
-    to :func:`effective_lag`: columns ``lag`` (frames), ``msd_px2`` and ``n_tracks`` (kept in the data, not drawn)."""
+    """``track_tables.mean_squared_displacement`` of the included cells of the tracks seen in at
+    least *msd_min_steps* frames (:func:`kept_tracks`; this box is a track's length too, so it counts as the other
+    does), to :func:`effective_lag`: columns ``lag`` (frames), ``msd_px2`` and ``n_tracks`` (kept in the data, not drawn)."""
     _seen, kept = kept_tracks(well, msd_min_steps)
     cells = well.cells
     cells = cells[cells["included"].to_numpy(dtype=bool) & cells["track_id"].isin(kept["track_id"].astype("int64")).to_numpy()]

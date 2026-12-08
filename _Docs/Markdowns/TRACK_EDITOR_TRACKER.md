@@ -17,18 +17,10 @@ body. Counts are derived from the rows (§7); no total is typed anywhere else.
   anything else; it is the operational rulebook and it overrides habit.
   `_Docs/Markdowns/ARCHITECTURE.md` is the codebase map: §6.2m describes cell
   tracking, which is what this work extends.
-- **This is a stacked pull request.** It is based on the branch
-  `claude/admiring-mendel-yb7z2c`, whose pull request (#1408, *remote
-  single-cell tracking*) adds the whole Tracking feature and was still open
-  when this tracker was written. The work goes on its own branch,
-  `claude/in-app-track-editor`, created from `claude/admiring-mendel-yb7z2c`.
-- **Retargeting condition, to be copied into the PR body when it is opened:**
-  *this pull request targets `claude/admiring-mendel-yb7z2c` rather than
-  `main`; once #1408 merges, retarget this one to `main` before merging it.*
-  Before merging, check the base; after merging, verify a file this PR added
-  is on `main` with `git cat-file -e origin/main:<path>` (`CLAUDE.md` §6,
-  stacked PRs). If #1408 has already merged when you start, base the branch on
-  `main` instead and drop the condition.
+- **Branch and base.** The work goes on the branch
+  `claude/in-app-track-editor`, based on `main`. It builds on the Tracking
+  feature, which reached `main` with pull request #1408 (*remote single-cell
+  tracking*), so the pull request targets `main` directly.
 - **Commit and push as you go; open the PR last** (`CLAUDE.md` §2 and §6). No
   PR is open for this branch until the work is done, so pushes are free.
 - **Do not bump `version.py`.** Label the PR `minor`: a new editor is a
@@ -375,7 +367,7 @@ one before.
 
 | Row | Item | State | Evidence / notes |
 |---|---|---|---|
-| S0 | Create the branch `claude/in-app-track-editor` from `claude/admiring-mendel-yb7z2c` (or from `main` if #1408 has merged; see §0), and confirm the whole fast lane is green on it before changing anything, so later failures are yours | todo | |
+| S0 | Check out the branch `claude/in-app-track-editor` (§0), merge `origin/main` into it, and confirm the whole fast lane is green on it before changing anything, so later failures are yours | todo | |
 | S1 | Domain: `review/domain/mask_edits.py`, `apply_mask_edits(mask, ops, frame_checksum) -> (mask, MaskEditReport)` for one field-frame, all five kinds of §6.1, refusal and `emptied` reporting. Pure numpy, input never mutated | todo | tests: hand-counted rasterisation of a small polygon; overlap taking pixels (D2); each refusal reason; order matters (two ops in both orders give different results); input array unchanged |
 | S2 | Persistence: `review/persistence/mask_edits.py`, the file of §6.1 (path finding under any label spelling, atomic append and remove, format-too-new and unreadable errors), mirroring `review/persistence/track_edits.py` | todo | tests mirror `track_edits` persistence tests; break-it: write beside the store's file under another spelling |
 | S3 | Label choice: the largest label in the effective frame plus one, stored in the op at creation; applying an `add` whose label is taken is refused | todo | test: two adds made one after another get distinct labels and survive a re-read unchanged |
@@ -407,7 +399,7 @@ one before.
 | V1 | Every-page render test run with the editor reachable (`scripts/test.sh tests/test_every_page_renders.py -m ""`, about 33 minutes) | todo | |
 | V2 | A fresh-eyes review of the pushed diff (`CLAUDE.md` §7.3, *On self-review*), findings fixed or declined here | todo | |
 | V3 | Reconciliation (`CLAUDE.md` §6.1 #6): re-read §2 and §6 against the tree, every decision and every spec line, before opening the PR | todo | |
-| V4 | Open the PR against the base in §0, with the retargeting condition and the `minor` label; delete this file in the PR that closes its last row and say so | todo | |
+| V4 | Open the PR against `main` with the `minor` label; delete this file in the PR that closes its last row and say so | todo | |
 
 ## 8. Counts
 

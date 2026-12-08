@@ -1707,6 +1707,11 @@ allwell/
 │   ├── nanowell_preflight.py   ← what is checkable before a nanowell run without reading an
 │   │                              image: record, archives, grids, overlap and seam estimate
 │   ├── nanowell_preview.py     ← the Test detection window and the marks drawn on the montage
+│   ├── tracking_hook.py        ← picks the Track cells section or a stand-in by the build's profile
+│   ├── tracking_section.py     ← the Track cells section: on/off, mode, model, drift correction, frame
+│   │                              interval; remote-only, unavailable for a nanowell run, its run
+│   │                              problems and its restore
+│   ├── tracking_controls.py    ← the section's boxes as control specs on the typed state
 │   ├── qc_section.py           ← the Image correction section (the pixel
 │   │                              corrections) and Measurements & filters
 │   │                              (shape metrics, debris gate, per-cell focus)
@@ -1753,7 +1758,8 @@ allwell/
 │   │                              every tool is registered in
 │   ├── core/                   ← what more than one tool needs: dataset_paths,
 │   │                              containers, zip_passthrough, member_names,
-│   │                              concurrency, log_panel, tool_controller,
+│   │                              concurrency, log_panel, tool_controller, track_files (what each
+│   │                              tool does with a dataset's out/tracks/, §6.2m),
 │   │                              dataset_fields, equation_row, convert_marker, well_block,
 │   │                              raw_dataset (an in-only dataset, for Concatenate and Subset),
 │   │                              pending_inputs (an input a queued job has still to write),
@@ -1879,6 +1885,18 @@ allwell/
 │   ├── io.py                   ← atomic output writers (images / CSVs / overlay)
 │   │                              + a well's own archive, read and written
 │   │                             + the scratch base & staging-dir lifecycle (§6.5)
+│   ├── tracking.py             ← the cell-tracking step, `python -m pipeline.tracking`, run once per
+│   │                              well in the `allwell-cellpose` env: drift, tiling, Trackastra
+│   │                              linking, the files of `out/tracks/` (§6.2m)
+│   ├── track_tables.py         ← what is in those files: the column rosters, `derive_track_columns`,
+│   │                              the per-track table, the writers and readers, node ids, and the
+│   │                              `labels_digest` key. Read by the step, Review and the Datasets tools
+│   ├── tracking_launch.py      ← starts the step for one finished well from the pipeline itself, never
+│   │                              raises, and keeps the `tracking` block of pipeline_info.json
+│   ├── file_lock.py            ← exclusive_file_lock: one `flock` between a node's worker processes
+│   │                              (the tracking step; nanowell_tiles' archive copy)
+│   ├── pipeline_info_schema.py ← schema_index_block: the schema fields and `*_index` entries of
+│   │                              pipeline_info.json
 │   └── zip_members.py          ← ZipMemberReader: a zip-mode well's images read
 │                                  from the archive in place, one field at a time,
 │                                  one handle per thread — never unpacked (§6.5)
@@ -2189,6 +2207,9 @@ installed now. After a successful install the bootstrap runs `python -m
 pipeline.tracking --fetch_weights` (Trackastra's pretrained models into
 `~/.allwell-models/trackastra/`; the tracking step itself never downloads) and
 then `--self_test`, and a failure of either is likewise a warning.
+The tracking step never falls back to the `allwell` env, which cannot hold Trackastra: an env that is not ready leaves a
+well measured and marked *not tracked* with the reason *the tracking environment is not ready on this host (run Bootstrap)*,
+and §6.2m describes how the pipeline launches the step in the env's interpreter.
 
 Neither BTrack nor LapTrack is a dependency of any file. The BaSiC flat-field is a pure-numpy
 reimplementation (`pipeline.flatfield`), with no `jax`. `read_pipeline_info`
@@ -2295,6 +2316,8 @@ review/
 │   │   the NanowellFrame type, and the stored phase montage's reader (§6.2l)
 │   ├── observations.py             ← cells, or the Nanowells feature's nanowell rows through its
 │   │   registry service; a cell's own nanowell's metric joined onto its row (§6.2l)
+│   ├── track_store.py, track_join.py   ← a well's tracks read, checked, corrected and memoised once;
+│   │   and the cache projector that only merges them onto the cells (§6.2m) [Tracking]
 ├── domain/                        ← Qt-free models + pure logic
 │   ├── batch_models.py, ratio_models.py, selections_model.py, plate_layout.py
 │   ├── fold_change.py, fold_change_scopes.py, fold_change_state.py
@@ -2312,6 +2335,10 @@ review/
 │   ├── column_histogram.py           ← the vertical histograms drawn in place of a beeswarm or violin:
 │   │                                    shared bins, probabilities, one width scale (Qt-free)
 │   ├── spatial_compute.py            ← spatial/neighbourhood math (Qt-free)
+│   ├── track_edits.py, track_time.py ← applying a well's track corrections to its links (pure); the
+│   │                                    frame interval of a tracked movie (§6.2m) [Tracking]
+│   ├── acquisition_time.py           ← the acquisition record's clock, which the Nanowells and Tracking
+│   │                                    features both read (stays in every build)
 │   ├── image_frames.py               ← the per-field frame plan an Image Table
 │   │                                   grid stores and the PowerPoint export
 │   │                                   places (both features read it, neither
@@ -2448,6 +2475,14 @@ review/
 │   │                 _rare_render.py, _rare_controller.py ← the
 │   │                 rare-responder analysis and the Statistics view's
 │   │                 Rare responders test that runs it
+│   ├── tracking/     controller.py, controls.py, collect.py, state.py, renderer.py, tab_view.py,
+│   │                 table_view.py, viewer_view.py, view_state_io.py, _roundtrip_controller.py,
+│   │                 _return_controller.py, _motile_env.py, _motile_launcher.py, and a Qt-free
+│   │                 *_compute.py per concern (traces, lineage, divisions, motility, table, film,
+│   │                 units, time, caption, pick, cell_scope, bundle, roundtrip)
+│   │                      ← the Tracking page: five views of the cells' tracks, the track viewer in
+│   │                        the Detail tab, and the Motile Tracker round trip [removable, §6.2m];
+│   │                        _motile_launcher.py is a script run by path in another env, never imported
 │   ├── saved_plots/  controller.py, collect.py, state.py, tab_view.py,
 │   │                 _report.py (PDF), _deck.py + _pptx.py + _drawingml.py
 │   │                 + _svg_shapes.py (the PowerPoint export),
@@ -2468,7 +2503,8 @@ review/
 │   │                 variable_select_panel.py + _variable_groups.py
 │   │                   (group members chosen by sample variable)
 │   └── registry.py   ← the FEATURES list: the sole importer of features/* (§5.3)
-└── persistence/                   ← JSON read/write, debounced save registry
+└── persistence/                   ← JSON read/write, debounced save registry; track_edits.py is the
+                                     per-well corrections file (§6.2m), written only by explicit action
 ```
 
 ### File-name suffix conventions
@@ -2824,6 +2860,7 @@ and registers every centre page. The current page-list:
 | Analysis | **Multivariate** | — (higher-dimensional analysis: correlation / PCA·UMAP·t-SNE / clustering / faceting) |
 | Analysis | **Spatial** | — (neighbourhood / colony-level spatial analysis; §5.11) |
 | Assays | **Nanowells** | — (per-nanowell analysis of nanowell-array plates) |
+| Assays | **Tracking** | — (cell tracks of a tracked dataset: Traces / Lineage / Divisions / Motility / Table, and the track viewer in the Detail tab; §6.2m) |
 | Assays | **smFISH** | — (spot-count threshold sweep and Apply to All, which writes `smFISH_Thresh` into the CSVs; its frame view exists to validate that cut, so it is not an image viewer. Like Nanowells it is defined by a distinct kind of input data) |
 | Inspect | **Image Browser** | Segmentation / Image Table / Cell Browser / Playground |
 | Inspect | **Review CSV** | — |
@@ -7112,6 +7149,7 @@ The relevant modules:
 | `data/narrow_rows.py` | **A well's rows with only the columns an aggregate and the verdicts need.** `narrow_rows(ctx, label, want)` reads the Parquet cache for *want*, the identity columns (the text columns, every spelling in `domain.image_identity.IDENTITY_COLUMN_NAMES` — the one list `resolve_identity_column`'s callers pass, so a timepoint column spelled `time`, `tp` or `time_h` is carried and the curation keys and crop scope still match — `timepoint_hours`, `Included`) and the union of what every registered projector *declares* its verdict reads under the current settings; runs the same projectors on that frame through `data_loading.run_projectors`, in a scratch context whose row cache holds that frame alone (`_detached`); and returns it **without putting it in the row cache**. On a 1.1M-row well seven of thirty columns read in 0.04 s and hold 36 MiB, against 0.19 s and 210 MiB for the whole frame warm — and seconds once the plate no longer fits the page cache either. `stats_compute.aggregate_well` / `aggregate_group` read through it (`_aggregate_rows` names the value, a ratio's two inputs, the timepoint, `area_px`, each gated channel and the thresholding on-column), so a plate-wide line or bar aggregate neither reads whole frames nor evicts the wells other views hold. **The fail-open hazard is why the columns are declared rather than guessed.** Every verdict passes every cell when its input column is missing (D2 in the large-dataset tracker), so a narrow frame short one input would read as fully included. Each projector registers with `columns=` (`cache_projectors.register_cache_projector`): QC its shape metrics when the gate is active, the crop its centroids when a region is set, the focus cut `qc_edge_focus` when on, gating the gated channels or its gates' axes (a ratio's two inputs), and curation, field quality and field exclusions nothing beyond the identity columns. A projector without a declaration, a declaration that answers `None` (an unknown ratio) or one that raises sends the read back to `get_rows` and the whole frame. A well already held is returned as held, and with no current Parquet cache the read falls back to `get_rows` too. `tests/test_narrow_rows.py` holds the declarations to the verdicts on a real `AppState` and a real Parquet cache: a 32-cell well in which each of the seven layers excludes cells no other layer does (proved layer by layer), and in which ten columns no verdict reads are left out of the narrow read; with every layer on, for intensity gating and for scatter gates on a ratio axis, the narrow frame's verdict columns and inclusion mask equal the full frame's, and `aggregate_well` / `aggregate_group` from it equal the aggregates of the full frame. Two helpers serve a reader that runs off the GUI thread: `scratch_context(ctx, cache, populations=…)` is the context the projector runs use — the real one with its row cache (and optionally its population store) replaced, so a read that misses lands in the scratch cache and never in the real row cache — and `verdict_copy(frame, want)` is a private copy of a held frame's *want*, identity and verdict columns (`Included` and every `VERDICT_LAYERS` column), taken on the GUI thread so the Image Table's hover lookup never reads a frame the gating pass or curation rewrites in place. |
 | `data/cell_pool.py` | **A selection's included cells, held in bounded memory, for the per-cell views.** A pool nobody closes — dropped by an exception, or held until exit — releases its connection and spill directory through a `weakref.finalize`, and a closed pool answers as an empty one, so a figure still reading it shows no number rather than a stale one. A `CellPool` is filled one well at a time *after* the view's own Python filter — the inclusion verdicts never leave Python — with each cell's group, well, row index in the well's frame, timepoint and the view's value columns. With DuckDB installed the rows live in an in-process table under a memory limit (`DEFAULT_MEMORY_MB` = 512, `ALLWELL_CELL_POOL_MB`), in a database file (`cells.duckdb`) inside a private spill directory removed on `close`. The file, not `:memory:`, is what keeps a large selection loadable: an in-memory table evicts its overflow raw to DuckDB's temp directory, which DuckDB caps at 90% of the disk's free space (`max_temp_directory_size`) and which a selection on a nearly full disk exhausted mid-load ("failed to offload data block (2.2 GiB/2.2 GiB used)"); a file-backed table compresses at each checkpoint and evicts to its own file, outside that cap — 797 MB against 2.7 GB for 26.4M cells of four values. The file has a cap of its own in place of that one: `add` measures the volume's free space before each well and refuses one whose raw rows (what the WAL holds before a checkpoint compresses them) would leave less than `DISK_RESERVE` — a tenth — of what was free when the pool opened, with `CellPoolFullError`, before DuckDB writes any of them, so a large selection never takes the disk to zero under every other writer on it; the pool keeps answering for the rows it holds. A disk that fills anyway makes a file-backed table raise `TransactionException` at the commit or `FatalException` at an automatic checkpoint — the second invalidates the database for every later query — so `add` catches any `duckdb.Error`, raises `CellPoolFullError` (naming the directory and its free space) when it was the pool running out of room and `CellPoolError` otherwise, and closes the pool: it then answers as an empty one, keeps the error on `failure`, and refuses every later add with it. A group and a well are listed only once their rows are in. `tests/test_cell_pool.py::test_a_pool_on_a_full_volume_says_so_and_then_answers_as_empty` fills a real volume (a child process under `RLIMIT_FSIZE` with `SIGXFSZ` ignored) to reach both DuckDB errors. Each spill directory (`allwell-cellpool-*`, in `util.state_dir.gui_temp_dir()` — the app's own `tmp/` folder, which the title bar's storage button clears) carries `owner.pid` (`core/process.py`); the first pool a process opens starts `sweep_stale_spills` on a daemon thread (`start_stale_spill_sweep`) and does not wait for it — that pool opens on the GUI thread during a collect or redraw, and the `rmtree` of a crashed spill is unbounded — and the sweep removes — there and in the system temp directory earlier versions spilled to — the directories whose owner process no longer exists — what a crash or a force-quit mid-load leaves, compressed table and all — and an unmarked one only once it is older than `UNMARKED_STALE_S` (a day), so a pool between creating its directory and marking it is never swept; without it, or with `ALLWELL_CELL_POOL=numpy`, the same interface holds numpy arrays, which is what the views held before. Two kinds of question and two answers: **numbers a figure states** (counts, quantiles, ranges, histograms, a gate's share) are computed over every cell — `quantiles` fetches the two order statistics around each quantile and interpolates with numpy's own linear rule, because DuckDB's `quantile_cont` rounds differently from `np.quantile`, and `scan` streams the rows in insertion order so a rule that is the app's own Python (the tolerant timepoint match, a gate's box) is applied by that Python a chunk at a time rather than re-expressed in SQL; **points a figure draws** come from `sample(n, seed)`, a per-group proportional sample (largest remainder, at least one cell per non-empty group) chosen by a seeded hash of each row's insertion number, returned in insertion order and the same on every call, and every row when the pool is no larger than *n* — so below a view's cap the view draws exactly what it did before. Measured on 26.5M included cells: 2.8 s to load from F2's narrow reads and 3.4 s for a 100k sample, a 2D density and exact pooled quantiles, at a 1.4 GiB process peak. `tests/test_cell_pool.py` holds both backends to numpy value for value. |
 | `data/cache_projectors.py` | Registry of the inclusion-verdict projectors, plus `project_verdict_column` — the one cache walk they all perform (resolve the target wells, skip empty / missing frames, hand the verdict the frame *and its well label*, write the int column, drop the column outright when the verdict raises, and return the labels it had to drop). **A verdict that could not be recomputed leaves no column rather than the previous parameters' answer.** Every consumer guards its read with `if "<col>" in df.columns` and fails open, so an absent verdict is the one state the stack already handles honestly, whereas leaving the stale int column attached kept filtering those wells by thresholds nobody could see any more. The returned failure list is not decoration: `features/qc.recompute_qc_all` and `features/crop.recompute_crop_all` hand it to `core/notifications.report_verdict_failures`, a module-level function beside `NotificationService` so the two callers cannot drift into two sentences for one situation. It writes the wells to the status line, raises the same text as a toast, *and* returns the message, because the status line is a single slot and every crop action writes its own outcome line one or two calls later — those five lines append the returned text so the warning survives the very actions most likely to produce it, while the toast is the surface the next line of the same handler cannot erase. The label is passed because a verdict can be scoped to particular wells (the crop's `FrameScope`) and a cached frame need not carry a well column — this walk is the only place that knows which well each frame belongs to. `features/qc` and `features/crop` register here and share that walk; the registry is what lets `data_loading.load_and_project` apply them without the data layer importing `features/`, and the shared walk lives here for the same reason — neither feature may depend on the other. `data/curation.py` registers here too, and so does intensity gating (`home/cell_gating/gating_compute.apply_gating_to_cache`, first in the list because the gating pass itself writes `Included` and then re-asserts curation on top), so the roster is the *whole* list of what a freshly loaded frame gets. That completeness is the point of the registry rather than a tidiness: a projection applied anywhere else instead is one that a well the row cache dropped and reloaded comes back without — which, with the cache bounded, is any well at any time. Gating was the last writer outside it: `GatingWorker` wrote `Included` / `Gate_Pass` / `Gate_On` once, so a gated well evicted afterwards reloaded ungated. The pass now records the configuration it applies (`CellGatingState.applied_gating`, cleared on a dataset swap) and the projector re-applies that snapshot — not the live settings — to a frame read from disk, so a reloaded well agrees with the wells the pass wrote. The projector does nothing on the label-less walk `recompute_qc_all` makes on each QC edit: the held frames already carry the pass's columns, and re-gating them there would cost a gating pass per keystroke. **Each registration also declares the columns its verdict reads** (`register_cache_projector(fn, columns=...)`, read back through `iter_projector_declarations`), which is what lets `data/narrow_rows.py` read a well narrowly and still apply every layer; `data_loading.run_projectors` is the one guarded loop both `load_and_project` and the narrow read run. |
+| `data/track_store.py`, `data/track_join.py` | **A well's cell tracks, and their join onto the cells (§6.2m).** `load_well_tracks(out_dir, well, *, schema, sep)` reads `out/tracks/<WELL>_*`, checks each field's `labels_digest` against the archive on disk (a field that differs is `stale` and its rows are dropped; an archive that is not here leaves the field `unverified`, joined and marked), applies the well's corrections, re-derives the track columns and the per-track table through `pipeline.track_tables`, and memoises one `WellTracks` keyed on the size and modification time of every file it read (`invalidate` forgets one well after a write). `track_join.apply_tracks_to_cache` is the cache projector: it only merges, by `Index.get_indexer` on `(fov, timepoint, nucleus_id)` so the frame's rows and order are untouched, reads no file, and adds the track columns empty for a cell with none. It is registered only when the `Tracking` feature is in the build. Both are Qt-free and leave with the feature. |
 | `data/curation.py` | **Manual per-cell curation, projected onto the row cache.** The user's include/exclude decisions from the Segmentation tab live in `ctx.runtime.review.included_overrides`, a `(well, fov, tp, nid) -> "0"/"1"` map that is the source of truth; nothing reads that map when it aggregates, because every consumer reads the rows through `df_included_mask`. `apply_curation_to_cache` is what carries the decision from the one to the other, and it is a **registered cache projector** beside QC and crop rather than an errand each caller runs. That placement is the whole point of the module: while the projection was owned by the Review Image feature it ran only where that feature was called — the dataset load, a cell toggle, the end of a gating pass — so a well the row cache dropped and rebuilt came back with the exclusions gone from its rows while the override map still listed them, and every plate reset that clears QC parameters (`persistence/reset_scopes`) or recovers from a stale cache (`core/channel_state_controller`) drops that cache without touching the map. It writes a verdict column of its own, **`Curation_Pass`** (`CURATION_COLUMN`; 0 = deleted by hand), first in `VERDICT_LAYERS`, and only for a well that has overrides (absent reads as all-pass, like every verdict). It used to write `Included`, which the intensity gate writes too: a deleted cell and a cell below the gate were the same 0, the Cell Gating funnel could only report "Curation + intensity gate" as one step, Segmentation's *Why removed* named every gate-dropped cell "deleted here", and curation survived a reloaded well only because its projector was registered after the gate's. The funnel now has an "Intensity gate" step (`Included`) and a "Deleted by hand" step (`Curation_Pass`), the overlay a "below the intensity gate" layer in its own ink (`theme.Colors.exclusion_intensity`), and the projector order no longer matters to curation. An override of `"1"`, which no surface writes but an older `cell_overrides.json` can hold, still forces `Included = 1`, so such a file keeps the meaning it was saved with. **It bumps `rows_version` for its direct callers and not for the projector path**, which is the one place the two differ: the dataset loader and the gating pass project onto frames that are already cached and do not invalidate afterwards, so they need the bump, while a frame `load_and_project` built a moment ago can have no memoized aggregate of its own — and bumping there would strand the entries every *other* well already has, since that counter is part of the `aggregate_well` cache key. The registration binds `note_change=False` for exactly that reason; QC and crop reach the same end by never bumping at all.With a label it fetches through `get_rows`, and re-enters it harmlessly when the registry calls it as a projector — `load_and_project` stores the frame *before* running the projectors, so the inner call is a hit. The un-scoped form (the dataset load, the end of a gating pass) re-asserts the overrides on the **held** frames only: an unheld curated well is not read, because the projector applies its overrides on its next read, and reading it whole only to write into a frame the bounded cache then evicts was a disk read per curated well for nothing; `rows_version` is bumped for such wells so a remembered aggregate is not served. Empty map, no-op: it never *un-writes* a 0, which is why clearing curation goes through `reset_scopes.clear_curation` dropping the row cache so the frames reload without the column. |
 | `data/image_repository.py` | **The image-access facade — `WellRepository`'s counterpart for pixels**, reached as `ctx.state.images` and attached in `ViewerContext.__post_init__` beside it. Three modules make up the image path and a feature that wanted a picture had to know all three: discovery (`image_discovery.find_well_images_and_masks`, which walks the dataset's layouts and returns the fluorescence / overlay / mask / top-hat inventories), resolution (`frame_load`, which picks the ref a `(well, channel, timepoint, fov)` names), and decode (`image_discovery.open_imgref_as_array`, memoized in a bounded LRU behind the zip-handle cache). `images_for_well(well, channel)` is the discovery step with the four `ctx.state.dataset` fields — `data_dir`, `in_dir`, `fov_tp_extractor`, `pipeline_info` — read here rather than assembled identically at each call site; `array(ref, greyscale=)` is the decode, a **staticmethod** because a resolved `ImgRef` names its file completely and the Playground's worker thread decodes without a context; `invalidate()` drops both image caches together, which is what a dataset swap needs — dropping one and keeping the other leaves the app choosing between a stale picture and a stale archive handle. `tests/test_image_repo_bypass.py` holds the door shut (`IMAGE_REPO_BYPASS_BUDGET == 0`). **Two deliberate absences.** It owns no inventory cache: the three grid features pass their own dict to `frame_load` and their lifetimes genuinely differ — Image Table and Playground keep one for the session, while Cell Browser's worker keeps one *per page* because it reads on a background thread and a dataset swap mid-read must not leave it serving refs into a replaced archive, so folding them into one cache here would quietly give the worker the session lifetime. And it does not wrap `frame_load.load_frame_array` / `load_mask_array`, which are the grid features' own composed API, take that cache explicitly, and are called with `ctx=None` on one path (`image_compose._load_mask_array`, which reads the context only afterwards for the inclusion filter) — putting them behind a context-bound facade would add a hop without removing one. |
 | `data/well_repository.py` | The row-access facade over `DatasetState` + `data_loading`, reached as `ctx.state.repo` (attached in `ViewerContext.__post_init__`, on `AppState` rather than as a `ViewerContext` accessor so the frozen service-accessor surface is untouched). Reads are `rows(label)` (lazy, projected), `rows_or_none(label)` (cache-only, no load), `labels()`, `all_timepoints()`, `all_fovs()`, `has_data` and the `dataset` root; the writes are `load_well(label, path=None)` and `open_well(label, path, load_rows=…)`, the second being what the dataset loader's bulk pass calls: with `load_rows` it loads the well as `load_well` does and takes its summary from that frame when none is stored, without it it records the stored summary (or computes one from a column read) and the FOV-label verdict it carries. `rows_or_none` has one caller, the gating projector, which writes onto the frame `load_and_project` has just stored and pinned; Statistics reads through `rows`, because a cache-only read of a well the bounded cache had evicted answered `None` and turned its median and mean-of-all into NaN. It holds the `ViewerContext` rather than the bare `DatasetState` because the load path runs the cache projectors, and those read the wider `ctx.state` (QC params, crop region). |
@@ -17590,6 +17628,260 @@ import and checks every one of those surfaces, and the inverse with it present.
   line's owner and `tab_controller.on_tab_change` clears a line another tab wrote (`clear_unless_owned_by`), so an
   Image Table summary or a Line plot's nuclei count no longer stands under a tab it does not describe.
 
+### 6.2m Cell tracking
+
+Tracking links each cell of a measured well to the cell it came from one timepoint earlier, so a person can follow single
+cells, see divisions and read motility. It is a **remote-host feature**: the linker (Trackastra, with the open-source SCIP
+solver behind its `ilp` mode) needs a modern Torch that the `allwell` env cannot hold beside TensorFlow, so the step runs on a
+host, in the `allwell-cellpose` env, as an add-on to a well whose measurements are already complete. A local run, a nanowell
+run and a *Fill in what's missing* run are not tracked (below). The feature is removable in one line (*Tracking is removable*,
+below), and everything on the pipeline and remote side stays in every build.
+
+**The pipeline modules** (all Qt-free, all in the remote upload manifest `services/remote_manifest.py`, all covered by
+`test_architecture_contracts.py::test_pipeline_is_self_sufficient`):
+
+| Module | Job |
+|---|---|
+| `pipeline/tracking.py` | The step, run as `python -m pipeline.tracking --in_zip … --out_zip … --tracks_dir … --well … --mode … --model …`, once per well. It imports the standard library, numpy, pandas and `pipeline.track_tables` at module scope; `tifffile`, `skimage`, `torch`, `trackastra`, `networkx` and `geff` are imported inside the functions that use them, so most of it imports and tests without any of them. It never imports `process_microscopy` (it runs in another process in another env; the one helper it needs, the nuclear-filename classifier, is `util.schema.is_nuclear_filename`). Per field of view: read the label stack from `<WELL>_out.zip` and the raw nuclear frames from `in/<WELL>.zip` (`read_field_stacks`, refusing a field whose arrays alone would not fit in memory), split at every timepoint the well has and the field lacks (`split_at_gaps`: a track never jumps a missing frame), correct whole-field stage drift (`estimate_drift`: phase correlation of the binary masks against the masks 1, 2, 4, 8, 16 and 32 frames earlier, solved together by reweighted least squares to 3 decimals; the stacks the linker reads are shifted by whole pixels only, so labels are never interpolated), tile a dense field (`plan_tiles`, `tile_labels`, `stitch`: a field whose busiest frame holds more than `TILE_MAX_CELLS` cells is cut into overlapping windows, each linked on its own, and a link is kept from the tile whose core owns the earlier cell; a cell left with two parents keeps the heavier link and the count is recorded), link (`link_stack`, the one function that imports Trackastra and Torch; `MODES` are `greedy`, `greedy_nodiv` and `ilp`, `MODELS` are `general_2d` and `ctc`), and map graph nodes back to cells (`graph_to_edges` by each node's time and label, never by node id; `edges_to_links` gives every cell the masks hold a row, linked or not, because Trackastra leaves an unlinked cell out of its graph). `track_field` does one field, `track_well` a well (skipping each field whose recorded tracks are still current, `track_tables.field_is_current`), and `write_export` writes the exchange archive. Model weights are read from one folder per host (`weights_path`, `WEIGHTS_DIR`, `~/.allwell-models/trackastra`); only `fetch_weights` may download, and Bootstrap runs it on the login node, so a compute node with no weights fails with a sentence instead of waiting on a socket. `--self_test` (`self_test`, `write_selftest_marker`) links a synthetic stack in `greedy` and `ilp` and leaves the marker the readiness helper reads. Standard output carries only the two progress lines (`PROGRESS_FIELD`, `PROGRESS_DONE`); whatever Trackastra prints is moved to standard error around the call into it. Exit codes: 0 a record was written, 3 a record was written in which every field is `skipped`, 1 any other exception. |
+| `pipeline/track_tables.py` | The one place that knows what is in a well's tracking files. It holds the column rosters (`LINK_KEY_COLUMNS`, `LINK_STORED_COLUMNS`, `LINK_DERIVED_COLUMNS`, `TRACK_COLUMNS`), `derive_track_columns` (every derived column from the stored link and corrected position, so the step that writes the file and Review, which re-derives after a correction, cannot drift apart), `track_table` (the per-track table), the writers and readers (`write_well_tracks`, `read_links`, `read_table`, `read_record`, `build_record`, the path functions `links_path` / `tracks_path` / `record_path` / `exchange_path` / `edits_path`), the node-id codec (`node_id`, `decode_node_id`, `check_ids_fit`) and the key (`field_digests`, `labels_match`, `field_is_current`). It is a module of `pipeline/`, not of `review/`, because the step, Review and the Datasets tools all read these files and only `pipeline/` sits below all three. `process_microscopy` does not import it, so a run that does not track never loads pandas for it. |
+| `pipeline/tracking_launch.py` | Starts the step for one finished well and says what became of it. It imports neither Torch, Trackastra, pandas nor `pipeline.track_tables`, and imports `subprocess` only once a well is to be tracked. `track_finished_well` returns a status and never raises: `off`, `tracked`, `skipped`, `failed` or `suspended`. It also owns the `tracking` block of `pipeline_info.json` (`tracking_block`, `tracking_block_from_options`, `set_tracking_block`, `carry_tracking_block`, `carry_tracking_block_into`, `read_tracking_block`) and `write_not_tracked_record`. |
+| `pipeline/file_lock.py` | `exclusive_file_lock`, a `flock` between the worker processes of one node, with an optional `give_up` callable that stops a wait when a suspend is requested and a `held` flag the body must read. A filesystem that cannot lock (`ENOLCK`, `ENOSYS`, `EOPNOTSUPP`, `EINVAL`) reports the lock held and logs one warning per process, because the lock only orders work and is no reason to stop it. `fcntl` is imported inside `__enter__`. Two callers: `tracking_launch` (one tracking step at a time per node) and `nanowell_tiles` (one archive copy at a time). |
+| `pipeline/pipeline_info_schema.py` | `schema_index_block`: the `schema_fields` and the `well_index` / `channel_index` / `fov_index` / `tp_index` entries of `pipeline_info.json`, `-1` for a field the schema lacks. `process_microscopy` imports it, so the manifest carries it to a host. |
+
+**The files and their key.** Everything tracking writes for a well is in one folder, `out/tracks/`, beside the per-cell CSV,
+the way a nanowell run keeps its tables in `out/nanowells/`. No name ends in `_<WELL>.csv.gz`, so nothing that lists a
+dataset's measurements (`util.csv_gz.glob_csvs`, the remote fetcher's `remote_csv_globs`, `datasets.core.dataset_paths.out_csvs`)
+can take a tracking file for a well's measurements. The measurements are never rewritten to change linking: re-tracking or
+correcting rewrites every `track_id` in a field, and that is done in files of their own.
+
+| File | Written by | Holds |
+|---|---|---|
+| `<WELL>_links.csv.gz` | the step | One row per cell, keyed `(fov, timepoint, nucleus_id)`. Stored: `prev_timepoint`, `prev_nucleus_id` (the link: the cell this one came from in the same field, empty where a track starts; the timepoint is part of the link because `nucleus_id` is unique only within a frame) and the drift-corrected position `corrected_row_px`, `corrected_col_px`. Derived by `derive_track_columns`: `track_id` (unique within the well, numbered across its fields), `parent_track_id`, `root_track_id`, `generation`, `track_n_cells`, `spans_movie`, `step_px` |
+| `<WELL>_tracks.csv.gz` | the step | One row per track (`TRACK_COLUMNS`): the ids, `first_timepoint`, `last_timepoint`, `n_cells`, `span_frames`, `start` and `fate` (why the track begins and ends), `cycle_frames` (only for a track that is born and divides), and the path, net displacement, mean step and straightness on corrected positions |
+| `<WELL>_record.json` | the step, last | `format_version`, `well`, `timepoints`, `provenance` (mode, model, drift correction, weights hash, Trackastra version, frame interval, nuclear token), `parameters` (edge margin, `tile_max_cells`, `node_id_base`, drift sign, and the filename schema and separator the archives were read with), `columns` (stored or derived, unit and meaning of each) and `fields`: per field a `status` (`tracked`, `skipped` or `failed`, the last two with a `reason`), its timepoints and gaps, the drift per timepoint, the tiling grid and overlap, counts of cells, unlinked cells and two-parent conflicts, and `labels_digest`. A record the launcher wrote for a well it did not track carries a `not_tracked` object (`status`, `reason`) and no fields |
+| `<WELL>_exchange.zip` | the step | A GEFF graph per field and the Cell Tracking Challenge track table (`man_track.txt` rows), with no mask copy, for other tools |
+| `<WELL>_edits.json` | Review only | The user's corrections (below). The step never reads or writes it, and `track_edited` is derived from it in Review and stored in no file |
+| `pipeline_info.json`, block `tracking` | the pipeline | For the plate: format version, mode, model, drift setting, frame interval. It lets a reader tell a tracked dataset from an untracked one without listing a folder, as the `nanowell` block does. A run that does not track keeps an earlier run's block while any `*_record.json` is still in `tracks/`, and a fetched sidecar gets the local one back (`services/remote_fetch_sidecar.py`) |
+
+Files are compressed CSV as the per-cell table is, JSON through `util.json_write.write_json_atomic`, and every file is written
+to a staging name and renamed. `write_well_tracks` fixes the order: remove the existing record first (so a re-track that is
+stopped cannot leave a record beside tables it does not describe), write links, then tracks, then the exchange archive, and the record last.
+A well therefore has whole tracking files or no record at all. There is no `well` column anywhere; the file name carries the
+well, so Merge plates can rename a well without rewriting rows. `out/tracks/<WELL>_*` is the current result for the well;
+side-by-side results are not supported.
+
+**One timepoint index.** Wherever a frame number is needed (a span, a lag, the exported `t`, a node id) it is the timepoint's
+position in the *well's* ordered list of timepoints, the union over its fields. A field missing a timepoint keeps the hole, so a
+lag means the same thing in every field and a timepoint added later does not renumber the ones before it. A node's id is
+`timepoint index × NODE_ID_BASE + nucleus_id` (`NODE_ID_BASE` is 1,000,000 and is recorded in every file that uses it), so a
+graph corrected in another tool maps back to cells exactly; a field whose ids would not fit is refused (`check_ids_fit`).
+
+**The key.** A field's `labels_digest` is a hash of `timepoint:CRC-32:size` for each of its `_labels` members in timepoint order,
+read from the zip directory with nothing decompressed. The member's name is left out on purpose, because Merge plates renames
+every member when it moves a well and the pixels are what the tracks describe. It answers three questions through
+`track_tables.labels_match` and `field_is_current`. *May the step skip a field on a resumed run?* Yes when the digest and every
+provenance value that changes links agree: mode, model, weights hash, Trackastra version, drift correction and `tile_max_cells`
+(`frame_interval_min`, `edge_margin_px`, `node_id_base` and `nuclear_token` are deliberately not keys), and a `failed` or
+`skipped` field is never current, so a host whose weights were missing recovers after a Bootstrap. *Are Review's tracks stale?*
+Per field, so one re-segmented field does not hide the well's other tracks; the digest covers the ordered list, so a Subset that
+removes timepoints changes it even though every remaining image is untouched. *What made these tracks?* The provenance, for a
+methods section. `field_is_current` is a registered reuse decision in `tests/test_reuse_is_keyed_completely.py`. When the archive
+is not on this machine the tracks cannot be checked, so they are joined and marked **unverified**: absence of evidence is not
+staleness.
+
+**The per-well call.** `process_microscopy.process_well_zip_task` calls `tracking_launch.track_finished_well` for a well that
+produced records, after its CSV and `<WELL>_out.zip` are written and **before** `record_well_settings`, `seal_well_complete` and
+the `Well <id> — done.` line. The order matters because the remote fetcher downloads a well the moment that line prints, and in a
+batched run then deletes its input archive, output archive and CSV from the host; a step placed after the pipeline would find most
+of its wells gone, and everything that keys on that line and that seal (fetch, delete, resume, adoption of finished wells) sees a
+well whose tracks are already on disk, with no ordering rule of its own. The step runs in a subprocess under the interpreter
+`options["python"]` names (`--track_python`), whatever env the pipeline itself runs in, with the repository root on `PYTHONPATH`,
+unbuffered output, and `ALLWELL_TRACK_PARENT_PID` set so that the step ends itself if its launcher is killed outright
+(`pipeline.tracking.exit_with_launcher`). One well is tracked at a time per node: the launcher holds `exclusive_file_lock` on a
+file on the node's own disk (`tracking_lock_path`, named for the user, falling back to the output folder) for the length of the
+subprocess, because two linkers on one GPU is how a run dies of memory.
+
+Tracking is an add-on to a measurement that is already whole, so **its failure is the well's record, not the run's**. `skipped`
+(the interpreter is empty or not a file, or the step exited 3) and `failed` (the step could not start, exited with another code,
+or left no record that reads as a JSON object; the well's four files are removed and replaced by a launcher record saying so)
+each write a WARNING or INFO line naming the well, and the well is still sealed, fetched and complete in the run report. A
+suspend is different: `_run_step` polls `suspend.is_suspended()` once a second, stops the step (`terminate`, a grace period, then
+`kill`), removes the well's tracking files and returns `suspended`, and `process_well_zip_task` returns without sealing, so a
+resumed run processes the well again. `<WELL>_edits.json` is never removed by the launcher: it is the user's.
+
+**The env rule.** The step needs an env that holds Trackastra, and there is no fallback env: `allwell` cannot hold it. The
+tracking install is its own bootstrap step (`install_tracking_deps` in `services/remote_bootstrap.py`, with its own
+`pip_tracking` markers and `requirements-remote-tracking.txt`, constrained by the Cellpose file), and readiness is its own helper,
+`aw_track_env_ready` in `services/remote_conda.py` (§6.6, *Feature-stack dependencies*): a ready Cellpose env, the tracking
+markers, `TRACKING_IMPORTS` and a passing self-test written for the versions installed. The launch guard supplies the host's
+tracking interpreter as `--track_python`; an env that is not ready leaves the well measured and marked skipped with the reason
+*the tracking environment is not ready on this host (run Bootstrap)* (`tracking_launch.NOT_READY_REASON`).
+
+**Wiring into a run.** `--track {greedy,greedy_nodiv,ilp}`, `--track_model`, `--track_no_drift`, `--track_interval_min` and
+`--track_python` are declared in `pipeline/cli_args.py`, and `tracking_options_from_args` validates them in the self-sufficient
+entry point because a remote run arrives as argv: `--track` with `--nanowell_format` or with `--incremental` is a parser error.
+`services/pipeline_service.py::_emit_tracking_flags` builds the flags from the form's options and emits nothing without a
+`track` key. None of the five is part of the settings digest (`util.settings_digest.NOT_KEYED_ON`, a reason each; the
+interpreter path is also in `services/remote_run_id.py::_DIGEST_SKIP_VALUE`), because keying on one would segment a plate again to change how its cells are
+linked. That is also why ticking tracking does not re-run a finished well: the run log says, before anything is uploaded, how
+many already-analysed wells will not be tracked and that *Redo it* re-runs them
+(`services.remote_finished_wells.tracking_skip_note` and `untracked_finished_wells`). A resume that the app would make
+incremental is run by whole wells instead when tracking is on (`analyze.run_spec._tracked_remote_resume_by_well`), and
+`services.remote_run_state.refuse_remote_tracked_incremental` refuses what still reaches the remote runner. The launch command is
+close to the length limit of an ssh command line, so a batched run's composed command is written to `<run directory>/launch.sh`
+over one ssh and launched by a short command that checks its `cksum` and sources it (`services/remote_launch_script.py`; the file
+is read only on the login node and is removed with the run directory). `ProgressTracker` (`services/pipeline_runner.py`,
+`_tracking_events`) turns the step's two progress lines into the run stage `track` and a per-well field count; a run with
+tracking on gets a *Tracking* row on the run dashboard's rail between *Process* and *Threshold* (`widgets/run_dashboard.py`),
+turned on by `analyze/run_spec.py` when the run's options carry a `track` mode, and a well none of whose fields came out
+`tracked` is never counted as tracked.
+
+**Fetch and delete.** `services/remote_fetch_tracks.py` pulls a well's four step files (links, tracks, exchange, record, in that
+order, by exact name and never by a glob, which for `A1` would also match `A10`) from `<output dir>/tracks/` in one listing and
+one transfer, called from `Fetcher._fetch_one` through `fetch_tracks_of`, and `track_paths_to_delete` joins a batched run's
+per-well delete list through `remote_fetch_nanowells.well_files_to_delete`. A well whose files did not all arrive goes into
+`_RemoteRun.tracks_unfetched`: its tracking files are kept out of the delete, `remote_fetch_verify.well_shortfall` names it so that
+verification fails and end-of-run cleanup waits, and `pull_tracks_again` retries at the end of the run. The module is separate
+because `services/remote_fetch.py` is line-budgeted. `services/remote_fetch_sidecar.py` (`read_prior_blocks`,
+`restore_prior_blocks`) gives the local `pipeline_info.json`'s user-owned blocks and its `tracking` block back to the sidecar a
+fetch brings home, which the host wrote without them.
+
+**Review: the store and the projector.** `review/data/track_store.py::load_well_tracks(out_dir, well, *, schema, sep)` does the
+work once per well: it reads the files, checks each field's digest against the archive, drops the rows of a `stale` field, applies
+the corrections (`review/domain/track_edits.py::apply_edits`), re-derives the columns (`derive_track_columns`) and the per-track
+table, marks `track_edited`, and keeps one `WellTracks` in a memo keyed on the size and modification time of every file it read.
+A field is `tracked`, `stale`, `unverified`, `skipped` or `failed` (`FIELD_STATES`); a well has no record, a launcher
+`not_tracked` record, an unreadable record (`record == {"unreadable": reason}`) or tracks. Field tokens in the store are the
+pipeline's raw ones (`"001"`); the join normalises both sides for lookup only. The Tracking page, the viewer and the projector
+all read that one object, so they cannot disagree. `review/data/track_join.py` is the cache projector
+(`apply_tracks_to_cache`) that puts the track columns onto every well's frame. It **only merges** (`Index.get_indexer` on the
+links' keys, never `DataFrame.merge`, so the row count and order are the frame's own) and reads no file, because projectors also
+run on every narrow read (`review/data/narrow_rows.py`) and would otherwise repeat the work for every plate-wide aggregate. It
+declares `columns=()` so that a narrow read does not fall back to the whole frame, and the Parquet cache needs no key for it: the
+cache holds the raw parse and never a track column. The track columns are always added, empty for a cell with no track, so every
+page can rely on them. It is the one cache projector that is not an inclusion layer, so
+`features/registry.py::_register_cache_projectors` registers it only when the `Tracking` descriptor is in the registry being built.
+`review/domain/track_time.py::frame_interval` takes the frame interval from the acquisition record's clock
+(`review/domain/acquisition_time.py`), else from timepoint tokens that all parse as times, else from the value typed on the
+Analyze form (the record's `provenance.frame_interval_min`); uneven spacing is reported, and the page converts to micrometres and
+hours only when the dataset carries a pixel size and an interval, naming the unit it used.
+
+**The Tracking page.** `review/features/tracking/` is a page of the **Assays** group beside Nanowells, registered by one
+`FeatureDescriptor` (`lazy_only`, `per_well_selection`, on the phone) with a `tracking` state slice, view-state I/O for Saved
+Plots (`view_state_io.py`; the page's settings are not written to the dataset's persistence file) and two services,
+`tracking.show_track` and `tracking.track_of`. It follows the file naming of §3: `controller.py` (hooks, collection off the GUI
+thread, empty states, focus), `controls.py` (the controls as `ui.controls` specs), `collect.py`, `state.py`, `renderer.py`,
+`tab_view.py` and `table_view.py`, `_roundtrip_controller.py` and `_return_controller.py`, `viewer_view.py`, and a Qt-free
+`*_compute.py` per concern (traces, lineage, divisions, motility, table, film, units, time, caption, pick, cell scope, bundle,
+round trip). Five views share one view bar and one control band, and in every one **the well is the unit**: a group's value is
+taken across its wells' values, with tracks beneath as points or thin lines (`divisions_compute.group_value`,
+`traces_compute._group_mean`), because a statistic over pooled tracks would treat thousands of cells from one well as replicates.
+**Traces** draws a measurement against acquisition time or time since birth, **Lineage** one lineage's family tree, **Divisions**
+cycle length (stated as *n* complete cycles of *m* cells born, the caption saying the estimate is biased short when most are
+incomplete), divisions over time and the fraction that divided, **Motility** speed, straightness and mean squared displacement
+from corrected positions only, and **Table** the per-track table, with Share ▸ *Save track table…* and *Save cell data…*. A
+dataset with no tracks, with stale tracks, or with only some wells tracked is said so on the page and in each figure's caption
+(`caption_compute`), never drawn as if complete. A click on any figure focuses `(well, track_id)` on the page's state and opens
+the viewer on it; the focus is held across a refresh as a cell address and never as a track id, because ids are numbered
+well-wide in field order and a cut in one field renumbers the next.
+
+**The track viewer** (`viewer_view.py`, in the inspector's Detail tab) shows a track's own images over time: a scrubber, a
+filmstrip, one square window centred on the cell's centroid, one display range for the whole track, the parent and daughters as
+cards, and gap placeholders. Frames are read through `review.data.frame_load` off the GUI thread into a bounded cache, with a
+request counter so that a second click abandons the first load. *Open in Segmentation* goes through the `image_browser.show_cell`
+service and is built only when that service exists; Scatter's cell viewer shows a *Show track* button through
+`tracking.show_track` only when the dataset is tracked and the service exists. The viewer exposes `current_cell()` and
+`focused_track()` and keeps an empty action row for an editor to fill.
+
+**Corrections, and the one write path.** Corrections live in `out/tracks/<WELL>_edits.json`, read and written only by
+`review/persistence/track_edits.py` (`read_edits`, `append_ops`, `remove_ops`). A file a newer All-Well wrote is neither applied
+nor rewritten, and an operation or key that only a newer All-Well knows survives this one's rewrite. Three operations address cells,
+never tracks: `cut` (remove the link into a cell), `link` (make one cell another's predecessor, possibly more than one timepoint
+apart) and `delete` (take a cell out of tracking); a division is two `link`s to one parent. Each carries `id`, `source`,
+`written_at` and, for operations that arrived together, `batch`, plus the checksum of the frames its cells are in, so an
+operation applies only while those frames are unchanged: adding timepoints keeps every correction, and re-segmenting one frame
+drops only the corrections that touch it. `review/domain/track_edits.py::apply_edits` is pure (no file, no widget): it judges
+each operation against the table the operations before it left and reports each as applied, `unknown`, `not_applicable` with a
+reason, or `stale`; nothing is dropped silently and nothing is half applied. **Every correction reaches disk through
+`controller.apply_track_ops(ctx, well, ops)` and `withdraw_track_ops(ctx, well, ids)`**, the only callers of `append_ops` and
+`remove_ops`: they preview with `preview_track_ops`, write, drop the well's entry from the store's memo, re-project that well's
+columns and call `tr_refresh_well`, which redraws every view and the viewer. An in-app editor is therefore one more caller of the
+same two functions; the *Correct tracks* menu's *Discard corrections* item is the first caller of the withdrawal.
+
+**The round trip with Motile Tracker.** All-Well has no track editor of its own: the page's *Correct tracks* button sends one
+field (the focused track's, else the first tracked field of the first selected well) to Motile Tracker, a napari application
+that cannot share All-Well's environment (its Python and numpy versions and its own Qt), and takes the corrections back. The user
+installs it in an env of its own whose Python the menu's *Set Motile Tracker location…* stores (`_motile_env`, setting `tracking/motile_python`).
+`check_motile_python` asks that Python, off the GUI thread, for the installed versions of `motile-tracker`, `funtracks`, `geff`
+and `napari`; sending is disabled with the check's reason until it passes, and a version other than `VERIFIED_MOTILE_TRACKER`
+warns and does not block.
+
+- **The bundle.** `bundle_compute.write_bundle` writes `out/.aw_roundtrip/<WELL>_<fov>/`, a hidden working folder that no Datasets
+  tool carries and no fetch touches: `nuclear.tif` and `labels.tif` as `(T, Y, X)`, `links.csv` (`node_id,t,y,x,nucleus_id,parent_node_id`,
+  drift removed, the current links including corrections) and `bundle.json` (the well's timepoint tokens, each frame's checksum and the
+  node-id base). The bundle is TIFF and CSV because the app's env cannot hold `geff`; All-Well never reads or writes GEFF on the
+  user's machine.
+- **The launcher is a script that is shipped and never imported.** `review/features/tracking/_motile_launcher.py` is run by path with
+  Motile Tracker's own Python (`<python> _motile_launcher.py <bundle_dir> [--self-check]`). It imports nothing from All-Well, because
+  that env has none, removes its own folder from `sys.path` first (the folder is a feature package whose file names would shadow that
+  env's modules), and imports `numpy`, `geff`, `funtracks`, `napari` and `motile_tracker` only inside `main`. It opens the editor on the
+  bundle with a *Send back to All-Well* button; the button writes `returned/links.csv`, `returned/labels.tif` and, last,
+  `returned/done.json`, then closes the window. A failure writes `launcher_error.json` into the bundle folder and exits non-zero.
+  The app only finds the file (`_motile_env.launcher_path`: under `sys._MEIPASS` in a frozen app, which ships the whole `review`
+  package as files, else beside the module) and starts it.
+- **The child's environment.** `_motile_env.child_environment` gives the process a cleaned copy of the app's environment:
+  `PYTHONHOME`, `PYTHONPATH`, `PYTHONEXECUTABLE`, `MPLCONFIGDIR`, `MPLBACKEND`, the `DYLD_*` paths, `TCL_LIBRARY`, `TK_LIBRARY` and every
+  `QT_`, `QML`, `PYSIDE`, `_PYI` and `ALLWELL_` variable are dropped, and in a frozen app `LD_LIBRARY_PATH` is restored from
+  `LD_LIBRARY_PATH_ORIG` and every `PATH` entry under the bundle is removed. Left in, they would point a foreign Python and its Qt at
+  All-Well's own interpreter and libraries (the test suite's `QT_QPA_PLATFORM=offscreen` alone would stop napari starting).
+- **The session's states** (`RoundTrip.state`) are `idle`, `starting`, `open`, `returned` and `failed`; one session runs at a time.
+  `RoundTrip` runs the process as a `QProcess`, looks for `returned/done.json` once a second while it runs, finds a return again after
+  an app restart, and ends the process (`terminate`, then `kill`) on cancel, on quit and when the page is destroyed. The status line has
+  one owner, `controller.refresh_status`.
+- **The return.** `roundtrip_compute.compare` reads the return off the GUI thread and compares it with what was sent: links removed,
+  links added, cells missing, cells whose mask differs, and nodes whose id names no cell that was sent. `ReturnOffer` shows that summary
+  as a notice on the page and **writes nothing until *Apply***, which hands `to_ops` to `apply_track_ops`; *Discard* writes nothing. Both
+  remove the bundle folder. A cell whose mask changed takes its whole track out of tracking (every cell of that track becomes a
+  `delete`, and the notice counts those tracks before anything is applied), because its measurements would no longer describe it; a
+  cell the editor added is listed and not imported.
+
+**Datasets tools.** `datasets/core/track_files.py` stays in every build and reads the files through `pipeline/track_tables.py`,
+never through `review/`. Merge plates, and Subset when it removes nothing from inside a well, carry a well's tracking files under
+its destination name with `carry_track_files`, the record last, and the exchange archive only for a well that keeps its name (it
+stores the well in its metadata). Subset with a timepoint, field or channel filter, and Concatenate in every mode
+(`drop_track_files` for the in-place mode, which appends to dataset 1), leave tracks out, and each tracked well says so in the
+log. Validate & Repair reports each well's tracking state (`track_findings`) and treats neither absence nor staleness as damage.
+The round-trip bundles are never carried.
+
+**Tracking is removable.** The `Tracking` entry of `profiles/full.toml` lists what a build may leave out: the page and viewer
+(`review/features/tracking/`), `review/data/track_store.py`, `review/data/track_join.py`, `review/domain/track_edits.py`,
+`review/domain/track_time.py`, `review/persistence/track_edits.py`, `analyze/tracking_section.py` and
+`analyze/tracking_controls.py`, with the tests that leave with them (`tests/test_tracking_*.py`; a test of anything that stays is
+named `tests/test_track_*.py`). It has no `deps`, since Motile Tracker runs in its own env. Everything else stays in every build
+because it is Qt-free, runs from the upload manifest, or keeps a tracked dataset whole: `pipeline/tracking.py`,
+`tracking_launch.py`, `track_tables.py`, `file_lock.py`, the `--track*` flags, `services/remote_fetch_tracks.py`, the form's
+`track*` state fields, `_emit_tracking_flags` and the Datasets tools' handling; none of them imports a path of the removable list.
+The rest of the app meets the feature in five places, each of which must find nothing and carry on: the page's descriptor (a
+profile drops it and the package is never imported); the track join (registered only with the page, so a tracked dataset opened in
+a build without it loads with no track columns and its `out/tracks/` untouched); Scatter's *Show track* button (built only when the
+service exists); the shared rosters a page with a figure joins (they name its widgets by string and tolerate an unbuilt page); and
+the Analyze form, which reaches its **Track cells** section only through `analyze/tracking_hook.py`. `tracking_section_mixin()`
+returns the real `AnalyzeTrackingSectionMixin` when the profile includes `Tracking` and the module imports, and otherwise
+`NoTrackingSection`, whose four methods (`_build_tracking_section`, `_tracking_option_values`, `_tracking_validation_error`,
+`_apply_tracking_settings`) build nothing, contribute no options, validate nothing and restore nothing, so the argv carries no
+`--track` flag. The section is enabled only with a remote target, is unavailable for a nanowell run, and shows a fixed sentence
+that already-analysed wells are not tracked; a restored job or preset that carries tracking with a local target, a nanowell format
+or *Fill in what's missing* is a run problem that blocks the run (`analyze/run_problems.py`). Guards:
+`tests/test_track_feature_removable.py` (by profile and by deletion), `tests/test_track_form_removable.py`,
+`tests/test_tracking_is_wired_everywhere.py` (every roster a page with a figure joins carries Tracking with the exact entry) and
+`tests/test_tracking_launcher_ships.py` (the launcher resolves as a file in a frozen app and from source, and the `Tracking` entry
+of `profiles/full.toml` contains its folder).
+
+**What tracking does not do.** Tracks do not cross fields of view; a track has one parent, so merges are not representable;
+nanowell runs are not tracked; death is not called (`lost` covers a missed link, a missed segmentation and death alike); cycle
+length is not estimated under censoring; and accepting an edited mask needs a re-measurement the pipeline does not do. Tracking an
+already-analysed dataset without re-running it is not built.
+
 ### 6.3 `all_well_launcher.py`
 
 PyInstaller entry point. Two responsibilities:
@@ -17676,6 +17968,8 @@ Small dependency-light service modules used by `analyze/tab.py`:
 | `remote_fetch.py` | Bringing a remote run's output home, and proving it arrived. `Fetcher` pulls each well's output the moment the pipeline announces it done (overlapping download with later wells' compute), merges an incremental run's partial zip and CSV into the local ones rather than overwriting them, keeps the mid-run `pipeline_info.json` current, and removes a well's remote files only once its local artefact is in place. `FetchedOutputVerifier` runs after the pipeline exits: it pulls the top-level artefacts, merges the fetched sidecar's run-report, field-quality and user blocks with the local ones, writes the client-side completeness record, checks every expected well's CSV and non-empty `<well>_out.zip` are present (and, for a well the run undertook to rewrite, replaced — `remote_fetch_verify`), re-pulls what is missing — and, when it re-pulled anything, writes the completeness record again, since the first was taken while those wells were still missing and calls each of them partial — and returns a `FetchVerification`. A well is marked fetched, given its settings marker and deleted from the remote only when its archive **and every CSV the remote listed for it** have landed and, on an incremental run, merged. Verification fails — and the remote is kept — when the remote's listing failed, when this run's `pipeline_info.json` could not be pulled, when a nanowell run's `nanowells/` pull failed, and when the completeness record calls a well it covers partial (unless the run was suspended). It never deletes the run's remote directory — `RemoteRunner.verify_and_cleanup` does that, on a passing verdict only. Its collaborators (host, run record, the dataset cache whose ssh it borrows, the stop flag) are passed in, never read off the runner. Line-budgeted (`REMOTE_FETCH_BUDGET`). |
 | `remote_listing.py` | Asking the host what files it holds, with three answers rather than two: a list of paths, an empty list, or `None` when the listing itself failed (ssh exited non-zero, timed out, or could not start). `list_remote_glob` (the Fetcher's `_list_remote_glob`, the retry's `remote_csv.list_remote_csvs`) and `list_completed_wells` (the verifier's `_list_completed_wells_in`) expand the glob in remote bash and test each match with `[ -e ]`, so a genuinely empty directory exits 0 and the exit status carries only the transport's verdict. Every caller treats `None` as "keep everything and fail visibly" (see *A failed listing is unknown, never empty*). |
 | `remote_fetch_verify.py` | The per-well question verification and the end-of-run retry both ask (`well_shortfall`), the pre-run fingerprint it compares against (`snapshot_local_artifacts`, `artifact_changed`, re-exported by `remote_fetch`), which wells a run undertook to rewrite (`wells_to_replace`) and which of them the completeness record calls partial (`partial_wells`). |
+| `remote_fetch_tracks.py` | A tracked well's four tracking files (links, tracks, exchange, record) brought home with the well and deleted from the host with it in a batched run (`fetch_tracks_of`, `track_paths_to_delete`, `pull_tracks_again`), by exact name; a well whose files did not all arrive stays in `_RemoteRun.tracks_unfetched` and fails verification. Separate from `remote_fetch.py` because that file is line-budgeted (§6.2m). |
+| `remote_fetch_sidecar.py` | What the local `pipeline_info.json` gives back to the sidecar a fetch brings home: its user-owned blocks and its `tracking` block, which the host wrote without (`read_prior_blocks`, `restore_prior_blocks`; §6.2m). |
 | `remote_fetch_place.py` | The Fetcher's second thread. For an incremental run, a downloaded well's merge into the local output — partial CSV into the `.csv.gz`, partial `<well>_out.zip` into the local one — and everything after it (marking the well fetched, deleting its remote copy) run on `Placer`, not on the transfer thread, so one large well's merge does not hold every later download and remote copy behind it. The queue is bounded (`MAX_PENDING`), since each waiting well holds its download in the local transit directory; a remote copy is still deleted only after its well is in place. `Fetcher.flush_and_join` drains it before the run is reported done. A well with no local CSV or `<well>_out.zip` — one new to this run — has nothing to merge with, so its download is moved into place unchanged (`place_whole`, and `pipeline.io._place_fetched_csv` for the CSV) rather than parsed and rewritten. **A Stop part-way through a download leaves nothing that reads as finished.** The end-of-run retry pulls into the output folder with `--partial-dir=.allwell-partial`, so a cut-off transfer is never under the real name; and a truncated file an earlier build left there (it used `--partial`) is treated as absent wherever it is read: the retry re-pulls a zip that fails `_zip_is_complete` and a CSV that fails `util.csv_gz.csv_is_whole`, `_materialize_incremental` sets an unreadable local zip aside as `.<name>.unreadable` (kept, never deleted), records the loss in `errors/<WELL>_local_zip_unreadable.txt` with the `--force` remedy and in `_RemoteRun.fetch_shortfalls`, so verification fails the run, and then places the download — the earlier fields' images are not in it, and the well's CSV still lists them as done — `merge_images_into_zip` writes a whole archive rather than re-reading a corrupt one, and `merge_fetched_csvs` sets an unreadable local `.csv.gz` aside as `.<name>.truncated` (kept, never deleted) and rebuilds the well's CSV from its readable rows plus the download (`_merge_onto_cut_csv`) — a gzip error being the one failure that means a cut-off copy, where an `OSError` still leaves the local file untouched. The readable rows matter because an incremental download holds only the new field groups: placing it alone dropped every earlier group's rows, and the well's done-set, which also reads its `<well>_out.zip`, never computed them again. Only whole groups are kept (`_salvage_cut_csv`): the group the cut fell in is dropped rather than kept short, and unless the download carries that group the loss is written to `errors/<WELL>_local_csv_cut_short.txt` beside the run's own failure records, with an `Exception type:` header and the `--force` remedy, as well as logged. **A merge that fails keeps the well.** `merge_fetched_csvs` reports every partial it could not merge or place (its `failed` list), `merge_fetched_csv_dir` then keeps the transit directory holding the fetched rows, and `Fetcher._place` neither merges the zip (its images beside a CSV without their rows would read as done), nor marks the well fetched, nor deletes its remote copy; the shortfall fails verification, and the end-of-run retry does not try to repair an incremental well, since pulling its partials over the merged local copy would discard every earlier field. `tests/test_a_slow_merge_does_not_hold_the_next_download.py` drives the real worker loop with a merge that blocks. |
 | `remote_run_state.py` | `_RemoteRun`, the record one remote run carries from staging through fetch, and the two enums in it — `LocalInputMode`, whose one member is `ZIP` (the only input layout; kept as a type because a run's record names its layout, and never persisted, so there is no earlier value to read back), and `OutputFilter`, which the user chooses. Shared by the runner, the process wrappers and the `Fetcher`, so it lives in none of them and none has to import another to reach it. `owns_remote_job` is set only once the run has launched the ssh that asks for its own allocation (`RemoteRunner._start_ssh`'s callers, `_BatchedRemoteProcess._start_driver`); until then `<pidfile>` and `<pidfile>.slurm` hold whatever the last run of the plate wrote — another session's, when `run_id` collides — so `close_remote_job` and `RemoteRunner.cancel` do nothing for a run that never launched. |
 | `remote_batch_staging.py` | Keeping a retry's staged batch directories clean (what it reuses from the remote is `remote_batch_resume.py`). `prune_staged` empties a kept `b<i>` / `bg/` of every entry not in the batch about to be uploaded and logs how many of the batch's wells were already there, falling back to `rm -rf` of the directory on any answer but a clean listing. The reuse is safe because the run directory is keyed on the staged archives' fingerprint; the *Batched mode* paragraph in the `remote_runner.py` row says why. |
@@ -25464,7 +25758,10 @@ process_microscopy.main()
         │     ├── extract zip (or compress input folder) → tmp dir
         │     ├── segment + quantify
         │     ├── write per-well CSV + image outputs
-        │     └── compress to <well>_out.zip
+        │     ├── compress to <well>_out.zip
+        │     └── with --track: pipeline.tracking_launch.track_finished_well runs
+        │           `python -m pipeline.tracking` in a subprocess (own env), before the
+        │           well is sealed and announced done; out/tracks/<WELL>_* (§6.2m)
         ├── write pipeline_info.json
         ├── estimate_thresholds_from_outputs(output_dir, …)
         │     └── _apply_thresholds_to_pipeline_info(output_dir, thresholds, log)
@@ -27360,6 +27657,11 @@ The map (each rule links to the test that holds it):
 |---|---|
 | Pipeline self-sufficiency — no `review`/`widgets`/Qt anywhere under `pipeline/` or `util/`, nor in `process_microscopy.py` / `pipeline/well_plate_zipper.py`, at any nesting (§6.2). Scoped by directory walk rather than a file list, so a new module in either package is covered from the moment it exists | `tests/test_architecture_contracts.py::test_pipeline_is_self_sufficient` |
 | Every repo-root module the pipeline imports is uploaded to the remote (§6.2) | `tests/test_remote_manifest.py` + `test_remote_runner.py::test_required_files_list_is_what_we_promised` |
+| Tracking is removable by profile and by deletion (§6.2m): nothing that stays in every build imports a path the `Tracking` entry of `profiles/full.toml` lists (a whole-tree scan naming importer and line, with the registry's lazy imports and the Analyze form's hook written down as the two sanctioned reaches), the app boots and loads a tracked dataset without it, and the Analyze form builds with `NoTrackingSection` offering the real section's four signatures | `tests/test_track_feature_removable.py`, `tests/test_track_form_removable.py` |
+| Every roster a page with a figure, a state slice and a spec module joins carries the Tracking page with the exact entry, or a written exemption; the page's name, state slice and widget keys are read from the registry and its own builder, never from a second list | `tests/test_tracking_is_wired_everywhere.py` |
+| Corrections reach `<WELL>_edits.json` only through `append_ops` / `remove_ops`, called only by the controller's `apply_track_ops` and `withdraw_track_ops` (§6.2m); every way of writing or locating that file fires the guard | `tests/test_tracking_edit_path.py`, `tests/test_tracking_edit_path_guard_bites.py` |
+| The Motile Tracker launcher resolves as a file in a frozen app (under `sys._MEIPASS`, not from `__file__`) and from source, and the `Tracking` entry of `profiles/full.toml` contains its folder | `tests/test_tracking_launcher_ships.py` |
+| A field's recorded tracks are reused only while every key of `field_is_current` agrees: each declared key, mutated alone, must decline (§6.2m, *The key*) | `tests/test_reuse_is_keyed_completely.py` |
 | `services/` stay Qt-free (CLI-reusable, §13) | `test_architecture_contracts.py::test_services_have_no_qt_imports` |
 | `widgets/` carry no app coupling (§13) | `test_architecture_contracts.py::test_widgets_do_not_import_the_app` |
 | Every text size written at a call inside a figure names a role of `theme.PlotType` (or `theme.ReportType` in the PDF report), never a literal `fontsize` / `labelsize` / `title_fontsize` / `*_fontsize`, `set_fontsize` argument or parameter default (§8) | `test_hardcoded_tokens.py::test_no_literal_plot_text_sizes` |

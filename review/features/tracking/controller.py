@@ -30,7 +30,7 @@ from review.persistence.track_edits import append_ops, op_problem, remove_ops
 from review.features.tracking import (
     caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
 )
-from review.features.tracking import _frame_masks, mask_preview_compute
+from review.features.tracking import _frame_masks, _viewer_phone, mask_preview_compute
 from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking import _units_page as units_page
 from review.features.tracking._table_page import plan_table
@@ -147,7 +147,7 @@ def page_coverage(ctx) -> caption_compute.Coverage | None:
 
 def refresh_status(ctx) -> None:
     """Set the page's status line: the views' summary (``state.summary``) and the round trip's sentence, joined by
-    ``" · "`` when both are present. The one writer of ``_tr_status``: a view sets ``state.summary`` and calls this,
+    ``" · "`` when both are present, and in phone layout the note that editing needs the desk layout. The one writer of ``_tr_status``: a view sets ``state.summary`` and calls this,
     and ``RoundTrip`` emits ``status_changed``, which is connected here; neither sets the label."""
     st = _state(ctx)
     label = ctx.widgets.get_or_none("_tr_status")
@@ -155,7 +155,8 @@ def refresh_status(ctx) -> None:
         return
     rt = ctx.widgets.get_or_none("_tr_roundtrip")
     session = rt.status_text() if rt is not None else ""
-    label.setText(" · ".join(t for t in (st.summary, session) if t))
+    note = _viewer_phone.editing_reason() or ""        # phone layout: the editor is for the desk (decision D12)
+    label.setText(" · ".join(t for t in (st.summary, session, note) if t))
 
 
 def _refresh_notice(ctx) -> None:

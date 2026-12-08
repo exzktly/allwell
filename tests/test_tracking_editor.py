@@ -185,7 +185,10 @@ def test_on_a_phone_the_entry_is_disabled_with_the_reason_and_the_menu_action_op
     ctx.widgets.get("_tr_roundtrip").check = None
     menu = ctx.widgets.get("_tr_correct_btn").menu()
     menu.aboutToShow.emit()
-    {a.text(): a for a in menu.actions()}[ACTION].trigger()
+    action = {a.text(): a for a in menu.actions()}[ACTION]
+    assert not action.isEnabled() and action.toolTip() == "Editing needs the desk layout"      # row U8: the menu entry too
+    action.trigger()
+    ctx.widgets.get("_tr_roundtrip").open_editor("A01", "001")       # the slot itself still refuses, and says why
     assert ctx.widgets.get_or_none("_tr_editor") is None
     assert said == ["Editing needs the desk layout"]
     phone.set_on(False)

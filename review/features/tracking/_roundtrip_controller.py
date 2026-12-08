@@ -25,7 +25,7 @@ from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QTime
 
 from pipeline import track_tables as tt
 from review.data import track_join, track_store
-from review.features.tracking import bundle_compute, collect, controller, roundtrip_compute
+from review.features.tracking import _viewer_phone, bundle_compute, collect, controller, roundtrip_compute
 from review.features.tracking._return_controller import ReturnOffer, current_edit_ids
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 from review.features.tracking._motile_env import (
@@ -427,7 +427,11 @@ class RoundTrip(QObject):
         self.button.setToolTip(self._button_tip(preferred, editor_reason, reason))
 
     def _editor_reason(self, target) -> str | None:
-        """Why *Correct in All-Well…* is disabled; ``None`` when it may be pressed."""
+        """Why *Correct in All-Well…* is disabled; ``None`` when it may be pressed. Phone layout (decision D12) comes first:
+        no field being chosen or editor attached changes that the editor is for the desk."""
+        desk_only = _viewer_phone.editing_reason()
+        if desk_only is not None:
+            return desk_only
         if self.editor_opener is None:
             return EDITOR_NOT_BUILT
         return None if target is not None else "There are no tracks to correct in the selected wells."
@@ -862,6 +866,9 @@ def build_correct_button(ctx, band, page) -> None:
     round_trip.page, round_trip.band = page, band
     round_trip.status_changed.connect(lambda: controller.refresh_status(ctx))
     round_trip.attach(button, menu)
+    # Phone layout turning on or off changes whether the editor may open: the menu entry, the button's tooltip and the
+    # page's note are all re-derived, not fitted once when the page is built (CLAUDE.md section 7.10 #2).
+    _viewer_phone.follow(round_trip, lambda _on: (round_trip.rebuild_menu(), controller.refresh_status(ctx)))
     band.add_action(button)
     ctx.widgets.register("_tr_correct_btn", button)
     ctx.widgets.register("_tr_roundtrip", round_trip)

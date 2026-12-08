@@ -42,3 +42,12 @@ def thumb_px(phone: bool) -> int:
 def follow(viewer, fn) -> None:
     """Call ``fn(on)`` when phone layout turns on or off, for as long as *viewer* lives."""
     phone_layout.follow(viewer, fn)
+
+
+#: Why the editor is not offered on a phone (decision D12): editing a segmentation needs a pointer and a field's whole area.
+EDITING_NEEDS_DESK = "Editing needs the desk layout"
+
+
+def editing_reason() -> str | None:
+    """:data:`EDITING_NEEDS_DESK` in phone layout, else ``None``: the one place the editor's entry reads the layout."""
+    return EDITING_NEEDS_DESK if is_phone() else None

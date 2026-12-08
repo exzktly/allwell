@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
+import shiboken6
 
 from pipeline import track_tables as tt
 from review.core.csv_export import write_csv_rows
@@ -795,6 +796,9 @@ def show_viewer(ctx) -> None:
         viewer.positionChanged.connect(lambda timepoint: on_frame_changed(ctx, timepoint))
         ctx.widgets.register("_tr_viewer", viewer)
         ctx.widgets.register("_tr_viewer_edit_row", viewer.edit_row)
+        from review.features.tracking import editor_view
+
+        editor_view.add_entry(ctx, viewer)                  # the editor's entry fills the viewer's action row
     well, track_id = st.focus
     changed = viewer.focused_track() != st.focus
     viewer.set_track(well, track_id, st.frame)
@@ -977,6 +981,9 @@ def _refresh_after_write(ctx, well: str) -> None:
     if well in ctx.state.dataset.cache:
         track_join.apply_tracks_to_cache(ctx, well)
     tr_refresh_well(ctx, well)
+    editor = ctx.widgets.get_or_none("_tr_editor")             # the editor window, when one is open on this well
+    if editor is not None and shiboken6.isValid(editor) and getattr(editor, "well", None) == well:
+        editor.refresh()
 
 
 def apply_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:

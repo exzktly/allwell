@@ -150,6 +150,28 @@ def _swatch(ink: str, px: int = 12) -> QPixmap:
     return pm
 
 
+def make_legend(parent: QWidget) -> QWidget:
+    """The legend of the outline colours: one swatch (outlined in the state's ink) and one name for each link state, in a
+    flow, each with what it means as its tooltip. The viewer and the editor both show it, so the colours are named once."""
+    legend = QWidget(parent)
+    legend.setObjectName(LEGEND_NAME)
+    flow = FlowLayout(legend, 0, theme.Spacing.sm, theme.Spacing.xs)
+    for state in link_state_compute.STATES:
+        entry = QWidget(legend)
+        row = QHBoxLayout(entry)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(theme.Spacing.xs)
+        swatch = QLabel(entry)
+        swatch.setPixmap(_swatch(link_ink(state)))
+        row.addWidget(swatch)
+        word = QLabel(link_state_compute.WORDS[state], entry)
+        word.setProperty("textRole", "help")
+        row.addWidget(word)
+        entry.setToolTip(link_state_compute.MEANINGS[state])
+        flow.addWidget(entry)
+    return legend
+
+
 def _tile(px: int, *, hatched: bool = False) -> QPixmap:
     """A thumbnail with nothing in it yet (plain) or for a timepoint with no image (hatched)."""
     pm = QPixmap(px, px)
@@ -415,22 +437,7 @@ class TrackViewer(QWidget):
         self._frame = _FrameLabel(self)
         self._sections["frame"] = self._frame
 
-        self._legend = QWidget(self)
-        self._legend.setObjectName(LEGEND_NAME)
-        lflow = FlowLayout(self._legend, 0, theme.Spacing.sm, theme.Spacing.xs)
-        for state in link_state_compute.STATES:
-            entry = QWidget(self._legend)
-            erow = QHBoxLayout(entry)
-            erow.setContentsMargins(0, 0, 0, 0)
-            erow.setSpacing(theme.Spacing.xs)
-            swatch = QLabel(entry)
-            swatch.setPixmap(_swatch(link_ink(state)))
-            erow.addWidget(swatch)
-            word = QLabel(link_state_compute.WORDS[state], entry)
-            word.setProperty("textRole", "help")
-            erow.addWidget(word)
-            entry.setToolTip(link_state_compute.MEANINGS[state])
-            lflow.addWidget(entry)
+        self._legend = make_legend(self)
         self._sections["legend"] = self._legend
 
         scrub = QWidget(self)

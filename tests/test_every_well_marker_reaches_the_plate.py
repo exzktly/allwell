@@ -133,6 +133,8 @@ ROSTER: dict[str, list[tuple]] = {
     # own `tracks/<well>_record.json` (status "failed" or "skipped") and on the Tracking page, not by recolouring a
     # measured well as partial -- the line itself says "Measurements are complete".
     "Well %s: tracking failed (%s). Measurements are complete.": [((W, "the step exited 1"), "W", "note", "")],
+    "Well %s: tracking stopped by a suspend; the well will be tracked again on resume from its saved segmentation.":
+        [((W,), "I", "note", "")],     # the well is left unsealed and says nothing of being done: the run is suspending
     "Well %s: not tracked (%s).": [((W, "the tracking environment is not ready"), "I", "note", "")],
     "Well %s: removing stale tmp dir %s": [((W, ".tmp"), "W", "note", "")],
     "Well %s: resuming from %d FOV checkpoint(s) in %s": [((W, 3, ".s"), "I", "note", "")],

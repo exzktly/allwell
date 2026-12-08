@@ -42,7 +42,7 @@ from pathlib import Path
 
 from pipeline import suspend
 from pipeline.file_lock import exclusive_file_lock
-from util.aw_safe import swallowed
+from util.aw_safe import swallow, swallowed
 
 __all__ = ["CODE_DIR", "remove_well_files", "tracking_lock_path", "TRACKING_BLOCK", "TRACKING_BLOCK_FORMAT_VERSION", "carry_tracking_block",
            "carry_tracking_block_into", "read_tracking_block", "set_tracking_block", "track_file_names",
@@ -104,17 +104,19 @@ def remove_well_files(tracks_dir: Path, well: str) -> None:
     `__aw_tmp_<name>.<random>.tmp`, and the exchange writer's scratch folder is `__aw_tmp_<name>.geff-<random>`.
     The whole file name is in the pattern, so A1's cannot match A10's; never glob on the well label alone.
 
-    ``<well>_edits.json`` is deliberately *not* removed: it holds the user's corrections, which are theirs and not
-    the step's, and the staleness check already declines edits recorded against frames that have since changed.
+    The user's corrections file is deliberately *not* removed: it holds corrections that are theirs and not the
+    step's, it is written only by the tracking controller, and the staleness check already declines edits recorded
+    against frames that have since changed.
     """
-    import shutil
+    from util.safe_delete import safe_rmtree
 
     tracks_dir = Path(tracks_dir)
     for name in track_file_names(well):
         (tracks_dir / name).unlink(missing_ok=True)
         for staging in tracks_dir.glob("__aw_tmp_" + glob.escape(name) + ".*"):
             if staging.is_dir():
-                shutil.rmtree(staging, ignore_errors=True)
+                with swallow(f"removing the staging folder {staging}"):     # best effort, as the unlinks beside it
+                    safe_rmtree(staging, inside=tracks_dir)
             else:
                 staging.unlink(missing_ok=True)
 

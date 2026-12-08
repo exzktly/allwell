@@ -45,6 +45,9 @@ GESTURES: dict[tuple[str, str], str] = {
     ('widgets/removable_row.py', '_RemovableRow.enterEvent'):
         'kept: hover reveals the × at the desk; where there is no hover the row\'s declared form draws it '
         'always (setAlwaysShown, applied by the phone shell)',
+    ('review/features/tracking/editor_view.py', '_Canvas.mouseDoubleClickEvent'):
+        'kept: a shortcut to clicking the polygon\'s first vertex, which is drawn as a dot and closes the shape '
+        '(editor_tools_view.EditorTools._on_first_vertex); the message line also says Enter closes it',
     ('widgets/stage_path_view.py', 'StagePathView.mouseDoubleClickEvent'):
         'kept: a shortcut to the Fit whole path button under the path (datasets/ome_import/view.py)',
 }

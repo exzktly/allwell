@@ -20,7 +20,7 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
 from review.features.tracking import controller as trc
-from review.features.tracking._roundtrip_controller import ALL_WELL, EDITOR_NAMES, MOTILE
+from review.features.tracking._editor_choice import ALL_WELL, EDITOR_NAMES, MOTILE, set_editor_preference
 from review.features.tracking._page_reads import Chosen, TrackingReads, channel_options, chosen  # noqa: F401  (the page's reads, re-exported)
 from review.features.tracking._lineage_reads import lineage_options
 from review.features.tracking.lineage_compute import parse_key
@@ -56,8 +56,6 @@ class TrackingStore(TrackingReads):
     def _write_editor(self, value: Any) -> None:
         """Store which editor *Correct tracks* leads with (the app setting ``tracking/editor``), and rebuild that menu
         so it leads with it now. Nothing is collected or redrawn: no figure depends on it."""
-        from review.features.tracking._roundtrip_controller import set_editor_preference
-
         set_editor_preference(value)
         round_trip = self.ctx.widgets.get_or_none("_tr_roundtrip")
         if round_trip is not None:

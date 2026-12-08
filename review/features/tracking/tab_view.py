@@ -168,6 +168,9 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
             view_bar.blockSignals(blocked)
 
     reg.register("_tr_refresh_controls", refresh_controls)
+    # The track viewer is built by the controller when a track is first focused; the editor imports the controller,
+    # so the controller reaches the editor's entry through this registration rather than an import of its own.
+    reg.register("_tr_viewer_entry", lambda viewer: editor_view.add_entry(ctx, viewer))
     # The page's own area, never its band: phone layout lends the band to its Controls sheet, which hides it while the
     # page is on screen, and judged by the band the page would skip every read a selection asked for.
     reg.register("_tr_page_visible", plot_area.isVisible)

@@ -797,9 +797,9 @@ def show_viewer(ctx) -> None:
         viewer.positionChanged.connect(lambda timepoint: on_frame_changed(ctx, timepoint))
         ctx.widgets.register("_tr_viewer", viewer)
         ctx.widgets.register("_tr_viewer_edit_row", viewer.edit_row)
-        from review.features.tracking import editor_view
-
-        editor_view.add_entry(ctx, viewer)                  # the editor's entry fills the viewer's action row
+        add_entry = ctx.widgets.get_or_none("_tr_viewer_entry")
+        if add_entry is not None:
+            add_entry(viewer)                               # the editor's entry fills the viewer's action row (tab_view)
     well, track_id = st.focus
     changed = viewer.focused_track() != st.focus
     viewer.set_track(well, track_id, st.frame)

@@ -27,6 +27,9 @@ from pipeline import track_tables as tt
 from review.data import track_join, track_store
 from review.features.tracking import _viewer_phone, bundle_compute, collect, controller, roundtrip_compute
 from review.features.tracking._return_controller import ReturnOffer, current_edit_ids
+from review.features.tracking._editor_choice import (  # noqa: F401 -- the names the page and its tests read from here
+    ALL_WELL, DEFAULT_EDITOR, EDITOR_KEY, EDITOR_NAMES, MOTILE, editor_preference, set_editor_preference,
+)
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 from review.features.tracking._motile_env import (
     SETTING_KEY, MotileCheck, check_motile_python, child_environment, launcher_path,
@@ -38,34 +41,10 @@ log = logging.getLogger(__name__)
 #: The button's tooltip while nothing disables it.
 BUTTON_TIP = "Send one field's tracks to Motile Tracker to correct them there, and bring the corrections back."
 
-#: The QSettings key holding which editor the button leads with, beside ``tracking/motile_python``, and its two values.
-EDITOR_KEY = "tracking/editor"
-ALL_WELL = "all-well"
-MOTILE = "motile-tracker"
-#: What the default is: All-Well's own editor needs nothing installed.
-DEFAULT_EDITOR = ALL_WELL
-EDITOR_NAMES = {ALL_WELL: "All-Well", MOTILE: "Motile Tracker"}
-
 #: Why *Correct in All-Well…* is disabled while no editor is attached to :attr:`RoundTrip.editor_opener`.
 EDITOR_NOT_BUILT = "The in-app editor is not built yet."
 #: The button's tooltip while the in-app editor leads and nothing disables it.
 EDITOR_TIP = "Correct one field's tracks in All-Well, or in Motile Tracker from the menu."
-
-
-def editor_preference() -> str:
-    """The stored editor, :data:`ALL_WELL` or :data:`MOTILE`; anything else (unset, hand-edited) reads as the default."""
-    from core.app_settings import app_settings
-
-    value = app_settings().value(EDITOR_KEY, DEFAULT_EDITOR)
-    return value if value in EDITOR_NAMES else DEFAULT_EDITOR
-
-
-def set_editor_preference(editor: str) -> None:
-    from core.app_settings import app_settings
-
-    if editor not in EDITOR_NAMES:
-        raise ValueError(f"unknown editor {editor!r}")
-    app_settings().setValue(EDITOR_KEY, editor)
 
 
 #: A field with tracks that a correction can be about: a record-failed or skipped field has none.

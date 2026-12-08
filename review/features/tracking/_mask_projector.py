@@ -40,6 +40,7 @@ from typing import Any
 from domain.image_identity import normalize_fov
 from review.data import effective_mask, track_store
 from review.domain.viewer_state import resolve_pipeline_info_path
+from review.features.tracking import _remeasure_reads as reads
 from review.features.tracking.mask_projection_compute import (
     MASK_PASS,
     MaskPlan,
@@ -83,8 +84,6 @@ def _fields(ctx) -> tuple[Path, Path | None, dict]:
 
 def _signature(ctx, well: str, report) -> tuple:
     """What a well's plan was built from: the cell sets and the files they are measured against."""
-    from review.features.tracking import _remeasure_reads as reads
-
     out_dir, in_dir, _info = _fields(ctx)
     return (
         report.removed, report.reshaped, report.created,
@@ -119,8 +118,6 @@ def _normalised(cells) -> frozenset:
 
 def _build_plan(ctx, well: str, report) -> MaskPlan:
     """Re-measure the reshaped and created cells of *well* and gather the plan. Heavy: reads and measures images."""
-    from review.features.tracking import _remeasure_reads as reads
-
     out_dir, in_dir, _info = _fields(ctx)
     groups: dict[tuple[str, str], list[int]] = {}
     for fov, tp, label in sorted(report.reshaped | report.created):

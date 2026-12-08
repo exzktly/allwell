@@ -47,6 +47,7 @@ from review.data import frame_load, track_join
 from review.data.cell_crop import normalise
 from review.features.tracking import _viewer_phone, editor_compute
 from review.features.tracking import controller as trc
+from review.features.tracking._roundtrip_controller import pick_target
 from review.features.tracking.editor_tools_view import EditorTools
 from review.features.tracking import link_state_compute as states
 from review.features.tracking.viewer_view import link_ink, make_legend, popup_channels
@@ -551,8 +552,6 @@ def add_entry(ctx, viewer) -> QWidget:
         if focused is None:
             return
         if cell is None:                                  # a gap has no cell: the field the track is in, from its first frame
-            from review.features.tracking._roundtrip_controller import pick_target
-
             target = pick_target(ctx)
             if target is None:
                 ctx.notify.set_status("There are no tracks to correct in the selected wells.")

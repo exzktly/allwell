@@ -23,6 +23,7 @@ from review.features.spatial import state as sp_state
 from review.features.spatial.collect import available_metric_columns, available_timepoints
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
+from ui.text_roles import NOT_SET
 from util.timepoint import hours_label
 
 LEVEL_ORDER = (
@@ -258,7 +259,8 @@ def _viz_options(s: SpatialStore) -> list[Option]:
 
 
 def _metric_options(s: SpatialStore) -> list[Option]:
-    return [Option("", "— (no metric)")] + [Option(col, col) for col in s.metric_columns]
+    # No metric chosen reads "not set", as every unset value does (design tracker P17).
+    return [Option("", NOT_SET)] + [Option(col, col) for col in s.metric_columns]
 
 
 def _metric_disabled(s: SpatialStore) -> str | None:

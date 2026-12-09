@@ -6244,6 +6244,11 @@ DESIGN_GUARD_CASES = {
     "unset_dash_in_a_cell": ("tests.test_unset_reads_not_set", "test_an_unset_value_reads_not_set_through_one_constant",
                              'def build(t):\n    t.setItem(0, 1, QTableWidgetItem("—"))\n',
                              'def draw(ax):\n    ax.text(0, 0, "—")\n'),
+    # A spec's choice entry glossing a dash ("— (no metric)") is an unset value; an entry named "None" is a setting.
+    "unset_glossed_dash_in_an_option": ("tests.test_unset_reads_not_set",
+                                        "test_an_unset_value_reads_not_set_through_one_constant",
+                                        'def options(s):\n    return [Option("", "— (no metric)")]\n',
+                                        'def options(s):\n    return [Option("none", "None"), Option("sd", "SD")]\n'),
     # An f-string's words are unknown until it runs, but its marks are not.
     "sentence_case_fstring_glyph": ("tests.test_labels_are_sentence_case",
                                     "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",

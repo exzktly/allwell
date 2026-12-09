@@ -24,11 +24,29 @@ _TAKERS = {"setText", "setPlaceholderText", "addItem", "addItems", "setItemText"
            "QListWidgetItem", "QTreeWidgetItem"}
 
 
+#: A spec's choice entry, ``Option(value, label)``: its label is a combo entry too, so a lone "—" is the empty-list
+#: sentinel there as it is for ``addItem``, and "None" is a setting's name; but a "—" glossed in brackets ("— (no metric)") is an unset value
+#: dressed up, which is how Spatial's Metric slipped past this guard (design tracker P17).
+_OPTION = "Option"
+
+
+def _glossed_dash(text: str) -> bool:
+    return text.strip().startswith("— (")
+
+
 def find(_path: str, tree: ast.Module):
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and call_name(node) in _TAKERS:
-            values = _AS_VALUE - {"—"} if call_name(node) in _COMBO else _AS_VALUE
-            yield from (s for a in node.args for s in strings_in(a) if s.value.strip() in values)
+        if not isinstance(node, ast.Call):
+            continue
+        name = call_name(node)
+        if name == _OPTION and len(node.args) >= 2:
+            # "None" as an entry names a setting (no error bars, no colouring), as "auto" does, so it is not counted.
+            yield from (s for s in strings_in(node.args[1])
+                        if s.value.strip() in {"(not set)", "not set", "(none)"} or _glossed_dash(s.value))
+        elif name in _TAKERS:
+            values = _AS_VALUE - {"—"} if name in _COMBO else _AS_VALUE
+            yield from (s for a in node.args for s in strings_in(a)
+                        if s.value.strip() in values or _glossed_dash(s.value))
 
 
 def _seen():

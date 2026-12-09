@@ -297,6 +297,55 @@ def test_the_scan_names_each_way_of_reaching_the_feature_and_passes_a_clean_file
 # -- 2. what stays and what goes ---------------------------------------------------------------------------------------
 
 
+#: Modules outside the feature whose every importer in the app is inside it, each with the reason it stays.
+USED_ONLY_BY_THE_FEATURE_BUT_STAYS = {
+    # The pipeline's tracking step. The page imports it for the bundle, but the pipeline runs it as
+    # ``python -m pipeline.tracking`` (pipeline/tracking_launch.py), an argv no import scan sees, in every build.
+    "pipeline/tracking.py",
+}
+
+
+def _first_party_importers(sources) -> dict[str, set[str]]:
+    """Each first-party module, by path, mapped to the app modules (tests excluded) that import it by name."""
+    modules = {name[:-3].replace("/", ".").removesuffix(".__init__"): name for name, _ in sources}
+    importers: dict[str, set[str]] = {name: set() for name in modules.values()}
+    for name, tree in sources:
+        if name.startswith("tests/"):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                targets = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                targets = [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
+            else:
+                continue
+            for target in targets:
+                if target in modules and modules[target] != name:
+                    importers[modules[target]].add(name)
+    return importers
+
+
+def stranded_by_the_removal(sources) -> list[str]:
+    """Modules that stay when the feature goes although only the feature imports them: dead code in a build without
+    it, and almost always a module the profile's ``paths`` forgot to list."""
+    return sorted(
+        module for module, importers in _first_party_importers(sources).items()
+        if not _inside(module) and not module.startswith("tests/") and importers
+        and all(_inside(i) for i in importers) and module not in USED_ONLY_BY_THE_FEATURE_BUT_STAYS)
+
+
+def test_no_module_that_only_the_feature_uses_is_left_out_of_its_paths():
+    """``paths`` in ``profiles/full.toml`` lists what goes with the feature. A module only the feature imports but the
+    list omits survives every removal check above, because nothing that stays reaches it: it is simply left behind."""
+    if not in_this_build():
+        pytest.skip("the feature is deleted in this tree: its paths are gone, so there is nothing to strand")
+    sources = _tree_sources()
+    assert stranded_by_the_removal(sources) == []
+    importers = _first_party_importers(sources)
+    for module in USED_ONLY_BY_THE_FEATURE_BUT_STAYS:     # each exemption still describes a module only the feature imports
+        assert importers.get(module) and all(_inside(i) for i in importers[module]), module
+
+
 def _features_without_tracking() -> list[str]:
     from review.features.registry import _features
 

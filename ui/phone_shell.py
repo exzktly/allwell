@@ -2515,7 +2515,7 @@ class PhoneShell(QObject):
         head_lay = QHBoxLayout(head)
         head_lay.setContentsMargins(sm, sm, sm, 0)
         title = QLabel("", head)
-        title.setProperty("role", "heading")
+        title.setProperty("textRole", "sectionHeading")      # ``role`` matched no stylesheet rule (design tracker P24)
         head_lay.addWidget(title, 1)
         # Close is the ✕ symbol at the sheet's top right (ARCHITECTURE.md §8, *Revised against the published guidance*), at the touch size.
         close = buttons.icon_button("x", "Close", head)

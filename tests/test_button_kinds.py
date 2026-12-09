@@ -39,7 +39,7 @@ def _render(qapp, kind, *, enabled=True):
 @pytest.mark.parametrize("kind, fill, ink, weight", [
     (buttons.PRIMARY, "accent", "on_accent", QFont.Weight.DemiBold),
     (buttons.DEFAULT, "control", "text_primary", QFont.Weight.Medium),
-    (buttons.QUIET, "canvas", "text_secondary", QFont.Weight.Medium),
+    (buttons.QUIET, "canvas", "accent_text", QFont.Weight.Medium),
     (buttons.DESTRUCTIVE, "control", "danger", QFont.Weight.Medium),
 ])
 def test_each_kind_draws_its_fill_ink_and_weight(qapp, sheet, kind, fill, ink, weight):

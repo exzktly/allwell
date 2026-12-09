@@ -12,6 +12,10 @@ component, shown as a page:
   is Auto too.
 * **Reset** puts back the range the page was opened with — the way out of an
   edit that went wrong, without having to remember the numbers.
+* A **range slider** under the fields, once the caller says what the data spans
+  (:meth:`setExtent`): dragging a handle writes the fields as it goes and applies
+  the range once, on release, as typing does. Until then it is hidden — a page
+  whose caller has no extent to give is the fields alone (design tracker P3).
 
 :attr:`changed` carries ``(low, high)``, or ``(None, None)`` for Auto.
 
@@ -26,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui import theme
+from widgets.range_slider import RangeSlider
 
 
 def parse_number(text: str) -> float | None:
@@ -71,6 +76,12 @@ class RangePage(QWidget):
         form.addRow("Minimum", self.low_edit)
         form.addRow("Maximum", self.high_edit)
         outer.addLayout(form)
+        self.slider = RangeSlider(self)
+        self.slider.setToolTip("Drag either end to set the range")
+        self.slider.rangeChanged.connect(lambda low, high: self._show(low, high, slider=False))
+        self.slider.rangeCommitted.connect(self._dropped)
+        self.slider.hide()
+        outer.addWidget(self.slider)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(theme.Spacing.sm)
@@ -114,6 +125,12 @@ class RangePage(QWidget):
         low, high = self.range()
         return "auto" if low is None else f"{format_number(low)}–{format_number(high)}"
 
+    def setExtent(self, low, high) -> None:
+        """What the data spans, for the slider's track; ``None`` hides the slider."""
+        self.slider.setExtent(low, high)
+        self.slider.setVisible(self.slider.extent() is not None)
+        self._place_handles()
+
     def setAuto(self) -> None:
         self._show(None, None)
         self.changed.emit(None, None)
@@ -137,9 +154,27 @@ class RangePage(QWidget):
         self._show(low, high)
 
     # ── internals ────────────────────────────────────────────────────────
-    def _show(self, low, high) -> None:
+    def _show(self, low, high, *, slider: bool = True) -> None:
         self.low_edit.setText(format_number(low))
         self.high_edit.setText(format_number(high))
+        if slider:
+            self._place_handles()
+
+    def _place_handles(self) -> None:
+        """The handles on the fields' range, or across the whole extent for Auto or an open bound."""
+        extent = self.slider.extent()
+        if extent is None:
+            return
+        low, high = self.bounds()
+        self.slider.setValues(extent[0] if low is None else low, extent[1] if high is None else high)
+
+    def _dropped(self, low: float, high: float) -> None:
+        """A handle let go: the dragged range applies, as a typed one does."""
+        self._show(low, high, slider=False)
+        if high > low:
+            self.low_edit.setModified(False)
+            self.high_edit.setModified(False)
+            self.changed.emit(low, high)
 
     def _commit(self) -> None:
         self.low_edit.setModified(False)                # what was typed is the page's now

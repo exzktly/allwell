@@ -251,10 +251,13 @@ class Inspector(QWidget):
         titles = QVBoxLayout()
         titles.setContentsMargins(0, 0, 0, 0)
         titles.setSpacing(0)
+        # The crumb is the tab and any pages above this one, in the help role's smaller secondary ink, so it reads as
+        # where the title sits rather than as the title's first line. Both labels had carried a ``role`` property no
+        # stylesheet rule read, so "Data" over "Layout" drew as one heading wrapped onto two lines (design tracker P24).
         self.crumb_label = QLabel(head)
-        self.crumb_label.setProperty("role", "muted")
+        self.crumb_label.setProperty("textRole", "help")
         self.title_label = QLabel(head)
-        self.title_label.setProperty("role", "heading")
+        self.title_label.setProperty("textRole", "sectionHeading")
         for lab in (self.crumb_label, self.title_label):
             # A long title gives way rather than holding the panel wide.
             lab.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)

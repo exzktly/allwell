@@ -274,6 +274,9 @@ def _build_lut_page(ctx, panel, lay) -> None:
         range_page.setObjectName(f"CellBrowserRange_{tok}")
         range_page.setCaption(tok.upper())
         range_page.setRange(None if lut is None else lut[0], None if lut is None else lut[1])
+        # The slider spans this channel's pixels over the cells on the page (design tracker P3).
+        extent = (ctx.runtime.cell_browser.extent_by_channel or {}).get(str(tok).strip().lower())
+        range_page.setExtent(*(extent or (None, None)))
         lay.addWidget(range_page)
         adopt(lut_spec, range_page, binder)
         row = QWidget(panel)

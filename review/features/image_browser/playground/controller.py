@@ -14,6 +14,7 @@ through ``ctx.state.playground`` in headless tests.
 
 from __future__ import annotations
 
+from review.features.image_browser.playground._lut_slider import sync_lut_slider
 from pathlib import Path
 from typing import NamedTuple
 
@@ -233,6 +234,7 @@ def _set_frame_status(ctx, text: str) -> None:
     without measuring it.
     """
     _set_status(ctx.window, "\n".join([text, *_describe_sweep(ctx)]).strip())
+    sync_lut_slider(ctx, _resolve_lut)    # the LUT's slider spans the frame just drawn (design tracker P3)
 
 
 # ── the shared status-row progress bar ───────────────────────────────────────

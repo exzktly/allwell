@@ -19,8 +19,10 @@ Each builder returns a ``QLabel`` carrying a ``textRole`` dynamic property; :fun
 role that the application stylesheet (``ui.theme.qss``) includes. A label takes its look from its role, never
 from an object name of its own or an inline font, so restyling a role restyles every label that has it.
 
-**An unset value** reads :data:`NOT_SET` in the disabled ink: :func:`show_value` writes a value into a label,
-or *not set* when there is none, and marks the label so the sheet draws it quietly. "(not set)", "none", "auto"
+**An unset value** reads :data:`NOT_SET` in the secondary ink (:data:`UNSET_INK`): :func:`show_value` writes a
+value into a label, or *not set* when there is none, and marks the label so the sheet draws it quietly. Not the
+disabled ink, which is for a control that cannot be used: an unset value is information the reader has to read,
+and the disabled ink is under the 4.5 : 1 that text of this size needs (design tracker P9). "(not set)", "none", "auto"
 and "—" each stood for this on some page; one word in one ink is what lets a reader recognise it.
 """
 
@@ -30,13 +32,16 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 #: How a value that has not been given reads, everywhere.
 NOT_SET = "not set"
+#: The ``Colors`` token an unset, not-applicable or not-recorded value is drawn in. Named once, so the sheet below
+#: and the contrast floors (``tests/test_theme_contrast.py``) measure the same ink.
+UNSET_INK = "text_secondary"
 #: A field that has no value because it does not apply here — a count cutoff on a channel with no count column, a
 #: bound a quantity does not have. Not :data:`NOT_SET`, which says a value could be given and has not been: this one
-#: cannot be. Drawn in the same quiet ink, through :func:`show_not_applicable`.
+#: cannot be. Drawn in the same ink, through :func:`show_not_applicable`.
 NOT_APPLICABLE = "n/a"
 #: A value the dataset's own record does not hold — a run parameter an older pipeline did not write, a figure the
 #: record cannot give. Not :data:`NOT_SET` (nobody was asked for it) and not :data:`NOT_APPLICABLE` (it would apply).
-#: Drawn in the same quiet ink, through :func:`show_not_recorded`.
+#: Drawn in the same ink, through :func:`show_not_recorded`.
 NOT_RECORDED = "not recorded"
 
 #: The role names, as the ``textRole`` property spells them.
@@ -156,12 +161,12 @@ def show_value(label: QLabel, value) -> None:
 
 
 def show_not_applicable(label: QLabel) -> None:
-    """Write :data:`NOT_APPLICABLE` into *label*, in the disabled ink an unset value takes."""
+    """Write :data:`NOT_APPLICABLE` into *label*, in the ink an unset value takes."""
     _show_quiet(label, NOT_APPLICABLE)
 
 
 def show_not_recorded(label: QLabel) -> None:
-    """Write :data:`NOT_RECORDED` into *label*, in the disabled ink an unset value takes."""
+    """Write :data:`NOT_RECORDED` into *label*, in the ink an unset value takes."""
     _show_quiet(label, NOT_RECORDED)
 
 
@@ -202,6 +207,6 @@ QLabel[textTone="{FAILURE}"] {{ color: {c.danger}; }}
 QLabel[textTone="{SUCCESS}"] {{ color: {c.success}; }}
 QLabel[textSmall="true"] {{ font-size: {t.small_size}px; }}
 QLabel[unset="true"] {{
-    color: {c.text_disabled};
+    color: {getattr(c, UNSET_INK)};
 }}
 """

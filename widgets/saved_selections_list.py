@@ -606,7 +606,6 @@ class SavedSelectionsList(QWidget):
     entryDeleted = Signal(str)
     entryExportRequested = Signal(str)
     orderChanged = Signal(list)                    # [id, …] in stored order
-    addFromSelectionRequested = Signal()
     wellsChanged = Signal(str, list)               # (id, wells)
     replicatesChanged = Signal(str, list)          # (id, replicates) — [] for "no structure"
     selectionsChanged = Signal(list)
@@ -625,6 +624,7 @@ class SavedSelectionsList(QWidget):
         self._compact = False  # rail-side compact / read-only render.
         self._enabled_wells: list[str] = list(_ALL_WELLS)
         self._well_plate_factory = None
+        self._empty_text = "No groups yet."
 
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -645,15 +645,6 @@ class SavedSelectionsList(QWidget):
         self._vbox.addStretch(1)
         self._scroll.setWidget(self._body)
         v.addWidget(self._scroll, 1)
-
-        footer = QHBoxLayout()
-        footer.setContentsMargins(0, 0, 0, 0)
-        footer.setSpacing(theme.Spacing.sm)
-        self._from_btn = QPushButton("From selection")
-        self._from_btn.clicked.connect(self.addFromSelectionRequested.emit)
-        footer.addWidget(self._from_btn)
-        footer.addStretch(1)
-        v.addLayout(footer)
 
 
 
@@ -691,6 +682,16 @@ class SavedSelectionsList(QWidget):
         return self._current_id
 
     # ── composition config ───────────────────────────────────────────────
+    def setEmptyText(self, text: str) -> None:
+        """What the list says while it holds nothing."""
+        if text != self._empty_text:
+            self._empty_text = text
+            if not self._selections:
+                self._rebuild()
+
+    def emptyText(self) -> str:
+        return self._empty_text
+
     def setComposable(self, on: bool) -> None:
         on = bool(on)
         if on != self._composable:
@@ -716,12 +717,6 @@ class SavedSelectionsList(QWidget):
             self._composable = False
         for row in self._rows.values():
             row.setCompact(on)
-        # The "From selection" footer button exists to manage the editable
-        # list on Home → Groups; in the left rail's read-only mirror it's noise.
-        try:
-            self._from_btn.setVisible(not on)
-        except Exception:
-            swallowed()
 
     def isCompact(self) -> bool:
         return self._compact
@@ -840,13 +835,10 @@ class SavedSelectionsList(QWidget):
         self._rows = {}
         order = self._display_order()
         if not order:
-            # Fill the empty panel with a centered hint instead of leaving a
-            # large void above the marooned "From selection" / "Import" footer.
+            # Fill the empty panel with a centred hint rather than a void. Its text is the host's (``setEmptyText``):
+            # the host knows what its actions are called, and names them rather than where they sit.
             self._vbox.insertStretch(0)
-            hint = QLabel(
-                "No groups yet.\nUse “Add” above or “From selection” below "
-                "to create one."
-            )
+            hint = QLabel(self._empty_text)
             hint.setProperty("textRole", "help")
             hint.setAlignment(Qt.AlignCenter)
             hint.setWordWrap(True)

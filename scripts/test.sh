@@ -8,6 +8,10 @@
 # loaded.
 #
 # Extra arguments are forwarded to pytest, which is how CI adds --junitxml.
+# Without one, every run writes its own JUnit report to
+# ${TMPDIR:-/tmp}/allwell-test-reports/<lane>-last.xml (or $ALLWELL_TEST_REPORT)
+# and prints the path on stderr: it names the failed tests, and the test each
+# crashed xdist worker was running, even when the summary never printed.
 #
 #   scripts/test.sh                      # the fast lane
 #   scripts/test.sh --nanowell           # the nanowell end-to-end lane
@@ -88,16 +92,18 @@ fi
 FAST="not slow and not nanowell_e2e and not nanowell_feature and not remote_lane"
 MARK="$FAST"
 DIST=loadfile
+LANE_NAME=fast
 case "${1:-}" in
-    --nanowell)          shift; MARK="nanowell_e2e and not slow"; DIST=load ;;
-    --nanowell-features) shift; MARK="nanowell_feature and not slow" ;;
-    --remote)            shift; MARK="remote_lane and not slow" ;;
-    --ui)                shift; MARK="ui_lane and not slow" ;;
-    --no-ui)             shift; MARK="$FAST and not ui_lane" ;;
+    --nanowell)          shift; MARK="nanowell_e2e and not slow"; DIST=load; LANE_NAME=nanowell ;;
+    --nanowell-features) shift; MARK="nanowell_feature and not slow"; LANE_NAME=nanowell-features ;;
+    --remote)            shift; MARK="remote_lane and not slow"; LANE_NAME=remote ;;
+    --ui)                shift; MARK="ui_lane and not slow"; LANE_NAME=ui ;;
+    --no-ui)             shift; MARK="$FAST and not ui_lane"; LANE_NAME=no-ui ;;
     *)
         for arg in "$@"; do
             if [[ "$arg" == tests/* || "$arg" == *.py || "$arg" == *.py::* ]]; then
                 MARK="not slow"
+                LANE_NAME=files
                 break
             fi
         done ;;
@@ -214,8 +220,32 @@ if [[ "$workers" != "0" ]] && python -c "import xdist" 2>/dev/null; then
     XDIST=(-n "$workers" --dist "$DIST")
 fi
 
+# Every run writes a JUnit report, so a run whose summary never printed still names what failed. A worker
+# that crashes is recorded there as a failure of the test it was running ("worker 'gw0' crashed while
+# running …"), and a pytest INTERNALERROR or a run stopped with Ctrl-C can leave no summary in the log at
+# all. The report goes outside the repository, one file per lane, overwritten by that lane's next run;
+# ALLWELL_TEST_REPORT names another path. A --junitxml of the caller's own (CI passes one) wins.
+REPORT=()
+OWN_REPORT=""
+for arg in "$@"; do
+    [[ "$arg" == --junitxml* || "$arg" == --junit-xml* ]] && OWN_REPORT=1
+done
+# A run started from inside a test (the harness's own tests drive this script against a stand-in repository) writes
+# no report of its own unless it is given ALLWELL_TEST_REPORT: at the shared path it overwrote the report of the
+# lane that was running it. pytest sets PYTEST_CURRENT_TEST for the length of each test, and a subprocess inherits it.
+if [[ -z "$OWN_REPORT" && -n "${PYTEST_CURRENT_TEST:-}" && -z "${ALLWELL_TEST_REPORT:-}" ]]; then
+    OWN_REPORT=nested
+fi
+if [[ -z "$OWN_REPORT" ]]; then
+    report="${ALLWELL_TEST_REPORT:-${TMPDIR:-/tmp}/allwell-test-reports/$LANE_NAME-last.xml}"
+    mkdir -p "$(dirname "$report")"
+    REPORT=("--junitxml=$report")
+    echo "scripts/test.sh: JUnit report -> $report" >&2
+fi
+
 exec python -m pytest -m "$MARK" -q \
     "${LANE_ARGS[@]+"${LANE_ARGS[@]}"}" \
+    "${REPORT[@]+"${REPORT[@]}"}" \
     "${XDIST[@]+"${XDIST[@]}"}" \
     --timeout=90 --timeout-method=signal \
     "${COV[@]+"${COV[@]}"}" \

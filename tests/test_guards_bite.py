@@ -6244,6 +6244,11 @@ DESIGN_GUARD_CASES = {
     "unset_dash_in_a_cell": ("tests.test_unset_reads_not_set", "test_an_unset_value_reads_not_set_through_one_constant",
                              'def build(t):\n    t.setItem(0, 1, QTableWidgetItem("—"))\n',
                              'def draw(ax):\n    ax.text(0, 0, "—")\n'),
+    # A spec's choice entry glossing a dash ("— (no metric)") is an unset value; an entry named "None" is a setting.
+    "unset_glossed_dash_in_an_option": ("tests.test_unset_reads_not_set",
+                                        "test_an_unset_value_reads_not_set_through_one_constant",
+                                        'def options(s):\n    return [Option("", "— (no metric)")]\n',
+                                        'def options(s):\n    return [Option("none", "None"), Option("sd", "SD")]\n'),
     # An f-string's words are unknown until it runs, but its marks are not.
     "sentence_case_fstring_glyph": ("tests.test_labels_are_sentence_case",
                                     "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
@@ -6264,6 +6269,21 @@ DESIGN_GUARD_CASES = {
                                "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
                                '_RUN_LABEL = "▶  Subset"\n\ndef build(p):\n    return buttons.primary(_RUN_LABEL, p)\n',
                                '_RUN_LABEL = "Subset"\n\ndef build(p):\n    return buttons.primary(_RUN_LABEL, p)\n'),
+    # A figure's title and axis labels, and the string a ``*_title`` helper returns, are read beside the page's words.
+    "sentence_case_figure_text": ("tests.test_labels_are_sentence_case",
+                                  "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
+                                  'def draw(ax):\n    ax.set_ylabel("Cumulative Probability")\n',
+                                  'def draw(ax):\n    ax.set_ylabel("Cumulative probability")\n'),
+    "sentence_case_title_helper": ("tests.test_labels_are_sentence_case",
+                                   "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
+                                   'def fraction_title(key):\n    return "Fraction of Cells Above Threshold"\n',
+                                   'def fraction_title(key):\n    return "Fraction of cells above threshold"\n'),
+    # A label holding nothing but a glyph standing in for an icon: the lone-sign exemption for a "×" between two
+    # fields once let a drag grip's braille ⣿ through (tracker row P4). The clean side is that "×", which is text.
+    "sentence_case_lone_glyph_label": ("tests.test_labels_are_sentence_case",
+                                       "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
+                                       'def grip():\n    return QLabel("⣿")\n',
+                                       'def times():\n    return QLabel("×")\n'),
     "sentence_case_default": ("tests.test_labels_are_sentence_case",
                               "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
                               'def build(p, text="Start The Run"):\n    return buttons.primary(text, p)\n',

@@ -386,6 +386,43 @@ background is where two mistakes cost real time here.
 **Don't poll for completion.** A backgrounded run already notifies on exit; a
 separate waiter buys nothing and can outlive what it watched.
 
+**But check in on every worker, because the exit notice only covers a clean
+exit.** A run that hangs never exits, so it never notifies. A run whose worker
+crashes can sit at "99%" with the rest of the lane done. A subagent can stall,
+and a notification can be lost when the session's worker restarts (§6). One
+fast lane here sat at 99% for 17 minutes, against its usual four, after an
+xdist worker died (`gw1 node down: Not properly terminated`). Nothing reported
+it until someone asked for a status. So whenever you start a background run or
+a subagent:
+
+1. **Arm a `send_later` check-in in the same turn.** Set it for about one and
+   a half times the run's expected duration, using §2's timing table: about 15
+   minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
+   and for the every-page render test its 33 minutes plus margin. The
+   check-in's message names the task id, its log path and the PIDs to check, so
+   it still makes sense after a compaction. This is pre-authorized (§6).
+2. **At the check-in, look for evidence, not only the absence of an exit
+   notice.**
+   - If it finished: read the result and report it.
+   - If it is still running: check that the log grew since the last check-in
+     and that its processes are alive. Check by PID, never with `pgrep -f`
+     (below). Grep the log for `node down`, `INTERNALERROR`, `Killed`,
+     `MemoryError` and `Timeout`.
+   - For a subagent: read its output file's tail, or use `TaskGet`.
+3. **Two check-ins with no growth means it is hung.** Kill it by PID, say so,
+   and re-run it once. A crashed worker is a finding to report with its
+   output, not noise to re-run past: name the test that was running on it.
+   `scripts/test.sh` writes a JUnit report on every run
+   (`${TMPDIR:-/tmp}/allwell-test-reports/<lane>-last.xml`, path printed on
+   stderr), which names it even when the summary never printed; stopping a
+   hung run with `kill -INT <pytest PID>` lets pytest write that report.
+   Check `dmesg` for the out-of-memory killer before blaming the named test.
+   Reproduce the hang alone before explaining it (*Measure before attributing
+   a cause*, below).
+4. **Re-arm until the work is done, then delete the trigger.** A check-in that
+   finds healthy progress re-arms silently for about 10 minutes. When the run
+   ends, `delete_trigger` any check-in still pending for it.
+
 **Never match processes by command-line string.** `pgrep -f PATTERN` /
 `pkill -f PATTERN` match *any* process whose argv contains PATTERN — including
 the shell running the command and any ancestor shell whose argv embeds it. So

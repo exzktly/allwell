@@ -156,7 +156,9 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     tools_row.add(flow_group(tools_row, zoom_out_btn, zoom_lbl, zoom_in_btn, zoom_fit_btn), keep=True)
     reg.register("_review_image_tools_row", tools_row)
 
-    # A tool: pressed in while the next click or drag deletes (``ui.buttons.mode_tool``).
+    # A tool: pressed in while the next click or drag deletes (``ui.buttons.mode_tool``). Not the destructive kind:
+    # pressing it destroys nothing — it enters a mode, every cell it drops comes back with Reset, and the destructive
+    # red is for a command that destroys when pressed (design tracker P16, declined).
     delete_btn = buttons.mode_tool("Delete cell", ctrl)
     rt.delete_btn = delete_btn
     reg.register("_review_image_delete_btn", delete_btn)
@@ -285,6 +287,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
         # What Reset returns to: the range on screen as the page opens, and again once a channel switch has settled.
         range_page.setRange(*store.read("review_image.lut"))
         reg.register("_review_lut_page", range_page)
+        range_page.setExtent(*_image_extent(ctx))          # the slider spans the image on screen (design tracker P3)
         seen["chan"], seen["settling"] = ctx.state.channel.active_image_channel, False
         lay.addWidget(range_page)
         adopt(controls.LUT, range_page, binder)
@@ -304,6 +307,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
         page = reg.get_or_none("_review_lut_page")
         if page is None or not shiboken6.isValid(page):
             return
+        page.setExtent(*_image_extent(ctx))
         if seen["chan"] != ctx.state.channel.active_image_channel:
             seen["chan"], seen["settling"] = ctx.state.channel.active_image_channel, True
         if seen["settling"]:
@@ -444,3 +448,15 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
 # enabler E3) alongside the SEM/FOV toggles it pairs with, so any feature can
 # refresh the shared per-FOV button bank through ctx with a core import.
 
+
+def _image_extent(ctx) -> tuple[float | None, float | None]:
+    """The least and greatest finite value of the image on screen, or ``(None, None)`` before one is drawn: what the
+    Brightness page's slider spans."""
+    import numpy as np
+
+    arr = getattr(ctx.state.review_image, "last_fluor_arr", None)
+    if arr is None:
+        return None, None
+    values = np.asarray(arr, dtype="float64")
+    values = values[np.isfinite(values)]
+    return (float(values.min()), float(values.max())) if values.size else (None, None)

@@ -4,8 +4,9 @@ A row of segments, one per tab of the panel beside the page (``[(key, title), ..
 inner corners, one shared edge between neighbours. Its value is *which tab the panel shows, or none*, and "none" is
 the panel being closed — so no segment is lit while it is closed, which is not an unset choice but a state. Pressing a
 segment emits :attr:`tabPressed` with its key; the owner opens, switches or closes the panel and tells the control
-what is showing with :meth:`setCurrent`. Commands that act on the page (a *Share ▾* menu) join the end of the group
-(:meth:`addTrailing`): they are never lit and carry their own caret.
+what is showing with :meth:`setCurrent`. Commands that act on the page (a *Share ▾* menu) follow the group
+(:meth:`addTrailing`), set apart from it by a gap and drawn as buttons of their own: they are never lit, carry their
+own caret, and are not views, so they are not joined to the views' button (design tracker P14).
 
 It is one widget, so a host can move it whole — the window's inspector holds it in a strip across its top while it
 is open, and it then stretches to the inspector's width (:meth:`setStretched`).
@@ -71,8 +72,10 @@ class PageTabs(QWidget):
         self._segments[key].setEnabled(bool(enabled))
 
     def addTrailing(self, widget: QWidget) -> None:  # noqa: N802 — Qt naming
-        """Add a command at the end of the group (a *Share ▾*), keeping the visibility it has."""
+        """Add a command after the group (a *Share ▾*), a gap away from the views, keeping the visibility it has."""
         hidden = widget.isHidden()
+        if not self.trailing():
+            self._lay.addSpacing(theme.Spacing.sm)
         self._lay.addWidget(widget)
         widget.setHidden(hidden)
         widget.installEventFilter(self)
@@ -100,9 +103,13 @@ class PageTabs(QWidget):
     def _restyle(self) -> None:
         """Each shown part's place in the group (``segment``: only / first / middle / last) rounds its outer corners;
         the current tab's segment is lit (``segmentSelected``)."""
-        shown = [w for w in self._parts() if not w.isHidden()]
+        # The views are joined into one button; a command after them stands alone (its corners all rounded).
+        commands = self.trailing()
+        shown = [w for w in self._segments.values() if not w.isHidden()]
         for w in self._parts():
-            if w in shown:
+            if w in commands:
+                place = "" if w.isHidden() else "only"
+            elif w in shown:
                 i, n = shown.index(w), len(shown)
                 place = "only" if n == 1 else "first" if i == 0 else "last" if i == n - 1 else "middle"
             else:

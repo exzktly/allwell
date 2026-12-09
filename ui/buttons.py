@@ -150,15 +150,19 @@ def qss(c, t) -> str:
     background-color: {c.control}; border-color: {c.button_edge}; color: {c.text_primary};
     font-weight: {t.medium};
 }}
-{state(d, "hover")} {{ border-color: {c.field_edge}; }}
+/* Under the pointer the edge brightens to the secondary ink: the resting edge is 3 : 1 now, as bright as a
+   field's, so the field edge would no longer show a change. */
+{state(d, "hover")} {{ border-color: {c.text_secondary}; }}
 {state(d, "disabled")} {{
     background-color: {c.control}; border-color: {c.hairline}; color: {c.text_disabled};
 }}
+/* A quiet button has no fill and no edge, so its ink is what says it can be pressed: the accent's text ink, as a
+   link's is (design rule 3: accent is actionable). In the secondary ink it read as a label. */
 {q} {{
-    background-color: transparent; border-color: transparent; color: {c.text_secondary};
+    background-color: transparent; border-color: transparent; color: {c.accent_text};
     font-weight: {t.medium};
 }}
-{state(q, "hover")} {{ background-color: {c.control}; color: {c.text_primary}; }}
+{state(q, "hover")} {{ background-color: {c.control}; color: {c.accent_text}; }}
 {state(q, "disabled")} {{ background-color: transparent; border-color: transparent; color: {c.text_disabled}; }}
 {x} {{
     background-color: {c.control}; border-color: {c.button_edge}; color: {c.danger}; font-weight: {t.medium};

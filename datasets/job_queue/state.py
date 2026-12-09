@@ -23,6 +23,8 @@ class QueueViewState:
     running_jobs: int = 0
     #: There is a job *Clear all* would remove: any that is not running.
     clearable: bool = False
+    #: The queue holds a job. While it holds none the empty state carries the page's one *Add job*.
+    has_jobs: bool = False
 
 
 @dataclass

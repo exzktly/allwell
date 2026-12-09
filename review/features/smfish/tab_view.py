@@ -21,6 +21,7 @@ from __future__ import annotations
 # Names used only in annotations. Under ``from __future__ import
 # annotations`` these are never evaluated, so importing them for real would
 # add startup cost and, for several of these, an import cycle.
+from review.features.smfish._lut_slider import build_lut_slider, sync_lut_slider
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -225,6 +226,13 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     display_lay.addWidget(lut_form)
 
     render_form(lut_form, controls.placed("lut_min", "lut_max"), binder, registry=reg)
+    # The range as two handles along the frame on screen (design tracker P3); letting go writes both and redraws once.
+    def _apply_dragged(lo: float, hi: float) -> None:
+        ctx.state.smfish.lut_min, ctx.state.smfish.lut_max = f"{lo:g}", f"{hi:g}"
+        _smfish_redraw(ctx)
+        binder.refresh()
+
+    display_lay.addWidget(build_lut_slider(ctx, display_panel, _apply_dragged))
 
     render_band(ctrl, controls.placed("apply", "refresh"), binder, registry=reg)
 
@@ -594,7 +602,7 @@ def _smfish_update_cdf_plot(ctx) -> None:
     ax.set_title("CDF of LoG values inside labels", color=txt_pri,
                  fontsize=theme.PlotType.emph, fontweight="bold")
     ax.set_xlabel("LoG value", color=txt_pri, fontsize=theme.PlotType.body)
-    ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=theme.PlotType.body)
+    ax.set_ylabel("Cumulative probability", color=txt_pri, fontsize=theme.PlotType.body)
     ax.grid(True, alpha=0.2, color=txt_mut)
     ax.tick_params(axis="x", colors=txt_mut, labelsize=theme.PlotType.small)
     ax.tick_params(axis="y", colors=txt_mut, labelsize=theme.PlotType.small)
@@ -800,6 +808,7 @@ def _smfish_redraw(ctx) -> None:
 
     ctx.runtime.smfish.ax_img.clear()
     ctx.runtime.smfish.ax_img.imshow(log_img, cmap="gray", vmin=lut_min, vmax=lut_max)
+    sync_lut_slider(ctx)                  # the Display page's slider spans the frame just drawn (design tracker P3)
     # skimage is multi-second to import on cold caches; defer until the
     # first redraw so opening the smFISH tab without analysing data
     # doesn't pay the cost.

@@ -44,6 +44,9 @@ from ui import text_roles
 # The order the "Add job" menu offers the tools in — Analyze first because
 # it is the run everything else exists to prepare for or tidy up after, then
 # the Datasets tools in the order their own rail lists them.
+#: The Add job menu's titled section that queues a saved recipe (a section: a menu holds commands only).
+FROM_A_RECIPE = "From a recipe"
+
 ADD_KINDS = ("analyze", "concatenate", "ome_import", "czi_import",
              "nd2_import", "validate",
              "subset", "import_loose", "merge_plates", "watch_folder")
@@ -95,7 +98,6 @@ class JobQueuePage(QWidget):
         self._recipes: list[tuple[str, str]] = []
         self._state = QueueViewState()
         self._binder = Binder(FormStore(self._state, "queue", intents={
-            "recipes": self._open_recipes_menu,
             "clear_completed": lambda: self.clearCompletedRequested.emit(),
             "clear_all": lambda: self.clearAllRequested.emit(),
             "add": lambda: self._open_add_menu(self._add_btn),
@@ -184,12 +186,6 @@ class JobQueuePage(QWidget):
 
 
 
-        # A plain button that opens a transient menu, as "Add job" does: it
-        # has no QMenu attached, so Qt draws no indicator and the label needs
-        # no caret (CLAUDE.md §7.12).
-        self._recipes_btn = self._spec_widget("queue_recipes")
-        header.add(self._recipes_btn)
-
         self._clear_btn = self._spec_widget("queue_clear_completed")
         header.add(self._clear_btn)
 
@@ -254,23 +250,24 @@ class JobQueuePage(QWidget):
             act = owned_action(menu, KIND_LABEL.get(kind, kind))
             act.triggered.connect(lambda _checked=False, k=kind:
                                   self.addKindRequested.emit(k))
+        # Applying a recipe adds jobs too, so it is a part of this menu rather than a *Recipes* button beside the
+        # *Recipes* tab, which read as the same thing twice (design tracker P22). A titled section, not a submenu:
+        # a menu holds commands only (tests/test_a_menu_holds_commands_only.py).
+        menu.addSection(FROM_A_RECIPE)
+        self._add_recipe_actions(menu)
         return menu
 
-    def _open_recipes_menu(self) -> None:
-        menu = self.build_recipes_menu()
-        menu_exec.exec_transient_menu(
-            menu, self._recipes_btn.mapToGlobal(self._recipes_btn.rect().bottomLeft()))
+    def recipe_actions(self, menu: QMenu) -> list:
+        """The actions of *menu*'s *From a recipe* section, in order: what :meth:`build_add_menu` offers for
+        recipes, read back for a caller that wants only that half."""
+        acts = menu.actions()
+        heading = next(i for i, a in enumerate(acts) if a.isSeparator() and a.text() == FROM_A_RECIPE)
+        return [a for a in acts[heading + 1:] if not a.isSeparator()]
 
-    def build_recipes_menu(self) -> QMenu:
-        """The Recipes menu, returned rather than opened (see
-        :meth:`build_add_menu`).
-
-        The queue's half of recipes only: apply one (which adds jobs here), or
-        go to the Recipes page, which owns everything else about them —
-        renaming, copying, sharing, deleting, and every run's log. Offering
+    def _add_recipe_actions(self, menu: QMenu) -> None:
+        """The queue's half of recipes only: apply one (which adds jobs here), or go to the Recipes page, which
+        owns everything else about them — renaming, copying, sharing, deleting, and every run's log. Offering
         Delete here as well put the same action in two places."""
-        menu = QMenu(self)
-        menu.setObjectName("RecipesMenu")
         if not self._recipes:
             note = owned_action(menu, "No recipes yet — open a queued job's ⋯ menu "
                                       "and choose “Save chain as recipe…”")
@@ -280,9 +277,7 @@ class JobQueuePage(QWidget):
             act.setToolTip(summary)
             act.triggered.connect(
                 lambda _checked=False, n=name: self.applyRecipeRequested.emit(n))
-        menu.addSeparator()
         owned_action(menu, "Manage recipes…").triggered.connect(self.manageRecipesRequested)
-        return menu
 
     def set_recipes(self, recipes: list[tuple[str, str]]) -> None:
         """The saved recipes the Recipes menu offers, as (name, chain)."""
@@ -294,6 +289,12 @@ class JobQueuePage(QWidget):
         self._clear_rows()
         self._list.setVisible(False)
         self._empty_hint.setVisible(True)
+        self._set_has_jobs(False)
+
+    def _set_has_jobs(self, has: bool) -> None:
+        if self._state.has_jobs != has:
+            self._state.has_jobs = has
+            self._binder.refresh()          # the header's Add job shows once the empty state's has gone
 
     def _clear_rows(self) -> None:
         for row in self._rows.values():
@@ -316,6 +317,7 @@ class JobQueuePage(QWidget):
             return
         self._empty_hint.setVisible(False)
         self._list.setVisible(True)
+        self._set_has_jobs(True)
 
         # One number per job, its place in the queue, on every row and in every
         # menu: rows used to count pending jobs only while menus counted

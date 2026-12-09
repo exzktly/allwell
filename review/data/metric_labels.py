@@ -121,7 +121,7 @@ def threshold_qualifier(metric_key: str) -> str:
 
 def fraction_title(metric_key: str) -> str:
     """Title for the fraction-of-cells axis."""
-    return "Fraction of Cells Above Threshold"
+    return "Fraction of cells above threshold"
 
 
 def events_per_fov_title(metric_key: str, band_lbl: str) -> str:

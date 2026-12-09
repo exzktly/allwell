@@ -215,3 +215,30 @@ def test_full_lane_and_named_files_are_never_narrowed(tmp_path):
     assert "outside the docs lane" in run.stdout, run.stdout
     run = _run_lane(root, "tests/test_unrelated.py")
     assert "outside the docs lane" in run.stdout, run.stdout
+
+
+def test_a_lane_run_inside_a_test_leaves_the_shared_report_alone(tmp_path):
+    """``scripts/test.sh`` writes a JUnit report to ``$TMPDIR/allwell-test-reports/<lane>-last.xml`` on every run, so a
+    crashed worker's test is named even when the summary never prints. The runs these tests make of the script, inside
+    a lane, must not write there: one overwrote the report of the very lane that was running it. A run given
+    ALLWELL_TEST_REPORT still writes where it is told."""
+    root = _repo(tmp_path)
+    shared = tmp_path / "tmp"
+    shared.mkdir()
+    env = {**os.environ, "ALLWELL_SCOPE_BASE": "main", "ALLWELL_TEST_WORKERS": "0", "TMPDIR": str(shared),
+           "PYTEST_CURRENT_TEST": "tests/test_x.py::test_y (call)"}
+    env.pop("ALLWELL_FULL_LANE", None)
+    env.pop("ALLWELL_TEST_REPORT", None)
+    run = subprocess.run(["bash", "scripts/test.sh", "tests/test_reads_manual.py", "-p", "no:cacheprovider"],
+                         cwd=root, env=env, capture_output=True, text=True, timeout=120)
+    assert "1 passed" in run.stdout, run.stdout + run.stderr
+    assert not (shared / "allwell-test-reports").exists()
+    asked = tmp_path / "asked.xml"
+    run = subprocess.run(["bash", "scripts/test.sh", "tests/test_reads_manual.py", "-p", "no:cacheprovider"],
+                         cwd=root, env={**env, "ALLWELL_TEST_REPORT": str(asked)},
+                         capture_output=True, text=True, timeout=120)
+    assert asked.exists(), run.stderr
+    outside = {k: v for k, v in env.items() if k != "PYTEST_CURRENT_TEST"}
+    run = subprocess.run(["bash", "scripts/test.sh", "tests/test_reads_manual.py", "-p", "no:cacheprovider"],
+                         cwd=root, env=outside, capture_output=True, text=True, timeout=120)
+    assert (shared / "allwell-test-reports" / "files-last.xml").exists(), run.stderr

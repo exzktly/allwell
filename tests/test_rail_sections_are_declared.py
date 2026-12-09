@@ -38,9 +38,10 @@ REPO = Path(__file__).resolve().parents[1]
 _NO_RAIL_SECTIONS = {
     "Home": "Home has no rail body; its plates are part of its own tabs "
             "(features/home/controller.sync_home_sidebar).",
-    "Statistics": "shows the main frame itself, and only outside Split View, "
-                  "where the other pane has the claim on the rail plate "
-                  "(registry._activate_statistics).",
+    "Statistics": "its own plate assigns the comparison groups, and the tests read "
+                  "those, never the rail's selection (registry._activate_statistics).",
+    "Batch Export": "each export's own plate assigns its groups, and an export reads "
+                    "those, never the rail's selection (batch_export/base_panel).",
 }
 
 
@@ -164,15 +165,12 @@ def test_a_page_with_no_descriptor_gets_the_main_frame(features):
 
 
 def test_hooks_leave_the_rail_frames_to_the_tab_switch():
-    """The fifteen copies stay gone: no activation hook names a rail frame,
-    except the exempt Statistics, whose showing is conditional."""
+    """The fifteen copies stay gone: no activation hook names a rail frame."""
     tree = parse_source(REPO / "review" / "features" / "registry.py")
     keys = {s.key for s in registry.build_feature_registry().rail_sections()}
     offenders = []
     for fn in ast.walk(tree):
         if not isinstance(fn, ast.FunctionDef) or not fn.name.startswith("_activate_"):
-            continue
-        if fn.name == "_activate_statistics":
             continue
         for node in ast.walk(fn):
             if isinstance(node, ast.Constant) and node.value in keys:

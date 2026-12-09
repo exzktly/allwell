@@ -182,3 +182,45 @@ def test_a_picked_cell_is_the_inspector_s_detail_tab_and_picking_another_updates
 
     first._close_dock()
     assert insp.tabWidget("detail") is None and not svc.is_open(ctx)
+
+
+def test_dragging_the_brightness_slider_previews_and_letting_go_shares_it(qtbot, plate_ctx, monkeypatch):
+    """Design tracker P3: the window as two handles along the cell's own pixels. A drag redraws the cell with the
+    dragged window and shares nothing; letting go makes it the channel's shared window, as typing does."""
+    from PySide6.QtCore import QPoint, Qt
+
+    viewer = _open(qtbot, plate_ctx, "A01", 2)
+    viewer._channel_dropdown.setCurrentText(next(c for c in viewer._crops.crops if c.lower() == "gfp"))
+    channel = viewer._channel_dropdown.currentText()
+    slider = viewer._lut_slider
+    crop = viewer._crops.crops[channel]
+    assert slider.isEnabled() and slider.extent() == (float(crop.min()), float(crop.max()))
+
+    from PySide6.QtWidgets import QStackedWidget
+    page, stack = viewer, viewer.parentWidget()                # the inspector's tab that holds the viewer, made current
+    while stack is not None and not isinstance(stack, QStackedWidget):
+        page, stack = stack, stack.parentWidget()
+    if stack is not None:
+        stack.setCurrentWidget(page)
+    window = viewer.window()
+    window.resize(max(window.width(), 520), max(window.height(), 600))
+    window.show()
+    qtbot.waitExposed(window)
+    assert slider.isVisible() and slider.width() > 100, slider.width()
+    left, right = slider._track()
+    y = slider.height() // 2
+    from review.features.scatter import cell_viewer_view as V
+    drawn = []
+    real = V._grey_with_outline
+    monkeypatch.setattr(V, "_grey_with_outline",
+                        lambda crop, window, outline: drawn.append(tuple(window)) or real(crop, window, outline))
+    qtbot.mousePress(slider, Qt.LeftButton, pos=QPoint(round(right), y))
+    qtbot.mouseMove(slider, QPoint(round(left + 0.7 * (right - left)), y))
+    dragged = slider.values()
+    assert dragged[1] < float(crop.max()), dragged                         # the high handle really moved
+    assert plate_ctx.state.image_view.get_lut(channel) is None            # nothing shared while dragging
+    assert viewer._lut_max_edit.text() == f"{dragged[1]:.1f}"
+    assert drawn and drawn[-1] == dragged                                  # the cell was redrawn with the drag
+    qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round(left + 0.7 * (right - left)), y))
+    assert plate_ctx.state.image_view.get_lut(channel) == dragged
+    assert viewer._window_note.text().startswith(f"Brightness: the shared {channel} window")

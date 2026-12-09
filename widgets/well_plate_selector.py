@@ -1277,7 +1277,12 @@ class _PlateGrid(QWidget):
             self._paint_lit(p, wr, self._lit_base(key, group_color, on_path,
                                                   traces), hovered)
         else:
-            tint = group_color if group_color is not None else QColor(c.accent)
+            # An uncoloured well is tinted with the accent where it can be picked — the accent says "actionable" —
+            # and left a neutral recess on a read-out plate (``set_report_only``), where nothing can be picked. A
+            # run plate's idle wells took the accent's faint blue and read as nearly *Processed* beside its legend
+            # (tracker row P8, ``_Docs/Markdowns/DESIGN_CRITIQUE_TRACKER.md``).
+            tint = (group_color if group_color is not None
+                    else None if self._report_only else QColor(c.accent))
             self._paint_depressed(p, wr, hovered, tint=tint)
 
         # After both painters, so a recessed well can wear it too.

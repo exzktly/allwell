@@ -174,17 +174,21 @@ def test_the_switch_and_the_page_agree(tab):
 
 
 def _press(ctx, layer):
-    """Press a segment the way a mouse does.
+    """Press a layer's tab the way a mouse does: a click on the tab's own rectangle.
 
-    ``QButtonGroup.idClicked`` reaches ``_on_clicked``, which is a different
-    entry point from ``setCurrentIndex`` — and the difference matters, because
-    both update the control's own index **before** emitting. Every test in this
-    file used to call ``set_layer`` directly, one step under the control, which
-    is how a switch that carried nothing on a real press passed all of them.
+    Every test in this file used to call ``set_layer`` directly, one step under
+    the control, which is how a switch that carried nothing on a real press
+    passed all of them. The click goes through the tab bar's own mouse handling,
+    which moves its index and emits ``currentChanged`` as a user's press does.
     """
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
     from review.features.home.sample_map.controller import SWITCH_KEY
 
-    ctx.widgets.get_or_none(SWITCH_KEY)._on_clicked(LAYERS.index(layer))
+    bar = ctx.widgets.get_or_none(SWITCH_KEY)
+    i = LAYERS.index(layer)
+    QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, bar.tabRect(i).center())
 
 
 def test_pressing_a_segment_switches_the_layer(tab):

@@ -1,7 +1,9 @@
 """The Job Queue pages' controls as specs (``ui.controls``).
 
-* The queue's header: *Recipes*, *Clear completed*, *Clear all*, *Add job*, *Stop job* and the primary *Start queue*
-  (and the empty state's own *Add job*), on :class:`~datasets.job_queue.state.QueueViewState`.
+* The queue's header: *Clear completed*, *Clear all*, *Add job* (once the queue holds a job), *Stop job* and the
+  primary *Start queue*, and the empty state's own *Add job*, on :class:`~datasets.job_queue.state.QueueViewState`.
+  Recipes are applied from *Add job*'s menu (its *From a recipe* section); the Recipes tab beside the queue manages
+  them.
 * The Recipes page's *Open the result in Review…* box, on :class:`~datasets.job_queue.state.RecipePageState`.
 * The Runs page's recipe filter, on :class:`~datasets.job_queue.state.RunsPageState`.
 
@@ -28,10 +30,6 @@ def _clear_all_reason(store) -> str | None:
 
 
 QUEUE_SPECS: dict[str, ControlSpec] = {s.id: s for s in (
-    ControlSpec(id="queue_recipes", kind=k.ACTION, label="Recipes", button=k.DEFAULT, place=_HEADER,
-                on_press=lambda store: store.press("recipes"),
-                tooltip=("Queue a saved chain of jobs on a new folder or file. Save a chain from any of its jobs' ⋯ "
-                         "menu: “Save chain as recipe…”.")),
     ControlSpec(id="queue_clear_completed", kind=k.ACTION, label="Clear completed", button=k.QUIET, place=_HEADER,
                 on_press=lambda store: store.press("clear_completed"),
                 tooltip=("Remove every finished job — succeeded, failed, cancelled or blocked. Pending and running "
@@ -40,9 +38,13 @@ QUEUE_SPECS: dict[str, ControlSpec] = {s.id: s for s in (
                 disabled=_clear_all_reason, on_press=lambda store: store.press("clear_all"),
                 tooltip=("Remove every job from the queue, waiting or finished, after asking. A job that is running "
                          "is left alone — stop it first.")),
+    # The header's Add job only once the queue holds a job: while it is empty the empty state's own Add job is the one
+    # on the page (design tracker P22), rather than the same button twice a few lines apart.
     ControlSpec(id="queue_add", kind=k.ACTION, label="Add job", button=k.DEFAULT, place=_HEADER,
+                visible=lambda store: bool(store.read("queue.has_jobs")),
                 on_press=lambda store: store.press("add"),
-                tooltip="Open a tool's page to set up a new queued job."),
+                tooltip=("Open a tool's page to set up a new queued job, or queue a saved recipe on a new folder or "
+                         "file.")),
     # Only while a job runs (ARCHITECTURE.md §8, *The pages*).
     ControlSpec(id="queue_stop", kind=k.ACTION, label=lambda store: "Stop both jobs" if int(store.read("queue.running_jobs") or 0) > 1 else "Stop job",
                 button=k.DESTRUCTIVE, place=_HEADER,
@@ -54,7 +56,9 @@ QUEUE_SPECS: dict[str, ControlSpec] = {s.id: s for s in (
                 button=k.PRIMARY, place=_HEADER,
                 on_press=lambda store: store.press("start")),
     ControlSpec(id="queue_add_empty", kind=k.ACTION, label="Add job", button=k.DEFAULT, place=_HEADER,
-                on_press=lambda store: store.press("add_empty")),
+                on_press=lambda store: store.press("add_empty"),
+                tooltip=("Open a tool's page to set up a new queued job, or queue a saved recipe on a new folder or "
+                         "file.")),
 )}
 
 

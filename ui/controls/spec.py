@@ -38,6 +38,9 @@ CHECKBOX = "checkbox"
 CHOICE = "choice"
 #: One of two to five closely related choices, labelled with nouns.
 SEGMENTED = "segmented"
+#: Which view of a page is on screen — a row of tabs (``widgets.view_tabs.ViewTabs``), never a segmented control:
+#: the design language keeps a segmented control for a value that changes what the page computes.
+TABS = "tabs"
 #: A line of text.
 TEXT = "text"
 #: A whole number in a range.
@@ -53,9 +56,9 @@ PAGE_ROW = "page_row"
 #: A command.
 ACTION = "action"
 
-KINDS = (SWITCH, CHECKBOX, CHOICE, SEGMENTED, TEXT, NUMBER, PATH, RANGE, MULTI, PAGE_ROW, ACTION)
+KINDS = (SWITCH, CHECKBOX, CHOICE, SEGMENTED, TABS, TEXT, NUMBER, PATH, RANGE, MULTI, PAGE_ROW, ACTION)
 #: The kinds that hold a value bound to state (an action and a page row hold none).
-VALUED = frozenset({SWITCH, CHECKBOX, CHOICE, SEGMENTED, TEXT, NUMBER, PATH, RANGE, MULTI})
+VALUED = frozenset({SWITCH, CHECKBOX, CHOICE, SEGMENTED, TABS, TEXT, NUMBER, PATH, RANGE, MULTI})
 
 # ── the four button kinds (``ui.buttons``, spelled here so this module stays Qt-free) ───────────────────────
 

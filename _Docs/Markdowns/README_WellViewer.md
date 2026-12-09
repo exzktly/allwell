@@ -3537,7 +3537,9 @@ hand.
 **Saved cells.** Below *Cell inclusion*, the **Saved cells** list holds every
 set saved with **Lasso cells** — on a Spatial map or a Multivariate projection,
 press Lasso cells and draw round the cells you want; they are saved as
-"Cells 1", "Cells 2", …. Each entry says how many cells it holds and where it
+"Cells 1", "Cells 2", …. Lasso cells is greyed while the plot draws no
+individual cells (before you choose features, or on a correlation matrix), and
+says so when you point at it. Each entry says how many cells it holds and where it
 was drawn; one drawn on a UMAP or t-SNE sample says so ("drawn on 2,500
 sampled cells of 61,000"), because cells the sample did not draw cannot be in
 it. Select a set to rename it in the box below the list, or **Delete** it.

@@ -8521,9 +8521,13 @@ each well's `<well>_out.zip` fingerprint at saving (`cell_overrides.well_zip_fin
 (`load_controller`, after curation) a well whose fingerprint changed or cannot
 be read makes the set's cells there *stale* (`CellSetsState.stale`), kept on disk
 and left out of every use (`usable_cells`), with `stale_summary` saying how
-many. The *Lasso cells* button (`make_lasso_button`, on Spatial's and
-Multivariate's bands) arms a `LassoSelector` on every axes carrying
-`PlottedCells`, saves the cells inside (`save_lassoed`) and disarms. Saving
+many. The *Lasso cells* button (`make_lasso_button`, in the tool row under
+Spatial's and Multivariate's figures) arms a `LassoSelector` on every axes carrying
+`PlottedCells`, saves the cells inside (`save_lassoed`) and disarms. It follows
+its figure: every `draw_event` re-decides (`follow_the_figure`), so while no axes
+carries cells — Multivariate before a feature is chosen, a correlation matrix —
+it is greyed with `NO_CELLS_DRAWN` as its tooltip and tap reason
+(`tests/test_lasso_is_greyed_until_cells_are_drawn.py`). Saving
 changes no number: a set is used as the Cell Browser's source, and **one** set
 at a time may be excluded from analysis (`set_excluded`), projected by the
 registered `saved_cells_gate` projector as `Saved_Cells_Pass` (in

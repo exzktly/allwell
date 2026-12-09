@@ -52,9 +52,7 @@ def make_lasso_button(ctx, parent, canvas_key: str, *, source: str) -> QToolButt
     from matplotlib.widgets import LassoSelector
 
     btn = buttons.mode_tool("Lasso cells", parent)
-    btn.setToolTip("Draw round cells on the plot to save them as a set of saved cells. "
-                   "Saving changes no number: use the set in the Cell Browser, or exclude "
-                   "it under Cell Gating → Saved cells.")
+    btn.setToolTip(LASSO_TIP)
     selectors: list = []
 
     def _disarm() -> None:
@@ -86,11 +84,42 @@ def make_lasso_button(ctx, parent, canvas_key: str, *, source: str) -> QToolButt
         axes = [ax for ax in (canvas.figure.axes if canvas is not None else []) if cells_of(ax)]
         if not axes:
             btn.setChecked(False)
-            ctx.notify.set_status("This plot draws no individual cells to lasso.")
+            ctx.notify.set_status(NO_CELLS_DRAWN)
             return
         for ax in axes:
             selectors.append(LassoSelector(ax, lambda verts, _ax=ax: _on_select(_ax, verts)))
         ctx.notify.set_status("Lasso armed: draw round the cells to save.")
 
     btn.toggled.connect(_toggled)
+    canvas = ctx.widgets.get_or_none(canvas_key)
+    if canvas is not None:
+        # Greyed, saying why, while the plot draws no cells — before any feature is chosen, or on a view of
+        # aggregates (design tracker P21). Every draw re-decides, so the button follows the figure on screen.
+        canvas.mpl_connect("draw_event", lambda _e: follow_the_figure(btn, canvas.figure))
+        follow_the_figure(btn, canvas.figure)
     return btn
+
+
+#: What the button does, its tooltip while enabled.
+LASSO_TIP = ("Draw round cells on the plot to save them as a set of saved cells. "
+             "Saving changes no number: use the set in the Cell Browser, or exclude "
+             "it under Cell Gating → Saved cells.")
+
+#: Why it is greyed: the plot on screen draws no individual cells.
+NO_CELLS_DRAWN = "This plot draws no individual cells to lasso."
+
+
+def follow_the_figure(btn: QToolButton, figure) -> None:
+    """Enable *btn* while *figure* has an axes drawing cells (``core/cell_picking``); greyed with the reason (tooltip,
+    and a tap on a phone: ``ui/controls/reason_tap``) while it has none. An armed lasso is left alone."""
+    from ui.controls import reason_tap
+    from ui.controls.binding import REASON_PROPERTY
+
+    if btn.isChecked():
+        return
+    draws_cells = any(cells_of(ax) for ax in figure.axes)
+    btn.setEnabled(draws_cells)
+    btn.setProperty(REASON_PROPERTY, "" if draws_cells else NO_CELLS_DRAWN)
+    btn.setToolTip(LASSO_TIP if draws_cells else f"{LASSO_TIP}\n\n{NO_CELLS_DRAWN}")
+    if not draws_cells:
+        reason_tap.watch(btn)

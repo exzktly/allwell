@@ -16,6 +16,8 @@ itself on an empty grid is decided there and nowhere a stub sees.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import types
 
 import pytest
@@ -72,7 +74,7 @@ def _panel_button(panel, text: str) -> QPushButton:
 
 def test_the_band_row_opens_the_panel_as_a_page_and_leaves_it_again(qtbot):
     rig = _rig(qtbot)
-    assert rig.button.text() == "Layout: 8 × 12 ›"
+    assert as_read(rig.button) == "Layout: 8 × 12 ›"
     assert not rig.panel.isVisible()
 
     rig.button.click()
@@ -106,7 +108,7 @@ def test_the_row_reads_the_grid_s_size(qtbot):
     rig = _rig(qtbot)
     rig.ctx.widgets.get("_heatmap_layout_rows_spin").setValue(3)
     rig.ctx.widgets.get("_heatmap_layout_cols_spin").setValue(5)
-    assert rig.button.text() == "Layout: 3 × 5 ›"
+    assert as_read(rig.button) == "Layout: 3 × 5 ›"
 
 
 def test_the_row_is_a_data_row_in_phone_layout_s_controls_sheet(qtbot):

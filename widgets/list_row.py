@@ -1,7 +1,7 @@
 """A button that opens a page, drawn as a list row: its caption on the left, its value on the right, then ›.
 
-A row that opens a page reads ``Caption: value ›`` (``Fold change: vs DMSO ›``) or ``Caption ›`` when it has no one
-value. On a band it is a band button and drawn as one. On a page of the inspector or the phone's Controls sheet the
+A row that opens a page has a caption and a value (``Fold change`` and ``vs DMSO``, or no value), which its producer
+records as two fields (``widgets.summary_button.set_summary``) and the painter reads back with ``summary_of``. On a band it is a band button and drawn as one. On a page of the inspector or the phone's Controls sheet the
 design draws it as a row of a list instead: no button face, the caption on the left in the page's ink, the current
 value on the right in the secondary ink, a › after it, a hairline under it, and the whole row taking the press.
 
@@ -27,28 +27,19 @@ from PySide6.QtWidgets import QAbstractButton, QSizePolicy
 
 from ui import theme
 
-#: What ends the text of a button that opens a page.
-CHEVRON = "›"
+from widgets.summary_button import CHEVRON, literal_ampersands, split_summary_text, summary_of
+
+__all__ = ["CHEVRON", "LIST_ROW_PROPERTY", "literal_ampersands", "split_row_text", "make_list_row", "undo_list_row",
+           "make_two_line_row"]
+
 #: The property a button carries while it is drawn as a list row.
 LIST_ROW_PROPERTY = "listRow"
 
 
-def literal_ampersands(text: str) -> str:
-    """*text* as a button's text that draws every ``&`` in it. A button reads a lone ``&`` as the mark of its shortcut
-    letter — drops it, underlines the next letter and binds Alt+that letter — so a name the user typed (a gate
-    ``A&B``, a tool ``Validate & Repair``) is doubled before it goes into one. Only the text: a tooltip reads no
-    mnemonic, and :func:`split_row_text` makes the doubled ``&`` single again for a row drawn as a list row."""
-    return (text or "").replace("&", "&&")
-
-
 def split_row_text(text: str) -> tuple[str, str]:
-    """``("Fold change", "vs DMSO")`` for ``"Fold change: vs DMSO ›"``, ``("Fit", "")`` for ``"Fit ›"``. A literal
-    ampersand, which a button's text doubles, is single again."""
-    plain = (text or "").replace("&&", "\0").replace("&", "").replace("\0", "&").strip()
-    if plain.endswith(CHEVRON):
-        plain = plain[: -len(CHEVRON)].rstrip()
-    caption, sep, value = plain.partition(": ")
-    return (caption.strip(), value.strip()) if sep else (plain, "")
+    """``("Fold change", "vs DMSO")`` for ``"Fold change: vs DMSO ›"``, ``("Fit", "")`` for ``"Fit ›"``: a row's text
+    read as caption and value, for a button no producer gave a summary (``widgets.summary_button``)."""
+    return split_summary_text(text)
 
 
 class ListRowPainter(QObject):
@@ -61,7 +52,7 @@ class ListRowPainter(QObject):
 
     def parts(self, button: QAbstractButton) -> tuple[str, str]:
         """``(caption, value)`` the button is drawn as: the caption empty when the host draws it."""
-        caption, value = split_row_text(button.text())
+        caption, value = summary_of(button)
         return (caption if self._caption else ""), value
 
     def eventFilter(self, obj, ev) -> bool:  # noqa: N802 - Qt naming

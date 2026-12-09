@@ -13,6 +13,8 @@ when the row is pressed from text specs generated from the grid
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 from PySide6.QtWidgets import QLineEdit
 
 from review.core import inspector_panels
@@ -68,7 +70,7 @@ def test_typing_a_name_renames_that_tick_and_marks_it_the_user_s(qtbot, mini_dat
     assert layout.col_labels == ["1", "10 µM", "3"]
     assert layout.col_labels_typed == [1]
     assert layout.row_labels in (None, [], ["1", "2"]) and not layout.row_labels_typed
-    assert button.text() == "Labels: 1 named ›"
+    assert as_read(button) == "Labels: 1 named ›"
 
     edit = _field(ctx, "row", 1)
     edit.setText("HeLa")
@@ -150,7 +152,7 @@ def test_the_labels_page_is_the_inspector_s_own_and_renames_through_its_specs(qt
     edit.editingFinished.emit()
     assert layout.row_labels == ["HeLa", "2"] and layout.row_labels_typed == [0]
     assert layout.col_labels == ["1", "2", "DMSO"] and layout.col_labels_typed == [2]
-    assert button.text() == "Labels: 2 named ›"
+    assert as_read(button) == "Labels: 2 named ›"
 
     edit.setText("")
     edit.editingFinished.emit()

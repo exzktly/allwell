@@ -32,6 +32,7 @@ from review.features.nanowell._subset_controls import UNSAVED_LABEL, SubsetDraft
 from ui.page_chrome import ActionRow
 from ui import theme
 from widgets.list_row import literal_ampersands
+from widgets.summary_button import set_summary
 from ui.controls.binding import Binder
 from ui.controls.build import ColumnRows, build_control
 from widgets.spin_box import DoubleSpinBox
@@ -319,9 +320,9 @@ class _ConditionRow(QWidget):
             rule = c.text()[len(label):].lstrip(": ").strip() if c.text().startswith(label) else c.text()
         except (KeyError, IndexError, TypeError, ValueError):
             label, rule = self.field_cb.currentText(), ""     # a rule half-written: the test it is of
-        # A gate's or channel's name is the user's own text: every "&" in it is drawn, not read as a shortcut mark.
-        self.summary.setText(literal_ampersands(f"{label}: {rule} {inspector_panels.CHEVRON}" if rule
-                                                else f"{label} {inspector_panels.CHEVRON}"))
+        # The label and the rule kept apart (``widgets.summary_button``): the list row draws them in its two columns,
+        # and a rule that holds ": " itself (a gate named "Ratio: A/B") is not split there (design tracker P12).
+        set_summary(self.summary, label, rule)
         # The row may cut a long rule short; the whole of it, and what a press does, on hover.
         self.summary.setToolTip(f"{label} {rule}".strip() + "\n\nEdit this condition")
 

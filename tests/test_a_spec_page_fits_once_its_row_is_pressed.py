@@ -33,11 +33,12 @@ PAGE_CHECKS = (*lc.SPEC_CHECKS, lc.clipped_text, lc.clipped_scroll_content, lc.c
 
 
 def _row(ctx, text: str):
-    """The band row whose panel opens a page and whose text starts with *text*."""
+    """The band row whose panel opens a page and whose caption starts with *text*."""
     from review.core import inspector_panels
+    from widgets.summary_button import summary_of
 
     found = [b for b in ctx.window.findChildren(QAbstractButton)
-             if inspector_panels.panel_of(b) is not None and b.text().startswith(text)]
+             if inspector_panels.panel_of(b) is not None and summary_of(b)[0].startswith(text)]
     assert found, f"no row {text!r} on the page"
     return found[0]
 

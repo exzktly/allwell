@@ -549,15 +549,15 @@ def test_a_condition_is_a_row_reading_its_rule_that_opens_its_own_page(page):
     from PySide6.QtWidgets import QLabel
 
     from review.core import inspector_service as svc
-    from widgets.list_row import split_row_text
+    from widgets.summary_button import summary_of
 
     editor = _editor(page)
     editor.add_btn.click()
     row = editor.rows[0]
-    assert split_row_text(row.summary.text()) == ("Starting cells", "≥1")
+    assert summary_of(row.summary) == ("Starting cells", "≥1")
     assert row.summary.isVisibleTo(page.window) and not row.field_cb.isVisibleTo(page.window)
     row.a_spin.setValue(3)
-    assert split_row_text(row.summary.text()) == ("Starting cells", "≥3"), "the row does not follow the rule typed"
+    assert summary_of(row.summary) == ("Starting cells", "≥3"), "the row does not follow the rule typed"
 
     row.summary.click()
     insp = svc.inspector(page)
@@ -569,7 +569,7 @@ def test_a_condition_is_a_row_reading_its_rule_that_opens_its_own_page(page):
     shown = [label.text() for label in row.findChildren(QLabel) if label.buddy() is not None
              and label.isVisibleTo(row)]
     assert shown == ["Test", "At", "Compare", "Value"], shown
-    assert split_row_text(row.summary.text())[0].startswith("Count fold change")
+    assert summary_of(row.summary)[0].startswith("Count fold change")
 
     row.remove_btn.click()
     assert editor.rows == [] and not svc.is_showing(page, row)

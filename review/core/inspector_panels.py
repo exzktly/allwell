@@ -61,6 +61,7 @@ from core.safe import swallowed
 from review.core import inspector_service
 from widgets.control_band import band_of
 from widgets.list_row import literal_ampersands
+from widgets import summary_button
 from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROOT, PANEL_ROW, ROLE_PROPERTY
 
 #: What ends a button that opens a page. Not a menu arrow: the button has no
@@ -263,30 +264,39 @@ def as_display_row(button: QWidget) -> QWidget:
     return button
 
 
-def button_text(panel: Panel) -> str:
-    """What a panel's button reads: ``Display`` for a tab's root, and for a
-    page ``Title: value ›`` — or ``Title ›`` when it has no one value."""
-    if panel.root:
-        return panel.title
+def panel_summary(panel: Panel) -> tuple[str, str]:
+    """``(title, value)`` a panel's button summarises: its title and its current value (``""`` when it has none)."""
     value = ""
     if panel.summary is not None:
         try:
             value = str(panel.summary() or "")
         except (RuntimeError, KeyError, AttributeError):
             swallowed()  # the state it reads is not built yet, or is being torn down
-    return f"{panel.title}: {value} {CHEVRON}" if value else f"{panel.title} {CHEVRON}"
+    return panel.title, value
+
+
+def button_text(panel: Panel) -> str:
+    """What a panel's button reads: ``Display`` for a tab's root, and for a
+    page ``Title: value ›`` — or ``Title ›`` when it has no one value."""
+    if panel.root:
+        return panel.title
+    return summary_button.summary_text(*panel_summary(panel))
 
 
 def refresh(button: QWidget) -> None:
-    """Re-read *button*'s value into its text."""
+    """Re-read *button*'s value: a tab's root reads its title, a page its title and value as the button's summary
+    (``widgets.summary_button``), which the band, the inspector and the phone's sheet each draw in their own form."""
     panel = panel_of(button)
     if panel is None or not shiboken6.isValid(button):
         return
-    # "&" doubled: a button reads a lone "&" as the mark of its shortcut letter, so "Colour & split" was drawn as
-    # "Colour _split" — the ampersand dropped and the space underlined.
-    text = literal_ampersands(button_text(panel))
-    if button.text() != text:
-        button.setText(text)
+    if panel.root:
+        # "&" doubled: a button reads a lone "&" as the mark of its shortcut letter, so "Colour & split" was drawn as
+        # "Colour _split" — the ampersand dropped and the space underlined.
+        text = literal_ampersands(panel.title)
+        if button.text() != text:
+            button.setText(text)
+        return
+    summary_button.set_summary(button, *panel_summary(panel))
 
 
 def refresh_all(ctx=None) -> None:

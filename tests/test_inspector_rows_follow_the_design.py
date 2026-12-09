@@ -323,7 +323,11 @@ def test_a_row_that_opens_a_page_in_the_phone_sheet_is_pressed_by_its_label(qtbo
     band.setForm(True, label_width=104, row_height=40, gap=8, rebuild=rebuild_for_sheet, host=host)
     host.show()
     _settle()
-    found = [(row, item) for row, item in band.form().rows("Data")
+    # The band's caption group (``widgets.control_band.SummaryGroup``) holds a summary's button and hands it over as
+    # its face, as the form reads it.
+    faces = [(row, item.faceButton() if callable(getattr(item, "faceButton", None)) else item)
+             for row, item in band.form().rows("Data")]
+    found = [(row, item) for row, item in faces
              if isinstance(item, QAbstractButton) and inspector_panels.panel_of(item) is not None
              and inspector_panels.panel_of(item).title == "Statistics"]
     assert found, "no Statistics row in the form"

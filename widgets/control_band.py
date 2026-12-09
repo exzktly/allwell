@@ -51,6 +51,84 @@ from widgets.control_band_form import PANEL_PROPERTY, PANEL_ROW
 from widgets.flow_layout import FlowLayout, flow_break, flow_group, sync_flow_height
 
 
+def summary_face(widget: QWidget):
+    """The button that summarises a setting in *widget* (``widgets.summary_button``): *widget* itself, or the face of
+    a picker built round one (``faceButton``), when a producer gave it a caption and a value. ``None`` otherwise."""
+    from PySide6.QtWidgets import QAbstractButton
+
+    from widgets.summary_button import has_summary
+
+    face = widget.faceButton() if callable(getattr(widget, "faceButton", None)) else widget
+    return face if isinstance(face, QAbstractButton) and has_summary(face) else None
+
+
+class SummaryGroup(QWidget):
+    """A summary button on the band: its caption above it in the label role, its value inside it (design tracker
+    P12; ARCHITECTURE.md, *The design language*: a band control has its label above it, and no button carries its
+    state in its label).
+
+    The caption follows the button's summary (``widgets.summary_button``) as its producer sets it again. A setting
+    with no one value to show ("Fit ›") has no caption, its name being the button's text; the line is reserved all the
+    same, so the band keeps its one height. The caption also stands down while a host draws the button in a form of
+    its own — the phone's Controls sheet draws a summary button as a list row (``listRow``) or as its value beside a
+    label column (``sheetValue``), each with the caption in its own column — and comes back when the host gives the
+    button back.
+
+    ``faceButton`` hands that host the button, as a picker does, so the sheet lays the group out as the button. The
+    group is shown and hidden with the control it holds, so a control its page hides leaves no empty slot."""
+
+    def __init__(self, widget: QWidget, face, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("ControlBandGroup")
+        self._face = face
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(theme.Spacing.xs)
+        self._caption = QLabel(self)
+        self._caption.setProperty("textRole", "label")
+        self._caption.setMinimumHeight(ControlBand.caption_height())
+        column.addWidget(self._caption)
+        column.addWidget(widget)
+        # One row height for every summary on the band: a picker's face is a push button, a panel's a tool button,
+        # and the two are 25 and 28 px tall under the theme, which the band's bottom alignment turned into a caption
+        # and a button sitting a few pixels lower than their neighbours'.
+        face.setMinimumHeight(max(face.minimumHeight(), ControlBand.ROW_H))
+        self._widget = widget
+        face.installEventFilter(self)
+        if widget is not face:
+            widget.installEventFilter(self)
+        # A page hides a control it has nothing to offer for; the group goes with it, or the band keeps an empty
+        # slot at its left and every control after it starts that much further in.
+        self.setHidden(widget.isHidden())
+        self.follow()
+
+    def faceButton(self):  # noqa: N802 - the picker's name, which the phone's sheet reads
+        return self._face
+
+    def caption(self) -> QLabel:
+        """The caption label above the button."""
+        return self._caption
+
+    def follow(self) -> None:
+        """Read the caption from the button's summary again."""
+        from widgets.summary_button import summary_of
+
+        caption, value = summary_of(self._face)
+        borrowed = bool(self._face.property("listRow") or self._face.property("sheetValue"))
+        text = caption if value and not borrowed else ""
+        if self._caption.text() != text:
+            self._caption.setText(text)
+        self._caption.setHidden(borrowed)
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802 - Qt naming
+        kind = ev.type()
+        if obj is self._face and kind == QEvent.DynamicPropertyChange:
+            self.follow()
+        elif obj is self._widget and kind in (QEvent.HideToParent, QEvent.ShowToParent):
+            self.setHidden(kind == QEvent.HideToParent)
+        return False
+
+
 #: Sentinel for "this band's page has not chosen a leaf yet" — distinct from
 #: ``None``, which is the page explicitly showing no leaf's controls at all.
 _NO_SLOT = object()
@@ -289,6 +367,14 @@ class ControlBand(QWidget):
             raise ValueError("add_scope needs at least one widget")
         _fit_checkboxes(widgets)
         _compact_segments(widgets)
+        face = summary_face(widgets[0]) if not label and len(widgets) == 1 else None
+        if face is not None:
+            item = SummaryGroup(widgets[0], face, self._scope_host)
+            if trailing:
+                self._trailing.append(item)
+            self._scope.addWidget(item)
+            self._restack_trailing()
+            return item
         if label:
             # The label above its control(s), in the label role (ARCHITECTURE.md §8, *The page skeleton*); the controls in a row under it.
             item = QWidget(self._scope_host)

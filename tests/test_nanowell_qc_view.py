@@ -14,6 +14,8 @@ plate, not the selection.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import json
 
 import pytest
@@ -350,7 +352,7 @@ def test_problem_chooses_one_class_and_each_opens_where_it_is_fixed(qc_page, qtb
     from review.features.nanowell import resolve_compute as rc
 
     assert problem.menu() is None
-    assert (problem.text(), queue_btn.text()) == ("Problem: not addressed ›", "Resolve: 2 timepoints")
+    assert (as_read(problem), as_read(queue_btn)) == ("Problem: not addressed ›", "Resolve: 2 timepoints")
     assert inspector_panels.press(problem)
     seg = ctx.widgets.get("_nw_binder").widget("nw_qc_problem")
     assert isinstance(seg, QComboBox)
@@ -359,7 +361,7 @@ def test_problem_chooses_one_class_and_each_opens_where_it_is_fixed(qc_page, qtb
     assert [seg.itemData(i) for i in range(seg.count())] == list(rc.PICKABLE)          # the same five, in order
     assert [seg.itemData(i, Qt.ToolTipRole) for i in range(seg.count())] == [rc.CLASSES[s].label for s in rc.PICKABLE]
     seg.setCurrentIndex(seg.findData("inconclusive"))
-    assert (problem.text(), queue_btn.text()) == ("Problem: inconclusive ›", "Resolve: 1 timepoint")
+    assert (as_read(problem), as_read(queue_btn)) == ("Problem: inconclusive ›", "Resolve: 1 timepoint")
     assert st.anchor_queue_states == ("inconclusive",)
     window = ctx.widgets.get("_nw_canvas").window()
 

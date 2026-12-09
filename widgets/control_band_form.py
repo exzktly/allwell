@@ -148,6 +148,13 @@ class _ValueOnly(QObject):
         self._prefix = f"{label}: "
 
     def value(self, text: str) -> str:
+        button = self.parent()
+        from widgets.summary_button import CHEVRON, has_summary, summary_of
+
+        if isinstance(button, QAbstractButton) and has_summary(button):
+            _caption, value = summary_of(button)
+            opens = text.rstrip().endswith(CHEVRON)
+            return (f"{value} {CHEVRON}" if value else CHEVRON) if opens else value
         if text.startswith(self._prefix):
             return text[len(self._prefix):]
         # "Fit ›": a row that opens a page and has no one value to show.
@@ -311,8 +318,11 @@ class BandForm:
         rl = row.layout()
         if not label:
             self._seat_group(item)
-        if isinstance(item, QAbstractButton) and item.property(PANEL_PROPERTY) == PANEL_ROW:
-            presser = _PressThrough(row, item)      # the whole row opens the page
+        # A summary's button may sit in the band's caption group (``widgets.control_band.SummaryGroup``), which hands
+        # it over as its face: the row is pressed through to the button either way.
+        face = item.faceButton() if callable(getattr(item, "faceButton", None)) else item
+        if isinstance(face, QAbstractButton) and face.property(PANEL_PROPERTY) == PANEL_ROW:
+            presser = _PressThrough(row, face)      # the whole row opens the page
             row.installEventFilter(presser)
         if isinstance(label, QLabel):       # the page's own caption, moved
             self._seat_caption(label, row, rl)
@@ -458,16 +468,19 @@ class BandForm:
         if item.property(PANEL_PROPERTY) == PANEL_ROW:
             # A row that opens a page: its title in the label column, the button drawn as a list row — its value
             # at the right in the secondary ink, then › — which every later ``setText`` the page makes still feeds.
-            from widgets.list_row import make_list_row, split_row_text, undo_list_row
+            from widgets.list_row import make_list_row, undo_list_row
+            from widgets.summary_button import summary_of
 
-            title, _value = split_row_text(item.text())
+            title, _value = summary_of(item)
             if not title:
                 return ""
             policy = item.sizePolicy()
             make_list_row(item, caption=False, hairline=False)
             self._undo.append(lambda i=item, p=policy: (undo_list_row(i), i.setSizePolicy(p)))
             return title
-        parts = split_labelled_text(item.text())
+        from widgets.summary_button import has_summary, summary_of
+
+        parts = summary_of(item) if has_summary(item) else split_labelled_text(item.text())
         if parts is not None:
             painter = _ValueOnly(item, parts[0])
             item.installEventFilter(painter)

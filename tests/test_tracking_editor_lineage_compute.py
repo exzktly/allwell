@@ -130,8 +130,36 @@ def test_a_lineage_taller_than_the_band_puts_the_picked_branch_in_the_middle(lay
 def test_the_hover_text_names_the_cell_the_track_and_the_time_and_how_the_track_ends_at_its_last_cell():
     layout = lc.band_layout(_links(edited_12=True), TPS, BOUNDS)
     assert lc.hover_words(layout, 11, 3.9, TPS) == "Cell 2 · track 11 · t4"
-    assert lc.hover_words(layout, 12, 4.1, TPS) == "Cell 3 · track 12 · t4 · lost · edited"
+    assert lc.hover_words(layout, 12, 4.1, TPS) == "Cell 3 · track 12 · t4 · lost · track edited"
     assert lc.hover_words(layout, 10, 2.0, TPS) == "Cell 1 · track 10 · t2 · divided"
+    marked = lc.band_layout(_links(edited_12=True), TPS, BOUNDS, edited=[("t3", 3)])
+    assert lc.hover_words(marked, 12, 2.9, TPS) == "Cell 3 · track 12 · t3 · edited here"
+    assert lc.hover_words(marked, 12, 4.0, TPS) == "Cell 3 · track 12 · t4 · lost · track edited"
+
+
+def _entry(*ops):
+    from review.features.tracking import editor_tools_compute as tc
+
+    return tc.Entry("track", tuple({"id": f"{i:032x}", **op} for i, op in enumerate(ops)), "words")
+
+
+def test_the_edited_cells_are_the_cells_this_window_s_edits_name_in_this_field_by_the_inspector_s_rule():
+    entries = [
+        _entry({"op": "cut", "cell": ["1", "t3", 3]}),                              # a track op names its cell
+        _entry({"op": "link", "parent": ["1", "t2", 1], "child": ["1", "t3", 2]}),  # a link names both ends
+        _entry({"op": "merge", "fov": "1", "timepoint": "t1", "labels": [5, 9], "into": 5}),   # a mask op its labels
+        _entry({"op": "cut", "cell": ["2", "t3", 3]}),                              # another field: not this one's
+    ]
+    assert lc.edited_cells(entries, "1") == {("t3", 3), ("t2", 1), ("t3", 2), ("t1", 5), ("t1", 9)}
+    assert lc.edited_cells(entries, "001") == lc.edited_cells(entries, "1")         # the field token is normalised
+    assert lc.edited_cells([], "1") == set()
+
+
+def test_an_edited_cell_is_marked_at_its_own_position_on_the_track_that_holds_it_and_a_removed_one_nowhere():
+    # cell 3 at t3 is track 12 at position 3; cell 1 at t2 is track 10 at 2; cell 9 at t1 is in no track (merged away)
+    layout = lc.band_layout(_links(), TPS, BOUNDS, edited=[("t3", 3), ("t2", 1), ("t1", 9), ("t5", 2)])
+    assert layout.edits == {12: (3,), 10: (2,), 11: (5,)}
+    assert lc.band_layout(_links(), TPS, BOUNDS).edits == {}
 
 
 def test_no_links_lay_out_nothing():

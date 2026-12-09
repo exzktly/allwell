@@ -17,6 +17,7 @@ from PySide6.QtCore import QPointF, Qt
 
 from review.features.tracking import editor_lineage_compute as lc
 from review.features.tracking import strip_compute as sc
+from review.features.tracking.editor_lineage_view import PITCH
 from review.features.tracking.viewer_view import link_ink
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
@@ -207,6 +208,88 @@ def test_a_cut_through_the_real_tool_splits_the_branch_off_its_lineage_at_once(p
     assert layout.lineage(root)[1] == 1                                       # root 2 is now 2 -> 7, a single row
 
 
+def _pixel(band, point) -> str:
+    return band.grab().toImage().pixelColor(round(point.x()), round(point.y())).name().upper()
+
+
+def test_an_edit_marks_the_cell_it_names_at_its_own_frame_on_its_branch_and_nowhere_else(page):
+    """A Cut of cell 3 at frame 4 names that one cell (``inspector_compute.op_cells``): the band marks frame 4 of the branch
+    the cut started, and no other cell of any track; Undo takes the mark away with the edit."""
+    band = page.editor.lineage_band()
+    assert band.band_layout().edits == {}
+    page.goto(4)
+    page.tool("Cut")
+    page.cell(20, 12)
+    page.settle(4)
+    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "no_parent", timeout=10000)   # the picture has it
+    cut = _track_at(page, 4, 3)
+    assert band.band_layout().edits == {cut: (4,)}
+    page.goto(8)                                                              # off the shaded window, so the dot is on canvas ink
+    top = lc.scroll_to_show(band.band_layout(), cut, band.top_row(), lc.VISIBLE_ROWS)   # eight rows now: bring the cut one in
+    band.scroll_bar().setValue(round(top * PITCH))
+    page.qtbot.wait(20)
+    assert 0 < band.point_of(cut, 4).y() < band.height()
+    mark = theme.Colors.accent2.upper()
+    assert _pixel(band, band.point_of(cut, 4)) == mark
+    for position in (5, 6, 7):                                                # the same branch's other cells carry no mark
+        assert _pixel(band, band.point_of(cut, position)) != mark
+    assert band.tooltip_at(QPointF(band.point_of(cut, 4))).endswith("· edited here")
+    assert "edited here" not in band.tooltip_at(QPointF(band.point_of(cut, 6)))
+    assert page.tools.undo()
+    page.qtbot.waitUntil(lambda: band.band_layout().edits == {}, timeout=10000)
+
+
+# ── full width: the axis and the key ─────────────────────────────────────────────────────────────────────────
+
+
+def test_the_slider_and_so_the_band_s_axis_run_nearly_the_whole_window_width(page):
+    """The jumps and the auto-advance switch are on a row of their own under the slider, so the slider's first and last frame
+    are nearly at the window's edges: the axis loses only the step buttons and the readout."""
+    editor = page.editor
+    for width in (1368, 1100):
+        editor.resize(width, 855)
+        page.qtbot.waitUntil(lambda w=width: editor.width() == w, timeout=5000)
+        page.qtbot.wait(20)
+        bar = editor.frame_bar()
+        slider = bar.slider
+        left = slider.mapTo(editor, slider.rect().topLeft()).x()
+        span = slider.value_x(slider.maximum()) - slider.value_x(0)
+        assert span >= 0.8 * width, (width, span)
+        assert left + slider.value_x(slider.maximum()) <= width
+        jumps = page.tools.nav.jump_button("no_parent")
+        assert jumps.mapTo(editor, jumps.rect().topLeft()).y() >= slider.mapTo(editor, slider.rect().bottomLeft()).y()
+        switch = bar.auto_switch
+        assert switch.mapTo(editor, switch.rect().topLeft()).y() >= slider.mapTo(editor, slider.rect().bottomLeft()).y()
+        band = editor.lineage_band()
+        assert band.mapTo(editor, band.rect().bottomLeft()).y() <= slider.mapTo(editor, slider.rect().topLeft()).y()
+
+
+def test_the_key_is_at_the_right_of_the_row_under_the_slider_whole_and_folds_with_the_band(page):
+    """The key takes no band height and no axis width: it is in the frame bar's second row, right of the switch, every entry
+    painted on one line, its edited mark the band's; folding the band hides it."""
+    editor = page.editor
+    band, bar = editor.lineage_band(), editor.frame_bar()
+    key = band.key
+    assert key.parentWidget() is bar.jump_row and key.isVisible()
+    switch = bar.auto_switch
+    assert key.geometry().left() >= switch.geometry().right()
+    assert key.geometry().right() <= bar.jump_row.width()
+    image = key.grab().toImage()
+    places = key.places()
+    assert [shape for shape, _rect in places] == [shape for shape, _words in band.key_entries()]
+    assert places[0][0] == "title" and places[-1][0] == "edited" and band.key_entries()[0][1] == "5 lineages"
+    assert all(rect.right() <= key.width() + 1 for _shape, rect in places)
+    edited = places[-1][1]
+    centre = QPointF(edited.left() + PITCH / 2.0, edited.center().y())
+    assert image.pixelColor(round(centre.x()), round(centre.y())).name().upper() == theme.Colors.accent2.upper()
+    try:
+        band.set_open(False)
+        assert not key.isVisible()
+    finally:
+        band.set_open(True)
+    page.qtbot.waitUntil(key.isVisible, timeout=5000)
+
+
 # ── fold ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -246,7 +329,7 @@ def _many(lineages: int = 40, frames: int = 20):
 def test_the_wheel_scrolls_the_lineages_and_a_pick_scrolls_its_lineage_into_view(qtbot):
     from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-    from review.features.tracking.editor_lineage_view import PITCH, LineageBand
+    from review.features.tracking.editor_lineage_view import LineageBand
     from widgets.styled_slider import StyledSlider
 
     window = QWidget()
@@ -275,7 +358,7 @@ def test_the_wheel_scrolls_the_lineages_and_a_pick_scrolls_its_lineage_into_view
     # lineages are stacked by the frame they start at, then by root: track 39 starts at frame 4, so it is row 39
     assert band.band_layout().branches[39].row == 39.0
     band.set_picked(tps[10], 39)
-    assert band.picked_track() == 39 and band.top_row() == 33                 # the last seven rows: 33 to 39
+    assert band.picked_track() == 39 and band.top_row() == 34                 # the last six rows: 34 to 39
     point = band.point_of(39, 10)
     assert 0 < point.y() < band.height() and band.tooltip_at(QPointF(point)) == f"Cell 39 · track 39 · {tps[10]}"
     top = band.top_row()

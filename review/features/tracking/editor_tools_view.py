@@ -245,6 +245,7 @@ class EditorTools:
         self._undo.setEnabled(self.history.can_undo())
         self._redo.setEnabled(self.history.can_redo())
         self._editor.header().set_save_state(len(self.history.done), self._refused)
+        self._editor.edits_changed(self.history.done)
 
     # ── choosing a tool ─────────────────────────────────────────────────────────────────────────────────────
 

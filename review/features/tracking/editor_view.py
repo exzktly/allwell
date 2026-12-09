@@ -474,6 +474,7 @@ class TrackEditor(QDialog):
         self._frame_bar.positionChosen.connect(self.set_position)
         lay.addWidget(self._frame_bar)
         self._band.follow_slider(self._frame_bar.slider)
+        self._frame_bar.add_trailing(self._band.key)
         self._tools = EditorTools(self)
         for pane in self._panes.values():
             pane.pressed.connect(self._tools.neighbour_press)
@@ -604,6 +605,10 @@ class TrackEditor(QDialog):
             inspector.set_open(shown)
         else:
             self._inspector.set_wanted(shown)
+
+    def edits_changed(self, entries) -> None:
+        """The tools' history changed (an edit saved, undone or redone, or forgotten): the band marks the cells it names."""
+        self._band.set_edited(editor_lineage_compute.edited_cells(entries, self.fov) if self.fov is not None else ())
 
     def lineage_band(self) -> LineageBand:
         return self._band

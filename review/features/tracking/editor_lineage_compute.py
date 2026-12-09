@@ -26,17 +26,26 @@ track it does not name falls back to :func:`links_fate`, which can say only ``di
 **Inks.** A cell's segment of its branch is inked by what the pictures outline it in: its link state
 (``link_state_compute``), so a branch that starts with no parent or ends with no daughter has a loose end in that state's ink,
 or its track's palette colour in the header's *Track* mode.
+
+**Edited cells.** A cell is marked at its own frame on its own branch when one of this window's saved edits names it: the
+same edits, and the same rule for which cells an edit names (``inspector_compute.op_cells``), as the inspector's *Edits to
+this cell*. :func:`edited_cells` reads them from the editor's history; :func:`band_layout` places each one on the track that
+holds the cell now (:func:`place_edits`), so a Cut's mark is on the branch the cut started. A cell an edit removed (an Erase, the cells a Merge
+folded into another) is in no track and has no mark. ``Branch.edited`` is the per-track ``track_edited`` of the links,
+which also counts corrections saved before this window opened; the band says it in the hover text only.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
 
+from domain.image_identity import normalize_fov
 from review.features.tracking import link_state_compute as states
+from review.features.tracking.inspector_compute import op_cells
 
 #: How a branch's end is drawn, by fate: the shape of the Lineage view's mark (``renderer.END_MARKS``: ``>``, ``s``, ``x``,
 #: ``|``), in the order its legend lists them. A track that divided ends in its connector and has no mark.
@@ -50,7 +59,7 @@ FATE_WORDS = {"present_at_end": "present at the end", "left_field": "left the fi
               "before_gap": "ends before a gap", DIVIDED: "divided"}
 
 #: Rows of the band on show at once; more lineages scroll.
-VISIBLE_ROWS = 7
+VISIBLE_ROWS = 6
 
 
 @dataclass(frozen=True)
@@ -76,7 +85,8 @@ class BandLayout:
     from ``first - 0.5`` to ``last + 0.5`` and a daughter starts where her mother's branch ends. ``connectors`` are segments
     ``(x0, row0, x1, row1)``; ``lineages`` is ``(root, first row, rows)`` from the top. ``cells`` is ``{track: {position:
     label}}``, ``track_of`` the reverse, and ``loose`` ``{track: {position: link state}}`` for the cells not linked both ways
-    (the only ones a branch is not inked ``linked`` at).
+    (the only ones a branch is not inked ``linked`` at). ``edits`` is ``{track: (position, …)}``, the cells of the track that
+    one of this window's saved edits names (:func:`edited_cells`).
     """
 
     branches: dict = field(default_factory=dict)
@@ -86,6 +96,7 @@ class BandLayout:
     cells: dict = field(default_factory=dict)
     track_of: dict = field(default_factory=dict)
     loose: dict = field(default_factory=dict)
+    edits: dict = field(default_factory=dict)
 
     def lineage(self, root: int) -> tuple[int, int] | None:
         """``(first row, rows)`` of the lineage rooted at *root*."""
@@ -203,14 +214,21 @@ def place_lineage(root: int, daughters: Mapping[int, Sequence[int]]) -> tuple[di
     return row, leaves, forks
 
 
+def edited_cells(entries: Sequence, fov: str) -> set[tuple[str, int]]:
+    """``{(timepoint, label)}`` of field *fov*'s cells that one of *entries* (the editor's saved edits,
+    ``editor_tools_compute.Entry``) names, by the inspector's rule (``inspector_compute.op_cells``)."""
+    want = normalize_fov(fov)
+    return {(tp, label) for entry in entries for op in entry.ops for f, tp, label in op_cells(op) if f == want}
+
+
 def band_layout(links: pd.DataFrame, timepoints: Sequence[str], bounds: Mapping[str, tuple[str, str]],
-                fates: Mapping[int, str] | None = None) -> BandLayout:
+                fates: Mapping[int, str] | None = None, edited: Iterable[tuple[str, int]] = ()) -> BandLayout:
     """The :class:`BandLayout` of every lineage of one field's effective *links* over the field's *timepoints*.
 
     Each lineage is placed by :func:`place_lineage`, which is ``layout_lineage``'s walk on plain dicts: ``layout_lineage``
     itself reads its table row by row through pandas, about a millisecond a lineage, which on a field of a hundred lineages
     is a delay a person sees after every edit. ``tests/test_tracking_editor_lineage_compute.py`` holds the two to the same
-    rows and connectors.
+    rows and connectors. *edited* is :func:`edited_cells`: each that is in a track now becomes a mark in ``edits``.
     """
     rows = _positioned(links, timepoints)
     table = track_rows(links, timepoints, fates)
@@ -249,7 +267,22 @@ def band_layout(links: pd.DataFrame, timepoints: Sequence[str], bounds: Mapping[
                                       rows["nucleus_id"].astype("int64").tolist()):
         cells.setdefault(track, {})[position] = label
         track_of[(position, label)] = track
-    return BandLayout(branches, tuple(connectors), tuple(lineages), offset, cells, track_of, _loose(rows, links, bounds))
+    return BandLayout(branches, tuple(connectors), tuple(lineages), offset, cells, track_of, _loose(rows, links, bounds),
+                      place_edits(track_of, timepoints, edited))
+
+
+def place_edits(track_of: Mapping[tuple[int, int], int], timepoints: Sequence[str],
+                edited: Iterable[tuple[str, int]]) -> dict[int, tuple[int, ...]]:
+    """``{track: (position, …)}`` of the *edited* cells (:func:`edited_cells`) that a track holds, by ``BandLayout.track_of``;
+    a cell in no track (an edit removed it) is left out."""
+    position_of = {str(t): i for i, t in enumerate(timepoints)}
+    edits: dict[int, set[int]] = {}
+    for timepoint, label in edited:
+        position = position_of.get(str(timepoint))
+        track = track_of.get((position, int(label))) if position is not None else None
+        if track is not None:
+            edits.setdefault(track, set()).add(position)
+    return {track: tuple(sorted(at)) for track, at in edits.items()}
 
 
 # ── what the band says and where it scrolls ──────────────────────────────────────────────────────────────────
@@ -261,7 +294,8 @@ def count_words(lineages: int) -> str:
 
 def hover_words(layout: BandLayout, track: int, position: float, timepoints: Sequence[str]) -> str:
     """The tooltip of the branch of *track* at *position*: ``Cell 5 · track 6 · 02h00m``, with how the track ends when the
-    pointer is at its last cell, and a word when a correction touched it."""
+    pointer is at its last cell, and a word when an edit of this window names that cell (``edited here``) or, failing that,
+    a correction touched the track (``track edited``)."""
     near = layout.cell_near(track, position)
     branch = layout.branches.get(track)
     if near is None or branch is None:
@@ -270,8 +304,10 @@ def hover_words(layout: BandLayout, track: int, position: float, timepoints: Seq
     words = f"Cell {label} · track {track} · {timepoints[at] if 0 <= at < len(timepoints) else at}"
     if at == branch.last and branch.fate in FATE_WORDS:
         words += f" · {FATE_WORDS[branch.fate]}"
-    if branch.edited:
-        words += " · edited"
+    if at in layout.edits.get(track, ()):
+        words += " · edited here"
+    elif branch.edited:
+        words += " · track edited"
     return words
 
 

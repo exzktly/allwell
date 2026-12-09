@@ -41,6 +41,10 @@ EXEMPT: dict[tuple[str, str], str] = {
     ("ui/phone_shell.py", "_rescale_font"): "phone layout restoring a font it scaled, to the half point",
     ("widgets/empty_state.py", "_pin_text_heights"): "a font built only to measure two lines of the title's height",
     ("analyze/log_pane.py", "_build_log"): "the log is a QPlainTextEdit, which the textRole rules do not reach",
+    ("review/features/tracking/editor_items_view.py", "_pill_face"): "an IdPill's id, a QGraphicsSimpleTextItem the "
+        "item paints on its own pill inside the track editor's picture: the textRole rules do not reach a graphics item",
+    ("review/features/tracking/editor_lineage_view.py", "_painter_fonts"): "the lineage band's painter fonts (key, title, "
+        "track ids) for text it paints itself in paintEvent, in the type scale's sizes: no label is built",
     ("widgets/menu_marks.py", "mark_current"): "a menu entry's own font, the current one bold: a QAction, which the "
                                                 "textRole rules do not reach",
 }

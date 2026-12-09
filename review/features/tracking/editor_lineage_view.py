@@ -109,13 +109,7 @@ class LineageBand(QFrame):
         self._bar = QScrollBar(Qt.Vertical, self)
         self._bar.setFocusPolicy(Qt.NoFocus)
         self._bar.valueChanged.connect(self._whole_rows)
-        self._font = QFont(self.font())
-        self._font.setPixelSize(theme.Typography.caption_size)
-        self._title_font = QFont(self.font())
-        self._title_font.setPixelSize(theme.Typography.body_size)
-        self._id_font = QFont(theme.Typography.family_mono)
-        self._id_font.setStyleHint(QFont.Monospace)
-        self._id_font.setPixelSize(theme.Typography.small_size)
+        self._font, self._title_font, self._id_font = self._painter_fonts()
         self._key_places: list[tuple[str, QRectF]] = []
         self._head: float | None = None
         self._foot: float | None = None
@@ -138,6 +132,18 @@ class LineageBand(QFrame):
         self.setVisible(self._open)
 
     # ── what the editor sets ────────────────────────────────────────────────────────────────────────────────
+
+    def _painter_fonts(self) -> tuple[QFont, QFont, QFont]:
+        """``(key, title, track id)`` faces the band paints its own text in, at the type scale's caption, body and small
+        sizes; the ids in the mono face. No label is built: the text roles do not reach a painter."""
+        key = QFont(self.font())
+        key.setPixelSize(theme.Typography.caption_size)
+        title = QFont(self.font())
+        title.setPixelSize(theme.Typography.body_size)
+        ids = QFont(theme.Typography.family_mono)
+        ids.setStyleHint(QFont.Monospace)
+        ids.setPixelSize(theme.Typography.small_size)
+        return key, title, ids
 
     def follow_slider(self, slider) -> None:
         """Take the time axis from *slider* (a ``StyledSlider``), and repaint whenever it moves or changes width."""

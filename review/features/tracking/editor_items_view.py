@@ -80,16 +80,21 @@ class ImageEdge(QGraphicsRectItem):
         self.setVisible(width > 0 and height > 0)
 
 
+def _pill_face(font: QFont) -> QFont:
+    """*font* at the caption size: the face an IdPill paints its id in (a graphics item the text roles do not reach)."""
+    face = QFont(font)
+    face.setPixelSize(theme.Typography.caption_size)
+    return face
+
+
 class IdPill(QGraphicsRectItem):
     """A cell's id: the text ink on a dark pill edged in *ink*, a fixed size on screen, at the top right of the cell."""
 
     def __init__(self, text: str, ink: str, font: QFont, *, beside: bool = False) -> None:
         super().__init__()
         self._text, self._ink, self._beside = text, ink, beside
-        face = QFont(font)
-        face.setPixelSize(theme.Typography.caption_size)
         self._label = QGraphicsSimpleTextItem(text, self)
-        self._label.setFont(face)
+        self._label.setFont(_pill_face(font))
         self._label.setBrush(QColor(theme.Colors.text_primary))
         box = self._label.boundingRect()
         pad = theme.Spacing.xs / 2

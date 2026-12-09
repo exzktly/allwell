@@ -412,6 +412,11 @@ a subagent:
 3. **Two check-ins with no growth means it is hung.** Kill it by PID, say so,
    and re-run it once. A crashed worker is a finding to report with its
    output, not noise to re-run past: name the test that was running on it.
+   `scripts/test.sh` writes a JUnit report on every run
+   (`${TMPDIR:-/tmp}/allwell-test-reports/<lane>-last.xml`, path printed on
+   stderr), which names it even when the summary never printed; stopping a
+   hung run with `kill -INT <pytest PID>` lets pytest write that report.
+   Check `dmesg` for the out-of-memory killer before blaming the named test.
    Reproduce the hang alone before explaining it (*Measure before attributing
    a cause*, below).
 4. **Re-arm until the work is done, then delete the trigger.** A check-in that

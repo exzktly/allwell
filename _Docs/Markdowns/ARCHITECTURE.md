@@ -26880,11 +26880,25 @@ help while `qtbot` still holds the app).
    fixtures, and a module fixture that ran a whole nanowell plate otherwise
    extracted into the shared default. The same collision is what two lanes run side by side used to hit. CI
    gates on the JUnit report, which the controller writes from every worker's
-   results.
+   results. A local run writes one as well: unless the caller passes its own
+   `--junitxml`, `scripts/test.sh` writes
+   `${TMPDIR:-/tmp}/allwell-test-reports/<lane>-last.xml` (or
+   `$ALLWELL_TEST_REPORT`) and names the path on stderr, because the log's own
+   summary is the first thing lost when a run ends badly — a pytest
+   INTERNALERROR after a worker crash suppressed it, and a run stopped with
+   Ctrl-C prints only what it reached. The report records each crashed worker
+   as a failure of the test it was running ("worker 'gw0' crashed while running
+   …").
 
    A worker that crashes takes its file down with it ("node down: Not properly
    terminated"), and the controller can then hang at 99 % waiting on it, so a
-   crash a serial run survives by luck is a stopped lane here. The one seen was
+   crash a serial run survives by luck is a stopped lane here. A crash is not
+   always the test's own doing: the kernel's out-of-memory killer ends a worker
+   that has grown past the container's memory limit, and `dmesg` then names the
+   killed process and its resident size (fast-lane workers have been seen at
+   3.8 and 4.6 GB when it struck). The test the report names is then only the
+   one that happened to be running, and it passes alone; check `dmesg` before
+   reading anything into the name. The one seen was
    the widget reaper (rule 7) deleting the Analyze pane while the pre-run
    coverage scan's daemon thread (`aw-preflight-scan`) was emitting its answer
    to it; the faulthandler stack in the boot log showed both threads. So the

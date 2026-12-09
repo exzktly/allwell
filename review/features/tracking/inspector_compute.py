@@ -455,8 +455,13 @@ def build_cell(
 # ── the frame as a whole ────────────────────────────────────────────────────────────────────────────────────
 
 NO_EDITS = "No edits in this window yet."
-#: The problem rows' labels: each counts cells (or divisions), so each is plural.
-PROBLEM_WORDS = {psc.NO_PARENT: "Cells with no parent", psc.NO_DAUGHTER: "Cells with no daughter", psc.DIVISION: "Divisions"}
+#: The problem rows' labels: each is plural and names what it counts. The first two count cells; *Divisions ahead* counts
+#: division events (a mother where she divides, ``problem_search_compute``'s division search) from this frame on, not the
+#: cells in a division the link-state row above counts (row U81).
+PROBLEM_WORDS = {psc.NO_PARENT: "Cells with no parent", psc.NO_DAUGHTER: "Cells with no daughter", psc.DIVISION: "Divisions ahead"}
+#: The *Cells by link state* rows' labels: the state's words, except the division's, which says that the row counts cells (a
+#: mother where she divides and the two daughters where they appear), so it is not read as a count of divisions (row U81).
+COUNT_WORDS = {**states.WORDS, states.DIVISION: "In a division"}
 
 
 def saved_words(edits: int, reading: bool) -> str:
@@ -486,7 +491,7 @@ def build_summary(
     tps = list(timepoints)
     here = tps.index(timepoint) if timepoint in tps else 0
     counts = tuple(
-        CountLine(state, states.WORDS[state], tuple(sorted(n for n, s in cell_states.items() if s == state)))
+        CountLine(state, COUNT_WORDS[state], tuple(sorted(n for n, s in cell_states.items() if s == state)))
         for state in states.STATES)
     ahead = tuple(ProblemLine(kind, PROBLEM_WORDS[kind], sum(1 for i, _n in problems.get(kind, ()) if i >= here))
                   for kind in psc.KINDS)

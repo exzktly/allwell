@@ -211,7 +211,7 @@ def test_jump_buttons_count_the_field_and_name_their_key(qtbot, tmp_path):
     assert [nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
         "Orphans · 1", "Ends · 3", "Splits · 2"]     # 9 is born late; 7, 8 and 9 end early; 2 and 3 divide
     division = nav.jump_button("division")
-    assert division.toolTip().endswith("2 in this field. Key: 3.")
+    assert division.toolTip().endswith("The count is of the whole field: 2 divisions. Key: 3.")
     assert page.editor.findChildren(KbdHint) == []
     row = page.editor.frame_bar().jump_row
     row.fit()

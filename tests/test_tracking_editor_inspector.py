@@ -385,11 +385,11 @@ def test_with_nothing_picked_the_counts_by_link_state_are_the_editors_own_cell_s
         by_state.setdefault(state, []).append(label)
     assert {c.state: list(c.labels) for c in summary.counts if c.count} == {k: sorted(v) for k, v in by_state.items()}
     assert [(c.word, c.count) for c in summary.counts] == [
-        ("Linked", 4), ("No parent", 0), ("No daughter", 1), ("No parent, no daughter", 0), ("Division", 0)]
+        ("Linked", 4), ("No parent", 0), ("No daughter", 1), ("No parent, no daughter", 0), ("In a division", 0)]
     assert sum(c.count for c in summary.counts) == summary.cells == len(rig.editor.cell_states()) == 5
     for state in states.STATES:
         assert rig.inspector.value_text(f"count:{state}") == str(len(by_state.get(state, [])))
-        assert rig.inspector.button(view.COUNT_PREFIX + state).text() == states.WORDS[state]
+        assert rig.inspector.button(view.COUNT_PREFIX + state).text() == ic.COUNT_WORDS[state]
         assert rig.inspector.button(view.COUNT_PREFIX + state).isEnabled() is bool(by_state.get(state))
 
 
@@ -418,7 +418,7 @@ def test_the_summary_counts_the_problems_from_here_to_the_end_as_plain_numbers_a
     summary = rig.ready()
     assert [(p.kind, p.count) for p in summary.problems] == [(psc.NO_PARENT, 0), (psc.NO_DAUGHTER, 2), (psc.DIVISION, 1)]
     # 7 ends at index 5 and 8 at 6 (the two cells with no daughter); 3 divides at 7 into 5 and 6; nothing starts without a parent
-    assert [p.word for p in summary.problems] == ["Cells with no parent", "Cells with no daughter", "Divisions"]
+    assert [p.word for p in summary.problems] == ["Cells with no parent", "Cells with no daughter", "Divisions ahead"]
     assert [rig.inspector.value_text(f"problem:{k}") for k in psc.KINDS] == ["0", "2", "1"]
     assert not [n for n in rig.inspector.button_names() if "Problem" in n]     # numbers: the frame bar's Jump to is the action
     assert "Cells with no daughter" in rig.inspector.texts() and "Cell with no daughter" not in rig.inspector.texts()

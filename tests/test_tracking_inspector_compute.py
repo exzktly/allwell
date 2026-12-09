@@ -253,7 +253,7 @@ def test_the_summary_counts_the_cells_by_link_state_in_the_legends_order_with_th
     cell_states = {1: states.NEITHER, 2: states.NO_DAUGHTER, 3: states.NO_PARENT, 4: states.NEITHER, 5: states.NO_DAUGHTER}
     summary = ic.build_summary("t1", TPS, cell_states, [7, 6], {}, 0)
     assert [(c.word, c.count, c.labels) for c in summary.counts] == [
-        ("Linked", 2, (1, 4)), ("No parent", 1, (3,)), ("No daughter", 2, (2, 5)), ("No parent, no daughter", 0, ()), ("Division", 0, ())]
+        ("Linked", 2, (1, 4)), ("No parent", 1, (3,)), ("No daughter", 2, (2, 5)), ("No parent, no daughter", 0, ()), ("In a division", 0, ())]
     assert (summary.frame, summary.frames, summary.cells, summary.lost) == (2, 4, 5, (6, 7))
     assert sum(c.count for c in summary.counts) == summary.cells
 
@@ -262,7 +262,7 @@ def test_the_summarys_problems_are_those_at_or_after_the_frame_shown_and_edits_a
     problems = {psc.NO_PARENT: [(0, 1), (2, 5), (3, 6)], psc.NO_DAUGHTER: [(1, 2)], psc.DIVISION: []}
     summary = ic.build_summary("t2", TPS, {1: states.NEITHER}, [], problems, 2)
     assert [(p.kind, p.word, p.count) for p in summary.problems] == [
-        (psc.NO_PARENT, "Cells with no parent", 2), (psc.NO_DAUGHTER, "Cells with no daughter", 0), (psc.DIVISION, "Divisions", 0)]
+        (psc.NO_PARENT, "Cells with no parent", 2), (psc.NO_DAUGHTER, "Cells with no daughter", 0), (psc.DIVISION, "Divisions ahead", 0)]
     assert summary.saved == "2 edits this session, all saved."
     assert ic.saved_words(1, True) == "1 edit this session, all saved. Measuring the edited cells…"
     assert ic.saved_words(0, True) == ic.NO_EDITS

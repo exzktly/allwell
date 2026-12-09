@@ -48,12 +48,25 @@ JUMP_TIPS = {
     psc.NO_DAUGHTER: "Jump to the next cell with no daughter, from this frame forward (the field's last frame is exempt).",
     psc.DIVISION: "Jump to the next cell that divides, from this frame forward.",
 }
+#: What each jump's count counts, singular and plural, for its tooltip: the count is of the whole field, whatever frame is on
+#: show, and the division's is of divisions, not of the cells in them (row U81).
+JUMP_COUNTED = {
+    psc.NO_PARENT: ("cell with no parent", "cells with no parent"),
+    psc.NO_DAUGHTER: ("cell with no daughter", "cells with no daughter"),
+    psc.DIVISION: ("division", "divisions"),
+}
 AUTO_ADVANCE_TIP = ("After a Link is saved, step to the next frame and pick the linked cell's daughter there as the next child, "
                     "if it has exactly one. Off when the window opens.")
 
 
+def jump_tip(kind: str, count: int) -> str:
+    """A jump button's tooltip: where it goes, what its count counts in the whole field, and its key."""
+    noun = JUMP_COUNTED[kind][0 if count == 1 else 1]
+    return f"{JUMP_TIPS[kind]} The count is of the whole field: {count} {noun}. Key: {JUMP_DIGITS[kind]}."
+
+
 def jump_text(kind: str, count: int) -> str:
-    """A jump button's label: its kind and how many cells of it the field holds (``Orphans · 3``)."""
+    """A jump button's label: its kind and how many of it the whole field holds (cells, or divisions for *Splits*) (``Orphans · 3``)."""
     return f"{JUMP_LABELS[kind]} \u00b7 {count}"
 
 
@@ -98,7 +111,7 @@ class Navigator:
         for kind, button in self._jumps.items():
             count = len(psc.problem_cells(kind, links, editor._bounds, timepoints, editor.fov)) if editor.fov else 0
             button.setText(jump_text(kind, count))
-            button.setToolTip(f"{JUMP_TIPS[kind]} {count} in this field. Key: {JUMP_DIGITS[kind]}.")
+            button.setToolTip(jump_tip(kind, count))
         editor.frame_bar().jumps_relabelled()
 
     def auto_advance_button(self):

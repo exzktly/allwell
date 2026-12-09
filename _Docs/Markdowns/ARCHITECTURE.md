@@ -18207,7 +18207,7 @@ the same button. In the 280 px column (264 px inside the footer's margins) the l
 the jumps are named by what they find in a word (*Orphans*, *Ends*, *Splits*; each tooltip says it in full) and the row is built with the theme's tightest
 gutter, `Spacing.xs`, so with the app's theme the three jumps and the ⋯ need 261 px. When `Navigator.count_jumps` writes the counts into the jumps' texts it calls
 `FrameBar.jumps_relabelled`, which fits the line again and lays it out at once, since a wider label the row has not re-measured is squeezed under its own
-width rather than sent to the ⋯. Each jump's text is its kind and how many cells of it the field holds (*Orphans · 1*,
+width rather than sent to the ⋯. Each jump's text is its kind and how many of it the whole field holds, cells or (for *Splits*) divisions (*Orphans · 1*,
 `editor_nav_view.jump_text`, counted by `Navigator.count_jumps` once per reading of the links), and its tooltip ends with its key; the keys are not drawn beside
 the jumps. `TrackEditor._home_jumps` moves the row on `CellInspector.openChanged`: with the inspector folded it goes back to the right end of the frame bar's one
 row (`FrameBar.set_jumps_inline`), where it costs no height, and returns to the footer when the inspector opens. The rectangles come from the Qt-free
@@ -18360,8 +18360,13 @@ links flow on one line across the card under it. *Copy values* sits in a foot un
 at the right as the Properties panel's commands are, shown while a cell is on show. Every count in the summary is a `number` label at the
 right edge of its card (`CellInspector._count_row`, a row across the card), so the counts of *Cells by link state* and *Problems ahead*
 stand in one column; the problems are plain numbers, labelled in the plural (`inspector_compute.PROBLEM_WORDS`: *Cells with no parent*,
-*Cells with no daughter*, *Divisions*), because the jumps in the inspector's footer are the action that goes to them, and *Problems ahead* has the
-reach written under its title, since a section's title is one line in the column. The cells lost from the previous frame are quiet
+*Cells with no daughter*, *Divisions ahead*), because the jumps in the inspector's footer are the action that goes to them, and *Problems ahead* has the
+reach written under its title, since a section's title is one line in the column. Three counts concern divisions, and each label names
+what it counts: the *Cells by link state* row reads *In a division* (`inspector_compute.COUNT_WORDS`; cells in the division state on this
+frame, a mother where she divides and each daughter where she appears), *Divisions ahead* counts division events (mothers) from this frame
+to the field's end, and the *Splits* jump counts division events in the whole field, which its tooltip says
+(`editor_nav_view.jump_tip`: *The count is of the whole field: 2 divisions.*; the other two jumps' tooltips name cells the same way). The
+cell card and every key keep the state's own word, *Division*. The cells lost from the previous frame are quiet
 buttons (`cell 7`, `InspectorLost_<label>`) that step to that cell in the previous frame (`SummaryState.lost_timepoint`).
 
 **The key to the colors** has two homes and one decision. `editor_legend_compute.legend_entries(by_track, peeking, ghosts)` (Qt-free)

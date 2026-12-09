@@ -247,21 +247,11 @@ def _activate_statistics(ctx) -> None:
         refresh_stats_test_inputs, stats_sync_from_app, stats_update_tp_menu,
         stats_refresh_fov_indicator,
     )
-    # **The rail keeps the shared well picker here, but only outside a split.**
-    # Statistics owns no sidebar section: its comparison-group editor is part of
-    # the page, and the rail's one picker exists so that a plate on it always
-    # means the same thing. On a single pane there is nothing else competing for
-    # it, so showing the shared frame costs no ambiguity — the rail selects
-    # wells to plot, as it does on every other page, and the page's own map
-    # paints groups. Leaving it empty was the alternative and it read as an
-    # unfinished screen.
-    #
-    # In Split View this is exactly what must not happen: the other pane has a
-    # claim on the rail, and taking it for a tab that has no section is the
-    # ambiguity the editor was moved off the rail to remove.
-    if not ctx.runtime.split.active:
-        ctx.widgets.get("_sidebar_main_frame").setVisible(True)
-        ctx.coordinator.refresh_sidebar_map()
+    # No rail frame and no rail picker: the page has its own plate, which
+    # paints wells into comparison groups, and the tests read the groups, never
+    # the rail's selection. A second plate of the same size beside it, selecting
+    # wells nothing on this page reads, left two identical instruments and
+    # nothing to say which drove what (design tracker P7).
     # Auto-populate from rep-sets on first visit
     if not ctx.state.stats.groups and ctx.widgets.has("_stats_grp_inner"):
         stats_sync_from_app(ctx)
@@ -1236,8 +1226,8 @@ def _features() -> list[FeatureDescriptor]:
         FeatureDescriptor(name="Plotting", group="Analysis", on_phone=True, icon="line-chart"),
         FeatureDescriptor(
             name="Statistics", group="Analysis", on_phone=True, icon="sigma", build=_build_stats,
-            # No ``rail_sections``: Statistics shows the main frame itself, and
-            # only outside Split View — see ``_activate_statistics``.
+            # No ``rail_sections``: its own plate assigns the comparison
+            # groups, so the rail shows no picker here (``_activate_statistics``).
             states=(StateSpec("stats", _state_stats),),
             on_activate=_activate_statistics,
             on_channel_changed=_channel_stats,
@@ -1386,7 +1376,11 @@ def _features() -> list[FeatureDescriptor]:
         ),
         FeatureDescriptor(
             name="Batch Export", group="Output", on_phone=False, icon="boxes",
-            rail_sections=_MAIN, build=_build_batch_export,
+            # No ``rail_sections``: each export's own plate assigns its groups,
+            # and an export reads those groups, never the rail's selection
+            # (``base_panel`` swaps the selection out while it collects), so a
+            # rail picker here would select wells nothing reads.
+            build=_build_batch_export,
             sheet="review.features.batch_export._group_card_qss",
             on_activate=_activate_batch_export,
         ),

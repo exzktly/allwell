@@ -326,3 +326,19 @@ def test_two_plot_panes_share_one_picker(loaded_app):
 
     assert _plate_shown(app, "_sidebar_main_frame")
     assert len(_shown_plates(app)) == 1
+
+
+@pytest.mark.slow
+def test_a_page_with_its_own_assignment_plate_shows_no_rail_picker(loaded_app):
+    """Design tracker P7. Statistics and Batch Export each paint wells into groups
+    on a plate of their own, and neither reads the rail's selection; a rail picker
+    beside it was a second plate of the same size selecting wells nothing on the
+    page reads. The rail shows none there, and still shows one on a page that does
+    read it, before and after, so the hide is the page's and not a stale state."""
+    app = loaded_app
+    seen = {}
+    for page in ("Plotting", "Statistics", "Multivariate", "Batch Export", "Spatial"):
+        app._notebook.setCurrentByName(page)
+        seen[page] = len(_shown_plates(app))
+    assert seen == {"Plotting": 1, "Statistics": 0, "Multivariate": 1,
+                    "Batch Export": 0, "Spatial": 1}, seen

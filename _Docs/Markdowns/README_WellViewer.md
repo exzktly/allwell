@@ -4678,7 +4678,10 @@ the next.
   own page** rather than in the sidebar: a click there does not select a well,
   it paints one into a comparison group, and a sidebar that showed that plate
   only while the Statistics pane had the focus would leave you adding empty
-  groups beside a picker that was quietly doing something else. Each
+  groups beside a picker that was quietly doing something else. On
+  **Statistics** and **Batch Export** the sidebar shows no well picker at all:
+  each page's own plate decides which wells go into which group, and nothing on
+  either page reads the sidebar's selection. Each
   pane keeps its own row of page tabs at its top, so a page's sub-tabs stay
   where its content is and either side can be switched without focusing it
   first. It needs a second tab to show something; a tab can't be split against

@@ -18147,6 +18147,27 @@ buttons and keys (digits 1 to 3), the *focus* cell a jump sets (read by `selecte
 or auto-advanced frame lands, the one-frame-forward lost-cells sentence, and the auto-advance toggle (per window, not persisted) that `EditorTools._advance` reads. The searches are
 the Qt-free `problem_search_compute.py` over the effective links and the field bounds (created cells already have a link row from `track_store`); a search never wraps.
 
+The **cell inspector** is a 280 px column (`ui.theme.Metrics.cell_inspector_w`) that reads the editor and never writes to it except through
+the editor's own navigator and history. `inspector_compute.py` (Qt-free) assembles three states from hand-passable inputs: `SummaryState` (nothing
+picked: the frame's cell counts per link state, the problems from here to the end of the field, lost cells, the edits made in this window and
+whether they are saved), `CellState` (identity, lineage as `Chip`s, the measurements as `Measure` lines, the status words, the edits to the
+cell as `EditLine`s) and `PairState` (Swap: each cell's parent now and after; Merge: both areas and the merged area). `_inspector_reads.py`
+holds the one read, `read_frame_rows`, which loads the effective rows of one field-frame and lays the mask plan's own measurements
+(`MaskPlan.measured`) over them, so a reshaped or created cell shows the area it was re-measured at whether or not the row cache has been
+re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A value that was
+not measured reads `not measured`, never `0`, with the projector's reason (`unmeasured`, `shortfalls`, `neighbours_unmeasured`) in its tooltip
+and written under the figures. `editor_inspector_view.py::CellInspector` builds the widget from a state (`show_summary`, `show_cell`,
+`show_pair`, or `show_state`) with `FormGrid`, `CollapsibleSection` (per-channel max, min and std are folded), `StatusChip` and
+theme tokens, and emits `jump_requested(timepoint, label)`, `problem_requested(kind)`, `summary_requested()` and `undo_requested(edit key)`.
+`attach_inspector(editor)` builds one, keeps it as `editor.cell_inspector`, and feeds it from the editor's signals (`frameShown`,
+`inspectionChanged`, the tools' picks and mode) without placing it: the editor's layout puts the widget where it wants it, and the legend is
+a part (`CellInspector.legend()`, `set_legend_in_summary`) a layout can mount elsewhere. The collapse toggle (`panel-right-open` /
+`panel-right-close`) persists as the app setting `tracking/editor_inspector_open`. The editor carries two lines for it: `inspectionChanged`
+(emitted at the end of every strip update) and `hover_label()`. A hovered cell is a preview headed *Hovering*; a picked cell wins over it.
+Lineage chips, count buttons and the *Next* button go through `Navigator.go_to(timepoint, label, note)`, the step a jump takes, and *Undo*
+beside an edit goes through `History.withdraw` (`EditorTools.undo_entry`), which moves that edit, wherever it is among the saved ones, to the
+undone side.
+
 The tools are `editor_tools_view.py::EditorTools` (built into the tool row and given the canvas's presses, double-clicks and keys)
 over the pure `editor_tools_compute.py` (`TOOLS`, `SHORTCUTS`, `HINTS`, `snap_vertex`, `cell_at`, `Sketch`, `History`,
 `mask_tools_reason`). One tool is armed at a time, and its key arms it:

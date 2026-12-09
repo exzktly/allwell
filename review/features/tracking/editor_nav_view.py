@@ -124,14 +124,25 @@ class Navigator:
         ahead = sum(1 for c in cells if c > target)
         behind = sum(1 for c in cells if c < target)
         index, label = target
-        note = psc.jump_words(kind, target, timepoints[index], ahead, behind)
-        if index == here:
-            self.focus = (shown, label)
+        return self.go_to(timepoints[index], label, psc.jump_words(kind, target, timepoints[index], ahead, behind))
+
+    def go_to(self, timepoint: str, label: int, note: str = "") -> bool:
+        """Step to *timepoint* and make cell *label* the focus, saying *note* once the frame is there: what a jump does with the
+        cell it found, and what the inspector's lineage chips and counts do with the cell they name. ``False`` when the field has
+        no such frame."""
+        editor = self._editor
+        timepoints = editor.timepoints()
+        if timepoint not in timepoints:
+            self._tools._say(f"The field has no frame {timepoint}.")
+            return False
+        if timepoint == editor.shown_timepoint():
+            self.focus = (timepoint, label)
             editor.selection_changed()
-            tools._say(note)
+            if note:
+                self._tools._say(note)
         else:
-            self.arrival = (timepoints[index], label, note)
-            editor.set_position(index)
+            self.arrival = (timepoint, label, note)
+            editor.set_position(timepoints.index(timepoint))
         return True
 
     # ── a frame was drawn ───────────────────────────────────────────────────────────────────────────────────

@@ -322,6 +322,7 @@ class TrackEditor(QDialog):
     """The editor window for one field of one well (see the module docstring)."""
 
     frameShown = Signal(str)                  # the timepoint now on show, once its frame has been drawn
+    inspectionChanged = Signal()              # the cell being read changed (picked, hovered, focused) or the frame was drawn
 
     def __init__(self, parent, ctx) -> None:
         super().__init__(parent)
@@ -766,6 +767,10 @@ class TrackEditor(QDialog):
         """The timepoints of the previous and next panes, from the middle frame's position (``None``: no such frame)."""
         return strip_compute.neighbours(self._timepoints, self._pos)
 
+    def hover_label(self) -> int:
+        """The cell under the pointer on the frame shown (``0``: none)."""
+        return self._hover_label
+
     def focus_label(self) -> int:
         """The cell the strip is reading: the tools' picked cell on this frame, else the one under the pointer (``0``: none)."""
         return self._tools.selected_label() or self._hover_label
@@ -976,6 +981,7 @@ class TrackEditor(QDialog):
         labels, tp = self.focus_labels(), self.shown_timepoint()
         mask = self.mask()
         if tp is None or self.fov is None:
+            self.inspectionChanged.emit()
             return
         before, after = self.neighbour_timepoints()
         found = strip_compute.highlights_of(self._links, self.fov, tp, labels, before, after)
@@ -995,6 +1001,7 @@ class TrackEditor(QDialog):
             self._focus_ring.set_region(items.region_path(mask, labels), self._canvas.transform().m11())
         else:
             self._focus_ring.set_region(None, 1.0)
+        self.inspectionChanged.emit()
 
     def selection_changed(self) -> None:
         """The tools picked or dropped a cell: the strip reads it, and the rubber band goes if there is no cell to draw it

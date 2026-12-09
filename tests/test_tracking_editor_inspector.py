@@ -1,0 +1,565 @@
+"""Rows U30 to U32: the editor's cell inspector, driven through a real editor and real mouse and key events.
+
+J13's tracked dataset (``tests/fixtures/tracked_dataset.py``) in field 001, opened through the page's real *Correct tracks* menu
+with ``tests.test_tracking_editor_tools.Page``, the inspector built by :func:`attach_inspector` and hosted in a plain window
+beside it (the editor's own layout is not this feature's). The fixture's CSV is given the columns a real run writes that the
+fixture leaves out (``*_total_intensity`` and the max / min / std, ``shape_solidity``, the ``qc_*`` columns, an smFISH count), with
+values chosen per cell so that a wrong row or a wrong column cannot show the right number: ``qc_region_area`` is ``30 + id``,
+``shape_solidity`` ``0.9 + id / 1000``, the smFISH count ``10 + id``, ``qc_touches_border`` is 1 for cell 7 alone, and cell 8
+has no ``qc_edge_focus``.
+
+The script (cells are 5 x 5 squares of their own label, ``(row, col)`` the centre, index ``i`` the ``i``-th half hour): 1 at
+``(8, 8 + 2i)`` for every index; 2 at ``(24, 12)`` for ``i`` 0 to 3, dividing into 3 at ``(20, 12)`` (``i`` 4 to 7) and 4 at
+``(30, 12)`` (``i`` 4 to 11); 3 divides into 5 at ``(17, 12)`` and 6 at ``(23, 12)`` (``i`` 8 to 11); 7 at ``(40 - 7i, 40)`` for
+``i`` 0 to 5; 8 at ``(44, 24)`` for ``i`` 0 to 6. The GFP mean of A01 is ``100 + 10i + n`` for script number ``n``.
+"""
+
+from __future__ import annotations
+
+import threading
+
+import numpy as np
+import pandas as pd
+import pytest
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QHBoxLayout, QWidget
+
+from domain.image_identity import normalize_fov
+from review.features.tracking import controller
+from review.features.tracking import editor_inspector_view as view
+from review.features.tracking import inspector_compute as ic
+from review.features.tracking import link_state_compute as states
+from review.features.tracking import problem_search_compute as psc
+from review.features.tracking import strip_compute as sc
+from review.features.tracking.viewer_view import link_ink
+from tests.test_tracking_editor import _shown
+from tests.test_tracking_editor_strip import hover
+from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
+from ui import theme
+
+pytest.importorskip("tifffile")
+
+CENTRE = {1: lambda i: (8, 8 + 2 * i), 2: lambda i: (24, 12), 3: lambda i: (20, 12), 4: lambda i: (30, 12),
+          5: lambda i: (17, 12), 6: lambda i: (23, 12), 7: lambda i: (40 - 7 * i, 40), 8: lambda i: (44, 24)}
+
+
+@pytest.fixture(autouse=True)
+def a_real_runs_columns(monkeypatch, tmp_path):
+    """Give the fixture's CSV the columns the pipeline writes and the fixture leaves out, per cell."""
+    from tests import test_tracking_viewer as viewer_tests
+    from tests.fixtures.tracked_dataset import build_tracked_dataset
+
+    def build(*args, **kwargs):
+        ds = build_tracked_dataset(*args, **kwargs)
+        for path in ds.out_dir.glob("measurements_*.csv"):
+            frame = pd.read_csv(path)
+            n = frame["nucleus_id"]
+            frame["gfp_total_intensity"] = frame["gfp_mean_intensity"] * 25
+            frame["gfp_max_intensity"] = frame["gfp_mean_intensity"] + 10
+            frame["gfp_min_intensity"] = frame["gfp_mean_intensity"] - 10
+            frame["gfp_std_intensity"] = 2.5
+            frame["shape_solidity"] = 0.9 + n / 1000
+            frame["qc_region_area"] = 30 + n
+            frame["qc_touches_border"] = (n == 7).astype(int)
+            frame["qc_edge_focus"] = np.where(n == 8, np.nan, 1.8)
+            frame["gfp_smfish_count"] = 10 + n
+            frame.to_csv(path, index=False)
+        return ds
+
+    monkeypatch.setattr(viewer_tests, "build_tracked_dataset", build)
+
+
+class Rig(Page):
+    """A :class:`Page` with the inspector attached and hosted in a plain window beside the editor."""
+
+    def __init__(self, qtbot, tmp_path, **kwargs) -> None:
+        super().__init__(qtbot, tmp_path, **kwargs)
+        self.inspector = view.attach_inspector(self.editor)
+        self.host = QWidget()
+        QHBoxLayout(self.host).addWidget(self.inspector)
+        qtbot.addWidget(self.host)
+        self.host.resize(self.inspector.width() + 40, 900)
+        self.host.show()
+        self.feed = self.inspector.findChild(view.InspectorFeed)
+
+    def ready(self) -> ic.InspectorState:
+        """Wait until the rows of the frame on show have been read, and return the state shown."""
+        self.qtbot.waitUntil(lambda: not self.feed.reading() and not getattr(self.inspector.state(), "reading", False), timeout=10000)
+        return self.inspector.state()
+
+    def pick(self, label: int, index: int, tool: str = "Link") -> ic.CellState:
+        """Pick cell *label* of frame *index* with *tool* (Link picks without writing) and return its settled state."""
+        self.tools.cancel()                                           # let go of an earlier pick
+        self.goto(index)
+        if self.tools.tool != tool:                                   # the button is a toggle: pressing the chosen tool drops it
+            self.tool(tool)
+        self.cell(*CENTRE[label](index))
+        state = self.ready()
+        assert isinstance(state, ic.CellState) and state.label == label
+        return state
+
+    def hover_cell(self, label: int, index: int) -> None:
+        hover(self, *CENTRE[label](index))
+
+    def press(self, name: str) -> None:
+        self.qtbot.mouseClick(self.inspector.button(name), Qt.LeftButton)
+
+    def redraw_8(self, index: int = 5) -> None:
+        """Redraw cell 8 as a 6 x 6 square (rows 42 to 47, columns 22 to 27): 36 pixels, where it had 25."""
+        self.goto(index)
+        self.tool("Redraw")
+        self.cell(*CENTRE[8](index))
+        for x, y in ((22, 42), (28, 42), (28, 48), (22, 48)):
+            self.click(x, y)
+        self.key(Qt.Key_Return)
+        self.settle(index)
+
+
+@pytest.fixture
+def rig(qtbot, tmp_path):
+    return Rig(qtbot, tmp_path)
+
+
+def _track(page, nucleus: int) -> int:
+    return page.ds.expected["A01"]["track_ids"]["001"][nucleus][0]
+
+
+# ── U30: one cell ───────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_a_picked_cell_shows_its_identity_its_lineage_as_chips_and_its_link_state_in_words_and_ink(rig):
+    state = rig.pick(3, 7)                                          # 3 lives 4-7, has parent 3 at 6, divides at 8 into 5 and 6
+    assert (state.label, state.timepoint, state.frame, state.frames, state.hovering) == (3, TP[7], 8, 12, False)
+    assert state.track_id == _track(rig, 3) and state.link_state == rig.editor.cell_states()[3] == states.NEITHER
+    assert state.parent == ic.Chip(f"3 @ {TP[6]}", TP[6], 3)
+    assert [c.text for c in state.daughters] == [f"5 @ {TP[8]}", f"6 @ {TP[8]}"]
+    assert (state.track_start.text, state.track_end.text) == (f"Starts {TP[4]}", f"Ends {TP[7]}")
+    inspector = rig.inspector
+    assert inspector.heading_text() == "Cell 3"
+    texts = inspector.texts()
+    assert f"track {_track(rig, 3)} · {TP[7]} (frame 8 of 12)" in texts and "Linked" in texts
+    assert [t for t in texts if "@" in t] == [f"3 @ {TP[6]}", f"5 @ {TP[8]}", f"6 @ {TP[8]}"]
+    chip = inspector.link_chip()
+    assert chip.ink() == link_ink(states.NEITHER) and chip.text() == "Linked"
+
+
+@pytest.mark.parametrize("label, index, state, word", [
+    (7, 3, states.NEITHER, "Linked"), (9, 3, states.BOTH, "No parent and no daughter"), (8, 6, states.NO_DAUGHTER, "No daughter"),
+    (4, 4, states.NEITHER, "Linked"),
+])
+def test_the_chip_names_the_state_the_editor_draws_and_its_dot_is_that_states_ink(rig, label, index, state, word):
+    if label == 9:
+        rig.goto(index)
+        rig.tool("Link")
+        rig.cell(44, 44)
+        cell = rig.ready()
+    else:
+        cell = rig.pick(label, index)
+    assert cell.link_state == rig.editor.cell_states()[label] == state
+    chip = rig.inspector.link_chip()
+    assert chip.text() == word and chip.ink() == link_ink(state)
+    dot = chip._dot
+    pixel = dot.grab().toImage().pixelColor(dot.width() // 2, dot.height() // 2).name().upper()
+    assert pixel == link_ink(state).upper()                          # what is drawn, not what was asked for
+
+
+def test_a_lineage_chip_steps_to_the_frame_and_focuses_the_cell_it_names_as_a_jump_does(rig):
+    rig.pick(3, 7)
+    rig.press(f"InspectorChip_3 @ {TP[6]}")                          # the parent
+    _shown(rig.qtbot, rig.editor, TP[6])
+    assert (rig.editor.shown_timepoint(), rig.editor.focus_label()) == (TP[6], 3)
+    assert rig.editor.tools().nav.focus == (TP[6], 3)
+    assert "Cell 3 at" in rig.editor.message_text()
+    state = rig.ready()
+    assert (state.label, state.timepoint, state.focused) == (3, TP[6], True)
+    rig.press(f"InspectorChip_3 @ {TP[7]}")                          # its daughter, back where it was picked
+    _shown(rig.qtbot, rig.editor, TP[7])
+    rig.press(f"InspectorChip_6 @ {TP[8]}")                          # one of the two daughters of the division
+    _shown(rig.qtbot, rig.editor, TP[8])
+    assert (rig.editor.shown_timepoint(), rig.editor.focus_label()) == (TP[8], 6)
+    assert rig.ready().label == 6
+
+
+def test_the_track_chips_go_to_the_first_and_last_cell_of_the_cells_track(rig):
+    rig.pick(3, 6)
+    rig.press(f"InspectorChip_Starts {TP[4]}")
+    _shown(rig.qtbot, rig.editor, TP[4])
+    assert (rig.editor.shown_timepoint(), rig.editor.focus_label()) == (TP[4], 3)
+    rig.press(f"InspectorChip_Ends {TP[7]}")
+    _shown(rig.qtbot, rig.editor, TP[7])
+    assert rig.editor.focus_label() == 3 and rig.editor.tools().nav.focus == (TP[7], 3)
+
+
+# ── U30: what is measured ───────────────────────────────────────────────────────────────────────────────────
+
+CELL_3_AT_7 = {                                                      # GFP mean 100 + 10 * 7 + 3 = 173; cell 3 is not on the border
+    "Area (px)": "25", "GFP mean intensity": "173", "GFP total intensity": "4325", "DAPI mean intensity": "50",
+    "Solidity": "0.903", "Shape centroid row": "20", "Shape centroid col": "12", "Shape circularity": "0.785",
+    "Region area (px)": "33", "Touches border": "no", "Edge focus": "1.8", "GFP smFISH count": "13",
+    "GFP max intensity": "183", "GFP min intensity": "163", "GFP std intensity": "2.5",
+}
+
+
+def test_a_picked_cell_shows_the_measurements_of_its_own_row_exactly_and_the_per_channel_extremes_behind_a_fold(rig):
+    rig.pick(3, 7)
+    shown = {k: v for k, v in rig.inspector.values().items() if k != "track"}
+    assert shown == CELL_3_AT_7
+    section = rig.inspector.more_section()
+    assert section is not None and not section.isExpanded()          # max, min and std are folded
+    folded = [m.name for m in rig.inspector.state().more]
+    assert folded == ["GFP max intensity", "GFP min intensity", "GFP std intensity"]
+    border = rig.pick(7, 3)                                          # cell 7 is the one on the border
+    assert dict((m.name, m.value) for m in border.measures)["Touches border"] == "yes"
+    assert rig.inspector.value_text("Region area (px)") == "37"      # 30 + 7: this cell's row, not the last one read
+
+
+def test_a_value_that_was_not_measured_reads_not_measured_never_zero(rig):
+    rig.pick(8, 5)                                                   # cell 8 has no edge focus in the file
+    assert rig.inspector.value_text("Edge focus") == "not measured"
+    assert rig.inspector.value_tip("Edge focus") == ""               # the file gives no reason, and none is made up
+    assert rig.inspector.value_text("Area (px)") == "25"
+    assert "0" not in rig.inspector.value_text("Edge focus")
+
+
+def test_the_projectors_reason_for_a_value_it_could_not_measure_is_shown_with_not_measured(rig, monkeypatch):
+    from review.features.tracking import _mask_projector as projector
+    from review.features.tracking.mask_projection_compute import MaskPlan
+
+    why, frame_why = "the raw archive is not on this machine", "the frame could not be re-measured"
+    plan = MaskPlan(reshaped=frozenset({("1", TP[5], 8)}), unmeasured={("1", TP[5], 8): why},
+                    neighbours_unmeasured={("1", TP[5]): frame_why})
+    monkeypatch.setattr(projector, "plan_for", lambda ctx, well: plan)
+    cell = rig.pick(8, 5)
+    assert ic.RESHAPED in cell.status
+    for name in ("Area (px)", "GFP mean intensity", "Solidity", "Touches border"):
+        assert rig.inspector.value_text(name) == "not measured" and rig.inspector.value_tip(name) == why
+    assert why in rig.inspector.texts()                              # also written out under the figures, not only in a tip
+    other = rig.pick(7, 5)                                           # an untouched neighbour: only the whole-image column moves
+    assert rig.inspector.value_text("Area (px)") == "25" and rig.inspector.value_text("Region area (px)") == "not measured"
+    assert rig.inspector.value_tip("Region area (px)") == frame_why
+
+
+@pytest.mark.parametrize("landed", [False, True], ids=["before the pages are re-projected", "after the pages are re-projected"])
+def test_a_reshaped_cell_shows_its_re_measured_area_not_the_one_in_the_file(rig, monkeypatch, landed):
+    from review.data.data_loading import get_rows
+
+    if not landed:
+        monkeypatch.setattr(controller, "_land", lambda ctx, well: None)   # the cache keeps the file's values
+    rig.redraw_8()
+    rig.tool("Link")
+    rig.cell(*CENTRE[8](5))
+    cell = rig.ready()
+    from review.features.tracking import _mask_projector as projector
+
+    plan = projector.plan_for(rig.ctx, "A01")
+    measured = plan.measured[("1", TP[5], 8)]
+    assert measured["area_px"] == 36.0                               # the new outline's pixels, measured by the pipeline's own code
+    assert dict((m.name, m.value) for m in cell.measures)["Area (px)"] == "36"
+    assert rig.inspector.value_text("Area (px)") == "36"
+    assert rig.inspector.value_text("GFP mean intensity") == ic.format_number(measured["gfp_mean_intensity"])
+    assert cell.status == (ic.RESHAPED,)
+    cached = get_rows(rig.ctx, "A01")
+    row = cached[(cached["fov"].astype(str).map(normalize_fov) == normalize_fov("001")) & (cached["timepoint"] == TP[5]) & (cached["nucleus_id"] == 8)].iloc[0]
+    assert (float(row["area_px"]) == 36.0) is landed                 # without the overlay the cache's 25 would have been shown
+
+
+def test_a_cell_the_editor_created_is_created_and_shows_the_area_it_was_measured_at(rig):
+    rig.goto(5)
+    rig.tool("Draw")
+    for x, y in ((30, 30), (38, 30), (38, 34), (30, 34)):             # 8 x 4 = 32 pixels, the new cell is label 9
+        rig.click(x, y)
+    rig.key(Qt.Key_Return)
+    rig.settle(5)
+    rig.qtbot.waitUntil(lambda: 9 in rig.editor.cell_states(), timeout=10000)
+    rig.tool("Link")
+    rig.cell(32, 34)
+    cell = rig.ready()
+    assert (cell.label, cell.status) == (9, (ic.CREATED, ic.TRACK_EDITED))
+    assert rig.inspector.value_text("Area (px)") == "32"
+    assert [e.words for e in cell.edits] == ["Added cell 9."]
+
+
+# ── U30: the edits to a cell, and Undo ──────────────────────────────────────────────────────────────────────
+
+
+def test_the_undo_link_beside_an_edit_to_a_cell_withdraws_that_cells_operations_and_no_others(rig):
+    rig.redraw_8()
+    rig.tool("Cut")
+    rig.cell(*CENTRE[1](5))
+    rig.qtbot.waitUntil(lambda: len(rig.track_ops()) == 1, timeout=10000)
+    cut_id = rig.track_ops()[0]["id"]
+    (redraw_op,) = rig.mask_ops()
+    cell = rig.pick(8, 5)
+    assert [e.words for e in cell.edits] == ["Redrew cell 8."] and cell.edits[0].key == redraw_op["id"]
+    assert cell.status == (ic.RESHAPED,) and rig.inspector.value_text("Area (px)") == "36"
+    rig.press(f"InspectorUndo_{redraw_op['id']}")                     # the older edit, not the newest
+    assert rig.mask_ops() == []                                       # its operations are gone from the file
+    assert [op["id"] for op in rig.track_ops()] == [cut_id]           # the Cut on another cell is not
+    history = rig.editor.tools().history
+    assert [e.words for e in history.done] == ["Cut the link of cell 1."] and [e.words for e in history.undone] == ["Redrew cell 8."]
+    assert rig.editor.message_text() == "Undone: redrew cell 8."
+    rig.qtbot.waitUntil(lambda: rig.inspector.state().edits == () and rig.inspector.state().label == 8, timeout=10000)
+    state = rig.ready()
+    assert state.status == () and rig.inspector.value_text("Area (px)") == "25"    # the cell is the file's again
+    rig.editor.tools().redo()                                          # and Redo writes it back
+    assert [op["id"] for op in rig.mask_ops()] == [redraw_op["id"]]
+
+
+def test_a_cell_with_no_edits_says_so_and_has_no_undo_link(rig):
+    state = rig.pick(3, 7)
+    assert state.edits == () and "None in this window." in rig.inspector.texts()
+    assert not [n for n in rig.inspector.button_names() if n.startswith("InspectorUndo_")]
+
+
+# ── U30: hovering, copying ──────────────────────────────────────────────────────────────────────────────────
+
+
+def test_a_hovered_cell_is_a_preview_headed_hovering_and_a_picked_cell_wins_over_it(rig):
+    rig.goto(5)
+    rig.hover_cell(3, 5)
+    state = rig.ready()
+    assert (state.label, state.hovering) == (3, True) and rig.inspector.heading_text() == "Hovering · Cell 3"
+    assert not [n for n in rig.inspector.button_names() if n.startswith("InspectorUndo_") or n == view.SUMMARY_NAME]
+    rig.tool("Link")
+    rig.cell(*CENTRE[7](5))                                           # picks 7 (the pointer is there, so also hovers it)
+    assert rig.ready().hovering is False and rig.inspector.heading_text() == "Cell 7"
+    rig.hover_cell(3, 5)
+    assert rig.ready().label == 7                                     # the pick still wins
+    rig.key(Qt.Key_Escape)                                            # let go of it
+    assert (rig.ready().label, rig.inspector.state().hovering) == (3, True)
+    hover(rig, 0, 0)                                                  # the background: nothing under the pointer
+    assert isinstance(rig.ready(), ic.SummaryState)
+
+
+def test_copy_values_puts_the_cells_identity_and_every_measurement_on_the_clipboard(rig):
+    rig.pick(3, 7)
+    QGuiApplication.clipboard().clear()
+    rig.press(view.COPY_NAME)
+    head = f"Cell 3 · track {_track(rig, 3)} · {TP[7]} (frame 8 of 12) · Linked"
+    expected = [head] + [f"{name}\t{value}" for name, value in CELL_3_AT_7.items()]
+    assert QGuiApplication.clipboard().text() == "\n".join(expected)
+    assert QGuiApplication.clipboard().text() == rig.inspector.state().copy_text()
+
+
+def test_the_rows_are_read_off_the_gui_thread_once_per_frame_and_a_hover_reads_nothing(qtbot, tmp_path, monkeypatch):
+    calls: list[tuple[str, bool]] = []
+    real = view.reads.read_frame_rows
+
+    def spy(ctx, well, fov, timepoint):
+        calls.append((timepoint, threading.current_thread() is threading.main_thread()))
+        return real(ctx, well, fov, timepoint)
+
+    monkeypatch.setattr(view.reads, "read_frame_rows", spy)
+    rig = Rig(qtbot, tmp_path)
+    rig.goto(5)
+    rig.ready()
+    assert calls and all(not on_main for _tp, on_main in calls)       # every read ran on a worker
+    seen = len(calls)
+    for label in (1, 3, 4, 7, 8):
+        rig.hover_cell(label, 5)
+        state = rig.ready()
+        assert state.label == label and state.measures                # a hover has its numbers at once
+    assert len(calls) == seen
+    rig.goto(6)
+    rig.ready()
+    assert [tp for tp, _ in calls][seen:] == [TP[6]]                  # a new frame is one read
+
+
+def test_a_read_that_fails_leaves_the_identity_and_lineage_and_says_so(qtbot, tmp_path, monkeypatch):
+    def boom(ctx, well, fov, timepoint):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(view.reads, "read_frame_rows", boom)
+    rig = Rig(qtbot, tmp_path)
+    cell = rig.pick(3, 7)
+    assert cell.measures == () and cell.notes == ("The measurements could not be read: disk gone",)
+    assert cell.parent is not None and rig.inspector.heading_text() == "Cell 3"
+    assert "The measurements could not be read: disk gone" in rig.inspector.texts()
+
+
+# ── U31: the frame ──────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_with_nothing_picked_the_counts_by_link_state_are_the_editors_own_cell_states(rig):
+    rig.goto(5)                                                       # cells 1, 3, 4, 7, 8; 7 and 8 end here and next frame
+    summary = rig.ready()
+    assert isinstance(summary, ic.SummaryState) and rig.inspector.heading_text() == "Frame 6 of 12"
+    by_state = {}
+    for label, state in rig.editor.cell_states().items():
+        by_state.setdefault(state, []).append(label)
+    assert {c.state: list(c.labels) for c in summary.counts if c.count} == {k: sorted(v) for k, v in by_state.items()}
+    assert [(c.word, c.count) for c in summary.counts] == [
+        ("Linked", 4), ("No parent", 0), ("No daughter", 1), ("No parent and no daughter", 0)]
+    assert sum(c.count for c in summary.counts) == summary.cells == len(rig.editor.cell_states()) == 5
+    for state in states.STATES:
+        assert rig.inspector.button(view.COUNT_PREFIX + state).text() == str(len(by_state.get(state, [])))
+        assert rig.inspector.button(view.COUNT_PREFIX + state).isEnabled() is bool(by_state.get(state))
+
+
+def test_a_count_goes_to_the_first_cell_in_that_state_and_next_cycles_through_the_rest_in_label_order(rig):
+    rig.goto(5)
+    rig.ready()
+    rig.press(view.COUNT_PREFIX + states.NEITHER)
+    state = rig.ready()
+    assert (state.label, state.focused) == (1, True) and rig.editor.tools().nav.focus == (TP[5], 1)
+    assert state.same_state == (1, 3, 4, 8)
+    seen = [1]
+    for _ in range(4):
+        rig.press(view.NEXT_NAME)
+        seen.append(rig.ready().label)
+    assert seen == [1, 3, 4, 8, 1]                                    # wraps within the frame
+    rig.press(view.SUMMARY_NAME)
+    assert isinstance(rig.ready(), ic.SummaryState)                   # the focus is let go
+    rig.press(view.COUNT_PREFIX + states.NO_DAUGHTER)
+    only = rig.ready()
+    assert (only.label, only.same_state) == (7, (7,))
+    assert view.NEXT_NAME not in rig.inspector.button_names()          # nothing to cycle to
+
+
+def test_the_summary_counts_the_problems_from_here_to_the_end_lost_cells_and_the_edits_and_the_buttons_jump(rig):
+    rig.goto(5)
+    summary = rig.ready()
+    assert [(p.kind, p.count) for p in summary.problems] == [(psc.NO_PARENT, 0), (psc.NO_DAUGHTER, 2), (psc.DIVISION, 1)]
+    # 7 ends at index 5 and 8 at 6 (the two cells with no daughter); 3 divides at 7 into 5 and 6; nothing starts without a parent
+    assert rig.inspector.button(view.PROBLEM_PREFIX + psc.NO_PARENT).isEnabled() is False
+    rig.press(view.PROBLEM_PREFIX + psc.NO_DAUGHTER)
+    assert rig.editor.tools().nav.focus == (TP[5], 7) and rig.ready().label == 7
+    rig.press(view.SUMMARY_NAME)
+    rig.goto(6)                                                       # 7 had no daughter in frame 5, so it is lost from here
+    summary = rig.ready()
+    assert summary.lost == (7,) and rig.editor.ghost_labels() == [7]
+    assert summary.saved == ic.NO_EDITS
+    assert [p.count for p in summary.problems] == [0, 1, 1]
+
+
+def test_the_summary_counts_this_windows_edits_and_says_they_are_saved(rig):
+    rig.redraw_8()
+    summary = rig.ready()
+    assert isinstance(summary, ic.SummaryState) and summary.edits == 1 and summary.saved == "1 edit this session, all saved."
+    rig.tool("Cut")
+    rig.cell(*CENTRE[1](5))
+    rig.qtbot.waitUntil(lambda: rig.inspector.state().edits == 2, timeout=10000)
+    assert rig.inspector.state().saved == "2 edits this session, all saved."
+
+
+def test_the_legend_lives_in_the_summary_as_a_part_a_layout_can_mount_and_survives_every_redraw(rig):
+    inspector = rig.inspector
+    rig.goto(5)
+    assert isinstance(rig.ready(), ic.SummaryState)
+    legend = inspector.legend()
+    assert legend.isVisibleTo(inspector) and "No parent and no daughter" in inspector.texts()
+    rig.pick(3, 5)
+    assert not legend.isVisibleTo(inspector)                          # a cell is on show, not the frame
+    rig.key(Qt.Key_Escape)
+    hover(rig, 0, 0)
+    assert isinstance(rig.ready(), ic.SummaryState) and legend.isVisibleTo(inspector)
+    import shiboken6
+
+    assert shiboken6.isValid(legend)
+    inspector.set_legend_in_summary(False)
+    rig.goto(6)
+    assert isinstance(rig.ready(), ic.SummaryState) and not legend.isVisibleTo(inspector)
+    other = QWidget()
+    rig.qtbot.addWidget(other)
+    QHBoxLayout(other).addWidget(legend)                              # what the layout that owns the legend would do
+    legend.show()
+    other.show()
+    rig.goto(7)                                                       # a redraw of the inspector leaves it where it was put
+    assert isinstance(rig.ready(), ic.SummaryState) and legend.isVisibleTo(other) and legend.parent() is other
+
+
+# ── U32: two cells ──────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_two_cells_picked_for_swap_show_each_cells_parent_now_and_after_and_the_swap_does_what_it_showed(rig):
+    rig.goto(5)
+    rig.tool("Swap parents")
+    rig.cell(*CENTRE[1](5))
+    rig.cell(*CENTRE[3](5))
+    pair = rig.ready()
+    assert isinstance(pair, ic.PairState) and pair.mode == "Swap parents" and rig.inspector.heading_text() == "Swap parents · 2 cells"
+    assert [(c.label, c.track_id, c.area, c.parent_now, c.parent_after) for c in pair.columns] == [
+        (1, _track(rig, 1), "25", f"1 @ {TP[4]}", f"3 @ {TP[4]}"), (3, _track(rig, 3), "25", f"3 @ {TP[4]}", f"1 @ {TP[4]}")]
+    values = rig.inspector.values()
+    assert values["Parent now:1"] == f"1 @ {TP[4]}" and values["Parent after:1"] == f"3 @ {TP[4]}"
+    assert values["Parent now:3"] == f"3 @ {TP[4]}" and values["Parent after:3"] == f"1 @ {TP[4]}"
+    rig.qtbot.mouseClick(rig.editor.tools().confirm_button(), Qt.LeftButton)
+    rig.qtbot.waitUntil(lambda: sc.parent_of(rig.editor._links, "001", TP[5], 1) == (TP[4], 3), timeout=10000)
+    assert sc.parent_of(rig.editor._links, "001", TP[5], 3) == (TP[4], 1)       # each now has the parent the column promised
+
+
+def test_two_cells_picked_for_merge_show_both_areas_and_the_merged_area_which_is_what_the_merge_makes(rig):
+    rig.goto(5)
+    rig.tool("Merge")
+    rig.cell(*CENTRE[7](5))
+    rig.cell(*CENTRE[8](5))
+    pair = rig.ready()
+    assert isinstance(pair, ic.PairState) and pair.mode == "Merge"
+    assert [(c.label, c.area, c.parent_after) for c in pair.columns] == [(7, "25", ""), (8, "25", "")]
+    assert pair.merged_area == "50" and rig.inspector.value_text("Merged area (px)") == "50"
+    assert pair.sentence == "Merging makes cells 7 and 8 one cell, 7, of 50 px, with no parent and no daughter."
+    rig.qtbot.mouseClick(rig.editor.tools().confirm_button(), Qt.LeftButton)
+    rig.qtbot.waitUntil(lambda: int((rig.effective(5) == 7).sum()) == 50, timeout=10000)   # the merged cell has the shown pixels
+
+
+def test_a_pair_names_a_cell_with_no_area_not_measured_and_one_pick_is_one_cell_not_a_pair(rig):
+    rig.goto(5)
+    rig.tool("Merge")
+    rig.cell(*CENTRE[8](5))
+    assert isinstance(rig.ready(), ic.CellState) and rig.inspector.heading_text() == "Cell 8"   # one pick: the cell
+    rig.cell(*CENTRE[7](5))
+    pair = rig.ready()
+    assert isinstance(pair, ic.PairState) and [c.label for c in pair.columns] == [8, 7]
+    rig.key(Qt.Key_Escape)
+    assert not isinstance(rig.ready(), ic.PairState)
+
+
+# ── attaching, and the column ───────────────────────────────────────────────────────────────────────────────
+
+
+def test_attach_inspector_returns_an_unplaced_inspector_that_follows_the_editor_and_carries_its_requests_back(rig):
+    inspector = rig.inspector
+    assert inspector is rig.editor.cell_inspector and rig.feed.parent() is inspector
+    assert isinstance(inspector.state(), ic.SummaryState) and inspector.state().timepoint == TP[0]
+    rig.goto(5)
+    assert rig.ready().timepoint == TP[5]                             # a step reaches it through the editor's own signal
+    inspector.jump_requested.emit(TP[3], 2)                           # a request goes to the editor's navigator
+    _shown(rig.qtbot, rig.editor, TP[3])
+    assert rig.editor.tools().nav.focus == (TP[3], 2)
+    inspector.problem_requested.emit(psc.NO_DAUGHTER)                 # from (frame 3, cell 2) the next is cell 9, which lives there alone
+    assert rig.editor.tools().nav.focus == (TP[3], 9)
+    rig.qtbot.waitUntil(lambda: rig.inspector.state().label == 9, timeout=10000) if isinstance(inspector.state(), ic.CellState) else None
+    inspector.undo_requested.emit("not an edit")                      # nothing to withdraw: said, not raised
+    assert "no longer among this window's saved edits" in rig.editor.message_text()
+
+
+def test_the_column_is_280_wide_open_folds_to_its_button_and_the_choice_is_kept_for_the_next_one(qtbot):
+    assert theme.Metrics.cell_inspector_w == 280
+    first = view.CellInspector()
+    qtbot.addWidget(first)
+    first.show()
+    assert first.is_open() and first.width() == 280 and first.toggle_button().toolTip() == view.CLOSE_TIP
+    opened_icon = first.toggle_button().icon().cacheKey()
+    qtbot.mouseClick(first.toggle_button(), Qt.LeftButton)
+    assert not first.is_open() and first.width() < 280 and first.width() <= theme.Metrics.icon_btn_w + 2 * theme.Spacing.sm
+    assert first.toggle_button().toolTip() == view.OPEN_TIP and first.toggle_button().icon().cacheKey() != opened_icon
+    assert view.inspector_open() is False                             # kept in the app settings
+    second = view.CellInspector()
+    qtbot.addWidget(second)
+    assert not second.is_open() and second.maximumWidth() == first.maximumWidth()
+    qtbot.mouseClick(first.toggle_button(), Qt.LeftButton)
+    assert first.is_open() and first.width() == 280 and view.inspector_open() is True
+    assert view.CellInspector().is_open()
+
+
+def test_an_unset_preference_reads_open_and_a_hand_edited_one_closed_only_when_false(qtbot):
+    from core import app_settings
+
+    settings = app_settings.app_settings()
+    settings.remove(view.OPEN_KEY)
+    assert view.inspector_open() is True
+    settings.setValue(view.OPEN_KEY, "false")
+    assert view.inspector_open() is False
+    settings.setValue(view.OPEN_KEY, "banana")
+    assert view.inspector_open() is True

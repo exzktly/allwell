@@ -320,7 +320,7 @@ class EditorTools:
             self._say("Link: click a cell in this frame first, then the dashed outline of the cell it came from.")
             return
         parent, child = strip_compute.link_cells(strip_compute.PREVIOUS, picked, self._cell(previous, ghost))
-        self._link_commit(parent, child)
+        self._link_commit(parent, child, parent)
 
     def double_click(self, scene: QPointF) -> bool:
         """A double-click: closes the polygon in progress (its first click already placed the last vertex)."""

@@ -36,7 +36,7 @@ from PySide6.QtWidgets import QHBoxLayout, QWidget, QWidgetAction
 
 from review.core.ui_helpers import make_action_menu_button
 from review.features.tracking import editor_header_compute as hc
-from review.features.tracking.editor_toolbar_view import CLUSTER_TITLE, ToolCluster, ToolSegment, fit_control
+from review.features.tracking.editor_toolbar_view import CLUSTER_TITLE, ToolCluster, ToolSegment, fit_control, fit_square
 from ui import text_roles, theme
 from widgets import icons
 from widgets.icon_button import IconButton
@@ -105,8 +105,7 @@ class EditorHeader(QWidget):
                                       tooltip="Write back the edit that was just undone. Key: Ctrl+Shift+Z or Ctrl+Y.")
         self.redo_button.setObjectName(REDO_NAME)
         for button in (self.undo_button, self.redo_button):
-            fit_control(button)
-            button.setFixedWidth(theme.Metrics.control_h)
+            fit_square(button)
             lay.addWidget(button, 0, Qt.AlignVCenter)
         lay.addStretch(1)
         self._view, self._view_menu = make_action_menu_button(hc.VIEW_TEXT, self, hc.VIEW_TIP)

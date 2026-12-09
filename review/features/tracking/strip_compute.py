@@ -157,15 +157,19 @@ def swap_destinations(links: pd.DataFrame | None, fov: str, timepoint: str, labe
 
 def merge_words(reading: Reading, labels: Sequence[int]) -> str:
     """What a Merge waiting for its confirmation tells the middle frame's caption: the cells merge into the first one picked,
-    which starts with no parent and no daughter, and so every link of the cells *labels* (as *reading* found them) is dropped,
-    each named (``2 -> 3`` a parent's link, ``3 -> 5`` a daughter's). ``""`` unless two or more cells are picked."""
+    which starts with no parent and no daughter, and so every link of the cells *labels* (as *reading* found them) is dropped.
+    The links are counted, not listed: the side frames outline each one (row U33), and a list of bare ids (``3 -> 3`` is cell 3
+    linking to cell 3 of the next frame) both reads as a mistake and pushed the notice's own "Esc cancels" out of its two
+    lines. ``""`` unless two or more cells are picked."""
     cells = [int(v) for v in labels if v]
     if len(cells) < 2:
         return ""
     names = ", ".join(str(v) for v in cells)
-    text = f"Merging {names} into {cells[0]}, which starts with no parent and no daughter"
-    dropped = [f"{r} → {o}" for r, o in reading.previous] + [f"{o} → {r}" for r, o in reading.next]
-    return text + (f". Links dropped: {', '.join(dropped)}" if dropped else ". No link is dropped")
+    text = f"Merging {names} into {cells[0]}, with no parent or daughter"
+    n = len(reading.previous) + len(reading.next)
+    if not n:
+        return text + "; no link is dropped"
+    return text + f"; drops {n} link{'' if n == 1 else 's'}, outlined beside"
 
 
 def relative_text(label: int, owner: int | tuple[int, ...] | None = None, goes_to: int | None = None) -> str:

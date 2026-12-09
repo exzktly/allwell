@@ -125,6 +125,8 @@ def test_every_exemption_still_names_a_function_that_sets_a_font():
 
     stale = []
     for (path, name), _why in EXEMPT.items():
+        if not (REPO_ROOT / path).is_file():
+            continue                         # a removable feature's file, deleted from this build: nothing to permit
         tree = parse_source(REPO_ROOT / path)
         fns = [fn for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
                and fn.name == name]

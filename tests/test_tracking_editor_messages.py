@@ -30,6 +30,19 @@ from widgets.toast import Toast
 pytest.importorskip("tifffile")
 
 
+@pytest.fixture(autouse=True)
+def app_sheet():
+    """The notice's two lines are measured under the application's style sheet, as the app runs: without it the pending
+    Merge's sentence fitted here while in the app its closing "Esc cancels." was cut to "Esc…"."""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    before = app.styleSheet()
+    app.setStyleSheet(theme.qss())
+    yield
+    app.setStyleSheet(before)
+
+
 @pytest.fixture
 def page(qtbot, tmp_path):
     page = Page(qtbot, tmp_path)

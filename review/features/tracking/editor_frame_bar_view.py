@@ -37,7 +37,7 @@ from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSpacerItem, QWidget
 
 from review.features.tracking import editor_header_compute as hc
-from review.features.tracking.editor_toolbar_view import fit_control
+from review.features.tracking.editor_toolbar_view import fit_control, fit_square
 from ui import buttons, text_roles, theme
 from widgets.overflow_row import OverflowRow
 from widgets.styled_slider import StyledSlider
@@ -82,7 +82,7 @@ class FrameBar(QWidget):
         self.slider.valueChanged.connect(self.positionChosen)
         self._readout = text_roles.number("", self)
         for step in (self.back_button, self.forward_button):
-            fit_control(step).setFixedWidth(theme.Metrics.control_h)
+            fit_square(step)
             lay.addWidget(step)
         lay.addWidget(self._readout)
         lay.addWidget(self.slider, 1)
@@ -95,6 +95,9 @@ class FrameBar(QWidget):
         # The tightest gutter: the three short jumps and the ⋯ fit the 280 px inspector footer only with it (U70).
         self.jump_row = OverflowRow(self, spacing=theme.Spacing.xs)
         self.jump_row.setObjectName(JUMP_ROW_NAME)
+        # Its ⋯ is held at the control height like the jumps: inline on the frame bar's one row (inspector folded) a taller
+        # ⋯ would make the row taller and take its height from the pictures.
+        fit_square(self.jump_row.more)
         self._store = MappingStore({"auto_advance": False})
         self._binder = Binder(self._store)
         self.auto_switch, adapter = build_control(AUTO_ADVANCE, self.jump_row, store=self._store)

@@ -1311,6 +1311,12 @@ QToolButton {{
        below still overrides the right side. */
     padding: {m.btn_pad_v}px {m.toolbtn_pad_h}px;
 }}
+/* A control held at the track editor's one control height (Metrics.control_h; editor_toolbar_view.fit_control marks
+   it): the vertical padding above would ask for more than that height and clip its frame, so it keeps only its sides. */
+QToolButton[editorControl="true"], QPushButton[editorControl="true"] {{ padding-top: 0px; padding-bottom: 0px; }}
+/* A square glyph button there (editor_toolbar_view.fit_square: Undo, Redo, the frame steps) is as wide as it is high:
+   no side padding either. */
+QToolButton[editorSquare="true"], QPushButton[editorSquare="true"] {{ padding: 0px; }}
 QPushButton:hover, QToolButton:hover {{
     background-color: {c.hover};
     border-color: {c.field_edge};

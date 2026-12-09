@@ -18253,8 +18253,10 @@ already set), so a long caption cannot leave the middle frame smaller after it i
 first over no other pill and over no other cell, moved inside the frame so a cell on the frame's edge keeps its pill on the picture; a pill with no such spot
 gives way and is not drawn, except the picked and hovered cells', which are placed first and always kept. The pills are placed again at every zoom, since
 their size is fixed on screen, so a pill that gave way at the fit comes back once the view is zoomed in. A Merge waiting for confirmation reads like a Swap: every picked cell is outlined,
-each relative in the side panes names its owner (`parent 2 (of 3, 4)`), and the middle frame's caption says which cell survives (the first picked, starting with no parent and no
-daughter) and which links are dropped (`strip_compute.merge_words`).
+each relative in the side panes names its owner (`parent 2 (of 3, 4)`), and the notice says which cell survives (the first picked, starting with no parent and no daughter) and how
+many links are dropped (`strip_compute.merge_words`). It counts them rather than listing them: the side panes outline each one, a
+list of bare ids (`3 → 3`, a cell linking to its own label in the next frame) read as a mistake, and under the application's sheet it
+pushed the notice's closing "Esc cancels." out of its two lines.
 
 **The lineage band** (`editor_lineage_view.LineageBand`, numbers in the Qt-free `editor_lineage_compute`) spans the strip's column between the strip and the
 frame bar: a head line, six rows (`VISIBLE_ROWS`) of `PITCH` (14 px) and the time axis at its foot, 122 px in all. At 1440 x 900, measured unthemed as

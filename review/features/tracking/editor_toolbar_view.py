@@ -44,8 +44,18 @@ BAND_HANDLE_TIPS = {True: "Fold the lineages down, giving their height to the fr
 
 
 def fit_control(widget: QWidget) -> QWidget:
-    """Hold *widget* at the editor's one control height (``Metrics.control_h``) and return it."""
+    """Hold *widget* at the editor's one control height (``Metrics.control_h``) and return it. The ``editorControl``
+    property lets the application sheet drop the vertical padding a button would otherwise ask for beyond that height."""
+    widget.setProperty("editorControl", True)
     widget.setFixedHeight(theme.Metrics.control_h)
+    return widget
+
+
+def fit_square(widget: QWidget) -> QWidget:
+    """Hold a glyph button at the editor's one control height and as wide as it is high (the ``editorSquare`` property
+    lets the application sheet drop its padding on every side) and return it."""
+    widget.setProperty("editorSquare", True)
+    fit_control(widget).setFixedWidth(theme.Metrics.control_h)
     return widget
 
 

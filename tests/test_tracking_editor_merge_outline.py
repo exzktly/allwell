@@ -26,11 +26,11 @@ def page(qtbot, tmp_path):
     return page
 
 
-def test_merge_words_name_the_surviving_cell_and_every_link_it_drops():
+def test_merge_words_name_the_surviving_cell_and_count_the_links_it_drops():
     reading = sc.Reading(previous=((2, 3), (2, 4)), next=((3, 3), (4, 4)), many=True)
     assert sc.merge_words(reading, [3, 4]) == (
-        "Merging 3, 4 into 3, which starts with no parent and no daughter. Links dropped: 2 → 3, 2 → 4, 3 → 3, 4 → 4")
-    assert sc.merge_words(sc.Reading(many=True), [7, 5]) == "Merging 7, 5 into 7, which starts with no parent and no daughter. No link is dropped"
+        "Merging 3, 4 into 3, with no parent or daughter; drops 4 links, outlined beside")
+    assert sc.merge_words(sc.Reading(many=True), [7, 5]) == "Merging 7, 5 into 7, with no parent or daughter; no link is dropped"
     assert sc.merge_words(reading, [3]) == "" and sc.merge_words(reading, []) == ""
 
 
@@ -66,8 +66,7 @@ def test_a_merge_waiting_says_what_the_merged_cell_becomes_and_the_words_go_with
     page.cell(20, 12)
     page.cell(30, 12)
     assert page.editor.message_text() == (
-        "Merging 3, 4 into 3, which starts with no parent and no daughter. "
-        "Links dropped: 2 → 3, 2 → 4, 3 → 3, 4 → 4. Press Confirm or Enter; Esc cancels.")
+        "Merging 3, 4 into 3, with no parent or daughter; drops 4 links, outlined beside. Press Confirm or Enter; Esc cancels.")
     assert page.editor._current_caption.text() == "Editing · 02h00m"
     page.cell(30, 12)                                              # a second click drops cell 4 again
     assert "Merging" not in page.editor.notice().shown_text() and page.editor.focus_labels() == [3]
@@ -79,7 +78,7 @@ def test_a_merge_waiting_says_what_the_merged_cell_becomes_and_the_words_go_with
 def test_the_first_picked_cell_is_the_survivor_whatever_the_click_order(page):
     page.cell(30, 12)
     page.cell(20, 12)
-    assert page.editor.message_text().startswith("Merging 4, 3 into 4, which starts with")
+    assert page.editor.message_text().startswith("Merging 4, 3 into 4, with no parent or daughter")
     page.qtbot.mouseClick(page.tools.confirm_button(), Qt.LeftButton)
     (op,) = page.mask_ops()
     assert (op["labels"], op["into"]) == ([4, 3], 4)               # what the caption promised is what was written

@@ -56,17 +56,34 @@ def test_with_the_inspector_folded_the_pictures_take_its_room_and_stay_square(qt
     with FakeScreen(QRect(0, 0, 1440, 900)):
         page = _on_a_desk(qtbot, tmp_path)
         editor = page.editor
+        band = editor.lineage_band()
         opened = (page.canvas.width(), editor.pane(sc.NEXT).view().width())
         try:
+            # With the lineage band open the strip is bound by its height on this screen, so the inspector's room goes to the
+            # neighbours, which grow, and the middle frame keeps its size.
+            editor.cell_inspector.set_open(False)
+            qtbot.waitUntil(lambda: editor.pane(sc.NEXT).view().width() > opened[1], timeout=5000)
+            assert page.canvas.width() >= opened[0]
+            for view in (page.canvas, editor.pane(sc.NEXT).view()):
+                assert abs(view.width() - view.height()) <= 4
+            # With the band folded too, the height comes back and the middle frame takes the room as well.
+            editor.cell_inspector.set_open(True)
+            band.set_open(False)
+            qtbot.waitUntil(lambda: not band.isVisible(), timeout=5000)
+            qtbot.wait(50)
+            opened = (page.canvas.width(), editor.pane(sc.NEXT).view().width())
             editor.cell_inspector.set_open(False)
             qtbot.waitUntil(lambda: page.canvas.width() > opened[0], timeout=5000)
             folded = (page.canvas.width(), editor.pane(sc.NEXT).view().width())
-            assert folded[0] > opened[0] and folded[1] > opened[1] and folded[0] >= 700    # 711 and 286 on this screen
+            # 684 and 300 on this screen: the strip is bound by its height even with the band folded, and the frame bar's
+            # second row (the jumps and the switch, under the full-width slider) takes 27 px of it (711 with a one-row bar)
+            assert folded[0] > opened[0] and folded[1] > opened[1] and folded[0] >= 680
             for view in (page.canvas, editor.pane(sc.NEXT).view()):
                 assert abs(view.width() - view.height()) <= 4
             assert editor.size().toTuple() == (1368, 855)
         finally:
             editor.cell_inspector.set_open(True)
+            band.set_open(True)
 
 
 def test_every_control_of_the_window_is_inside_it_and_not_clipped(qtbot, tmp_path):

@@ -46,7 +46,7 @@ from core.worker_bridge import run_off_thread
 from domain.image_identity import normalize_fov
 from review.data import frame_load, track_join
 from review.data.cell_crop import normalise
-from review.features.tracking import _viewer_phone, editor_compute, overlay_compute, strip_compute
+from review.features.tracking import _viewer_phone, editor_compute, editor_lineage_compute, overlay_compute, strip_compute
 from review.features.tracking import editor_items_view as items
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import controller as trc
@@ -66,6 +66,7 @@ from review.features.tracking.editor_frame_bar_view import FrameBar
 from review.features.tracking.editor_header_view import EditorHeader
 from review.features.tracking.editor_inspector_view import attach_inspector
 from review.features.tracking.editor_legend_view import EditorLegend
+from review.features.tracking.editor_lineage_view import LineageBand
 from review.features.tracking.viewer_view import link_ink, popup_channels
 from ui import buttons, text_roles, theme
 
@@ -451,6 +452,13 @@ class TrackEditor(QDialog):
         self._inspector = InspectorColumn(self)
         body.addWidget(self._inspector)
         lay.addLayout(body, 1)
+        # Every lineage of the field on the slider's time axis (editor_lineage_view): the strip gives up its height.
+        self._band = LineageBand(self)
+        self._band.cellChosen.connect(self._on_band_cell)
+        self._header.bandToggled.connect(self._band.set_open)
+        self._header.set_band_shown(self._band.is_open())
+        self._band.openChanged.connect(self._header.set_band_shown)
+        lay.addWidget(self._band)
         self._canvas.viewChanged.connect(self._follow_strip)
         self._canvas.viewChanged.connect(self._sample)
         self._canvas.peek.connect(self.set_peek)
@@ -465,6 +473,8 @@ class TrackEditor(QDialog):
         self._frame_bar.stepRequested.connect(self.step)
         self._frame_bar.positionChosen.connect(self.set_position)
         lay.addWidget(self._frame_bar)
+        self._band.follow_slider(self._frame_bar.slider)
+        self._frame_bar.add_trailing(self._band.key)
         self._tools = EditorTools(self)
         for pane in self._panes.values():
             pane.pressed.connect(self._tools.neighbour_press)
@@ -596,6 +606,18 @@ class TrackEditor(QDialog):
         else:
             self._inspector.set_wanted(shown)
 
+    def edits_changed(self, entries) -> None:
+        """The tools' history changed (an edit saved, undone or redone, or forgotten): the band marks the cells it names."""
+        self._band.set_edited(editor_lineage_compute.edited_cells(entries, self.fov) if self.fov is not None else ())
+
+    def lineage_band(self) -> LineageBand:
+        return self._band
+
+    def _on_band_cell(self, timepoint: str, label: int) -> None:
+        """A click on a branch of the lineage band: that frame, with that cell the focus, as a jump lands on one. No tool acts
+        on it, Link included."""
+        self._tools.nav.go_to(timepoint, label, f"Cell {label} at {timepoint}, from the lineages.")
+
     def has_picture(self) -> bool:
         """Whether a raw frame is drawn under the outlines."""
         return not self._picture.pixmap().isNull()
@@ -649,6 +671,8 @@ class TrackEditor(QDialog):
         self._link_states = states.states_by_cell(links, self._bounds)
         self._timepoints = editor_compute.field_timepoints(
             tracks.record, raw, links["timepoint"].astype(str).tolist() if len(links) else [])
+        self._band.set_links((well, raw), links, self._timepoints, self._bounds,
+                             editor_lineage_compute.fates_of(tracks.table, raw))
 
     def refresh(self) -> None:
         """Read the field's links and the frame on show again: a correction was saved."""
@@ -682,6 +706,7 @@ class TrackEditor(QDialog):
         count = len(self._timepoints)
         self._frame_bar.set_position(self._pos, count)
         self._header.set_frame(self.current_timepoint())
+        self._band.set_position(self._pos)
 
     def _start_load(self) -> None:
         """Read the wanted frame off the GUI thread, one read at a time: a step made while one is running is read when it
@@ -857,6 +882,7 @@ class TrackEditor(QDialog):
         if on == self._by_track:
             return
         self._by_track = on
+        self._band.set_colour_by_track(on)
         self._legend.set_mode(self._by_track, self._peek)
         mask, tp = self.mask(), self.shown_timepoint()
         if mask is not None and tp is not None:
@@ -1022,6 +1048,7 @@ class TrackEditor(QDialog):
         if tp is None or self.fov is None:
             self.inspectionChanged.emit()
             return
+        self._band.set_picked(tp, self._tools.selected_label())
         before, after = self.neighbour_timepoints()
         found = strip_compute.highlights_of(self._links, self.fov, tp, labels, before, after)
         goes = strip_compute.swap_destinations(self._links, self.fov, tp, labels, before) if self._tools.swap_waiting() else {}

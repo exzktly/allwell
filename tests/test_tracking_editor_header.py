@@ -156,13 +156,17 @@ def test_confirm_and_cancel_are_in_the_message_row_beside_the_question_they_answ
 # ── U29: the frame bar ──────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_frame_bar_holds_the_step_buttons_the_styled_slider_the_readout_the_jumps_and_the_switch(page):
+def test_the_frame_bar_holds_the_step_buttons_the_slider_and_the_readout_on_one_row_and_the_jumps_and_switch_under_it(page):
     bar = page.editor.frame_bar()
     assert isinstance(bar.slider, StyledSlider) and isinstance(bar.auto_switch, ToggleSwitch)
     assert bar.back_button.text() == "" and bar.forward_button.text() == "" and not bar.back_button.isEnabled()
     assert bar.readout_text() == "frame 1 of 12" and bar.slider.maximum() == 11
     page.editor.show()
     assert isinstance(bar.findChild(OverflowRow), OverflowRow)
+    # the jumps and the switch are on the second row (``jump_row``), wholly under the slider's row, so the slider's row is the
+    # window's width less the step buttons and the readout
+    assert bar.findChild(OverflowRow).parentWidget() is bar.jump_row and bar.auto_switch.parentWidget() is bar.jump_row
+    assert bar.jump_row.geometry().top() >= max(bar.slider.geometry().bottom(), bar.back_button.geometry().bottom())
     assert [page.tools.nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
         "No parent (1)", "No daughter (2)", "Division (3)"]
     bar.forward_button.click()

@@ -171,6 +171,12 @@ _GLYPHS: dict[str, str] = {
     "panel-right-open":  ('<rect x="3" y="3" width="18" height="18" rx="2"/>'
                           '<line x1="15" y1="3" x2="15" y2="21"/>'
                           '<polyline points="13 9 10 12 13 15"/>'),
+    "panel-bottom-close": ('<rect x="3" y="3" width="18" height="18" rx="2"/>'
+                           '<line x1="3" y1="15" x2="21" y2="15"/>'
+                           '<polyline points="15 8 12 11 9 8"/>'),
+    "panel-bottom-open":  ('<rect x="3" y="3" width="18" height="18" rx="2"/>'
+                           '<line x1="3" y1="15" x2="21" y2="15"/>'
+                           '<polyline points="9 11 12 8 15 11"/>'),
     "eye":           ('<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>'
                       '<circle cx="12" cy="12" r="3"/>'),
     "sliders-horizontal": ('<line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/>'

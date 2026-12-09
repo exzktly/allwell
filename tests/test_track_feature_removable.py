@@ -338,7 +338,7 @@ def test_no_module_that_only_the_feature_uses_is_left_out_of_its_paths():
     """``paths`` in ``profiles/full.toml`` lists what goes with the feature. A module only the feature imports but the
     list omits survives every removal check above, because nothing that stays reaches it: it is simply left behind."""
     if not in_this_build():
-        pytest.skip("the feature is deleted in this tree: its paths are gone, so there is nothing to strand")
+        pytest.skip("no Tracking feature, so there is no module it alone imports to strand")
     sources = _tree_sources()
     assert stranded_by_the_removal(sources) == []
     importers = _first_party_importers(sources)

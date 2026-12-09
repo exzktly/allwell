@@ -76,6 +76,7 @@ class _Pending:
     child: tuple[str, str, int]
     target: tuple[str, str, int]
     frame: str | None
+    former: tuple[str, str, int] | None = None
 
 
 def _rgba(mask: np.ndarray, ink: str, alpha: int) -> np.ndarray:
@@ -401,7 +402,7 @@ class EditorTools:
         self.sketch.clear()
         self.picks = []
         self.link_child = None
-        self._pending = None
+        self._set_pending(None)
         self._frame_tp = None
         self._covered = None
         self._confirm.hide()
@@ -424,6 +425,27 @@ class EditorTools:
         self.nav.on_frame(timepoint, note)
         self._show_picks()
         self._show_sketch()
+
+    def pending_link(self) -> _Pending | None:
+        """The Link waiting for its confirmation (its parent, child, the cell whose link it would cut), or ``None``."""
+        return self._pending
+
+    def _set_pending(self, pending: _Pending | None) -> None:
+        """Wait for (or stop waiting for) a Link's confirmation; the strip redraws what it proposes."""
+        self._pending = pending
+        self._editor.selection_changed()
+
+    def selected_labels(self) -> list[int]:
+        """The cells the strip reads: both cells picked for a *Swap* (so both lineages are outlined), else the one
+        :meth:`selected_label` names."""
+        if self.tool == tc.SWAP and self.picks:
+            return list(self.picks)
+        label = self.selected_label()
+        return [label] if label else []
+
+    def swap_waiting(self) -> bool:
+        """Two cells are picked for a *Swap* that has not been confirmed."""
+        return self.tool == tc.SWAP and len(self.picks) == 2
 
     def selected_label(self) -> int:
         """The label of the cell picked on the frame shown (a *Link*'s child, else the first cell a tool picked), or ``0``.
@@ -596,7 +618,7 @@ class EditorTools:
             self._say(tc.third_daughter_refusal(parent, child, plan.third) if plan.third else refused)
             return False
         if plan.cuts and not confirmed:
-            self._pending = _Pending(parent, child, clicked, self._editor.shown_timepoint())
+            self._set_pending(_Pending(parent, child, clicked, self._editor.shown_timepoint(), plan.former))
             self._say(tc.override_prompt(parent, child, plan.former))
             return False
         if not self._commit(tc.TRACK, ops, tc.link_words(parent, child, plan.former)):
@@ -617,13 +639,14 @@ class EditorTools:
         return False
 
     def _confirm_pending(self) -> None:
-        pending, self._pending = self._pending, None
+        pending = self._pending
+        self._set_pending(None)
         if pending is not None:
             self._link_commit(pending.parent, pending.child, pending.target, confirmed=True)
 
     def _drop_pending(self) -> None:
         if self._pending is not None:
-            self._pending = None
+            self._set_pending(None)
             self._say("Link not made: nothing was written.")
 
     # ── auto-advance after a Link (row U19) ─────────────────────────────────────────────────────────────────

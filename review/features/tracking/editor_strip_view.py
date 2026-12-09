@@ -15,6 +15,12 @@ of screen pixels per image pixel.
 veil (:func:`overlay_compute.dim_veil`) that leaves :data:`overlay_compute.DIM_BRIGHTNESS` of its brightness, as well as being
 outlined in a dimmed ink, so the parent and the daughters are the brightest cells of the pane.
 
+**A Link waiting for confirmation, and several cells read at once.** :meth:`NeighbourPane.set_shown` also takes the pane's
+*marks* (``strip_compute.PaneMarks``): the cell a waiting Link would make the parent (or the daughter) outlined solid in the
+success ink, the cell whose link it would cut outlined dashed in the warning ink, both over the picture and out of the dimming,
+and the caption naming both ("parent 2 → 1 (pending)"). When two cells are read together (a swap's two picks) each relative's id
+names its cell (``2 (of 5)``) and, with the swap waiting, the cell it would take (``2 (of 5) → 4``).
+
 **Read-only.** A press in a pane is reported (:attr:`NeighbourCanvas.pressed`) to the editor's tools, which refuse it for
 every tool but *Link* (``editor_tools_view.EditorTools.neighbour_press``); the wheel zooms the middle frame.
 """
@@ -96,6 +102,10 @@ class NeighbourPane(QWidget):
         self._ink_of = link_ink
         self._target: int = 0
         self._target_rgba: np.ndarray | None = None
+        self._owners: dict[int, int] = {}
+        self._goes_to: dict[int, int] = {}
+        self._marks = strip_compute.PaneMarks()
+        self._proposal_rgba: np.ndarray | None = None
         self._centres: dict[int, tuple[float, float]] = {}
         self._texts: dict[int, QGraphicsSimpleTextItem] = {}
         lay = QVBoxLayout(self)
@@ -115,7 +125,9 @@ class NeighbourPane(QWidget):
         self._outlines.setTransformationMode(Qt.SmoothTransformation)
         self._pointed = QGraphicsPixmapItem()
         self._pointed.setTransformationMode(Qt.SmoothTransformation)
-        for z, item in enumerate((self._picture, self._dim, self._outlines, self._pointed)):
+        self._proposal = QGraphicsPixmapItem()
+        self._proposal.setTransformationMode(Qt.SmoothTransformation)
+        for z, item in enumerate((self._picture, self._dim, self._outlines, self._proposal, self._pointed)):
             item.setZValue(z)
             self._scene.addItem(item)
         self._view = NeighbourCanvas(self._scene, self)
@@ -170,6 +182,18 @@ class NeighbourPane(QWidget):
         r, g, b = (int(v) for v in rgba[row, col, :3])
         return f"#{r:02X}{g:02X}{b:02X}", int(rgba[row, col, 3])
 
+    def marks(self) -> strip_compute.PaneMarks:
+        """What a Link waiting for confirmation marks in this pane (empty when none waits)."""
+        return self._marks
+
+    def proposal_outline_at(self, row: int, col: int) -> tuple[str, int] | None:
+        """``(#RRGGBB, alpha)`` of the pixel at ``(row, col)`` of the waiting Link's marks, or ``None`` where there is none."""
+        rgba = self._proposal_rgba
+        if rgba is None or not (0 <= row < rgba.shape[0] and 0 <= col < rgba.shape[1]) or rgba[row, col, 3] == 0:
+            return None
+        r, g, b = (int(v) for v in rgba[row, col, :3])
+        return f"#{r:02X}{g:02X}{b:02X}", int(rgba[row, col, 3])
+
     def target_label(self) -> int:
         """The cell outlined as the one a click would make the parent (or daughter) of the picked cell, or ``0``."""
         return self._target
@@ -190,6 +214,8 @@ class NeighbourPane(QWidget):
         self._texts = {}
         self._mask, self._rgba, self._base, self._veil, self._shown, self._state, self._target = None, None, None, None, (), {}, 0
         self._target_rgba = None
+        self._owners, self._goes_to, self._marks, self._proposal_rgba = {}, {}, strip_compute.PaneMarks(), None
+        self._proposal.setPixmap(QPixmap())
         self._picture.setPixmap(QPixmap())
         self._dim.setPixmap(QPixmap())
         self._outlines.setPixmap(QPixmap())
@@ -227,7 +253,7 @@ class NeighbourPane(QWidget):
             return
         self._state, self._ink_of = dict(cell_state), ink_of
         self._base = strip_compute.dimmed_outline(self._mask, self._state, ink_of)
-        self.set_shown(self._shown)
+        self.set_shown(self._shown, self._owners, self._goes_to, self._marks)
 
     def set_target(self, label: int) -> None:
         """Outline the cell *label* in the success ink, over everything else in the pane (``0``: none)."""
@@ -247,37 +273,66 @@ class NeighbourPane(QWidget):
         height, width = self._mask.shape
         self._pointed.setPixmap(QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
 
-    def set_shown(self, shown) -> None:
-        """Outline the cells *shown* in the accent ink (with their ids) and dim every other cell; the picture stays."""
+    def set_shown(self, shown, owners: dict[int, int] | None = None, goes_to: dict[int, int] | None = None,
+                  marks: strip_compute.PaneMarks | None = None) -> None:
+        """Outline the cells *shown* in the accent ink (with their ids) and dim every other cell; the picture stays.
+
+        *owners* names, for each relative, the cell it belongs to (given when several cells are read), *goes_to* the cell a
+        waiting swap would give each parent to, and *marks* what a waiting Link outlines (the target solid in the success
+        ink, the cell it would cut dashed in the warning ink); a marked cell is drawn as marked, never as a relative."""
         if self._base is None or self._mask is None:
             return
         for item in self._texts.values():
             self._scene.removeItem(item)
         self._texts = {}
-        self._shown = tuple(int(v) for v in shown)
+        self._owners, self._goes_to = dict(owners or {}), dict(goes_to or {})
+        self._marks = marks or strip_compute.PaneMarks()
+        marked = {*self._marks.target, *self._marks.cut}
+        self._shown = tuple(int(v) for v in shown if int(v) not in marked)
         height, width = self._mask.shape
         self._rgba = strip_compute.highlighted(self._base, self._mask, self._shown, theme.Colors.accent)
-        self._veil = np.ascontiguousarray(overlay_compute.dim_veil(self._mask, self._shown, theme.Colors.ink_dark))
+        self._veil = np.ascontiguousarray(overlay_compute.dim_veil(self._mask, (*self._shown, *marked), theme.Colors.ink_dark))
         self._dim.setPixmap(QPixmap.fromImage(QImage(self._veil.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
         rgba = np.ascontiguousarray(self._rgba)
         self._outlines.setPixmap(QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
-        centres = self._centres
-        font = QFont(self.font())
+        if marked:
+            self._proposal_rgba = np.ascontiguousarray(strip_compute.proposal_outline(
+                self._mask, self._marks.target, self._marks.cut, theme.Colors.success, theme.Colors.warn))
+            self._proposal.setPixmap(QPixmap.fromImage(
+                QImage(self._proposal_rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
+        else:
+            self._proposal_rgba = None
+            self._proposal.setPixmap(QPixmap())
         for label in self._shown:
-            if label not in centres:
-                continue
-            row, col = centres[label]
-            item = QGraphicsSimpleTextItem(str(label))
-            item.setFont(font)
-            item.setBrush(QColor(theme.Colors.accent))
-            item.setZValue(10.0)                          # above the veil and every outline
-            item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-            box = item.boundingRect()
+            self._write_id(label, strip_compute.relative_text(label, self._owners.get(label), self._goes_to.get(label)),
+                           theme.Colors.accent)
+        for label in self._marks.target:
+            self._write_id(label, str(label), theme.Colors.success)
+        for label in self._marks.cut:
+            self._write_id(label, str(label), theme.Colors.warn)
+        self._caption.setText(strip_compute.caption(self.side, self._timepoint, self._shown, self._owners, self._goes_to,
+                                                    self._marks.words))
+
+    def _write_id(self, label: int, text: str, ink: str) -> None:
+        """Write *text* at the centre of the cell *label*, above the veil and every outline, in *ink*."""
+        if label not in self._centres:
+            return
+        row, col = self._centres[label]
+        item = QGraphicsSimpleTextItem(text)
+        item.setFont(QFont(self.font()))
+        item.setBrush(QColor(ink))
+        item.setZValue(10.0)
+        item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+        box = item.boundingRect()
+        if text == str(label):
             item.setTransform(QTransform.fromTranslate(-box.width() / 2.0, -box.height() / 2.0))
             item.setPos(QPointF(col + 0.5, row + 0.5))
-            self._scene.addItem(item)
-            self._texts[label] = item
-        self._caption.setText(strip_compute.caption(self.side, self._timepoint, self._shown))
+        else:                                              # a long id ("3 (of 5) → 4") sits beside its cell, not over it
+            right = int(np.nonzero((self._mask == label).any(axis=0))[0].max()) + 1
+            item.setTransform(QTransform.fromTranslate(theme.Spacing.xs, -box.height() / 2.0))
+            item.setPos(QPointF(right, row + 0.5))
+        self._scene.addItem(item)
+        self._texts[label] = item
 
     # ── zoom and pan ────────────────────────────────────────────────────────────────────────────────────────
 

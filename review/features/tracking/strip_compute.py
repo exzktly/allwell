@@ -28,7 +28,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from review.features.tracking import editor_compute
+from review.features.tracking import editor_compute, overlay_compute
 
 PREVIOUS = "previous"
 NEXT = "next"
@@ -92,6 +92,91 @@ def highlights(links: pd.DataFrame | None, fov: str, timepoint: str, label: int,
     return Highlights(before, after)
 
 
+@dataclass(frozen=True)
+class Reading:
+    """The relatives of one or more cells read together (two picked for a swap): every relative with the cell it belongs to,
+    as ``(relative, of_cell)`` pairs in the order the cells were given."""
+
+    previous: tuple[tuple[int, int], ...] = ()
+    next: tuple[tuple[int, int], ...] = ()
+    many: bool = False
+
+    def labels(self, side: str) -> tuple[int, ...]:
+        return tuple(r for r, _o in (self.previous if side == PREVIOUS else self.next))
+
+    def owners(self, side: str) -> dict[int, int]:
+        """``{relative: the cell it is a relative of}``, empty when a single cell is read (nothing to tell apart)."""
+        return dict(self.previous if side == PREVIOUS else self.next) if self.many else {}
+
+
+def highlights_of(links: pd.DataFrame | None, fov: str, timepoint: str, labels: Sequence[int],
+                  previous: str | None, following: str | None) -> Reading:
+    """:func:`highlights` for every cell of *labels* (cells of the frame at *timepoint*), each relative tied to its cell."""
+    cells = [int(v) for v in labels if v]
+    before: list[tuple[int, int]] = []
+    after: list[tuple[int, int]] = []
+    for cell in cells:
+        found = highlights(links, fov, timepoint, cell, previous, following)
+        before += [(r, cell) for r in found.previous]
+        after += [(r, cell) for r in found.next]
+    return Reading(tuple(before), tuple(after), len(cells) > 1)
+
+
+def swap_destinations(links: pd.DataFrame | None, fov: str, timepoint: str, labels: Sequence[int],
+                      previous: str | None) -> dict[int, int]:
+    """For two cells about to swap parents, ``{parent label in the previous frame: the other cell it would parent}``; empty
+    unless there are two cells whose parents both lie in the previous frame."""
+    if len(labels) != 2 or previous is None:
+        return {}
+    a, b = int(labels[0]), int(labels[1])
+    pa, pb = parent_of(links, fov, timepoint, a), parent_of(links, fov, timepoint, b)
+    if pa is None or pb is None or pa[0] != previous or pb[0] != previous or pa == pb:
+        return {}
+    return {pa[1]: b, pb[1]: a}
+
+
+def relative_text(label: int, owner: int | None = None, goes_to: int | None = None) -> str:
+    """The id written on an outlined relative: its label; with several cells read, ``label (of owner)``; and when a swap is
+    waiting, ``label (of owner) → the cell it would parent``."""
+    text = str(label) if owner is None else f"{label} (of {owner})"
+    return text if goes_to is None else f"{text} → {goes_to}"
+
+
+@dataclass(frozen=True)
+class PaneMarks:
+    """What a Link waiting for its confirmation draws in one pane: the cells it would link (*target*), the cell whose link it
+    would cut (*cut*), and the words for the pane's caption."""
+
+    target: tuple[int, ...] = ()
+    cut: tuple[int, ...] = ()
+    words: str = ""
+
+
+def pending_marks(parent: tuple, child: tuple, former: tuple | None,
+                  timepoints: dict[str, str | None]) -> dict[str, PaneMarks]:
+    """The :class:`PaneMarks` of each pane (*timepoints* maps a side to the timepoint its pane shows, ``None`` for a blank)
+    for a Link of *child* to *parent* that would cut the child's link to *former*; cells are ``(fov, timepoint, label)``.
+    A pane holding the parent shows it as the target and the cut parent dashed; a pane holding the child shows it as the
+    target."""
+    out: dict[str, PaneMarks] = {}
+    for side, tp in timepoints.items():
+        if tp is None:
+            continue
+        cut = (former[2],) if former is not None and former[1] == tp else ()
+        if parent[1] == tp:
+            if cut:
+                words = f"parent {former[2]} → {parent[2]} (pending)"
+            elif former is not None:
+                words = f"parent {parent[2]} (pending, replacing cell {former[2]} at {former[1]})"
+            else:
+                words = f"parent {parent[2]} (pending)"
+            out[side] = PaneMarks((parent[2],), cut, words)
+        elif child[1] == tp:
+            was = f"parent {former[2]} → {parent[2]}" if former is not None else f"parent {parent[2]}"
+            out[side] = PaneMarks((child[2],), cut, f"daughter {child[2]} (pending: {was})")
+    return out
+
+
 def neighbours(timepoints: Sequence[str], position: int) -> tuple[str | None, str | None]:
     """The timepoints before and after index *position* of *timepoints* (``None`` at either end, or with no frame)."""
     if not 0 <= position < len(timepoints):
@@ -106,16 +191,21 @@ def link_cells(side: str, picked: tuple[str, str, int], clicked: tuple[str, str,
     return (clicked, picked) if side == PREVIOUS else (picked, clicked)
 
 
-def caption(side: str, timepoint: str | None, shown: Sequence[int]) -> str:
-    """The words above a pane: which side, which timepoint and, when a cell is being read, what is outlined in it."""
+def caption(side: str, timepoint: str | None, shown: Sequence[int], owners: dict[int, int] | None = None,
+            goes_to: dict[int, int] | None = None, pending: str = "") -> str:
+    """The words above a pane: which side, which timepoint and, when a cell is being read, what is outlined in it. With
+    several cells read each relative names its cell (*owners*), a swap waiting adds which cell each parent would take
+    (*goes_to*), and a Link waiting (*pending*) replaces the relatives' words with its own."""
     if timepoint is None:
         return BLANKS[side]
     word = "Previous" if side == PREVIOUS else "Next"
     text = f"{word} · {timepoint}"
+    if pending:
+        return f"{text} · {pending}"
     if shown:
-        names = ", ".join(str(v) for v in shown)
-        noun = "parent" if side == PREVIOUS else ("daughter" if len(shown) == 1 else "daughters")
-        text += f" · {noun} {names}"
+        names = ", ".join(relative_text(v, (owners or {}).get(v), (goes_to or {}).get(v)) for v in shown)
+        noun = "parent" if side == PREVIOUS else "daughter"
+        text += f" · {noun}{'s' if len(shown) > 1 else ''} {names}"
     return text
 
 
@@ -146,6 +236,18 @@ def highlighted(base: np.ndarray, mask: np.ndarray, shown: Sequence[int], accent
         rgba[mine, :3] = editor_compute._rgb(accent)
         rgba[mine, 3] = 255
     return rgba
+
+
+def proposal_outline(mask: np.ndarray, target: Sequence[int], cut: Sequence[int], target_ink: str, cut_ink: str) -> np.ndarray:
+    """The picture of a Link waiting for confirmation: the *target* cells outlined solid in *target_ink* and the *cut* cell
+    dashed in *cut_ink* (the dashes a ghost has), the target over the cut where they touch."""
+    m = np.asarray(mask)
+    out = overlay_compute.ghost_outline(m, list(cut), cut_ink) if len(cut) else np.zeros((*m.shape, 4), dtype=np.uint8)
+    if len(target):
+        edge = editor_compute.boundary(np.where(np.isin(m, list(target)), m, 0))
+        out[edge, :3] = editor_compute._rgb(target_ink)
+        out[edge, 3] = 255
+    return out
 
 
 # ── zoom and pan ────────────────────────────────────────────────────────────────────────────────────────────

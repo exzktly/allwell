@@ -752,6 +752,10 @@ class TrackEditor(QDialog):
         """The cell the strip is reading: the tools' picked cell on this frame, else the one under the pointer (``0``: none)."""
         return self._tools.selected_label() or self._hover_label
 
+    def focus_labels(self) -> list[int]:
+        """The cells the strip is reading: both cells a *Swap* has picked, else the one :meth:`focus_label` names."""
+        return self._tools.selected_labels() or ([self._hover_label] if self._hover_label else [])
+
     def _show_neighbours(self, around: dict[str, EditorFrame]) -> None:
         for side, tp in zip(strip_compute.SIDES, self.neighbour_timepoints()):
             pane = self._panes[side]
@@ -905,8 +909,8 @@ class TrackEditor(QDialog):
     def _rubber_child(self) -> int:
         tools = self._tools
         child = tools.link_child
-        if tools.tool != tc.LINK or child is None or child[1] != self.shown_timepoint():
-            return 0
+        if tools.tool != tc.LINK or child is None or child[1] != self.shown_timepoint() or tools.pending_link() is not None:
+            return 0                                  # (a Link waiting for its answer draws no band: the strip shows it)
         return int(child[2])
 
     def _rubber_clear(self) -> None:
@@ -948,16 +952,22 @@ class TrackEditor(QDialog):
     def _update_strip(self) -> None:
         """Outline the cell being read in the middle frame and its parent and daughters in the neighbours, from the field's
         effective links; every other cell of a neighbour is dimmed."""
-        label, tp = self.focus_label(), self.shown_timepoint()
+        labels, tp = self.focus_labels(), self.shown_timepoint()
         mask = self.mask()
         if tp is None or self.fov is None:
             return
         before, after = self.neighbour_timepoints()
-        found = strip_compute.highlights(self._links, self.fov, tp, label, before, after)
+        found = strip_compute.highlights_of(self._links, self.fov, tp, labels, before, after)
+        goes = strip_compute.swap_destinations(self._links, self.fov, tp, labels, before) if self._tools.swap_waiting() else {}
+        pending = self._tools.pending_link()
+        marks = {} if pending is None else strip_compute.pending_marks(
+            pending.parent, pending.child, pending.former,
+            {side: pane.timepoint() if pane.mask() is not None else None for side, pane in self._panes.items()})
         for side, pane in self._panes.items():
-            pane.set_shown(found.for_side(side))
-        if mask is not None and label and (mask == label).any():
-            edge = editor_compute.boundary(np.where(mask == label, mask, 0))
+            pane.set_shown(found.labels(side), found.owners(side), goes if side == strip_compute.PREVIOUS else {},
+                           marks.get(side))
+        if mask is not None and labels and np.isin(mask, labels).any():
+            edge = editor_compute.boundary(np.where(np.isin(mask, labels), mask, 0))
             out = np.zeros((*mask.shape, 4), dtype=np.uint8)
             out[edge, :3] = editor_compute._rgb(theme.Colors.accent)
             out[edge, 3] = 255

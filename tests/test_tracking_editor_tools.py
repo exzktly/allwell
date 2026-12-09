@@ -22,7 +22,6 @@ from PySide6.QtCore import QPointF, Qt
 
 from tests.test_tracking_editor import _press_correct, _shown
 from tests.test_tracking_viewer import _open
-from widgets.kbd_hint import KbdHint
 
 pytest.importorskip("tifffile")
 
@@ -154,7 +153,7 @@ def test_the_toolbar_names_the_eight_tools_with_their_keys_and_arms_one_at_a_tim
     for name, key in zip(names, keys):
         button = page.tools.button(name)
         assert button.accessibleName() == name and button.text() == name and button.isEnabled()
-        assert button.parent().findChild(KbdHint).text() == key        # its key is the hint beside it
+        assert button.key() == key                                     # its key, drawn inside the button
     page.tool("Draw")
     assert page.tools.tool == "Draw" and page.tools.button("Draw").isChecked()
     page.tool("Cut")

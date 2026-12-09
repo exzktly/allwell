@@ -67,7 +67,7 @@ def _ink_right(label, host) -> int:
 
 def test_a_frame_with_ghosts_adds_the_lost_entry_and_extras_are_everything_but_the_four_states():
     assert [e.word for e in lc.legend_entries(False, False, ghosts=True)] == [
-        "Linked", "No parent", "No daughter", "No parent and no daughter", "Lost from the previous frame"]
+        "Linked", "No parent", "No daughter", "No parent, no daughter", "Lost from the previous frame"]
     assert lc.legend_entries(False, False, ghosts=True)[-1].kind == lc.GHOST
     assert [e.word for e in lc.extra_entries(False, False)] == []
     assert [e.word for e in lc.extra_entries(True, True, True)] == [

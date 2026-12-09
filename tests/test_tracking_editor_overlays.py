@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QFocusEvent, QMouseEvent
-from PySide6.QtWidgets import QAbstractButton, QApplication
+from PySide6.QtWidgets import QApplication
 
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import overlay_compute as oc
@@ -24,6 +24,7 @@ from tests.test_tracking_editor import _shown
 from tests.test_tracking_editor_strip import _link_ops, hover, pane_at, pane_click, shown  # noqa: F401
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk, page  # noqa: F401 — fixtures
 from ui import theme
+from widgets.menu_marks import is_current
 
 pytest.importorskip("tifffile")
 
@@ -350,9 +351,10 @@ def test_the_t_key_colours_every_cell_by_its_track_the_same_in_all_three_panes_a
     _ready(page)
     editor = page.editor
     assert not editor.colour_by_track() and editor.outline_ink_at(6, 14) == theme.Colors.track_linked.upper()
-    assert editor.header().color_mode().currentIndex() == 0 and "Hold P" in editor.header().color_mode().toolTip()
+    by_state, by_track = editor.header().color_actions()
+    assert is_current(by_state) and "Hold P" in by_state.toolTip()
     page.key(Qt.Key_T)
-    assert editor.colour_by_track() and editor.header().color_mode().currentIndex() == 1
+    assert editor.colour_by_track() and is_current(by_track)
     before, after = editor.pane(sc.PREVIOUS), editor.pane(sc.NEXT)
     # cell 1 is track 1 in all three frames: one colour, the palette's second entry, at full opacity in the neighbours too
     assert editor.outline_ink_at(6, 14) == PALETTE[1]
@@ -369,19 +371,17 @@ def test_the_t_key_colours_every_cell_by_its_track_the_same_in_all_three_panes_a
     _shown(page.qtbot, editor, TP[5])
     assert editor.colour_by_track() and editor.outline_ink_at(6, 16) == PALETTE[1] and editor.outline_ink_at(28, 10) == PALETTE[7]
     page.key(Qt.Key_T)
-    assert not editor.colour_by_track() and editor.header().color_mode().currentIndex() == 0
+    assert not editor.colour_by_track() and is_current(by_state)
     assert editor.outline_ink_at(6, 16) == theme.Colors.track_linked.upper()
 
 
-def test_the_button_does_what_the_key_does(page):
+def test_the_view_menu_entry_does_what_the_key_does(page):
     _ready(page)
-    mode = page.editor.header().color_mode()
-    track = mode.findChildren(QAbstractButton)[1]
-    link_state = mode.findChildren(QAbstractButton)[0]
-    page.qtbot.mouseClick(track, Qt.LeftButton)
+    link_state, track = page.editor.header().color_actions()
+    track.trigger()
     assert page.editor.colour_by_track() and page.editor.outline_ink_at(6, 14) == PALETTE[1]
     assert page.editor.pane(sc.PREVIOUS).outline_at(6, 12) == (PALETTE[1], 255)
-    page.qtbot.mouseClick(link_state, Qt.LeftButton)
+    link_state.trigger()
     assert page.editor.outline_ink_at(6, 14) == theme.Colors.track_linked.upper()
 
 

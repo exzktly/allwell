@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QGridLayout, QPushButton, QScrollArea
+from PySide6.QtWidgets import QAbstractButton, QGridLayout, QPushButton, QScrollArea
 
 from review.features.tracking import editor_inspector_view as view
 from review.features.tracking import inspector_compute as ic
@@ -28,7 +28,8 @@ from widgets.stepper import control_row_height
 pytest.importorskip("tifffile")
 
 CELL_SECTIONS = ["Lineage", "Measurements", view.MORE_TITLE, "Status", "Edits to this cell"]
-SUMMARY_SECTIONS = ["Cells by link state", "Lost from the previous frame", "Problems ahead", "Edits"]
+#: The frame summary's sections at frame 5 (``02h30m``): the lost cells' section names the frame before it (row U52).
+SUMMARY_SECTIONS = ["Cells by link state", "Lost after 02h00m", "Problems ahead", "Edits"]
 
 
 @pytest.fixture
@@ -96,11 +97,11 @@ def test_the_header_is_built_from_the_app_inspectors_parts(qtbot):
     inspector = view.CellInspector(open_=True)
     qtbot.addWidget(reference)
     qtbot.addWidget(inspector)
-    heading, toggle = inspector.heading(), inspector.toggle_button()
+    heading = inspector.heading()
     assert heading.property("role") == reference.title_label.property("role") == "heading"
     assert heading.property("textRole") is None                       # not the small-caps section heading it was
-    assert type(toggle) is type(reference.close_button) and toggle.objectName() == reference.close_button.objectName()
-    assert toggle.autoRaise() is True                                 # flat, as the inspector's ✕ is
+    # The column folds from the handle on its left edge (row U65): the header holds no button.
+    assert [b for b in inspector._head.findChildren(QAbstractButton)] == []
 
 
 # ── sections and rows ───────────────────────────────────────────────────────────────────────────────────────

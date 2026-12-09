@@ -1,8 +1,9 @@
-"""Rows U27 to U29: the editor's header, tool row, message row and frame bar, driven through the real editor.
+"""Rows U27 to U29: the editor's toolbar, message row and frame bar, driven through the real editor.
 
-What is asserted is what a person sees and presses: the chips' words, the segmented control's effect on the outlines, the icon
-buttons' keys in their tooltips, the armed tool drawn as a filled button, Confirm and Cancel beside the question, and the frame
-bar's own controls. ``Page`` builds the dialog the way the app does.
+What is asserted is what a person sees and presses: the chips' words, the View menu's effect on the outlines and the strip,
+the icon buttons' keys in their tooltips, Confirm and Cancel beside the question, and the frame bar's own controls. The one
+row, the clusters, the armed look and the fold handles are ``tests/test_tracking_editor_toolbar.py``'s. ``Page`` builds the
+dialog the way the app does.
 """
 
 from __future__ import annotations
@@ -12,9 +13,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractButton, QLabel, QWidget
 
 from review.features.tracking import editor_header_compute as hc
+from review.features.tracking.editor_header_view import words_of
 from tests.test_tracking_editor_overlays import PALETTE, _ready
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
+from widgets.menu_marks import is_current
 from widgets.overflow_row import OverflowRow
 from widgets.styled_slider import StyledSlider
 from widgets.toggle_switch import ToggleSwitch
@@ -37,6 +40,7 @@ def test_the_save_chip_counts_edits_and_names_a_refusal():
     assert hc.save_state(3, True) == ("Last edit not saved", "failure")
     assert hc.is_refusal("Not saved: x.") and not hc.is_refusal("Link: click a cell")
     assert hc.frame_chip(None) == "No frame" and hc.frame_chip("02h00m") == "02h00m"
+    assert hc.frame_chip("02h00m", 4, 12) == "02h00m · 5 / 12" and hc.frame_words(None, 0, 3) == "1 / 3"
 
 
 # ── U27: the header ─────────────────────────────────────────────────────────────────────────────────────────
@@ -44,10 +48,10 @@ def test_the_save_chip_counts_edits_and_names_a_refusal():
 
 def test_the_header_names_the_field_and_the_frame_and_counts_the_saved_edits(page):
     header = page.editor.header()
-    assert header.heading_text() == "A01 · field 001" and header.frame_text() == TP[0]
+    assert header.heading_text() == "A01 · field 001" and header.frame_text() == f"{TP[0]} · 1 / 12"
     assert (header.save_text(), header.save_tone()) == ("No edits yet", "neutral")
     page.goto(4)
-    assert header.frame_text() == TP[4]
+    assert header.frame_text() == f"{TP[4]} · 5 / 12"
     page.tool("Cut")
     page.cell(20, 12)                                              # cut cell 3 from its parent: one edit saved
     assert len(page.track_ops()) == 1
@@ -84,32 +88,32 @@ def test_undo_and_redo_are_icon_buttons_with_their_keys_in_the_tooltip_and_enabl
     assert len(page.track_ops()) == 1
 
 
-def test_the_color_mode_segments_color_the_outlines_and_follow_the_t_key(page):
+def test_the_view_menu_s_color_entries_color_the_outlines_and_follow_the_t_key(page):
     _ready(page)
-    mode = page.editor.header().color_mode()
-    assert [mode.segmentText(i) for i in range(mode.count())] == ["Link state", "Track"]
-    mode.findChildren(QAbstractButton)[1].click()
+    actions = page.editor.header().color_actions()
+    assert [words_of(a) for a in actions] == ["Link state", "Track"]
+    actions[1].trigger()
     assert page.editor.colour_by_track() and page.editor.outline_ink_at(6, 14) == PALETTE[1]
     page.key(Qt.Key_T)
-    assert not page.editor.colour_by_track() and mode.currentIndex() == 0
+    assert not page.editor.colour_by_track() and is_current(actions[0])
     assert page.editor.outline_ink_at(6, 14) == theme.Colors.track_linked.upper()
 
 
-def test_the_inspector_toggle_folds_and_opens_the_inspector_and_keeps_the_choice(page):
+def test_the_inspector_s_handle_follows_the_inspector_when_it_is_folded_in_code(page):
     from review.features.tracking import editor_inspector_view as iv
+    from review.features.tracking.editor_toolbar_view import INSPECTOR_HANDLE_NAME, FoldHandle
 
     editor = page.editor
     editor.show()
-    toggle = editor.header().inspector_toggle()
+    handle = editor.findChild(FoldHandle, INSPECTOR_HANDLE_NAME)
     inspector = editor.cell_inspector
     try:
-        iv.set_inspector_open(True)
         inspector.set_open(True)
-        assert toggle.isChecked() and inspector.is_open()
-        page.qtbot.mouseClick(toggle, Qt.LeftButton)
-        assert not toggle.isChecked() and not inspector.is_open() and iv.inspector_open() is False   # the inspector's own setting
-        inspector.toggle_button().click()                          # the inspector's own button opens it, and the header follows
-        assert inspector.is_open() and toggle.isChecked() and iv.inspector_open() is True
+        assert handle.is_open()
+        inspector.set_open(False)                                  # folded by anything else, the handle follows
+        assert not handle.is_open() and iv.inspector_open() is False
+        inspector.set_open(True)
+        assert handle.is_open() and iv.inspector_open() is True
     finally:
         iv.set_inspector_open(True)
 
@@ -119,23 +123,11 @@ def test_the_inspector_toggle_folds_and_opens_the_inspector_and_keeps_the_choice
 
 def test_the_tools_sit_in_a_mask_group_and_a_links_group_in_the_order_of_the_toolbar(page):
     row = page.editor.tool_row
+    assert row.parentWidget() is page.editor.header()             # the tools are in the toolbar's one row
     order = [b.accessibleName() for b in row.findChildren(QAbstractButton) if b.accessibleName()]
     assert order == ["Draw", "Redraw", "Erase cell", "Merge", "Link", "Cut", "Remove from tracks", "Swap parents"]
     groups = [w.text() for w in row.findChildren(type(page.editor.header()._heading)) if w.text() in ("MASK", "LINKS")]
     assert groups == ["MASK", "LINKS"]
-
-
-def test_an_armed_tool_is_a_filled_accent_button_and_an_unarmed_one_is_not(page, qapp):
-    qapp.setStyleSheet(theme.qss())                                # the theme draws the armed fill; the bare test app has none
-    page.editor.show()
-    button = page.tools.button("Link")
-    page.qtbot.mouseClick(button, Qt.LeftButton)
-    image = button.grab().toImage()
-    inside = image.pixelColor(image.width() // 2, 3)               # above the label, in the fill
-    assert inside.name().upper() == theme.Colors.accent.upper()
-    page.qtbot.mouseClick(button, Qt.LeftButton)
-    assert button.grab().toImage().pixelColor(image.width() // 2, 3).name().upper() != theme.Colors.accent.upper()
-    qapp.setStyleSheet("")
 
 
 def test_confirm_is_the_notice_s_one_button_beside_the_question_it_answers_and_esc_cancels(page):
@@ -163,7 +155,7 @@ def test_the_frame_bar_is_one_row_of_step_buttons_readout_and_slider_and_its_jum
     bar = page.editor.frame_bar()
     assert isinstance(bar.slider, StyledSlider) and isinstance(bar.auto_switch, ToggleSwitch)
     assert bar.back_button.text() == "" and bar.forward_button.text() == "" and not bar.back_button.isEnabled()
-    assert bar.readout_text() == "frame 1 of 12" and bar.slider.maximum() == 11
+    assert bar.readout_text() == f"{TP[0]} · 1 / 12" and bar.slider.maximum() == 11
     page.editor.show()
     # one row, left to right: the step buttons, the readout, the slider; the readout is the band's gutter, left of the axis
     row = [bar.back_button, bar.forward_button, bar.findChild(QLabel), bar.slider]
@@ -186,7 +178,7 @@ def test_the_frame_bar_is_one_row_of_step_buttons_readout_and_slider_and_its_jum
         "No parent · 1", "No daughter · 3", "Division · 2"]
     bar.forward_button.click()
     page.qtbot.waitUntil(lambda: page.editor.shown_timepoint() == TP[1], timeout=10000)
-    assert bar.slider.value() == 1 and bar.readout_text() == "frame 2 of 12" and bar.back_button.isEnabled()
+    assert bar.slider.value() == 1 and bar.readout_text() == f"{TP[1]} · 2 / 12" and bar.back_button.isEnabled()
     bar.slider.setValue(5)
     page.qtbot.waitUntil(lambda: page.editor.shown_timepoint() == TP[5], timeout=10000)
     assert page.editor.position() == 5
@@ -206,24 +198,24 @@ def _pane_widths(editor) -> list[int]:
     return [part.width() for part in editor.strip()._parts]
 
 
-def test_the_layout_segments_make_the_three_frames_one_size_follow_the_v_key_and_keep_the_choice(page):
+def test_the_view_menu_s_layout_entries_make_the_three_frames_one_size_follow_the_v_key_and_keep_the_choice(page):
     from review.features.tracking import editor_layout_view as lv
 
     editor = page.editor
     editor.resize(1368, 855)
     editor.show()
     page.qtbot.waitExposed(editor)
-    mode = editor.header().layout_mode()
+    actions = editor.header().layout_actions()
     try:
-        assert [mode.segmentText(i) for i in range(mode.count())] == ["Middle large", "All equal"]
+        assert [words_of(a) for a in actions] == ["Middle large", "All equal"]
         previous, current, following = _pane_widths(editor)
         assert current > 2 * previous and previous == following          # the middle frame large
-        mode.findChildren(QAbstractButton)[1].click()
+        actions[1].trigger()
         assert editor.equal_frames() and lv.equal_frames_chosen() is True
         previous, current, following = _pane_widths(editor)
         assert previous == current == following > 0                      # all three one size
         page.key(Qt.Key_V)
-        assert not editor.equal_frames() and mode.currentIndex() == 0 and lv.equal_frames_chosen() is False
+        assert not editor.equal_frames() and is_current(actions[0]) and lv.equal_frames_chosen() is False
         assert _pane_widths(editor)[1] > 2 * _pane_widths(editor)[0]
     finally:
         lv.set_equal_frames_chosen(False)
@@ -235,6 +227,6 @@ def test_an_editor_opens_in_the_layout_it_was_last_left_in(qtbot, tmp_path):
     lv.set_equal_frames_chosen(True)
     try:
         page = Page(qtbot, tmp_path)
-        assert page.editor.equal_frames() and page.editor.header().layout_mode().currentIndex() == 1
+        assert page.editor.equal_frames() and is_current(page.editor.header().layout_actions()[1])
     finally:
         lv.set_equal_frames_chosen(False)

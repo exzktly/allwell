@@ -140,7 +140,7 @@ def test_a_picked_cell_shows_its_identity_its_lineage_as_chips_and_its_link_stat
 
 
 @pytest.mark.parametrize("label, index, state, word", [
-    (7, 3, states.NEITHER, "Linked"), (9, 3, states.BOTH, "No parent and no daughter"), (8, 6, states.NO_DAUGHTER, "No daughter"),
+    (7, 3, states.NEITHER, "Linked"), (9, 3, states.BOTH, "No parent, no daughter"), (8, 6, states.NO_DAUGHTER, "No daughter"),
     (4, 4, states.NEITHER, "Linked"),
 ])
 def test_the_chip_names_the_state_the_editor_draws_and_its_dot_is_that_states_ink(rig, label, index, state, word):
@@ -379,13 +379,13 @@ def test_a_read_that_fails_leaves_the_identity_and_lineage_and_says_so(qtbot, tm
 def test_with_nothing_picked_the_counts_by_link_state_are_the_editors_own_cell_states(rig):
     rig.goto(5)                                                       # cells 1, 3, 4, 7, 8; 7 and 8 end here and next frame
     summary = rig.ready()
-    assert isinstance(summary, ic.SummaryState) and rig.inspector.heading_text() == "Frame 6 of 12"
+    assert isinstance(summary, ic.SummaryState) and rig.inspector.heading_text() == "This frame"
     by_state = {}
     for label, state in rig.editor.cell_states().items():
         by_state.setdefault(state, []).append(label)
     assert {c.state: list(c.labels) for c in summary.counts if c.count} == {k: sorted(v) for k, v in by_state.items()}
     assert [(c.word, c.count) for c in summary.counts] == [
-        ("Linked", 4), ("No parent", 0), ("No daughter", 1), ("No parent and no daughter", 0)]
+        ("Linked", 4), ("No parent", 0), ("No daughter", 1), ("No parent, no daughter", 0)]
     assert sum(c.count for c in summary.counts) == summary.cells == len(rig.editor.cell_states()) == 5
     for state in states.STATES:
         assert rig.inspector.value_text(f"count:{state}") == str(len(by_state.get(state, [])))
@@ -509,22 +509,21 @@ def test_the_editors_attached_inspector_sits_in_its_reserved_column_follows_the_
     assert "no longer among this window's saved edits" in rig.editor.message_text()
 
 
-def test_the_column_is_280_wide_open_folds_to_its_button_and_the_choice_is_kept_for_the_next_one(qtbot):
+def test_the_column_is_280_wide_open_folds_to_nothing_and_the_choice_is_kept_for_the_next_one(qtbot):
     assert theme.Metrics.cell_inspector_w == 280
     first = view.CellInspector()
     qtbot.addWidget(first)
     first.show()
-    assert first.is_open() and first.width() == 280 and first.toggle_button().toolTip() == view.CLOSE_TIP
-    opened_icon = first.toggle_button().icon().cacheKey()
-    qtbot.mouseClick(first.toggle_button(), Qt.LeftButton)
-    assert not first.is_open() and first.width() < 280 and first.width() <= theme.Metrics.icon_btn_w + 2 * theme.Spacing.sm
-    assert first.toggle_button().toolTip() == view.OPEN_TIP and first.toggle_button().icon().cacheKey() != opened_icon
+    assert first.is_open() and first.width() == 280
+    first.set_open(False)                                             # the column's handle does this (test_tracking_editor_toolbar)
+    assert not first.is_open() and first.maximumWidth() == 0 and not first.heading().isVisibleTo(first)
     assert view.inspector_open() is False                             # kept in the app settings
     second = view.CellInspector()
     qtbot.addWidget(second)
     assert not second.is_open() and second.maximumWidth() == first.maximumWidth()
-    qtbot.mouseClick(first.toggle_button(), Qt.LeftButton)
-    assert first.is_open() and first.width() == 280 and view.inspector_open() is True
+    first.set_open(True)
+    qtbot.waitUntil(lambda: first.width() == 280, timeout=5000)
+    assert first.is_open() and view.inspector_open() is True
     assert view.CellInspector().is_open()
 
 

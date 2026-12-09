@@ -162,6 +162,11 @@ _GLYPHS: dict[str, str] = {
                       '<path d="M20.49 15a9 9 0 0 1-14.85 3.36L1 14"/>'),
     "rotate-ccw":    ('<polyline points="1 4 1 10 7 10"/>'
                       '<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>'),
+    # Lucide "undo-2" / "redo-2" — a step back and a step forward through an edit history (the track editor).
+    "undo-2":        ('<path d="M9 14 4 9l5-5"/>'
+                      '<path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+    "redo-2":        ('<path d="m15 14 5-5-5-5"/>'
+                      '<path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>'),
     "rotate-cw":     ('<polyline points="23 4 23 10 17 10"/>'
                       '<path d="M20.49 15a9 9 0 1 1-2.13-9.36L23 10"/>'),
     "folder-open":   ('<path d="M6 14l1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6A2 2 0 0 1 18.46 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2"/>'),

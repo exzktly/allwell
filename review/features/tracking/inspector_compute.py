@@ -485,6 +485,17 @@ def _plural(n: int, noun: str) -> str:
     return f"{n} {noun}{'' if n == 1 else 's'}"
 
 
+#: The title of the frame summary's lost-cells section names the frame they were lost after (row U52): ``Lost after 01h30m``.
+LOST_TITLE = "Lost after {time}"
+#: The inspector's title over the frame summary (row U46): the time and the frame are the toolbar's, said once.
+SUMMARY_HEADING = "This frame"
+
+
+def lost_title(state: "SummaryState") -> str:
+    """The lost-cells section's title for *state*: the frame they were lost after, or the previous frame unnamed."""
+    return LOST_TITLE.format(time=state.lost_timepoint or "the previous frame")
+
+
 def section_summaries(state: InspectorState) -> dict[str, str]:
     """``{section title: the line its header shows while it is folded}``, the way the Properties panel's sections preview
     what they hold. The words are worked out here so a test can read them without a widget."""
@@ -498,7 +509,7 @@ def section_summaries(state: InspectorState) -> dict[str, str]:
         return out
     if isinstance(state, SummaryState):
         return {"Cells by link state": _plural(state.cells, "cell"),
-                "Lost from the previous frame": _plural(len(state.lost), "cell") if state.lost else "none",
+                lost_title(state): _plural(len(state.lost), "cell") if state.lost else "none",
                 "Problems ahead": str(sum(p.count for p in state.problems)),
                 "Edits": _plural(state.edits, "edit") if state.edits else "none"}
     return {"The two cells": "cells " + ", ".join(str(c.label) for c in state.columns),

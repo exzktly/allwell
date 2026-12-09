@@ -40,7 +40,7 @@ WORDS = {
     NEITHER: "Linked",
     NO_PARENT: "No parent",
     NO_DAUGHTER: "No daughter",
-    BOTH: "No parent and no daughter",
+    BOTH: "No parent, no daughter",
 }
 
 #: What each state means, for a tooltip, with the exemption said.

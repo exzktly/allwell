@@ -165,6 +165,9 @@ class ImageTableState:
     # Generate so a channel left on Auto uses ONE brightness window across every cell
     # (comparable) instead of each cell auto-fitting independently. Not persisted.
     auto_lut_by_channel: dict = field(default_factory=dict)
+    # The data's (min, max) per base channel over every LUT-bearing cell of the last
+    # Generate, Auto or not: what a LUT row's range slider spans. Not persisted.
+    data_range_by_channel: dict = field(default_factory=dict)
     # Set of (well, chan_lower, variant, tp, fov) tuples the parallel prefetch
     # (_prefetch._prefetch_cell_arrays) has already warmed, across Generates —
     # separate from image_cache (which holds ref-dicts, not a per-image marker)
@@ -247,6 +250,7 @@ class ImageTableState:
         self.image_cache = {}
         self.mfi_index = {}
         self.auto_lut_by_channel = {}
+        self.data_range_by_channel = {}
         self.prefetched_cells = set()
         self.scan_misses = set()
         self.raw_fallbacks = set()

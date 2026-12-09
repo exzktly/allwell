@@ -8699,6 +8699,10 @@ channel for every well).
   a Well Label, or the variables it holds), with the same
   which-cell / in-image-corner / color / background-box controls as the scale bar —
   handy for a single-panel figure where the axis strips don't apply.
+- **Dragging a display range** — between each LUT row's **min** and **max** sits a slider whose track spans
+  that channel's data in the last Generate. Drag either end and the numbers follow; let go and the table is
+  marked *edited — press Generate*, the same as typing a number. Type into a field for an exact value. Before the
+  first Generate the slider is greyed out, since there is no data yet to drag along.
 - **Matched brightness** — a channel left on **Auto** LUT now shares **one** intensity
   window across every cell of that channel (pooled over the grid), so the same channel
   is directly comparable cell-to-cell; set an explicit LUT min/max on the channel to

@@ -55,6 +55,7 @@ from review.features.image_browser.image_table.image_compose import (
     LUT_COLOR_NAMES, LUT_COLORS, _is_binary_variant, _is_nuc_seg,
 )
 from review.data.nanowell_images import display_token, is_metric_map as _is_metric_token
+from review.features.image_browser.image_table._lut_slider import build_lut_slider, sync_all_lut_sliders
 from ui import buttons
 from widgets import icons
 from widgets.owned_action import owned_action
@@ -339,6 +340,7 @@ def builder_notify_rendered(ctx) -> None:
     from the Generate action so the header reflects that the grid is now current."""
     rt = _rt(ctx)
     rt.builder_dirty = False
+    sync_all_lut_sliders(ctx)              # the Generate just measured each channel's data: the sliders span it
     if getattr(rt, "rows_zone_body", None) is not None:
         _refresh_shape(ctx, builder_spec(ctx))
 
@@ -1572,11 +1574,14 @@ def _lut_row(ctx, token: str, specs: list) -> QFrame:
         le.editingFinished.connect(_committed)
         return le
 
+    # min · the range slider · max: the slider shows where the window sits in the channel's data and sets it by
+    # dragging; the fields beside it take an exact number (``_lut_slider``, design tracker P3).
+    lo_field, hi_field = _edit_field("min"), _edit_field("max")
     lim.addWidget(_text("min", "ITBLutTag"))
-    lim.addWidget(_edit_field("min"))
+    lim.addWidget(lo_field)
+    lim.addWidget(build_lut_slider(ctx, lims, specs, (lo_field, hi_field), _fmt_lut, lambda: _lut_touched(ctx)), 1)
+    lim.addWidget(hi_field)
     lim.addWidget(_text("max", "ITBLutTag"))
-    lim.addWidget(_edit_field("max"))
-    lim.addStretch(1)                  # on a phone's line of its own the limits stay together, not spread across it
 
     fit = buttons.tool_button(row)
     fit.setObjectName("ITBLutFit")

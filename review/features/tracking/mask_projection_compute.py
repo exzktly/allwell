@@ -67,6 +67,10 @@ MASK_CREATED = "mask_created"
 #: ``0`` on a removed cell's row (the verdict layer of ``data_loading.VERDICT_LAYERS``).
 MASK_PASS = "MaskEdit_Pass"
 
+#: The one measurement column that reads the whole label image (the connected bright region a cell sits in), so the one
+#: an edit to another cell can change; ``NaN`` for the untouched cells of a field-frame that could not be re-measured.
+REGION_AREA_COLUMN = "qc_region_area"
+
 #: The columns this projector writes, which a summary of the CSV must leave out (``well_summary.PROJECTED_COLUMNS``).
 PROJECTED = (MASK_EDITED, MASK_CREATED, MASK_PASS)
 
@@ -85,6 +89,13 @@ class MaskPlan:
     already ``NaN``); ``unmeasured`` maps one that could not be measured to the reason; a cell in neither is a bug in
     the plan's builder. ``shortfalls`` names the columns the re-measurement could not produce at all (``NaN`` in every
     row it measured) with the reason.
+
+    ``neighbours`` maps a cell **no edit touched**, in a field-frame an edit changed, to the measurement columns whose
+    value the edit changed (a column that reads the whole label image, ``qc_region_area``, moves when an adjacent cell is
+    added or removed while the cell's own pixels do not); only the changed columns are held and written, and the cell
+    is not marked edited. ``neighbours_unmeasured`` maps a ``(field, timepoint)`` whose untouched cells could not be
+    re-measured to the reason: their :data:`REGION_AREA_COLUMN` is ``NaN`` (it may have changed and cannot be recomputed),
+    never the value measured before the edit.
     """
 
     removed: frozenset = frozenset()
@@ -93,6 +104,8 @@ class MaskPlan:
     measured: Mapping[Cell, Mapping[str, Any]] = field(default_factory=dict)
     unmeasured: Mapping[Cell, str] = field(default_factory=dict)
     shortfalls: Mapping[str, str] = field(default_factory=dict)
+    neighbours: Mapping[Cell, Mapping[str, Any]] = field(default_factory=dict)
+    neighbours_unmeasured: Mapping[tuple[str, str], str] = field(default_factory=dict)
 
     @property
     def empty(self) -> bool:
@@ -206,6 +219,30 @@ def _restore_dtypes(df: pd.DataFrame, before: Mapping[Any, Any]) -> None:
             df[column] = df[column].astype(old)
 
 
+def _write_neighbours(df: pd.DataFrame, keys: pd.MultiIndex, plan: MaskPlan, reshaped_hit: np.ndarray,
+                      ordered_reshaped: list) -> None:
+    """The untouched cells of an edited field-frame: the columns the edit changed take their re-measured value, and
+    where the frame could not be re-measured the region-area column is ``NaN``. A reshaped cell is never written here
+    (its own record already carries every column), and the cells are not marked edited."""
+    if plan.neighbours:
+        ordered = sorted(plan.neighbours)
+        hit = _cell_index(ordered).get_indexer(keys)
+        hit[reshaped_hit >= 0] = -1
+        columns = set(measurement_columns(df))
+        for k, cell in enumerate(ordered):
+            rows = np.flatnonzero(hit == k)
+            if not len(rows):
+                continue
+            for column, value in plan.neighbours[cell].items():
+                if column in columns:
+                    _set(df, rows, column, value)
+    if plan.neighbours_unmeasured and REGION_AREA_COLUMN in set(measurement_columns(df)):
+        frames = pd.MultiIndex.from_tuples(sorted(plan.neighbours_unmeasured), names=["fov", "timepoint"])
+        rows = np.flatnonzero((frames.get_indexer(keys.droplevel(2)) >= 0) & (reshaped_hit < 0))
+        if len(rows):
+            _set(df, rows, REGION_AREA_COLUMN, math.nan)
+
+
 def project_mask_edits(df: pd.DataFrame, plan: MaskPlan) -> Outcome:
     """Write *plan* onto *df* in place: overwrite the reshaped cells, append the created ones, mark the removed.
 
@@ -243,6 +280,8 @@ def project_mask_edits(df: pd.DataFrame, plan: MaskPlan) -> Outcome:
             for column in columns:
                 _set(df, rows, column, record.get(column, math.nan) if record is not None else math.nan)
             overwritten += 1
+
+    _write_neighbours(df, keys, plan, reshaped_hit, ordered_reshaped)
 
     removed_hit = np.full(n, -1, dtype="int64")
     if plan.removed:

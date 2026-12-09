@@ -161,6 +161,19 @@ def test_the_cell_browser_count_names_the_edit_and_clears_when_it_is_withdrawn(q
     assert _count_label(ctx) == "Showing 1 / 1 cells"
 
 
+def test_a_deleted_corrections_file_read_again_leaves_no_notice_on_the_cell_browser(qtbot, world):
+    """Row F3 on an image page (the Cell Browser; Segmentation and the Image Table read the same seam): the file is deleted and the well evicted and read again (no ``refresh_well``)."""
+    from review.persistence import mask_edits as mask_file
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    _edit(world, ctx, world.op("delete", label=1))
+    assert _count_label(ctx) == "Showing 1 / 1 cells  ·  " + NOTICE_REMOVED
+    mask_file.mask_edits_path(world.out_dir, WELL).unlink()
+    del ctx.state.dataset.cache[WELL]
+    dl.get_rows(ctx, WELL)
+    assert _count_label(ctx) == "Showing 1 / 1 cells"
+
+
 def test_the_cell_browser_says_nothing_of_a_well_it_does_not_show(qtbot, world):
     ctx = _page(qtbot, world, "Cell Browser")
     _edit(world, ctx, world.op("delete", label=1))

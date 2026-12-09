@@ -118,6 +118,7 @@ def _build(tmp_path: Path) -> World:
     csv = ds.out_dir / f"measurements_{WELL}.csv"
     table = pd.read_csv(csv)
     table["gfp_total_intensity"] = table["gfp_mean_intensity"] * 25.0
+    table["qc_region_area"] = 25.0                    # the run's value for a cell alone in its region (a 5 x 5 square)
     table["qc_touches_border"] = 0                    # an integer column the re-measurement fills
     table["w3cy5_smfish_count"] = 3                   # an integer column it does not (counted inside the old outline)
     table.to_csv(csv, index=False)
@@ -382,8 +383,9 @@ def test_without_the_raw_images_the_edited_cells_measurements_are_nan_with_the_r
         assert np.isnan(cell[column]), f"{column} must not keep the old outline's value"
         assert np.isnan(after.iloc[-1][column]), column
     notes = _mask_projector.shortfall_notes(world.ctx, WELL)
-    assert len(notes) == 1 and "in/A01.zip" in notes[0] and notes[0].startswith("2 edited cell(s) of A01")
-    # every other cell keeps its measurements
+    assert len(notes) == 2 and "in/A01.zip" in notes[0] and notes[0].startswith("2 edited cell(s) of A01")
+    assert "qc_region_area of the other cells in 1 edited field-frame(s) of A01 is not measured" in notes[1]
+    # every other cell keeps its measurements, except the one column an edit to another cell can change (see the F5 tests) keeps its measurements
     assert (after.iloc[:-1].drop(index=cell.name)[VALUE].to_numpy() == before.drop(index=cell.name)[VALUE].to_numpy()).all()
 
 
@@ -456,3 +458,127 @@ def test_the_projector_is_first_and_registered_only_when_the_registry_has_tracki
         assert tuple(declared(None, WELL)) == ("MaskEdit_Pass",)
     finally:
         build_feature_registry()
+
+
+# -- the cells beside an edit (row F5) ---------------------------------------------------------------------------------
+
+REGION = "qc_region_area"
+#: rows 22 to 26, columns 15 to 19: a 5 x 5 square touching nucleus 2's right side (columns 10 to 14), so the two are one
+#: connected bright region of 50 pixels
+BESIDE_NUCLEUS_2 = [[15, 22], [20, 22], [20, 27], [15, 27]]
+
+
+def test_an_add_beside_a_cell_changes_that_cells_region_area_to_the_hand_counted_value(world):
+    """``qc_region_area`` reads the union of the label image, so the neighbour's own pixels do not change and its value
+    does: 25 (a 5 x 5 square alone) becomes 50 (two touching 5 x 5 squares). A projector that re-measured only the
+    edited cells keeps 25.0 on the page, with ``mask_edited`` 0 on the row, which is the reviewer's observation."""
+    before = world.rows().copy()
+    assert _cell(before, 2)[REGION] == 25.0
+    world.write(world.op("add", label=world.next_label(), polygon=BESIDE_NUCLEUS_2))
+    after = world.reload()
+    _need(after, "mask_edited", "mask_created")
+    neighbour = _cell(after, 2)
+    assert neighbour[REGION] == 50.0, "cell 2 now sits in a 50 px region"
+    assert neighbour["mask_edited"] == 0, "its own outline was not edited: it is not marked"
+    assert after.iloc[-1][REGION] == 50.0 and after.iloc[-1]["mask_created"] == 1
+    for column in ("area_px", VALUE, "gfp_total_intensity", "shape_centroid_row"):
+        assert neighbour[column] == _cell(before, 2)[column], column
+    others = after.iloc[:len(before)].drop(index=neighbour.name)
+    assert (others[REGION] == 25.0).all(), "no other cell's region moved"
+
+
+def test_a_delete_alone_is_measured_too_so_its_neighbours_are_judged_and_unmoved_ones_keep_their_values(world):
+    """A removed cell changes its neighbours' region the way an added one does (the fixture's cells are too far apart
+    for a pair to share a region, so the hand count here is that nothing moves): the field-frame of a delete is
+    re-measured and the plan holds no neighbour, and with the raw images gone it holds the frame as unmeasured."""
+    from review.features.tracking import _mask_projector
+
+    before = world.rows().copy()
+    world.write(world.op("delete", label=1))
+    after = world.reload()
+    plan = _mask_projector.built_plan(world.ctx, WELL)
+    assert plan is not None and not plan.neighbours and not plan.neighbours_unmeasured
+    assert (after.iloc[:len(before)][REGION] == 25.0).all()
+    (world.ds.in_dir / f"{WELL}.zip").unlink()
+    after = world.reload()
+    plan = _mask_projector.built_plan(world.ctx, WELL)
+    assert list(plan.neighbours_unmeasured) == [("1", FIRST)], "the delete's own field-frame, whose neighbours are unknown"
+    assert np.isnan(_cell(after, 2)[REGION]) and _cell(after, 2)[VALUE] == _cell(before, 2)[VALUE]
+
+
+def test_without_the_raw_images_the_cells_beside_an_edit_have_no_region_area_rather_the_old_one(world):
+    """The neighbours cannot be re-measured, and their region area may be the value the edit changed: ``NaN``, never the
+    number measured before the edit. A projector that kept it shows 25.0 beside a cell it may now share a region with."""
+    before = world.rows().copy()
+    world.write(world.op("add", label=world.next_label(), polygon=BESIDE_NUCLEUS_2))
+    (world.ds.in_dir / f"{WELL}.zip").unlink()
+    after = world.reload()
+    neighbour = _cell(after, 2)
+    assert np.isnan(neighbour[REGION]) and neighbour[VALUE] == _cell(before, 2)[VALUE], "only the region area is dropped"
+    other_frame = after[after["timepoint"].astype(str) != FIRST]
+    assert (other_frame[REGION] == 25.0).all(), "a field-frame no edit touched keeps its values"
+
+
+# -- the filename parameters (row F9) --------------------------------------------------------------------------------------
+
+
+def test_a_sidecar_without_schema_and_separator_is_read_as_the_store_reads_it(world):
+    """``schema`` and ``separator`` fall back to the well's record in the store and in ``effective_frame``; the projector
+    must agree, or the store applies the edit and the projector cannot find the frame to measure it in."""
+    info = world.ctx.state.dataset.pipeline_info
+    info.pop("schema", None)
+    info.pop("separator", None)
+    world.rows()
+    world.write(world.op("redraw", label=2, polygon=INSIDE_NUCLEUS_2))
+    after = world.reload()
+    assert _cell(after, 2)[VALUE] == 1000.0 and _cell(after, 2)["area_px"] == 9, "measured in its new outline"
+
+
+# -- the memo is only touched under its lock (row F6) ----------------------------------------------------------------------
+
+
+class _LockedDict(dict):
+    """A ``dict`` that fails when it is touched without the module's lock held."""
+
+    def __init__(self, lock):
+        super().__init__()
+        self._lock = lock
+        self.touches = 0
+
+    def _held(self):
+        self.touches += 1
+        assert self._lock.locked(), "the memo was touched without its lock"
+
+    def get(self, *a):
+        self._held()
+        return super().get(*a)
+
+    def __setitem__(self, k, v):
+        self._held()
+        super().__setitem__(k, v)
+
+    def __iter__(self):
+        self._held()
+        return super().__iter__()
+
+    def pop(self, *a):
+        self._held()
+        return super().pop(*a)
+
+
+def test_every_touch_of_the_memo_holds_its_lock(world, monkeypatch):
+    """``plan_for`` wrote the memo under a well's lock while ``forget`` iterated it under another: a concurrent insert could
+    raise "dictionary changed size during iteration". Each entry point below touches it, with a dict that checks."""
+    from review.features.tracking import _mask_projector as mp
+
+    guarded = _LockedDict(mp._LOCK)
+    monkeypatch.setattr(mp, "_MEMO", guarded)
+    world.rows()
+    world.write(world.op("delete", label=2))
+    world.reload()
+    assert mp.built_plan(world.ctx, WELL) is not None
+    mp.prepare(world.ctx, WELL)
+    mp.forget(world.out_dir, WELL)
+    mp.forget_other_datasets(world.out_dir)
+    mp.forget()
+    assert guarded.touches >= 6, "the entry points were not all reached"

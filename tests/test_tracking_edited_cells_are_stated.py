@@ -76,6 +76,37 @@ def test_withdrawing_the_edit_clears_the_notice(world):
     assert _drawn(world) == []
 
 
+def test_deleting_the_corrections_file_and_reading_the_well_again_leaves_no_notice_on_the_plot(world):
+    """The reviewer's sequence (row F3): D5's way back is to delete the file, and the well is then evicted and read
+    again, not refreshed. A plan memoised for the deleted edits must not be described: the frame has no ``MaskEdit_Pass``
+    and the original values, so a sentence saying cells were removed would be false."""
+    from review.data import data_loading as dl
+    from review.persistence import mask_edits as mask_file
+
+    world.rows()
+    world.write(world.op("delete", label=2))
+    world.reload()
+    assert _drawn(world) == ["Includes cells edited in the track editor (1 removed; well A01)."]
+    mask_file.mask_edits_path(world.out_dir, WELL).unlink()
+    del world.ctx.state.dataset.cache[WELL]
+    frame = dl.get_rows(world.ctx, WELL)
+    assert "MaskEdit_Pass" not in frame.columns, "the re-read frame carries no edit"
+    assert _drawn(world) == []
+
+
+def test_a_notice_is_not_drawn_from_a_plan_whose_file_has_gone_even_before_the_well_is_read_again(world):
+    """``built_plan`` is the page's own question and never reads an image: it compares the plan's files with the files
+    now, so a deleted corrections file is seen at the next redraw, not at the next read of the well."""
+    from review.persistence import mask_edits as mask_file
+
+    world.rows()
+    world.write(world.op("delete", label=2))
+    world.reload()
+    assert _drawn(world) != []
+    mask_file.mask_edits_path(world.out_dir, WELL).unlink()
+    assert _drawn(world) == []
+
+
 def test_without_the_feature_registered_no_notice_is_drawn(world):
     from review.data import mask_source
 

@@ -77,6 +77,20 @@ def test_the_metric_greyed_on_an_array_with_no_value_layer_says_why(page):
     assert combo.isEnabled() and nwcontrols.NO_LAYER_DRAWS_VALUES not in combo.toolTip()
 
 
+def test_the_channel_greyed_for_a_metric_with_no_channel_says_why(page):
+    """The case the design critique's screenshot showed (tracker P20): Metric *Cell count*, Channel greyed. The reason
+    is the greyed combo's tooltip, and a tap's on a phone; a fluorescence metric enables it and drops the reason."""
+    st = page.state.feature_slice("nanowell")
+    channel = page.widgets.get("_nw_channel_cb")
+    st.metric = "n"                                      # Cell count
+    nwc._call(page, "_nw_refresh_controls")
+    assert not channel.isEnabled()
+    assert channel.toolTip().endswith("\n\n" + nwcontrols.METRIC_HAS_NO_CHANNEL)
+    st.metric = "brightness"
+    nwc._call(page, "_nw_refresh_controls")
+    assert channel.isEnabled() and nwcontrols.METRIC_HAS_NO_CHANNEL not in channel.toolTip()
+
+
 def test_a_per_nanowell_metric_greys_time_and_shows_wells_on_along_x(page):
     st = page.state.feature_slice("nanowell")
     seg = page.widgets.get("_nw_axis_seg")

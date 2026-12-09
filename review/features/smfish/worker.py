@@ -64,6 +64,15 @@ def _process_well(
         if sm_raw is None or mk_raw is None:
             continue
         log_img = imread(io.BytesIO(sm_raw)).astype(np.float32)
+        # Deliberately NOT routed through ``review.data.mask_source.edit_frame_mask`` (tracker row E4, decided
+        # against until the user answers): this function's counts are written into the run's own per-well CSV by
+        # ``_write_counts_to_csvs``, and the Track editor's mask corrections are an overlay that must leave the run's
+        # files untouched (tracker D5: deleting the corrections file returns the original). Counting inside an
+        # edited outline would put the edited cell's spots into the CSV row of the original cell, and a created
+        # cell has no CSV row to receive a count at all. The pages meanwhile show NaN for the smFISH count of a
+        # reshaped cell (``mask_projection_compute``: counted inside the previous outline), so what this worker
+        # writes to the CSV never reaches a plot for an edited cell. This worker also has no ``ctx``, which
+        # ``edit_frame_mask`` needs to find the well's corrections.
         labels = imread(io.BytesIO(mk_raw))
         hits = labels[(labels > 0) & (log_img > threshold)].astype(np.int64, copy=False)
         present = np.unique(labels[labels > 0]).astype(np.int64, copy=False)

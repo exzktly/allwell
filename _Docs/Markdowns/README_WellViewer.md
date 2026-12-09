@@ -8350,6 +8350,13 @@ well's numbers picks the edit up as soon as the edit is saved or undone: the new
 cuts the edited cell. Plots that draw the edited cells say so at their foot; the three image pages' own captions are described
 under those pages.
 
+**Cells beside an edit.** The `qc_region_area` column of a cell is read from the whole label image of its frame, so drawing, redrawing or
+erasing one cell changes that column for the other cells in the same field and timepoint even though their own pixels did not move. After
+a saved edit those cells have their `qc_region_area` calculated again, and the new value is simply shown: unlike a cell you edited, they
+carry no "edited" marker and the plots do not count them as edited cells. When the run's raw images are not on this computer the
+value cannot be calculated again, so it is left blank (NaN) for those cells, never zero and never the old number, and the plots say so
+in the same note that names the unmeasured edited cells.
+
 #### Correcting tracks with Motile Tracker
 
 The same corrections can be made in **Motile Tracker**, a separate program, and brought back: **Correct tracks** on the Tracking

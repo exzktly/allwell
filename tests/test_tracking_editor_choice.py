@@ -11,7 +11,7 @@ import pytest
 
 from review.features.tracking._motile_env import VERIFIED_MOTILE_TRACKER, MotileCheck
 from review.features.tracking._roundtrip_controller import (
-    ALL_WELL, EDITOR_NOT_BUILT, MOTILE, editor_preference, set_editor_preference,
+    ALL_WELL, EDITOR_TIP, MOTILE, editor_preference, set_editor_preference,
 )
 from tests._minimal_shell import build_page
 from tests.fixtures.tracked_dataset import build_tracked_dataset
@@ -48,16 +48,16 @@ def _open(ctx):
     return {a.text(): a for a in menu.actions()}
 
 
-def test_the_default_is_all_well_and_it_leads_the_menu_disabled_with_its_reason(qtbot, tmp_path):
+def test_the_default_is_all_well_and_it_leads_the_menu_enabled_on_the_desk(qtbot, tmp_path):
     ctx, rt = _page(qtbot, tmp_path)
-    rt.editor_opener = None                       # no editor attached: the page attaches the in-app one when it is built
+    assert callable(rt.editor_opener)             # the page builds its button with the editor's opener: never absent
     assert editor_preference() == ALL_WELL
     actions = _open(ctx)
     assert list(actions)[:2] == [ALL_WELL_ACTION, MOTILE_ACTION]
     editor = actions[ALL_WELL_ACTION]
-    assert not editor.isEnabled() and editor.toolTip() == EDITOR_NOT_BUILT == "The in-app editor is not built yet."
+    assert editor.isEnabled() and editor.toolTip() == ALL_WELL_ACTION             # no reason to give: Qt shows the text
     assert actions[MOTILE_ACTION].isEnabled()                                   # its own reasons are untouched
-    assert ctx.widgets.get("_tr_correct_btn").toolTip() == EDITOR_NOT_BUILT       # the leading action's reason
+    assert ctx.widgets.get("_tr_correct_btn").toolTip() == EDITOR_TIP             # the leading action says what it does
 
 
 def test_choosing_motile_tracker_on_the_data_page_stores_the_setting_and_makes_it_lead(qtbot, tmp_path):
@@ -90,7 +90,7 @@ def test_an_attached_editor_enables_the_action_and_pressing_it_hands_over_the_fi
     opened = []
     rt.editor_opener = lambda well, fov: opened.append((well, fov))
     action = _open(ctx)[ALL_WELL_ACTION]
-    assert action.isEnabled() and action.toolTip() != EDITOR_NOT_BUILT
+    assert action.isEnabled() and action.toolTip() == ALL_WELL_ACTION
     action.trigger()
     assert opened == [("A02", "001")]
 

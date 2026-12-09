@@ -41,8 +41,6 @@ log = logging.getLogger(__name__)
 #: The button's tooltip while nothing disables it.
 BUTTON_TIP = "Send one field's tracks to Motile Tracker to correct them there, and bring the corrections back."
 
-#: Why *Correct in All-Well…* is disabled while no editor is attached to :attr:`RoundTrip.editor_opener`.
-EDITOR_NOT_BUILT = "The in-app editor is not built yet."
 #: The button's tooltip while the in-app editor leads and nothing disables it.
 EDITOR_TIP = "Correct one field's tracks in All-Well, or in Motile Tracker from the menu."
 
@@ -243,7 +241,7 @@ class RoundTrip(QObject):
 
     status_changed = Signal()
 
-    def __init__(self, ctx, parent=None) -> None:
+    def __init__(self, ctx, editor_opener, parent=None) -> None:
         super().__init__(parent)
         self.ctx = ctx
         #: The last result of :func:`check_motile_python`; ``None`` while it runs or before it has.
@@ -252,9 +250,10 @@ class RoundTrip(QObject):
         self.state = "idle"
         self.launcher: Path | None = None
         self.process_factory = QProcess
-        #: What *Correct in All-Well…* calls with ``(well, fov)``. ``None`` until the in-app editor attaches itself here;
-        #: while it is ``None`` the action is disabled with :data:`EDITOR_NOT_BUILT` rather than doing nothing.
-        self.editor_opener = None
+        #: What *Correct in All-Well…* calls with ``(well, fov)``: the in-app editor's opener, handed in by
+        #: :func:`build_correct_button` (the one place a ``RoundTrip`` is built), so it is always set. A test may
+        #: assign a recording stand-in after the page is built.
+        self.editor_opener = editor_opener
         #: The field the session is about and its bundle folder; ``None`` while ``idle``.
         self.well: str | None = None
         self.fov: str | None = None
@@ -403,7 +402,7 @@ class RoundTrip(QObject):
                 action = owned_action(self.menu, editor_label)
                 action.setEnabled(editor_reason is None)
                 action.setToolTip(editor_reason or "")
-                if target is not None and self.editor_opener is not None:
+                if target is not None:
                     action.triggered.connect(lambda _=False, t=target: self.open_editor(t.well, t.fov))
             else:
                 action = owned_action(self.menu, label)
@@ -431,8 +430,6 @@ class RoundTrip(QObject):
         desk_only = _viewer_phone.editing_reason()
         if desk_only is not None:
             return desk_only
-        if self.editor_opener is None:
-            return EDITOR_NOT_BUILT
         return None if target is not None else "There are no tracks to correct in the selected wells."
 
     @staticmethod
@@ -443,10 +440,7 @@ class RoundTrip(QObject):
         return motile_reason or BUTTON_TIP
 
     def open_editor(self, well: str, fov: str) -> None:
-        """The slot of *Correct in All-Well…*: hand the field to the in-app editor, or say there is none."""
-        if self.editor_opener is None:
-            self._say(EDITOR_NOT_BUILT)
-            return
+        """The slot of *Correct in All-Well…*: hand the field to the in-app editor."""
         self.editor_opener(well, fov)
 
     def _mask_ids(self, target) -> list[str]:
@@ -913,13 +907,14 @@ def _alive(obj) -> bool:
     return shiboken6.isValid(obj)
 
 
-def build_correct_button(ctx, band, page) -> None:
+def build_correct_button(ctx, band, page, editor_opener) -> None:
     """The *Correct tracks* button, added to *band*'s actions, with its :class:`RoundTrip` registered as
-    ``_tr_roundtrip`` and the button as ``_tr_correct_btn``."""
+    ``_tr_roundtrip`` and the button as ``_tr_correct_btn``. *editor_opener* is what *Correct in All-Well…* calls with
+    ``(well, fov)``."""
     from review.core.ui_helpers import make_action_menu_button
 
     button, menu = make_action_menu_button("Correct tracks", band, BUTTON_TIP)
-    round_trip = RoundTrip(ctx, parent=page)
+    round_trip = RoundTrip(ctx, editor_opener, parent=page)
     round_trip.page, round_trip.band = page, band
     round_trip.status_changed.connect(lambda: controller.refresh_status(ctx))
     round_trip.attach(button, menu)

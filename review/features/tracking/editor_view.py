@@ -3,7 +3,7 @@
 **The tools** (Draw, Redraw, Erase cell, Merge, Link, Cut, Remove from tracks, Undo, Redo) are
 :class:`~review.features.tracking.editor_tools_view.EditorTools`, built in the tool row and given the canvas's clicks and keys; this
 module is the picture, the stepping and the frame reads. It is opened by *Correct tracks in All-Well…* (:func:`open_editor`, which
-``tab_view`` attaches to ``RoundTrip.editor_opener``) and by the entry :func:`add_entry` puts in the track viewer's action
+``tab_view`` hands to ``RoundTrip`` as its ``editor_opener``) and by the entry :func:`add_entry` puts in the track viewer's action
 row. It is a non-modal window, one per application, registered as ``_tr_editor``.
 
 **Why a ``QGraphicsView`` and not the viewer's painting.** :class:`viewer_view.TrackViewer` paints a fixed square window

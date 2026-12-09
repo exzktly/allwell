@@ -17953,7 +17953,7 @@ re-measure on the thread that called `refresh_well`. Other tools that read the C
 directly (smFISH apply-global) never see created cells.
 
 **Edited outlines on the image pages.** The outline a page draws and the numbers beside it describe the same cell, so every Review
-reader of a label image goes through `review/data/mask_source.py`, which stays in every build and is Qt-free:
+reader of a label image that draws or measures it for a page goes through `review/data/mask_source.py` (two readers do not, on purpose, named below), which stays in every build and is Qt-free:
 `register_mask_source(edit, signature)`, `clear_mask_source()`, `edit_frame_mask(ctx, well, fov, tp, original)` (the original array
 itself when no source is registered, there is no `ctx` or there is no image) and `mask_signature(ctx, well)` (`None` with no source
 or no corrections; a cache that keys on a frame adds it to the key, so saving a correction redraws). The Tracking feature registers
@@ -17965,9 +17965,15 @@ when the registry has `Tracking` and after clearing any earlier registration; it
 renderer (outline, hover, delete and crop read the edited array, and the cached frame's key carries `mask_signature`), the Image
 Table (once, in `image_compose._load_mask_array`, which the grid, the Binary mask and threshold views, the export, the movie and the
 hover all call), the Cell Browser (`worker.compose_cell_rgb`), `review/data/cell_crop.py::load_cell` (Scatter's cell viewer) and the
-track viewer. Each calls `edit_frame_mask` on the array it decoded, so a test's patch of `load_mask_array` still works. Two readers
-are left alone on purpose: the Playground, whose stored mask is the reference its live segmentation is compared against and which the
-pipeline would regenerate from the raw frame, never from edits; and the pipeline's own end-of-run threshold pass. Which cell is under
+track viewer. Each calls `edit_frame_mask` on the array it decoded, so a test's patch of `load_mask_array` still works. Two Review readers
+are left alone on purpose, each with its reason written at its site: the Playground (`playground/controller.py`), whose stored mask is the
+reference its live segmentation is compared against and which the pipeline would regenerate from the raw frame, never from edits; and the
+smFISH *Apply global threshold* worker (`smfish/worker.py::_process_well`), which counts spots inside each label of the run's own archive
+and writes the counts into the run's per-well CSV. Counting inside edited outlines would put an edited cell's spots into the original
+cell's CSV row, which the rule that corrections never rewrite the run's files forbids, and a created cell has no CSV row to receive a
+count; meanwhile the projector shows the smFISH count of a reshaped cell as NaN (counted inside the previous outline), so what the worker
+writes never reaches a page for an edited cell. Outside Review, the pipeline's own end-of-run threshold pass reads the run's masks and
+knows nothing of corrections. Which cell is under
 the cursor follows the edited mask everywhere, and the value read for it comes from the well's row cache, which the mask projector
 keeps in step (*Mask corrections on every page*, above).
 
@@ -18057,7 +18063,7 @@ track corrections went. The editor's *Undo* withdraws one edit at a time.
 
 **The editor.** `editor_view.py::TrackEditor` is a non-modal `QDialog` (one per application, registered `_tr_editor`) on one field of
 one well, opened by `open_editor(ctx, well, fov, timepoint=None)`. Two entries reach it: *Correct … in All-Well…* in the
-*Correct tracks* menu (`RoundTrip.editor_opener`, set by `tab_view`) and the viewer's *Edit in All-Well…* button. It is built on a
+*Correct tracks* menu (`RoundTrip.editor_opener`, handed to `build_correct_button` by `tab_view`, so it is always set) and the viewer's *Edit in All-Well…* button. It is built on a
 `QGraphicsView` rather than on the viewer's painting, because the viewer paints a fixed window around one cell into a `QLabel`,
 outlines only that cell and has no coordinate system, while the editor shows the whole field, zooms (the wheel, about the pointer),
 outlines every cell with its label as text at its centre in the cell's own ink, and must turn a click into a pixel of the label

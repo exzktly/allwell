@@ -497,6 +497,10 @@ def _resolve_frame(ctx):
                       st.fov, use_tophat=False)
     if raw is None:
         return None, "No raw image for the selected frame.", None
+    # Deliberately NOT passed through ``review.data.mask_source.edit_frame_mask`` (tracker row E4, D14): this stored
+    # mask is the reference the live segmentation is compared against while parameters are tuned ("pipeline mask"),
+    # and the pipeline regenerates masks from the raw frame, never from the Track editor's corrections, so the
+    # comparison has to stay with what the run produced.
     st.mask_arr = _load_mask_array(ctx, st.image_cache, st.well, st.timepoint, st.fov)
     return (raw,
             f"{st.well} {st.channel} t{st.timepoint} fov{st.fov}",

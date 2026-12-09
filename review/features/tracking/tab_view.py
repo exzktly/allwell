@@ -110,7 +110,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     display_lay.addStretch(1)
 
     # The band's actions, in order: Correct tracks, the Share menu, Display, Style, then the three fixed buttons.
-    build_correct_button(ctx, band, main)
+    build_correct_button(ctx, band, main, lambda well, fov: editor_view.open_editor(ctx, well, fov))
     export_btn, _menu, _act = build_plot_save_menu(
         ctx, band, card_key="_tr_card", data_label="Save track table…",
         data_cb=lambda: trc.export_track_table(ctx),
@@ -177,5 +177,4 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     refresh_controls()
     round_trip = reg.get_or_none("_tr_roundtrip")
     if round_trip is not None:
-        round_trip.editor_opener = lambda well, fov: editor_view.open_editor(ctx, well, fov)    # Correct … in All-Well…
         round_trip.dataset_changed()            # a return an earlier session left is found when the page is first built

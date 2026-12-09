@@ -204,3 +204,58 @@ def test_a_field_with_no_label_images_says_so_and_draws_nothing(qtbot, tmp_path)
     editor._draw(editor_view.EditorFrame("00h30m", None, None))
     assert editor.note_text() == editor_view.NO_LABELS and editor.mask() is None and not editor.has_picture()
     assert editor.id_texts() == {}
+
+
+def _move(canvas, point):
+    """The pointer moving to the viewport *point*: the cursor is put there (Qt reads ``QCursor.pos()`` to anchor a zoom) and the
+    move is delivered as the event a hover is."""
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QCursor, QMouseEvent
+    from PySide6.QtWidgets import QApplication
+
+    QCursor.setPos(canvas.viewport().mapToGlobal(point))
+    QApplication.sendEvent(canvas.viewport(), QMouseEvent(QEvent.MouseMove, QPointF(point), QPointF(canvas.viewport().mapToGlobal(point)),
+                                                          Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+
+
+def _wheel(canvas, point, delta):
+    """A real wheel event, as the window system delivers it: *delta* eighths of a degree (120 is one notch) at the viewport *point*."""
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QApplication
+
+    event = QWheelEvent(QPointF(point), QPointF(canvas.viewport().mapToGlobal(point)), QPoint(0, 0), QPoint(0, delta),
+                        Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+    QApplication.sendEvent(canvas.viewport(), event)
+
+
+def test_the_mouse_wheel_zooms_the_picture_about_the_pointer_and_back_out(qtbot, tmp_path):
+    """The README advertises wheel zoom in the editor. Each notch forward magnifies by ``ZOOM_STEP`` and keeps the pixel under
+    the pointer under the pointer; each notch back shrinks by the same factor; the picture stops following the window once zoomed."""
+    from PySide6.QtCore import QPointF, Qt
+
+    from review.features.tracking.editor_view import ZOOM_STEP
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    editor = _press_correct(ctx)
+    _shown(qtbot, editor, "00h00m")
+    canvas = editor.canvas()
+    fitted = canvas.transform().m11()
+    assert canvas.fitted and fitted > 0
+    point = canvas.mapFromScene(QPointF(24.0, 40.0))                 # off the centre of the 64 x 64 field, so the anchor matters
+    before = canvas.mapToScene(point)
+    # Qt anchors a zoom under the pointer only while the view is "under the mouse" and has seen the pointer move there; the
+    # offscreen platform has no pointer to enter the window, so say what a person's hover does.
+    canvas.setAttribute(Qt.WA_UnderMouse, True)
+    _move(canvas, point)
+
+    _wheel(canvas, point, 3 * 120)                                   # three notches forward: zoom in
+    assert canvas.transform().m11() == pytest.approx(fitted * ZOOM_STEP ** 3)
+    assert not canvas.fitted
+    after = canvas.mapToScene(point)
+    assert (after.x(), after.y()) == pytest.approx((before.x(), before.y()), abs=0.5)    # the pixel under the pointer stayed there
+
+    _wheel(canvas, point, -3 * 120)                                  # three notches back: out again
+    assert canvas.transform().m11() == pytest.approx(fitted)
+    _wheel(canvas, point, -120)                                      # one more goes below the fit
+    assert canvas.transform().m11() == pytest.approx(fitted / ZOOM_STEP)

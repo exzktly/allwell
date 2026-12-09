@@ -121,20 +121,32 @@ def link_ink(state: str) -> str:
     return getattr(theme.Colors, LINK_INKS[state])
 
 
-def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER) -> QImage:
+def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None) -> QImage:
     """One frame of the track on show as a picture: *crop* in grey against *window*, with the nucleus outlined in the ink
-    of its link *state* (``track_linked`` for a linked cell) when the mask is there. The only place a frame of the track on
-    show becomes pixels, so a test can watch what is drawn (a relative's card is made by :func:`_paint` directly)."""
-    return _paint(frame, crop, mask_crop, window, state)
+    of its link *state* (``track_linked`` for a linked cell) over a dark halo when the mask is there, drawn *size* pixels
+    a side (:func:`film_compute.draw_size`; the window's own size when not given). The only place a frame of the track on show becomes pixels, so a
+    test can watch what is drawn (a relative's card is made by :func:`_paint` directly)."""
+    return _paint(frame, crop, mask_crop, window, state, size)
 
 
-def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER) -> QImage:
-    """*crop* in grey against *window*, with the nucleus outlined in the ink of *state* when the mask is there."""
-    grey = (normalise(crop, window) * 255.0).astype(np.uint8)
+def _rgb(ink: str) -> list[int]:
+    ink = ink.lstrip("#")
+    return [int(ink[i:i + 2], 16) for i in (0, 2, 4)]
+
+
+def _paint(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER, size: int | None = None) -> QImage:
+    """*crop* in grey against *window*, enlarged to *size* pixels a side with the screen's own smoothing, with the nucleus outlined
+    in the ink of *state* when the mask is there. Every outline sits on a dark halo (``ink_dark``) one picture pixel
+    wider on each side (:func:`film_compute.outline_and_halo`): the grey Linked ink is close to a bright cell's own
+    grey, and the halo keeps it apart from the cell. The outline and halo are drawn at the size the picture is shown, so
+    the halo is one display pixel and is never smoothed into the cell by the screen."""
+    k = int(size) if size else int(np.shape(crop)[0])
+    grey = (film_compute.enlarge(normalise(crop, window), k) * 255.0).astype(np.uint8)
     rgb = np.stack([grey, grey, grey], axis=-1)
-    if mask_crop is not None and np.shape(mask_crop) == rgb.shape[:2]:
-        ink = link_ink(state).lstrip("#")
-        rgb[outline(mask_crop, frame.nucleus_id)] = [int(ink[i:i + 2], 16) for i in (0, 2, 4)]
+    if mask_crop is not None and np.shape(mask_crop) == np.shape(crop):
+        line, halo = film_compute.outline_and_halo(outline(mask_crop, frame.nucleus_id), k)
+        rgb[halo] = _rgb(theme.Colors.ink_dark)
+        rgb[line] = _rgb(link_ink(state))
     rgb = np.ascontiguousarray(rgb)
     h, w, _ = rgb.shape
     return QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
@@ -260,6 +272,17 @@ class _FrameLabel(QLabel):
     def has_image(self) -> bool:
         return self._image is not None
 
+    def display_px(self) -> float:
+        """How many device pixels across the picture is shown: the label's shorter side (at least its minimum) times
+        the screen's pixel ratio. The picture is drawn at about this size (:func:`film_compute.draw_scale`)."""
+        return max(FRAME_MIN_PX, min(self.width(), self.height())) * self.devicePixelRatioF()
+
+    def picture_box(self) -> QRectF:
+        """The square the picture is drawn into, centred on whole pixels so a picture drawn at :meth:`display_px` lands
+        one pixel to one pixel and the smoothing leaves it as drawn."""
+        side = min(self.width(), self.height())
+        return QRectF((self.width() - side) // 2, (self.height() - side) // 2, side, side)
+
     def paintEvent(self, event) -> None:  # noqa: N802 — Qt naming
         if self._image is None:
             super().paintEvent(event)
@@ -271,8 +294,8 @@ class _FrameLabel(QLabel):
                 p.end()
             return
         p = QPainter(self)
-        side = min(self.width(), self.height())
-        box = QRectF((self.width() - side) / 2.0, (self.height() - side) / 2.0, side, side)
+        box = self.picture_box()
+        side = box.width()
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
         p.drawImage(box, self._image)
         font = QFont(self.font())
@@ -484,6 +507,7 @@ class TrackViewer(QWidget):
         bvert.addWidget(self._flow_host)
         bvert.addWidget(self._row_host)
         self._scroll.setWidget(body)
+        self._frame.installEventFilter(self)                 # the picture is drawn at the size it is shown
         self._scroll.viewport().installEventFilter(self)     # the strip is as tall as its rows need once it has a width
         svert.addWidget(self._scroll)
         self._note = QLabel("", strip)
@@ -600,6 +624,9 @@ class TrackViewer(QWidget):
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 — Qt naming
         if obj is self._scroll.viewport() and event.type() == QEvent.Resize:
             self._fit_strip()
+        elif obj is self._frame and event.type() == QEvent.Resize and self._frame.has_image():
+            if self._frame._image.width() != self._frame_size():                 # drawn for another size: draw again
+                self._show_frame()
         return super().eventFilter(obj, event)
 
     def _fit_strip(self) -> None:
@@ -1001,7 +1028,8 @@ class TrackViewer(QWidget):
             elif window is not None:
                 card.problem = ""
                 card.button.setIcon(QIcon(QPixmap.fromImage(_paint(hit.frame, hit.crop, hit.mask_crop, window,
-                                                            self.state_of(card.frame) or link_state_compute.NEITHER))))
+                                                            self.state_of(card.frame) or link_state_compute.NEITHER,
+                                                            self._icon_size(card.button, hit.crop)))))
                 card.button.setToolTip(f"Open track #{card.track_id} at {card.frame.timepoint}\n{self.state_text(card.frame)}")
 
     def _remember(self, loaded: Loaded, side: int | None = None) -> None:
@@ -1337,11 +1365,21 @@ class TrackViewer(QWidget):
                 loaded = self._loaded.get(i)
                 if loaded is not None and loaded.crop is not None and i < len(self._thumbs):
                     image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window,
-                                     self.state_of(loaded.frame) or link_state_compute.NEITHER)
+                                     self.state_of(loaded.frame) or link_state_compute.NEITHER,
+                                     self._icon_size(self._thumbs[i], loaded.crop))
                     self._thumbs[i].setIcon(QIcon(QPixmap.fromImage(image)))
         self._update_note()
         self._brightness_text()
         self._show_frame()
+
+    def _frame_size(self) -> int:
+        """The side the frame on show is drawn at: the size its label shows it."""
+        return film_compute.draw_size(self._side, self._frame.display_px())
+
+    @staticmethod
+    def _icon_size(button: QToolButton, crop) -> int:
+        """The side a thumbnail's or a card's picture is drawn at: the size its icon is shown."""
+        return film_compute.draw_size(np.shape(crop)[0], button.iconSize().width() * button.devicePixelRatioF())
 
     def _update_note(self) -> None:
         lines = []
@@ -1389,7 +1427,8 @@ class TrackViewer(QWidget):
             self._frame.set_message(loaded.problem)
             return
         state = self.state_of(loaded.frame)
-        image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER)
+        image = _compose(loaded.frame, loaded.crop, loaded.mask_crop, window, state or link_state_compute.NEITHER,
+                         self._frame_size())
         bar = film_compute.scale_bar(self._um_per_px, self._side)
         caption = f"{tp} · {self._time_text(self._pos)}"
         if state is not None and state != link_state_compute.NEITHER:

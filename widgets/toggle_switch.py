@@ -160,7 +160,9 @@ class ToggleSwitch(QCheckBox):
 
         enabled = self.isEnabled()
         off_fill = QColor(c.card if not enabled else c.control)
-        on_fill = QColor(c.selected if not enabled else c.accent)
+        # On is *selected*, not *the action*: the selected fill with an accent edge. An accent fill is the page's
+        # one primary button (design rules 3 and 4), and three accent switches beside Generate gave it rivals.
+        on_fill = QColor(c.card if not enabled else c.selected)
         track_fill = lerp_color(off_fill, on_fill, self._pos)
         track_border = lerp_color(
             QColor(c.field_edge), QColor(c.accent if enabled else c.border_strong), self._pos
@@ -177,7 +179,7 @@ class ToggleSwitch(QCheckBox):
         if not enabled:
             knob_color = QColor(c.text_disabled)
         else:
-            knob_color = lerp_color(QColor(c.text_secondary), QColor(c.ink_light), self._pos)
+            knob_color = lerp_color(QColor(c.text_secondary), QColor(c.selected_fg), self._pos)
         p.setPen(Qt.NoPen)
         p.setBrush(knob_color)
         p.drawEllipse(QRectF(knob_x, knob_y, knob_d, knob_d))

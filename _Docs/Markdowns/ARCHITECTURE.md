@@ -24232,7 +24232,9 @@ are its rules; the guards below hold the half the source can show, and the page 
    setting a checkbox or a switch.
 2. *Weight means rank.* Semibold is for headings and the selected item. Labels are regular, buttons medium, the
    primary button semibold.
-3. *Colour means one thing.* Accent: actionable or selected. Amber: needs attention. Red: destructive or failed.
+3. *Colour means one thing.* Accent: actionable or selected — as an ink or an edge; an accent *fill* is the
+   primary button's alone, so a selected thing (an on switch, a selected segment) takes the selected fill with an
+   accent edge. Amber: needs attention. Red: destructive or failed.
    Green: done. Information is never coloured.
 4. *One accent-filled button per view* — the action that produces the page's result (Run, Generate, Export,
    Apply).

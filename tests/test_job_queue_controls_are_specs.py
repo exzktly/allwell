@@ -17,7 +17,7 @@ from ui.controls.binding import bound_of
 
 def test_every_header_button_is_rendered_from_its_spec(qapp):
     page = JobQueuePage()
-    widgets = {"queue_recipes": page._recipes_btn, "queue_clear_completed": page._clear_btn,
+    widgets = {"queue_clear_completed": page._clear_btn,
                "queue_clear_all": page._clear_all_btn, "queue_add": page._add_btn, "queue_stop": page._stop_btn,
                "queue_start": page._start_btn, "queue_add_empty": page._empty_add_btn}
     assert {name: bound_of(w).spec for name, w in widgets.items()} == QUEUE_SPECS

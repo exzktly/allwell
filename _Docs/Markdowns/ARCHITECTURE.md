@@ -22630,10 +22630,16 @@ Qt event loop. Four layers:
   the jobs one at a time **with** their links through `QueueBridge.add_job`, in
   order, so a running queue never starts a later step on the placeholder path
   its input shows. `JobQueueController` owns one as `self.recipes`. The queue
-  keeps only the queue's half of recipes: a **Recipes** header button (a plain
-  button opening a transient menu, like **Add job**, so it draws no menu
-  indicator) whose menu, `JobQueuePage.build_recipes_menu`, lists **Apply
-  “name”…** per recipe and **Manage recipes…**, and each row's ⋯ menu has
+  keeps only the queue's half of recipes: **Add job**'s menu ends in a
+  **From a recipe** submenu (`view.FROM_A_RECIPE`), `JobQueuePage.build_recipes_menu`,
+  which lists **Apply “name”…** per recipe and **Manage recipes…** — applying a
+  recipe adds jobs, so it is part of adding one, and a separate **Recipes**
+  header button beside the **Recipes** tab read as the same thing twice. The
+  header's **Add job** shows only while the queue holds a job
+  (`QueueViewState.has_jobs`); while it is empty the empty state's own **Add
+  job** is the page's one. The Automation strip's tab bar draws no base, which
+  in document mode Qt paints in the palette's white
+  (`tests/test_job_queue_view.py`, `tests/test_automation_tabs_draw_no_base_line.py`). Each row's ⋯ menu has
   **Save chain as recipe…** and, for a job queued from a recipe, **Recipe
   log…**. **Manage recipes…** opens the Recipes tab and **Recipe log…** the
   Runs tab with that run selected, through the hook `DatasetsTab` installs

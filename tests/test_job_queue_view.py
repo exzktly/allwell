@@ -111,9 +111,48 @@ def test_add_job_menu_offers_every_kind(qapp):
     seen = []
     page.addKindRequested.connect(seen.append)
     menu = page.build_add_menu()
-    assert len(menu.actions()) == len(ADD_KINDS)
-    menu.actions()[0].trigger()
+    kinds = [a for a in menu.actions() if not a.isSeparator() and a.menu() is None]
+    assert len(kinds) == len(ADD_KINDS)
+    kinds[0].trigger()
     assert seen == [ADD_KINDS[0]]
+
+
+def test_a_recipe_is_queued_from_add_job_and_the_header_has_no_recipes_button(qapp):
+    """Design tracker P22: the header's *Recipes* button sat beside the *Recipes* tab and read as the same thing twice.
+    Applying a recipe adds jobs, so it is *Add job*'s *From a recipe* submenu, and no header button says *Recipes*."""
+    from PySide6.QtWidgets import QPushButton
+
+    from datasets.job_queue.view import FROM_A_RECIPE
+
+    page = JobQueuePage()
+    page.set_recipes([("Nightly", "Analyze → Concatenate")])
+    applied = []
+    page.applyRecipeRequested.connect(applied.append)
+    sub = [a.menu() for a in page.build_add_menu().actions() if a.menu() is not None]
+    assert [m.title() for m in sub] == [FROM_A_RECIPE]
+    next(a for a in sub[0].actions() if a.text() == "Apply “Nightly”…").trigger()
+    assert applied == ["Nightly"]
+    assert not [b for b in page.findChildren(QPushButton) if b.text() == "Recipes"]
+
+
+def test_add_job_is_on_the_page_once(qapp):
+    """Design tracker P22: while the queue is empty the empty state's *Add job* is the page's one; the header's
+    shows once a job is queued and the empty state has gone."""
+    page = JobQueuePage()
+    page.resize(900, 700)
+    page.show()
+    qapp.processEvents()
+
+    def shown_add_buttons():
+        return [b for b in (page._add_btn, page._empty_add_btn) if b.isVisible()]
+
+    assert shown_add_buttons() == [page._empty_add_btn]
+    page.set_jobs([_job()])
+    qapp.processEvents()
+    assert shown_add_buttons() == [page._add_btn]
+    page.set_jobs([])
+    qapp.processEvents()
+    assert shown_add_buttons() == [page._empty_add_btn]
 
 
 def test_summary_omits_states_with_no_jobs(qapp):

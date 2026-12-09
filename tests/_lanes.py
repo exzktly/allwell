@@ -109,6 +109,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_home_plate_render.py": "what Home's plate paints, sampled from pixels",
     "test_a_read_out_plate_leaves_an_idle_well_neutral.py": "an idle well on a report-only plate, sampled from pixels",
     "test_stats_results_pack_under_the_groups.py": "Statistics' report packed under its groups and a group's count drawn whole, measured in geometry",
+    "test_automation_tabs_draw_no_base_line.py": "no white document-mode base line over Automation's tab strip, from pixels",
     "test_page_tabs_set_share_apart.py": "Share a gap after the inspector's views; a disabled view's ink, from pixels",
     "test_an_on_switch_is_selected_not_the_action.py": "an on switch's track fill, sampled from pixels",
     "test_image_table_shelf_draws_no_inner_boxes.py": "Image Table's shelf draws no box inside the card, measured in pixels",

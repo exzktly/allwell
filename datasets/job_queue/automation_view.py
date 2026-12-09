@@ -33,6 +33,10 @@ class AutomationPage(QWidget):
         self.tabs.setObjectName("AutomationTabs")
         self.tabs.tabBar().setObjectName("AutomationSubTabs")
         self.tabs.setDocumentMode(True)
+        # No base line: in document mode Qt draws one in the palette's light colour (white) across the bar's top,
+        # which showed as a hairline over the strip in no theme colour (design tracker P22). Every other page tab
+        # strip turns it off too (``widgets/view_tabs``, ``app_shell_view.mirror_tab_widget``).
+        self.tabs.tabBar().setDrawBase(False)
         for name, page in zip(TABS, (queue, recipes, runs)):
             self.tabs.addTab(page, name)
         layout.addWidget(self.tabs)

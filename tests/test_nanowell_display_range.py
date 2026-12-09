@@ -231,3 +231,26 @@ def test_the_range_page_is_built_for_each_opening_bound_to_the_state_and_deleted
     qtbot.mouseClick(page.widgets.get("_nw_display_range_btn"), Qt.LeftButton)
     second = page.widgets.get("_nw_range_page")
     assert second is not first and (second.low_edit.text(), second.high_edit.text()) == ("3", "40")
+
+
+def test_dragging_the_range_slider_draws_the_strip_on_the_dragged_range(page, qtbot, known_crops):  # noqa: F811
+    """Design tracker P3: the Display range page's slider spans the pixels of the crops read so far, and letting go
+    of a handle draws every picture on the dragged range, as typing it does."""
+    from PySide6.QtCore import QPoint
+
+    _strip_ready(qtbot, page)
+    combined = np.concatenate([c.image.ravel() for c in known_crops.values()])
+    qtbot.mouseClick(page.widgets.get("_nw_display_range_btn"), Qt.LeftButton)
+    range_page = page.widgets.get("_nw_range_page")
+    slider = range_page.slider
+    assert slider.isVisibleTo(range_page) and slider.extent() == (float(combined.min()), float(combined.max()))
+
+    slider.resize(300, slider.height())
+    left, right = slider._track()
+    y = slider.height() // 2
+    qtbot.mousePress(slider, Qt.LeftButton, pos=QPoint(round(right), y))
+    qtbot.mouseMove(slider, QPoint(round(left + 0.6 * (right - left)), y))
+    qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round(left + 0.6 * (right - left)), y))
+    low, high = slider.values()
+    assert high < float(combined.max())                                   # the handle really moved
+    assert _clims(page, "_nw_strip_fig") == [(round(low, 6), round(high, 6))] * 2

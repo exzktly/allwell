@@ -6226,8 +6226,9 @@ cells it kept.
   field, timepoint and nucleus number in the title, and **Source** to switch
   between the raw and the corrected image. Its brightness is the same as in the
   [Cell Browser](#cell-browser) and the Image Table — typing a **Brightness
-  min / max** sets that channel's brightness in all three, and **Auto** goes
-  back to stretching each cell to itself; the line under the image says which
+  min / max**, or dragging the slider between them and letting go, sets that
+  channel's brightness in all three (while you drag, only this cell is redrawn),
+  and **Auto** goes back to stretching each cell to itself; the line under the image says which
   one you are looking at. A cell that cannot be shown says why where the image
   would be (no segmentation mask for the field, the nucleus is not in it, or
   the plot is out of date and needs redrawing).
@@ -7819,7 +7820,8 @@ of that channel, or whose archive is not beside the dataset, says so in its plac
 Controls sheet's Appearance tab) — sets the display range the pictures of the page's image channel are drawn with — a *min* and *max* in the image's own intensity units,
 as in Review Image, the Image Table and the Cell Browser — or **Auto**, which leaves each picture stretched from
 the 1st to the 99th percentile of its own pixels. The row names the range in force (*Display range: auto ›*,
-*Display range: 200–4000 ›*) and opens the *min* / *max* / **Auto** page. It holds for every picture of that channel — the strip,
+*Display range: 200–4000 ›*) and opens the *min* / *max* / **Auto** page, which also has a slider spanning the pixels of
+the crops read so far: drag either end, and the pictures are redrawn on the new range when you let go. It holds for every picture of that channel — the strip,
 the pop-out, the Extremes montage and the Array view's *Full resolution* image — through every redraw, view switch
 and selection, until you change it again here; each caption names it. Each channel keeps its own range, so
 switching the channel and back brings yours back. It is the Nanowells page's own and is saved with the page's
@@ -8851,7 +8853,9 @@ actually looks like at the single-cell level.
   timepoint / FOV pickers; centre-row **channel toggles**, **Image** (*Raw* or
   *Corrected* — which image each crop is cut from), a **page size**, and
   **Load next** (the gallery fills incrementally). **Display** holds how the
-  crops are drawn: **Brightness**, **Boundaries** and **Spot counts**.
+  crops are drawn: **Brightness**, **Boundaries** and **Spot counts**. Each
+  channel's **Brightness** page has a slider under its *min* and *max* spanning
+  that channel's pixels in the cells on the page, once a page has been drawn.
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a

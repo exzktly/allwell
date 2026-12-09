@@ -226,6 +226,7 @@ def on_cell_ready(ctx, payload: dict) -> None:
     if payload.get("gen") != (ctx.runtime.cell_browser.gen or 0):
         return  # superseded by a newer filter run
     idx = int(payload["index"])
+    ctx.runtime.cell_browser.extent_by_channel = dict(payload.get("extents") or {})   # the page so far (P3)
     rgb = payload.get("rgb")
     desc = payload["desc"]
     tile = make_cell_thumb(ctx, rgb, desc)

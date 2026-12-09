@@ -90,6 +90,27 @@ def open_display_range(ctx, anchor) -> None:
     page.setCaption(f"{nwc.display_key(ctx.state.feature_slice('nanowell')).upper()} — the brightness window "
                     "every picture on this page is drawn in.")
     page.setRange(None if chosen is None else chosen[0], None if chosen is None else chosen[1])
+    page.setExtent(*crops_extent(ctx.state.feature_slice("nanowell")))     # the slider spans the crops read so far (P3)
     adopt(DISPLAY_RANGE, page, ctx.widgets.get("_nw_binder"))
     inspector_service.push(ctx, "nanowell/display_range", RANGE_TITLE, page, tab="appearance", anchor=anchor,
                            owned=True)
+
+
+def crops_extent(st) -> tuple[float | None, float | None]:
+    """The least and greatest finite pixel of every crop read so far of the page's picture channel, or
+    ``(None, None)`` before any: what the Display range page's slider spans (design tracker P3)."""
+    import numpy as np
+
+    channel = nwc.page_image_channel(st)
+    lows, highs = [], []
+    for by_timepoint in list(st.crops.values()):
+        for crop in (by_timepoint or {}).values():
+            image = getattr(crop, "image", None)
+            if image is None or getattr(crop, "channel", "") != channel:
+                continue
+            values = np.asarray(image, dtype="float64")
+            values = values[np.isfinite(values)]
+            if values.size:
+                lows.append(float(values.min()))
+                highs.append(float(values.max()))
+    return (min(lows), max(highs)) if lows else (None, None)

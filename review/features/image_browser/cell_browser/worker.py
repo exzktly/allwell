@@ -44,7 +44,8 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
                      lut_by_channel: dict[str, tuple] | None = None,
                      tint_by_channel: dict[str, tuple] | None = None,
                      use_tophat: bool = False,
-                     scan_misses: set | None = None) -> np.ndarray | None:
+                     scan_misses: set | None = None,
+                     extents: dict | None = None) -> np.ndarray | None:
     """Multi-channel composite RGB (uint8) of one cell, or None if unrenderable.
 
     *cache* is a per-page dict so each FOV's mask + channel arrays load once.
@@ -53,6 +54,10 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     others auto-scale per crop. *tint_by_channel* overrides the additive display
     colour per channel (else the fixed per-index palette). *use_tophat* selects
     the corrected (top-hat) image instead of raw.
+
+    *extents*, when given, is widened in place to each channel's least and greatest
+    finite pixel in this cell's crop (``{channel_lower: (lo, hi)}``): what the
+    Brightness page's slider spans (design tracker P3).
 
     *scan_misses* has the same per-page lifetime as *cache* and does the job
     ``cache`` cannot: an image scan that comes up empty is deliberately not
@@ -95,8 +100,17 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
         arr = np.asarray(arr)
         if arr.ndim != 2 or arr.shape[:2] != mask_full.shape[:2]:
             continue
-        bounds = lut_by_channel.get(str(channels[i]).strip().lower())
-        norm = _norm01(arr[r0:r1, c0:c1], bounds=bounds)
+        key = str(channels[i]).strip().lower()
+        bounds = lut_by_channel.get(key)
+        crop = arr[r0:r1, c0:c1]
+        if extents is not None:
+            finite = np.asarray(crop, dtype=np.float64)
+            finite = finite[np.isfinite(finite)]
+            if finite.size:
+                old = extents.get(key)
+                lo, hi = float(finite.min()), float(finite.max())
+                extents[key] = (lo, hi) if old is None else (min(old[0], lo), max(old[1], hi))
+        norm = _norm01(crop, bounds=bounds)
         tint = resolve_channel_tint(channels[i], i, tint_by_channel)
         rgb = np.maximum(rgb, norm[..., None] * np.asarray(tint, dtype=np.float32))
         painted = True
@@ -157,6 +171,7 @@ class CellImageLoader(QObject):
             # Same lifetime as `cache`: one page, one scan per absent
             # well/channel rather than one per cell.
             scan_misses: set = set()
+            extents: dict = {}            # each channel's pixel extent over the page, for the Brightness slider
             n = 0
             for offset, desc in enumerate(descriptors):
                 # A newer page (or a dataset swap that bumped the gen) has
@@ -169,14 +184,14 @@ class CellImageLoader(QObject):
                     rgb = compose_cell_rgb(self._ctx, desc, channels,
                                            show_boundaries, cache, lut_map,
                                            tint_map, use_tophat,
-                                           scan_misses=scan_misses)
+                                           scan_misses=scan_misses, extents=extents)
                 except Exception:
                     _logger.debug("cell_browser: compose failed for %r",
                                   desc, exc_info=True)
                     rgb = None
                 self.cell_ready.emit({
                     "gen": gen, "index": start_index + offset,
-                    "rgb": rgb, "desc": desc,
+                    "rgb": rgb, "desc": desc, "extents": dict(extents),
                 })
                 n += 1
             self.page_finished.emit({"gen": gen, "count": n})

@@ -1061,8 +1061,13 @@ as a small window of its own. `widgets/checkable_dropdown.py`, the menu of
 checkboxes those used, is deleted, and
 `tests/test_one_way_to_pick_several.py` fails on any module that builds a
 check list of its own. A range is
-`widgets/range_page.RangePage` (minimum, maximum, Auto, Reset), which the
-Nanowells display range uses.
+`widgets/range_page.RangePage` (minimum, maximum, Auto, Reset, and a
+`RangeSlider` under the fields once the caller gives `setExtent` what the data
+spans), which the Nanowells display range (the crops read so far,
+`display_range_view.crops_extent`), Segmentation's Brightness (the image on
+screen) and the Cell Browser's Brightness (each channel's pixels over the page
+of cells, measured by the loader's thread and handed over with each cell) use.
+A drag fills the fields as it goes and applies once, on release, as typing does.
 
 **Dataset tools.** The commands about the open dataset — copy analysis, reveal
 folder, storage, reset view, reset analysis — are one list

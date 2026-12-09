@@ -11901,7 +11901,8 @@ In Datasets the bottom bar holds **‹tool› ▾** — the tool on screen (Conv
 Merge Plates, Job Queue, …); tap it to pick another, as you would from **☰**.
 Every tool's page fits the phone's width: fields that sit side by side at the
 desk are stacked, and long option labels wrap, so nothing needs a sideways
-scroll.
+scroll. On Merge Plates and Concatenate the two datasets and the destination
+stack without the **+** and **=** that sit between them at the desk.
 
 **Home** reads top to bottom in phone layout: the dataset's name and path,
 the next step, the plate, its legend, your notes, the counts, Health, Run

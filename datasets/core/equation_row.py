@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QBoxLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ui import theme
 from widgets.path_field import PathField, folder_picker
@@ -39,6 +39,31 @@ from ui import buttons
 #: Named rather than written inline so the number is stated once
 #: (ARCHITECTURE §8: never hardcode a pixel size at a call site).
 _EQUATION_OP_W = 20
+
+
+class EquationRowWidget(QWidget):
+    """The row itself, with a phone form of its own (``ui/phone_fit``'s ``setStacked`` convention).
+
+    Stacked, the three fields run down the page and the ``+`` and ``=`` between them are hidden: on lines of their own
+    between labelled fields they read as stray marks, not as an equation (design tracker P23). The generic stacking
+    pass would turn the row's direction and keep them.
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._stacked = False
+        self.operators: list[QLabel] = []
+
+    def setStacked(self, on: bool) -> None:  # noqa: N802 — Qt naming, the phone-fit convention
+        self._stacked = bool(on)
+        box = self.layout()
+        if isinstance(box, QBoxLayout):
+            box.setDirection(QBoxLayout.TopToBottom if on else QBoxLayout.LeftToRight)
+        for op in self.operators:
+            op.setVisible(not on)
+
+    def isStacked(self) -> bool:  # noqa: N802 — Qt naming
+        return self._stacked
 
 
 @dataclass(frozen=True)
@@ -59,6 +84,8 @@ class EquationRow:
     cross_hint: QLabel
     #: "Swap dataset 1 and 2", or ``None`` when the page asked for none.
     swap: QPushButton | None = None
+    #: The row holding the three fields and the operators between them.
+    row: EquationRowWidget | None = None
 
 
 def build_equation_row(
@@ -81,7 +108,7 @@ def build_equation_row(
     (``ui.controls``) hands them in as *fields* — dataset 1, dataset 2, destination, already built and bound — and
     the labels and validators are theirs; the row then only lays them out.
     """
-    row = QWidget(parent)
+    row = EquationRowWidget(parent)
     hl = QHBoxLayout(row)
     hl.setContentsMargins(0, 0, 0, 0)
     hl.setSpacing(theme.Spacing.sm)
@@ -103,6 +130,7 @@ def build_equation_row(
         lbl.setContentsMargins(0, theme.Spacing.lg, 0, 0)
         lbl.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
         lbl.setFixedWidth(_EQUATION_OP_W)
+        row.operators.append(lbl)
         return lbl
 
     hl.addWidget(ds1, 1)
@@ -144,4 +172,4 @@ def build_equation_row(
     for field in (ds1, ds2, dest):
         field.changed.connect(on_changed)
 
-    return EquationRow(ds1=ds1, ds2=ds2, dest=dest, cross_hint=cross_hint, swap=swap)
+    return EquationRow(ds1=ds1, ds2=ds2, dest=dest, cross_hint=cross_hint, swap=swap, row=row)

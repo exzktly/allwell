@@ -230,6 +230,12 @@ OWN_REPORT=""
 for arg in "$@"; do
     [[ "$arg" == --junitxml* || "$arg" == --junit-xml* ]] && OWN_REPORT=1
 done
+# A run started from inside a test (the harness's own tests drive this script against a stand-in repository) writes
+# no report of its own unless it is given ALLWELL_TEST_REPORT: at the shared path it overwrote the report of the
+# lane that was running it. pytest sets PYTEST_CURRENT_TEST for the length of each test, and a subprocess inherits it.
+if [[ -z "$OWN_REPORT" && -n "${PYTEST_CURRENT_TEST:-}" && -z "${ALLWELL_TEST_REPORT:-}" ]]; then
+    OWN_REPORT=nested
+fi
 if [[ -z "$OWN_REPORT" ]]; then
     report="${ALLWELL_TEST_REPORT:-${TMPDIR:-/tmp}/allwell-test-reports/$LANE_NAME-last.xml}"
     mkdir -p "$(dirname "$report")"

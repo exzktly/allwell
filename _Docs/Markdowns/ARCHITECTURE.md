@@ -26889,6 +26889,10 @@ help while `qtbot` still holds the app).
    Ctrl-C prints only what it reached. The report records each crashed worker
    as a failure of the test it was running ("worker 'gw0' crashed while running
    …").
+   A run started inside a test (the harness's own tests drive the script
+   against a stand-in repository, with `PYTEST_CURRENT_TEST` inherited from
+   pytest) writes no report unless it is given `ALLWELL_TEST_REPORT`, so it
+   cannot overwrite the report of the lane running it.
 
    A worker that crashes takes its file down with it ("node down: Not properly
    terminated"), and the controller can then hang at 99 % waiting on it, so a

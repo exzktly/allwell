@@ -53,8 +53,9 @@ page is rebuilt for the next cell.
 (:meth:`CellInspector.set_open`); folded it takes no width, and the handle stays at the window's right edge. The choice is the
 app setting ``tracking/editor_inspector_open`` (``core.app_settings``), the way the other GUI preferences are kept.
 
-**The title's line (row U49).** :meth:`CellInspector.set_title_baseline` puts the title's baseline at a given height, which the
-editor sets to the baseline of the middle frame's caption, so the inspector's title and the strip's captions read as one line.
+**The title's line (row U74).** The title starts at the column's top, under the header's own ``Spacing.sm`` margin, in every
+state: it is not lowered to the strip's caption line, which left an empty band of about 90 px over it whenever the editor's
+notice sat over the middle frame.
 """
 
 from __future__ import annotations
@@ -101,7 +102,7 @@ COUNT_PREFIX, UNDO_PREFIX, CHIP_PREFIX, LOST_PREFIX = "InspectorCount_", "Inspec
 SUMMARY_VALUE_NAME, KEY_PREFIX = "InspectorSectionSummary", "InspectorKey_"
 
 HOVERING = "Hovering"
-NOTHING_PICKED = "Nothing is picked. Hover a cell to read it, or click one with a tool armed."
+NOTHING_PICKED = "Nothing is picked. Hover a cell to read it, or click it to pin it."
 COPY_TEXT, COPY_TIP = "Copy values", "Copy this cell's identity and measurements to the clipboard."
 MORE_TITLE = ic.MORE_TITLE
 #: The text role a value or a count is drawn in, right-aligned so the digits of a column line up.
@@ -270,17 +271,6 @@ class CellInspector(QWidget):
     def footer(self) -> QWidget:
         """The line at the column's foot the editor's jump row is lent to."""
         return self._footer
-
-    def set_title_baseline(self, y: float) -> None:
-        """Put the title's baseline *y* pixels below the inspector's top (row U49), by the header's top margin. A *y* the
-        header's own margin already passes leaves that margin."""
-        s = theme.Spacing
-        self._heading.ensurePolished()
-        top = int(round(y - self._heading.fontMetrics().ascent()))
-        top = max(top, 0)
-        margins = self._head_lay.contentsMargins()
-        if margins.top() != top:
-            self._head_lay.setContentsMargins(s.sm, top, s.sm, s.sm)
 
     def title_baseline(self) -> int:
         """Where the title's baseline is, from the inspector's top."""

@@ -106,13 +106,15 @@ def popup_channels(ctx) -> list[str]:
 
 
 #: The theme token each link state outlines the cell in (:mod:`link_state_compute`): ``track_linked``, a quiet grey, for a
-#: cell linked both ways (the healthy majority), so the three problem states' saturated inks stand out against it. Not
+#: cell linked both ways (the healthy majority), so the three problem states' saturated inks stand out against it, and
+#: ``track_division`` for a mother where she divides and her daughters where they appear. Not
 #: ``cell_outline``: that is the app-wide boundary ink and stays red outside tracking (``ui.theme``'s comment has why).
 LINK_INKS = {
     link_state_compute.NEITHER: "track_linked",
     link_state_compute.NO_PARENT: "track_no_parent",
     link_state_compute.NO_DAUGHTER: "track_no_daughter",
     link_state_compute.BOTH: "track_no_parent_no_daughter",
+    link_state_compute.DIVISION: "track_division",
 }
 
 

@@ -328,7 +328,7 @@ class EditorTools:
     def press(self, scene: QPointF, viewport) -> bool:
         """A left press on the picture at scene point *scene* (viewport point *viewport*). ``True`` when a tool took it."""
         if self.tool is None:
-            return False
+            return self._pin(scene)
         mask = self._editor.mask()
         if mask is None or self._editor.shown_timepoint() is None:
             self._report("There is no frame to edit here.", hc.REFUSED)
@@ -355,6 +355,20 @@ class EditorTools:
             self._report("There is no cell there.", hc.REFUSED)
             return True
         self._picked(label)
+        return True
+
+    def _pin(self, scene: QPointF) -> bool:
+        """A click with no tool armed (row U77): a cell is pinned, read in the inspector and the strip until Esc or a click on
+        empty space, so moving the pointer off it does not lose it; a click on empty space lets a pinned cell go. It is the
+        navigator's focus, the one a jump sets, so it edits nothing and goes when another frame is shown."""
+        mask, tp = self._editor.mask(), self._editor.shown_timepoint()
+        if mask is None or tp is None:
+            return False
+        label = tc.cell_at(mask, scene.x(), scene.y())
+        if label:
+            self.nav.pin(tp, label)
+        else:
+            self.nav.clear_focus()
         return True
 
     def _ghost_press(self, ghost: int) -> None:
@@ -402,7 +416,8 @@ class EditorTools:
             return False
         if key == Qt.Key_Escape:
             # Esc is always this module's, so it never reaches QDialog, whose own Esc closes the window (row U53): it cancels
-            # what is pending or half done, else disarms the armed tool, else does nothing.
+            # what is pending or half done, else disarms the armed tool, else lets a pinned cell go (row U77), else does
+            # nothing.
             if self._in_progress():
                 was_pending = self._pending is not None
                 self.cancel()
@@ -411,6 +426,8 @@ class EditorTools:
             elif self.tool is not None:
                 self.select(None)
                 self._say("")
+            elif self.nav.focus is not None:
+                self.nav.clear_focus()
             return True
         if key in (Qt.Key_Return, Qt.Key_Enter):
             if self._drawing():

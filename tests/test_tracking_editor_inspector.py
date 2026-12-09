@@ -126,22 +126,22 @@ def _track(page, nucleus: int) -> int:
 def test_a_picked_cell_shows_its_identity_its_lineage_as_chips_and_its_link_state_in_words_and_ink(rig):
     state = rig.pick(3, 7)                                          # 3 lives 4-7, has parent 3 at 6, divides at 8 into 5 and 6
     assert (state.label, state.timepoint, state.frame, state.frames, state.hovering) == (3, TP[7], 8, 12, False)
-    assert state.track_id == _track(rig, 3) and state.link_state == rig.editor.cell_states()[3] == states.NEITHER
+    assert state.track_id == _track(rig, 3) and state.link_state == rig.editor.cell_states()[3] == states.DIVISION
     assert state.parent == ic.Chip(f"3 @ {TP[6]}", TP[6], 3)
     assert [c.text for c in state.daughters] == [f"5 @ {TP[8]}", f"6 @ {TP[8]}"]
     assert (state.track_start.text, state.track_end.text) == (f"Starts {TP[4]}", f"Ends {TP[7]}")
     inspector = rig.inspector
     assert inspector.heading_text() == "Cell 3"
     texts = inspector.texts()
-    assert f"track {_track(rig, 3)} · {TP[7]} (frame 8 of 12)" in texts and "Linked" in texts
+    assert f"track {_track(rig, 3)} · {TP[7]} (frame 8 of 12)" in texts and "Division" in texts
     assert [t for t in texts if "@" in t] == [f"3 @ {TP[6]}", f"5 @ {TP[8]}", f"6 @ {TP[8]}"]
     chip = inspector.link_chip()
-    assert chip.ink() == link_ink(states.NEITHER) and chip.text() == "Linked"
+    assert chip.ink() == link_ink(states.DIVISION) and chip.text() == "Division"
 
 
 @pytest.mark.parametrize("label, index, state, word", [
     (7, 3, states.NEITHER, "Linked"), (9, 3, states.BOTH, "No parent, no daughter"), (8, 6, states.NO_DAUGHTER, "No daughter"),
-    (4, 4, states.NEITHER, "Linked"),
+    (4, 4, states.DIVISION, "Division"), (4, 5, states.NEITHER, "Linked"),
 ])
 def test_the_chip_names_the_state_the_editor_draws_and_its_dot_is_that_states_ink(rig, label, index, state, word):
     if label == 9:
@@ -189,10 +189,10 @@ def test_the_track_chips_go_to_the_first_and_last_cell_of_the_cells_track(rig):
 # ── U30: what is measured ───────────────────────────────────────────────────────────────────────────────────
 
 CELL_3_AT_7 = {                                                      # GFP mean 100 + 10 * 7 + 3 = 173; cell 3 is not on the border
-    "Area (px)": "25", "GFP mean intensity": "173", "GFP total intensity": "4325", "DAPI mean intensity": "50",
-    "Solidity": "0.903", "Shape centroid row": "20", "Shape centroid col": "12", "Shape circularity": "0.785",
-    "Region area (px)": "33", "Touches border": "no", "Edge focus": "1.8", "GFP smFISH count": "13",
-    "GFP max intensity": "183", "GFP min intensity": "163", "GFP std intensity": "2.5",
+    "Area (px)": "25", "GFP mean intensity": "173.0", "GFP total intensity": "4325", "DAPI mean intensity": "50.0",
+    "Solidity": "0.903", "Shape centroid row": "20.0", "Shape centroid col": "12.0", "Shape circularity": "0.785",
+    "Region area (px)": "33", "Touches border": "no", "Edge focus": "1.800", "GFP smFISH count": "13",
+    "GFP max intensity": "183.0", "GFP min intensity": "163.0", "GFP std intensity": "2.5",
 }
 
 
@@ -252,7 +252,7 @@ def test_a_reshaped_cell_shows_its_re_measured_area_not_the_one_in_the_file(rig,
     assert measured["area_px"] == 36.0                               # the new outline's pixels, measured by the pipeline's own code
     assert dict((m.name, m.value) for m in cell.measures)["Area (px)"] == "36"
     assert rig.inspector.value_text("Area (px)") == "36"
-    assert rig.inspector.value_text("GFP mean intensity") == ic.format_number(measured["gfp_mean_intensity"])
+    assert rig.inspector.value_text("GFP mean intensity") == ic.format_number(measured["gfp_mean_intensity"], ic.decimals_for("gfp_mean_intensity"))
     assert cell.status == (ic.RESHAPED,)
     cached = get_rows(rig.ctx, "A01")
     row = cached[(cached["fov"].astype(str).map(normalize_fov) == normalize_fov("001")) & (cached["timepoint"] == TP[5]) & (cached["nucleus_id"] == 8)].iloc[0]
@@ -331,7 +331,7 @@ def test_copy_values_puts_the_cells_identity_and_every_measurement_on_the_clipbo
     rig.pick(3, 7)
     QGuiApplication.clipboard().clear()
     rig.press(view.COPY_NAME)
-    head = f"Cell 3 · track {_track(rig, 3)} · {TP[7]} (frame 8 of 12) · Linked"
+    head = f"Cell 3 · track {_track(rig, 3)} · {TP[7]} (frame 8 of 12) · Division"
     expected = [head] + [f"{name}\t{value}" for name, value in CELL_3_AT_7.items()]
     assert QGuiApplication.clipboard().text() == "\n".join(expected)
     assert QGuiApplication.clipboard().text() == rig.inspector.state().copy_text()
@@ -385,7 +385,7 @@ def test_with_nothing_picked_the_counts_by_link_state_are_the_editors_own_cell_s
         by_state.setdefault(state, []).append(label)
     assert {c.state: list(c.labels) for c in summary.counts if c.count} == {k: sorted(v) for k, v in by_state.items()}
     assert [(c.word, c.count) for c in summary.counts] == [
-        ("Linked", 4), ("No parent", 0), ("No daughter", 1), ("No parent, no daughter", 0)]
+        ("Linked", 4), ("No parent", 0), ("No daughter", 1), ("No parent, no daughter", 0), ("Division", 0)]
     assert sum(c.count for c in summary.counts) == summary.cells == len(rig.editor.cell_states()) == 5
     for state in states.STATES:
         assert rig.inspector.value_text(f"count:{state}") == str(len(by_state.get(state, [])))

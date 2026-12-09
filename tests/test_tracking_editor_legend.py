@@ -22,7 +22,7 @@ def test_the_legend_follows_the_colour_mode_the_peek_key_and_the_ghosts(page):
     _ready(page)                                                # frame 4 shows the ghost of a cell lost from frame 3
     assert page.editor.ghost_labels()
     lost = ["Lost from the previous frame"]
-    link_words = ["Linked", "No parent", "No daughter", "No parent, no daughter"]
+    link_words = ["Linked", "No parent", "No daughter", "No parent, no daughter", "Division"]
     entries = lambda: [e.word for e in page.editor.legend().entries()]  # noqa: E731
     assert entries() == link_words + lost
     assert words(page) == (link_words + lost)[:len(words(page))]   # drawn in order, as many as the width takes

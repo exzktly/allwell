@@ -3,8 +3,8 @@
 A label image is drawn at its own resolution and the view scales it, so anything that must keep one screen size at any zoom
 cannot be a pixel of the image. Four small items do that:
 
-* :class:`IdPill` writes a cell's id in the text ink on a dark pill whose edge is the cell's outline ink, at the top right of
-  the cell, at a fixed screen size. The id is the signal; the pill's edge is the colour, so a colour is never the only one.
+* :class:`IdPill` writes a cell's id in the text ink on a dark pill whose edge is the cell's outline ink, beside the cell, at
+  a fixed screen size; :func:`place_pills` places a frame's pills so none covers another or another cell (rows U73, U75). The id is the signal; the pill's edge is the colour, so a colour is never the only one.
 * :class:`RingItem` marks a picked cell with a ring a couple of screen pixels outside its edge, leaving the cell's own pixels
   untouched, so the cell that was picked is still seen.
 * :class:`DashedOutline` draws a lost cell's ghost, or the link a waiting override would cut, with a dashed cosmetic pen: a
@@ -88,20 +88,19 @@ def _pill_face(font: QFont) -> QFont:
 
 
 class IdPill(QGraphicsRectItem):
-    """A cell's id: the text ink on a dark pill edged in *ink*, a fixed size on screen, at the top right of the cell."""
+    """A cell's id: the text ink on a dark pill edged in *ink*, a fixed size on screen, beside the cell (:func:`place_pills`)."""
 
-    def __init__(self, text: str, ink: str, font: QFont, *, beside: bool = False) -> None:
+    def __init__(self, text: str, ink: str, font: QFont) -> None:
         super().__init__()
-        self._text, self._ink, self._beside = text, ink, beside
+        self._text, self._ink = text, ink
         self._label = QGraphicsSimpleTextItem(text, self)
         self._label.setFont(_pill_face(font))
         self._label.setBrush(QColor(theme.Colors.text_primary))
         box = self._label.boundingRect()
         pad = theme.Spacing.xs / 2
-        width, height = box.width() + 2 * pad, box.height() + 2 * pad
-        # ``pos`` is the cell's top-right corner; the pill hangs inside it from there (or, for a long id, sits beside the cell).
-        self.setRect(QRectF(theme.Spacing.xs, -height / 2, width, height) if beside else QRectF(-width, 0, width, height))
-        self._label.setPos(self.rect().left() + pad, self.rect().top() + pad)
+        # ``pos`` is the pill's top-left corner, in image coordinates; the pill's own size is in screen pixels.
+        self.setRect(QRectF(0.0, 0.0, box.width() + 2 * pad, box.height() + 2 * pad))
+        self._label.setPos(pad, pad)
         self.setBrush(QColor(theme.Colors.ink_dark))
         self.set_ink(ink)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
@@ -120,8 +119,27 @@ class IdPill(QGraphicsRectItem):
         self.setPen(_cosmetic(ink))
 
     def place(self, x: float, y: float) -> None:
-        """Put the pill's anchor (the cell's top-right corner, or the right edge's middle for a long id) at the image point."""
+        """Put the pill's top-left corner at the image point ``(x, y)``."""
         self.setPos(QPointF(x, y))
+
+
+#: Screen pixels between a cell's box and its id pill.
+PILL_GAP = 1
+
+
+def place_pills(pills: dict, boxes: dict, frame: tuple[float, float], scale: float, first=()) -> None:
+    """Place each pill of *pills* (``{label: IdPill}``) beside its cell for a view at *scale* (screen pixels per image pixel),
+    from ``overlay_compute.place_tags``: inside the *frame* (its width and height), over no other pill and, unless its label is
+    one of *first* (the picked and hovered cells, which always keep theirs), over no other cell; a pill with no such spot is
+    hidden until a zoom or a pick gives it one (rows U73, U75)."""
+    scale = scale if scale > 0 else 1.0
+    sizes = {label: (pill.rect().width() / scale, pill.rect().height() / scale) for label, pill in pills.items()}
+    where = overlay_compute.place_tags(boxes, sizes, frame, first, gap=PILL_GAP / scale)
+    for label, pill in pills.items():
+        spot = where.get(label)
+        if spot is not None:
+            pill.place(*spot)
+        pill.setVisible(spot is not None)
 
 
 class RingItem(QGraphicsPathItem):

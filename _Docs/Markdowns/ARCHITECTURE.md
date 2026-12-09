@@ -17844,10 +17844,19 @@ original.
 the *effective* link table, which cells have no parent and which have no daughter, whatever the cause: the tracker's own output, a
 track correction or a mask correction. A cell of a field's **first** timepoint is never "no parent" and one of its **last** never
 "no daughter", where first and last are the timepoints the tracks record lists for that field (never the first and last on
-screen); a cell can be both. The four states are drawn by the viewer, the editor and the cards in four inks of the theme
-(`track_linked` for a cell linked both ways, `track_no_parent`, `track_no_daughter`, `track_no_parent_no_daughter`; `viewer_view.LINK_INKS`). Linked, the
+screen); a cell can be both. A fifth state, **division** (`DIVISION`), is the mother in the frame where she divides (two or more
+rows of the effective table name her as their predecessor) and each daughter in the frame she appears; the problem states win over it,
+so a mother with no parent is *no parent* and a daughter with no daughter of her own *no daughter*. Because it is read from the
+effective table, a Cut that leaves a mother one daughter takes the state from all three cells and a Link that gives her a second
+puts it back. The five states are drawn by the viewer, the editor (the middle and side frames' outlines and ids, and the lineage
+band's segments, `editor_lineage_compute._loose`) and the cards in five inks of the theme (`track_linked` for a cell linked both
+ways, `track_no_parent`, `track_no_daughter`, `track_no_parent_no_daughter`, `track_division`; `viewer_view.LINK_INKS`), and
+every key that lists the states (the inspector's *Cells by link state* rows with their jump, the folded key, the viewer's legend)
+takes them from `STATES`. Linked, the
 healthy majority of a frame, is a quiet neutral grey and the three problem states are saturated cyan, red and violet, so a problem stands
-out against the field rather than the field against it. Linked has its own token rather than recolouring `cell_outline`, the app-wide
+out against the field rather than the field against it; the division is a plum (`#98347C`), the color a search of the RGB cube found
+furthest from the other four inks and the editor's other inks in every theme (CIEDE2000 >= 20.1 under every simulation, 3.12:1 on
+black). Linked has its own token rather than recolouring `cell_outline`, the app-wide
 boundary ink that stays red in Scatter's cell popup and Segmentation; no daughter is a red of its own, not `focused_cell`'s yellow, which
 Review's tracking pages draw the focused track in. The inks are held apart under every colour-vision simulation, from the editor's other
 inks (peek, ghost amber, pick accent, success) and from the focused yellow in every theme, with Linked a neutral and each problem ink
@@ -18148,8 +18157,16 @@ leaving `DIM_BRIGHTNESS` of the brightness; a z-ordered item between the picture
 (`strip_compute.neighbour_outline`), so a cell's ink matches the middle frame's and the legend's swatch; the dimming is in the picture alone. A relative read alone
 has no id pill (the caption names it); with several cells read, an accent pill says which picked cell each relative belongs to (`strip_compute.pill_text`). The links are the field's **effective** table (`TrackEditor._links`, the saved corrections applied, the table `cell_states` is built from),
 never the raw one, and a parent or daughter counts only when it lies in the adjacent frame the pane shows. **One zoom and pan:** the middle canvas emits
-`viewChanged` on every zoom, scroll and resize, and `NeighbourPane.follow` fits its own frame and applies the middle frame's zoom relative to its fit
-(`relative_zoom`, `fit_scale`), centred on the same scene point as far as the field's edge allows; a wheel turned over a neighbour zooms the middle frame.
+`viewChanged` on every zoom, scroll and resize, and `NeighbourPane.follow` draws its frame at the middle frame's own scale (`strip_compute.pane_scale`: screen
+pixels per image pixel, never below the pane's own fit, `fit_scale`), so a cell is the same size on screen in all three frames and a neighbour beside a large
+middle frame shows a region rather than the whole field, in which a real nucleus was a few pixels across. The region is centred on the cells being read in the
+middle frame (the picked or pinned ones, else the hovered one) together with their relatives in the pane (`strip_compute.around_box`), or, with none, on the
+point the middle frame is centred on, as far as the field's edge allows; the caption ends with what it is centred on (`strip_compute.around_words`:
+`around cell 3`, `around cells 32, 33`, `around the view`) whenever the pane shows less than the whole field. In *All equal* the three frames are one size,
+so a neighbour's scale is its own fit and it shows the whole field. `TrackEditor._panes_follow` runs on every zoom and pan and whenever the cells read
+change. A caption too long for its pane (`editor_strip_view.PaneCaption`) is shortened by whole words (`strip_compute.caption_variants`: the side's word,
+then where it is centred, then what each relative belongs to, then all but the time), never cut inside a name, and its tooltip is the whole caption; a wheel
+turned over a neighbour zooms the middle frame.
 **Read-only:** a press in a neighbour reaches `EditorTools.neighbour_press`, which refuses every tool but *Link* with its reason in a toast
 (`strip_compute.refusal`) and writes nothing. With *Link* and a cell picked in the middle frame, a click in the previous pane names that cell's parent and a
 click in the next pane its daughter (`strip_compute.link_cells`); both end in `_link_commit`, the one place a `link` operation is built, so the operation is the
@@ -18197,7 +18214,9 @@ the rest, so the band, the strip and the slider share one left and right edge in
 `StripBox` places previous | middle | next from the Qt-free
 `strip_compute.strip_geometry`: each picture has the image's own
 aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare, or, with `equal`
-(*All equal*), all three take one size, a third of the width or the height's limit if smaller; the pictures are centred in the strip's height,
+(*All equal*), all three take one size, the larger of a row of three (a third of the width, or the height's limit if smaller) and two rows, previous |
+middle over next, which a strip much taller than a third of its width allows (`strip_compute.equal_side`; the next pane then has no notice room above it,
+`StripLayout.stacked`); the pictures are centred in the strip's height,
 the neighbours on the middle frame's centre line, and the three are centred in its width, sharing what the height leaves over either side. The strip's minimum
 size (`StripBox.minimumSizeHint`, from `strip_compute.minimum_strip`) holds the middle frame at `theme.Metrics.editor_min_frame` (300 px) with its neighbours
 at a third of it, so shrinking the window never takes the frame being edited below a size a cell can be drawn on. The strip holds the three panes and nothing else: the key to the outline colors is the
@@ -18205,13 +18224,18 @@ cell inspector's frame summary while the inspector is open, and while it is fold
 (`TrackEditor.legend()`), on the lineage band's head line after the band's own key (below, *The key to the colors*). The inspector column is `TrackEditor.inspector_slot()`: the editor attaches `editor_inspector_view.attach_inspector` there, the column takes the
 inspector's own width (280 px open, none folded) beside its fold handle (`InspectorColumn.handle`, a `FoldHandle` `Spacing.sm` wide on the inspector's left edge, standing in the gap between the strip and the inspector so the band keeps its width either way, the
 whole column while it is folded), and the handle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both directions. The inspector's
-title stands on the middle frame's caption baseline: on every `StripBox.laidOut` the editor hands `CellInspector.set_title_baseline` the caption's baseline
-(`TrackEditor.caption_baseline`). **The notice, the toasts and the captions.** The editor follows the app's two standards for a message. What is *pending* is said in its one notice over the
+title starts at the column's top, under the header's own `Spacing.sm` margin, in every state: it is not lowered to the strip's caption line, which on a real
+field left an empty band of about 90 px over it whenever the notice sat over the middle frame. **The notice, the toasts and the captions.** The editor follows the app's two standards for a message. What is *pending* is said in its one notice over the
 middle frame, as wide as it (`widgets.notice.Notice`, `TrackEditor.notice()`): what the armed tool wants next (`EditorTools._prompt`, or the next step a tool sets
 with `TrackEditor.set_message`), or, when something waits on a confirmation (a Merge, a Swap, a Link that would cut a link), the question in the attention tone
 with the notice's one button, *Confirm* (`EditorTools.confirm_button`, key Enter), and the words *Esc cancels* (`editor_tools_compute.CONFIRM_WORDS`); the merge
 sentence is said there once. With no tool armed and nothing waiting it says, in the information tone, what to do next (`editor_view.IDLE_HINT`, *Hover a
-cell to read it, or pick a tool to edit.*: with no tool armed a click on a picture edits nothing, and hovering reads the cell in the inspector). It always shows,
+cell to read it, click it to pin it, or pick a tool to edit.*), and while a cell is pinned, which cell and how to let it go
+(`editor_view.PINNED_HINT`). **Pinning a cell.** With no tool armed a click on a cell edits nothing: it pins the cell
+(`EditorTools._pin`, `Navigator.pin`), making it the navigator's focus, the one a jump sets, so the inspector and the strip go on
+reading it (its relatives ringed in the side frames) wherever the pointer then moves; the hover reads a cell only while nothing is
+pinned. A click on empty space, Esc (after Esc has cancelled whatever waits and disarmed the armed tool), a tool's click on a cell
+or another frame lets it go. It always shows,
 and it is held at two lines whatever it says (`Notice.set_line_limit`: a longer sentence is elided, `widgets.notice.elide_lines`, with the whole in its
 tooltip), so the middle frame and its canvas are the same rectangle idle, with a tool armed and with a question waiting, and nothing under the notice moves
 when a sentence grows or a tool is armed (`MiddleFrame.notice_height` is the notice's held height and the gap under it, which `StripBox` leaves above every
@@ -18224,7 +18248,11 @@ measured from their text (`editor_layout_view.caption_height`, `QFontMetrics.bou
 already set), so a long caption cannot leave the middle frame smaller after it is gone. The pictures sit on `Colors.canvas` with a one-pixel
 `Colors.hairline` edge (`editor_items_view.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
 (`overlay_compute.magnified`), so an outline edge is a hard edge at 1:1 and a thin line survives zooming out. Picked cells are ringed outside their own edge
-(`RingItem`) and every id is a pill at its cell's top right (`IdPill`), both in screen pixels. A Merge waiting for confirmation reads like a Swap: every picked cell is outlined,
+(`RingItem`) and every id is a pill (`IdPill`), both in screen pixels. A pill goes *beside* its cell, never over it
+(`overlay_compute.place_tags` through `editor_items_view.place_pills`): of the spots right, left, above, below and right or left at the cell's bottom, the
+first over no other pill and over no other cell, moved inside the frame so a cell on the frame's edge keeps its pill on the picture; a pill with no such spot
+gives way and is not drawn, except the picked and hovered cells', which are placed first and always kept. The pills are placed again at every zoom, since
+their size is fixed on screen, so a pill that gave way at the fit comes back once the view is zoomed in. A Merge waiting for confirmation reads like a Swap: every picked cell is outlined,
 each relative in the side panes names its owner (`parent 2 (of 3, 4)`), and the middle frame's caption says which cell survives (the first picked, starting with no parent and no
 daughter) and which links are dropped (`strip_compute.merge_words`).
 
@@ -18294,7 +18322,10 @@ whether they are saved), `CellState` (identity, lineage as `Chip`s, the measurem
 cell as `EditLine`s) and `PairState` (Swap: each cell's parent now and after; Merge: both areas and the merged area). `_inspector_reads.py`
 holds the one read, `read_frame_rows`, which loads the effective rows of one field-frame and lays the mask plan's own measurements
 (`MaskPlan.measured`) over them, so a reshaped or created cell shows the area it was re-measured at whether or not the row cache has been
-re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A value that was
+re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A measured value is
+written to the decimals of its column, never of the number (`inspector_compute.decimals_for`, `format_number`): pixel counts,
+summed intensities and spot counts whole, ratios of 0 to 1 and the orientation to three decimals, every other value (a mean, a spread,
+a centroid, a length) to a tenth, so the two centroids of a cell read `11.0` and `430.0` rather than `11` and `430.0`. A value that was
 not measured reads `not measured`, never `0`, with the projector's reason (`unmeasured`, `shortfalls`, `neighbours_unmeasured`) in its tooltip
 and written under the figures. `editor_inspector_view.py::CellInspector` builds the widget from a state (`show_summary`, `show_cell`,
 `show_pair`, or `show_state`) and emits `jump_requested(timepoint, label)`, `summary_requested()` and `undo_requested(edit key)`.
@@ -18327,9 +18358,9 @@ reach written under its title, since a section's title is one line in the column
 buttons (`cell 7`, `InspectorLost_<label>`) that step to that cell in the previous frame (`SummaryState.lost_timepoint`).
 
 **The key to the colors** has two homes and one decision. `editor_legend_compute.legend_entries(by_track, peeking, ghosts)` (Qt-free)
-names what the picture draws: the four link states, or, with the outlines by track, the one line *Color is the track*; then *Previous
+names what the picture draws: the five link states (`link_state_compute.STATES`), or, with the outlines by track, the one line *Color is the track*; then *Previous
 frame (P held)* while P is held and *Lost from the previous frame* while the frame shows a ghost; `extra_entries` is the same without the
-four states. With the inspector open, its summary is the key: each *Cells by link state* row is that state's entry, a quiet button
+link states. With the inspector open, its summary is the key: each *Cells by link state* row is that state's entry, a quiet button
 (`InspectorCount_<state>`, which goes to the first such cell) whose icon is `editor_legend_view.swatch`, a square outlined in the state's
 ink read through `viewer_view.link_ink` (the same icon in the disabled mode, so a state with no cell here still shows its ink), with the
 count at the right; by track the rows carry an empty swatch of the same size and `SummaryState.extras` adds the track line under them,
@@ -18338,7 +18369,7 @@ is outlined in). With the inspector folded, `EditorLegend` shows every entry as 
 on the lineage band's head line, in `LineageBand.head_widget_rect` (from `Spacing.lg` past the band's own key, `key_end`, to the band's
 right border; `LineageBand.mount_in_head`), and while the band is folded in the frame bar's row right of the slider
 (`FrameBar.set_trailing`); `TrackEditor._home_legend` moves it on `LineageBand.openChanged`. It shows while `CellInspector.is_open()`
-is false (`openChanged`). At 1368 px in Inter, the app's font, all five entries (the four states and the ghost) fit: 638 px needed, 643 given.
+is false (`openChanged`). At 1368 px in Inter, the app's font, all six entries (the five states and the ghost) fit.
 It takes the room its row has to spare and draws the entries that fit, in order, naming any it leaves off in its tooltip, so it never
 makes the window wider. The editor's `_sync_legend` re-fills the line and emits `legendChanged` (which the inspector's feed redraws on)
 when the color mode, the peek or the ghosts change. `tests/test_tracking_editor_inspector_key.py` holds both homes in pixels and

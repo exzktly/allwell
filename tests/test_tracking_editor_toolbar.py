@@ -317,12 +317,30 @@ def test_one_outer_gutter_holds_the_toolbar_the_strip_the_band_and_the_bar(page)
     assert _rect(editor.body(), editor).bottom() == editor.height() - 1 - g
 
 
-def test_the_inspector_s_title_stands_on_the_middle_frame_s_caption_baseline(page):
+def test_the_inspector_s_title_starts_at_the_column_s_top_margin_in_every_state(page, themed):
+    """Row U74: no empty band over the inspector's title. Its heading's top is the header's own ``Spacing.sm`` margin below the
+    inspector's top, and the inspector's top is the body's, with nothing picked, a cell read and a Merge waiting (the
+    notice over the middle frame is two lines tall in each, which is what the title used to be lowered to)."""
     _shown(page)
     editor, inspector = page.editor, page.editor.cell_inspector
-    caption = editor.caption_baseline()
-    title = inspector.title_baseline() + inspector.mapTo(editor.body(), QPoint(0, 0)).y()
-    assert abs(title - caption) <= 1, (title, caption)
+    heading = inspector._heading
+
+    def heading_top() -> int:
+        return heading.mapTo(editor.body(), QPoint(0, 0)).y() + heading.contentsRect().top()
+
+    states_seen = []
+    for step in ("idle", "read", "merge"):
+        if step == "read":
+            page.cell(20, 12)                                     # cell 3 at index 4
+        if step == "merge":
+            page.key(Qt.Key_Escape)
+            page.tool("Merge")
+            page.cell(20, 12)
+            page.cell(30, 12)
+        page.qtbot.wait(50)
+        states_seen.append((step, inspector.mapTo(editor.body(), QPoint(0, 0)).y(), heading_top()))
+    assert all(top == 0 for _s, top, _h in states_seen), states_seen
+    assert all(h <= theme.Spacing.sm + 1 for _s, _t, h in states_seen), states_seen
 
 
 # ── U51: one control family ─────────────────────────────────────────────────────────────────────────────────

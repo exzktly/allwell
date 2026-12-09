@@ -42,12 +42,22 @@ def _entry(kind: str, words: str, *ops: dict) -> tc.Entry:
 # ── numbers ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("value, shown", [
-    (212.0, "212"), (0.0, "0"), (41.23, "41.2"), (0.9412, "0.941"), (1234.56, "1234.6"), (1.8, "1.8"), (7.0, "7"),
-    (0.05, "0.05"), (99.94, "99.9"),
+@pytest.mark.parametrize("column, value, shown", [
+    ("area_px", 212.0, "212"), ("area_px", 0.0, "0"), ("qc_region_area", 300.4, "300"), ("gfp_total_intensity", 8734.6, "8735"),
+    ("gfp_smfish_count", 7.0, "7"), ("gfp_mean_intensity", 41.23, "41.2"), ("gfp_mean_intensity", 1504.0, "1504.0"),
+    ("shape_centroid_row", 10.974729, "11.0"), ("shape_centroid_col", 430.046931, "430.0"), ("shape_perimeter", 7.0, "7.0"),
+    ("shape_circularity", 0.9412, "0.941"), ("shape_solidity", 0.94, "0.940"), ("shape_orientation", -1.2, "-1.200"),
+    ("qc_edge_focus", 1.8, "1.800"), ("gfp_std_intensity", 0.05, "0.1"),
 ])
-def test_a_measurement_is_shown_whole_when_whole_to_a_tenth_from_100_and_to_three_figures_below(value, shown):
-    assert ic.format_number(value) == shown
+def test_a_measurement_is_shown_to_the_decimals_of_its_column_whatever_the_number(column, value, shown):
+    """Row U76: one format per value. The HeLa field's cell 1 read ``Shape centroid row 11`` beside ``col 430.0``: a whole
+    number was shown whole and a fraction to a tenth, so the same kind of value took two formats."""
+    assert ic.format_number(value, ic.decimals_for(column)) == shown
+
+
+def test_the_two_centroids_of_a_real_cell_read_in_one_format():
+    shown, _ = ic.measures_of({"shape_centroid_row": 10.974729, "shape_centroid_col": 430.046931})
+    assert [(m.name, m.value) for m in shown] == [("Shape centroid row", "11.0"), ("Shape centroid col", "430.0")]
 
 
 @pytest.mark.parametrize("value", [None, "", "  ", "abc", NAN, math.inf])
@@ -70,13 +80,13 @@ ROW = {
 def test_measurements_are_listed_in_the_order_the_inspector_shows_them_with_exact_values():
     shown, folded = ic.measures_of(ROW)
     assert [(m.name, m.value) for m in shown] == [
-        ("Area (px)", "212"), ("GFP mean intensity", "41.2"), ("GFP total intensity", "8734.4"),
-        ("DAPI mean intensity", "50"), ("DAPI total intensity", "10600"), ("Solidity", "0.94"),
-        ("Shape circularity", "0.8"), ("Shape centroid row", "20.5"), ("Region area (px)", "300"),
-        ("Touches border", "yes"), ("Edge focus", "1.8"), ("RNA smFISH count", "not measured"), ("GFP smFISH count", "7"),
+        ("Area (px)", "212"), ("GFP mean intensity", "41.2"), ("GFP total intensity", "8734"),
+        ("DAPI mean intensity", "50.0"), ("DAPI total intensity", "10600"), ("Solidity", "0.940"),
+        ("Shape circularity", "0.800"), ("Shape centroid row", "20.5"), ("Region area (px)", "300"),
+        ("Touches border", "yes"), ("Edge focus", "1.800"), ("RNA smFISH count", "not measured"), ("GFP smFISH count", "7"),
     ]
     assert [(m.name, m.value) for m in folded] == [
-        ("GFP max intensity", "90"), ("GFP min intensity", "3"), ("GFP std intensity", "not measured")]
+        ("GFP max intensity", "90.0"), ("GFP min intensity", "3.0"), ("GFP std intensity", "not measured")]
 
 
 def test_a_value_with_no_number_reads_not_measured_never_zero_and_carries_the_projectors_reason():
@@ -92,7 +102,7 @@ def test_a_value_with_no_number_reads_not_measured_never_zero_and_carries_the_pr
 
 def test_a_measured_zero_is_zero_and_a_flag_of_zero_is_no():
     shown, _ = ic.measures_of({"area_px": 0.0, "qc_touches_border": 0, "gfp_mean_intensity": 0.0})
-    assert [(m.name, m.value) for m in shown] == [("Area (px)", "0"), ("GFP mean intensity", "0"), ("Touches border", "no")]
+    assert [(m.name, m.value) for m in shown] == [("Area (px)", "0"), ("GFP mean intensity", "0.0"), ("Touches border", "no")]
 
 
 def test_a_column_the_row_does_not_have_is_not_listed_and_no_row_lists_nothing():
@@ -103,7 +113,7 @@ def test_a_column_the_row_does_not_have_is_not_listed_and_no_row_lists_nothing()
 
 def test_a_plain_solidity_column_is_solidity_too_and_is_listed_once():
     shown, _ = ic.measures_of({"solidity": 0.88, "shape_solidity": 0.9})
-    assert [(m.name, m.value) for m in shown] == [("Solidity", "0.9")]      # shape_solidity wins, the other is not listed twice
+    assert [(m.name, m.value) for m in shown] == [("Solidity", "0.900")]      # shape_solidity wins, the other is not listed twice
 
 
 # ── which layers exclude a cell ─────────────────────────────────────────────────────────────────────────────
@@ -180,7 +190,7 @@ def _cell(label, tp, rows=None, entries=(), **kw):
 
 def test_a_cell_says_its_identity_its_parent_and_daughters_as_chips_and_its_track():
     cell = _cell(2, "t1")
-    assert (cell.title, cell.subtitle, cell.state_word) == ("Cell 2", "track 2 · t1 (frame 2 of 4)", "Linked")
+    assert (cell.title, cell.subtitle, cell.state_word) == ("Cell 2", "track 2 · t1 (frame 2 of 4)", "Division")
     assert cell.parent == ic.Chip("2 @ t0", "t0", 2)
     assert cell.daughters == (ic.Chip("3 @ t2", "t2", 3), ic.Chip("4 @ t2", "t2", 4))
     assert (cell.track_start, cell.track_end) == (ic.Chip("Starts t0", "t0", 2), ic.Chip("Ends t1", "t1", 2))
@@ -233,7 +243,7 @@ def test_a_created_cell_is_created_not_reshaped_and_a_track_edit_marks_its_track
 def test_the_copy_text_is_the_header_then_one_line_per_measurement_including_the_folded_ones():
     rows = ic.FrameRows(FOV, "t2", rows={3: {"area_px": 36.0, "gfp_mean_intensity": 41.2, "gfp_max_intensity": 90.0}})
     assert _cell(3, "t2", rows=rows).copy_text() == (
-        "Cell 3 · track 3 · t2 (frame 3 of 4) · Linked\nArea (px)\t36\nGFP mean intensity\t41.2\nGFP max intensity\t90")
+        "Cell 3 · track 3 · t2 (frame 3 of 4) · Division\nArea (px)\t36\nGFP mean intensity\t41.2\nGFP max intensity\t90.0")
 
 
 # ── the frame ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -243,7 +253,7 @@ def test_the_summary_counts_the_cells_by_link_state_in_the_legends_order_with_th
     cell_states = {1: states.NEITHER, 2: states.NO_DAUGHTER, 3: states.NO_PARENT, 4: states.NEITHER, 5: states.NO_DAUGHTER}
     summary = ic.build_summary("t1", TPS, cell_states, [7, 6], {}, 0)
     assert [(c.word, c.count, c.labels) for c in summary.counts] == [
-        ("Linked", 2, (1, 4)), ("No parent", 1, (3,)), ("No daughter", 2, (2, 5)), ("No parent, no daughter", 0, ())]
+        ("Linked", 2, (1, 4)), ("No parent", 1, (3,)), ("No daughter", 2, (2, 5)), ("No parent, no daughter", 0, ()), ("Division", 0, ())]
     assert (summary.frame, summary.frames, summary.cells, summary.lost) == (2, 4, 5, (6, 7))
     assert sum(c.count for c in summary.counts) == summary.cells
 

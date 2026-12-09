@@ -130,6 +130,7 @@ class StripBox(QWidget):
         self._aspect = 1.0
         self._extra = 0
         self._equal = False
+        self._stacked = False
         self._placing = False
 
     def set_equal(self, on: bool) -> None:
@@ -140,6 +141,10 @@ class StripBox(QWidget):
 
     def is_equal(self) -> bool:
         return self._equal
+
+    def is_stacked(self) -> bool:
+        """Whether *All equal* put the frames in two rows, previous | current over next (row U72)."""
+        return self._stacked
 
     def set_aspect(self, aspect: float) -> None:
         """The image's width over its height (``1.0`` with no image): the pictures take this shape."""
@@ -180,13 +185,14 @@ class StripBox(QWidget):
             gap, line = theme.Spacing.sm, self.fontMetrics().lineSpacing()
             top = self._parts[1].notice_height()            # the notice over the middle frame; the neighbours leave it empty
             layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, top + line + theme.Spacing.xs,
-                                                  gap, self._equal)
+                                                  gap, self._equal, top)
             rects = (layout.previous, layout.current, layout.following)
             tallest = max([line, *(part.caption_height_for(rect[2]) for part, rect in zip(self._parts, rects))])
             self._extra = top + tallest + theme.Spacing.xs
-            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, self._extra, gap, self._equal)
+            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, self._extra, gap, self._equal, top)
+            self._stacked = layout.stacked
             for part, rect in zip(self._parts, (layout.previous, layout.current, layout.following)):
-                part.set_top_room(top)
+                part.set_top_room(0 if layout.stacked and part is self._parts[2] else top)
                 part.set_caption_height(tallest)
                 part.setGeometry(*rect)
         finally:

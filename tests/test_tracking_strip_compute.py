@@ -111,8 +111,8 @@ def test_a_relative_read_alone_gets_no_pill_and_one_of_several_names_its_cell():
     assert sc.pill_text(3, owner=5, goes_to=4) == "3 (of 5) → 4"
 
 
-def test_the_neighbours_follow_the_zoom_past_the_fit_not_the_scale():
-    assert sc.relative_zoom(2.0, 1.0) == 2.0 and sc.relative_zoom(1.5, 1.5) == 1.0 and sc.relative_zoom(3.0, 0.0) == 1.0
+def test_the_neighbours_take_the_middle_frame_s_scale_and_never_less_than_their_own_fit():
+    assert sc.pane_scale(2.0, 1.0) == 2.0 and sc.pane_scale(0.5, 1.5) == 1.5 and sc.pane_scale(3.0, 0.0) == 3.0
     assert sc.fit_scale(104, 104, 100, 50) == 1.0                        # 100 px of room for 100 columns
     assert sc.fit_scale(54, 104, 100, 50) == 0.5 and sc.fit_scale(10, 10, 0, 0) == 1.0
 

@@ -20,7 +20,8 @@ is shared with the viewer is what must agree with it, not the painting: the inks
 read in the same worker as the mask, never on the GUI thread), over it one image of outline pixels (``editor_compute``),
 and each cell's label as text at its centre in the cell's own ink, so a colour is never the only signal. A cell with no row
 in the links is outlined as a cell with no parent and no daughter (``editor_compute.unlinked_state``). Hovering a cell reads
-it in the cell inspector beside the strip, whose frame summary is also the key to the colors (row U47). Where the raw frames are not on this machine the outlines are drawn on an
+it in the cell inspector beside the strip, and clicking it with no tool armed pins it there until Esc or a click on empty space
+(row U77, ``EditorTools._pin``), whose frame summary is also the key to the colors (row U47). Where the raw frames are not on this machine the outlines are drawn on an
 empty field and a note says so.
 
 **Every frame of the field is a step, a gap included** (row U62). The frame list is the record's frames for the field with its
@@ -117,7 +118,9 @@ NOTICE_LINES = 2
 #: What the notice says with no tool armed and nothing waiting (row U69): what the editor offers next. With no tool armed a
 #: click on a picture does nothing and a drag pans it; hovering a cell reads it in the cell inspector, and the toolbar's tools
 #: edit.
-IDLE_HINT = "Hover a cell to read it, or pick a tool to edit."
+IDLE_HINT = "Hover a cell to read it, click it to pin it, or pick a tool to edit."
+#: The notice while a cell is pinned with no tool armed (row U77): which cell, and how to let it go.
+PINNED_HINT = "Cell {label} is pinned. Esc or a click on empty space lets it go."
 ENTRY_KEY = "_tr_viewer_edit_btn"
 ENTRY_TEXT = "Edit in All-Well…"
 ENTRY_TIP = "Open this field in the editor, at this frame"
@@ -522,8 +525,6 @@ class TrackEditor(QDialog):
         self._inspector.handle.set_open(inspector.is_open())
         self._inspector.handle.toggled.connect(self._on_inspector_toggle)
         inspector.openChanged.connect(self._inspector.handle.set_open)
-        # The inspector's title on the middle frame's caption line (row U49), kept there as the strip lays itself out.
-        self._strip.laidOut.connect(self._align_inspector_title)
         # The key to the outline colors while the inspector is folded: on the band's head line after the band's own key, or in
         # the frame bar's row while the band is folded.
         self._home_legend(self._band.is_open())
@@ -623,7 +624,9 @@ class TrackEditor(QDialog):
             self._notice.setSeverity(severity)
         if not armed:
             self._prompt = ""
-        self._notice.setMessage("", (self._prompt or tools._prompt()) if armed else IDLE_HINT)
+        pinned = 0 if armed or tools is None else tools.nav.focus_label()
+        idle = PINNED_HINT.format(label=pinned) if pinned else IDLE_HINT
+        self._notice.setMessage("", (self._prompt or tools._prompt()) if armed else idle)
 
     def merge_sentence(self) -> str:
         """What a Merge waiting for its confirmation does, from the links as they are: the cells it merges, into which, and
@@ -750,21 +753,6 @@ class TrackEditor(QDialog):
     def _set_note(self, text: str) -> None:
         self._note.setText(text)
         self._note.setVisible(bool(text))
-
-    def caption_baseline(self) -> int:
-        """The baseline of the middle frame's caption, in the body's coordinates."""
-        caption = self._current_caption
-        metrics = caption.fontMetrics()
-        top = caption.mapTo(self._body, QPoint(0, 0)).y()
-        return top + max((caption.height() - metrics.height()) // 2, 0) + metrics.ascent()
-
-    def _align_inspector_title(self) -> None:
-        inspector = getattr(self, "cell_inspector", None)
-        slot = self._inspector.slot
-        # only while it sits in the slot: the strip is laid out again while the inspector is being moved out of it
-        if inspector is not None and inspector.parentWidget() is slot:
-            top = slot.mapTo(self._body, QPoint(0, inspector.y())).y()
-            inspector.set_title_baseline(self.caption_baseline() - top)
 
     def _on_inspector_toggle(self, shown: bool) -> None:
         """The inspector's fold handle: the inspector folds or opens (its own persisted choice), or, with no inspector in the column,
@@ -1239,6 +1227,8 @@ class TrackEditor(QDialog):
             self._focus_ring.set_region(items.region_path(mask, labels), self._canvas.transform().m11())
         else:
             self._focus_ring.set_region(None, 1.0)
+        self._place_ids()                         # the cell read keeps its id
+        self._panes_follow()                      # the neighbours centre on the cell read
         self._strip.relayout()                    # a pending Link or a Swap changes the captions' words
         self._show_notice()
         self.inspectionChanged.emit()
@@ -1252,20 +1242,39 @@ class TrackEditor(QDialog):
 
     def _follow_strip(self) -> None:
         self._rubber_clear()                      # a zoom, a pan or a resize moves what the band was drawn between
+        self._panes_follow()
+
+    def _panes_follow(self) -> None:
+        """The neighbours take the middle frame's zoom, centred on the cells being read (row U71)."""
+        labels = [v for v in self.focus_labels() if v in self._boxes]
+        box = strip_compute.around_box([self._boxes[v] for v in labels])
         for pane in self._panes.values():
-            pane.follow(self._canvas, self._canvas.fitted)
+            pane.follow(self._canvas, box, labels)
 
     def _write_ids(self, mask: np.ndarray, ink_state: dict[int, str], ink_of) -> None:
-        """Write each cell's id on a pill at the top right of its bounding box (``editor_items_view.IdPill``)."""
+        """Write each cell's id on a pill (``editor_items_view.IdPill``), placed beside its cell by :meth:`_place_ids`."""
         font = QFont(self.font())
         self._centres = editor_compute.label_centres(mask)
-        boxes = self._boxes = editor_compute.label_boxes(mask)
+        self._boxes = editor_compute.label_boxes(mask)
         for label in list(self._centres)[:MAX_ID_LABELS]:
-            top, _left, _bottom, right = boxes[label]
             pill = items.IdPill(str(label), ink_of(ink_state.get(label, states.NEITHER)), font)
-            pill.place(right, top)
             self._scene.addItem(pill)
             self._texts[label] = pill
+        self._place_ids()
+
+    def _place_ids(self) -> None:
+        """Place the ids beside their cells at the view's zoom (rows U73, U75): none over another id or another cell, all on
+        the picture; an id with no room gives way, except the picked and hovered cells', which always keep theirs."""
+        mask = self.mask()
+        if mask is None or not self._texts:
+            return
+        first = [*self._tools.selected_labels(), self._hover_label] if hasattr(self, "_tools") else []
+        items.place_pills(self._texts, self._boxes, (mask.shape[1], mask.shape[0]), self._canvas.transform().m11(),
+                          [v for v in first if v])
+
+    def shown_ids(self) -> dict[int, str]:
+        """The ids drawn now (``{label: text}``): every cell's but those that gave way for lack of room."""
+        return {label: item.text() for label, item in self._texts.items() if item.isVisible()}
 
     def _sample(self) -> None:
         """The view's zoom changed: crisp nearest-neighbour pictures when it magnifies them, smooth when it reduces them, and the
@@ -1273,6 +1282,7 @@ class TrackEditor(QDialog):
         scale = self._canvas.transform().m11()
         items.set_sampling(self._sampled, scale)
         self._focus_ring.set_scale(scale)
+        self._place_ids()
         tools = getattr(self, "_tools", None)
         if tools is not None:
             tools.rescale(scale)

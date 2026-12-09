@@ -10,8 +10,10 @@ many cells of its kind the field holds, ``Orphans · 3``, read again whenever th
 the end of its tooltip rather than in its label, row U56; a jump the row has no room for is an entry of its ⋯ menu, row U68): from the frame on show
 forward to the next cell with no parent, the next cell with no daughter, the next division. The cell found is made the
 *focus*: the strip reads it exactly as it reads a picked cell, outlining its parent in the previous pane and its daughters in
-the next. It is no tool's pick, so a jump changes nothing a tool is doing; it goes when another frame is shown or any cell is
-clicked. The search stops at the end of the field and says so rather than wrapping (``problem_search_compute``). Digit keys
+the next. It is no tool's pick, so a jump changes nothing a tool is doing; it goes when another frame is shown, when a tool clicks
+a cell, when Esc is pressed with no tool armed, or when the picture is clicked where there is no cell. A click on a cell with no
+tool armed makes that cell the focus the same way (:meth:`Navigator.pin`, row U77): the cell is *pinned*, read in the
+inspector and the strip whatever the pointer then hovers. The search stops at the end of the field and says so rather than wrapping (``problem_search_compute``). Digit keys
 are used because the letters are taken by the tools and by the view's own keys.
 
 **Lost cells.** Stepping forward by exactly one frame past a frame that still holds cells with no daughter says in a toast (row
@@ -111,6 +113,12 @@ class Navigator:
         if self.focus is not None and self.focus[0] == self._editor.shown_timepoint():
             return self.focus[1]
         return 0
+
+    def pin(self, timepoint: str, label: int) -> None:
+        """Make cell *label* of the frame shown the focus: a click with no tool armed (row U77)."""
+        if self.focus != (timepoint, int(label)):
+            self.focus = (timepoint, int(label))
+            self._editor.selection_changed()
 
     def clear_focus(self) -> None:
         if self.focus is not None:

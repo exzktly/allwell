@@ -72,6 +72,7 @@ def test_a_caption_that_grows_a_line_with_a_pending_link_is_shown_whole_above_it
 
     from tests.test_tracking_editor_links import at_strip
     from tests.test_tracking_editor_proposals import click_cell, click_in_pane
+    from tests.test_tracking_editor_strip import said
 
     at_strip(page, 4)
     page.tool("Link")
@@ -79,7 +80,7 @@ def test_a_caption_that_grows_a_line_with_a_pending_link_is_shown_whole_above_it
     click_in_pane(page, sc.PREVIOUS, 3, 1)                                      # "parent 2 -> 1 (pending)" wraps in a narrow pane
     pane = page.editor.pane(sc.PREVIOUS)
     caption = pane._caption
-    assert caption.text() == f"Previous · {TP[3]} · parent 2 → 1 (pending)"
+    assert said(pane) == f"Previous · {TP[3]} · parent 2 → 1 (pending)"
     assert caption.height() >= caption.heightForWidth(caption.width())          # every line has room
     from PySide6.QtCore import QPoint
 

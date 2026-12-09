@@ -100,7 +100,7 @@ def test_one_undo_withdraws_the_cut_and_the_link_of_a_confirmed_override_togethe
     assert page.track_ops() == []                                  # both operations, by one Undo
     assert not page.tools.button("Undo").isEnabled() and page.tools.button("Redo").isEnabled()
     page.settle(4)
-    wait_state(page, 3, "linked")                                  # the pipeline's own link to 2 is back
+    wait_state(page, 3, "division")                                # the pipeline's own link to 2 is back: 2's daughter again
     page.qtbot.mouseClick(page.tools.button("Redo"), Qt.LeftButton)
     again = page.track_ops()                                       # the same two, with the same ids, in the same order
     assert [(op["id"], bare(op)) for op in again] == [(op["id"], bare(op)) for op in first]
@@ -379,8 +379,8 @@ def test_the_cell_jumped_to_is_the_one_the_strip_outlines_the_relatives_of(page)
     page.qtbot.waitUntil(lambda: where(page) == (TP[7], 3), timeout=10000)           # 3 divides into 5 and 6 after index 7
     pane_at(page, sc.NEXT, TP[8])
     assert shown(page, sc.NEXT) == (5, 6)
-    page.cell(8, 22)                                               # no tool is armed: a click is no pick, and the focus stays
-    assert where(page) == (TP[7], 3)
+    page.cell(8, 22)                                               # no tool is armed: a click pins cell 1 instead (row U77)
+    assert where(page) == (TP[7], 1) and page.mask_ops() == [] and page.track_ops() == []
 
 
 def test_no_parent_skips_the_first_frame_and_finds_cells_an_edit_made_anywhere_else(page):

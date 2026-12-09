@@ -36,6 +36,12 @@ def hover(page, row: int, col: int) -> None:
     QApplication.sendEvent(page.canvas.viewport(), QMouseEvent(QEvent.MouseMove, spot, spot, Qt.NoButton, Qt.NoButton, Qt.NoModifier))
 
 
+def said(pane) -> str:
+    """A neighbour's caption less where it is centred (``· around cell 3``, row U71, which ``test_tracking_editor_side_zoom``
+    holds): what these tests read is which relatives the caption names."""
+    return pane.caption_text().split(sc.SEP + "around ")[0]
+
+
 def pane_click(page, side: str, row: int, col: int) -> None:
     view = page.editor.pane(side).view()
     page.qtbot.mouseClick(view.viewport(), Qt.LeftButton, pos=view.mapFromScene(QPointF(col + 0.5, row + 0.5)))
@@ -71,19 +77,20 @@ def test_hovering_a_cell_rings_its_parent_before_and_its_continuation_after_in_t
     assert (shown(page, sc.PREVIOUS), shown(page, sc.NEXT)) == ((2,), (3,))
     assert before.id_texts() == {} and after.id_texts() == {}     # a relative read alone: its id is in the caption, no pill
     linked = theme.Colors.track_linked.upper()
-    assert before.outline_at(22, 10) == (linked, 255)              # cell 2's corner at 01h30m: its own ink, full hue
+    division = theme.Colors.track_division.upper()
+    assert before.outline_at(22, 10) == (division, 255)            # cell 2's corner at 01h30m, where it divides: its own ink
     assert before.outline_at(6, 12) == (linked, 255)               # cell 1 there: its own ink, full hue too (the veil dims it)
     assert after.outline_at(18, 10) == (linked, 255)               # cell 3's corner at 02h30m
     assert pane_ring_colour(page, sc.PREVIOUS, 2) == ACCENT        # ringed outside its edge, as the middle frame rings a pick
     assert pane_ring_colour(page, sc.NEXT, 3) == ACCENT
     assert pane_ring_colour(page, sc.PREVIOUS, 1) != ACCENT        # cell 1 is no relative
-    assert before.caption_text() == f"Previous · {TP[3]} · parent 2"
-    assert after.caption_text() == f"Next · {TP[5]} · daughter 3"
+    assert said(before) == f"Previous · {TP[3]} · parent 2"
+    assert said(after) == f"Next · {TP[5]} · daughter 3"
     assert page.editor.outline_ink_at(0, 0) is None
     hover(page, 0, 0)                                              # background: nothing is read
     assert (shown(page, sc.PREVIOUS), shown(page, sc.NEXT)) == ((), ())
     assert before.ring().is_empty() and pane_ring_colour(page, sc.PREVIOUS, 2) != ACCENT
-    assert before.caption_text() == f"Previous · {TP[3]}"
+    assert said(before) == f"Previous · {TP[3]}"
 
 
 def test_the_cell_being_read_is_ringed_in_the_accent_in_the_middle_frame_too(page):
@@ -104,8 +111,8 @@ def test_a_picked_cell_outlines_its_daughters_and_keeps_doing_so_while_the_point
     assert shown(page, sc.NEXT) == (3, 4) and shown(page, sc.PREVIOUS) == (2,)      # 2 came from 2 at 01h00m
     assert page.editor.pane(sc.NEXT).id_texts() == {}
     assert pane_ring_colour(page, sc.NEXT, 3) == ACCENT and pane_ring_colour(page, sc.NEXT, 4) == ACCENT
-    assert page.editor.pane(sc.NEXT).caption_text() == f"Next · {TP[4]} · daughters 3, 4"
-    assert page.editor.pane(sc.PREVIOUS).caption_text() == f"Previous · {TP[2]} · parent 2"
+    assert said(page.editor.pane(sc.NEXT)) == f"Next · {TP[4]} · daughters 3, 4"
+    assert said(page.editor.pane(sc.PREVIOUS)) == f"Previous · {TP[2]} · parent 2"
     hover(page, 8, 14)                                             # cell 1: the pick still wins over the pointer
     assert shown(page, sc.NEXT) == (3, 4)
 
@@ -123,11 +130,11 @@ def test_the_first_and_last_frames_have_a_labelled_blank_not_a_picture(page):
     assert page.editor.position() == 0
     before, after = page.editor.pane(sc.PREVIOUS), page.editor.pane(sc.NEXT)
     # the words once, in the blank; the caption names the side alone (row U59: it used to repeat them)
-    assert (before.blank_text(), before.caption_text()) == ("No earlier frame", "Previous")
+    assert (before.blank_text(), said(before)) == ("No earlier frame", "Previous")
     assert after.blank_text() is None and after.timepoint() == TP[1]
     page.goto(11)
     pane_at(page, sc.PREVIOUS, TP[10])
-    assert (after.blank_text(), after.caption_text()) == ("No later frame", "Next")
+    assert (after.blank_text(), said(after)) == ("No later frame", "Next")
     assert before.blank_text() is None and before.timepoint() == TP[10]
     assert after.mask() is None                                    # nothing stretched to fill the pane
 
@@ -139,7 +146,7 @@ def test_stepping_moves_the_whole_strip(page):
     _shown(page.qtbot, page.editor, TP[5])
     pane_at(page, sc.PREVIOUS, TP[4])
     pane_at(page, sc.NEXT, TP[6])
-    assert page.editor.pane(sc.PREVIOUS).caption_text() == f"Previous · {TP[4]}"
+    assert said(page.editor.pane(sc.PREVIOUS)) == f"Previous · {TP[4]}"
     assert page.editor._current_caption.text() == f"Editing · {TP[5]}"
 
 
@@ -160,7 +167,7 @@ def test_the_outline_follows_the_effective_links_so_a_saved_cut_takes_the_parent
     page.cell(20, 12)
     pane_click(page, sc.PREVIOUS, 24, 12)
     page.settle(4)
-    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "linked", timeout=10000)
+    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "division", timeout=10000)   # 2's daughter again
     hover(page, 0, 0)
     hover(page, 20, 12)
     assert shown(page, sc.PREVIOUS) == (2,)
@@ -190,7 +197,7 @@ def test_clicking_the_parent_in_the_previous_pane_saves_the_link_the_step_back_f
     assert page.editor.message_text() == f"Linked cell 2 at {TP[3]} to its daughter 3 at {TP[4]}."
     assert page.tools.link_child is None
     page.settle(4)
-    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "linked", timeout=10000)
+    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "division", timeout=10000)   # 2's daughter again
     # the same two cells by the step-back flow: undo, then pick 3, step back, click 2
     assert page.tools.undo()
     page.settle(4)
@@ -279,36 +286,32 @@ def _centre(view) -> QPointF:
 
 
 def test_zooming_and_panning_the_middle_frame_moves_the_neighbours_with_it(page):
+    """Row U71: a neighbour is drawn at the middle frame's own scale (never below its own fit), centred, with no cell read, on
+    the point the middle frame is centred on; so a pan of the middle frame pans both neighbours."""
     page.editor.show()
     page.goto(4)
     pane_at(page, sc.PREVIOUS, TP[3])
     canvas, panes = page.canvas, [page.editor.pane(s) for s in sc.SIDES]
+    hover(page, 63, 63)                                            # no cell is read
     wheel = QWheelEvent(QPointF(canvas.viewport().rect().center()), QPointF(canvas.viewport().rect().center()), QPoint(0, 0),
                         QPoint(0, 240), Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
     QApplication.sendEvent(canvas.viewport(), wheel)               # two notches in, as a wheel does
     assert not canvas.fitted
-
-    def relative(view) -> float:
-        rect = view.sceneRect()
-        fit = sc.fit_scale(view.viewport().width(), view.viewport().height(), int(rect.width()), int(rect.height()))
-        return view.transform().m11() / fit
-
-    assert relative(canvas) == pytest.approx(1.25 ** 2, rel=1e-6)
     for pane in panes:
-        assert relative(pane.view()) == pytest.approx(relative(canvas), rel=1e-6)
-    canvas.zoom_by(6)                                              # far enough in for each view to have room to pan
-    for pane in panes:
-        assert relative(pane.view()) == pytest.approx(relative(canvas), rel=1e-6)
+        assert pane.view().transform().m11() == pytest.approx(canvas.transform().m11(), rel=1e-6)
+        assert pane.around() == sc.AROUND_VIEW
+    canvas.zoom_by(2)
     canvas.horizontalScrollBar().setValue(canvas.horizontalScrollBar().maximum())      # pan to the right edge
     canvas.verticalScrollBar().setValue(0)                                              # and the top
     want = _centre(canvas)
-    assert want.x() > 50 and want.y() < 12                         # it did move, to the right and up
+    assert want.x() > 40 and want.y() < 20                         # it did move, to the right and up
     for pane in panes:
         view = pane.view()
         got = _centre(view)
+        half_wide = view.viewport().width() / view.transform().m11() / 2.0
         half_tall = view.viewport().height() / view.transform().m11() / 2.0
-        assert got.x() == pytest.approx(want.x(), abs=1.0)
-        # a taller pane cannot centre nearer the top than half its own height: it stops at the field's edge
+        # a pane cannot centre nearer the field's edge than half its own size: it stops there
+        assert got.x() == pytest.approx(min(want.x(), 64 - half_wide), abs=1.0)
         assert got.y() == pytest.approx(max(want.y(), half_tall), abs=1.0)
 
 

@@ -23,6 +23,7 @@ flow writes (:func:`link_cells`); only the order the two cells were named in dif
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -30,6 +31,9 @@ import numpy as np
 import pandas as pd
 
 from review.features.tracking import editor_compute, overlay_compute
+
+Box = tuple[float, float, float, float]          # (top, left, bottom, right), as ``editor_compute.label_boxes``
+Rect = tuple[int, int, int, int]
 
 PREVIOUS = "previous"
 NEXT = "next"
@@ -222,21 +226,59 @@ def link_cells(side: str, picked: tuple[str, str, int], clicked: tuple[str, str,
 
 
 def caption(side: str, timepoint: str | None, shown: Sequence[int], owners: dict[int, int | tuple[int, ...]] | None = None,
-            goes_to: dict[int, int] | None = None, pending: str = "") -> str:
+            goes_to: dict[int, int] | None = None, pending: str = "", around: str = "") -> str:
     """The words above a pane: which side, which timepoint and, when a cell is being read, what is outlined in it. With
     several cells read each relative names its cell (*owners*), a swap waiting adds which cell each parent would take
-    (*goes_to*), and a Link waiting (*pending*) replaces the relatives' words with its own."""
+    (*goes_to*), and a Link waiting (*pending*) replaces the relatives' words with its own. *around* (:func:`around_words`)
+    ends it when the pane shows a region rather than the whole field (row U71)."""
+    return SEP.join(caption_parts(side, timepoint, shown, owners, goes_to, pending, around))
+
+
+#: What a caption's parts are joined with.
+SEP = " · "
+
+
+def caption_parts(side: str, timepoint: str | None, shown: Sequence[int], owners: dict[int, int | tuple[int, ...]] | None = None,
+                  goes_to: dict[int, int] | None = None, pending: str = "", around: str = "") -> list[str]:
+    """:func:`caption`'s parts, in order: the side, the timepoint, the relatives (or the waiting Link), where it is centred."""
     word = SIDE_WORDS[side]
     if timepoint is None:
-        return word
-    text = f"{word} · {timepoint}"
+        return [word]
+    parts = [word, timepoint]
     if pending:
-        return f"{text} · {pending}"
-    if shown:
+        parts.append(pending)
+    elif shown:
         names = ", ".join(relative_text(v, (owners or {}).get(v), (goes_to or {}).get(v)) for v in shown)
         noun = "parent" if side == PREVIOUS else "daughter"
-        text += f" · {noun}{'s' if len(shown) > 1 else ''} {names}"
-    return text
+        parts.append(f"{noun}{'s' if len(shown) > 1 else ''} {names}")
+    if around:
+        parts.append(around)
+    return parts
+
+
+def caption_variants(parts: Sequence[str]) -> list[str]:
+    """The caption from whole to shortest, for a pane too narrow for it (row U75): a caption is shortened by whole words, never
+    cut inside a name (``parent 6 (of 1,…`` read as a broken list). First the side's word goes (the pane's place says it);
+    then where it is centred, the side's word back if it fits; then the side's word again; then what each relative belongs to
+    (``(of 1, 7)``, ``→ 4``); then everything but the time.
+    The label draws the first that fits, the whole caption is its tooltip."""
+    parts = list(parts)
+    out = [SEP.join(parts)]
+    if len(parts) < 2:
+        return out
+    side, time, rest = parts[0], parts[1], parts[2:]
+    relatives = [p for p in rest if not p.startswith("around ")]
+    steps = [[time, *rest], [side, time, *relatives], [time, *relatives], [time, *(_plain(p) for p in relatives)], [time]]
+    for step in steps:
+        text = SEP.join(step)
+        if text != out[-1]:
+            out.append(text)
+    return out
+
+
+def _plain(part: str) -> str:
+    """A relatives part with the words of whose each is and where it goes taken out: ``parent 6 (of 1, 7)`` -> ``parent 6``."""
+    return re.sub(r" \(of [^)]*\)| → \d+", "", part)
 
 
 def refusal(side: str, tool: str | None) -> str:
@@ -295,10 +337,34 @@ def edge_point(centre: tuple[float, float], target: tuple[float, float], half_wi
 # ── zoom and pan ────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def relative_zoom(scale: float, fit_scale: float) -> float:
-    """How far the middle frame is zoomed past the fit that shows all of it (``1.0``: fitted). A neighbour applies the same
-    factor to its own fit, so a smaller pane shows the same share of the field at the same relative zoom."""
-    return scale / fit_scale if fit_scale > 0 else 1.0
+def pane_scale(middle_scale: float, pane_fit: float) -> float:
+    """The scale a neighbour is drawn at (row U71): the middle frame's own, screen pixels per image pixel, so a cell is the same
+    size on screen in all three frames; never smaller than the pane's fit, where it shows the whole field. A neighbour beside
+    a large middle frame therefore shows the region around the cell being read rather than the whole field, in which a
+    nucleus was a few pixels across."""
+    return max(middle_scale, pane_fit) if pane_fit > 0 else middle_scale
+
+
+def around_box(boxes: Sequence[Box]) -> Box | None:
+    """The box ``(top, left, bottom, right)`` holding every box of *boxes* (the cells being read and their relatives), or
+    ``None`` for none: a neighbour centres on its middle."""
+    boxes = [b for b in boxes if b is not None]
+    if not boxes:
+        return None
+    return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+
+def around_words(labels: Sequence[int]) -> str:
+    """What a neighbour's caption says it is centred on when it shows less than the whole field (row U71): the cells read
+    (``around cell 1``, ``around cells 32, 33``), or, with none, ``around the view``: the point the middle frame is centred on."""
+    cells = [int(v) for v in labels if v]
+    if not cells:
+        return AROUND_VIEW
+    return f"around cell{'s' if len(cells) > 1 else ''} {', '.join(str(v) for v in cells)}"
+
+
+#: The caption's last words when a neighbour shows a region and no cell is read: it is centred where the middle frame is.
+AROUND_VIEW = "around the view"
 
 
 #: ``QGraphicsView.fitInView`` leaves this many pixels free on each side of the viewport.
@@ -331,9 +397,6 @@ NEIGHBOUR_MAX = 0.55
 #: A neighbour is at least this share of the middle frame's width (the 1 : 3 : 1 of row U11).
 NEIGHBOUR_MIN = 1 / 3
 
-Rect = tuple[int, int, int, int]
-
-
 @dataclass(frozen=True)
 class StripLayout:
     """Where the strip's three panes go, each ``(x, y, width, height)`` in the strip's own coordinates: the two neighbours and
@@ -342,13 +405,38 @@ class StripLayout:
     previous: Rect
     current: Rect
     following: Rect
+    #: The three are one size in two rows, previous | current over next (row U72): the next frame's pane has no notice room.
+    stacked: bool = False
 
     def picture_sizes(self, extra: int) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
         """``(width, height)`` of the picture area (below a caption *extra* pixels tall) of the previous, current and next pane."""
         return tuple((r[2], r[3] - extra) for r in (self.previous, self.current, self.following))
 
 
-def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int, equal: bool = False) -> StripLayout:
+def _two_rows(width: int, height: int, aspect: float, extra: int, gap: int, notice: int) -> StripLayout:
+    """The three frames one size in two rows: previous | current, and next under previous, in reading order (row U72). The
+    second row's pane has only its caption over it (*extra* less the *notice*), and the whole is centred in the strip."""
+    below = max(extra - notice, 0)
+    side = max(min((width - gap) / 2, aspect * (height - extra - below - gap) / 2), 1)
+    w, h = int(side), int(side / aspect)
+    top = max((height - (extra + h + gap + below + h)) // 2, 0)
+    left = max((width - (2 * w + gap)) // 2, 0)
+    return StripLayout((left, top, w, h + extra), (left + w + gap, top, w, h + extra),
+                       (left, top + h + extra + gap, w, h + below), stacked=True)
+
+
+def equal_side(width: int, height: int, aspect: float, extra: int, gap: int, notice: int = 0) -> tuple[int, bool]:
+    """``(width of each frame, in two rows)`` for *All equal* (row U72): the larger of three in a row (a third of the width,
+    or the height's limit) and two rows (previous | current over next), so the frames are as large as both the height and the
+    width allow."""
+    aspect = aspect if aspect > 0 else 1.0
+    row = int(max(min((width - 2 * gap) / 3, max(height - extra, 1) * aspect), 1))
+    rows = _two_rows(width, height, aspect, extra, gap, notice).previous[2]
+    return (rows, True) if rows > row else (row, False)
+
+
+def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int, equal: bool = False,
+                   notice: int = 0) -> StripLayout:
     """Lay out previous | current | next in a strip *width* x *height* so each picture area is the shape of the image (*aspect*,
     its width over its height) and nothing is left over inside it. *extra* is the height above a picture (its caption) and
     *gap* the space between panes. The middle frame is as large as the height allows, else as the width allows with the
@@ -362,6 +450,8 @@ def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int,
     aspect = aspect if aspect > 0 else 1.0
     room_h = max(height - extra, 1)
     full = room_h * aspect
+    if equal and equal_side(width, height, aspect, extra, gap, notice)[1]:
+        return _two_rows(width, height, aspect, extra, gap, notice)
     if equal:
         middle = side = max(min((width - 2 * gap) / 3, full), 1)
     elif full * (1 + 2 * NEIGHBOUR_MIN) + 2 * gap <= width:

@@ -25,6 +25,7 @@ track it does not name falls back to :func:`links_fate`, which can say only ``di
 
 **Inks.** A cell's segment of its branch is inked by what the pictures outline it in: its link state
 (``link_state_compute``), so a branch that starts with no parent or ends with no daughter has a loose end in that state's ink,
+a mother's last cell and her daughters' first cells are in the division ink,
 or its track's palette colour in the header's *Track* mode.
 
 **Edited cells.** A cell is marked at its own frame on its own branch when one of this window's saved edits names it: the
@@ -84,8 +85,8 @@ class BandLayout:
     Coordinates are ``(position, row)``: a cell at field position ``p`` spans ``p - 0.5`` to ``p + 0.5``, so a branch runs
     from ``first - 0.5`` to ``last + 0.5`` and a daughter starts where her mother's branch ends. ``connectors`` are segments
     ``(x0, row0, x1, row1)``; ``lineages`` is ``(root, first row, rows)`` from the top. ``cells`` is ``{track: {position:
-    label}}``, ``track_of`` the reverse, and ``loose`` ``{track: {position: link state}}`` for the cells not linked both ways
-    (the only ones a branch is not inked ``linked`` at). ``edits`` is ``{track: (position, …)}``, the cells of the track that
+    label}}``, ``track_of`` the reverse, and ``loose`` ``{track: {position: link state}}`` for the cells in any state but
+    ``linked`` (the loose ends and the division's cells, the only ones a branch is not inked ``linked`` at). ``edits`` is ``{track: (position, …)}``, the cells of the track that
     one of this window's saved edits names (:func:`edited_cells`).
     """
 
@@ -185,7 +186,8 @@ def track_rows(links: pd.DataFrame, timepoints: Sequence[str], fates: Mapping[in
 
 
 def _loose(rows: pd.DataFrame, links: pd.DataFrame, bounds: Mapping[str, tuple[str, str]]) -> dict[int, dict[int, str]]:
-    """``{track: {position: link state}}`` of the cells of *rows* not linked both ways."""
+    """``{track: {position: link state}}`` of the cells of *rows* not plainly linked both ways: the loose ends and the
+    division's cells."""
     if not len(rows):
         return {}
     state = states.link_states(links.loc[rows.index], bounds)

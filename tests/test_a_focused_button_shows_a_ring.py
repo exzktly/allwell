@@ -203,6 +203,9 @@ def _named_button_rules_with_an_edge(sheet: str) -> set[str]:
 
 
 def test_every_named_button_with_an_edge_is_ringed_or_says_why_not():
+    # A pane's sheet joins the application sheet when its module is imported; import the ones that carry named buttons,
+    # so the answer does not depend on which tests ran before this one in the same process.
+    import review.features.image_browser.image_table._shelf_qss  # noqa: F401
     ringed = {re.search(r"#(\w+)$", re.split(r"[:\[]", sel.split()[-1])[0]).group(1)
               for sel in (*theme.FOCUS_RING_NAMED, *theme.FOCUS_RING_ON_ACCENT_FILL)}
     # ``link_row_qss`` carries its own ring, so the rows it styles are ringed wherever they are drawn.

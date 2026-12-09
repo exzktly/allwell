@@ -826,6 +826,12 @@ FOCUS_RING_NAMED = (
     "QPushButton#VariableValueChip",
     "QPushButton#VariablesLink",
     "QToolButton#TrackRelativeCard",
+    # The Image Table's shelf (``review/features/image_browser/image_table/_shelf_qss.py``): its option, channel and
+    # LUT-fit buttons and the plate's Clear draw a hairline edge, so they take the ring like every other edged button.
+    "QToolButton#ITBOpt",
+    "QToolButton#ITBSeg",
+    "QToolButton#ITBLutFit",
+    "QToolButton#ITBClear",
 )
 
 #: Of :data:`FOCUS_RING_NAMED`, the states whose edge is already the accent: ringed in ``selected_fg`` instead.

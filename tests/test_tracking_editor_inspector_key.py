@@ -83,7 +83,7 @@ def test_each_cells_by_link_state_row_draws_its_states_swatch_in_the_states_ink_
     for state in states.STATES:
         entry = rig.inspector.button(view.COUNT_PREFIX + state)
         assert entry.text() == states.WORDS[state] and entry.property("variant") == "quiet"
-        drawn = _inks(entry)
+        drawn = _swatch_inks(entry)                                       # the swatch only: anti-aliased label text can hold the grey Linked ink
         assert link_ink(state).upper() in drawn                        # the swatch, in the shared link ink
         others = {link_ink(s).upper() for s in states.STATES if s != state}
         assert not drawn & others                                     # and in no other state's

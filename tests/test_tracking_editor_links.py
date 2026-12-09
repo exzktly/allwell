@@ -428,7 +428,7 @@ def test_the_jump_buttons_and_the_auto_advance_toggle_are_in_the_toolbar_with_th
     (division: 2). Its key is the hint beside it and the last words of its tooltip, not a number in its text."""
     nav = page.tools.nav
     assert [nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
-        "No parent \u00b7 1", "No daughter \u00b7 3", "Division \u00b7 2"]
+        "Orphans \u00b7 1", "Ends \u00b7 3", "Splits \u00b7 2"]
     assert [nav.jump_button(k).toolTip().endswith(f"Key: {d}.") for k, d in
             (("no_parent", 1), ("no_daughter", 2), ("division", 3))] == [True, True, True]
     assert nav.auto_advance_button().text() == "Auto-advance after link" and nav.auto_advance_button().isCheckable()

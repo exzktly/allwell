@@ -3,7 +3,7 @@ frames and its jump buttons, driven through the real editor on J13's tracked dat
 has the script of the cells).
 
 Every value asserted here is worked from that script by hand: the field holds two divisions (2 into 3 and 4 at index 4, 3 into
-5 and 6 at index 8), so the *Division* jump reads ``Division · 2``; ``gap_fov="001"`` takes the label image of index 6
+5 and 6 at index 8), so the *Splits* jump reads ``Splits · 2``; ``gap_fov="001"`` takes the label image of index 6
 (``03h00m``) away from field 001, so that field has twelve frames of which the seventh is blank.
 """
 
@@ -208,7 +208,7 @@ def test_jump_buttons_count_the_field_and_name_their_key(qtbot, tmp_path):
     _ready(page, 4)
     nav = page.tools.nav
     assert [nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
-        "No parent · 1", "No daughter · 3", "Division · 2"]     # 9 is born late; 7, 8 and 9 end early; 2 and 3 divide
+        "Orphans · 1", "Ends · 3", "Splits · 2"]     # 9 is born late; 7, 8 and 9 end early; 2 and 3 divide
     division = nav.jump_button("division")
     assert division.toolTip().endswith("2 in this field. Key: 3.")
     assert page.editor.findChildren(KbdHint) == []

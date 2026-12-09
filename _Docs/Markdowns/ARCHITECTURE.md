@@ -18184,10 +18184,11 @@ holds `FrameBar.jump_row` while the inspector is open: one `widgets.overflow_row
 `ToggleSwitch` (which the `Navigator` holds), then one button per jump, with no *Jump to* words before them, because each jump's tooltip says what it does
 ("Jump to the next cell with no parent, ..."). The jumps are what the line is for, so the switch is added `overflow_first`: when the line is too narrow it is the
 first to leave for the row's **⋯** menu, where its entry is checkable and flips the same switch; only then does a jump leave, the last first, its entry pressing
-the same button. In the 280 px column (264 px inside the footer's margins) the line holds *No parent* and *No daughter* and the ⋯, and *Division* is the ⋯'s
-second entry: with the app's theme the three jumps and the ⋯ need 337 px. When `Navigator.count_jumps` writes the counts into the jumps' texts it calls
+the same button. In the 280 px column (264 px inside the footer's margins) the line holds all three jumps and the ⋯, with the switch as the ⋯'s one entry:
+the jumps are named by what they find in a word (*Orphans*, *Ends*, *Splits*; each tooltip says it in full) and the row is built with the theme's tightest
+gutter, `Spacing.xs`, so with the app's theme the three jumps and the ⋯ need 261 px. When `Navigator.count_jumps` writes the counts into the jumps' texts it calls
 `FrameBar.jumps_relabelled`, which fits the line again and lays it out at once, since a wider label the row has not re-measured is squeezed under its own
-width rather than sent to the ⋯. Each jump's text is its kind and how many cells of it the field holds (*No parent · 1*,
+width rather than sent to the ⋯. Each jump's text is its kind and how many cells of it the field holds (*Orphans · 1*,
 `editor_nav_view.jump_text`, counted by `Navigator.count_jumps` once per reading of the links), and its tooltip ends with its key; the keys are not drawn beside
 the jumps. `TrackEditor._home_jumps` moves the row on `CellInspector.openChanged`: with the inspector folded it goes back to the right end of the frame bar's one
 row (`FrameBar.set_jumps_inline`), where it costs no height, and returns to the footer when the inspector opens. The rectangles come from the Qt-free

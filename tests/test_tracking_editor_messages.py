@@ -208,10 +208,20 @@ def test_the_footer_has_no_jump_to_words_and_auto_advance_is_the_first_to_leave_
     assert not nav.auto_advance
 
 
-def test_in_the_280_px_column_the_switch_leaves_first_then_the_last_jump_and_its_entry_jumps(page):
-    """Row U70, measured: the 280 px column's footer line (264 px inside its margins) holds two of the three jumps and the ⋯;
-    the switch is the first item in the ⋯, then *Division*, whose entry presses the same jump. The three jumps and the ⋯ need
-    more than the line has (``_jumps_need``), which is the part of the row that waits on the user."""
+def test_in_the_280_px_column_all_three_jumps_fit_the_line_and_the_switch_waits_in_the_menu(page):
+    """Row U70, measured: with the jumps' short words (*Orphans*, *Ends*, *Splits*, the user's choice), the 280 px column's
+    footer line holds all three jumps and the ⋯; the switch is the ⋯'s only entry, and the last jump still jumps."""
+    from PySide6.QtWidgets import QApplication
+    from ui import theme
+    app = QApplication.instance()
+    app.setStyleSheet(theme.qss())   # the app's own sheet: a bare app gives every button Qt's 80 px minimum
+    try:
+        _all_three_jumps_fit(page)
+    finally:
+        app.setStyleSheet("")
+
+
+def _all_three_jumps_fit(page):
     editor = page.editor
     bar, nav = editor.frame_bar(), page.tools.nav
     row = bar.jump_row
@@ -219,13 +229,13 @@ def test_in_the_280_px_column_the_switch_leaves_first_then_the_last_jump_and_its
     footer = editor.cell_inspector.footer()
     assert _rect(page, footer).width() == 280
     jumps = [nav.jump_button(k) for k in ("no_parent", "no_daughter", "division")]
-    assert _jumps_need(row, jumps) > row.width()
-    assert bar.jump_buttons_shown() == jumps[:2]
-    for b in (*jumps[:2], row.more):
+    assert [b.text() for b in jumps] == ["Orphans · 1", "Ends · 3", "Splits · 2"]
+    assert _jumps_need(row, jumps) <= row.width()
+    assert bar.jump_buttons_shown() == jumps
+    for b in (*jumps, row.more):
         assert _rect(page, footer).contains(_rect(page, b)), (b.text(), _rect(page, b), _rect(page, footer))
     row.menu.aboutToShow.emit()
-    entries = {a.text(): a for a in row.menu.actions()}
-    assert list(entries) == ["Auto-advance after link", jumps[2].text()]   # the switch first, then the last jump
-    entries[jumps[2].text()].trigger()                                       # the ⋯ entry presses the same jump
+    assert [a.text() for a in row.menu.actions()] == ["Auto-advance after link"]
+    page.qtbot.mouseClick(jumps[2], Qt.LeftButton)
     page.qtbot.waitUntil(lambda: nav.focus is not None, timeout=10000)
     assert nav.focus == (TP[7], 3)                                         # from 02h00m the next division: 3 divides at 03h30m

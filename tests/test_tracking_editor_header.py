@@ -168,7 +168,7 @@ def test_the_frame_bar_is_one_row_of_step_buttons_readout_and_slider_and_its_jum
     assert jumps.items()[0] is bar.auto_switch and jumps.findChild(QLabel) is None
     assert jumps.items()[1:] == [page.tools.nav.jump_button(k) for k in ("no_parent", "no_daughter", "division")]
     assert [page.tools.nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
-        "No parent · 1", "No daughter · 3", "Division · 2"]
+        "Orphans · 1", "Ends · 3", "Splits · 2"]
     bar.forward_button.click()
     page.qtbot.waitUntil(lambda: page.editor.shown_timepoint() == TP[1], timeout=10000)
     assert bar.slider.value() == 1 and bar.readout_text() == f"{TP[1]} · 2 / 12" and bar.back_button.isEnabled()

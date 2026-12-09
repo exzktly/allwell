@@ -6,7 +6,7 @@ the jump keys the tools hand it. The search
 itself is :mod:`.problem_search_compute`; this module is the Qt around it.
 
 **Jump** (keys ``1``, ``2``, ``3``, and the buttons, which are the only way a pointer reaches them; each button names how
-many cells of its kind the field holds, ``No parent · 3``, read again whenever the field's links are, and carries its key at
+many cells of its kind the field holds, ``Orphans · 3``, read again whenever the field's links are, and carries its key at
 the end of its tooltip rather than in its label, row U56; a jump the row has no room for is an entry of its ⋯ menu, row U68): from the frame on show
 forward to the next cell with no parent, the next cell with no daughter, the next division. The cell found is made the
 *focus*: the strip reads it exactly as it reads a picked cell, outlining its parent in the previous pane and its daughters in
@@ -40,7 +40,7 @@ AUTO_ADVANCE_NAME = "TrackEditorAutoAdvance"
 #: The key of each jump (a digit: every letter is a tool's or the view's), and the kind's words on its button.
 JUMP_KEYS = {psc.NO_PARENT: Qt.Key_1, psc.NO_DAUGHTER: Qt.Key_2, psc.DIVISION: Qt.Key_3}
 JUMP_DIGITS = {psc.NO_PARENT: "1", psc.NO_DAUGHTER: "2", psc.DIVISION: "3"}
-JUMP_LABELS = {psc.NO_PARENT: "No parent", psc.NO_DAUGHTER: "No daughter", psc.DIVISION: "Division"}
+JUMP_LABELS = {psc.NO_PARENT: "Orphans", psc.NO_DAUGHTER: "Ends", psc.DIVISION: "Splits"}   # short, so all three fit the 280 px footer line (U70); each tooltip says it in full
 JUMP_TIPS = {
     psc.NO_PARENT: "Jump to the next cell with no parent, from this frame forward (the field's first frame is exempt).",
     psc.NO_DAUGHTER: "Jump to the next cell with no daughter, from this frame forward (the field's last frame is exempt).",
@@ -51,7 +51,7 @@ AUTO_ADVANCE_TIP = ("After a Link is saved, step to the next frame and pick the 
 
 
 def jump_text(kind: str, count: int) -> str:
-    """A jump button's label: its kind and how many cells of it the field holds (``No parent · 3``)."""
+    """A jump button's label: its kind and how many cells of it the field holds (``Orphans · 3``)."""
     return f"{JUMP_LABELS[kind]} \u00b7 {count}"
 
 

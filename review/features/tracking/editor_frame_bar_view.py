@@ -14,7 +14,7 @@ The step buttons' tooltips name their keys, ← and →, which step the frame wh
 
 What is not the axis is :attr:`FrameBar.jump_row`: the **Auto-advance after link** switch and the three **jump** buttons, on
 one line, a shared ``widgets.overflow_row.OverflowRow`` (rows U68, U70). Each jump is a button naming its kind and how many
-cells of that kind the field holds (``No parent · 3``); its tooltip says what it does ("Jump to the next cell with no parent,
+cells of that kind the field holds (``Orphans · 3``); its tooltip says what it does ("Jump to the next cell with no parent,
 ...") and ends with its key (``1``, ``2``, ``3``), never in its label, where ``(1)`` read as a count (row U56), so the line
 needs no *Jump to* words before the jumps; the editor draws no key box beside a button (row U44). The jumps are what the line
 is for, so when the row has no room for everything the switch is the first to leave it for the ⋯ (``overflow_first``), its
@@ -85,7 +85,8 @@ class FrameBar(QWidget):
         self._row = lay
         self._trailing: QWidget | None = None
         self.slider.installEventFilter(self)
-        self.jump_row = OverflowRow(self)
+        # The tightest gutter: the three short jumps and the ⋯ fit the 280 px inspector footer only with it (U70).
+        self.jump_row = OverflowRow(self, spacing=theme.Spacing.xs)
         self.jump_row.setObjectName(JUMP_ROW_NAME)
         self.auto_switch = ToggleSwitch("Auto-advance after link", self.jump_row)
         # The jumps, added after it, keep the line; the switch is the first to leave it for the ⋯ when it is too narrow (U70).

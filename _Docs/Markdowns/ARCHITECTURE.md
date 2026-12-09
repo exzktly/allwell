@@ -18102,16 +18102,15 @@ one well, opened by `open_editor(ctx, well, fov, timepoint=None)`. Two entries r
 outlines only that cell and has no coordinate system, while the editor shows the whole field, zooms (the wheel, about the pointer),
 outlines every cell with its label as text at its centre in the cell's own ink, and must turn a click into a pixel of the label
 image. What it shares with the viewer is what must agree with it: the inks, the legend and the words for each state. The frame is
-stepped with a slider and the Left and Right keys. The raw frame (the channel the page chose, else the first the dataset has) and the
+stepped with the frame bar's slider and step buttons and the Left and Right keys. The raw frame (the channel the page chose, else the first the dataset has) and the
 mask are read together off the GUI thread (`core.worker_bridge.run_off_thread`), and the mask is `controller.frame_mask`, the
 effective mask. Without the raw frames the outlines are drawn on an empty field and a note says so. The pure half is
 `editor_compute.py` (outline pixels, inks, centres, stepping).
 
-**The strip.** The window shows three frames side by side: the frame before, the frame being edited (the larger, three of the five shares of the width: `strip_compute.STRETCH` is 1 : 3 : 1) and
-the frame after. The middle frame is the `_Canvas` every tool works on; the other two are `editor_strip_view.py::NeighbourPane`s, each a caption over a
+**The strip.** The window shows three frames side by side: the frame before, the frame being edited (the larger) and the frame after; `editor_layout_view.StripBox` places them (see **The layout** below). The middle frame is the `_Canvas` every tool works on; the other two are `editor_strip_view.py::NeighbourPane`s, each a caption over a
 stack of a read-only `QGraphicsView` and a labelled blank (`strip_compute.BLANKS`: *No earlier frame* / *No later frame*, shown instead of a picture where the
-field has no frame on that side, and `NO_MASK` where a frame has no label image). The window is 0.95 of the screen's available width (`strip_compute.window_size`)
-so each pane has room (at 1440 x 900 the panes measure 267 | 802 | 267 px); it is desk only like the rest of the editor. The one worker that reads the frame on show
+field has no frame on that side, and `NO_MASK` where a frame has no label image). The window is 0.95 of the screen's available width and height (`strip_compute.window_size`;
+1368 x 855 at 1440 x 900); it is desk only like the rest of the editor. The one worker that reads the frame on show
 (`_start_load`) reads the neighbours too, reusing frames it already holds (`_frames`, dropped by `refresh`, `set_field` and `dataset_changed`), so stepping
 reads one new frame; a neighbour that cannot be read is a blank pane and a log line, never a lost middle frame. **What is outlined** is decided in the
 Qt-free `strip_compute.py`: for the cell being read (the tools' picked cell on this frame, `EditorTools.selected_label`, else the cell under the pointer) the
@@ -18125,26 +18124,44 @@ never the raw one, and a parent or daughter counts only when it lies in the adja
 click in the next pane its daughter (`strip_compute.link_cells`); both end in `_link_commit`, the one place a `link` operation is built, so the operation is the
 one the step-back flow writes and goes through the same preview and refusal.
 
+**The layout.** `TrackEditor._build` stacks, top to bottom: the **header** (`editor_header_view.EditorHeader`: the heading in the section-heading text role, a frame chip, a
+save-state chip whose words are `editor_header_compute.save_state`, the colour-mode `SegmentedControl` *Link state* / *Track* (key `T`), icon *Undo* and *Redo*
+(`rotate-ccw`, `rotate-cw`) and the inspector toggle); the **tool row** (`EditorTools`: two groups, *Mask* and *Links*, each tool a `mode_tool` button with its key in a `KbdHint`,
+armed drawn filled through `armedFill` in `ui/buttons.py`); the **message row** (the line saying what the active tool wants next, with *Confirm* and *Cancel* of a pending
+Merge or Swap at its right, reached by `TrackEditor.message_actions()`); the **body**, a `StripBox` and the right-hand `InspectorColumn`; and the **frame bar**
+(`editor_frame_bar_view.FrameBar`: step icons, a `StyledSlider`, the readout *frame N of M*, the *Jump to* group in one `OverflowRow`, and the *Auto-advance after link*
+`ToggleSwitch`, which the `Navigator` holds). `StripBox` places previous | middle | next from the Qt-free `strip_compute.strip_geometry`: each picture has the image's own
+aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare; the free column under the
+previous picture holds the `LegendPanel` (the `EditorLegend`, which follows the colour mode and the peek, and the hover readout), built so it can be mounted elsewhere
+(`TrackEditor.legend_panel()`). The inspector column is `TrackEditor.inspector_slot()`: the editor attaches `editor_inspector_view.attach_inspector` there, the column takes the
+inspector's own width (280 px open, a button wide folded) and the header toggle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both
+directions. A caption that grows a line (a pending Link or Merge) asks the box to place again (`StripBox.relayout`). The pictures sit on `Colors.canvas` with a one-pixel
+`Colors.hairline` edge (`editor_overlay_items.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
+(`overlay_compute.magnified`), so an outline edge is a hard edge at 1:1 and a thin line survives zooming out. Picked cells are ringed outside their own edge
+(`RingItem`) and every id is a pill at its cell's top right (`IdPill`), both in screen pixels. A Merge waiting for confirmation reads like a Swap: every picked cell is outlined,
+each relative in the side panes names its owner (`parent 2 (of 3, 4)`), and the middle frame's caption says which cell survives (the first picked, starting with no parent and no
+daughter) and which links are dropped (`strip_compute.merge_words`).
+
 **What is laid over the frames** is decided in the Qt-free `overlay_compute.py` and drawn by `editor_view.py` / `editor_strip_view.py`. *Drag to pan:* `_Canvas` decides
 what a left press means on release: the pointer moving `drag_threshold()` (the platform's `startDragDistance`, so the person's other applications already agree on
 what a drag is) pixels in a straight line (`is_drag`) pans through the scroll bars, which is why a drag is no gesture-only path (the bars do it too) and neighbours
 follow through `viewChanged`; anything shorter is a click and goes to `EditorTools.press` at the point where the button went down, so a Draw vertex lands there. *Ghosts:*
-`lost_cells` (cells of the previous frame no effective link row of this frame names as predecessor) are drawn as a dashed `ghost_outline` with a "?" above the cell
-outlines in the middle frame; `TrackEditor.ghost_at` answers only where no real cell is, and only `EditorTools.press` with *Link* asks it (`_ghost_press`, the same
+`lost_cells` (cells of the previous frame no effective link row of this frame names as predecessor) are drawn with a "?" above the cell
+outlines in the middle frame, their edge (`overlay_compute.lost_outline`) dashed in screen pixels by `editor_overlay_items.DashedOutline`; `TrackEditor.ghost_at` answers only where no real cell is, and only `EditorTools.press` with *Link* asks it (`_ghost_press`, the same
 `link_cells` / `_link_commit` as a click in the previous pane). *Rubber band:* `_RubberBand`, a mouse-transparent layer over the window, draws a line from the picked
 cell to the pointer while *Link* is armed with a child picked on the shown frame; each canvas's `moved` signal feeds `_rubber_pointer`, which outlines the target
 (`NeighbourPane.set_target`, or the ghost) and is cleared by `selection_changed` (Esc, tool change, step) and `_follow_strip` (zoom, pan, resize). *Colour by track:*
 `PEEK_KEY` P and `COLOUR_KEY` T are handled in `_Canvas.keyPressEvent` ahead of the tools; the mode is per window (`_by_track`, not stored, as no other editor choice
 but the preferred editor is) and `_scheme` supplies every outline, id and pane with `({label: state}, ink function)`, either the link-state inks or
 `overlay_compute.track_ink` over `theme.Colors.trace` indexed by the effective `track_id`. *Peek:* while P is held (`peek` signal; focus loss releases it)
-`onion_outline` of the previous frame's mask is shown in `accent2` above the outlines; it is a picture and takes no part in picking.
+`onion_outline` of the previous frame's mask is shown in `theme.Colors.peek_outline` (white, the one ink at least 15 CIEDE2000 from every link-state ink, the accent, success and warn under six color-vision simulations) above the outlines; it is a picture and takes no part in picking.
 **Links that break links, swaps, navigation.** `EditorTools._link_commit` plans every Link with `editor_tools_compute.plan_link` from the effective links: a child that already
 has a different parent makes the Link an *override*, which is previewed and then held as `_Pending` (nothing written) until a second click on the clicked cell, or Enter,
 confirms it; any other click, key, tool or frame cancels. While it waits, the strip draws the link it proposes: `EditorTools.pending_link` (the `_Pending`, with the cell whose link it would cut) is read by `TrackEditor._update_strip`, which gives `strip_compute.pending_marks` to each pane's `NeighbourPane.set_shown`: the pane holding the chosen parent (a click in the pane, or on a ghost, which is a cell of the previous pane) outlines it solid in the success ink (the ink of the rubber band's target), outlines the cell it would cut dashed in the warning ink (`strip_compute.proposal_outline`, the dashes of a ghost, on its own item above the outlines), takes both out of the dimming and the accent relatives, and captions itself "parent 2 → 1 (pending)"; the pane holding a daughter that was clicked outlines it as the target and says which parent it would leave. `EditorTools._set_pending` is the one place the waiting Link is set or cleared and it always redraws the strip, so confirming, Esc, another key and a step all clear the marks; the rubber band is not drawn while a Link waits. A confirmed override is `[cut child, link]` with one shared `batch`, written by one `apply_track_ops` call and held as one
 `tc.Entry`, so one Undo withdraws both by id. A parent that already has two other daughters is refused with `third_daughter_refusal`, never held. *Swap parents* (`plan_swap`,
-`EditorTools._swap`) saves `cut a, cut b, link parent-of-b -> a, link parent-of-a -> b` as one entry. With a Swap armed the strip reads **every** picked cell, not the first (`EditorTools.selected_labels`, `TrackEditor.focus_labels`, `strip_compute.highlights_of`): each outlined parent and daughter carries the cell it belongs to in its id and caption ("parents 3 (of 5), 4 (of 4)"), and with two picked cells whose parents are both in the previous frame (`strip_compute.swap_destinations`) each parent also says which cell it would take ("3 (of 5) → 4"). Only the Swap reads more than one cell; every other tool reads its first pick or the cell under the pointer. `editor_nav_view.py::Navigator` (a second toolbar row) holds the jump
+`EditorTools._swap`) saves `cut a, cut b, link parent-of-b -> a, link parent-of-a -> b` as one entry. With a Swap or a Merge armed the strip reads **every** picked cell, not the first (`EditorTools.selected_labels`, `TrackEditor.focus_labels`, `strip_compute.highlights_of`): each outlined parent and daughter carries the cell it belongs to in its id and caption ("parents 3 (of 5), 4 (of 4)"), and with two picked cells whose parents are both in the previous frame (`strip_compute.swap_destinations`) each parent also says which cell it would take ("3 (of 5) → 4"). Only the Swap reads more than one cell; every other tool reads its first pick or the cell under the pointer. `editor_nav_view.py::Navigator` (a second toolbar row) holds the jump
 buttons and keys (digits 1 to 3), the *focus* cell a jump sets (read by `selected_label`, so the strip outlines its relatives), the pending-arrival sentence shown when a jumped-to
-or auto-advanced frame lands, the one-frame-forward lost-cells sentence, and the auto-advance toggle (per window, not persisted) that `EditorTools._advance` reads. The searches are
+or auto-advanced frame lands, the one-frame-forward lost-cells sentence, and the auto-advance switch in the frame bar (per window, not persisted) that `EditorTools._advance` reads. The searches are
 the Qt-free `problem_search_compute.py` over the effective links and the field bounds (created cells already have a link row from `track_store`); a search never wraps.
 
 The **cell inspector** is a 280 px column (`ui.theme.Metrics.cell_inspector_w`) that reads the editor and never writes to it except through

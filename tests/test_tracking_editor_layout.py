@@ -63,3 +63,24 @@ def test_the_window_is_nine_tenths_and_more_of_a_desk_screen(qtbot, tmp_path):
         page = Page(qtbot, tmp_path)
         page.editor.show()
         assert page.editor.height() >= 0.9 * 900 - 1
+
+
+def test_a_caption_that_grows_a_line_with_a_pending_link_is_shown_whole_above_its_picture(page):
+    from PySide6.QtCore import Qt
+
+    from tests.test_tracking_editor_links import at_strip
+    from tests.test_tracking_editor_proposals import click_cell, click_in_pane
+
+    at_strip(page, 4)
+    page.tool("Link")
+    click_cell(page, 4, 3)
+    click_in_pane(page, sc.PREVIOUS, 3, 1)                                      # "parent 2 -> 1 (pending)" wraps in a narrow pane
+    pane = page.editor.pane(sc.PREVIOUS)
+    caption = pane._caption
+    assert caption.text() == f"Previous · {TP[3]} · parent 2 → 1 (pending)"
+    assert caption.height() >= caption.heightForWidth(caption.width())          # every line has room
+    from PySide6.QtCore import QPoint
+
+    caption_bottom = caption.mapTo(pane, QPoint(0, caption.height())).y()
+    assert caption_bottom <= pane.view().mapTo(pane, QPoint(0, 0)).y()          # and none runs onto the picture
+    page.key(Qt.Key_Escape)

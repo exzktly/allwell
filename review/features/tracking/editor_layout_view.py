@@ -92,6 +92,10 @@ class StripBox(QWidget):
     def aspect(self) -> float:
         return self._aspect
 
+    def relayout(self) -> None:
+        """A caption changed (its words may take another line): place the pictures again."""
+        self._place()
+
     def caption_extra(self) -> int:
         """The height above each picture (caption and the space under it)."""
         return self._extra

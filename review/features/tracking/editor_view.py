@@ -1015,6 +1015,7 @@ class TrackEditor(QDialog):
             self._focus_ring.set_region(items.region_path(mask, labels), self._canvas.transform().m11())
         else:
             self._focus_ring.set_region(None, 1.0)
+        self._strip.relayout()                    # a pending Link or Merge lengthens the captions
         self.inspectionChanged.emit()
 
     def selection_changed(self) -> None:

@@ -103,7 +103,7 @@ class NeighbourPane(QWidget):
         self._ink_of = link_ink
         self._target: int = 0
         self._target_rgba: np.ndarray | None = None
-        self._owners: dict[int, int] = {}
+        self._owners: dict[int, int | tuple[int, ...]] = {}
         self._goes_to: dict[int, int] = {}
         self._marks = strip_compute.PaneMarks()
         self._proposal_rgba: np.ndarray | None = None
@@ -289,7 +289,7 @@ class NeighbourPane(QWidget):
         height, width = self._mask.shape
         self._pointed.setPixmap(QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
 
-    def set_shown(self, shown, owners: dict[int, int] | None = None, goes_to: dict[int, int] | None = None,
+    def set_shown(self, shown, owners: dict[int, int | tuple[int, ...]] | None = None, goes_to: dict[int, int] | None = None,
                   marks: strip_compute.PaneMarks | None = None) -> None:
         """Outline the cells *shown* in the accent ink (with their ids) and dim every other cell; the picture stays.
 

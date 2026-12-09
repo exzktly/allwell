@@ -102,11 +102,18 @@ class Reading:
     many: bool = False
 
     def labels(self, side: str) -> tuple[int, ...]:
-        return tuple(r for r, _o in (self.previous if side == PREVIOUS else self.next))
+        """The relatives on *side*, each once (a parent two picked cells share is one outlined cell)."""
+        return tuple(dict.fromkeys(r for r, _o in (self.previous if side == PREVIOUS else self.next)))
 
-    def owners(self, side: str) -> dict[int, int]:
-        """``{relative: the cell it is a relative of}``, empty when a single cell is read (nothing to tell apart)."""
-        return dict(self.previous if side == PREVIOUS else self.next) if self.many else {}
+    def owners(self, side: str) -> dict[int, int | tuple[int, ...]]:
+        """``{relative: the cell it is a relative of}``, empty when a single cell is read (nothing to tell apart). A relative
+        of several of the cells read (two picked cells that share a parent) names all of them, as a tuple."""
+        if not self.many:
+            return {}
+        found: dict[int, list[int]] = {}
+        for relative, owner in (self.previous if side == PREVIOUS else self.next):
+            found.setdefault(relative, []).append(owner)
+        return {r: (o[0] if len(o) == 1 else tuple(o)) for r, o in found.items()}
 
 
 def highlights_of(links: pd.DataFrame | None, fov: str, timepoint: str, labels: Sequence[int],
@@ -135,10 +142,24 @@ def swap_destinations(links: pd.DataFrame | None, fov: str, timepoint: str, labe
     return {pa[1]: b, pb[1]: a}
 
 
-def relative_text(label: int, owner: int | None = None, goes_to: int | None = None) -> str:
+def merge_words(reading: Reading, labels: Sequence[int]) -> str:
+    """What a Merge waiting for its confirmation tells the middle frame's caption: the cells merge into the first one picked,
+    which starts with no parent and no daughter, and so every link of the cells *labels* (as *reading* found them) is dropped,
+    each named (``2 -> 3`` a parent's link, ``3 -> 5`` a daughter's). ``""`` unless two or more cells are picked."""
+    cells = [int(v) for v in labels if v]
+    if len(cells) < 2:
+        return ""
+    names = ", ".join(str(v) for v in cells)
+    text = f"Merging {names} into {cells[0]}, which starts with no parent and no daughter"
+    dropped = [f"{r} → {o}" for r, o in reading.previous] + [f"{o} → {r}" for r, o in reading.next]
+    return text + (f". Links dropped: {', '.join(dropped)}" if dropped else ". No link is dropped")
+
+
+def relative_text(label: int, owner: int | tuple[int, ...] | None = None, goes_to: int | None = None) -> str:
     """The id written on an outlined relative: its label; with several cells read, ``label (of owner)``; and when a swap is
     waiting, ``label (of owner) → the cell it would parent``."""
-    text = str(label) if owner is None else f"{label} (of {owner})"
+    named = ", ".join(str(v) for v in owner) if isinstance(owner, tuple) else owner
+    text = str(label) if owner is None else f"{label} (of {named})"
     return text if goes_to is None else f"{text} → {goes_to}"
 
 
@@ -191,7 +212,7 @@ def link_cells(side: str, picked: tuple[str, str, int], clicked: tuple[str, str,
     return (clicked, picked) if side == PREVIOUS else (picked, clicked)
 
 
-def caption(side: str, timepoint: str | None, shown: Sequence[int], owners: dict[int, int] | None = None,
+def caption(side: str, timepoint: str | None, shown: Sequence[int], owners: dict[int, int | tuple[int, ...]] | None = None,
             goes_to: dict[int, int] | None = None, pending: str = "") -> str:
     """The words above a pane: which side, which timepoint and, when a cell is being read, what is outlined in it. With
     several cells read each relative names its cell (*owners*), a swap waiting adds which cell each parent would take

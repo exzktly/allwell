@@ -980,6 +980,10 @@ class TrackEditor(QDialog):
         before, after = self.neighbour_timepoints()
         found = strip_compute.highlights_of(self._links, self.fov, tp, labels, before, after)
         goes = strip_compute.swap_destinations(self._links, self.fov, tp, labels, before) if self._tools.swap_waiting() else {}
+        caption = f"Editing · {tp}"
+        if self._tools.merge_waiting():
+            caption = f"{caption} · {strip_compute.merge_words(found, labels)}"
+        self._current_caption.setText(caption)
         pending = self._tools.pending_link()
         marks = {} if pending is None else strip_compute.pending_marks(
             pending.parent, pending.child, pending.former,

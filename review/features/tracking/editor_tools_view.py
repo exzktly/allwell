@@ -452,12 +452,16 @@ class EditorTools:
         self._editor.selection_changed()
 
     def selected_labels(self) -> list[int]:
-        """The cells the strip reads: both cells picked for a *Swap* (so both lineages are outlined), else the one
-        :meth:`selected_label` names."""
-        if self.tool == tc.SWAP and self.picks:
+        """The cells the strip reads: every cell picked for a *Swap* or a *Merge* (so each lineage is outlined and each
+        relative says whose it is), else the one :meth:`selected_label` names."""
+        if self.tool in (tc.SWAP, tc.MERGE) and self.picks:
             return list(self.picks)
         label = self.selected_label()
         return [label] if label else []
+
+    def merge_waiting(self) -> bool:
+        """Two or more cells are picked for a *Merge* that has not been confirmed."""
+        return self.tool == tc.MERGE and len(self.picks) >= 2
 
     def swap_waiting(self) -> bool:
         """Two cells are picked for a *Swap* that has not been confirmed."""

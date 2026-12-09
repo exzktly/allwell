@@ -84,11 +84,10 @@ def test_the_history_undoes_in_reverse_order_and_a_new_edit_empties_redo():
     assert second.ids == ["2" * 32]
 
 
-def test_raw_frames_are_missing_when_the_well_zip_is_not_in_the_input_folder(tmp_path):
-    assert "no input folder" in tc.raw_frames_reason(None, "A01")
-    assert tc.raw_frames_reason(tmp_path, "A01") == f"Drawing and erasing cells needs the raw images: A01.zip is not in {tmp_path}."
-    (tmp_path / "A01.zip").write_bytes(b"")
-    assert tc.raw_frames_reason(tmp_path, "A01") is None
+def test_the_mask_tools_reason_is_the_re_measurers_refusal_in_a_sentence_and_nothing_when_it_has_none():
+    assert tc.mask_tools_reason("") is None
+    assert tc.mask_tools_reason("the raw images for A01 are not here") == (
+        "Drawing and erasing cells is not possible: the raw images for A01 are not here.")
 
 
 def test_a_made_operation_carries_a_hex_id_and_the_editors_source():

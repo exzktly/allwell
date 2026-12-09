@@ -406,12 +406,16 @@ def test_undo_takes_back_the_last_edit_of_either_kind_in_order_and_a_new_edit_en
 
 
 def test_without_the_raw_images_the_mask_tools_are_disabled_with_the_reason_and_the_track_tools_still_work(qtbot, tmp_path):
+    from review.features.tracking import _remeasure_reads
+
     ctx, _st, ds = _open(qtbot, tmp_path)
     (ds.in_dir / "A01.zip").unlink()
     editor = _press_correct(ctx)
     _shown(qtbot, editor, TP[0])
     tools = editor.tools()
-    reason = f"Drawing and erasing cells needs the raw images: A01.zip is not in {ds.in_dir}."
+    refusal = _remeasure_reads.refusal_for(ds.out_dir, ds.in_dir, "A01")
+    assert refusal.startswith("the raw images for A01 (in/A01.zip) are not on this machine")
+    reason = f"Drawing and erasing cells is not possible: {refusal}."
     for name in ("Draw", "Redraw", "Erase cell", "Merge"):
         assert not tools.button(name).isEnabled() and tools.button(name).toolTip() == reason
     for name in ("Link", "Cut", "Remove from tracks"):
@@ -426,3 +430,109 @@ def test_without_the_raw_images_the_mask_tools_are_disabled_with_the_reason_and_
     qtbot.mouseClick(editor.canvas().viewport(), Qt.LeftButton, pos=pos)
     path = ds.out_dir / "tracks" / "A01_edits.json"
     assert json.loads(path.read_text(encoding="utf-8"))["ops"][0]["cell"] == ["001", TP[8], 5]
+
+
+# ── D11 is the re-measurer's own refusal, in both directions (row F4) ───────────────────────────────────────
+
+
+def _mask_buttons(editor):
+    return [editor.tools().button(name) for name in ("Draw", "Redraw", "Erase cell", "Merge")]
+
+
+def test_a_well_archive_under_another_spelling_of_the_label_enables_the_mask_tools(qtbot, tmp_path):
+    """The old check looked only for ``in/A01.zip``; the re-measurer reads ``in/A1.zip`` for well A01, so the tools were off
+    for a well it can measure. A check that still wants the exact spelling disables them here."""
+    ctx, _st, ds = _open(qtbot, tmp_path)
+    (ds.in_dir / "A01.zip").rename(ds.in_dir / "A1.zip")
+    editor = _press_correct(ctx)
+    _shown(qtbot, editor, TP[0])
+    assert all(button.isEnabled() for button in _mask_buttons(editor)), editor.note_text()
+    assert editor.tools().mask_reason is None
+
+
+def test_settings_the_re_measurer_cannot_recover_disable_the_mask_tools_with_its_exact_reason(qtbot, tmp_path):
+    """The raw images are here but the sidecar records no ``execution_options``: every edited cell would be NaN, so the
+    tools are off, and the track tools are not."""
+    ctx, _st, ds = _open(qtbot, tmp_path, settings=False)
+    assert (ds.in_dir / "A01.zip").exists()
+    editor = _press_correct(ctx)
+    _shown(qtbot, editor, TP[0])
+    reason = ("Drawing and erasing cells is not possible: pipeline_info.json records no execution_options, so the run's "
+              "correction and measurement settings cannot be recovered.")
+    tools = editor.tools()
+    assert tools.mask_reason is not None and tools.mask_reason.startswith("Drawing and erasing cells is not possible: ")
+    for button in _mask_buttons(editor):
+        assert not button.isEnabled() and button.toolTip() == tools.mask_reason
+    assert tools.mask_reason in editor.note_text()
+    assert all(tools.button(name).isEnabled() for name in ("Link", "Cut", "Remove from tracks"))
+    assert reason.split(": ", 1)[1].split(",")[0] in tools.mask_reason
+
+
+def test_a_saved_redraw_re_measures_the_cell_from_the_raw_pixels_counted_by_hand(qtbot, tmp_path):
+    """Through the editor: Redraw cell 2 (a 5 x 5 square of 1000 on a background of 100) as the 3 x 3 square at rows 22 to
+    24, columns 10 to 12. The page's frame then reads area 9 and mean 1000 for that cell: the re-measured numbers, not the old
+    ones (area 25) and not NaN."""
+    import pandas as pd
+
+    from review.data import data_loading as dl
+
+    page = Page(qtbot, tmp_path)
+    page.tool("Redraw")
+    page.cell(24, 12)
+    for x, y in _rect(10, 22, 13, 25):
+        page.click(x, y)
+    page.key(Qt.Key_Return)
+    (op,) = page.mask_ops()
+    assert (op["op"], op["label"]) == ("redraw", 2)
+
+    def cell_2() -> pd.DataFrame:
+        rows = dl.get_rows(page.ctx, "A01")
+        return rows[(rows["timepoint"].astype(str) == TP[0]) & (rows["nucleus_id"].astype(int) == 2)]
+
+    # the re-measurement runs on a worker and lands on the window's thread: wait for the page's own frame to change
+    qtbot.waitUntil(lambda: cell_2()["area_px"].iloc[0] != 25, timeout=20000)
+    cell = cell_2()
+    assert len(cell) == 1
+    assert cell["area_px"].iloc[0] == 9 and cell["gfp_mean_intensity"].iloc[0] == 1000.0
+    assert (cell["shape_centroid_row"].iloc[0], cell["shape_centroid_col"].iloc[0]) == (23.0, 11.0)   # rows 22..24, columns 10..12
+
+
+# ── a dataset change closes the editor (row F2) ─────────────────────────────────────────────────────────────
+
+
+def test_loading_another_dataset_closes_the_editor_and_nothing_is_written_there(qtbot, tmp_path):
+    """Reviewer's sequence: the editor is open on dataset 1, dataset 2 (same well and field) is loaded, and the half-drawn
+    shape is finished. The editor must be gone, and dataset 2 must hold no mask file."""
+    from review.features.tracking import controller
+    from tests.fixtures.tracked_dataset import build_tracked_dataset
+
+    page = Page(qtbot, tmp_path)
+    page.goto(5)
+    page.tool("Draw")
+    for x, y in _rect(30, 30, 38, 34):
+        page.click(x, y)
+    assert page.tools.vertices() != [] and page.editor.isVisible()
+    other = build_tracked_dataset(tmp_path / "other", wells=("A01",), fovs=("001",), gap_fov=None, copies={}, with_images=True)
+    page.ctx.state.dataset.data_dir = other.out_dir
+    page.ctx.state.dataset.in_dir = other.in_dir
+    controller.tr_on_dataset_loaded(page.ctx)
+    assert not page.editor.isVisible()
+    assert page.tools.vertices() == [] and not page.tools.history.can_undo()
+    page.key(Qt.Key_Return)
+    assert not (other.out_dir / "tracks" / "A01_mask_corrections.json").exists()
+    assert page.mask_ops() == []                                   # and the first dataset has none either
+
+
+def test_an_edit_attempted_after_the_dataset_moved_under_an_open_editor_writes_nothing(qtbot, tmp_path):
+    """Belt and braces: the window is somehow still open (no load hook ran) and the data folder is another. The write
+    refuses, says so, and neither dataset gets a file."""
+    from tests.fixtures.tracked_dataset import build_tracked_dataset
+
+    page = Page(qtbot, tmp_path)
+    page.goto(5)
+    other = build_tracked_dataset(tmp_path / "other", wells=("A01",), fovs=("001",), gap_fov=None, copies={}, with_images=True)
+    page.ctx.state.dataset.data_dir = other.out_dir
+    _draw(page, _rect(30, 30, 38, 34))
+    page.key(Qt.Key_Return)
+    assert "dataset changed" in page.editor.message_text()
+    assert not (other.out_dir / "tracks" / "A01_mask_corrections.json").exists() and page.mask_ops() == []

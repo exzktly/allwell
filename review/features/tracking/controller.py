@@ -589,6 +589,9 @@ def tr_on_dataset_loaded(ctx) -> None:
     viewer = _viewer(ctx)
     if viewer is not None:
         viewer.forget_images()
+    editor = ctx.widgets.get_or_none("_tr_editor")   # its field, frames, half-drawn shape and undo history are the old dataset's
+    if editor is not None and shiboken6.isValid(editor):
+        editor.dataset_changed()
     st.adopt(TrackingState())
     if data_dir:
         track_join.report_unreported(ctx)

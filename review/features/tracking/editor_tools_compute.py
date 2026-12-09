@@ -20,7 +20,6 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import numpy as np
 
@@ -60,14 +59,15 @@ def tool_text(tool: str) -> str:
     return f"{tool} ({SHORTCUTS[tool]})"
 
 
-def raw_frames_reason(in_dir: object, well: str) -> str | None:
-    """Why the mask tools cannot be used (decision D11): the well's raw images are not on this machine. ``None`` when
-    ``<in_dir>/<well>.zip`` exists. The rule the track viewer reads its images by."""
-    if in_dir is None:
-        return f"Drawing and erasing cells needs the raw images, and this dataset has no input folder for {well}."
-    if not (Path(str(in_dir)) / f"{well}.zip").exists():
-        return f"Drawing and erasing cells needs the raw images: {well}.zip is not in {in_dir}."
-    return None
+def mask_tools_reason(refusal: str) -> str | None:
+    """The sentence the mask tools are disabled with (decision D11), or ``None`` when they may be used.
+
+    *refusal* is what the re-measurer says about the well (``_remeasure_reads.refusal_for``: ``""`` when its settings are
+    recoverable and its raw archive is on this machine). The editor asks the re-measurer rather than checking for a file of
+    its own, so that the tools are enabled exactly when a saved edit can be measured: a different rule here would leave the
+    tools on for an edit whose cells all become NaN, or off for a well the re-measurer can read.
+    """
+    return f"Drawing and erasing cells is not possible: {refusal}." if refusal else None
 
 
 # ── coordinates ─────────────────────────────────────────────────────────────────────────────────────────────

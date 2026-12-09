@@ -18046,7 +18046,7 @@ effective mask. Without the raw frames the outlines are drawn on an empty field 
 
 The tools are `editor_tools_view.py::EditorTools` (built into the tool row and given the canvas's presses, double-clicks and keys)
 over the pure `editor_tools_compute.py` (`TOOLS`, `SHORTCUTS`, `HINTS`, `snap_vertex`, `cell_at`, `Sketch`, `History`,
-`raw_frames_reason`). One tool is armed at a time, and its key arms it:
+`mask_tools_reason`). One tool is armed at a time, and its key arms it:
 
 | Tool (key) | What it saves |
 |---|---|
@@ -18072,9 +18072,18 @@ writes nothing; otherwise the one writer of that file saves them. No tool relink
 *Edit in All-Well…* button, re-derived through `_viewer_phone.follow`), and `RoundTrip._editor_reason` (the *Correct … in
 All-Well…* menu action and the button's tooltip, rebuilt by `rebuild_menu` when phone layout turns on or off), while
 `controller.refresh_status` appends the same sentence to the page's status line. The Motile Tracker action is not gated by the
-layout. The mask tools' second precondition, the raw frames (`editor_tools_compute.raw_frames_reason`, read by
-`EditorTools.mask_reason`), disables Draw, Redraw, Erase cell and Merge with the reason as their tooltip and in the editor's note,
-because a mask correction is re-measured from `in/<WELL>.zip`; the track tools need no re-measurement and still work. `tests/test_tracking_editor_is_desk_only.py` drives the page's real builder at phone size and
+layout. The mask tools' second precondition is the re-measurer's own: `EditorTools.refresh_availability` asks
+`_remeasure_reads.refusal_for(out_dir, in_dir, well)` (the same call and the same `well_archive`, which finds `in/A1.zip` for
+A01, that the re-measurement itself uses) and `editor_tools_compute.mask_tools_reason` puts the refusal in a sentence. Draw,
+Redraw, Erase cell and Merge are disabled with that sentence as their tooltip and in the editor's note when the raw archive is not
+on this machine or the run's settings cannot be recovered (no `execution_options`, a nanowell run, a blank-well flat-field or
+background model), because a mask correction is re-measured from `in/<WELL>.zip` with those settings and would otherwise leave
+every edited cell NaN; the track tools need no re-measurement and still work. The check runs when a field is opened and again on
+every frame, which costs one small JSON read and one directory listing. **A dataset change closes the editor.**
+`controller.tr_on_dataset_loaded` calls the window's `dataset_changed`, which hides it and drops its field, any half-drawn shape,
+the picks, the undo history and the frame being read; as a second line of defence `EditorTools` records the data folder when a
+field is opened and `_commit`, `undo` and `redo` write nothing, saying so in the message line, when the loaded dataset's folder is
+another. `tests/test_tracking_editor_is_desk_only.py` drives the page's real builder at phone size and
 switches the layout while the page is open.
 
 **The round trip with Motile Tracker.** The in-app editor is one way to correct a field; the other is the page's *Correct tracks*

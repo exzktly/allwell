@@ -8,7 +8,8 @@ the undo history) are in :mod:`.editor_tools_compute`; this module is only the Q
 **The tools** (one active at a time, each with its key in the toolbar): *Draw* places the vertices of a new cell; *Redraw*
 picks a cell and then draws its new edge; *Erase cell* removes a cell's pixels (a mask ``delete``); *Merge* picks two or
 more cells and waits for a confirmation in the window; *Link* picks a cell, lets the person step to an earlier frame, and
-picks its parent; *Cut* cuts a cell's link to its parent; *Remove from tracks* is the track ``delete``. Nothing relinks
+picks its parent; *Cut* cuts a cell's link to its parent; *Remove from tracks* is the track ``delete``; *Swap parents* picks
+two cells of the frame and exchanges their parents. Nothing relinks
 anything by itself (decision D3): a cell that is drawn, redrawn or merged keeps the links the store gives it, and a link is
 made only by the *Link* tool.
 
@@ -17,6 +18,14 @@ leaves this module: it asks the controller what the operation would do (``previe
 if the preview does not apply it, shows the reason in the editor's message line and writes nothing; only an applied preview
 goes on to ``apply_mask_ops`` / ``apply_track_ops``. While a polygon is being drawn it is previewed in the picture too, with
 the pixels it would take and the cells it would empty (decision D2).
+
+**A Link that would break a link asks first** (row U17). If the child already has a different parent, the Link is not saved: the
+message line says exactly what it would cut, and a second click on the same cell (or Enter) saves a ``cut`` of the child and the
+``link`` as one edit, one batch, one history entry, so one Undo takes both back. Esc, any other key, any other click or a step to
+another frame cancels it and nothing was written. A Link that would give its parent a third daughter is refused, naming the
+two it has, and a second click does not confirm it. **Swap parents** (row U18) saves what four hand steps save (``cut a``,
+``cut b``, ``link`` each to the other's parent), as one edit. **Auto-advance** (row U19) is the toggle :class:`.editor_nav_view.Navigator`
+holds; after a saved Link, :meth:`EditorTools._advance` steps on and picks the linked cell's daughter as the next child.
 
 **Undo and redo** (row U6) withdraw an edit's operations by id (``withdraw_mask_ops`` / ``withdraw_track_ops``) and write
 them again; the history is this window's, per field, and starts empty.
@@ -28,6 +37,7 @@ and the editor's note; the track tools still work.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -38,6 +48,7 @@ from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPath
 from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute, strip_compute
 from review.features.tracking import controller as trc
 from review.features.tracking import editor_tools_compute as tc
+from review.features.tracking.editor_nav_view import Navigator
 from review.persistence.mask_edits import mint_label
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
 from ui import buttons, theme
@@ -53,6 +64,18 @@ CONFIRM_NAME, CANCEL_NAME = "TrackEditorConfirm", "TrackEditorCancel"
 PREVIEW_ALPHA = 110
 
 _Z_PREVIEW, _Z_PICK, _Z_SKETCH = 20.0, 21.0, 22.0
+_MODIFIER_KEYS = (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_AltGr, Qt.Key_CapsLock)
+
+
+@dataclass(frozen=True)
+class _Pending:
+    """A Link that would break a link, waiting for its confirmation: the cells, the cell clicked to name it (a second click
+    on that same cell confirms), and the frame it was clicked on (stepping away drops it)."""
+
+    parent: tuple[str, str, int]
+    child: tuple[str, str, int]
+    target: tuple[str, str, int]
+    frame: str | None
 
 
 def _rgba(mask: np.ndarray, ink: str, alpha: int) -> np.ndarray:
@@ -77,6 +100,7 @@ class EditorTools:
         self.sketch = tc.Sketch()
         self.picks: list[int] = []
         self.link_child: tuple[str, str, int] | None = None
+        self._pending: _Pending | None = None
         self.history = tc.History()
         self.mask_reason: str | None = None
         self._data_dir: Path | None = None
@@ -110,7 +134,7 @@ class EditorTools:
         self._redo.clicked.connect(lambda _c=False: self.redo())
         self._confirm = buttons.primary("Merge", editor.tool_row)
         self._confirm.setObjectName(CONFIRM_NAME)
-        self._confirm.clicked.connect(lambda _c=False: self._merge())
+        self._confirm.clicked.connect(lambda _c=False: self._swap() if self.tool == tc.SWAP else self._merge())
         self._cancel = buttons.quiet("Cancel", editor.tool_row)
         self._cancel.setObjectName(CANCEL_NAME)
         self._cancel.clicked.connect(lambda _c=False: self.cancel())
@@ -131,6 +155,7 @@ class EditorTools:
         for item, z in ((self._take_item, _Z_PREVIEW), (self._pick_item, _Z_PICK), (self._path_item, _Z_SKETCH)):
             item.setZValue(z)
             scene.addItem(item)
+        self.nav = Navigator(self)
         editor.canvas().handler = self
         editor.frameShown.connect(self._on_frame)
         self._sync_buttons()
@@ -160,6 +185,7 @@ class EditorTools:
         """A field was opened: forget the edits of the last one and re-read whether the raw images are here."""
         self.history.forget()
         self.cancel()
+        self.nav.reset()
         self._data_dir = self._current_dir()
         self.refresh_availability()
 
@@ -168,6 +194,7 @@ class EditorTools:
         dataset's cells and files, and forget which dataset the edits were for."""
         self.history.forget()
         self.cancel()
+        self.nav.reset()
         self._data_dir = None
         self._sync_buttons()
 
@@ -228,6 +255,7 @@ class EditorTools:
             return
         previous = self.tool
         self.tool = tool
+        self._confirm.setText("Swap" if tool == tc.SWAP else "Merge")
         if previous is not None and previous != tool:
             self._buttons[previous].blockSignals(True)
             self._buttons[previous].setChecked(False)
@@ -244,6 +272,7 @@ class EditorTools:
             tc.LINK: "Link: click a cell, then its parent in the previous frame or its daughter in the next (or step to an earlier frame and click the parent).",
             tc.CUT: "Cut: click the cell whose link to its parent is to be cut.",
             tc.REMOVE: "Remove from tracks: click the cell to take out of the tracks.",
+            tc.SWAP: "Swap parents: click two cells of this frame that have different parents.",
         }.get(self.tool or "", "")
 
     def _say(self, text: str) -> None:
@@ -258,6 +287,9 @@ class EditorTools:
         mask = self._editor.mask()
         if mask is None or self._editor.shown_timepoint() is None:
             self._say("There is no frame to edit here.")
+            return True
+        self.nav.clear_focus()
+        if self._pending is not None and self._answers_pending(self._cell(self._editor.shown_timepoint(), tc.cell_at(mask, scene.x(), scene.y()))):
             return True
         if self._drawing():
             if self.sketch.closable() and self._on_first_vertex(viewport):
@@ -309,6 +341,12 @@ class EditorTools:
     def key(self, event) -> bool:
         """A key: ``True`` when it was this module's (a tool's key, a drawing key, undo, redo)."""
         key, mods = event.key(), event.modifiers()
+        if self._pending is not None and key not in _MODIFIER_KEYS:
+            if key in (Qt.Key_Return, Qt.Key_Enter):
+                self._confirm_pending()
+                return True
+            if key != Qt.Key_Escape:
+                self._drop_pending()                     # anything but Enter or Esc answers "no"; the key then does its own work
         if mods & Qt.ControlModifier:
             if key == Qt.Key_Y or (key == Qt.Key_Z and mods & Qt.ShiftModifier) or event.matches(QKeySequence.Redo):
                 self.redo()
@@ -319,8 +357,9 @@ class EditorTools:
             return False
         if key == Qt.Key_Escape:
             if self._in_progress():
+                was_pending = self._pending is not None
                 self.cancel()
-                self._say(self._prompt())
+                self._say("Link cancelled: nothing was written." if was_pending else self._prompt())
                 return True
             return False
         if key in (Qt.Key_Return, Qt.Key_Enter):
@@ -333,10 +372,15 @@ class EditorTools:
             if self.tool == tc.MERGE and self.picks:
                 self._merge()
                 return True
+            if self.tool == tc.SWAP and len(self.picks) == 2:
+                self._swap()
+                return True
             return False
         if key == Qt.Key_Backspace and self._drawing():
             self.sketch.backspace()
             self._show_sketch()
+            return True
+        if self.nav.key(event):
             return True
         for tool, letter in tc.SHORTCUTS.items():
             if not mods and key == getattr(Qt, f"Key_{letter}"):
@@ -357,6 +401,7 @@ class EditorTools:
         self.sketch.clear()
         self.picks = []
         self.link_child = None
+        self._pending = None
         self._frame_tp = None
         self._covered = None
         self._confirm.hide()
@@ -368,9 +413,15 @@ class EditorTools:
         """A frame was drawn: what was half done on another frame is dropped (labels and vertices belong to one frame);
         a chosen child of a *Link* survives, which is how its parent is found on an earlier frame."""
         self.refresh_availability()
-        if self.tool in (tc.DRAW, tc.REDRAW, tc.MERGE) and self._in_progress() and self._frame_tp not in (None, timepoint):
+        note = None
+        if self._pending is not None and self._pending.frame != timepoint:
+            self._drop_pending()
+            note = self._editor.message_text()
+        if self.tool in (tc.DRAW, tc.REDRAW, tc.MERGE, tc.SWAP) and self._in_progress() and self._frame_tp not in (None, timepoint):
             self.cancel()
-            self._say("Stepping to another frame cancelled what was half done.")
+            note = "Stepping to another frame cancelled what was half done."
+            self._say(note)
+        self.nav.on_frame(timepoint, note)
         self._show_picks()
         self._show_sketch()
 
@@ -379,7 +430,7 @@ class EditorTools:
         The editor's strip reads how it is linked."""
         if self.link_child is not None and self.link_child[1] == self._editor.shown_timepoint():
             return self.link_child[2]
-        return self.picks[0] if self.picks else 0
+        return self.picks[0] if self.picks else self.nav.focus_label()
 
     def _begin(self) -> str | None:
         """The frame an action starts on: the one drawn now."""
@@ -475,6 +526,8 @@ class EditorTools:
             self._say(self._merge_prompt())
         elif tool == tc.LINK:
             self._link_pick(label, tp)
+        elif tool == tc.SWAP:
+            self._swap_pick(label, tp)
         elif tool in (tc.CUT, tc.REMOVE):
             cell = self._cell(tp, label)
             kind = "cut" if tool == tc.CUT else "delete"
@@ -494,7 +547,8 @@ class EditorTools:
             self._say(f"Cell {label} at {tp} is picked. Click its parent in the previous frame or its daughter in the next, "
                       "or step to an earlier frame and click its parent there.")
             return
-        self._link_commit(self._cell(tp, label), self.link_child)
+        clicked = self._cell(tp, label)
+        self._link_commit(clicked, self.link_child, clicked)
 
     def neighbour_press(self, side: str, scene: QPointF) -> None:
         """A press in the neighbouring pane *side* (a frame that is only read). Every tool but *Link* is refused and says
@@ -511,17 +565,136 @@ class EditorTools:
         mask = pane.mask()
         label = 0 if mask is None else tc.cell_at(mask, scene.x(), scene.y())
         if not label:
+            self._drop_pending()
             self._say("There is no cell there.")
             return
-        parent, child = strip_compute.link_cells(side, picked, self._cell(pane.timepoint(), label))
-        self._link_commit(parent, child)
+        clicked = self._cell(pane.timepoint(), label)
+        if self._pending is not None and self._answers_pending(clicked):
+            return
+        parent, child = strip_compute.link_cells(side, picked, clicked)
+        self._link_commit(parent, child, clicked)
 
-    def _link_commit(self, parent: tuple[str, str, int], child: tuple[str, str, int]) -> None:
-        stamps = [child[1], parent[1]]
-        words = f"Linked cell {parent[2]} at {parent[1]} to its daughter {child[2]} at {child[1]}."
-        if self._commit(tc.TRACK, [self._track_op("link", stamps, parent=list(parent), child=list(child))], words):
-            self.link_child = None
-            self._show_picks()
+    # ── a Link that breaks a link waits for a second click (row U17) ────────────────────────────────────────
+
+    def _link_ops(self, parent, child, cuts, batch: str) -> list[dict]:
+        """The operations of a Link: a ``cut`` of every link it breaks, then the ``link``, all of one *batch*. Undo withdraws
+        them together because the history entry holds them together (``tc.Entry``)."""
+        ops = [tc.track_op("cut", self._stamp([cell[1]]), batch, cell=list(cell)) for cell in cuts]
+        ops.append(tc.track_op("link", self._stamp([child[1], parent[1]]), batch, parent=list(parent), child=list(child)))
+        return ops
+
+    def _link_commit(self, parent, child, clicked, confirmed: bool = False) -> bool:
+        """Save the Link of *child* to *parent* (*clicked* is the cell the person clicked to name it). A Link that would break
+        the child's existing link is not saved but waits for the same cell to be clicked again or Enter; one that would give the
+        parent a third daughter is refused with its reason. Returns whether it was saved."""
+        if self._dataset_moved():
+            return False
+        plan = tc.plan_link(self._editor._links, parent, child)
+        ops = self._link_ops(parent, child, plan.cuts, tc.new_id())
+        refused = tc.refusal_text(self._preview(tc.TRACK, ops), [op["id"] for op in ops])
+        if refused is not None or plan.third:
+            self._say(tc.third_daughter_refusal(parent, child, plan.third) if plan.third else refused)
+            return False
+        if plan.cuts and not confirmed:
+            self._pending = _Pending(parent, child, clicked, self._editor.shown_timepoint())
+            self._say(tc.override_prompt(parent, child, plan.former))
+            return False
+        if not self._commit(tc.TRACK, ops, tc.link_words(parent, child, plan.former)):
+            return False
+        self.link_child = None
+        self._show_picks()
+        if self.nav.auto_advance:
+            self._advance(child)
+        return True
+
+    def _answers_pending(self, clicked) -> bool:
+        """A click while an override waits: on the cell that named it, it confirms (``True``: the click is spent); on anything
+        else it cancels, and the click is then handled as an ordinary one (``False``)."""
+        if clicked == self._pending.target:
+            self._confirm_pending()
+            return True
+        self._drop_pending()
+        return False
+
+    def _confirm_pending(self) -> None:
+        pending, self._pending = self._pending, None
+        if pending is not None:
+            self._link_commit(pending.parent, pending.child, pending.target, confirmed=True)
+
+    def _drop_pending(self) -> None:
+        if self._pending is not None:
+            self._pending = None
+            self._say("Link not made: nothing was written.")
+
+    # ── auto-advance after a Link (row U19) ─────────────────────────────────────────────────────────────────
+
+    def _advance(self, child: tuple[str, str, int]) -> None:
+        """Step to the frame after the linked *child* and pick the child's own daughter there as the next child, when it has
+        exactly one. Otherwise stay and say why; the Link tool stays armed either way."""
+        editor = self._editor
+        timepoints = editor.timepoints()
+        saved = f"Linked cell {child[2]} at {child[1]}."
+        if child[1] not in timepoints or timepoints.index(child[1]) + 1 >= len(timepoints):
+            self._say(f"{saved} Auto-advance stopped: {child[1]} is the last frame of this field.")
+            return
+        following = timepoints[timepoints.index(child[1]) + 1]
+        daughters = [n for t, n in strip_compute.daughters_of(editor._links, child[0], child[1], child[2]) if t == following]
+        if len(daughters) != 1:
+            why = (f"cell {child[2]} has no daughter at {following}" if not daughters else
+                   f"cell {child[2]} divides at {following} into {' and '.join(str(n) for n in daughters)}, so there is no one next child")
+            self._say(f"{saved} Auto-advance stopped: {why}.")
+            return
+        self.link_child = self._cell(following, daughters[0])
+        self.nav.arrival = (following, None, f"{saved} Auto-advanced to {following}: cell {daughters[0]}, its daughter, is "
+                            "picked as the next child. Click its parent in the previous frame, or press Esc to stop.")
+        editor.set_position(timepoints.index(following))
+
+    # ── swapping two cells' parents (row U18) ───────────────────────────────────────────────────────────────
+
+    def _swap_pick(self, label: int, tp: str) -> None:
+        """Pick *label* for a swap: a cell with no parent, or one sharing the first cell's parent, is refused at once; a
+        picked cell clicked again is dropped; two picked wait for Swap or Enter."""
+        if label in self.picks:
+            self.picks.remove(label)
+        elif len(self.picks) >= 2:
+            self._say("Swap exchanges two cells' parents: click one of the two picked cells to drop it first.")
+            return
+        else:
+            refusal = tc.swap_pick_refusal(self._editor._links, [self._cell(tp, v) for v in self.picks], self._cell(tp, label))
+            if refusal:
+                self._say(refusal)
+                return
+            self.picks.append(label)
+        self._show_picks()
+        self._confirm.setVisible(bool(self.picks))
+        self._cancel.setVisible(bool(self.picks))
+        self._confirm.setEnabled(len(self.picks) == 2)
+        if len(self.picks) == 2:
+            a, b = (self._cell(tp, v) for v in self.picks)
+            plan = tc.plan_swap(self._editor._links, a, b)
+            self._say(tc.swap_prompt(a, b, plan.parents))
+        else:
+            self._say("Swap parents: click a second cell of this frame." if self.picks else tc.SWAP + ": click two cells.")
+
+    def _swap(self) -> None:
+        """Exchange the parents of the two picked cells as four operations, exactly what cutting both and linking each to the
+        other's parent by hand saves: ``cut a``, ``cut b``, ``link parent-of-b -> a``, ``link parent-of-a -> b``."""
+        tp = self._editor.shown_timepoint()
+        if len(self.picks) != 2 or tp is None:
+            self._say("A swap needs two cells.")
+            return
+        a, b = (self._cell(tp, v) for v in self.picks)
+        plan = tc.plan_swap(self._editor._links, a, b)
+        if plan.refusal:
+            self._say(plan.refusal)
+            return
+        parent_a, parent_b = plan.parents
+        batch = tc.new_id()
+        ops = [tc.track_op("cut", self._stamp([a[1]]), batch, cell=list(a)),
+               tc.track_op("cut", self._stamp([b[1]]), batch, cell=list(b))]
+        for parent, child in ((parent_b, a), (parent_a, b)):
+            ops.append(tc.track_op("link", self._stamp([child[1], parent[1]]), batch, parent=list(parent), child=list(child)))
+        self._commit(tc.TRACK, ops, f"Swapped the parents of cells {a[2]} and {b[2]}.")
 
     def _merge(self) -> None:
         if len(self.picks) < 2:

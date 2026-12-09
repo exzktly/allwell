@@ -18138,6 +18138,14 @@ cell to the pointer while *Link* is armed with a child picked on the shown frame
 but the preferred editor is) and `_scheme` supplies every outline, id and pane with `({label: state}, ink function)`, either the link-state inks or
 `overlay_compute.track_ink` over `theme.Colors.trace` indexed by the effective `track_id`. *Peek:* while P is held (`peek` signal; focus loss releases it)
 `onion_outline` of the previous frame's mask is shown in `accent2` above the outlines; it is a picture and takes no part in picking.
+**Links that break links, swaps, navigation.** `EditorTools._link_commit` plans every Link with `editor_tools_compute.plan_link` from the effective links: a child that already
+has a different parent makes the Link an *override*, which is previewed and then held as `_Pending` (nothing written) until a second click on the clicked cell, or Enter,
+confirms it; any other click, key, tool or frame cancels. A confirmed override is `[cut child, link]` with one shared `batch`, written by one `apply_track_ops` call and held as one
+`tc.Entry`, so one Undo withdraws both by id. A parent that already has two other daughters is refused with `third_daughter_refusal`, never held. *Swap parents* (`plan_swap`,
+`EditorTools._swap`) saves `cut a, cut b, link parent-of-b -> a, link parent-of-a -> b` as one entry. `editor_nav_view.py::Navigator` (a second toolbar row) holds the jump
+buttons and keys (digits 1 to 3), the *focus* cell a jump sets (read by `selected_label`, so the strip outlines its relatives), the pending-arrival sentence shown when a jumped-to
+or auto-advanced frame lands, the one-frame-forward lost-cells sentence, and the auto-advance toggle (per window, not persisted) that `EditorTools._advance` reads. The searches are
+the Qt-free `problem_search_compute.py` over the effective links and the field bounds (created cells already have a link row from `track_store`); a search never wraps.
 
 The tools are `editor_tools_view.py::EditorTools` (built into the tool row and given the canvas's presses, double-clicks and keys)
 over the pure `editor_tools_compute.py` (`TOOLS`, `SHORTCUTS`, `HINTS`, `snap_vertex`, `cell_at`, `Sketch`, `History`,

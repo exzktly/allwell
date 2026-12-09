@@ -395,6 +395,15 @@ def _is_stale(op: Mapping, frame_checksum: str | None) -> bool:
     return not isinstance(frames, Mapping) or frames.get(op["timepoint"]) != frame_checksum
 
 
+def _labels_in(image: np.ndarray) -> set[int]:
+    """The non-zero labels of *image*. A 16-bit (or narrower) unsigned image is counted with ``bincount``, which is one
+    pass over the pixels; ``np.unique`` sorts the whole image, and that sort was most of the time of applying a frame's
+    edits to a 1024 x 1024 label image."""
+    if image.dtype.kind == "u" and image.dtype.itemsize <= 2:
+        return {int(v) for v in np.flatnonzero(np.bincount(image.ravel()))} - {0}
+    return set(np.unique(image).tolist()) - {0}
+
+
 def apply_mask_edits(
     mask: np.ndarray,
     ops: Sequence[Mapping],
@@ -436,9 +445,13 @@ def apply_mask_edits(
         effects.append(result)
         emptied.extend((label, op_id) for label in gone)
     original = np.asarray(mask)
-    before, after = set(np.unique(original).tolist()) - {0}, set(np.unique(frame.mask).tolist()) - {0}
+    before, after = _labels_in(original), _labels_in(frame.mask)
     kept = sorted(before & after)
-    changed = frozenset(v for v in kept if not np.array_equal(original == v, frame.mask == v))
+    # a kept label is reshaped when its pixel set differs: some pixel where the two images differ held it before or holds it
+    # after. One pass over the differing pixels, not one full-image comparison per label (which is quadratic in the labels).
+    moved = original != frame.mask
+    touched = set(np.unique(original[moved]).tolist()) | set(np.unique(frame.mask[moved]).tolist())
+    changed = frozenset(v for v in kept if v in touched)
     report = MaskEditReport(
         applied=tuple(applied),
         not_applicable=tuple(not_applicable),

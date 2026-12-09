@@ -28,6 +28,7 @@ always-present core may import it.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import math
 import threading
@@ -458,18 +459,65 @@ def _read_mask_corrections(well: str, files: _Files) -> tuple[list[dict], str | 
         return [], f"The mask corrections file for {well} could not be read and is not applied: {err.reason}"
 
 
-def _drifted_centre(mask: np.ndarray, label: int, drift: object) -> tuple[float, float]:
-    """The corrected position of a created cell: the mean row and column of its pixels (what the tracker's
-    centroids are) plus the field's cumulative drift at that timepoint; NaN, "not computed", when the record holds
-    no drift entry for it, never zero."""
+def _pixel_centre(mask: np.ndarray, label: int) -> tuple[float, float]:
+    """The mean row and column of the pixels holding *label* (what the tracker's centroids are)."""
     rows, cols = np.nonzero(mask == label)
+    return (float(rows.mean()), float(cols.mean()))
+
+
+def _drifted_centre(centre: tuple[float, float], drift: object) -> tuple[float, float]:
+    """The corrected position of a created cell: its pixel centre plus the field's cumulative drift at that
+    timepoint; NaN, "not computed", when the record holds no drift entry for it, never zero."""
     try:
         d_row, d_col = (float(v) for v in drift)  # type: ignore[union-attr]
     except (TypeError, ValueError):
         return (math.nan, math.nan)
     if not (math.isfinite(d_row) and math.isfinite(d_col)):
         return (math.nan, math.nan)
-    return (round(float(rows.mean()) + d_row, 3), round(float(cols.mean()) + d_col, 3))
+    return (round(centre[0] + d_row, 3), round(centre[1] + d_col, 3))
+
+
+# What applying one frame's mask operations produced, kept so that a save which changes nothing about that frame (a track
+# correction, a mask operation on another frame) does not decode it and apply its operations again. The store's own memo is
+# keyed on the whole corrections file, so it rebuilds on every edit; this one is keyed on everything the frame's result
+# depends on: the archive file (path, size, modification time), the label member, the frame's checksum text (which the
+# operations are judged stale by), and the operations addressing the frame, in order, by content (ids included, since the
+# report is by id). The drift and the record play no part in it: a created cell's pixel centre is stored and the drift is
+# added after.
+_FRAME_RESULTS: OrderedDict[tuple, tuple] = OrderedDict()
+_FRAME_RESULTS_MAX = 512
+
+
+def _frame_key(archive: Path, member: str, checksum: str, ops: list[dict]) -> tuple | None:
+    try:
+        info = archive.stat()
+        ops_text = json.dumps(ops, sort_keys=True, default=str)
+    except (OSError, TypeError, ValueError):
+        return None
+    return (str(archive), info.st_size, info.st_mtime_ns, member, checksum, ops_text)
+
+
+def _edited_frame(archive: Path, member: str, checksum: str, ops: list[dict]):
+    """``(report, {created label: pixel centre})`` of applying *ops* to the label image *member* of *archive*.
+
+    Raises what reading the member raises (``OSError``, ``zipfile.BadZipFile``, ``ValueError``); a failure is never kept.
+    """
+    key = _frame_key(archive, member, checksum, ops)
+    if key is not None:
+        with _LOCK:
+            held = _FRAME_RESULTS.get(key)
+            if held is not None:
+                _FRAME_RESULTS.move_to_end(key)
+                return held
+    original = effective_mask.read_label_frame(archive, member)
+    mask, rep = apply_mask_edits(original, ops, checksum)
+    result = (rep, {int(label): _pixel_centre(mask, int(label)) for label in rep.created})
+    if key is not None:
+        with _LOCK:
+            _FRAME_RESULTS[key] = result
+            while len(_FRAME_RESULTS) > _FRAME_RESULTS_MAX:
+                _FRAME_RESULTS.popitem(last=False)
+    return result
 
 
 def _created_rows(raw: pd.DataFrame, created: Mapping[Cell, tuple[float, float]]) -> pd.DataFrame:
@@ -541,16 +589,16 @@ def _apply_mask_corrections(
     for (fov, tp), members in groups.items():
         entry = index.get((normalize_fov(fov), tp))
         why = REASON_MASK_NO_ARCHIVE if archive is None else REASON_MASK_NO_FRAME if entry is None else ""
-        original = None
+        edited = None
         if not why:
             try:
-                original = effective_mask.read_label_frame(archive, entry.member)
+                edited = _edited_frame(archive, entry.member, entry.checksum, [dict(ops[i], id=ids[i]) for i in members])
             except (OSError, zipfile.BadZipFile, ValueError) as err:
                 why = f"{REASON_MASK_UNUSABLE} ({err})"
-        if original is None:
+        if edited is None:
             outcome.update({i: ("na", why) for i in members})
             continue
-        mask, rep = apply_mask_edits(original, [dict(ops[i], id=ids[i]) for i in members], entry.checksum)
+        rep, centres = edited
         for key, found in (("applied", rep.applied), ("stale", rep.stale), ("unknown", rep.unknown)):
             outcome.update({position[op_id]: (key, "") for op_id in found})
         outcome.update({position[op_id]: ("na", reason) for op_id, reason in rep.not_applicable})
@@ -560,7 +608,7 @@ def _apply_mask_corrections(
         drift = (record["fields"][fov].get("drift") or {}).get(tp)
         for label in rep.created:
             created_all.add((fov, tp, int(label)))
-            created[(fov, tp, int(label))] = _drifted_centre(mask, label, drift)
+            created[(fov, tp, int(label))] = _drifted_centre(centres[int(label)], drift)
     present = set(zip(raw["fov"].astype(str), raw["timepoint"].astype(str), raw["nucleus_id"].astype(int)))
     created = {cell: at for cell, at in created.items() if cell not in present}
     links, unlinked, orphaned, touched = raw, frozenset(), frozenset(), set()
@@ -823,8 +871,9 @@ def invalidate(out_dir: Path | str, well: str) -> None:
 
 
 def clear_memo(keep: str | Path | None = None) -> None:
-    """Drop every entry whose folder is not *keep* (every entry for ``None``)."""
+    """Drop every entry whose folder is not *keep* (every entry for ``None``), and every kept frame result."""
     with _LOCK:
+        _FRAME_RESULTS.clear()
         wanted = None if keep is None else str(Path(keep).resolve())
         for key in [k for k in _MEMO if k[0] != wanted]:
             del _MEMO[key]

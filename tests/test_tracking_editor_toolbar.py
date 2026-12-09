@@ -331,12 +331,12 @@ def test_the_inspector_s_title_starts_at_the_column_s_top_margin_in_every_state(
     states_seen = []
     for step in ("idle", "read", "merge"):
         if step == "read":
-            page.cell(8, 8)
+            page.cell(20, 12)                                     # cell 3 at index 4
         if step == "merge":
             page.key(Qt.Key_Escape)
             page.tool("Merge")
-            page.cell(8, 8)
-            page.cell(44, 24)
+            page.cell(20, 12)
+            page.cell(30, 12)
         page.qtbot.wait(50)
         states_seen.append((step, inspector.mapTo(editor.body(), QPoint(0, 0)).y(), heading_top()))
     assert all(top == 0 for _s, top, _h in states_seen), states_seen

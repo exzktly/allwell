@@ -95,7 +95,7 @@ def test_idle_the_notice_is_a_quiet_hint_of_what_to_do_next(page):
     from review.features.tracking.editor_view import IDLE_HINT
 
     editor = page.editor
-    assert editor.notice_text() == IDLE_HINT == "Hover a cell to read it, or pick a tool to edit."
+    assert editor.notice_text() == IDLE_HINT == "Hover a cell to read it, click it to pin it, or pick a tool to edit."
     assert editor.notice().severity() == notices.INFORMATION
     assert not editor.tools().confirm_button().isVisibleTo(editor)
     page.tool("Cut")
@@ -105,9 +105,17 @@ def test_idle_the_notice_is_a_quiet_hint_of_what_to_do_next(page):
     page.qtbot.wait(50)
     assert editor.tools().tool is None and editor.notice_text() == IDLE_HINT
     assert editor.notice().severity() == notices.INFORMATION
-    # the hint is true: with no tool armed a click on a picture edits nothing and says nothing
+    # the hint is true: with no tool armed a click on a cell edits nothing and pins it (row U77), and Esc lets it go
+    from review.features.tracking.editor_view import PINNED_HINT
+
+    label = int(editor.mask()[20, 12])
+    assert label
     page.cell(20, 12)
-    assert page.mask_ops() == [] and page.track_ops() == [] and editor.toast() is None and editor.notice_text() == IDLE_HINT
+    assert page.mask_ops() == [] and page.track_ops() == [] and editor.toast() is None
+    assert editor.notice_text() == PINNED_HINT.format(label=label) == f"Cell {label} is pinned. Esc or a click on empty space lets it go."
+    page.key(Qt.Key_Escape)
+    page.qtbot.wait(50)
+    assert editor.notice_text() == IDLE_HINT and editor.isVisible()
 
 
 def test_a_pending_merge_is_the_notice_with_confirm_and_the_saved_merge_is_a_success_toast(page):

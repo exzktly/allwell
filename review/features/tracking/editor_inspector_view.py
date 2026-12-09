@@ -102,7 +102,7 @@ COUNT_PREFIX, UNDO_PREFIX, CHIP_PREFIX, LOST_PREFIX = "InspectorCount_", "Inspec
 SUMMARY_VALUE_NAME, KEY_PREFIX = "InspectorSectionSummary", "InspectorKey_"
 
 HOVERING = "Hovering"
-NOTHING_PICKED = "Nothing is picked. Hover a cell to read it, or click one with a tool armed."
+NOTHING_PICKED = "Nothing is picked. Hover a cell to read it, or click it to pin it."
 COPY_TEXT, COPY_TIP = "Copy values", "Copy this cell's identity and measurements to the clipboard."
 MORE_TITLE = ic.MORE_TITLE
 #: The text role a value or a count is drawn in, right-aligned so the digits of a column line up.

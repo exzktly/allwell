@@ -20,7 +20,8 @@ is shared with the viewer is what must agree with it, not the painting: the inks
 read in the same worker as the mask, never on the GUI thread), over it one image of outline pixels (``editor_compute``),
 and each cell's label as text at its centre in the cell's own ink, so a colour is never the only signal. A cell with no row
 in the links is outlined as a cell with no parent and no daughter (``editor_compute.unlinked_state``). Hovering a cell reads
-it in the cell inspector beside the strip, whose frame summary is also the key to the colors (row U47). Where the raw frames are not on this machine the outlines are drawn on an
+it in the cell inspector beside the strip, and clicking it with no tool armed pins it there until Esc or a click on empty space
+(row U77, ``EditorTools._pin``), whose frame summary is also the key to the colors (row U47). Where the raw frames are not on this machine the outlines are drawn on an
 empty field and a note says so.
 
 **Every frame of the field is a step, a gap included** (row U62). The frame list is the record's frames for the field with its
@@ -117,7 +118,9 @@ NOTICE_LINES = 2
 #: What the notice says with no tool armed and nothing waiting (row U69): what the editor offers next. With no tool armed a
 #: click on a picture does nothing and a drag pans it; hovering a cell reads it in the cell inspector, and the toolbar's tools
 #: edit.
-IDLE_HINT = "Hover a cell to read it, or pick a tool to edit."
+IDLE_HINT = "Hover a cell to read it, click it to pin it, or pick a tool to edit."
+#: The notice while a cell is pinned with no tool armed (row U77): which cell, and how to let it go.
+PINNED_HINT = "Cell {label} is pinned. Esc or a click on empty space lets it go."
 ENTRY_KEY = "_tr_viewer_edit_btn"
 ENTRY_TEXT = "Edit in All-Well…"
 ENTRY_TIP = "Open this field in the editor, at this frame"
@@ -621,7 +624,9 @@ class TrackEditor(QDialog):
             self._notice.setSeverity(severity)
         if not armed:
             self._prompt = ""
-        self._notice.setMessage("", (self._prompt or tools._prompt()) if armed else IDLE_HINT)
+        pinned = 0 if armed or tools is None else tools.nav.focus_label()
+        idle = PINNED_HINT.format(label=pinned) if pinned else IDLE_HINT
+        self._notice.setMessage("", (self._prompt or tools._prompt()) if armed else idle)
 
     def merge_sentence(self) -> str:
         """What a Merge waiting for its confirmation does, from the links as they are: the cells it merges, into which, and

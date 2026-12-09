@@ -18211,7 +18211,12 @@ middle frame, as wide as it (`widgets.notice.Notice`, `TrackEditor.notice()`): w
 with `TrackEditor.set_message`), or, when something waits on a confirmation (a Merge, a Swap, a Link that would cut a link), the question in the attention tone
 with the notice's one button, *Confirm* (`EditorTools.confirm_button`, key Enter), and the words *Esc cancels* (`editor_tools_compute.CONFIRM_WORDS`); the merge
 sentence is said there once. With no tool armed and nothing waiting it says, in the information tone, what to do next (`editor_view.IDLE_HINT`, *Hover a
-cell to read it, or pick a tool to edit.*: with no tool armed a click on a picture edits nothing, and hovering reads the cell in the inspector). It always shows,
+cell to read it, click it to pin it, or pick a tool to edit.*), and while a cell is pinned, which cell and how to let it go
+(`editor_view.PINNED_HINT`). **Pinning a cell.** With no tool armed a click on a cell edits nothing: it pins the cell
+(`EditorTools._pin`, `Navigator.pin`), making it the navigator's focus, the one a jump sets, so the inspector and the strip go on
+reading it (its relatives ringed in the side frames) wherever the pointer then moves; the hover reads a cell only while nothing is
+pinned. A click on empty space, Esc (after Esc has cancelled whatever waits and disarmed the armed tool), a tool's click on a cell
+or another frame lets it go. It always shows,
 and it is held at two lines whatever it says (`Notice.set_line_limit`: a longer sentence is elided, `widgets.notice.elide_lines`, with the whole in its
 tooltip), so the middle frame and its canvas are the same rectangle idle, with a tool armed and with a question waiting, and nothing under the notice moves
 when a sentence grows or a tool is armed (`MiddleFrame.notice_height` is the notice's held height and the gap under it, which `StripBox` leaves above every

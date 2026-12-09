@@ -12,6 +12,8 @@ rows where the file is.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read  # noqa: E402
+
 from types import SimpleNamespace
 
 import pytest
@@ -495,7 +497,7 @@ def test_it_opens_on_one_timepoint_not_all_of_them(tab):
     assert rctl.timepoints_for(tab.ctx) == [24.0], (
         "the picker seeded with something other than the shared focus timepoint"
     )
-    assert tab.w("_response_tp_button").text() == "Timepoints: 1 of 4"
+    assert as_read(tab.w("_response_tp_button")) == "Timepoints: 1 of 4 ›"
 
 
 def test_a_plate_with_no_timepoint_field_still_has_a_timepoint_to_draw(tab):
@@ -525,7 +527,7 @@ def test_a_plate_with_no_timepoint_field_still_has_a_timepoint_to_draw(tab):
     assert rctl.timepoints_for(tab.ctx) == [0.0], (
         "the picker offered no timepoint on a plate whose points are all at 0.0"
     )
-    assert tab.w("_response_tp_button").text() == "Timepoints: all 1"
+    assert as_read(tab.w("_response_tp_button")) == "Timepoints: all 1 ›"
     assert tab.ax.has_data(), "the figure is empty on a plate that has data"
 
 
@@ -587,12 +589,12 @@ def test_the_button_says_how_many_of_how_many(tab):
     _load(tab, variable, {"A01": "v0"}, [("a", ["A01"])],
           timepoints=(0.0, 24.0, 48.0))
     rctl.redraw_response(tab.ctx)
-    assert tab.w("_response_tp_button").text() == "Timepoints: 1 of 3"
+    assert as_read(tab.w("_response_tp_button")) == "Timepoints: 1 of 3 ›"
 
     tab.ctx.state.feature_slice("response").tp_selections = {
         "0": True, "24": True, "48": True}
     rctl.update_timepoint_button(tab.ctx)
-    assert tab.w("_response_tp_button").text() == "Timepoints: all 3"
+    assert as_read(tab.w("_response_tp_button")) == "Timepoints: all 3 ›"
 
 
 def test_the_shared_focus_timepoint_is_never_written(tab):
@@ -643,7 +645,7 @@ def test_turning_every_timepoint_off_is_a_choice_and_is_left_alone(tab):
 
     rctl.redraw_response(tab.ctx)
     assert rctl.timepoints_for(tab.ctx) == []
-    assert tab.w("_response_tp_button").text() == "Timepoints: 0 of 2"
+    assert as_read(tab.w("_response_tp_button")) == "Timepoints: 0 of 2 ›"
 
 
 def test_a_timepoint_the_new_dataset_lacks_is_dropped_from_the_selection(tab):
@@ -1909,7 +1911,7 @@ def test_two_variables_can_be_one_series(tab):
     assert all(len(c.points) == 2 for c in data.curves)
     # And the button says what the figure is split by, which is the only place
     # that says so once the menu is closed.
-    assert tab.w("_response_series_btn").text() == "Series: Cell line · RNA"
+    assert as_read(tab.w("_response_series_btn")) == "Series: Cell line · RNA ›"
 
 
 def test_the_series_order_is_the_order_they_were_ticked(tab):

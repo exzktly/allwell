@@ -12,6 +12,8 @@ file's first test fails on a page whose buttons press nothing.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import pytest
 from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QToolButton
 
@@ -119,11 +121,11 @@ def test_multivariate_features_is_the_one_multi_select_and_a_tick_reaches_the_ma
     target = next(i for i, k in enumerate(keys) if k not in before)
     boxes[target].setChecked(True)
     assert st.feature_cols == [k for k in keys if k in before or k == keys[target]]
-    assert features.text() == f"Features: {len(st.feature_cols)} of {len(keys)} ›"
+    assert as_read(features) == f"Features: {len(st.feature_cols)} of {len(keys)} ›"
     picker.none_button.click()
-    assert st.feature_cols == [] and features.text() == "Features: None ›"
+    assert st.feature_cols == [] and as_read(features) == "Features: None ›"
     picker.all_button.click()
-    assert st.feature_cols == keys and features.text() == "Features: All ›"
+    assert st.feature_cols == keys and as_read(features) == "Features: All ›"
 
 
 # ── a control inside the page reaches the state the plot is drawn from ────────

@@ -49,6 +49,7 @@ from __future__ import annotations
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
+    "test_a_band_summary_stands_level.py": "a picker's summary button the same height and level as a panel's on the band, measured in geometry under the theme",
     "test_tracking_fits_a_phone.py": "the Tracking page's Controls sheet, track viewer, notices, return surfaces and figures at a phone's size, measured in geometry, upright and sideways",
     "test_a_narrow_field_says_its_text_is_cut.py": "a narrow combo drawn with an ellipsis and a header held at its label, measured in pixels and geometry",
     "test_alternate_rows_follow_the_theme.py": "a tree's alternating rows drawn in the theme's colour, measured in pixels",

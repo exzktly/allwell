@@ -4495,7 +4495,8 @@ offered yet.
   drive is what every tab plots (see below).
 - **Controls band** — the row directly above the plot canvas: what is shown on
   the left (channel, property, timepoint, threshold, and buttons such as
-  `Fold change: vs DMSO ›` that read a choice and open its options), and on the
+  *Fold change* that read a choice and open its options), each with its name
+  above it, and on the
   right the same group on every page: **Data | Appearance | Detail | Share**.
 - **Inspector** — the column that opens at the right of the page when you press
   **Data**, **Appearance** or **Detail**, or one of the band's `›` buttons. Everything that
@@ -4757,8 +4758,9 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   layout this is the controls band itself, above the plot, and its `›` rows
   open here; in phone layout the band is a list in the panel.
 
-A band button that ends in **›** reads its current choice — `Fold change: vs
-DMSO ›`, `Color & split: Dose · none ›` — and opens that choice's options as a
+A band button that ends in **›** reads its current choice under the setting's
+name — *Fold change* over `vs DMSO ›`, *Color & split* over `Dose · none ›` —
+and opens that choice's options as a
 page of the inspector. Press it again, or **‹**, to leave the page. Picking
 several of a list (timepoints, series, fields of view, gates) is always the same
 page: each item a row with its name on the left and a small tick box on the
@@ -5594,8 +5596,8 @@ per-cell distribution, or a **histogram** of it.
     **beeswarm** / **violin** / **histogram** it pools every cell across the set
     into a single distribution. Enabled once ≥1 replicate set is active.
   - **Error Band** (SEM / SD) and **Spread** (FOV) — the same app-wide toggles
-    as on Line Graphs; the row reads what is in force, e.g.
-    `Statistics: SEM · per well ›`.
+    as on Line Graphs; the row, captioned *Statistics*, reads what is in force,
+    e.g. `SEM · per well ›`.
 - **Controls** (the **Display** menu gathers the view options):
   - **Grouping** — how bars are grouped (default *Well*; a replicate set groups
     its members).

@@ -36,10 +36,7 @@ from ui.controls import spec as k
 from ui.controls.binding import Binder, Bound
 from ui.controls.spec import ControlSpec, Option
 from widgets.labeled_combo import LabeledComboBox
-from widgets.list_row import literal_ampersands
-
-#: What ends a page row (``review.core.inspector_panels.CHEVRON``, spelled here: ui/ may not import a pane).
-CHEVRON = "›"
+from widgets.summary_button import set_summary
 
 
 # ── adapters: how the binder drives each kind ────────────────────────────────
@@ -295,7 +292,8 @@ class _FitPlaceholder(QObject):
 
 
 class _PageRowAdapter:
-    """A row reading ``Label: summary ›``; its value is its summary, and pressing it is its command."""
+    """A row that opens a page: its label and its summary kept apart (``widgets.summary_button``); its value is its
+    summary, and pressing it is its command."""
 
     def __init__(self, btn: QToolButton, label: str) -> None:
         self.w = btn
@@ -310,10 +308,9 @@ class _PageRowAdapter:
 
     def set_value(self, summary) -> None:
         self._summary = str(summary or "")
-        text = (f"{self._label}: {self._summary} {CHEVRON}" if self._summary else f"{self._label} {CHEVRON}")
-        text = literal_ampersands(text)
-        if self.w.text() != text:
-            self.w.setText(text)
+        # Kept as a caption and a value (``widgets.summary_button``): the band draws the caption above the button, an
+        # inspector page or the phone's sheet in a column of its own (design tracker P12).
+        set_summary(self.w, self._label, self._summary)
 
     def shown(self) -> str:
         return self._summary

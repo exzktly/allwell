@@ -17,6 +17,8 @@ and fails here.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import pytest
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import (
@@ -122,7 +124,7 @@ def test_every_scope_control_is_a_row_with_its_label_in_one_column(qtbot):
     # The label left the control: the combo paints only its value, the
     # button's own text is untouched (pages rewrite it) but painted as value.
     assert w["prop"]._painted_text() == "Mean Intensity"
-    assert w["tp"].text() == "Timepoints: 1 of 3"
+    assert as_read(w["tp"]) == "Timepoints: 1 of 3"
     # The hint is a caption at the top of Data, not a row of its own.
     assert form.hints() == [w["hint"]] and w["hint"].wordWrap()
 
@@ -182,7 +184,7 @@ def test_the_form_is_the_data_tab_panel_rows_are_rows_and_a_tab_s_root_is_not_in
 
     painter = painter_of(w["fold"])
     assert painter is not None and painter.parts(w["fold"]) == ("", "vs DMSO")
-    assert w["fold"].text() == "Fold change: vs DMSO ›"
+    assert as_read(w["fold"]) == "Fold change: vs DMSO ›"
     bare = painter_of(w["fit"])
     assert bare is not None and bare.parts(w["fit"]) == ("", "")
     # The tabs above the form say "Data"; the form does not say it again.
@@ -284,7 +286,7 @@ def test_the_shared_builders_declare_their_role(qtbot):
     cmd, _m = make_action_menu_button("Save ▾", host)
     prop = make_style_button(SimpleNamespace(figures=None), host, "bar")
     assert section_of_action(root) == "Parked" and root.text() == "Display"
-    assert section_of_action(row) == "Data" and row.text() == "Fold change: vs DMSO ›"
+    assert section_of_action(row) == "Data" and as_read(row) == "Fold change: vs DMSO ›"
     assert section_of_action(cmd) == "Actions"
     assert prop.property("sheetText") == "Style" and prop.text() == "Style"
     assert prop.property("bandRole") == "style" and cmd.property("bandRole") == "action"

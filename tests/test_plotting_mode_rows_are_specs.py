@@ -7,6 +7,8 @@ when it was changed elsewhere — and the page is built when the row opens and d
 
 from __future__ import annotations
 
+from tests._summary_text import as_read  # noqa: E402
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -45,11 +47,11 @@ def test_the_observations_row_writes_the_state_and_follows_it(band_ctx):
     assert [seg.segmentText(i) for i in range(seg.count())] == [OBSERVATION_LABELS[CELLS], OBSERVATION_LABELS[NANOWELLS]]
     seg.setCurrentByData(NANOWELLS)
     assert ctx.state.plot.observations == NANOWELLS
-    assert row.text() == f"Observations: {OBSERVATION_LABELS[NANOWELLS]} ›"
+    assert as_read(row) == f"Observations: {OBSERVATION_LABELS[NANOWELLS]} ›"
 
     ctx.state.plot.observations = CELLS                    # changed elsewhere (a restored view)
     ctx.widgets.get("_plotting_binder").refresh()
-    assert seg.currentData() == CELLS and row.text() == f"Observations: {OBSERVATION_LABELS[CELLS]} ›"
+    assert seg.currentData() == CELLS and as_read(row) == f"Observations: {OBSERVATION_LABELS[CELLS]} ›"
     svc.close(ctx)
 
 
@@ -67,7 +69,7 @@ def test_the_points_row_writes_through_the_pages_own_hook(band_ctx):
     assert [seg.segmentText(i) for i in range(seg.count())] == ["Each observation", "Per well"]
     seg.setCurrentByData("aggregate")
     assert calls == ["aggregate"] and ctx.state.scatter.mode == "aggregate"
-    assert row.text() == "Points: Per well ›"
+    assert as_read(row) == "Points: Per well ›" and row.text() == "Per well ›"
 
 
 def test_the_mode_page_is_deleted_when_it_leaves(band_ctx):

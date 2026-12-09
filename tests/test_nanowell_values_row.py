@@ -12,6 +12,8 @@ what the inspector shows is read back.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -66,9 +68,9 @@ def test_the_display_tab_holds_the_one_display_range_row(page, qtbot):  # noqa: 
     assert panel is not None and panel.root and panel.tab == "appearance"
     rng = page.widgets.get("_nw_display_range_btn")
     assert panel.content.isAncestorOf(rng)
-    assert rng.text() == "Display range: auto ›"
+    assert as_read(rng) == "Display range: auto ›"
     assert svc.open_tab(page, "appearance")
     qtbot.mouseClick(rng, Qt.LeftButton)
     assert svc.is_showing(page, page.widgets.get("_nw_range_page"))
     nwc.set_display_range(page, 2.0, 50.0)
-    assert rng.text() == "Display range: 2–50 ›"
+    assert as_read(rng) == "Display range: 2–50 ›"

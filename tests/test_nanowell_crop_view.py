@@ -10,6 +10,8 @@ what is checked is read back from the figures' artists.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read  # noqa: E402
+
 import numpy as np
 import pytest
 
@@ -152,7 +154,7 @@ def test_the_pop_out_has_its_own_controls_and_each_changes_what_it_draws(page, q
     nwc.set_display_range(page, 2.0, 50.0)
     qtbot.waitUntil(lambda: len(_images(page, "_nw_popout_fig")) == 2, timeout=10000)
     assert [im.get_clim() for im in _images(page, "_nw_popout_fig")] == [(2.0, 50.0), (2.0, 50.0)]
-    assert page.widgets.get("_nw_display_range_btn").text() == "Display range: 2–50 ›"
+    assert as_read(page.widgets.get("_nw_display_range_btn")) == "Display range: 2–50 ›"
     page.widgets.get("_nw_popout_labels_box").click()
     assert st.popout_labels is True and sorted(_popout_texts(page, "nw-crop-title")) == ["t_a · 5 h", "t_c · 0 h"]
     window.hide()

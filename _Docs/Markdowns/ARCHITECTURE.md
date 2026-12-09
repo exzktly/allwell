@@ -680,16 +680,33 @@ of four kinds. The **root of a tab** (`root=True`) is the page's one panel of
 display options, the top of the inspector's **Appearance** tab; its button is
 kept out of the band's row (the band's tab group opens the tab) as the handle
 the tab is found by. A **Data panel** (`tab="data"`) keeps a button in the
-band that reads its current value and ends in a chevron — `Fold change: vs DMSO
-›` — and shows its panel as a page; pressing it again leaves the page. An
+band that summarises its setting and shows its panel as a page; pressing it
+again leaves the page. A summary is a caption and a value kept apart
+(`widgets/summary_button.set_summary`, read back with `summary_of`): the button
+reads the value and a chevron (`vs DMSO ›`), its accessible name the whole
+`Fold change: vs DMSO`, and the desk band draws the caption above it in the
+label role (`widgets/control_band.SummaryGroup`), as it does every other band
+control's label. A setting with no one value to show reads its name on the
+button (`Fit ›`) with no caption above it. The group is shown and hidden with
+the control it holds, so a control a page hides leaves no empty slot at the
+band's left, and it holds the button to the band's row height
+(`ControlBand.ROW_H`), so a picker's face (a push button) stands level with a
+panel's (a tool button). No host parses a button's text into
+caption and value; a producer that writes the old one-string form by hand fails
+`tests/test_a_summary_keeps_its_caption_apart.py`, whose one exemption is the
+Nanowells status line, whose chips state the conditions applied to the figure
+rather than offer a setting. An
 **Appearance panel that is not the root** (Brightness, Colours) is a row of the
 Appearance tab, which the page adds to its root panel's layout with
 `as_display_row`. On a page of the inspector — the desk's column and the phone's
 Controls sheet alike — a row that opens a page is the design's **list row**
 (`widgets/list_row.make_list_row`): no button face, its title on the left, its
 current value on the right in the secondary ink, then ›, a hairline under it,
-and the whole row taking the press. The button keeps its text
-(`Fold change: vs DMSO ›`) and its signals; only its painting changes. A button
+and the whole row taking the press. The button keeps its text and
+its signals; only its painting changes, and it paints the caption and value its
+summary holds. While a host draws a summary button in a column of its own (a list
+row, or the phone sheet's value beside its label column), the band's caption
+above it stands down. A button
 that *acts* rather than opens a page and says what it does on a second line (the
 Nanowells Layers page's *Show as* presets) is a **two-line row**
 (`widgets/list_row.make_two_line_row`): its name, then the description in small
@@ -777,7 +794,7 @@ computed values are shown — layout, axes and scale, colour encoding, ranges,
 overlays, highlighting, brightness, and the figure's export look. The
 error band's statistic and its replicate unit are Data on every page that draws
 a band: `review/core/statistics_panel` builds the one
-**Statistics** row (`Statistics: SEM · per well ›`) holding the two shared specs of
+**Statistics** row (captioned *Statistics*, reading `SEM · per well ›`) holding the two shared specs of
 `review/core/statistics_specs.py` — *Error band* (a segmented control, *SEM* | *SD*,
 bound to `use_sem`) and *Spread across FOVs* (a switch, bound to
 `use_fov_replicates`) — rendered on the host page's own binder, whose store resolves

@@ -14,6 +14,8 @@ drawn from. Each range is chosen so that it and the percentile scale it replaces
 
 from __future__ import annotations
 
+from tests._summary_text import as_read  # noqa: E402
+
 import numpy as np
 import pytest
 
@@ -63,7 +65,7 @@ def test_a_range_typed_on_the_display_tab_draws_the_strip_and_the_pop_out_on_it(
     assert _clims(page, "_nw_strip_fig") == [(2.0, 50.0), (2.0, 50.0)]
     assert _clims(page, "_nw_popout_fig") == [(2.0, 50.0), (2.0, 50.0)]
     assert window.isVisible()
-    assert page.widgets.get("_nw_display_range_btn").text() == "Display range: 2–50 ›"
+    assert as_read(page.widgets.get("_nw_display_range_btn")) == "Display range: 2–50 ›"
     caption = [t.get_text() for t in page.widgets.get("_nw_popout_fig").texts if t.get_gid() == "nw-crop-grid-caption"]
     assert "every panel on the display range 2 to 50" in caption[0]
 
@@ -75,7 +77,7 @@ def test_auto_gives_the_pictures_back_their_own_scale(page, qtbot, known_crops):
     assert _clims(page, "_nw_strip_fig") != before
     qtbot.mouseClick(page.widgets.get("_nw_range_auto_btn"), Qt.LeftButton)
     assert _clims(page, "_nw_strip_fig") == before
-    assert page.widgets.get("_nw_display_range_btn").text() == "Display range: auto ›"
+    assert as_read(page.widgets.get("_nw_display_range_btn")) == "Display range: auto ›"
     assert (page.widgets.get("_nw_range_lo_edit").text(), page.widgets.get("_nw_range_hi_edit").text()) == ("", "")
 
 
@@ -107,7 +109,7 @@ def test_a_range_set_on_the_page_is_kept_for_every_render_until_changed_here(pag
     _click_dot(qtbot, page, ("A01", 1, 0))
     nwc.redraw(page)
     assert _clims(page, "_nw_strip_fig") == [(4.0, 40.0), (4.0, 40.0)]
-    assert page.widgets.get("_nw_display_range_btn").text() == "Display range: 4–40 ›"
+    assert as_read(page.widgets.get("_nw_display_range_btn")) == "Display range: 4–40 ›"
 
 
 def test_the_range_is_kept_with_the_page_s_settings():
@@ -205,7 +207,7 @@ def test_each_image_channel_keeps_its_own_range(page, qtbot, known_crops):  # no
     assert st.data.image_channels, "the fixture needs a fluorescence channel to switch to"
     _set_range(qtbot, page, "_nw_display_range_btn", "4", "40")
     nwc.set_image_channel(page, st.data.image_channels[0])
-    assert nwc.display_range(page) is None and page.widgets.get("_nw_display_range_btn").text() == "Display range: auto ›"
+    assert nwc.display_range(page) is None and as_read(page.widgets.get("_nw_display_range_btn")) == "Display range: auto ›"
     nwc.set_image_channel(page, "")
     assert nwc.display_range(page) == (4.0, 40.0)
     qtbot.waitUntil(lambda: len(_images(page, "_nw_strip_fig")) == 2, timeout=10000)

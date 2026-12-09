@@ -4,6 +4,8 @@ and what a dialog returns is read from the state. Each is opened with ``show()``
 
 from __future__ import annotations
 
+from tests._summary_text import as_read  # noqa: E402
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -270,4 +272,5 @@ def test_bar_timepoint_picker_is_bound_and_keeps_its_face(qtbot, mini_dataset):
     assert button.checkedData() == ["0", "24"]
     button.setCheckedData(["6"])                            # a tick reaches the dict, through the store
     assert sels == {"0": False, "6": True, "24": False}
-    assert button.text() == "Timepoints: 1 of 3"            # no chevron: the page words the whole face
+    assert as_read(button) == "Timepoints: 1 of 3 ›"        # the caption above the button, the value and its chevron in it
+    assert button.text() == "1 of 3 ›"

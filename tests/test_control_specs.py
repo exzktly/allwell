@@ -17,6 +17,7 @@ from ui.controls import spec as k  # noqa: E402
 from ui.controls.binding import REASON_PROPERTY, Binder, MappingStore, bound_of  # noqa: E402
 from ui.controls.build import render_band, render_foot, render_form, render_rows  # noqa: E402
 from ui.controls.spec import ControlSpec, Option, Placement  # noqa: E402
+from widgets.summary_button import summary_of  # noqa: E402
 
 
 def _choice(**kw):
@@ -157,10 +158,10 @@ def test_a_page_row_reads_its_summary_and_opens_its_page(qapp):
     built = render_rows(host, [spec], binder)
     binder.refresh()
     w = built["features"].widget
-    assert w.text() == "Features: 3 of 12 ›"
+    assert summary_of(w) == ("Features", "3 of 12") and w.text() == "3 of 12 ›"
     store.values["features"] = 4
     binder.refresh()
-    assert w.text() == "Features: 4 of 12 ›"
+    assert summary_of(w) == ("Features", "4 of 12") and w.text() == "4 of 12 ›"
     w.click()
     assert opened == [1]
 

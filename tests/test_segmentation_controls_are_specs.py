@@ -5,6 +5,8 @@ rule 3): the user's choice reaches ``ReviewImageState`` and redraws, and a state
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -66,7 +68,7 @@ def test_the_stage_is_chosen_through_the_renderer_and_read_from_the_state(panel)
     ctx.state.review_image.image_source = "flatfield"     # set elsewhere
     ctx.widgets.get("_review_image_binder").refresh()
     assert seg.currentData() == "flatfield"
-    assert ctx.widgets.get("_review_image_stage_btn").text().startswith("Stage: Flat-field")
+    assert as_read(ctx.widgets.get("_review_image_stage_btn")).startswith("Stage: Flat-field")
     # The page is the inspector's own: deleted when it leaves, not handed back to the band to outlive it.
     import shiboken6
     from PySide6.QtCore import QCoreApplication, QEvent

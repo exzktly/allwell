@@ -133,7 +133,7 @@ def test_a_gate_named_with_an_ampersand_is_written_whole_on_its_rows(page):
     button) wrong, and escaping the tooltip too would show ``A&&B`` on hover — both are read here."""
     from PySide6.QtWidgets import QApplication
 
-    from widgets.list_row import split_row_text
+    from widgets.summary_button import summary_of
 
     page.state.cell_gating.scatter_gates = [dict(GATE, name="A&B")]
     page.widgets.get("_nw_subset_edit_btn").click()
@@ -143,10 +143,10 @@ def test_a_gate_named_with_an_ampersand_is_written_whole_on_its_rows(page):
     row.field_cb.setCurrentIndex(row.field_cb.findData("gate"))
     row.at_cb.setCurrentIndex(row.at_cb.findData("any"))
     row.refresh_summary()
-    # The text the row is drawn from (a button doubles a literal "&"; ``split_row_text`` makes it single again, as the
-    # list-row painter does), and the text a plain button would draw.
-    assert split_row_text(row.summary.text())[1] == "inside “A&B”", row.summary.text()
-    assert row.summary.text().replace("&&", "&") == f"{split_row_text(row.summary.text())[0]}: inside “A&B” ›", \
+    # The rule kept whole as the row's value (``widgets.summary_button``; the list row draws it from there), and the
+    # button's own text, which a plain button would draw, with the "&" doubled so it reads no shortcut mark.
+    assert summary_of(row.summary)[1] == "inside “A&B”", row.summary.text()
+    assert row.summary.text() == "inside “A&&B” ›", \
         f"the summary's text {row.summary.text()!r} carries a lone '&', which a button reads as a shortcut"
     assert "&&" not in row.summary.toolTip() and "inside “A&B”" in row.summary.toolTip()
 

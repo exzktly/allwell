@@ -473,7 +473,7 @@ def test_two_cells_picked_for_merge_show_both_areas_and_the_merged_area_which_is
     assert isinstance(pair, ic.PairState) and pair.mode == "Merge"
     assert [(c.label, c.area, c.parent_after) for c in pair.columns] == [(7, "25", ""), (8, "25", "")]
     assert pair.merged_area == "50" and rig.inspector.value_text("Merged area (px)") == "50"
-    assert pair.sentence == "Merging makes cells 7 and 8 one cell, 7, of 50 px, with no parent and no daughter."
+    assert pair.sentence == "Merging makes cells 7 and 8 one cell, 7, of 50\u00a0px, with no parent and no daughter."
     rig.qtbot.mouseClick(rig.editor.tools().confirm_button(), Qt.LeftButton)
     rig.qtbot.waitUntil(lambda: int((rig.effective(5) == 7).sum()) == 50, timeout=10000)   # the merged cell has the shown pixels
 

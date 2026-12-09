@@ -455,6 +455,8 @@ def build_cell(
 # ── the frame as a whole ────────────────────────────────────────────────────────────────────────────────────
 
 NO_EDITS = "No edits in this window yet."
+#: The no-break space that keeps a number with its unit in a sentence that wraps.
+NBSP = "\u00a0"
 #: The problem rows' labels: each is plural and names what it counts. The first two count cells; *Divisions ahead* counts
 #: division events (a mother where she divides, ``problem_search_compute``'s division search) from this frame on, not the
 #: cells in a division the link-state row above counts (row U81).
@@ -590,5 +592,6 @@ def build_pair(
     if mode == tc.MERGE:
         merged = format_number(float(merged_pixels), WHOLE)
         names = f"{', '.join(str(v) for v in labels[:-1])} and {labels[-1]}"
-        sentence = f"Merging makes cells {names} one cell, {labels[0]}, of {merged} px, with no parent and no daughter."
+        # A no-break space holds the area to its unit, so a wrap never leaves "of 1302" over "px" (row U82).
+        sentence = f"Merging makes cells {names} one cell, {labels[0]}, of {merged}{NBSP}px, with no parent and no daughter."
     return PairState(mode, str(timepoint), tuple(columns), merged, sentence)

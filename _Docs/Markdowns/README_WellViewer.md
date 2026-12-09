@@ -8376,7 +8376,7 @@ row with its color's square (press the state's name to go to the first of them, 
 lost since the previous frame, under *Lost after 01h30m* (the previous frame's time), each a button (*cell 7*, with the ghost's dashed square) that steps back to that cell; how many cells with no parent,
 cells with no daughter and divisions lie from here to the end of the field (the jumps at the foot of the inspector go to them); and how many edits you have
 made and that they are saved. Every count stands at the right edge of the column. With two cells
-picked for **Swap parents** it shows each cell's parent now and after the swap; for **Merge**, both areas and the area of the merged cell.
+picked for **Swap parents** it shows each cell's parent now and after the swap; for **Merge**, both areas and the area of the merged cell. Each picked cell has its own block of rows under its name (*Cell 32*: state, track, area, parent), so the view fits the column whole however many cells a merge takes.
 
 **Undo** (Ctrl+Z, or the toolbar's arrow) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) walk back and forward through what you saved in this window, one edit at a
 time; a new edit clears Redo. Every edit is checked before it is saved: if it cannot apply, a message says `Not saved:` and

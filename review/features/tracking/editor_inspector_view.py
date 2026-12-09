@@ -98,6 +98,8 @@ INSPECTOR_NAME, CHIP_NAME = "TrackEditorInspector", "TrackEditorInspectorLink"
 NEXT_NAME, SUMMARY_NAME = "InspectorNext", "InspectorSummary"
 COPY_NAME, MORE_NAME = "TrackEditorInspectorCopy", "TrackEditorInspectorMore"
 COUNT_PREFIX, UNDO_PREFIX, CHIP_PREFIX, LOST_PREFIX = "InspectorCount_", "InspectorUndo_", "InspectorChip_", "InspectorLost_"
+#: The name over each picked cell's block of rows in the two-cell view: ``InspectorPairHead_<label>`` (row U82).
+PAIR_HEAD_PREFIX = "InspectorPairHead_"
 #: The object name of a folded section's summary on its header, and of an entry of the key under the link-state rows.
 SUMMARY_VALUE_NAME, KEY_PREFIX = "InspectorSectionSummary", "InspectorKey_"
 
@@ -663,7 +665,10 @@ class CellInspector(QWidget):
     def _build_pair(self, lay: QVBoxLayout, pair: ic.PairState) -> None:
         self._heading.setText(f"{pair.mode} · {len(pair.columns)} cells")
         lay.addWidget(self._label(pair.sentence, "help", wrap=True))
-        # The Properties panel's grid, with one value column per cell beside the dock's label column.
+        # The Properties panel's grid as it is (the dock's label column and one value column), one block of rows per cell
+        # under the cell's name (row U82). A column per cell beside the label column did not fit the 280 px column: two
+        # parents (``30 @ 01h30m``, which never wraps, row U63) and the label column were 312 px wide, so the page was cut
+        # off on the right.
         grid = self._section(lay, "The two cells")
         swap = pair.mode == tc.SWAP
         rows = [("State", lambda c: states.WORDS[c.link_state]),
@@ -672,14 +677,14 @@ class CellInspector(QWidget):
                 ("Parent now", lambda c: c.parent_now)]
         if swap:
             rows.append(("Parent after", lambda c: c.parent_after))
-        for k, column in enumerate(pair.columns, start=1):
-            grid.setColumnStretch(k, 1)
+        for k, column in enumerate(pair.columns):
             head = self._label(f"Cell {column.label}", "label")
-            head.setAlignment(VALUE_ALIGN)
-            grid.addWidget(head, 0, k)
-        for r, (name, getter) in enumerate(rows, start=1):
-            self._caption(grid, r, name)
-            for k, column in enumerate(pair.columns, start=1):
+            head.setObjectName(PAIR_HEAD_PREFIX + str(column.label))
+            head.setAlignment(Qt.AlignLeft | Qt.AlignBottom)
+            self._full(grid, head)
+            if k:                                                    # a gap between one cell's block and the next's
+                grid.setRowMinimumHeight(grid.getItemPosition(grid.indexOf(head))[0], control_row_height() + theme.Spacing.sm)
+            for name, getter in rows:
                 text = getter(column)
                 # A state is words, not a number: it keeps the body role, at the same right edge. A parent is one phrase,
                 # ``2 @ 01h30m``, never broken between its cell and its time (row U63): it does not wrap.
@@ -689,7 +694,7 @@ class CellInspector(QWidget):
                 if text == ic.NOT_MEASURED:
                     _quiet(value)
                 self._values[f"{name}:{column.label}"] = value
-                grid.addWidget(value, r, k)
+                self._row(grid, name, value)
         if not swap:
             grid = self._section(lay, "Merged cell")
             self._row(grid, "Area (px)", self._value("Merged area (px)", pair.merged_area))

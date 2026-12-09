@@ -18326,7 +18326,7 @@ The **cell inspector** is a 280 px column (`ui.theme.Metrics.cell_inspector_w`) 
 the editor's own navigator and history. `inspector_compute.py` (Qt-free) assembles three states from hand-passable inputs: `SummaryState` (nothing
 picked: the frame's cell counts per link state, the problems from here to the end of the field, lost cells, the edits made in this window and
 whether they are saved), `CellState` (identity, lineage as `Chip`s, the measurements as `Measure` lines, the status words, the edits to the
-cell as `EditLine`s) and `PairState` (Swap: each cell's parent now and after; Merge: both areas and the merged area). `_inspector_reads.py`
+cell as `EditLine`s) and `PairState` (Swap: each cell's parent now and after; Merge: both areas and the merged area). The view draws a pair as one block of the Properties grid's rows per cell under the cell's name (`CellInspector._build_pair`, `PAIR_HEAD_PREFIX`), not a value column per cell: a parent (`30 @ 01h30m`) never wraps, and two of them beside the dock's label column made the page 312 px wide in the 280 px column, cutting the second cell off; the merge sentence joins the area to its unit with a no-break space (`inspector_compute.NBSP`), so a wrap never leaves the number over `px`. `_inspector_reads.py`
 holds the one read, `read_frame_rows`, which loads the effective rows of one field-frame and lays the mask plan's own measurements
 (`MaskPlan.measured`) over them, so a reshaped or created cell shows the area it was re-measured at whether or not the row cache has been
 re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A measured value is

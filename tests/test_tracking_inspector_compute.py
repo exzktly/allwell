@@ -319,7 +319,7 @@ def test_a_merge_shows_both_areas_and_the_merged_area_which_is_the_pixels_of_the
     pair = _pair(tc.MERGE, [3, 4], rows, merged=56)
     assert [(c.label, c.area, c.parent_after) for c in pair.columns] == [(3, "25", ""), (4, "31", "")]
     assert pair.merged_area == "56"
-    assert pair.sentence == "Merging makes cells 3 and 4 one cell, 3, of 56 px, with no parent and no daughter."
+    assert pair.sentence == "Merging makes cells 3 and 4 one cell, 3, of 56\u00a0px, with no parent and no daughter."
     three = _pair(tc.MERGE, [3, 4, 1], rows, merged=90)
-    assert three.sentence.startswith("Merging makes cells 3, 4 and 1 one cell, 3, of 90 px")
+    assert three.sentence.startswith("Merging makes cells 3, 4 and 1 one cell, 3, of 90\u00a0px")
     assert [c.area for c in three.columns] == ["25", "31", "not measured"]

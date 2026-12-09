@@ -1,4 +1,4 @@
-"""Rows U67 to U70: the editor's messages follow the app's two standards, and its inspector the side-panel standard.
+"""Rows U67 to U70 and U82: the editor's messages follow the app's two standards, and its inspector the side-panel standard.
 
 What waits on the reader (an armed tool's next step, a Merge, a Swap or a Link override waiting for *Confirm*) is the one
 ``widgets.notice.Notice`` over the middle frame; with nothing armed it is a quiet hint of what to do next, and it always shows,
@@ -260,3 +260,113 @@ def _all_three_jumps_fit(page):
     page.qtbot.mouseClick(jumps[2], Qt.LeftButton)
     page.qtbot.waitUntil(lambda: nav.focus is not None, timeout=10000)
     assert nav.focus == (TP[7], 3)                                         # from 02h00m the next division: 3 divides at 03h30m
+
+
+# ── U82: the two-cell view fits the 280 px column ─────────────────────────────────────────────────────────────────────────
+
+
+def _hela_pair(mode: str, labels: tuple[int, ...]):
+    """The pair the HeLa render cut off: cells 32 and 33 at 02h00m, children of 30 and 31 at 01h30m, 671 and 632 px, merged
+    1303 px (a third cell, 34 of 29, for a merge of three). The sentences are ``inspector_compute.build_pair``'s."""
+    from review.features.tracking import inspector_compute as ic
+    from review.features.tracking import link_state_compute as states
+
+    parents = {32: "30 @ 01h30m", 33: "31 @ 01h30m", 34: "29 @ 01h30m"}
+    areas = {32: "671", 33: "632", 34: "702"}
+    swap = mode == tc.SWAP
+    after = {32: parents[33], 33: parents[32]}
+    columns = tuple(ic.PairColumn(n, n - 2, states.NEITHER, areas[n], parents[n], after[n] if swap else "") for n in labels)
+    if swap:
+        return ic.PairState(mode, "02h00m", columns, "", tc.swap_prompt(("001", "02h00m", 32), ("001", "02h00m", 33),
+                                                                        (("001", "01h30m", 30), ("001", "01h30m", 31))))
+    merged = str(sum(int(areas[n]) for n in labels))
+    names = f"{', '.join(str(n) for n in labels[:-1])} and {labels[-1]}"
+    return ic.PairState(mode, "02h00m", columns, merged, f"Merging makes cells {names} one cell, {labels[0]}, of "
+                                                         f"{merged}{ic.NBSP}px, with no parent and no daughter.")
+
+
+def _clipped(inspector) -> list[str]:
+    """Every label of the inspector's page that is cut off: past the right edge of the scroll area's viewport, narrower than
+    its one line, or shorter than its wrapped lines. Empty when everything is whole."""
+    from PySide6.QtWidgets import QScrollArea
+
+    scroll = inspector.findChild(QScrollArea)
+    viewport, page = scroll.viewport(), scroll.widget()
+    out = []
+    if page.width() > viewport.width():
+        out.append(f"the page is {page.width()} px in a {viewport.width()} px column")
+    for label in page.findChildren(QLabel):
+        if not label.isVisibleTo(inspector) or not label.text():
+            continue
+        right = label.mapTo(viewport, QPoint(label.width(), 0)).x()
+        if right > viewport.width():
+            out.append(f"{label.text()!r} ends at {right} of {viewport.width()}")
+        if label.wordWrap():
+            if label.heightForWidth(label.width()) > label.height():
+                out.append(f"{label.text()!r} needs {label.heightForWidth(label.width())} px, has {label.height()}")
+        elif label.fontMetrics().horizontalAdvance(label.text()) > label.width():
+            out.append(f"{label.text()!r} needs {label.fontMetrics().horizontalAdvance(label.text())} px, has {label.width()}")
+    return out
+
+
+@pytest.mark.parametrize("mode, labels", [(tc.MERGE, (32, 33)), (tc.MERGE, (32, 33, 34)), (tc.SWAP, (32, 33))])
+def test_the_two_cell_view_is_whole_in_the_280_px_column(qtbot, mode, labels):
+    """Under the app's style sheet, in the column's own width (``Metrics.cell_inspector_w``): every name, value and sentence
+    of the view is inside the column and whole. Before, a column per cell beside the label column made the page 312 px wide,
+    so Cell 33's column read 'Cell 3', 'Linke', '31 @ 01h30'."""
+    from review.features.tracking import editor_inspector_view as view
+
+    inspector = view.CellInspector(open_=True)
+    qtbot.addWidget(inspector)
+    inspector.resize(theme.Metrics.cell_inspector_w, 760)
+    inspector.show()
+    pair = _hela_pair(mode, labels)
+    inspector.show_pair(pair)
+    qtbot.wait(20)
+    assert _clipped(inspector) == []
+    for n, column in zip(labels, pair.columns):
+        assert inspector.value_text(f"Parent now:{n}") == column.parent_now
+        assert inspector.findChild(QLabel, view.PAIR_HEAD_PREFIX + str(n)).text() == f"Cell {n}"
+
+
+def test_the_merge_sentence_never_breaks_between_the_area_and_its_unit(qtbot):
+    """The sentence's area and ``px`` are joined by a no-break space: wrapped at the width where a plain space would leave
+    'of 1303' over 'px', the line breaks before the number instead."""
+    from PySide6.QtGui import QFontMetricsF, QTextLayout, QTextOption
+
+    sentence = _hela_pair(tc.MERGE, (32, 33)).sentence
+    font = QLabel().font()
+
+    def lines(text: str, width: float) -> list[str]:
+        layout = QTextLayout(text, font)
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WordWrap)
+        layout.setTextOption(option)
+        layout.beginLayout()
+        out = []
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(width)
+            out.append(text[line.textStart():line.textStart() + line.textLength()].strip())
+        layout.endLayout()
+        return out
+
+    width = QFontMetricsF(font).horizontalAdvance("Merging makes cells 32 and 33 one cell, 32, of 1303 ") + 1
+    plain = lines(sentence.replace("\u00a0", " "), width)
+    assert plain[0].endswith("of 1303")                   # the fixture is the case: a plain space breaks there
+    held = lines(sentence, width)
+    assert not any(line.endswith("1303") for line in held) and any("1303\u00a0px" in line for line in held), held
+
+
+def test_the_real_editor_s_merge_view_is_whole_in_its_column(page):
+    """The two-cell view of a real Merge (cells 3 and 4 at 02h00m), in the editor's own inspector column, themed."""
+    page.tool("Merge")
+    page.cell(20, 12)
+    page.cell(30, 12)
+    inspector = page.editor.cell_inspector
+    page.qtbot.waitUntil(lambda: inspector.heading_text() == "Merge · 2 cells", timeout=5000)
+    page.qtbot.wait(20)
+    assert inspector.width() == theme.Metrics.cell_inspector_w
+    assert _clipped(inspector) == []

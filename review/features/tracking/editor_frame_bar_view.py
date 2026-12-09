@@ -1,7 +1,7 @@
 """The editor's frame bar: step, scrub, read the frame number, jump to the cells that need an eye, and auto-advance.
 
 One row under the lineage band, as wide as the strip's column: the two step buttons (chevron icons), the readout
-``frame N of M`` and the slider (the shared styled slider), which runs to the column's right edge. The lineage band above
+``02h00m · 5 / 12`` (the frame's time and its place, in the number role, the words of the toolbar's frame chip) and the slider (the shared styled slider), which runs to the column's right edge. The lineage band above
 takes its x for each frame from this slider (``StyledSlider.value_x``), so the band's time axis is the slider's, and what lies
 left of the slider (the step buttons and the readout) is the band's gutter, where it writes its track ids. The readout is
 held at the width of the widest number the field can show, so stepping from frame 9 to 10 does not move the slider and with
@@ -28,6 +28,8 @@ import math
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem, QWidget
 
+from review.features.tracking import editor_header_compute as hc
+from review.features.tracking.editor_toolbar_view import fit_control
 from ui import buttons, text_roles, theme
 from widgets.overflow_row import OverflowRow
 from widgets.styled_slider import StyledSlider
@@ -39,9 +41,10 @@ JUMP_GROUP_NAME = "TrackEditorJumpGroup"
 JUMP_ROW_NAME = "TrackEditorJumpRow"
 
 
-def readout_words(index: int, count: int) -> str:
-    """What the readout says for frame *index* (zero-based) of *count*: nothing before a field is open."""
-    return "" if index < 0 or count == 0 else f"frame {index + 1} of {count}"
+def readout_words(index: int, count: int, timepoint: str | None = None) -> str:
+    """What the readout says for frame *index* (zero-based) of *count* at *timepoint*: the toolbar chip's words
+    (``editor_header_compute.frame_words``), nothing before a field is open."""
+    return "" if index < 0 or count == 0 else hc.frame_words(timepoint, index, count)
 
 
 class FrameBar(QWidget):
@@ -61,9 +64,10 @@ class FrameBar(QWidget):
         self.slider = StyledSlider(Qt.Horizontal, self)
         self.slider.setRange(0, 0)
         self.slider.valueChanged.connect(self.positionChosen)
-        self._readout = text_roles.help_text("", self)
-        lay.addWidget(self.back_button)
-        lay.addWidget(self.forward_button)
+        self._readout = text_roles.number("", self)
+        for step in (self.back_button, self.forward_button):
+            fit_control(step).setFixedWidth(theme.Metrics.control_h)
+            lay.addWidget(step)
         lay.addWidget(self._readout)
         lay.addWidget(self.slider, 1)
         self._end = QSpacerItem(0, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
@@ -170,8 +174,8 @@ class FrameBar(QWidget):
 
     # ── the frame ───────────────────────────────────────────────────────────────────────────────────────────
 
-    def set_position(self, index: int, count: int) -> None:
-        """Show frame *index* (zero-based) of *count*, without emitting."""
+    def set_position(self, index: int, count: int, timepoint: str | None = None) -> None:
+        """Show frame *index* (zero-based) of *count*, at *timepoint*, without emitting."""
         self.slider.blockSignals(True)
         self.slider.setRange(0, max(count - 1, 0))
         self.slider.setValue(max(index, 0))
@@ -179,9 +183,9 @@ class FrameBar(QWidget):
         self.back_button.setEnabled(index > 0)
         self.forward_button.setEnabled(0 <= index < count - 1)
         self._readout.ensurePolished()
-        widest = re.sub(r"\d", "8", readout_words(count - 1, count))
+        widest = re.sub(r"\d", "8", readout_words(count - 1, count, timepoint))
         self._readout.setMinimumWidth(self._readout.fontMetrics().horizontalAdvance(widest))
-        self._readout.setText(readout_words(index, count))
+        self._readout.setText(readout_words(index, count, timepoint))
         self._fit_end()
 
     def readout_text(self) -> str:

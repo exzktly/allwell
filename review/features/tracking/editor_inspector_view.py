@@ -39,16 +39,20 @@ summary of what it holds on its header, as the Properties panel's sections do (:
 
 **The look is the app's right-hand inspector's (row U35).** Nothing here is styled of its own: the column takes a docked
 panel's look (``widgets.docked_panel.take_docked_look``: the rail's ground, a hairline on the edge facing the strip); the header
-is the app inspector's (``widgets.inspector.Inspector``: the title in its ``role="heading"`` label, and a flat ``IconButton``
-where the inspector has its ✕); every group of rows is a ``CollapsibleSection`` at ``level=GROUP`` holding the Properties
+is the app inspector's (``widgets.inspector.Inspector``: the title in its ``role="heading"`` label; the column folds from the
+handle on its left edge, ``editor_layout_view.InspectorColumn``, not from a button in this header); every group of rows is a ``CollapsibleSection`` at ``level=GROUP`` holding the Properties
 panel's own label / value grid (``widgets.collapsible_section.dock_grid``: a ``Metrics.dock_label_w`` label column, each row as
 tall as a Properties row's field, ``control_row_height``); a link to a relative is a quiet button, each row's label above its
 links, which flow on one line across the card; and *Copy values* sits in a foot under the scrolling sections, at the right, in the ``OverflowRow`` the
 Properties panel's own commands sit in. A section a person folds stays folded while the
 page is rebuilt for the next cell.
 
-**Collapsing.** The header's panel button folds the column to the button and back; the choice is the app setting
-``tracking/editor_inspector_open`` (``core.app_settings``), the way the other GUI preferences are kept.
+**Collapsing.** The fold handle on the column's left edge (row U65) folds the inspector away and opens it again
+(:meth:`CellInspector.set_open`); folded it takes no width, and the handle stays at the window's right edge. The choice is the
+app setting ``tracking/editor_inspector_open`` (``core.app_settings``), the way the other GUI preferences are kept.
+
+**The title's line (row U49).** :meth:`CellInspector.set_title_baseline` puts the title's baseline at a given height, which the
+editor sets to the baseline of the middle frame's caption, so the inspector's title and the strip's captions read as one line.
 """
 
 from __future__ import annotations
@@ -76,7 +80,6 @@ from ui import buttons, text_roles, theme
 from widgets.collapsible_section import GROUP, CollapsibleSection, dock_grid
 from widgets.docked_panel import take_docked_look
 from widgets.flow_layout import FlowLayout
-from widgets.icon_button import IconButton
 from widgets.overflow_row import OverflowRow
 from widgets.settling_scroll_area import SettlingScrollArea
 from widgets.status_chip import DOT, StatusChip
@@ -95,7 +98,6 @@ SUMMARY_VALUE_NAME, KEY_PREFIX = "InspectorSectionSummary", "InspectorKey_"
 
 HOVERING = "Hovering"
 NOTHING_PICKED = "Nothing is picked. Hover a cell to read it, or click one with a tool armed."
-OPEN_TIP, CLOSE_TIP = "Show the cell inspector", "Hide the cell inspector"
 COPY_TEXT, COPY_TIP = "Copy values", "Copy this cell's identity and measurements to the clipboard."
 MORE_TITLE = ic.MORE_TITLE
 #: The text role a value or a count is drawn in, right-aligned so the digits of a column line up.
@@ -162,8 +164,8 @@ class CellInspector(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-        # The header is the app inspector's (``widgets.inspector.Inspector``): its title in the heading role at the left,
-        # and at the right one flat glyph button (an ``IconButton``), which folds the column where the inspector's closes it.
+        # The header is the app inspector's (``widgets.inspector.Inspector``): its title in the heading role. The column folds
+        # from the handle on its left edge (editor_layout_view.InspectorColumn), so the header holds no fold button.
         s = theme.Spacing
         self._head = QWidget(self)
         head = QHBoxLayout(self._head)
@@ -173,10 +175,8 @@ class CellInspector(QWidget):
         self._heading.setProperty("role", "heading")
         self._heading.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._heading.setTextFormat(Qt.PlainText)
-        self._toggle = IconButton("panel-right-close", self._head, tooltip=CLOSE_TIP)
-        self._toggle.clicked.connect(lambda _c=False: self.set_open(not self._open))
         head.addWidget(self._heading, 1)
-        head.addWidget(self._toggle)
+        self._head_lay = head
         root.addWidget(self._head)
         self._scroll = SettlingScrollArea(self)
         self._scroll.setWidgetResizable(True)
@@ -210,27 +210,36 @@ class CellInspector(QWidget):
         self.openChanged.emit(on)
 
     def _apply_open(self) -> None:
-        self._toggle.setIconName("panel-right-close" if self._open else "panel-right-open")
-        tip = CLOSE_TIP if self._open else OPEN_TIP
-        self._toggle.setToolTip(tip)
-        self._toggle.setAccessibleName(tip)
-        self._heading.setVisible(self._open)
+        self._head.setVisible(self._open)
         self._scroll.setVisible(self._open)
         self._sync_foot()
-        if self._open:
-            self.setMinimumWidth(theme.Metrics.cell_inspector_w)
-            self.setMaximumWidth(theme.Metrics.cell_inspector_w)
-        else:
-            width = theme.Metrics.icon_btn_w + 2 * theme.Spacing.sm
-            self.setMinimumWidth(width)
-            self.setMaximumWidth(width)
+        width = theme.Metrics.cell_inspector_w if self._open else 0     # folded: only the column's handle is left
+        self.setMinimumWidth(width)
+        self.setMaximumWidth(width)
 
     def _sync_foot(self) -> None:
         """The foot holds *Copy values*, which copies a cell: it is shown while the column is open on one."""
         self._foot.setVisible(self._open and isinstance(self._state, ic.CellState))
 
-    def toggle_button(self) -> QWidget:
-        return self._toggle
+    def set_title_baseline(self, y: float) -> None:
+        """Put the title's baseline *y* pixels below the inspector's top (row U49), by the header's top margin. A *y* the
+        header's own margin already passes leaves that margin."""
+        s = theme.Spacing
+        self._heading.ensurePolished()
+        top = int(round(y - self._heading.fontMetrics().ascent()))
+        top = max(top, 0)
+        margins = self._head_lay.contentsMargins()
+        if margins.top() != top:
+            self._head_lay.setContentsMargins(s.sm, top, s.sm, s.sm)
+
+    def title_baseline(self) -> int:
+        """Where the title's baseline is, from the inspector's top."""
+        return self._head.y() + self._heading.y() + self._heading.contentsRect().top() + self._label_text_top() + \
+            self._heading.fontMetrics().ascent()
+
+    def _label_text_top(self) -> int:
+        """The text's top inside the title label: it is vertically centred in the label's contents."""
+        return max((self._heading.contentsRect().height() - self._heading.fontMetrics().height()) // 2, 0)
 
     # ── what a test or a layout reads ───────────────────────────────────────────────────────────────────────
 
@@ -536,7 +545,7 @@ class CellInspector(QWidget):
     # ── the frame ───────────────────────────────────────────────────────────────────────────────────────────
 
     def _build_summary(self, lay: QVBoxLayout, s: ic.SummaryState) -> None:
-        self._heading.setText("Frame" if s.timepoint is None else f"Frame {s.frame} of {s.frames}")
+        self._heading.setText(ic.SUMMARY_HEADING)
         if s.timepoint is None:
             lay.addWidget(self._label("No frame is on show.", "help", wrap=True))
             return
@@ -561,7 +570,7 @@ class CellInspector(QWidget):
         for extra in s.extras:
             if extra.kind != lc.GHOST:                           # the ghost's entry is on the lost cells below
                 self._full(grid, self._key_entry(extra, side, dpr))
-        grid = self._section(lay, "Lost from the previous frame")
+        grid = self._section(lay, ic.lost_title(s))
         if s.lost:
             self._full(grid, self._lost(s, side, dpr))
         else:

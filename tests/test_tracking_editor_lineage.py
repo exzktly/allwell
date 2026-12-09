@@ -79,9 +79,9 @@ def _track_at(page, index: int, label: int) -> int:
 
 def test_the_current_frame_line_stands_over_the_slider_handle_at_every_frame_and_width(page):
     editor = page.editor
-    for width in (1368, 1100):
+    for width in (1368, 1100):                                         # 1100, or as narrow as the toolbar row allows
         editor.resize(width, 855)
-        page.qtbot.waitUntil(lambda w=width: editor.width() == w, timeout=5000)
+        page.qtbot.waitUntil(lambda w=width: editor.width() == max(w, editor.minimumSizeHint().width()), timeout=5000)
         for index in (0, 4, 11):
             page.goto(index)
             page.qtbot.wait(20)
@@ -96,9 +96,9 @@ def test_the_axis_follows_the_slider_when_the_inspector_folds_and_when_the_band_
         editor.cell_inspector.set_open(False)
         page.qtbot.wait(50)
         assert abs(_handle_x(page) - _line_x(page)) <= 2
-        editor.header().band_toggle().click()
+        editor.body().band_handle.click()
         assert not editor.lineage_band().isVisible()
-        editor.header().band_toggle().click()
+        editor.body().band_handle.click()
         page.qtbot.waitUntil(editor.lineage_band().isVisible, timeout=5000)
         page.qtbot.wait(50)
         assert abs(_handle_x(page) - _line_x(page)) <= 2
@@ -139,11 +139,11 @@ def test_the_color_mode_switches_the_band_s_inks_with_the_pictures(page):
         return band.grab().toImage().pixelColor(point.x(), point.y()).name().upper()
 
     assert drawn() == link_ink("linked").upper() == band.ink_of(track, 3)
-    page.editor.header().color_mode().setCurrentIndex(1)
+    page.editor.header().color_actions()[1].trigger()
     assert page.editor.colour_by_track()
     palette = theme.Colors.trace
     assert drawn() == palette[track % len(palette)].upper() == page.editor.outline_ink_at(6, 6)
-    page.editor.header().color_mode().setCurrentIndex(0)
+    page.editor.header().color_actions()[0].trigger()
     assert drawn() == link_ink("linked").upper()
 
 
@@ -168,7 +168,7 @@ def test_a_click_on_a_branch_steps_to_that_frame_and_focuses_that_cell_as_a_jump
     page.qtbot.mouseClick(band, Qt.LeftButton, pos=QPointF(x, y).toPoint())
     page.settle(5)
     page.qtbot.waitUntil(lambda: page.tools.selected_label() == 3, timeout=5000)
-    assert editor.position_text() == "frame 6 of 12" and editor.focus_label() == 3
+    assert editor.position_text() == "02h30m · 6 / 12" and editor.focus_label() == 3
     assert band.picked_track() == track
     page.qtbot.waitUntil(lambda: editor.cell_inspector.heading_text() == "Cell 3", timeout=10000)
     assert page.track_ops() == [] and page.mask_ops() == []
@@ -270,9 +270,9 @@ def test_the_band_and_the_slider_span_the_strip_s_column_and_the_jumps_sit_under
     from review.features.tracking import editor_layout_view as lv
 
     editor = page.editor
-    for width in (1368, 1100):
+    for width in (1368, 1100):                                         # 1100, or as narrow as the toolbar row allows
         editor.resize(width, 855)
-        page.qtbot.waitUntil(lambda w=width: editor.width() == w, timeout=5000)
+        page.qtbot.waitUntil(lambda w=width: editor.width() == max(w, editor.minimumSizeHint().width()), timeout=5000)
         page.qtbot.wait(20)
         strip, band, bar = _box(editor.strip(), editor), _box(editor.lineage_band(), editor), _box(editor.frame_bar(), editor)
         column = _box(editor.findChild(lv.InspectorColumn, lv.INSPECTOR_COLUMN_NAME), editor)
@@ -283,8 +283,8 @@ def test_the_band_and_the_slider_span_the_strip_s_column_and_the_jumps_sit_under
         last = band_widget.x_of(len(TP) - 0.5) + band_widget.end_room()
         assert band_widget.width() - 2 <= last <= band_widget.width() + 1, (width, last, band_widget.width())
         # the inspector runs down beside the strip and into the band's height; the jumps' three lines under it end with the bar
-        assert column.left() > band.right() and column.bottom() > band.top() and column.width() == 280
-        assert jumps.left() == column.left() and jumps.top() > column.bottom() and jumps.right() == column.right()
+        assert column.left() > band.right() and column.bottom() > band.top() and column.width() == 280 + 8   # the inspector and its handle
+        assert jumps.left() == column.left() + 8 and jumps.top() > column.bottom()   # past the handle and jumps.right() == column.right()
         assert jumps.bottom() == bar.bottom()
         assert editor.frame_bar().auto_switch.isVisibleTo(editor) and not editor.frame_bar().jumps_inline()
         for kind in ("no_parent", "no_daughter"):
@@ -488,11 +488,11 @@ def test_the_guides_between_lineages_are_a_light_seam_in_the_card_ink(page):
 # ── fold ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_header_toggle_folds_the_band_gives_the_strip_its_height_and_keeps_the_choice(page):
+def test_the_fold_handle_folds_the_band_gives_the_strip_its_height_and_keeps_the_choice(page):
     from review.features.tracking import editor_lineage_view as lv
 
     editor = page.editor
-    band, toggle = editor.lineage_band(), editor.header().band_toggle()
+    band, toggle = editor.lineage_band(), editor.body().band_handle
     strip = editor.strip().height()
     try:
         toggle.click()

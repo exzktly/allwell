@@ -86,6 +86,8 @@ def _pixmap(rgba: np.ndarray) -> QPixmap:
     height, width = rgba.shape[:2]
     return QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy())
 
+#: The room between the window's edge and the toolbar, the strip, the band and the bar: one gutter for all of them (row U49).
+OUTER_GUTTER = theme.Spacing.lg
 #: The widget names a test or another module finds the editor's parts by.
 WINDOW_KEY = "_tr_editor"
 TOOL_ROW_NAME = "TrackEditorToolRow"
@@ -382,19 +384,22 @@ class TrackEditor(QDialog):
 
     def _build(self) -> None:
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
+        # One outer gutter for the toolbar, the strip, the band and the bar (row U49).
+        gutter = OUTER_GUTTER
+        lay.setContentsMargins(gutter, gutter, gutter, gutter)
         lay.setSpacing(theme.Spacing.xs)
+        # The one toolbar row (row U65): the field and the frame, the tools' clusters (editor_tools_view, built into the tool
+        # row the header holds), Undo and Redo, and the View menu at the row's end.
         self._header = EditorHeader(self)
         self._header.colorByTrackChanged.connect(self.set_colour_by_track)
         self._header.equalFramesChanged.connect(self.set_equal_frames)
-        self._header.inspectorToggled.connect(self._on_inspector_toggle)
         lay.addWidget(self._header)
-        # The tools' buttons (editor_tools_view), and under them the line that says what the active tool wants next, with the
-        # Confirm and Cancel of a pending Merge or Swap beside the question they answer.
         self._tool_row = QWidget(self)
         self._tool_row.setObjectName(TOOL_ROW_NAME)
         QHBoxLayout(self._tool_row).setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(self._tool_row)
+        self._header.set_tools(self._tool_row)
+        # Under the toolbar, the line that says what the active tool wants next, with the Confirm and Cancel of a pending
+        # Merge or Swap beside the question they answer.
         self._message_row = QWidget(self)
         self._message_row.setObjectName(MESSAGE_ROW_NAME)
         message_lay = QHBoxLayout(self._message_row)
@@ -447,9 +452,6 @@ class TrackEditor(QDialog):
         # Every lineage of the field on the slider's time axis (editor_lineage_view): the strip gives up its height.
         self._band = LineageBand(self)
         self._band.cellChosen.connect(self._on_band_cell)
-        self._header.bandToggled.connect(self._band.set_open)
-        self._header.set_band_shown(self._band.is_open())
-        self._band.openChanged.connect(self._header.set_band_shown)
         self._canvas.viewChanged.connect(self._follow_strip)
         self._canvas.viewChanged.connect(self._sample)
         self._canvas.peek.connect(self.set_peek)
@@ -466,6 +468,11 @@ class TrackEditor(QDialog):
         # The strip's column (strip, band, bar) and the inspector's (the inspector, the jumps under it): editor_layout_view.
         self._body = EditorBody(self._strip, self._inspector, self._band, self._frame_bar, self)
         lay.addWidget(self._body, 1)
+        # The band folds from the handle on its top edge (row U65); the body places the handle.
+        handle = self._body.band_handle
+        handle.set_open(self._band.is_open())
+        handle.toggled.connect(self._band.set_open)
+        self._band.openChanged.connect(handle.set_open)
         self._band.follow_slider(self._frame_bar.slider)
         self._frame_bar.set_end_room(self._band.end_room())
         self._tools = EditorTools(self)
@@ -475,8 +482,12 @@ class TrackEditor(QDialog):
         # caption line beside the band's key is.
         inspector = attach_inspector(self)
         self._inspector.slot.layout().addWidget(inspector)
-        self._header.set_inspector_shown(inspector.is_open())
-        inspector.openChanged.connect(self._header.set_inspector_shown)
+        # The inspector folds from the handle on its column's left edge (row U65).
+        self._inspector.handle.set_open(inspector.is_open())
+        self._inspector.handle.toggled.connect(self._on_inspector_toggle)
+        inspector.openChanged.connect(self._inspector.handle.set_open)
+        # The inspector's title on the middle frame's caption line (row U49), kept there as the strip lays itself out.
+        self._strip.laidOut.connect(self._align_inspector_title)
         # The key to the outline colors while the inspector is folded: on the band's head line after the band's own key, or in
         # the frame bar's row while the band is folded.
         self._home_legend(self._band.is_open())
@@ -511,8 +522,8 @@ class TrackEditor(QDialog):
         return self._message.text()
 
     def inspector_slot(self) -> QWidget:
-        """The widget the cell inspector is added to (its ``layout()`` takes any widget). The right-hand column, 280 px wide,
-        is shown while the slot holds something and the header toggle is on; with nothing in it the column is hidden."""
+        """The widget the cell inspector is added to (its ``layout()`` takes any widget). The right-hand column, 280 px wide
+        with its fold handle on its left edge, is shown while the slot holds something; with nothing in it it is hidden."""
         return self._inspector.slot
 
     def strip(self) -> StripBox:
@@ -590,7 +601,7 @@ class TrackEditor(QDialog):
         return self._header.heading_text()
 
     def position_text(self) -> str:
-        """The frame bar's readout, ``frame N of M``."""
+        """The frame bar's readout, ``02h00m · 5 / 12``."""
         return self._frame_bar.readout_text()
 
     def header(self) -> EditorHeader:
@@ -607,8 +618,23 @@ class TrackEditor(QDialog):
         self._note.setText(text)
         self._note.setVisible(bool(text))
 
+    def caption_baseline(self) -> int:
+        """The baseline of the middle frame's caption, in the body's coordinates."""
+        caption = self._current_caption
+        metrics = caption.fontMetrics()
+        top = caption.mapTo(self._body, QPoint(0, 0)).y()
+        return top + max((caption.height() - metrics.height()) // 2, 0) + metrics.ascent()
+
+    def _align_inspector_title(self) -> None:
+        inspector = getattr(self, "cell_inspector", None)
+        slot = self._inspector.slot
+        # only while it sits in the slot: the strip is laid out again while the inspector is being moved out of it
+        if inspector is not None and inspector.parentWidget() is slot:
+            top = slot.mapTo(self._body, QPoint(0, inspector.y())).y()
+            inspector.set_title_baseline(self.caption_baseline() - top)
+
     def _on_inspector_toggle(self, shown: bool) -> None:
-        """The header's toggle: the inspector folds or opens (its own persisted choice), or, with no inspector in the column,
+        """The inspector's fold handle: the inspector folds or opens (its own persisted choice), or, with no inspector in the column,
         the column is shown or hidden."""
         inspector = getattr(self, "cell_inspector", None)
         if inspector is not None:
@@ -718,8 +744,8 @@ class TrackEditor(QDialog):
 
     def _update_scrub(self) -> None:
         count = len(self._timepoints)
-        self._frame_bar.set_position(self._pos, count)
-        self._header.set_frame(self.current_timepoint())
+        self._frame_bar.set_position(self._pos, count, self.current_timepoint())
+        self._header.set_frame(self.current_timepoint(), self._pos, count)
         self._band.set_position(self._pos)
 
     def _start_load(self) -> None:

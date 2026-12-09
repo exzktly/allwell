@@ -18132,15 +18132,29 @@ never the raw one, and a parent or daughter counts only when it lies in the adja
 click in the next pane its daughter (`strip_compute.link_cells`); both end in `_link_commit`, the one place a `link` operation is built, so the operation is the
 one the step-back flow writes and goes through the same preview and refusal.
 
-**The layout.** `TrackEditor._build` stacks, top to bottom: the **header** (`editor_header_view.EditorHeader`: the heading in the section-heading text role, a frame chip, a
-save-state chip whose words are `editor_header_compute.save_state`, the layout `SegmentedControl` *Middle large* / *All equal* (key `V`, kept in the preference
-`tracking/editor_equal_frames` by `editor_layout_view.equal_frames_chosen`), the colour-mode `SegmentedControl` *Link state* / *Track* (key `T`), icon *Undo* and *Redo*
-(`rotate-ccw`, `rotate-cw`), the lineage band's toggle (`panel-bottom-close` / `-open`) and the inspector toggle); the **tool row** (`EditorTools`: two groups, *Mask* and *Links*, each tool a `mode_tool` button with its key in a `KbdHint`,
-armed drawn filled through `armedFill` in `ui/buttons.py`); the **message row** (the line saying what the active tool wants next, with *Confirm* and *Cancel* of a pending
+**The layout.** `TrackEditor._build` stacks, top to bottom, inside one outer gutter (`OUTER_GUTTER`, `Spacing.lg`, the same on every side, so the toolbar, the
+strip, the band and the bar share a left and a right edge): the **toolbar**, one row (`editor_header_view.EditorHeader`): the heading in the section-heading
+text role; the frame chip, `02h00m · 5 / 12` in the number role (`editor_header_compute.frame_words`, the same words the frame bar's readout uses, so the time and
+the frame are said once); the save-state chip (`editor_header_compute.save_state`), whose green dot settles to the `settled` tone (`text_disabled`) `SETTLE_MS` after a
+save; then the tools, which `EditorTools` builds into the editor's tool row and `EditorHeader.set_tools` puts in the toolbar: two joined clusters
+(`editor_toolbar_view.ToolCluster`), *Mask* (Draw, Redraw, Erase cell, Merge) and *Links* (Link, Cut, Remove from tracks, Swap parents), each with its title as an
+eyebrow, each tool a `ToolSegment` that paints its name and its key letter inside its own right padding (number-role font, `text_disabled`), an armed tool in the
+`selected` fill with an `accent` edge; then *Undo* and *Redo*, `IconButton`s (`undo-2`, `redo-2`) at the title bar's icon size; and at the row's right end one
+**View** menu button (`review.core.ui_helpers.make_action_menu_button`, so one arrow), whose menu has a *Layout* section (*Middle large* / *All equal*, key `V`, kept in
+the preference `tracking/editor_equal_frames` by `editor_layout_view.equal_frames_chosen`) and a *Color* section (*Link state* / *Track*, key `T`); the current entry of
+each is marked bold (`widgets.menu_marks`), as a menu of commands marks it, and each entry names its key. Nothing else is in the window's top-right corner, under the
+application's own title-bar icons. Every control of the row, the clusters and the frame bar's step buttons is `Metrics.control_h` (26 px) tall (`fit_control`); the
+chips keep their own height, centred on the row. When the window is narrower than the row (about 1,270 px with the titles), the clusters' titles are dropped first
+(`EditorHeader.cluster_titles`), then the segments' key letters (`ToolSegment.set_key_shown`; each tooltip still names its key), which takes the window to
+about 1,110 px in the app's own font and sheet. `EditorHeader._fit` decides both on each resize and on each layout request, and when it changes either it
+drops the cached sizes from the segments up to the row at once (`_resize_now`), so the window's minimum follows straight away; each title sits with its cluster
+in a holder of its own, so a dropped title takes exactly its width and one gap, and `ToolSegment.key_saving` counts only the width a style's minimum does not
+hold back. Below the row come the **message row** (the line saying what the active tool wants next, with *Confirm* and *Cancel* of a pending
 Merge or Swap at its right, reached by `TrackEditor.message_actions()`); and the **body** (`editor_layout_view.EditorBody`), which places four parts itself
 rather than nesting box layouts, so each column spends its own height: in a left column the `StripBox`, under it the **lineage band**
-(`editor_lineage_view.LineageBand`, below) and under that the **frame bar** (`editor_frame_bar_view.FrameBar`, one row: the step icons, the readout *frame N of M*
-in the help-text role and held at its widest digits' width so the slider does not shift as the number grows, the `StyledSlider`, and an end gap `FrameBar.set_end_room`
+(`editor_lineage_view.LineageBand`, below), with its fold handle on its top edge (`EditorBody.band_handle`, an `editor_toolbar_view.FoldHandle`: a strip
+`Spacing.sm` tall that stays directly over the frame bar while the band is folded), and under that the **frame bar** (`editor_frame_bar_view.FrameBar`, one row: the
+step icons, the readout `02h00m · 5 / 12` in the number role and held at its widest digits' width so the slider does not shift as the number grows, the `StyledSlider`, and an end gap `FrameBar.set_end_room`
 solves so the band's last half-frame, its end marks and its scroll bar fit past the slider's last value); in a right column the `InspectorColumn` and, at its foot level
 with the frame bar's bottom, `FrameBar.jump_row`: *Jump to* over its `OverflowRow` of jumps over the *Auto-advance after link* `ToggleSwitch` (which the
 `Navigator` holds). The rectangles come from the Qt-free `editor_layout_view.body_rects`, and where the jumps go from `jumps_place`: under the inspector
@@ -18154,8 +18168,10 @@ aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbo
 the neighbours on the middle frame's centre line. The strip holds the three panes and nothing else: the key to the outline colors is the
 cell inspector's frame summary while the inspector is open, and while it is folded `editor_legend_view.EditorLegend`, one caption line
 (`TrackEditor.legend()`), on the lineage band's head line after the band's own key (below, *The key to the colors*). The inspector column is `TrackEditor.inspector_slot()`: the editor attaches `editor_inspector_view.attach_inspector` there, the column takes the
-inspector's own width (280 px open, a button wide folded) and the header toggle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both
-directions. A caption that grows a line (a pending Link or Merge) asks the box to place again (`StripBox.relayout`). The pictures sit on `Colors.canvas` with a one-pixel
+inspector's own width (280 px open, none folded) beside its fold handle (`InspectorColumn.handle`, a `FoldHandle` `Spacing.sm` wide on the inspector's left edge, standing in the gap between the strip and the inspector so the band keeps its width either way, the
+whole column while it is folded), and the handle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both directions. The inspector's
+title stands on the middle frame's caption baseline: on every `StripBox.laidOut` the editor hands `CellInspector.set_title_baseline` the caption's baseline
+(`TrackEditor.caption_baseline`). A caption that grows a line (a pending Link or Merge) asks the box to place again (`StripBox.relayout`). The pictures sit on `Colors.canvas` with a one-pixel
 `Colors.hairline` edge (`editor_items_view.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
 (`overlay_compute.magnified`), so an outline edge is a hard edge at 1:1 and a thin line survives zooming out. Picked cells are ringed outside their own edge
 (`RingItem`) and every id is a pill at its cell's top right (`IdPill`), both in screen pixels. A Merge waiting for confirmation reads like a Swap: every picked cell is outlined,
@@ -18195,7 +18211,7 @@ the labels a Merge folded away) is in no track and has no mark; `track_edited`, 
 text only (*track edited*). A click on a branch emits `cellChosen`; the editor
 hands it to `Navigator.go_to`, so the frame steps and the cell becomes the focus as a jump makes one (the strip and the inspector follow `inspectionChanged`); no
 tool acts on it, *Link* armed included. Hover reads `hover_words` (cell, track, time, the fate at a track's last cell, and *edited here* or *track edited*). The wheel scrolls; the band and its
-scroll bar take no keyboard focus, so the arrow keys keep stepping. The header toggle folds it, kept as `tracking/editor_lineage_open`
+scroll bar take no keyboard focus, so the arrow keys keep stepping. The fold handle on its top edge (`EditorBody.band_handle`) folds it, kept as `tracking/editor_lineage_open`
 (`editor_lineage_view.band_open`). On a synthetic field of 300 tracks over 100 frames (100 lineages) a layout takes about 25 ms and a paint about 2 ms.
 
 **What is laid over the frames** is decided in the Qt-free `overlay_compute.py` and drawn by `editor_view.py` / `editor_strip_view.py`. *Drag to pan:* `_Canvas` decides
@@ -18232,8 +18248,10 @@ not measured reads `not measured`, never `0`, with the projector's reason (`unme
 and written under the figures. `editor_inspector_view.py::CellInspector` builds the widget from a state (`show_summary`, `show_cell`,
 `show_pair`, or `show_state`) and emits `jump_requested(timepoint, label)`, `summary_requested()` and `undo_requested(edit key)`.
 `attach_inspector(editor)` builds one, keeps it as `editor.cell_inspector`, and feeds it from the editor's signals (`frameShown`,
-`inspectionChanged`, `legendChanged`, the tools' picks and mode) without placing it: the editor's layout puts the widget where it wants it. The collapse toggle (`panel-right-open` /
-`panel-right-close`) persists as the app setting `tracking/editor_inspector_open`. The editor carries two lines for it: `inspectionChanged`
+`inspectionChanged`, `legendChanged`, the tools' picks and mode) without placing it: the editor's layout puts the widget where it wants it. Folding it from the handle on its column's left edge
+(`InspectorColumn.handle`) persists as the app setting `tracking/editor_inspector_open`; the inspector's own header holds no fold button. Over the frame summary its
+title is *This frame* (`inspector_compute.SUMMARY_HEADING`; the time and the frame are the toolbar's), and its lost cells' section is titled *Lost after
+<time>* (`inspector_compute.lost_title`). The editor carries two lines for it: `inspectionChanged`
 (emitted at the end of every strip update) and `hover_label()`. A hovered cell is a preview headed *Hovering*; a picked cell wins over it.
 **It is the app's right-hand inspector, built of the inspector's own parts, with no style of its own.** The column takes a docked
 panel's look through `widgets.docked_panel.take_docked_look` (the `dockedPanel` property, which `docked_panel.qss` keys beside

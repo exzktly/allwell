@@ -5,7 +5,8 @@ row with one checkable button per tool, receives the canvas's mouse and key even
 picture, and saves through the controller's two writers. The rules (coordinates, the polygon, the operations, the sentences,
 the undo history) are in :mod:`.editor_tools_compute`; this module is only the Qt that carries them.
 
-**The tools** (one active at a time, each with its key in the toolbar): *Draw* places the vertices of a new cell; *Redraw*
+**The tools** (one active at a time, each with its key inside its button, in two joined clusters of the toolbar row, *Mask* and
+*Links*: ``editor_toolbar_view.ToolCluster``): *Draw* places the vertices of a new cell; *Redraw*
 picks a cell and then draws its new edge; *Erase cell* removes a cell's pixels (a mask ``delete``); *Merge* picks two or
 more cells and waits for a confirmation in the window; *Link* picks a cell, lets the person step to an earlier frame, and
 picks its parent; *Cut* cuts a cell's link to its parent; *Remove from tracks* is the track ``delete``; *Swap parents* picks
@@ -43,7 +44,8 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem
+from PySide6.QtWidgets import (QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem, QHBoxLayout,
+                               QWidget)
 
 from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute, strip_compute
 from review.features.tracking import editor_items_view as items
@@ -53,8 +55,8 @@ from review.features.tracking.editor_nav_view import Navigator
 from review.persistence.mask_edits import mint_label
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
 from review.features.tracking import editor_header_compute as hc
+from review.features.tracking.editor_toolbar_view import CLUSTER_TITLE, ToolCluster
 from ui import buttons, text_roles, theme
-from widgets.kbd_hint import KbdHint
 
 log = logging.getLogger(__name__)
 
@@ -121,19 +123,27 @@ class EditorTools:
         editor = self._editor
         row = editor.tool_row.layout()
         row.setSpacing(theme.Spacing.sm)
-        for group, tools_of_group in (("Mask", tc.MASK_TOOLS), ("Links", tc.LINK_TOOLS)):
+        for group, tools_of_group in ((tc.MASK_GROUP, tc.MASK_TOOLS), (tc.LINK_GROUP, tc.LINK_TOOLS)):
             if row.count():
-                row.addSpacing(theme.Spacing.lg)
-            row.addWidget(text_roles.eyebrow(group, editor.tool_row))
+                row.addSpacing(theme.Spacing.md)
+            # A group of its own holds the title and its cluster, so a title the narrow row drops takes exactly its own width
+            # and one gap with it (a title beside the row's spacer would leave the spacing rules to decide).
+            holder = QWidget(editor.tool_row)
+            pair = QHBoxLayout(holder)
+            pair.setContentsMargins(0, 0, 0, 0)
+            pair.setSpacing(theme.Spacing.sm)
+            title = text_roles.eyebrow(group, holder)
+            title.setProperty(CLUSTER_TITLE, True)            # the toolbar drops the titles when the row is narrow
+            pair.addWidget(title, 0, Qt.AlignVCenter)
+            cluster = ToolCluster(group, holder)
             for tool in tools_of_group:
-                button = buttons.mode_tool(tool, editor.tool_row)
+                button = cluster.add(tool, tc.SHORTCUTS[tool])
                 button.setObjectName(TOOL_BUTTON_PREFIX + tool)
-                button.setAccessibleName(tool)
-                button.setProperty("armedFill", True)           # armed is a filled button, not an outlined one
                 button.setToolTip(f"{tc.HINTS[tool]} Key: {tc.SHORTCUTS[tool]}.")
                 button.toggled.connect(lambda on, t=tool: self._toggled(t, on))
-                row.addWidget(KbdHint.attach(button, tc.SHORTCUTS[tool]))
                 self._buttons[tool] = button
+            pair.addWidget(cluster, 0, Qt.AlignVCenter)
+            row.addWidget(holder, 0, Qt.AlignVCenter)
         self._undo, self._redo = editor.header().undo_button, editor.header().redo_button
         self._undo.clicked.connect(lambda _c=False: self.undo())
         self._redo.clicked.connect(lambda _c=False: self.redo())
@@ -147,7 +157,6 @@ class EditorTools:
         self._cancel.clicked.connect(lambda _c=False: self.cancel())
         for widget in (self._confirm, self._cancel):
             actions.addWidget(widget)
-        row.addStretch(1)
         self._confirm.hide()
         self._cancel.hide()
         editor.tool_row.show()

@@ -8288,7 +8288,7 @@ window of its own, one at a time. Which editor the **Correct tracks** button lea
 **Display** page, section **Corrections**: *All-Well* (the default, which needs nothing installed) or *Motile Tracker*. The other
 is always in the menu.
 
-**What you see.** The whole field, one frame at a time. The window takes about 95% of the screen. A header on top names the field and the frame, says how many edits this window has saved (*No edits yet*, *3 edits saved*, or *Last edit not saved*), and holds the outline-color choice, **Undo** and **Redo**, and a button that folds the cell inspector. Under it are the tools, the line that says what the active tool wants next, the three frames, and a bar with the step buttons, a slider, *frame 5 of 12*, the jump buttons and the auto-advance switch. Step with the slider, the step buttons or the Left and Right keys; zoom with the mouse wheel.
+**What you see.** The whole field, one frame at a time. The window takes about 95% of the screen. One toolbar row runs along the top. From the left it names the field and the frame on show (*02h00m · 5 / 12*: the frame's time, then which frame of how many), says how many edits this window has saved (*No edits yet*, *3 edits saved*, or *Last edit not saved*; the dot beside it is green just after a save and turns grey a moment later), and then holds the tools in two joined groups, **Mask** (Draw, Redraw, Erase cell, Merge) and **Links** (Link, Cut, Remove from tracks, Swap parents), each tool with its key letter inside its button and the armed one highlighted; then **Undo** and **Redo**; and at the right end a **View ▾** menu, which chooses the layout of the three frames and how the outlines are colored. On a window too narrow for the whole row, the group titles *MASK* and *LINKS* are left out first, and on a narrower one the key letters too; each tool's tooltip still names its key. Under the toolbar are the line that says what the active tool wants next, the three frames, and a bar with the step buttons, *02h00m · 5 / 12* again, a slider, the jump buttons and the auto-advance switch. The cell inspector on the right and the lineages along the bottom each fold from a thin handle on their own edge: the inspector's on its left edge, the lineages' on their top edge; the handle stays when the panel is folded, and a click on it brings the panel back. Step with the slider, the step buttons or the Left and Right keys; zoom with the mouse wheel.
 
 **The three-frame strip.** The window shows the frame before the one you are editing on its left and the frame after it on its right, with the frame you
 edit, larger, in the middle (every picture has the image's own shape, so nothing is padded with empty bars, and the side frames take the room the middle one leaves). Zoom (the wheel, over any of the three), scrolling and **dragging the middle frame with the mouse** move all three together, and stepping moves the whole strip. A press that moves less than the system's drag distance (about 10 pixels) is still a click, so a tool's click lands where the button went down; a longer one pans. Hover a cell, or
@@ -8302,10 +8302,10 @@ then click its parent in the previous frame, or its daughter in the next, to sav
 works). **Link** also draws a line from the picked cell to the pointer, across into the other frame, and outlines in green the cell a click there would link
 (the line goes on Esc, another tool, stepping, or zooming). A cell of the previous frame that **no cell of this frame continues** is drawn in this frame as a
 **dashed amber outline with a ?** at its old place (a ghost of a lost cell): with Link armed and a cell picked, click the ghost to make that cell the picked
-cell's parent. A ghost is only a picture; no other tool can pick it. The header's **Link state / Track** choice (or **T**) outlines every cell in the color
+cell's parent. A ghost is only a picture; no other tool can pick it. The View menu's **Color** section, **Link state** or **Track** (or **T**), outlines every cell in the color
 of its track, the same in all three frames, instead of the link-state colors; the key to the colors (below) follows it, and the choice lasts until the
 window is closed. **Hold P** to see the previous frame's outlines in white on the middle frame; let go and they go. Outlines stay sharp when you zoom in, and a picked cell
-is ringed just outside its edge. The header's **Middle large / All equal** choice (or **V**) shows the three frames the same size instead of the frame being
+is ringed just outside its edge. The View menu's **Layout** section, **Middle large** or **All equal** (or **V**), shows the three frames the same size instead of the frame being
 edited large; the editor opens the way you last left it. The editor is available only in desk layout.
 
 **The lineages along the bottom.** Between the pictures and the frame slider, under the pictures' column, a band shows every lineage of the field, one row per
@@ -8318,7 +8318,7 @@ branch takes its track's color. A branch that does not divide ends in a mark in 
 under *Edits to this cell*); hovering it says *edited here*. The cell you have picked (or jumped to) has its branch drawn thicker in blue and its track number
 highlighted, and its lineage is scrolled into view. **Click a branch** to go to that frame with that cell picked, as a jump does; this
 only navigates, even with Link armed. Hover a branch to read the cell, track and time. Scroll the wheel over the band to see more lineages. Every correction you
-save redraws it at once. The header's band button (beside the inspector's) folds it and gives its height back to the pictures; the editor opens with it the way you
+save redraws it at once. The handle on its top edge folds it and gives its height back to the pictures; the editor opens with it the way you
 left it.
 Every cell is outlined and carries its label number, and the outline is colored by its link state. The key to the colors is the cell
 inspector's **Cells by link state** rows, each with a small square in its state's color; with the inspector folded it is one line on the lineage
@@ -8331,7 +8331,7 @@ inspector. A linked cell, the usual case, is outlined in a quiet grey, so the th
 | Linked (grey) | The cell is linked to a cell before it and to one after it, or it is at the field's first or last timepoint, where there is none to link to |
 | No parent (cyan) | No cell in the timepoint before links to this one, and it is not at the field's first timepoint |
 | No daughter (red) | No cell in the timepoint after links to this one, and it is not at the field's last timepoint |
-| No parent and no daughter (purple) | Both: an isolated cell in the middle of the field |
+| No parent, no daughter (purple) | Both: an isolated cell in the middle of the field |
 
 The first timepoint of a field is never "no parent" and the last is never "no daughter", because there is nothing before or after
 them. The track viewer outlines its cell in the same colours, and they follow whatever
@@ -8351,25 +8351,25 @@ so the colour is never the only signal.
 | Remove from tracks | X | Take a cell out of the tracks. Its pixels stay and its daughters start tracks of their own |
 | Swap parents | S | Click two cells of this frame that have different parents, then press **Swap** or Enter: each takes the other's parent. It saves what cutting both cells and linking each to the other's parent by hand saves, as one edit. A cell with no parent, or two cells with the same parent, is refused with the reason. The side frames outline the parents and daughters of **both** picked cells, each marked with the cell it belongs to ("3 (of 5)"), and once two are picked each parent says which cell it would take ("3 (of 5) → 4") |
 
-The bar under the frames holds the step arrows, *frame N of M* and the slider, as wide as the pictures' column (so the lineages above have the same time
+The bar under the frames holds the step arrows, the frame's time and number (*02h00m · 5 / 12*) and the slider, as wide as the pictures' column (so the lineages above have the same time
 axis). Beside it, under the inspector, are **No parent (1)**, **No daughter (2)** and **Division (3)** under *Jump to* (the ones the column has no room for are under
 its **⋯** button; with the inspector folded they stay where they were, and with the band folded too they move to the right end of the slider's row): each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after link** (a switch, off when the window opens, not remembered) steps to the next frame after a saved link and picks the linked cell's daughter there as the next child when it has exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in the message line how many and which.
 
-The **cell inspector** is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (its arrow button folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked, or
+The **cell inspector** is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (the handle on its left edge folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked, or
 the pointer resting on one (headed *Hovering*), it shows the cell's number, track, timepoint and link state in words and in the outline's own color;
 its parent and daughters and the start and end of its track as buttons that step to that frame and select the cell; its measurements as the
 analysis wrote them for the cell as it is now (a cell you redrew shows the area of its new outline; a value that was not measured says *not
 measured*, with the reason when there is one, and is never shown as 0; per-channel maximum, minimum and standard deviation are under a fold);
 whether the cell is edited, created, reshaped or removed; and the edits you made to it in this window, each with an **Undo** link that withdraws that edit
 alone. **Copy values**, at the foot of the column, puts them on the clipboard. Values are right-aligned so their digits line up, and a section you
-fold says on its header what it holds (*track 6*, *12 values*). With nothing picked it shows the frame: how many cells are in each link state, each
+fold says on its header what it holds (*track 6*, *12 values*). With nothing picked it shows the frame, headed *This frame*: how many cells are in each link state, each
 row with its color's square (press the state's name to go to the first of them, **Next** for the others, **Frame summary** to come back); the cells
-lost since the previous frame, each a button (*cell 7*, with the ghost's dashed square) that steps back to that cell; how many cells with no parent,
+lost since the previous frame, under *Lost after 01h30m* (the previous frame's time), each a button (*cell 7*, with the ghost's dashed square) that steps back to that cell; how many cells with no parent,
 cells with no daughter and divisions lie from here to the end of the field (the frame bar's **Jump to** goes to them); and how many edits you have
 made and that they are saved. Every count stands at the right edge of the column. With two cells
 picked for **Swap parents** it shows each cell's parent now and after the swap; for **Merge**, both areas and the area of the merged cell.
 
-**Undo** (Ctrl+Z, or the header's arrow) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) walk back and forward through what you saved in this window, one edit at a
+**Undo** (Ctrl+Z, or the toolbar's arrow) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) walk back and forward through what you saved in this window, one edit at a
 time; a new edit clears Redo. Every edit is checked before it is saved: if it cannot apply, the message line says `Not saved:` and
 why, and nothing is written. Erase cell, Remove from tracks and Segmentation's **Delete** are three different things: erase removes a
 cell's pixels, remove takes it out of the tracks only, and Segmentation's **Delete** leaves the cell's pixels and excludes its numbers.

@@ -39,10 +39,12 @@ REMOVE = "Remove from tracks"
 SWAP = "Swap parents"
 
 TOOLS = (DRAW, REDRAW, ERASE, MERGE, LINK, CUT, REMOVE, SWAP)
+#: The toolbar's two clusters' names (``editor_toolbar_view.ToolCluster``), each over the tools that follow it.
+MASK_GROUP, LINK_GROUP = "Mask", "Links"
 MASK_TOOLS = (DRAW, REDRAW, ERASE, MERGE)
 LINK_TOOLS = (LINK, CUT, REMOVE, SWAP)
 
-#: The key that arms each tool, shown in the toolbar beside its name.
+#: The key that arms each tool, drawn inside its toolbar button after its name.
 SHORTCUTS = {DRAW: "D", REDRAW: "R", ERASE: "E", MERGE: "M", LINK: "L", CUT: "C", REMOVE: "X", SWAP: "S"}
 
 #: What each tool does, as its tooltip says it.

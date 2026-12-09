@@ -665,6 +665,10 @@ class Metrics:
     short_field_w  = 64   # a short control beside a longer one (steps, sort dir)
     stepper_w      = 96   # a Stepper and any label pinned to match it
     icon_btn_w     = 28   # a square glyph-only button (zoom, close, delete)
+    # The height of every control in the track editor's window (``review/features/tracking``): a button, a switch, a
+    # segment of a tool cluster, the View menu button. One height, so a row of them reads as one family (the UI review
+    # measured five heights, 25 to 34 px, in that window).
+    control_h      = 26
     swatch_w       = 28   # a colour swatch chip (its height varies by host)
     scroll_max_h   = 200  # a scroll area capped so it cannot eat its page
     # Everything a QCheckBox occupies beside its label text: the indicator, the

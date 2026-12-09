@@ -27,7 +27,7 @@ def test_the_inspector_fills_the_reserved_column_at_its_own_width_and_the_column
     editor = page.editor
     column = editor.findChild(lv.InspectorColumn, lv.INSPECTOR_COLUMN_NAME)
     assert column is editor.inspector_slot().parent() and editor.cell_inspector.parent() is editor.inspector_slot()
-    assert column.isVisibleTo(editor) and column.width() == theme.Metrics.cell_inspector_w
+    assert column.isVisibleTo(editor) and column.width() == theme.Metrics.cell_inspector_w + theme.Spacing.sm   # the inspector and its fold handle
     column.set_wanted(False)
     assert not column.isVisibleTo(editor)
     column.set_wanted(True)

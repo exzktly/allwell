@@ -32,7 +32,6 @@ def build_lut_slider(ctx, parent, specs, fields, fmt, on_commit) -> RangeSlider:
     ``fmt`` formats a number the way the fields show it, and ``on_commit`` is the
     row's own "a LUT value changed" call."""
     slider = RangeSlider(parent)
-    slider.setObjectName("ITBLutSlider")
     base = _base(specs[0].channel)
     sync_lut_slider(ctx, slider, base, specs)
 

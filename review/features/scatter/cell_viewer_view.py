@@ -187,7 +187,6 @@ class ScatterCellViewer(QWidget):
         # The window as two handles along this cell's own pixels: a drag previews it, letting go makes it the channel's
         # shared window, as typing does (design tracker P3).
         self._lut_slider = RangeSlider(self)
-        self._lut_slider.setObjectName("CellViewerBrightnessSlider")
         self._lut_slider.setToolTip("Drag either end to set this channel's brightness; letting go shares it")
         self._lut_slider.rangeChanged.connect(self._on_lut_dragged)
         self._lut_slider.rangeCommitted.connect(self._on_lut_dropped)

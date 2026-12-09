@@ -45,8 +45,9 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
     Hoists the legacy "below the plate" GROUPS chrome out of the sidebar.
     Contents (top → bottom):
       - the plate that edits the current group's membership
-      - GROUPS header with Clear-all / + Add buttons
       - Quick Replicates row (Pair + Order dropdowns + Apply button)
+      - the groups' action row: Add group, Make replicates from variables, Clear all groups
+      - the active-group banner
       - SavedSelectionsList (composable) over ``ctx.state.selection.selections``
       - 1-line usage hint
     """
@@ -79,15 +80,6 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
     build_replicate_panel(ctx, plate_host, role="editor")
     layout.addWidget(plate_host)
 
-    # One shared row, at the right (``widgets.overflow_row``): one line at any width.
-    hdr = OverflowRow(parent, right=True)
-    hdr.setContentsMargins(0, _theme.Spacing.sm, 0, _theme.Spacing.xs)
-    layout.addWidget(hdr)
-    # Named for its scope: an unqualified "Clear all" on a page that also holds
-    # well labels, ratios and gating reads as if it clears those too.
-    hdr.add(btn_secondary(hdr, "Clear all groups", lambda: rep_clear_all(ctx)), overflow_first=True)
-    hdr.add(btn_secondary(hdr, "Add", lambda: rep_add(ctx)))
-
     # Quick Replicates: three labelled fields and the button that applies them.
     # Each label sits with its field in a pair of its own, so the phone form
     # (:func:`set_replicates_phone_form`) can stack the pairs as rows of a form
@@ -110,9 +102,21 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
     hdr2r_l.addStretch(1)
     binder.refresh()
 
-    _build_from_variables_row(ctx, parent, layout)
-
     layout.addWidget(build_hline_separator(parent))
+
+    # Every action on the groups, in one row above the list they act on (design tracker P19). They had been in three
+    # places — *Clear all groups* / *Add* at the right above Quick Replicates, *Make replicates from variables* alone at
+    # the right below it, and a *From selection* under the list that opened the same blank dialog as *Add* — so the
+    # empty list had to say where its actions were ("above", "below"). One line at any width (``widgets.overflow_row``):
+    # what does not fit goes to a ⋯ menu, *Clear all groups* first.
+    actions = ctx.widgets.register(ACTIONS_ROW_KEY, OverflowRow(parent))
+    actions.setContentsMargins(0, _theme.Spacing.sm, 0, _theme.Spacing.xs)
+    layout.addWidget(actions)
+    actions.add(btn_secondary(actions, "Add group", lambda: rep_add(ctx)))
+    _add_from_variables_button(ctx, actions)
+    # Named for its scope: an unqualified "Clear all" on a page that also holds
+    # well labels, ratios and gating reads as if it clears those too.
+    actions.add(btn_secondary(actions, "Clear all groups", lambda: rep_clear_all(ctx)), overflow_first=True)
 
     # Active-group banner — until the user clicks a group below, plate
     # clicks have no effect. Make that state legible so the user isn't
@@ -141,6 +145,7 @@ def build_replicate_groups_centre(ctx, parent: QWidget) -> None:
     from review.features.home.groups.selections_view import wire_selections_list as _wire
     rep_list = ctx.widgets.register("_rep_list", SavedSelectionsList(parent))
     rep_list.setComposable(True)
+    rep_list.setEmptyText(EMPTY_TEXT)
     # The list's pages — a group's wells chooser, Recolour — are pages of the
     # window's inspector, not panels floating over the rail.
     rep_list.setPageOpener(lambda title, widget, anchor: _inspector_page(ctx, title, widget, anchor))
@@ -264,8 +269,15 @@ def set_replicates_phone_form(ctx, on: bool) -> None:
 #: Qt's QWIDGETSIZE_MAX, a widget's default maximum width.
 _QT_MAX = 16_777_215
 
-#: How many touch rows of the group list stay in view in phone layout — four
-#: groups and the list's *From selection* button.
+#: The group list's actions, one row above it.
+ACTIONS_ROW_KEY = "_rep_actions_row"
+
+#: What the empty group list says: the actions by name, never by where they sit (design tracker P19).
+EMPTY_TEXT = ("No groups yet. Add a group, apply Quick replicates, or make replicates from variables "
+              "to create one.")
+
+#: How many touch rows of the group list stay in view in phone layout — five
+#: groups.
 LIST_ROWS_ON_PHONE = 5
 
 
@@ -279,24 +291,19 @@ _FROM_VARIABLES_TIP = (
     "join no group.")
 
 
-def _build_from_variables_row(ctx, parent: QWidget, layout) -> None:
+def _add_from_variables_button(ctx, row: OverflowRow) -> None:
     """``[Make replicates from variables]`` — identical assignments into groups.
 
-    Beside Quick Replicates because it answers the same request from the other
-    end: Quick Replicates groups wells by where they sit on the plate, this by
-    what was done to them, which the Variables tab already records.
+    In the groups' action row because it answers the same request as Quick Replicates from the other end: Quick
+    Replicates groups wells by where they sit on the plate, this by what was done to them, which the Variables tab
+    already records.
     """
-    row = QWidget(parent)
-    row_l = QHBoxLayout(row)
-    row_l.setContentsMargins(0, _theme.Spacing.xs, 0, _theme.Spacing.xs)
-    layout.addWidget(row)
-    row_l.addStretch(1)
     button = ctx.widgets.register(
         "_rep_from_var_btn",
         btn_secondary(row, "Make replicates from variables",
-                    lambda: rep_replicates_from_variables(ctx)))
+                      lambda: rep_replicates_from_variables(ctx)))
     button.setProperty("enabledTip", _FROM_VARIABLES_TIP)
-    row_l.addWidget(button)
+    row.add(button)
     refresh_replicates_button(ctx)
 
 

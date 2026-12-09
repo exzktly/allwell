@@ -18,7 +18,6 @@ SLIDER = "_playground_lut_slider"
 def build_lut_slider(ctx, parent, apply) -> RangeSlider:
     """The slider, registered so the controller can sync it after each redraw; *apply(lo, hi)* sets the range."""
     slider = RangeSlider(parent)
-    slider.setObjectName("PlaygroundLutSlider")
     slider.setToolTip("Drag either end to set the display range; the fields above take an exact number")
 
     def _shown(lo: float, hi: float) -> None:

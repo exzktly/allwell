@@ -485,7 +485,6 @@ class TrackViewer(QWidget):
         # The range as two handles along the track's own pixels: a drag redraws the thumbnails as it goes; the fields
         # below take an exact number (design tracker P3).
         self._range = RangeSlider(bright)
-        self._range.setObjectName("TrackBrightnessSlider")
         self._range.setToolTip("Drag either end to set the brightness range for the whole track")
         self._range.rangeChanged.connect(self._on_dragged)
         bvl.addWidget(self._range)

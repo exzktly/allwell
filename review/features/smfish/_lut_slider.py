@@ -16,7 +16,6 @@ SLIDER = "_smfish_lut_slider"
 def build_lut_slider(ctx, parent, apply) -> RangeSlider:
     """The slider, registered so a redraw can sync it; *apply(lo, hi)* writes the range and redraws."""
     slider = RangeSlider(parent)
-    slider.setObjectName("SmfishLutSlider")
     slider.setToolTip("Drag either end to set the display range; the fields above take an exact number")
 
     def _shown(lo: float, hi: float) -> None:

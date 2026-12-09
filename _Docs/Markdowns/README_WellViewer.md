@@ -4053,12 +4053,16 @@ put in it.
 Name a set of wells as replicates; every plot, the Statistics tab, and Batch
 Export can then treat them as one condition. A group **is** exactly one
 condition — its wells are its replicate set (no mixed sub-sets or solo wells
-inside a group). Build one with **Add** (a graphical plate picker —
+inside a group). Build one with **Add group** (a graphical plate picker —
 rubber-band select, row/column headers), or let **Quick Replicates** chunk the
 current selection into groups of a chosen size via the **Replicates per group**
 spinbox (default 2), walking the wells along the Rows / Columns direction. On
 the Replicates plate every well is tinted by its **group's** color, so all wells in
 a group read as one condition and match the group's row swatch.
+
+Every action on the groups sits in one row directly above the group list:
+**Add group**, **Make replicates from variables** and **Clear all groups**.
+While there are no groups the list names them.
 
 **On a plotting tab, the plate shows your groups once you have any.** A click
 on a well in a group shows or hides that whole group on every plot. A click on
@@ -4067,7 +4071,7 @@ groups and labelled with its own name; click it again to take it off. Both
 reach Bar Plots, Line Graphs, Scatter and Distribution alike.
 
 **Make replicates from variables.** If you have already recorded what you did
-to each well on the **Variables** tab, the button under Quick Replicates turns
+to each well on the **Variables** tab, the button above the group list turns
 that into replicate groups: press **Make replicates from variables**, and wells
 whose values are identical for every variable become replicates of one group,
 named by those values (`HeLa · 10 µM`). Two wells with the same dose but
@@ -4085,10 +4089,10 @@ groups* to plot the new groups.
 
 **Once you have filled in Variables, new groups are named after them.** A group
 whose wells all hold `HeLa` and `10 µM` is created as `HeLa · 10 µM`, whether it
-came from **Quick Replicates** or from **Add**, instead of the placeholder
+came from **Quick Replicates** or from **Add group**, instead of the placeholder
 each of those used to give it — `A01/A02` from Quick Replicates, `Rep 3` from
-**Add**. In the
-**Add** dialog the name box fills in as you pick the wells, and stops doing so
+**Add group**. In the
+**Add group** dialog the name box fills in as you pick the wells, and stops doing so
 the moment you type a name of your own. Two groups that would end up with the
 same name — four replicates of one dose split into two groups, say — each carry
 their wells after it (`1 µM (A01/A02)`), so you can tell them apart.
@@ -11902,11 +11906,11 @@ nothing to scroll sideways for. Long folder paths and dataset names wrap.
 **Sample Map** keeps its **Replicates · Variables · Well Labels** tabs at the
 top and scrolls everything under it, one column at the phone's width:
 
-- **Replicates** — the plate as wide as the screen, then **Clear all groups** and
-  **Add**, then Quick Replicates as a short form (*Group along*, *Replicates
-  per group*, *Order*, one under another) with **Apply quick replicates** across
-  the full width, then the active group and the group list, which shows four
-  groups before it scrolls inside its own box.
+- **Replicates** — the plate as wide as the screen, then Quick Replicates as a
+  short form (*Group along*, *Replicates per group*, *Order*, one under another)
+  with **Apply quick replicates** across the full width, then the row of group
+  actions (what does not fit is under **⋯**), the active group and the group
+  list, which shows five groups before it scrolls inside its own box.
 - **Variables** — the plate first (or, before you have defined a variable, the
   **Add variable** prompt in its place), then what to set the selected wells to,
   the fill, and the group roll-up, and under all of that the list of variables

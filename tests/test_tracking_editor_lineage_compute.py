@@ -108,11 +108,25 @@ def test_a_click_names_the_track_s_cell_nearest_the_point(layout):
     assert skipping.cell_near(30, 1.2) == (2, 9) and skipping.cell_near(30, 0.9) == (0, 9)
 
 
-def test_the_window_is_the_three_frames_on_show_clipped_to_the_field():
-    assert lc.window_span(0, 6) == (-0.5, 1.5)
-    assert lc.window_span(3, 6) == (1.5, 4.5)
-    assert lc.window_span(5, 6) == (3.5, 5.5)
-    assert lc.window_span(-1, 6) is None and lc.window_span(0, 0) is None
+def test_the_head_ticks_the_previous_and_the_next_frame_on_show_clipped_to_the_field():
+    assert lc.window_ticks(0, 6) == (1,)
+    assert lc.window_ticks(3, 6) == (2, 4)
+    assert lc.window_ticks(5, 6) == (4,)
+    assert lc.window_ticks(-1, 6) == () and lc.window_ticks(0, 0) == () and lc.window_ticks(0, 1) == ()
+
+
+def test_the_time_ticks_are_three_to_five_round_steps_from_where_the_key_ends():
+    assert lc.time_ticks(12) == (0, 5, 10)                       # steps of 1 and 2 give 12 and 6
+    assert lc.time_ticks(12, 3.2) == (4, 6, 8, 10)               # past the key: the first whole frame on, by 2
+    assert lc.time_ticks(100) == (0, 20, 40, 60, 80)
+    assert lc.time_ticks(100, 41) == (50, 60, 70, 80, 90)
+    assert lc.time_ticks(3) == (0, 1, 2)
+    assert lc.time_ticks(12, 11.5) == () and lc.time_ticks(0) == ()
+
+
+def test_the_gutter_names_the_leaf_on_every_whole_row_and_never_a_track_between_rows(layout):
+    # track 10 divided and sits at row 0.5, between its daughters 11 (row 0) and 12 (row 1)
+    assert lc.row_ids(layout) == {0: 11, 1: 12, 2: 20}
 
 
 def test_the_picked_lineage_is_scrolled_into_view_and_a_shown_one_is_left_where_it_is(layout):

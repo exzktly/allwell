@@ -55,6 +55,7 @@ from review.features.tracking.editor_strip_view import NeighbourPane
 from review.features.tracking.editor_tools_view import EditorTools
 from review.features.tracking import link_state_compute as states
 from review.features.tracking.editor_layout_view import (
+    EditorBody,
     InspectorColumn,
     LegendPanel,
     MiddleFrame,
@@ -445,20 +446,14 @@ class TrackEditor(QDialog):
         # previous | current | next, each picture the image's own shape, and the free column under the previous pane (the legend's).
         self._strip = StripBox(self._panes[strip_compute.PREVIOUS], self._middle, self._panes[strip_compute.NEXT],
                                self._legend_panel, self)
-        body = QHBoxLayout()
-        body.setSpacing(theme.Spacing.sm)
-        body.addWidget(self._strip, 1)
         self.set_equal_frames(equal_frames_chosen())
         self._inspector = InspectorColumn(self)
-        body.addWidget(self._inspector)
-        lay.addLayout(body, 1)
         # Every lineage of the field on the slider's time axis (editor_lineage_view): the strip gives up its height.
         self._band = LineageBand(self)
         self._band.cellChosen.connect(self._on_band_cell)
         self._header.bandToggled.connect(self._band.set_open)
         self._header.set_band_shown(self._band.is_open())
         self._band.openChanged.connect(self._header.set_band_shown)
-        lay.addWidget(self._band)
         self._canvas.viewChanged.connect(self._follow_strip)
         self._canvas.viewChanged.connect(self._sample)
         self._canvas.peek.connect(self.set_peek)
@@ -472,9 +467,11 @@ class TrackEditor(QDialog):
         self._frame_bar = FrameBar(self)
         self._frame_bar.stepRequested.connect(self.step)
         self._frame_bar.positionChosen.connect(self.set_position)
-        lay.addWidget(self._frame_bar)
+        # The strip's column (strip, band, bar) and the inspector's (the inspector, the jumps under it): editor_layout_view.
+        self._body = EditorBody(self._strip, self._inspector, self._band, self._frame_bar, self)
+        lay.addWidget(self._body, 1)
         self._band.follow_slider(self._frame_bar.slider)
-        self._frame_bar.add_trailing(self._band.key)
+        self._frame_bar.set_end_room(self._band.end_room())
         self._tools = EditorTools(self)
         for pane in self._panes.values():
             pane.pressed.connect(self._tools.neighbour_press)
@@ -612,6 +609,10 @@ class TrackEditor(QDialog):
 
     def lineage_band(self) -> LineageBand:
         return self._band
+
+    def body(self) -> EditorBody:
+        """The strip's column and the inspector's (``editor_layout_view.EditorBody``)."""
+        return self._body
 
     def _on_band_cell(self, timepoint: str, label: int) -> None:
         """A click on a branch of the lineage band: that frame, with that cell the focus, as a jump lands on one. No tool acts

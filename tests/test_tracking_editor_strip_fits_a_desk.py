@@ -35,8 +35,11 @@ def test_on_a_1440_by_900_desk_the_window_fits_the_screen_and_the_pictures_are_l
         hint = editor.minimumSizeHint()
         assert hint.width() <= 1440 and hint.height() <= 900
         previous, middle, following = (editor.pane(sc.PREVIOUS).view(), page.canvas, editor.pane(sc.NEXT).view())
-        # the middle frame at least 600 px square, the neighbours at least 200 (the review's budget: 624 and 204)
-        for view, least in ((middle, 600), (previous, 200), (following, 200)):
+        # the middle frame at least 580 px square, the neighbours at least 200 (the review's budget: 624 and 204). It is 585
+        # here: the frame bar is one row beside the inspector's jumps (611 with the band as it was, 96 px), and the band is
+        # 122 px since the user chose 14 px rows and the time axis at the band's foot over the slider (the head line, six
+        # rows of 14, the axis). The floor moved from 600 to 580 for that choice, not for a layout that grew by itself.
+        for view, least in ((middle, 580), (previous, 200), (following, 200)):
             assert view.width() >= least and view.height() >= least, (view.width(), view.height())
         # no letterbox: a 64 x 64 image in a pane that is the same size within the few pixels fitInView leaves
         for view in (previous, middle, following):
@@ -75,9 +78,10 @@ def test_with_the_inspector_folded_the_pictures_take_its_room_and_stay_square(qt
             editor.cell_inspector.set_open(False)
             qtbot.waitUntil(lambda: page.canvas.width() > opened[0], timeout=5000)
             folded = (page.canvas.width(), editor.pane(sc.NEXT).view().width())
-            # 684 and 300 on this screen: the strip is bound by its height even with the band folded, and the frame bar's
-            # second row (the jumps and the switch, under the full-width slider) takes 27 px of it (711 with a one-row bar)
-            assert folded[0] > opened[0] and folded[1] > opened[1] and folded[0] >= 680
+            # 711 and 286 on this screen: the strip is bound by its height even with the band folded. The frame bar is one row
+            # here (with neither the inspector nor the band beside it, its jumps go on the bar's own row: editor_layout_view),
+            # so the floor is back at 700 from the 680 the two-row bar needed.
+            assert folded[0] > opened[0] and folded[1] > opened[1] and folded[0] >= 700
             for view in (page.canvas, editor.pane(sc.NEXT).view()):
                 assert abs(view.width() - view.height()) <= 4
             assert editor.size().toTuple() == (1368, 855)

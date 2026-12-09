@@ -18129,11 +18129,18 @@ save-state chip whose words are `editor_header_compute.save_state`, the layout `
 `tracking/editor_equal_frames` by `editor_layout_view.equal_frames_chosen`), the colour-mode `SegmentedControl` *Link state* / *Track* (key `T`), icon *Undo* and *Redo*
 (`rotate-ccw`, `rotate-cw`), the lineage band's toggle (`panel-bottom-close` / `-open`) and the inspector toggle); the **tool row** (`EditorTools`: two groups, *Mask* and *Links*, each tool a `mode_tool` button with its key in a `KbdHint`,
 armed drawn filled through `armedFill` in `ui/buttons.py`); the **message row** (the line saying what the active tool wants next, with *Confirm* and *Cancel* of a pending
-Merge or Swap at its right, reached by `TrackEditor.message_actions()`); the **body**, a `StripBox` and the right-hand `InspectorColumn`; the **lineage band**
-(`editor_lineage_view.LineageBand`, below); and the **frame bar**
-(`editor_frame_bar_view.FrameBar`, two rows: the step icons, a `StyledSlider` and the readout *frame N of M*, which so take nearly the window's width; then, under the
-slider so the band and the slider stay side by side, `FrameBar.jump_row` with the *Jump to* group in one `OverflowRow`, the *Auto-advance after link* `ToggleSwitch`,
-which the `Navigator` holds, and at its right end the lineage band's key, put there by `FrameBar.add_trailing`). `StripBox` places previous | middle | next from the Qt-free `strip_compute.strip_geometry`: each picture has the image's own
+Merge or Swap at its right, reached by `TrackEditor.message_actions()`); and the **body** (`editor_layout_view.EditorBody`), which places four parts itself
+rather than nesting box layouts, so each column spends its own height: in a left column the `StripBox`, under it the **lineage band**
+(`editor_lineage_view.LineageBand`, below) and under that the **frame bar** (`editor_frame_bar_view.FrameBar`, one row: the step icons, the readout *frame N of M*
+in the help-text role and held at its widest digits' width so the slider does not shift as the number grows, the `StyledSlider`, and an end gap `FrameBar.set_end_room`
+solves so the band's last half-frame, its end marks and its scroll bar fit past the slider's last value); in a right column the `InspectorColumn` and, at its foot level
+with the frame bar's bottom, `FrameBar.jump_row`: *Jump to* over its `OverflowRow` of jumps over the *Auto-advance after link* `ToggleSwitch` (which the
+`Navigator` holds). The rectangles come from the Qt-free `editor_layout_view.body_rects`, and where the jumps go from `jumps_place`: under the inspector
+(`UNDER_INSPECTOR`) while it is open; with it folded, the strip takes the whole width and the band, the frame bar and the jumps keep the rectangles they had
+(`BESIDE_BAND`), so the band's axis and the strip's height do not move when the inspector folds; with the band folded too, the jumps go back to the right end of
+the frame bar's one row (`INLINE`, `FrameBar.set_jumps_inline`), where they cost no height. So the band, the strip and the slider share one left and right edge in
+every state. The jump block (three lines, 68 px unthemed) is taller than the frame bar's row, so the inspector column ends that much above the bar; in 280 px the
+jump row shows *No parent* and *No daughter* and puts *Division* behind its overflow button. `StripBox` places previous | middle | next from the Qt-free `strip_compute.strip_geometry`: each picture has the image's own
 aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare, or, with `equal`
 (*All equal*), all three take one size, a third of the width or the height's limit if smaller; the pictures are centred in the strip's height,
 the neighbours on the middle frame's centre line, rising only as far as the legend's measured height needs; the free column under the
@@ -18147,11 +18154,14 @@ directions. A caption that grows a line (a pending Link or Merge) asks the box t
 each relative in the side panes names its owner (`parent 2 (of 3, 4)`), and the middle frame's caption says which cell survives (the first picked, starting with no parent and no
 daughter) and which links are dropped (`strip_compute.merge_words`).
 
-**The lineage band** (`editor_lineage_view.LineageBand`, numbers in the Qt-free `editor_lineage_compute`) runs the full width of the window between the body and the
-frame bar, six rows (`VISIBLE_ROWS`) of `Spacing.md` high; the strip gives up that height and the frame bar's second row (at 1440 x 900, measured unthemed
-as `tests/test_tracking_editor_strip_fits_a_desk.py` measures it, the middle frame is 600 px square with the band open, the review's budget, and 628 with it
-folded; seven rows would leave it 588; with the app's theme and `QT_SCALE_FACTOR=2`, whose buttons are taller, it is 579). Because the frame bar keeps its jumps and switch on a
-row of their own, the slider, and so the band's axis, spans 1,208 of the window's 1,368 px. Its time axis *is* the slider's: the x of field position `p` is `StyledSlider.value_x(p)` (the handle's centre, the same function the slider paints
+**The lineage band** (`editor_lineage_view.LineageBand`, numbers in the Qt-free `editor_lineage_compute`) spans the strip's column between the strip and the
+frame bar: a head line, six rows (`VISIBLE_ROWS`) of `PITCH` (14 px) and the time axis at its foot, 122 px in all. At 1440 x 900, measured unthemed as
+`tests/test_tracking_editor_strip_fits_a_desk.py` measures it, the middle frame is 585 px square with the band open and 628 with it folded (711 with the inspector
+folded too); with the app's theme and `QT_SCALE_FACTOR=2` it is 570 with the band open. The head line is the key, from the gutter's left edge: the count of
+lineages in the body text role, then each end mark the field draws and the edited ring, each with its words, in `text_secondary` (`key_places`). The
+time axis is a hairline at the rows' foot, right over the slider, so its times label both: ticks from `time_ticks` (multiples of the smallest of
+`TICK_STEPS` giving at most five), each with its frame's time centred under it, and a small filled triangle under the previous and the next frame on
+show (`window_ticks`), with no shade over the rows. Its time axis *is* the slider's: the x of field position `p` is `StyledSlider.value_x(p)` (the handle's centre, the same function the slider paints
 and the slider's press reads) mapped from the slider into the band, recomputed on every paint, and the band repaints when the slider moves or resizes (an event filter),
 so the two agree at every window width and with the inspector folded or open. It draws every lineage of the field from the editor's own effective links, laid out
 again in `TrackEditor._read_links` (field open and every `refresh`, so every saved edit and undo): `track_rows` derives the per-track table (`first_index` /
@@ -18162,17 +18172,18 @@ millisecond a lineage (the test file holds the two to the same rows and connecto
 left the field, lost, before a gap); `fate` comes from `WellTracks.table`, which `track_store` derives in the same load from the same corrected links and the record
 (`fates_of`), because *left the field* needs the frame's shape and drift and *before a gap* the record's gaps; a track that table does not name falls back to
 `links_fate` (divided, present at end or lost). A branch is inked as the pictures outline its cells: `link_ink` of each cell's link state (so loose ends show in the
-no-parent and no-daughter inks), or `overlay_compute.track_ink` in *Track* mode (`TrackEditor.set_colour_by_track` tells the band). Over the branches: the three
-frames on show shaded (`window_span`), an accent line at the frame being edited, the picked cell's lineage tinted in `Colors.selected` and its branch ringed in the
-accent and scrolled into view (`scroll_to_show`; the pick is `EditorTools.selected_label()`, read in `_update_strip`), and an `accent2` dot on each cell one of
-this window's saved edits names, at that cell's own frame on the branch that holds it now (`edited_cells` reads `EditorTools.history.done` by
+no-parent and no-daughter inks), or `overlay_compute.track_ink` in *Track* mode (`TrackEditor.set_colour_by_track` tells the band), in 1.5 px lines. Each
+leaf's track id stands right-aligned in a gutter left of the rows in the number role (`id_places`); guides between lineages are 1 px of `Colors.card`, which is
+lighter than the canvas in every palette (`border_subtle` is darker than it in grey, the palette the app starts in, and drew a groove). The frame being
+edited is a 1 px `text_primary` line from the rows' top to the axis. The picked track (`EditorTools.selected_label()`, read in `_update_strip`) is drawn last,
+2.5 px in the accent, its lineage scrolled into view (`scroll_to_show`), and its id stands on a `Colors.selected` chip of `Radii.sm` (`chip`); there is no fill over its
+lineage. Every end mark is drawn in its own line's ink, and so is the ring, hollow on the canvas, on each cell one of this window's saved edits names, at that cell's own frame on the branch that holds it now (`edited_cells` reads `EditorTools.history.done` by
 `inspector_compute.op_cells`, the rule the inspector's *Edits to this cell* uses, and `place_edits` puts them on tracks as `BandLayout.edits`). The cells reach the
 band through `TrackEditor.edits_changed`, which `EditorTools._sync_buttons` calls after every history change (a save, an undo, a redo, a new field), because an
 edit is entered in the history only after its write has made the editor read its links again; `LineageBand.set_edited` places them on the current layout and
 `set_links` places the last ones given on each new layout. A cell an edit removed (an Erase,
 the labels a Merge folded away) is in no track and has no mark; `track_edited`, which also counts corrections saved before the window opened, is said in the hover
-text only (*track edited*). The key (`LineageKey`: the count of lineages, each end mark drawn and the edited mark) is a widget of its own at the right end of the frame
-bar's second row, shown while the band is, so it costs the band no height and the axis no width. A click on a branch emits `cellChosen`; the editor
+text only (*track edited*). A click on a branch emits `cellChosen`; the editor
 hands it to `Navigator.go_to`, so the frame steps and the cell becomes the focus as a jump makes one (the strip and the inspector follow `inspectionChanged`); no
 tool acts on it, *Link* armed included. Hover reads `hover_words` (cell, track, time, the fate at a track's last cell, and *edited here* or *track edited*). The wheel scrolls; the band and its
 scroll bar take no keyboard focus, so the arrow keys keep stepping. The header toggle folds it, kept as `tracking/editor_lineage_open`

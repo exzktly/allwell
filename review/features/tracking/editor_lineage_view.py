@@ -1,23 +1,32 @@
-"""The editor's lineage band: every lineage of the field along the bottom of the window, on the frame slider's time axis (row U37).
+"""The editor's lineage band: every lineage of the field under the strip, on the frame slider's time axis (rows U37, U38).
 
-A painted widget between the strip and the frame bar, the full width of the window. Its time axis is the slider's: the x of
-field position ``p`` is the x of the slider's handle centre at value ``p`` (``StyledSlider.value_x``), mapped into the band, so
-a frame's column of the band stands over that frame's place on the slider at every window width, and the band follows the
-slider whenever the slider moves or changes width (the frame readout beside it grows a digit, the window is resized). The
-slider spans nearly the whole window (the frame bar keeps its jumps and switch on a row of their own under it), so the axis
-does too. The band's key (:class:`LineageKey`: the count of lineages, then each end mark drawn and the edited mark with its
-words) is a widget of its own at the right end of that second row, in room the jumps and the switch leave, so it costs the
-band neither a line of height nor any of the axis's width.
+A painted widget between the strip and the frame bar, as wide as the strip's column (``editor_layout_view.EditorBody``). Its
+time axis is the slider's: the x of field position ``p`` is the x of the slider's handle centre at value ``p``
+(``StyledSlider.value_x``), mapped into the band, so a frame's column of the band stands over that frame's place on the slider
+at every window width, and the band follows the slider whenever the slider moves or changes width. The slider runs to the
+strip's right edge, so the axis does too; what lies left of it (the bar's step buttons and readout) is the band's **gutter**,
+where each row's track id is written in the number role.
 
-What is drawn comes from ``editor_lineage_compute.band_layout`` over the editor's effective links, laid out again each time the
-editor reads its links (a saved edit, an undo, another field): every lineage stacked, a branch per track, a connector where a
-cell divided, and a leaf's end marked by its fate in the Lineage view's glyphs. A branch is inked as the pictures outline its
-cells, by link state (a loose end in the ink of *no parent* or *no daughter*) or, in the header's *Track* mode, in its track's
-colour. Over them: the three frames on show shaded as a window, a line at the frame being edited, the picked cell's lineage
-tinted and its branch ringed in the accent, scrolled into view when the pick changes, and a dot on every cell one of this
-window's edits names, at that cell's frame on its branch (``editor_lineage_compute.edited_cells``, the inspector's rule). The
-editor gives the edited cells whenever its history changes (``set_edited``), which is after the save that redrew the band:
-an edit is written, the editor reads its links again, and only then is the edit entered in the history.
+**The head line**, one line across the top, is the key: from the gutter's left edge the count of lineages in the body size,
+then each end mark drawn and the edited mark with its words, in the caption size. **The time axis** is at the band's foot,
+directly over the slider, so its times label the band and the slider at once: a line under the rows, three to five ticks
+(``editor_lineage_compute.time_ticks``), each with its frame's time centred under it, and a small mark under the previous and
+the next frame on show (``window_ticks``). Both are painted by the band itself, so a band folded takes them away.
+
+What is drawn between them comes from ``editor_lineage_compute.band_layout`` over the editor's effective links, laid out
+again each time the editor reads its links (a saved edit, an undo, another field): every lineage stacked one row per leaf
+(a row is 14 px), a 1.5 px branch per track, a connector where a cell divided, a leaf's end marked by its fate in the Lineage
+view's glyphs, and a guide line between lineages in the card ink (lighter than the canvas in every palette; ``border_subtle``
+is darker than the canvas in grey, the palette the app starts in, and would read as a groove). A branch is inked as the
+pictures outline its cells, by link state (a loose end in the ink of *no parent* or *no daughter*) or, in the header's
+*Track* mode, in its track's colour, and its end mark and edited rings are drawn in that same ink, so a mark always belongs to
+its line. The accent means only the pick: the picked cell's branch is drawn whole in the accent at 2.5 px over the others,
+its id in the gutter sits on a ``selected`` chip, and its lineage is scrolled into view when the pick changes. The frame being
+edited is a 1 px playhead in the primary text ink, from the rows' top to the axis. Every cell one of this window's edits
+names is a ring with the canvas inside it, a bead on its line, at that cell's frame on the branch that holds it now
+(``editor_lineage_compute.edited_cells``, the inspector's rule). The editor gives the edited cells whenever its history
+changes (``set_edited``), which is after the save that redrew the band: an edit is written, the editor reads its links
+again, and only then is the edit entered in the history.
 
 A click on a branch steps the editor to that frame and makes that cell the focus, as a jump does (``Navigator.go_to``): the
 strip and the inspector read it, and no tool acts on it. That holds with *Link* armed too: the band navigates and picks; a link
@@ -28,11 +37,12 @@ stepping frames. Folding it (the header's toggle) gives its height back to the s
 from __future__ import annotations
 
 import dataclasses
+import math
 import time
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QFrame, QScrollBar, QSizePolicy, QToolTip, QWidget
+from PySide6.QtWidgets import QFrame, QScrollBar, QToolTip, QWidget
 
 from core import app_settings as settings
 from review.features.tracking import editor_lineage_compute as lc
@@ -43,12 +53,17 @@ from review.features.tracking.viewer_view import link_ink
 from ui import theme
 
 BAND_NAME = "TrackEditorLineageBand"
-KEY_NAME = "TrackEditorLineageKey"
 #: The preference that keeps the band open or folded (the default is open).
 OPEN_KEY = "tracking/editor_lineage_open"
 EDITED_WORDS = "Edited"
-#: The height of one row of the band.
-PITCH = theme.Spacing.md
+#: The height of one row of the band: 14 px (the user's choice for a quieter band: room between the lines).
+PITCH = theme.Spacing.md + theme.Spacing.xs // 2
+#: The height of the time axis's ticks, under its line at the band's foot.
+TICK = theme.Spacing.xs
+#: A branch's line, and the picked branch's (the user's choice: 1.5 and 2.5 px); the end marks' and the edited ring's pen.
+LINE = 1.5
+PICKED_LINE = 2.5
+MARK_PEN = 1.5
 
 
 def band_open() -> bool:
@@ -84,6 +99,17 @@ class LineageBand(QFrame):
         self._bar.valueChanged.connect(lambda _v: self.update())
         self._font = QFont(self.font())
         self._font.setPixelSize(theme.Typography.caption_size)
+        self._title_font = QFont(self.font())
+        self._title_font.setPixelSize(theme.Typography.body_size)
+        self._id_font = QFont(theme.Typography.family_mono)
+        self._id_font.setStyleHint(QFont.Monospace)
+        self._id_font.setPixelSize(theme.Typography.small_size)
+        self._key_places: list[tuple[str, QRectF]] = []
+        self._head: float | None = None
+        self._foot: float | None = None
+        self._id_places: dict[int, QRectF] = {}
+        self._chip: QRectF | None = None
+        self._tick_places: list[tuple[int, QRectF]] = []
         self._slider = None
         self._layout = lc.EMPTY
         self._key: tuple | None = None
@@ -94,11 +120,8 @@ class LineageBand(QFrame):
         self._by_track = False
         self._open = band_open()
         self.last_layout_ms = 0.0
-        #: The key, placed by the editor in the frame bar (``FrameBar.add_trailing``).
-        self.key = LineageKey(self)
-        self.setFixedHeight(lc.VISIBLE_ROWS * PITCH + 2 * theme.Spacing.xs)
+        self.setFixedHeight(round(self.head_height() + lc.VISIBLE_ROWS * PITCH + self.foot_height()))
         self.setVisible(self._open)
-        self.key.setHidden(not self._open)
 
     # ── what the editor sets ────────────────────────────────────────────────────────────────────────────────
 
@@ -118,7 +141,6 @@ class LineageBand(QFrame):
             self._key, self._picked = key, None
             self._bar.setValue(0)
         self.last_layout_ms = (time.perf_counter() - started) * 1000.0
-        self.key.refresh()
         self._sync_bar()
         self.update()
 
@@ -166,10 +188,6 @@ class LineageBand(QFrame):
         self._open = on
         set_band_open(on)
         self.setVisible(on)
-        if self.key.parentWidget() is not None:            # never shown as a window of its own before it is placed
-            self.key.setVisible(on)
-        else:
-            self.key.setHidden(not on)
         self.openChanged.emit(on)
 
     # ── what tests and the editor read ──────────────────────────────────────────────────────────────────────
@@ -202,15 +220,49 @@ class LineageBand(QFrame):
         axis = self.axis()
         return None if axis is None else axis[0] + position * axis[1]
 
+    def head_height(self) -> float:
+        """The height of the head line, the key's."""
+        if self._head is None:
+            lines = max(QFontMetricsF(self._title_font).height(), QFontMetricsF(self._font).height())
+            self._head = float(round(lines)) + theme.Spacing.xs // 2
+        return self._head
+
+    def foot_height(self) -> float:
+        """The height of the time axis at the band's foot: its line, its ticks and the times under them."""
+        if self._foot is None:
+            self._foot = 1.0 + TICK + float(round(QFontMetricsF(self._font).height()))
+        return self._foot
+
+    def axis_y(self) -> float:
+        """The y of the time axis's line: the rows' foot, in the middle of a pixel row so the line is one pixel."""
+        return self.head_height() + lc.VISIBLE_ROWS * PITCH + 0.5
+
     def y_of(self, row: float) -> float:
-        """The band's y of the middle of *row*, as scrolled now."""
-        return theme.Spacing.xs + (row + 0.5) * PITCH - self._bar.value()
+        """The band's y of the middle of *row*, as scrolled now: the middle of a pixel row, so a line there is crisp."""
+        return self.head_height() + (row + 0.5) * PITCH + 0.5 - self._bar.value()
+
+    def gutter_right(self) -> float | None:
+        """The x where the gutter ends and the rows begin: half a frame before the axis's first frame."""
+        return self.x_of(-0.5)
+
+    def end_room(self) -> int:
+        """The room the band needs past the last frame's half-cell: a fate glyph's half width and the scroll bar, so the frame
+        bar keeps it free right of its slider (``FrameBar.set_end_room``)."""
+        return int(math.ceil(PITCH * 0.3 + MARK_PEN)) + self._bar.sizeHint().width() + theme.Spacing.xs
+
+    def key_places(self) -> list[tuple[str, QRectF]]:
+        """``(shape, rectangle)`` of each key entry as last painted, left to right, in the band's coordinates."""
+        return list(self._key_places)
+
+    def tick_places(self) -> list[tuple[int, QRectF]]:
+        """``(position, rectangle)`` of each time label as last painted under the axis, in the band's coordinates."""
+        return list(self._tick_places)
 
     def point_of(self, track: int, position: int) -> QPoint | None:
         """Where on the band *track*'s branch is drawn at *position* (a test clicks it)."""
         branch = self._layout.branches.get(track)
         x = self.x_of(position)
-        return None if branch is None or x is None else QPoint(round(x), round(self.y_of(branch.row)))
+        return None if branch is None or x is None else QPoint(round(x), int(self.y_of(branch.row)))      # the line's pixel row
 
     def at(self, point: QPointF) -> tuple[int, float] | None:
         """``(track, position)`` of the branch under the band point *point*, or ``None``."""
@@ -218,7 +270,9 @@ class LineageBand(QFrame):
         if axis is None:
             return None
         position = (point.x() - axis[0]) / axis[1]
-        row = (point.y() + self._bar.value() - theme.Spacing.xs) / PITCH - 0.5
+        if not self.head_height() <= point.y() <= self.axis_y():
+            return None
+        row = (point.y() - 0.5 + self._bar.value() - self.head_height()) / PITCH - 0.5
         if not -0.5 <= position <= len(self._timepoints) - 0.5:
             return None
         track = self._layout.hit(position, row)
@@ -229,7 +283,10 @@ class LineageBand(QFrame):
         return "" if found is None else lc.hover_words(self._layout, found[0], found[1], self._timepoints)
 
     def ink_of(self, track: int, position: int) -> str:
-        """The ``#RRGGBB`` *track*'s branch is inked in at *position*: its cell's link state, or its track colour."""
+        """The ``#RRGGBB`` *track*'s branch is inked in at *position*: its cell's link state, or its track colour; the accent
+        for the picked track's whole branch."""
+        if track == self._picked:
+            return theme.Colors.accent.upper()
         if self._by_track:
             return overlay_compute.track_ink(f"{overlay_compute.TRACK_PREFIX}{track}", theme.Colors.trace,
                                              theme.Colors.cell_outline).upper()
@@ -247,12 +304,15 @@ class LineageBand(QFrame):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
-        width = self._bar.sizeHint().width()
-        self._bar.setGeometry(self.width() - width, 0, width, self.height())
+        width, head = self._bar.sizeHint().width(), round(self.head_height())
+        self._bar.setGeometry(self.width() - width, head, width, round(self._rows_height()))
         self._sync_bar()
 
+    def _rows_height(self) -> float:
+        return lc.VISIBLE_ROWS * PITCH
+
     def _sync_bar(self) -> None:
-        view = self.height() - 2 * theme.Spacing.xs
+        view = round(self._rows_height())
         extent = max(0, round(self._layout.rows * PITCH) - view)
         self._bar.setRange(0, extent)
         self._bar.setPageStep(max(view, 1))
@@ -292,63 +352,163 @@ class LineageBand(QFrame):
         painter.fillRect(self.rect(), QColor(theme.Colors.canvas))
         painter.setPen(_pen(theme.Colors.hairline, 1.0))
         painter.drawRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5))
-        painter.setFont(self._font)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        self._paint_key(painter)
         axis = self.axis()
         if axis is not None:
             painter.save()
             right = self.width() - (self._bar.width() if self._bar.isVisible() else 0)
-            painter.setClipRect(QRectF(0, theme.Spacing.xs, right, self.height() - 2 * theme.Spacing.xs))
-            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setClipRect(QRectF(0, self.head_height(), right, self._rows_height()))
             self._paint_tracks(painter, axis)
             painter.restore()
+            self._paint_axis(painter, axis)
+            self._paint_playhead(painter, axis)
         painter.end()
+
+    def _paint_key(self, painter: QPainter) -> float:
+        """The head line's key, from the gutter's left edge; returns the x where it ends."""
+        x, y = float(theme.Spacing.sm), self.head_height() / 2.0
+        self._key_places = []
+        for shape, words in self.key_entries():
+            font = self._title_font if shape == "title" else self._font
+            painter.setFont(font)
+            metrics = QFontMetricsF(font)
+            glyph = 0.0 if shape == "title" else PITCH + theme.Spacing.xs
+            width = glyph + metrics.horizontalAdvance(words)
+            self._key_places.append((shape, QRectF(x, y - metrics.height() / 2.0, width, metrics.height())))
+            centre = QPointF(x + PITCH / 2.0, y)
+            if shape == "edited":
+                _paint_edit_mark(painter, centre, theme.Colors.text_secondary)
+            elif shape != "title":
+                _paint_glyph(painter, shape, centre, theme.Colors.text_secondary)
+            painter.setPen(QColor(theme.Colors.text_primary if shape == "title" else theme.Colors.text_secondary))
+            painter.drawText(QPointF(x + glyph, y + (metrics.ascent() - metrics.descent()) / 2.0), words)
+            x += width + theme.Spacing.lg
+        return x - theme.Spacing.lg
+
+    def _paint_axis(self, painter: QPainter, axis) -> None:
+        """The time axis at the band's foot, right over the slider: its line under the rows, three to five times each under a
+        tick at its frame, and a small mark under the previous and the next frame on show."""
+        x0, step = axis
+        count = len(self._timepoints)
+        line_y = self.axis_y()
+        painter.setPen(_pen(theme.Colors.hairline, 1.0))
+        painter.drawLine(QPointF(x0 - step / 2.0, line_y), QPointF(x0 + (count - 0.5) * step, line_y))
+        painter.setFont(self._font)
+        metrics = QFontMetricsF(self._font)
+        baseline = line_y + TICK + metrics.ascent()
+        self._tick_places = []
+        right_end, previous_right = self.width() - theme.Spacing.xs, float("-inf")
+        for position in lc.time_ticks(count):
+            x = _crisp(x0 + position * step)
+            words = self._timepoints[position]
+            width = metrics.horizontalAdvance(words)
+            rect = QRectF(x - width / 2.0, baseline - metrics.ascent(), width, metrics.height())
+            if rect.left() < max(previous_right + theme.Spacing.sm, 1.0) or rect.right() > right_end:
+                continue
+            painter.setPen(_pen(theme.Colors.text_disabled, 1.0))
+            painter.drawLine(QPointF(x, line_y), QPointF(x, line_y + TICK))
+            painter.setPen(QColor(theme.Colors.text_secondary))
+            painter.drawText(QPointF(rect.left(), baseline), words)
+            self._tick_places.append((position, rect))
+            previous_right = rect.right()
+        for position in lc.window_ticks(self._position, count):
+            x = x0 + position * step
+            path = QPainterPath(QPointF(x, line_y))
+            path.lineTo(x + TICK, line_y + TICK)
+            path.lineTo(x - TICK, line_y + TICK)
+            path.closeSubpath()
+            painter.fillPath(path, QColor(theme.Colors.text_secondary))
+
+    def _paint_playhead(self, painter: QPainter, axis) -> None:
+        """The frame being edited: a 1 px line in the primary text ink from the rows' top down to the axis."""
+        if 0 <= self._position < len(self._timepoints):
+            x = _crisp(axis[0] + self._position * axis[1])
+            painter.setPen(_pen(theme.Colors.text_primary, 1.0))
+            painter.drawLine(QPointF(x, self.head_height()), QPointF(x, self.axis_y()))
 
     def _paint_tracks(self, painter: QPainter, axis) -> None:
         x0, step = axis
         x = lambda p: x0 + p * step                                    # noqa: E731 — the axis, read as a function
-        layout, top, bottom = self._layout, theme.Spacing.xs, self.height() - theme.Spacing.xs
+        layout = self._layout
+        end = x(len(self._timepoints) - 0.5)
         picked = layout.branches.get(self._picked) if self._picked is not None else None
-        if picked is not None:
-            first, rows = layout.lineage(picked.root)
-            painter.fillRect(QRectF(x(-0.5), self.y_of(first - 0.5), x(len(self._timepoints) - 0.5) - x(-0.5), rows * PITCH),
-                             QColor(theme.Colors.selected))
-        painter.setPen(_pen(theme.Colors.hairline, 1.0))
+        gutter = x(-0.5)
+        painter.setPen(_pen(theme.Colors.card, 1.0))                     # a light seam on the canvas in every palette
         for _root, first, _rows in layout.lineages[1:]:
-            y = self.y_of(first - 0.5)
-            painter.drawLine(QPointF(x(-0.5), y), QPointF(x(len(self._timepoints) - 0.5), y))
-        span = lc.window_span(self._position, len(self._timepoints))
-        if span is not None:
-            shade = QColor(theme.Colors.text_primary)
-            shade.setAlpha(28)
-            painter.fillRect(QRectF(x(span[0]), top, x(span[1]) - x(span[0]), bottom - top), shade)
+            y = _crisp(self.y_of(first - 0.5))
+            painter.drawLine(QPointF(gutter, y), QPointF(end, y))
+        self._paint_ids(painter, gutter, picked)
         painter.setPen(_pen(theme.Colors.text_secondary, 1.0))
         for cx0, cy0, cx1, cy1 in layout.connectors:
             painter.drawLine(QPointF(x(cx0), self.y_of(cy0)), QPointF(x(cx1), self.y_of(cy1)))
         visible = (self.top_row() - 1, self.top_row() + lc.VISIBLE_ROWS + 1)
-        width = theme.Spacing.xs / 2.0
-        if picked is not None:
-            painter.setPen(_pen(theme.Colors.accent, width * 3, Qt.RoundCap))
-            y = self.y_of(picked.row)
-            painter.drawLine(QPointF(x(picked.first - 0.5), y), QPointF(x(picked.last + 0.5), y))
         for branch in layout.branches.values():
-            if visible[0] <= branch.row <= visible[1]:
-                self._paint_branch(painter, branch, x, width)
-        if 0 <= self._position < len(self._timepoints):
-            painter.setPen(_pen(theme.Colors.accent, width))
-            painter.drawLine(QPointF(x(self._position), top), QPointF(x(self._position), bottom))
+            if visible[0] <= branch.row <= visible[1] and branch is not picked:
+                self._paint_branch(painter, branch, x)
+        if picked is not None:                                          # on top of every other line
+            self._paint_branch(painter, picked, x)
 
-    def _paint_branch(self, painter: QPainter, branch: lc.Branch, x, width: float) -> None:
+    def _paint_ids(self, painter: QPainter, gutter: float, picked: lc.Branch | None) -> None:
+        """Each row's track id, right-aligned at the gutter's edge in the number role. The picked track's id sits on a
+        ``selected`` chip at its own row (a track that divided sits between two rows, and its chip then covers the ids it
+        would overlap)."""
+        painter.setFont(self._id_font)
+        metrics = QFontMetricsF(self._id_font)
+        right, top = gutter - theme.Spacing.xs, self.top_row()
+        self._id_places = {}
+        chip = None
+        if picked is not None:
+            words = str(picked.track)
+            pad = theme.Spacing.xs
+            width = metrics.horizontalAdvance(words) + 2 * pad
+            chip = QRectF(right + pad - width, self.y_of(picked.row) - PITCH / 2.0, width, PITCH)
+        for row, track in lc.row_ids(self._layout).items():
+            if not top - 1 <= row <= top + lc.VISIBLE_ROWS or (picked is not None and track == picked.track):
+                continue
+            words = str(track)
+            rect = QRectF(right - metrics.horizontalAdvance(words), self.y_of(row) - PITCH / 2.0,
+                          metrics.horizontalAdvance(words), PITCH)
+            if chip is not None and rect.intersects(chip):
+                continue
+            painter.setPen(QColor(theme.Colors.text_secondary))
+            painter.drawText(QPointF(rect.left(), self.y_of(row) + (metrics.ascent() - metrics.descent()) / 2.0), words)
+            self._id_places[track] = rect
+        if chip is not None:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(theme.Colors.selected))
+            painter.drawRoundedRect(chip, theme.Radii.sm, theme.Radii.sm)
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QColor(theme.Colors.selected_fg))
+            words = str(picked.track)
+            painter.drawText(QPointF(chip.right() - theme.Spacing.xs - metrics.horizontalAdvance(words),
+                                     chip.center().y() + (metrics.ascent() - metrics.descent()) / 2.0), words)
+            self._id_places[picked.track] = chip
+        self._chip = chip
+
+    def _paint_branch(self, painter: QPainter, branch: lc.Branch, x) -> None:
         y = self.y_of(branch.row)
+        picked = branch.track == self._picked
+        width = PICKED_LINE if picked else LINE
         painter.setPen(_pen(self.ink_of(branch.track, -1), width))
         painter.drawLine(QPointF(x(branch.first - 0.5), y), QPointF(x(branch.last + 0.5), y))
-        if not self._by_track:
+        if not self._by_track and not picked:
             for position, state in self._layout.loose.get(branch.track, {}).items():
                 painter.setPen(_pen(link_ink(state), width))
                 painter.drawLine(QPointF(x(position - 0.5), y), QPointF(x(position + 0.5), y))
         for position in self._layout.edits.get(branch.track, ()):
-            _paint_edit_mark(painter, QPointF(x(position), y))
+            _paint_edit_mark(painter, QPointF(x(position), y), self.ink_of(branch.track, position))
         if branch.leaf and branch.fate in lc.FATE_SHAPES:
-            _paint_glyph(painter, lc.FATE_SHAPES[branch.fate], QPointF(x(branch.last + 0.5), y))
+            _paint_glyph(painter, lc.FATE_SHAPES[branch.fate], QPointF(x(branch.last + 0.5), y),
+                         self.ink_of(branch.track, branch.last))
+
+    def id_places(self) -> dict[int, QRectF]:
+        """``{track: rectangle}`` of each id the gutter shows as last painted; the picked track's is its chip."""
+        return dict(self._id_places)
+
+    def chip(self) -> QRectF | None:
+        """The picked track's chip in the gutter as last painted, or ``None``."""
+        return self._chip
 
     def key_entries(self) -> list[tuple[str, str]]:
         """``(shape, words)`` of the key, left to right: the count (shape ``title``), each end mark, then the edited mark."""
@@ -359,81 +519,30 @@ class LineageBand(QFrame):
         return entries
 
 
-class LineageKey(QWidget):
-    """The band's key, one line: the count of lineages, each end mark the band draws and the edited mark, each with its words.
-    The editor puts it at the right end of the frame bar's second row (``FrameBar.add_trailing``); it is as wide as its
-    entries and shown only while the band is."""
-
-    def __init__(self, band: LineageBand) -> None:
-        super().__init__(None)
-        self.setObjectName(KEY_NAME)
-        self._band = band
-        self._font = QFont(band.font())
-        self._font.setPixelSize(theme.Typography.caption_size)
-        self._places: list[tuple[str, QRectF]] = []
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
-
-    def refresh(self) -> None:
-        """The band laid out again: the count and the marks drawn may have changed."""
-        self.updateGeometry()
-        self.update()
-
-    def places(self) -> list[tuple[str, QRectF]]:
-        """``(shape, rectangle)`` of each entry as last painted, in the key's coordinates."""
-        return list(self._places)
-
-    def _widths(self) -> list[tuple[str, str, float]]:
-        metrics = QFontMetricsF(self._font)
-        return [(shape, words, (0 if shape == "title" else PITCH + theme.Spacing.xs) + metrics.horizontalAdvance(words))
-                for shape, words in self._band.key_entries()]
-
-    def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
-        widths = self._widths()
-        total = sum(w for _s, _t, w in widths) + theme.Spacing.lg * max(len(widths) - 1, 0)
-        return QSize(int(total) + 1, round(QFontMetricsF(self._font).height()))
-
-    def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
-        return self.sizeHint()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802 — Qt naming
-        painter = QPainter(self)
-        painter.setFont(self._font)
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        metrics = painter.fontMetrics()
-        x, y = 0.0, self.height() / 2.0
-        self._places = []
-        for shape, words, width in self._widths():
-            glyph = 0 if shape == "title" else PITCH + theme.Spacing.xs
-            centre = QPointF(x + PITCH / 2.0, y)
-            self._places.append((shape, QRectF(x, y - metrics.height() / 2.0, width, metrics.height())))
-            if shape == "edited":
-                _paint_edit_mark(painter, centre)
-            elif shape != "title":
-                _paint_glyph(painter, shape, centre)
-            painter.setPen(QColor(theme.Colors.text_primary if shape == "title" else theme.Colors.text_secondary))
-            painter.drawText(QPointF(x + glyph, y + (metrics.ascent() - metrics.descent()) / 2.0), words)
-            x += width + theme.Spacing.lg
-        painter.end()
+def _crisp(v: float) -> float:
+    """The middle of the pixel *v* falls in, where a 1 px line is drawn whole rather than shared by two pixels."""
+    return float(int(v // 1)) + 0.5
 
 
-def _paint_edit_mark(painter: QPainter, at: QPointF) -> None:
-    """An edited cell: a dot in the second accent, ringed in the canvas so it reads over a branch of any ink."""
-    painter.setPen(_pen(theme.Colors.canvas, 1.0))
-    painter.setBrush(QColor(theme.Colors.accent2))
+def _paint_edit_mark(painter: QPainter, at: QPointF, ink: str) -> None:
+    """An edited cell: a ring in its line's own ink, hollow (the canvas inside), so it reads as a bead on the line."""
+    painter.setPen(_pen(ink, MARK_PEN))
+    painter.setBrush(QColor(theme.Colors.canvas))
     painter.drawEllipse(at, PITCH / 4.0, PITCH / 4.0)
-
-
-def _paint_glyph(painter: QPainter, shape: str, at: QPointF) -> None:
-    r = PITCH * 0.3
-    ink = QColor(theme.Colors.text_primary)
     painter.setBrush(Qt.NoBrush)
-    painter.setPen(_pen(theme.Colors.text_primary, 1.5))
+
+
+def _paint_glyph(painter: QPainter, shape: str, at: QPointF, ink: str) -> None:
+    """A branch's end mark (the Lineage view's: ``>``, ``s``, ``x``, ``|``) in *ink*, its line's own."""
+    r = PITCH * 0.3
+    painter.setBrush(Qt.NoBrush)
+    painter.setPen(_pen(ink, MARK_PEN))
     if shape == "triangle":
         path = QPainterPath(QPointF(at.x() - r, at.y() - r))
         path.lineTo(at.x() + r, at.y())
         path.lineTo(at.x() - r, at.y() + r)
         path.closeSubpath()
-        painter.fillPath(path, ink)
+        painter.fillPath(path, QColor(ink))
     elif shape == "square":
         painter.drawRect(QRectF(at.x() - r, at.y() - r, 2 * r, 2 * r))
     elif shape == "cross":

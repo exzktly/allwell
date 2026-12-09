@@ -311,11 +311,35 @@ def hover_words(layout: BandLayout, track: int, position: float, timepoints: Seq
     return words
 
 
-def window_span(position: int, count: int) -> tuple[float, float] | None:
-    """``(x0, x1)`` of the three frames on show (previous, current, next) around *position*, clipped to the field."""
+def window_ticks(position: int, count: int) -> tuple[int, ...]:
+    """The positions of the previous and the next frame on show around *position*, as the band's head marks them: one or none
+    at the field's ends, none with no frame on show."""
     if count <= 0 or not 0 <= position < count:
-        return None
-    return max(position - 1, 0) - 0.5, min(position + 1, count - 1) + 0.5
+        return ()
+    return tuple(p for p in (position - 1, position + 1) if 0 <= p < count)
+
+
+#: The steps a time tick may take, in frames: the smallest that gives no more than ``most`` ticks is used.
+TICK_STEPS = (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000)
+
+
+def time_ticks(count: int, start: float = 0.0, most: int = 5) -> tuple[int, ...]:
+    """The field positions the band's head labels with their time: every multiple of the smallest step in ``TICK_STEPS``
+    that gives at most *most* of them, from *start* (the first position whose label clears the key) to the last frame."""
+    first = max(0, int(np.ceil(start)))
+    if count <= 0 or first > count - 1:
+        return ()
+    for step in TICK_STEPS:
+        ticks = tuple(p for p in range(first, count) if p % step == 0)
+        if len(ticks) <= most:
+            return ticks
+    return (first,)
+
+
+def row_ids(layout: BandLayout) -> dict[int, int]:
+    """``{row: track}`` of the ids the band's gutter writes: the leaf on each whole row (every row holds exactly one leaf; a
+    track that divided sits between its daughters' rows and is named by its hover text)."""
+    return {int(b.row): b.track for b in layout.branches.values() if b.leaf and float(b.row).is_integer()}
 
 
 def scroll_to_show(layout: BandLayout, track: int, top: float, visible: int) -> float:

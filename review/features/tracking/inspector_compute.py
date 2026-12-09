@@ -6,8 +6,9 @@ a test can compare it with ``==``:
 
 - :class:`CellState`, **one cell**: the cell the tools picked (or the focus a jump chose), else the one under the pointer
   as a *Hovering* preview. Identity, lineage as chips that jump, measurements, status, the edits made to it, a copy action.
-- :class:`SummaryState`, **nothing picked**: the frame's cells by link state, the lost cells, the problems left to the end of
-  the field, the edits of this session and what is saved.
+- :class:`SummaryState`, **nothing picked**: the frame's cells by link state (each row also the key to its state's outline
+  color, with the key's other entries under them: :attr:`SummaryState.extras`), the lost cells as links to each, the problems
+  left to the end of the field, the edits of this session and what is saved.
 - :class:`PairState`, **two cells picked for Swap or Merge**: one column per cell; Swap says each cell's parent now and after,
   Merge each area and the merged area.
 
@@ -32,6 +33,7 @@ import pandas as pd
 
 from domain.image_identity import normalize_fov
 from review.data.data_loading import VERDICT_LAYERS
+from review.features.tracking import editor_legend_compute as lc
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import link_state_compute as states
 from review.features.tracking import problem_search_compute as psc
@@ -39,6 +41,8 @@ from review.features.tracking import strip_compute
 
 #: What a measurement that was not made reads, wherever it is shown. Never ``0``: zero is a measurement.
 NOT_MEASURED = "not measured"
+#: The title of the section the per-channel statistics are kept folded in.
+MORE_TITLE = "Per-channel statistics"
 YES, NO = "yes", "no"
 #: The words of the status line.
 RESHAPED, CREATED, TRACK_EDITED, UNTRACKED_WORDS = "Reshaped", "Created", "Track edited", "Removed from the tracks"
@@ -175,6 +179,9 @@ class SummaryState:
     edits: int
     saved: str
     reading: bool = False
+    lost_timepoint: str | None = None            # the previous frame, where the lost cells are
+    by_track: bool = False                       # the outlines are by track: the link-state rows key no outline
+    extras: tuple[lc.Entry, ...] = ()            # the key's entries besides the link states (track, peek, ghost)
 
 
 @dataclass(frozen=True)
@@ -427,6 +434,8 @@ def build_cell(
 # ── the frame as a whole ────────────────────────────────────────────────────────────────────────────────────
 
 NO_EDITS = "No edits in this window yet."
+#: The problem rows' labels: each counts cells (or divisions), so each is plural.
+PROBLEM_WORDS = {psc.NO_PARENT: "Cells with no parent", psc.NO_DAUGHTER: "Cells with no daughter", psc.DIVISION: "Divisions"}
 
 
 def saved_words(edits: int, reading: bool) -> str:
@@ -447,19 +456,53 @@ def build_summary(
     edits: int,
     *,
     reading: bool = False,
+    by_track: bool = False,
+    peeking: bool = False,
 ) -> SummaryState:
-    """The summary of the frame *timepoint*: its cells counted by link state, the cells it lost, the problems at or after it
-    (*problems* maps each ``problem_search_compute`` kind to every address of the field, which is filtered here)."""
-    here = list(timepoints).index(timepoint) if timepoint in timepoints else 0
+    """The summary of the frame *timepoint*: its cells counted by link state, the cells it lost (cells of the frame before),
+    the problems at or after it (*problems* maps each ``problem_search_compute`` kind to every address of the field, which is
+    filtered here), and the key's entries besides the link states for the outline mode *by_track*, the peek and the ghosts."""
+    tps = list(timepoints)
+    here = tps.index(timepoint) if timepoint in tps else 0
     counts = tuple(
         CountLine(state, states.WORDS[state], tuple(sorted(n for n, s in cell_states.items() if s == state)))
         for state in states.STATES)
-    ahead = tuple(ProblemLine(kind, psc.WORDS[kind].capitalize(), sum(1 for i, _n in problems.get(kind, ()) if i >= here))
+    ahead = tuple(ProblemLine(kind, PROBLEM_WORDS[kind], sum(1 for i, _n in problems.get(kind, ()) if i >= here))
                   for kind in psc.KINDS)
+    lost_cells = tuple(sorted(int(v) for v in lost))
+    before = tps[here - 1] if timepoint in tps and here > 0 else None
     return SummaryState(
         timepoint=timepoint, frame=here + 1 if timepoint is not None else 0, frames=len(timepoints), cells=len(cell_states),
-        counts=counts, lost=tuple(sorted(int(v) for v in lost)), problems=ahead, edits=edits, saved=saved_words(edits, reading),
-        reading=reading)
+        counts=counts, lost=lost_cells, problems=ahead, edits=edits, saved=saved_words(edits, reading),
+        reading=reading, lost_timepoint=before, by_track=by_track,
+        extras=lc.extra_entries(by_track, peeking, bool(lost_cells)))
+
+
+# ── what a folded section says on its header ────────────────────────────────────────────────────────────────
+
+
+def _plural(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def section_summaries(state: InspectorState) -> dict[str, str]:
+    """``{section title: the line its header shows while it is folded}``, the way the Properties panel's sections preview
+    what they hold. The words are worked out here so a test can read them without a widget."""
+    if isinstance(state, CellState):
+        out = {"Lineage": "no track" if state.track_id is None else f"track {state.track_id}",
+               "Measurements": _plural(len(state.measures), "value"),
+               "Status": ", ".join(state.status) if state.status else "Original",
+               "Edits to this cell": _plural(len(state.edits), "edit") if state.edits else "none"}
+        if state.more:
+            out[MORE_TITLE] = _plural(len(state.more), "value")
+        return out
+    if isinstance(state, SummaryState):
+        return {"Cells by link state": _plural(state.cells, "cell"),
+                "Lost from the previous frame": _plural(len(state.lost), "cell") if state.lost else "none",
+                "Problems ahead": str(sum(p.count for p in state.problems)),
+                "Edits": _plural(state.edits, "edit") if state.edits else "none"}
+    return {"The two cells": "cells " + ", ".join(str(c.label) for c in state.columns),
+            "Merged cell": state.merged_area}
 
 
 # ── two cells ───────────────────────────────────────────────────────────────────────────────────────────────

@@ -8,7 +8,9 @@ strip's right edge, so the axis does too; what lies left of it (the bar's step b
 where each row's track id is written in the number role.
 
 **The head line**, one line across the top, is the key: from the gutter's left edge the count of lineages in the body size,
-then each end mark drawn and the edited mark with its words, in the caption size. **The time axis** is at the band's foot,
+then each end mark drawn and the edited mark with its words, in the caption size. The rest of the line can hold one widget
+(:meth:`LineageBand.mount_in_head`): the editor puts its key to the outline colors there while the cell inspector is folded.
+**The time axis** is at the band's foot,
 directly over the slider, so its times label the band and the slider at once: a line under the rows, three to five ticks
 (``editor_lineage_compute.time_ticks``), each with its frame's time centred under it, and a small mark under the previous and
 the next frame on show (``window_ticks``). Both are painted by the band itself, so a band folded takes them away.
@@ -40,7 +42,7 @@ import dataclasses
 import math
 import time
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QScrollBar, QToolTip, QWidget
 
@@ -110,6 +112,7 @@ class LineageBand(QFrame):
         self._id_places: dict[int, QRectF] = {}
         self._chip: QRectF | None = None
         self._tick_places: list[tuple[int, QRectF]] = []
+        self._head_widget: QWidget | None = None
         self._slider = None
         self._layout = lc.EMPTY
         self._key: tuple | None = None
@@ -130,6 +133,26 @@ class LineageBand(QFrame):
         self._slider = slider
         slider.installEventFilter(self)
 
+    def mount_in_head(self, widget: QWidget | None) -> None:
+        """Put *widget* on the head line after the band's own key, in the rest of the line's width (the editor's key to the
+        outline colors while the inspector is folded); ``None`` takes the one there out. Whether it shows stays the caller's."""
+        if self._head_widget is not None and self._head_widget is not widget and self._head_widget.parent() is self:
+            self._head_widget.setParent(None)
+        self._head_widget = widget
+        if widget is not None:
+            widget.setParent(self)
+            self._place_head_widget()
+
+    def head_widget_rect(self) -> QRect:
+        """Where a widget on the head line goes: from :data:`theme.Spacing.lg` past the key's end to the band's border on the
+        right (the editor's color key, whose own right margin keeps its last word off the border)."""
+        left = math.ceil(self.key_end() + theme.Spacing.lg)
+        return QRect(left, 1, max(self.width() - 1 - left, 0), round(self.head_height()) - 1)     # inside the 1 px border
+
+    def _place_head_widget(self) -> None:
+        if self._head_widget is not None:
+            self._head_widget.setGeometry(self.head_widget_rect())
+
     def set_links(self, key: tuple, links, timepoints, bounds, fates) -> None:
         """Lay the field's lineages out again from its effective *links*, with the edited cells last given
         (:meth:`set_edited`) marked on the tracks that hold them now. *key* names the field: the scroll is kept while it is the
@@ -142,6 +165,7 @@ class LineageBand(QFrame):
             self._bar.setValue(0)
         self.last_layout_ms = (time.perf_counter() - started) * 1000.0
         self._sync_bar()
+        self._place_head_widget()                                       # the key's entries follow the fates drawn
         self.update()
 
     def set_edited(self, cells) -> None:
@@ -307,6 +331,7 @@ class LineageBand(QFrame):
         width, head = self._bar.sizeHint().width(), round(self.head_height())
         self._bar.setGeometry(self.width() - width, head, width, round(self._rows_height()))
         self._sync_bar()
+        self._place_head_widget()
 
     def _rows_height(self) -> float:
         return lc.VISIBLE_ROWS * PITCH
@@ -365,26 +390,39 @@ class LineageBand(QFrame):
             self._paint_playhead(painter, axis)
         painter.end()
 
-    def _paint_key(self, painter: QPainter) -> float:
-        """The head line's key, from the gutter's left edge; returns the x where it ends."""
+    def _key_items(self) -> list[tuple[str, str, QFont, float, QRectF]]:
+        """``(shape, words, font, glyph width, rectangle)`` of each key entry on the head line, from the gutter's left edge."""
         x, y = float(theme.Spacing.sm), self.head_height() / 2.0
-        self._key_places = []
+        items = []
         for shape, words in self.key_entries():
             font = self._title_font if shape == "title" else self._font
-            painter.setFont(font)
             metrics = QFontMetricsF(font)
             glyph = 0.0 if shape == "title" else PITCH + theme.Spacing.xs
             width = glyph + metrics.horizontalAdvance(words)
-            self._key_places.append((shape, QRectF(x, y - metrics.height() / 2.0, width, metrics.height())))
-            centre = QPointF(x + PITCH / 2.0, y)
+            items.append((shape, words, font, glyph, QRectF(x, y - metrics.height() / 2.0, width, metrics.height())))
+            x += width + theme.Spacing.md
+        return items
+
+    def key_end(self) -> float:
+        """The x where the band's own key ends on the head line."""
+        items = self._key_items()
+        return items[-1][4].right() if items else float(theme.Spacing.sm)
+
+    def _paint_key(self, painter: QPainter) -> None:
+        """The head line's key, from the gutter's left edge."""
+        self._key_places = []
+        for shape, words, font, glyph, rect in self._key_items():
+            painter.setFont(font)
+            metrics = QFontMetricsF(font)
+            self._key_places.append((shape, rect))
+            y = rect.center().y()
+            centre = QPointF(rect.left() + PITCH / 2.0, y)
             if shape == "edited":
                 _paint_edit_mark(painter, centre, theme.Colors.text_secondary)
             elif shape != "title":
                 _paint_glyph(painter, shape, centre, theme.Colors.text_secondary)
             painter.setPen(QColor(theme.Colors.text_primary if shape == "title" else theme.Colors.text_secondary))
-            painter.drawText(QPointF(x + glyph, y + (metrics.ascent() - metrics.descent()) / 2.0), words)
-            x += width + theme.Spacing.lg
-        return x - theme.Spacing.lg
+            painter.drawText(QPointF(rect.left() + glyph, y + (metrics.ascent() - metrics.descent()) / 2.0), words)
 
     def _paint_axis(self, painter: QPainter, axis) -> None:
         """The time axis at the band's foot, right over the slider: its line under the rows, three to five times each under a

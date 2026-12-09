@@ -90,7 +90,7 @@ def test_each_cell_is_outlined_in_the_ink_of_its_link_state_and_its_id_is_writte
     assert editor.cell_states()[1] == "linked"
 
 
-def test_the_editor_shows_the_viewers_legend_and_names_a_cell_in_words_when_it_is_hovered(qtbot, tmp_path):
+def test_the_editor_keys_the_link_states_in_the_viewers_words_and_the_inspector_names_a_hovered_cell(qtbot, tmp_path):
     from review.features.tracking import link_state_compute as lsc
     from review.features.tracking.viewer_view import LEGEND_NAME
 
@@ -101,10 +101,14 @@ def test_the_editor_shows_the_viewers_legend_and_names_a_cell_in_words_when_it_i
     assert editor.legend().objectName() == LEGEND_NAME and words == [lsc.WORDS[s] for s in lsc.STATES]
     editor.set_position(3)
     _shown(qtbot, editor, "01h30m")
-    editor._on_hover(44, 44)                                      # inside label 9
-    assert editor.readout_text() == f"Cell 9 · {lsc.WORDS[lsc.BOTH]}. {lsc.MEANINGS[lsc.BOTH]}"
-    editor._on_hover(0, 0)                                        # background
-    assert editor.readout_text() == "5 cells in this frame. Hover a cell to read its state."
+    editor._on_hover(44, 44)                                      # inside label 9: the inspector reads it, in words
+    inspector = editor.cell_inspector
+    qtbot.waitUntil(lambda: getattr(inspector.state(), "label", None) == 9, timeout=10000)
+    chip = inspector.link_chip()
+    assert inspector.state().hovering and chip.text() == lsc.WORDS[lsc.BOTH] and chip.toolTip() == lsc.MEANINGS[lsc.BOTH]
+    editor._on_hover(0, 0)                                        # background: the frame's summary, which is the key
+    qtbot.waitUntil(lambda: inspector.state().__class__.__name__ == "SummaryState", timeout=10000)
+    assert inspector.state().cells == 5
 
 
 def test_stepping_moves_one_frame_and_stops_at_the_ends(qtbot, tmp_path):

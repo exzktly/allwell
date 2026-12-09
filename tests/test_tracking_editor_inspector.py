@@ -23,7 +23,6 @@ import pandas as pd
 import pytest
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from domain.image_identity import normalize_fov
 from review.features.tracking import controller
@@ -389,7 +388,8 @@ def test_with_nothing_picked_the_counts_by_link_state_are_the_editors_own_cell_s
         ("Linked", 4), ("No parent", 0), ("No daughter", 1), ("No parent and no daughter", 0)]
     assert sum(c.count for c in summary.counts) == summary.cells == len(rig.editor.cell_states()) == 5
     for state in states.STATES:
-        assert rig.inspector.button(view.COUNT_PREFIX + state).text() == str(len(by_state.get(state, [])))
+        assert rig.inspector.value_text(f"count:{state}") == str(len(by_state.get(state, [])))
+        assert rig.inspector.button(view.COUNT_PREFIX + state).text() == states.WORDS[state]
         assert rig.inspector.button(view.COUNT_PREFIX + state).isEnabled() is bool(by_state.get(state))
 
 
@@ -413,20 +413,25 @@ def test_a_count_goes_to_the_first_cell_in_that_state_and_next_cycles_through_th
     assert view.NEXT_NAME not in rig.inspector.button_names()          # nothing to cycle to
 
 
-def test_the_summary_counts_the_problems_from_here_to_the_end_lost_cells_and_the_edits_and_the_buttons_jump(rig):
+def test_the_summary_counts_the_problems_from_here_to_the_end_as_plain_numbers_and_the_lost_cells_step_to_each(rig):
     rig.goto(5)
     summary = rig.ready()
     assert [(p.kind, p.count) for p in summary.problems] == [(psc.NO_PARENT, 0), (psc.NO_DAUGHTER, 2), (psc.DIVISION, 1)]
     # 7 ends at index 5 and 8 at 6 (the two cells with no daughter); 3 divides at 7 into 5 and 6; nothing starts without a parent
-    assert rig.inspector.button(view.PROBLEM_PREFIX + psc.NO_PARENT).isEnabled() is False
-    rig.press(view.PROBLEM_PREFIX + psc.NO_DAUGHTER)
-    assert rig.editor.tools().nav.focus == (TP[5], 7) and rig.ready().label == 7
-    rig.press(view.SUMMARY_NAME)
+    assert [p.word for p in summary.problems] == ["Cells with no parent", "Cells with no daughter", "Divisions"]
+    assert [rig.inspector.value_text(f"problem:{k}") for k in psc.KINDS] == ["0", "2", "1"]
+    assert not [n for n in rig.inspector.button_names() if "Problem" in n]     # numbers: the frame bar's Jump to is the action
+    assert "Cells with no daughter" in rig.inspector.texts() and "Cell with no daughter" not in rig.inspector.texts()
     rig.goto(6)                                                       # 7 had no daughter in frame 5, so it is lost from here
     summary = rig.ready()
-    assert summary.lost == (7,) and rig.editor.ghost_labels() == [7]
+    assert summary.lost == (7,) and rig.editor.ghost_labels() == [7] and summary.lost_timepoint == TP[5]
     assert summary.saved == ic.NO_EDITS
     assert [p.count for p in summary.problems] == [0, 1, 1]
+    lost = rig.inspector.button(view.LOST_PREFIX + "7")
+    assert lost.text() == "cell 7" and lost.property("variant") == "quiet"
+    rig.press(view.LOST_PREFIX + "7")                                 # steps back to the frame the cell is in, and focuses it
+    _shown(rig.qtbot, rig.editor, TP[5])
+    assert rig.editor.tools().nav.focus == (TP[5], 7) and rig.ready().label == 7
 
 
 def test_the_summary_counts_this_windows_edits_and_says_they_are_saved(rig):
@@ -437,33 +442,6 @@ def test_the_summary_counts_this_windows_edits_and_says_they_are_saved(rig):
     rig.cell(*CENTRE[1](5))
     rig.qtbot.waitUntil(lambda: rig.inspector.state().edits == 2, timeout=10000)
     assert rig.inspector.state().saved == "2 edits this session, all saved."
-
-
-def test_the_legend_lives_in_the_summary_as_a_part_a_layout_can_mount_and_survives_every_redraw(rig):
-    inspector = rig.inspector
-    inspector.set_legend_in_summary(True)                             # the editor keeps its own legend under the previous picture
-    rig.goto(5)
-    assert isinstance(rig.ready(), ic.SummaryState)
-    legend = inspector.legend()
-    assert legend.isVisibleTo(inspector) and "No parent and no daughter" in inspector.texts()
-    rig.pick(3, 5)
-    assert not legend.isVisibleTo(inspector)                          # a cell is on show, not the frame
-    rig.key(Qt.Key_Escape)
-    hover(rig, 0, 0)
-    assert isinstance(rig.ready(), ic.SummaryState) and legend.isVisibleTo(inspector)
-    import shiboken6
-
-    assert shiboken6.isValid(legend)
-    inspector.set_legend_in_summary(False)
-    rig.goto(6)
-    assert isinstance(rig.ready(), ic.SummaryState) and not legend.isVisibleTo(inspector)
-    other = QWidget()
-    rig.qtbot.addWidget(other)
-    QHBoxLayout(other).addWidget(legend)                              # what the layout that owns the legend would do
-    legend.show()
-    other.show()
-    rig.goto(7)                                                       # a redraw of the inspector leaves it where it was put
-    assert isinstance(rig.ready(), ic.SummaryState) and legend.isVisibleTo(other) and legend.parent() is other
 
 
 # ── U32: two cells ──────────────────────────────────────────────────────────────────────────────────────────
@@ -525,9 +503,8 @@ def test_the_editors_attached_inspector_sits_in_its_reserved_column_follows_the_
     inspector.jump_requested.emit(TP[3], 2)                           # a request goes to the editor's navigator
     _shown(rig.qtbot, rig.editor, TP[3])
     assert rig.editor.tools().nav.focus == (TP[3], 2)
-    inspector.problem_requested.emit(psc.NO_DAUGHTER)                 # from (frame 3, cell 2) the next is cell 9, which lives there alone
-    assert rig.editor.tools().nav.focus == (TP[3], 9)
-    rig.qtbot.waitUntil(lambda: rig.inspector.state().label == 9, timeout=10000) if isinstance(inspector.state(), ic.CellState) else None
+    inspector.summary_requested.emit()                                # the focus is let go
+    assert rig.editor.tools().nav.focus is None
     inspector.undo_requested.emit("not an edit")                      # nothing to withdraw: said, not raised
     assert "no longer among this window's saved edits" in rig.editor.message_text()
 

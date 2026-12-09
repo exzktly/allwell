@@ -1,11 +1,11 @@
-"""Row U26: the editor's strip is three square pictures with a free column under the previous one, and a 280 px column on the
+"""Row U26: the editor's strip is three square pictures and nothing else (the key is the inspector's, row U47), and a 280 px column on the
 right that a cell inspector is added to. Driven through the real editor (``Page`` builds the dialog the way the app does)."""
 
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QRect
-from PySide6.QtWidgets import QLabel
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtWidgets import QLabel, QWidget
 
 from review.features.tracking import editor_layout_view as lv
 from review.features.tracking import strip_compute as sc
@@ -39,12 +39,13 @@ def test_the_inspector_fills_the_reserved_column_at_its_own_width_and_the_column
     assert column.isVisibleTo(editor)
 
 
-def test_the_legend_and_the_hover_readout_sit_together_in_the_panel_under_the_previous_picture(page):
-    panel = page.editor.legend_panel()
-    assert panel.objectName() == lv.LEGEND_PANEL_NAME
-    assert page.editor.legend().parent() is panel
-    previous = page.editor.pane(sc.PREVIOUS)
-    assert panel.geometry().top() >= previous.geometry().bottom() - 1           # under it, not beside it
+def test_the_strip_holds_only_the_three_pictures_centred_in_its_height_and_no_legend(page):
+    strip = page.editor.strip()
+    children = [w for w in strip.findChildren(QWidget, options=Qt.FindDirectChildrenOnly) if w.isVisibleTo(strip)]
+    assert sorted(children, key=lambda w: w.x()) == [page.editor.pane(sc.PREVIOUS), page.editor._middle, page.editor.pane(sc.NEXT)]
+    assert page.editor.legend().parent() is not strip and not strip.isAncestorOf(page.editor.legend())
+    for part in children:                                                       # each on the strip's centre line, to a pixel
+        assert abs(part.geometry().center().y() - strip.height() / 2) <= 1
 
 
 def test_the_strip_gives_each_picture_the_shape_of_the_image(page):

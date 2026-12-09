@@ -252,10 +252,20 @@ def test_the_summarys_problems_are_those_at_or_after_the_frame_shown_and_edits_a
     problems = {psc.NO_PARENT: [(0, 1), (2, 5), (3, 6)], psc.NO_DAUGHTER: [(1, 2)], psc.DIVISION: []}
     summary = ic.build_summary("t2", TPS, {1: states.NEITHER}, [], problems, 2)
     assert [(p.kind, p.word, p.count) for p in summary.problems] == [
-        (psc.NO_PARENT, "Cell with no parent", 2), (psc.NO_DAUGHTER, "Cell with no daughter", 0), (psc.DIVISION, "Division", 0)]
+        (psc.NO_PARENT, "Cells with no parent", 2), (psc.NO_DAUGHTER, "Cells with no daughter", 0), (psc.DIVISION, "Divisions", 0)]
     assert summary.saved == "2 edits this session, all saved."
     assert ic.saved_words(1, True) == "1 edit this session, all saved. Measuring the edited cells…"
     assert ic.saved_words(0, True) == ic.NO_EDITS
+
+
+def test_the_summary_names_the_frame_its_lost_cells_are_in_and_the_keys_extra_entries():
+    summary = ic.build_summary("t2", TPS, {1: states.NEITHER}, [7, 3], {}, 0, by_track=True, peeking=True)
+    assert summary.lost == (3, 7) and summary.lost_timepoint == TPS[TPS.index("t2") - 1]
+    assert [e.word for e in summary.extras] == ["Color is the track", "Previous frame (P held)", "Lost from the previous frame"]
+    first = ic.build_summary(TPS[0], TPS, {}, [], {}, 0)
+    assert first.lost_timepoint is None and first.extras == ()
+    assert ic.section_summaries(summary) == {"Cells by link state": "1 cell", "Lost from the previous frame": "2 cells",
+                                             "Problems ahead": "0", "Edits": "none"}
 
 
 def test_a_summary_with_no_frame_on_show_has_no_position():

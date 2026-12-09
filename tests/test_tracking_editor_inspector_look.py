@@ -4,7 +4,7 @@ Each test holds one piece of the reuse at the boundary a person sees it at, agai
 number written here: the column's ground and edge are the docked panel's (``widgets.docked_panel.take_docked_look``), drawn in
 pixels under the application stylesheet; its header is built from the parts of ``widgets.inspector.Inspector``'s; every group of
 rows is a ``CollapsibleSection`` at the Properties panel's rank holding the Properties panel's own grid, compared with a real
-``ExportStyleSidebar``'s; a relative is the status bar's ``FocusChip``; *Copy values* sits in a foot under the scrolling sections,
+``ExportStyleSidebar``'s; a relative is the app's quiet button (row U48); *Copy values* sits in a foot under the scrolling sections,
 as the Properties panel's commands do. The cell, the frame summary and the pair come from a real editor
 (``tests.test_tracking_editor_inspector.Rig``).
 """
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QGridLayout, QLabel, QScrollArea
+from PySide6.QtWidgets import QGridLayout, QPushButton, QScrollArea
 
 from review.features.tracking import editor_inspector_view as view
 from review.features.tracking import inspector_compute as ic
@@ -118,7 +118,8 @@ def test_a_picked_cells_groups_are_properties_sections_with_the_properties_panel
     area = rig.inspector.value_label("Area (px)")
     row = measurements.getItemPosition(measurements.indexOf(area))[0]
     assert measurements.rowMinimumHeight(row) == control_row_height()      # a Properties row's height: one holding a field
-    assert area.property("textRole") == view.VALUE_ROLE
+    assert area.property("textRole") == view.VALUE_ROLE == "number"      # row U48: the number role, right-aligned
+    assert area.alignment() & Qt.AlignRight
     assert rig.inspector.more_section() is sections[2] and not sections[2].isExpanded()
 
 
@@ -152,13 +153,12 @@ def test_a_section_a_person_folds_stays_folded_when_the_next_cell_is_drawn(rig):
 # ── links and the foot ──────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_a_relative_is_the_status_bars_chip_that_goes_to_a_cell(rig):
+def test_a_relative_is_a_quiet_button_that_goes_to_a_cell(rig):
+    # Row U48 replaced the status bar's FocusChip (a tight bold pill unlike any button of the app's) with the app's quiet button.
     rig.pick(3, 7)
     link = rig.inspector.button(f"InspectorChip_3 @ {rig.inspector.state().parent.timepoint}")
-    chip = link.parent()
-    assert isinstance(chip, FocusChip) and link is chip.button() and link.objectName() == "FocusChipText"
-    assert chip.findChild(QLabel, "FocusChipDot").isHidden()      # no "focused cell" dot, and no ✕ to clear
-    assert chip.findChild(type(link), "FocusChipClear").isHidden()
+    assert isinstance(link, QPushButton) and link.property("variant") == "quiet"
+    assert not isinstance(link.parent(), FocusChip)
 
 
 def test_copy_values_is_in_a_foot_under_the_sections_at_the_right_and_only_for_a_cell(rig):

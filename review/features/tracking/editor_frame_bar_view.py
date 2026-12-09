@@ -70,6 +70,7 @@ class FrameBar(QWidget):
         lay.addItem(self._end)
         self._end_room = 0
         self._row = lay
+        self._trailing: QWidget | None = None
         self.slider.installEventFilter(self)
         self.jump_row = QWidget(self)
         self.jump_row.setObjectName(JUMP_ROW_NAME)
@@ -111,6 +112,19 @@ class FrameBar(QWidget):
             grid.addWidget(self.auto_switch, 2, 0, Qt.AlignLeft)
             grid.setColumnStretch(0, 1)
             self._row.removeWidget(self.jump_row)
+
+    def set_trailing(self, widget: QWidget | None) -> None:
+        """Put *widget* in this row right of the slider (before the jumps when they are inline); ``None`` takes the one there
+        out. The editor's key to the outline colors comes here while the lineage band, whose head line holds it otherwise,
+        is folded. Whether it shows stays the caller's."""
+        if self._trailing is not None and self._trailing is not widget:
+            self._row.removeWidget(self._trailing)
+            if self._trailing.parent() is self:
+                self._trailing.setParent(None)
+        self._trailing = widget
+        if widget is not None:
+            widget.setParent(self)
+            self._row.insertWidget(self._row.indexOf(self.slider) + 2, widget)       # after the slider and its end gap
 
     def set_end_room(self, room: int) -> None:
         """The room the band needs past the centre of the last frame's half-cell: its end glyph and its scroll bar."""

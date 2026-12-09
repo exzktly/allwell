@@ -18107,6 +18107,24 @@ mask are read together off the GUI thread (`core.worker_bridge.run_off_thread`),
 effective mask. Without the raw frames the outlines are drawn on an empty field and a note says so. The pure half is
 `editor_compute.py` (outline pixels, inks, centres, stepping).
 
+**The strip.** The window shows three frames side by side: the frame before, the frame being edited (the larger, four of the six shares of the width) and
+the frame after. The middle frame is the `_Canvas` every tool works on; the other two are `editor_strip_view.py::NeighbourPane`s, each a caption over a
+stack of a read-only `QGraphicsView` and a labelled blank (`strip_compute.BLANKS`: *No earlier frame* / *No later frame*, shown instead of a picture where the
+field has no frame on that side, and `NO_MASK` where a frame has no label image). The window is 0.95 of the screen's available width (`strip_compute.window_size`)
+so the middle frame is wider than the lone frame was; it is desk only like the rest of the editor. The one worker that reads the frame on show
+(`_start_load`) reads the neighbours too, reusing frames it already holds (`_frames`, dropped by `refresh`, `set_field` and `dataset_changed`), so stepping
+reads one new frame; a neighbour that cannot be read is a blank pane and a log line, never a lost middle frame. **What is outlined** is decided in the
+Qt-free `strip_compute.py`: for the cell being read (the tools' picked cell on this frame, `EditorTools.selected_label`, else the cell under the pointer) the
+previous pane outlines its parent and the next pane its daughters, in the accent ink with their ids, and every other cell of a neighbour is drawn dimmed
+(`DIM_ALPHA`). The links are the field's **effective** table (`TrackEditor._links`, the saved corrections applied, the table `cell_states` is built from),
+never the raw one, and a parent or daughter counts only when it lies in the adjacent frame the pane shows. **One zoom and pan:** the middle canvas emits
+`viewChanged` on every zoom, scroll and resize, and `NeighbourPane.follow` fits its own frame and applies the middle frame's zoom relative to its fit
+(`relative_zoom`, `fit_scale`), centred on the same scene point as far as the field's edge allows; a wheel turned over a neighbour zooms the middle frame.
+**Read-only:** a press in a neighbour reaches `EditorTools.neighbour_press`, which refuses every tool but *Link* with its reason in the message line
+(`strip_compute.refusal`) and writes nothing. With *Link* and a cell picked in the middle frame, a click in the previous pane names that cell's parent and a
+click in the next pane its daughter (`strip_compute.link_cells`); both end in `_link_commit`, the one place a `link` operation is built, so the operation is the
+one the step-back flow writes and goes through the same preview and refusal.
+
 The tools are `editor_tools_view.py::EditorTools` (built into the tool row and given the canvas's presses, double-clicks and keys)
 over the pure `editor_tools_compute.py` (`TOOLS`, `SHORTCUTS`, `HINTS`, `snap_vertex`, `cell_at`, `Sketch`, `History`,
 `mask_tools_reason`). One tool is armed at a time, and its key arms it:

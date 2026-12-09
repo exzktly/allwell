@@ -35,7 +35,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem
 
-from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute
+from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute, strip_compute
 from review.features.tracking import controller as trc
 from review.features.tracking import editor_tools_compute as tc
 from review.persistence.mask_edits import mint_label
@@ -241,7 +241,7 @@ class EditorTools:
             tc.REDRAW: "Redraw: click the cell to redraw.",
             tc.ERASE: "Erase cell: click the cell to erase.",
             tc.MERGE: "Merge: click two or more cells.",
-            tc.LINK: "Link: click the cell (the child), step to an earlier frame, then click its parent.",
+            tc.LINK: "Link: click a cell, then its parent in the previous frame or its daughter in the next (or step to an earlier frame and click the parent).",
             tc.CUT: "Cut: click the cell whose link to its parent is to be cut.",
             tc.REMOVE: "Remove from tracks: click the cell to take out of the tracks.",
         }.get(self.tool or "", "")
@@ -360,6 +360,13 @@ class EditorTools:
         self._show_picks()
         self._show_sketch()
 
+    def selected_label(self) -> int:
+        """The label of the cell picked on the frame shown (a *Link*'s child, else the first cell a tool picked), or ``0``.
+        The editor's strip reads how it is linked."""
+        if self.link_child is not None and self.link_child[1] == self._editor.shown_timepoint():
+            return self.link_child[2]
+        return self.picks[0] if self.picks else 0
+
     def _begin(self) -> str | None:
         """The frame an action starts on: the one drawn now."""
         tp = self._editor.shown_timepoint()
@@ -427,10 +434,12 @@ class EditorTools:
             labels.append(self.link_child[2])
         if mask is None or not labels:
             self._pick_item.setPixmap(QPixmap())
+            self._editor.selection_changed()
             return
         picked = np.isin(mask, labels)
         edge = editor_compute.boundary(np.where(picked, mask, 0))
         self._pick_item.setPixmap(_pixmap(_rgba(edge, theme.Colors.accent, 255)))
+        self._editor.selection_changed()
 
     # ── picking ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -468,9 +477,32 @@ class EditorTools:
         if self.link_child is None:
             self.link_child = self._cell(tp, label)
             self._show_picks()
-            self._say(f"Cell {label} at {tp} is the child. Step to an earlier frame and click its parent.")
+            self._say(f"Cell {label} at {tp} is picked. Click its parent in the previous frame or its daughter in the next, "
+                      "or step to an earlier frame and click its parent there.")
             return
-        child, parent = self.link_child, self._cell(tp, label)
+        self._link_commit(self._cell(tp, label), self.link_child)
+
+    def neighbour_press(self, side: str, scene: QPointF) -> None:
+        """A press in the neighbouring pane *side* (a frame that is only read). Every tool but *Link* is refused and says
+        why; *Link* with a cell picked in the middle frame links the clicked cell to it: its parent in the previous pane, its
+        daughter in the next (``strip_compute.link_cells``), the same operation the step-back flow writes."""
+        pane = self._editor.pane(side)
+        if self.tool != tc.LINK:
+            self._say(strip_compute.refusal(side, self.tool))
+            return
+        picked = self.link_child
+        if picked is None or picked[1] != self._editor.shown_timepoint():
+            self._say("Link: click a cell in the middle frame first, then its parent in the previous frame or its daughter in the next.")
+            return
+        mask = pane.mask()
+        label = 0 if mask is None else tc.cell_at(mask, scene.x(), scene.y())
+        if not label:
+            self._say("There is no cell there.")
+            return
+        parent, child = strip_compute.link_cells(side, picked, self._cell(pane.timepoint(), label))
+        self._link_commit(parent, child)
+
+    def _link_commit(self, parent: tuple[str, str, int], child: tuple[str, str, int]) -> None:
         stamps = [child[1], parent[1]]
         words = f"Linked cell {parent[2]} at {parent[1]} to its daughter {child[2]} at {child[1]}."
         if self._commit(tc.TRACK, [self._track_op("link", stamps, parent=list(parent), child=list(child))], words):

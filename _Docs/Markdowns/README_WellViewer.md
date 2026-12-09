@@ -8289,6 +8289,15 @@ window of its own, one at a time. Which editor the **Correct tracks** button lea
 is always in the menu.
 
 **What you see.** The whole field, one frame at a time: step with the slider or the Left and Right keys, zoom with the mouse wheel.
+
+**The three-frame strip.** The window shows the frame before the one you are editing on its left and the frame after it on its right, with the frame you
+edit, larger, in the middle. Zoom (the wheel, over any of the three) and scrolling move all three together, and stepping moves the whole strip. Hover a cell, or
+pick one, and its **parent is outlined in the previous frame** and its **daughter or daughters in the next**, in the blue highlight colour with their numbers;
+every other cell in those frames is dimmed. What is outlined follows your saved corrections: cut a link and the outline goes, restore it and it comes back. At
+the first or last frame the missing side says *No earlier frame* or *No later frame*. The side frames are for reading: clicking a cell in one with Draw, Redraw,
+Erase cell, Merge, Cut or Remove from tracks does nothing but say so under the toolbar. They are only for **Link**: with Link armed, click a cell in the middle frame,
+then click its parent in the previous frame, or its daughter in the next, to save the link without stepping (stepping to an earlier frame and clicking the parent still
+works). The window is wider than before to hold the strip, and is available only in desk layout.
 Every cell is outlined and carries its label number, and the outline is coloured by its link state, with a legend and the state
 in words when you hover a cell:
 

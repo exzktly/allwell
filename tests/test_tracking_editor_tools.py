@@ -245,7 +245,7 @@ def test_a_link_to_a_parent_in_the_same_frame_is_refused_with_its_reason(page):
     page.goto(8)                                                   # cells 5 (17, 12) and 6 (23, 12) are both here
     page.tool("Link")
     page.cell(17, 12)
-    assert "Cell 5 at 04h00m is the child" in page.editor.message_text()
+    assert "Cell 5 at 04h00m is picked" in page.editor.message_text()
     page.cell(23, 12)
     assert page.editor.message_text() == "Not saved: The parent is not at an earlier timepoint than the child."
     assert page.track_ops() == []

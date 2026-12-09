@@ -800,7 +800,7 @@ written reason, off the Appearance tab. A panel refreshes itself through `on_ope
 shown) and settles a deferred update through `on_close` (run when its page is
 left), which are what a popover's `aboutToShow` and `aboutToHide` were.
 
-**Every band ends in one tab group**, `Data | Appearance | Detail | Share ▾`
+**Every band ends in one tab group**, `Data | Appearance | Detail`, then `Share ▾`
 (`widgets/page_tabs.PageTabs`, made by `review/core/band_fixed_actions.finish_band`,
 one per band and shared by a band's leaves). It is one connected button whose
 value is the inspector's tab, or none while the inspector is closed: pressing a
@@ -808,9 +808,13 @@ segment opens the inspector on that tab, another switches to it, the lit one
 closes it. A tab the page has nothing for is greyed, never removed
 (`band_fixed_actions.refresh`, run on every change the service reports through
 `inspector_service.add_listener` and whenever the group is shown, since which
-tabs a page has is only known once it is built and on screen). The page's Share
-menu is the group's last part — a disabled one for a page with nothing to share —
-and is never lit. `finish_band` keeps the page's display root and Style button
+tabs a page has is only known once it is built and on screen), and drawn in the
+disabled ink, so it never looks like a tab that is merely not chosen, with its
+reason as its tooltip ("This page has no Detail settings."). The page's
+Share menu follows the views a gap away, as a button of its own rather than a
+segment joined to them (`PageTabs.addTrailing`) — a command is not a view — and
+is never lit; a page with nothing to share has a disabled one.
+`tests/test_page_tabs_set_share_apart.py` measures both on the widget as drawn. `finish_band` keeps the page's display root and Style button
 out of the row, in a hidden holder on the band, where a leaf's slot still shows
 and hides them with its other controls. `tests/test_a_page_has_the_three_fixed_actions.py`
 holds both halves: every function that builds a band or claims a Plotting slot
@@ -24278,7 +24282,7 @@ rule and dot, a bold lead, plain text, at most one button. Amber is never plain 
 a running job is the accent colour, done is green, each with its word beside the dot.
 
 **The page skeleton.** Tabs; a one-row band of the page's most-used Data controls, each with its label above it,
-ending in the tab group Data · Appearance · Detail · Share ▾ (`band_fixed_actions`, §2); then the content in cards;
+ending in the tab group Data · Appearance · Detail and, a gap after it, Share ▾ (`band_fixed_actions`, §2); then the content in cards;
 conditions that apply shown as neutral chips, amber only for an alert. A form page is a title, cards with a label
 column, and one row of actions at the foot (`ui/page_chrome.py`); a dialog is a form page in a window of its own
 (`ui/dialog_chrome.py`). A band holds only what fits one row with the sidebar and the inspector both open.

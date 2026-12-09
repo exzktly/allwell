@@ -4714,8 +4714,8 @@ room for them.
 Every tab in the Review pane states its controls the same way, in one row above
 the content: **what is shown** on the left — channel, property, timepoint,
 threshold, and whatever else scopes the data — and **what to do with it** on the
-right, flush to the edge: one connected button, **Data | Appearance | Detail |
-Share ▾**, the same on every page. Its first three parts are the Inspector's tabs:
+right, flush to the edge: one connected button, **Data | Appearance | Detail**,
+and beside it **Share ▾**, the same on every page. The three parts are the Inspector's tabs:
 press one to open the Inspector on it, another to switch, and the lit one to close
 the Inspector. A tab the page has nothing for is greyed out rather than missing, so
 the group always has the same shape; **Share ▾** is a menu and never lights. While
@@ -4768,7 +4768,7 @@ its own reads its name, its current value and **›**; press anywhere on the row
 the group again. A tab the page has nothing for is greyed out, never missing.
 Nothing in the inspector opens another panel on top of it.
 
-**Share ▾**, the group's last part, is a menu of commands — save the figure, copy
+**Share ▾**, beside the group, is a menu of commands — save the figure, copy
 it, save its data, send it to Saved Plots.
 
 The Image Table is the one deliberate exception. Its crop and ON-threshold

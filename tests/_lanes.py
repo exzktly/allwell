@@ -108,6 +108,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_home_plate_colors.py": "Home's plate paints one shared colour per state",
     "test_home_plate_render.py": "what Home's plate paints, sampled from pixels",
     "test_a_read_out_plate_leaves_an_idle_well_neutral.py": "an idle well on a report-only plate, sampled from pixels",
+    "test_page_tabs_set_share_apart.py": "Share a gap after the inspector's views; a disabled view's ink, from pixels",
     "test_an_on_switch_is_selected_not_the_action.py": "an on switch's track fill, sampled from pixels",
     "test_image_table_shelf_draws_no_inner_boxes.py": "Image Table's shelf draws no box inside the card, measured in pixels",
     # ── page layout: widths, fit, alignment, placement ─────────────────────

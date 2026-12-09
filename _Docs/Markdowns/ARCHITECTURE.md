@@ -17862,7 +17862,7 @@ when the `Tracking` descriptor is in the registry, and **first** in the list, so
 judge the edited and the created cells. It declares `columns=` (`("MaskEdit_Pass",)`), so a narrow read keeps the verdict a
 file may carry and still reads narrowly. Which cells were removed, reshaped and created comes from the one place the edits are
 applied to the label images, `track_store.load_well_tracks(...).mask_report` (so a well with mask edits but no tracking record
-shows none of them); the reshaped and created cells of each field-frame are then re-measured by
+shows none of them); every cell of each field-frame an edit changed (a removal, a reshape or a creation) is then re-measured by
 `remeasure_compute` / `_remeasure_reads` (the pipeline's own `_quantify_image_group` on the effective label image and the raw
 frames of `in/<WELL>.zip`, with the settings the run recorded) into a `MaskPlan`, memoised per well (`plan_for`) until the edit
 file, the label archive, the raw archive, the sidecar or the cell sets change. A well with no applied edit costs the store's memo
@@ -17872,7 +17872,18 @@ named reason and never a guess, when the sidecar or its `execution_options` is m
 nanowell run, when it used a flat-field `basic` or `empty_well` model or an `empty_well` background (the blank-well models are not
 stored), when `in/<WELL>.zip` is absent, when no image group or more than one matches the field and timepoint, and when the frame
 size differs. The focus column of a seeded-watershed run (its seed nuclei are not stored) is `NaN`, a named shortfall. The whole
-label image is quantified and the wanted rows kept, because the shape and border columns read the whole image. What is written onto the frame, which is changed in place because `load_and_project` and
+label image is quantified and the wanted rows kept, because the shape and border columns read the whole image. A cell no edit
+touched can still change: `qc_region_area` is the area of the connected bright region the cell sits in, built from the union of the
+label image, so an added or removed neighbour moves it while the cell's own pixels do not. The plan therefore measures each edited
+field-frame twice, the effective label image and the archive's original, from one reading of the raw frames
+(`_remeasure_reads.remeasure_field_frame_images`), and keeps for every untouched cell only the columns whose value differs
+(`MaskPlan.neighbours`); the projector writes those and does not mark the cell edited. Where the frame cannot be re-measured
+(raw frames absent, a setting the run did not record) the untouched cells' `qc_region_area` is `NaN`, not the value measured before the edit
+(`MaskPlan.neighbours_unmeasured`), and `shortfall_notes` says so. The memo is guarded by one lock for every read, write and
+iteration (a well's own lock serialises only its build), `built_plan` compares the files the plan was built from with the files
+now (a few `stat` calls, no read) and shows no plan when one changed or went, `plan_for` drops the entry when no edit applies,
+and a dataset change drops the plans of other datasets. The filename schema and separator a frame is looked up with are the sidecar's,
+each falling back to the well's record (`effective_mask.filename_parameters`), as in the store. What is written onto the frame, which is changed in place because `load_and_project` and
 `narrow_rows` return the frame object they hold:
 
 - **Removed** cells (deleted, merged away, emptied by another cell's polygon) keep their rows and get `MaskEdit_Pass` 0
@@ -17900,7 +17911,7 @@ reads the plans the projector already built (`_mask_projector.built_plan`, which
 stays cheap) for every well of the dataset and says how many cells were removed, reshaped and created and in which wells; when
 `shortfall_notes` has reasons (`in/<WELL>.zip` absent, a setting the run did not record) it adds that the edited cells are `NaN`, not
 zero, with each reason. With `wells=None` (a plot) it names the dataset's edited wells, not the wells one figure draws, because a figure does not say
-which it holds. Refreshing a well (`refresh_well`) drops its plan, and a plan built ahead (`prepare`) is dropped when no edit applies any more, so withdrawing the edits clears the notice at the next redraw. The
+which it holds. Refreshing a well (`refresh_well`) drops its plan, a plan built ahead (`prepare`) is dropped when no edit applies any more, and `built_plan` shows none whose edit file, archives or sidecar have changed since it was built, so withdrawing the edits (or deleting the corrections file and reading the well again) clears the notice at the next redraw. The
 image pages that draw the edited outlines (*Edited outlines on the image pages*, below; `mask_source.edit_frame_mask`) know which wells they show, so each passes them
 (`mask_source.edit_notice_line(ctx, wells)`, the same sentence joined onto one line) and counts and names only those: Segmentation
 appends it to its status line for the selected well (`review_image/renderer._edit_notice_suffix`), the Image Table to its Generate

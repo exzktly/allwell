@@ -584,6 +584,7 @@ def tr_on_dataset_loaded(ctx) -> None:
         return
     data_dir = ctx.state.dataset.data_dir
     track_store.clear_memo(keep=str(data_dir) if data_dir else None)
+    _mask_projector.forget_other_datasets(data_dir if data_dir else None)
     st.request += 1                                  # a collection still running is for the old dataset
     _drop_focus(ctx)                                 # closes the viewer and its pop-out, which hold the old dataset's frames
     viewer = _viewer(ctx)

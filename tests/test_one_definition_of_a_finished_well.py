@@ -125,6 +125,9 @@ DEFINITION = {
 #: Sites that list ``<well>_out.zip`` for something other than deciding whether a well is finished. Each names what
 #: it does instead; an entry that stops matching anything fails :func:`test_every_allowlisted_site_still_lists`.
 NOT_A_COMPLETION_DECISION = {
+    "review/data/auto_threshold.py::_well_of": (
+        "names the well an archive holds (`A01` from `A01_out.zip`) so Auto-threshold can ask the mask source for that "
+        "well's edited label images; it reads the archives it was handed and never asks which wells are finished"),
     "datasets/core/track_files.py::_out_zip_of": (
         "finds the one archive of a well the scan is already checking tracks for, so the label digests the tracks were "
         "linked from can be compared with it; a well with no archive reports `tracks_unverified`. It never asks which "

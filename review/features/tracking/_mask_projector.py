@@ -32,10 +32,13 @@ gating, curation and every other verdict see the edited cells and the created ro
 from __future__ import annotations
 
 import logging
+import math
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import numpy as np
 
 from domain.image_identity import normalize_fov
 from review.data import effective_mask, track_store
@@ -43,6 +46,7 @@ from review.domain.viewer_state import resolve_pipeline_info_path
 from review.features.tracking import _remeasure_reads as reads
 from review.features.tracking.mask_projection_compute import (
     MASK_PASS,
+    REGION_AREA_COLUMN,
     MaskPlan,
     project_mask_edits,
 )
@@ -59,10 +63,14 @@ CHANGED_UNDER_EDIT = ("the cell table already has a row for this label (the run 
 class _Entry:
     signature: tuple
     plan: MaskPlan
+    files: tuple
+    """The files' name, size and time the plan was built from (:func:`_files`): what :func:`built_plan` checks."""
 
 
 _MEMO: dict[tuple[str, str], _Entry] = {}
 _LOCK = threading.Lock()
+"""Guards ``_MEMO`` and ``_WELL_LOCKS``: every read, write and iteration of either takes it. A well's own lock (below)
+serialises only the build, and is never held while waiting for this one inside a build."""
 _WELL_LOCKS: dict[tuple[str, str], threading.Lock] = {}
 
 
@@ -82,68 +90,113 @@ def _fields(ctx) -> tuple[Path, Path | None, dict]:
     return Path(dataset.data_dir), (Path(in_dir) if in_dir else None), (dataset.pipeline_info or {})
 
 
-def _signature(ctx, well: str, report) -> tuple:
-    """What a well's plan was built from: the cell sets and the files they are measured against."""
+def _files(ctx, well: str) -> tuple:
+    """Name, size and time of every file a well's plan is built from: the edit file, the label archive, the raw archive
+    and the run's sidecar. A handful of ``stat`` calls, no read."""
     out_dir, in_dir, _info = _fields(ctx)
     return (
-        report.removed, report.reshaped, report.created,
         _stat(mask_edits_path(out_dir, well)), _stat(effective_mask.archive_path(out_dir, well)),
         _stat(reads.well_archive(in_dir, well)), _stat(resolve_pipeline_info_path(out_dir)),
     )
 
 
-def _effective_labels(ctx, well: str, fov: str, timepoint: str):
-    """``(label image, "")`` with the saved edits applied, or ``(None, why)``."""
+def _signature(ctx, well: str, report) -> tuple:
+    """What a well's plan was built from: the cell sets and the files they are measured against."""
+    return (report.removed, report.reshaped, report.created, *_files(ctx, well))
+
+
+def _labels(ctx, well: str, fov: str, timepoint: str):
+    """``(original, effective, "")``: the archive's label image of the field-frame and the same with the saved edits applied,
+    or ``(None, None, why)``.
+
+    The filename schema and separator are the sidecar's, each falling back to the well's record
+    (:func:`effective_mask.filename_parameters`), which is what ``effective_frame`` and the store do.
+    """
     out_dir, _in_dir, info = _fields(ctx)
-    schema, sep = info.get("schema"), info.get("separator")
+    schema, sep = effective_mask.filename_parameters(out_dir, well, info.get("schema"), info.get("separator"))
     archive = effective_mask.archive_path(out_dir, well)
     if archive is None:
-        return None, track_store.REASON_MASK_NO_ARCHIVE
+        return None, None, track_store.REASON_MASK_NO_ARCHIVE
     try:
         entry = effective_mask.frame_index(archive, schema=schema, sep=sep).get((normalize_fov(fov), timepoint))
         if entry is None:
-            return None, NO_FRAME
+            return None, None, NO_FRAME
         original = effective_mask.read_label_frame(archive, entry.member)
     except Exception as exc:
-        return None, f"the label archive could not be read ({type(exc).__name__}: {exc})"
+        return None, None, f"the label archive could not be read ({type(exc).__name__}: {exc})"
     result = effective_mask.effective_frame(out_dir, well, fov, timepoint, original, schema=schema, sep=sep)
     if result.problem:
-        return None, result.problem
-    return result.mask, ""
+        return None, None, result.problem
+    return original, result.mask, ""
 
 
 def _normalised(cells) -> frozenset:
     return frozenset((normalize_fov(f), str(t), int(n)) for f, t, n in cells)
 
 
+def _same(a: object, b: object) -> bool:
+    """Equal, with ``NaN`` equal to ``NaN`` and ``None`` to ``None``."""
+    if isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b):
+        return True
+    return a == b
+
+
+def _changed_columns(before: dict, after: dict) -> dict:
+    """The keys of *after* whose value differs from *before*'s (``NaN`` equals ``NaN``)."""
+    return {k: v for k, v in after.items() if k not in before or not _same(before[k], v)}
+
+
 def _build_plan(ctx, well: str, report) -> MaskPlan:
-    """Re-measure the reshaped and created cells of *well* and gather the plan. Heavy: reads and measures images."""
+    """Re-measure every cell of each edited field-frame and gather the plan. Heavy: reads and measures images.
+
+    The reshaped and created cells take the value measured in the edited label image. Every other cell of the frame is
+    measured in the original and in the edited image, and only a column whose value the edit changed is kept (a value
+    that reads the whole label image, ``qc_region_area``, moves when an adjacent cell is added or removed).
+    """
     out_dir, in_dir, _info = _fields(ctx)
     groups: dict[tuple[str, str], list[int]] = {}
     for fov, tp, label in sorted(report.reshaped | report.created):
         groups.setdefault((fov, str(tp)), []).append(int(label))
+    for fov, tp, _label in report.removed:
+        groups.setdefault((fov, str(tp)), [])
+    touched = {(normalize_fov(f), str(t), int(n)) for f, t, n in (*report.removed, *report.reshaped, *report.created)}
     measured: dict = {}
     unmeasured: dict = {}
     shortfalls: dict = {}
+    neighbours: dict = {}
+    neighbours_unmeasured: dict = {}
     for (fov, tp), labels in groups.items():
-        mine = {(normalize_fov(fov), tp, label) for label in labels}
-        mask, why = _effective_labels(ctx, well, fov, tp)
-        result = None
+        frame = (normalize_fov(fov), tp)
+        mine = {(frame[0], tp, label) for label in labels}
+        original, mask, why = _labels(ctx, well, fov, tp)
+        results = None
         if mask is not None:
-            result = reads.remeasure_field_frame(out_dir, in_dir, well, fov, tp, mask, labels)
-            why = result.refusal
-        if result is None or result.refused:
+            every = [int(i) for i in np.unique(mask) if i != 0]
+            results = reads.remeasure_field_frame_images(
+                out_dir, in_dir, well, fov, tp, [(mask, every), (original, [int(i) for i in np.unique(original) if i != 0])])
+            result, before = results
+            why = result.refusal or before.refusal
+        if results is None or result.refused or before.refused:
             unmeasured.update({cell: why for cell in mine})
+            neighbours_unmeasured[frame] = why
             continue
         shortfalls.update(result.shortfalls)
+        before_by_id = {int(r["nucleus_id"]): r for r in before.rows}
         for record in result.rows:
-            cell = (normalize_fov(fov), tp, int(record["nucleus_id"]))
-            measured[cell] = record
-        for label in result.not_in_image:
-            unmeasured[(normalize_fov(fov), tp, int(label))] = "the cell is not in the edited label image"
+            cell = (frame[0], tp, int(record["nucleus_id"]))
+            if cell in mine:
+                measured[cell] = record
+            elif cell not in touched and int(record["nucleus_id"]) in before_by_id:
+                changed = _changed_columns(before_by_id[cell[2]], record)
+                if changed:
+                    neighbours[cell] = changed
+        for label in labels:
+            if (frame[0], tp, label) not in measured:
+                unmeasured[(frame[0], tp, label)] = "the cell is not in the edited label image"
     return MaskPlan(
         removed=_normalised(report.removed), reshaped=_normalised(report.reshaped), created=_normalised(report.created),
-        measured=measured, unmeasured=unmeasured, shortfalls=shortfalls,
+        measured=measured, unmeasured=unmeasured, shortfalls=shortfalls, neighbours=neighbours,
+        neighbours_unmeasured=neighbours_unmeasured,
     )
 
 
@@ -158,19 +211,21 @@ def plan_for(ctx, well: str) -> MaskPlan | None:
     out_dir_, _in_dir, info = _fields(ctx)
     tracks = track_store.load_well_tracks(out_dir_, well, schema=info.get("schema"), sep=info.get("separator"))
     report = tracks.mask_report
+    key = (str(out_dir_), well)
     if report is None or not (report.removed or report.reshaped or report.created):
+        forget(out_dir_, well)                  # a plan built for edits that no longer apply must not be described
         return None
-    out_dir = _fields(ctx)[0]
-    key = (str(out_dir), well)
     with _LOCK:
         lock = _WELL_LOCKS.setdefault(key, threading.Lock())
     with lock:
         signature = _signature(ctx, well, report)
-        hit = _MEMO.get(key)
+        with _LOCK:
+            hit = _MEMO.get(key)
         if hit is not None and hit.signature == signature:
             return hit.plan
         plan = _build_plan(ctx, well, report)
-        _MEMO[key] = _Entry(signature, plan)
+        with _LOCK:
+            _MEMO[key] = _Entry(signature, plan, _files(ctx, well))
         return plan
 
 
@@ -191,6 +246,16 @@ def forget(out_dir: Path | str | None = None, well: str | None = None) -> None:
             _MEMO.pop(key, None)
 
 
+def forget_other_datasets(keep: Path | str | None) -> None:
+    """Drop every memoised plan (and well lock) that does not belong to the dataset folder *keep*: a dataset change."""
+    keep_text = None if keep is None else str(keep)
+    with _LOCK:
+        for key in [k for k in _MEMO if k[0] != keep_text]:
+            _MEMO.pop(key, None)
+        for key in [k for k in _WELL_LOCKS if k[0] != keep_text]:
+            _WELL_LOCKS.pop(key, None)
+
+
 def shortfall_notes(ctx, well: str) -> tuple[str, ...]:
     """In words, what the edited cells of *well* could not be given and why: one sentence per distinct reason.
 
@@ -209,6 +274,12 @@ def notes_of(plan: MaskPlan | None, well: str) -> tuple[str, ...]:
         notes[reason] = notes.get(reason, 0) + 1
     out = [f"{count} edited cell(s) of {well} have no measurements: {reason}." for reason, count in sorted(notes.items())]
     out.extend(f"The {column} of {well}'s edited cells is not measured: {reason}." for column, reason in plan.shortfalls.items())
+    frames: dict[str, int] = {}
+    for reason in plan.neighbours_unmeasured.values():
+        frames[reason] = frames.get(reason, 0) + 1
+    out.extend(
+        f"The {REGION_AREA_COLUMN} of the other cells in {count} edited field-frame(s) of {well} is not measured, because an "
+        f"edit can change it: {reason}." for reason, count in sorted(frames.items()))
     return tuple(out)
 
 
@@ -217,8 +288,17 @@ def built_plan(ctx, well: str) -> MaskPlan | None:
     page may call it on every redraw (the projector built it when the well's frame was projected)."""
     if getattr(ctx.state.dataset, "data_dir", None) is None:
         return None
-    entry = _MEMO.get((str(_fields(ctx)[0]), well))
-    return None if entry is None else entry.plan
+    key = (str(_fields(ctx)[0]), well)
+    with _LOCK:
+        entry = _MEMO.get(key)
+    if entry is None:
+        return None
+    if entry.files != _files(ctx, well):
+        # a file the plan was measured against has changed or gone (the corrections file deleted: decision D5's way back):
+        # the plan describes edits the next read will not apply, so it is not shown
+        forget(*key)
+        return None
+    return entry.plan
 
 
 def apply_mask_edits_to_cache(ctx, label: str | None = None) -> list[str]:

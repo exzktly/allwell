@@ -18024,7 +18024,13 @@ finds through the registry as `_refresh_after_write` does, so closing the editor
 inline. A failed build is logged and the landing still runs, so that the held frame is not left with values the file no longer describes (the re-projection then
 builds the plan where it runs). Track corrections do not take this path: they change no measurement. The in-app editor is
 one more caller of these functions, as is *Apply* on a Motile Tracker return. The *Correct tracks* menu's *Discard corrections* item
-withdraws a field's **track** corrections only; a mask correction is withdrawn by the editor's *Undo*.
+removes **both** corrections of one field. Pressing it (`_roundtrip_controller.RoundTrip.ask_discard`) reads the field's saved track operations from the
+store and its saved mask operations from `<WELL>_mask_corrections.json` (`field_mask_op_ids`, the field compared normalised), and asks through
+`QMessageBox.question`, default *No*, naming both counts (`discard_question`). On *Yes*, `discard_corrections` withdraws the track operations through
+`withdraw_track_ops` first (one of them may name a cell an outline operation created) and then the outline operations through `withdraw_mask_ops`, so the
+mask half takes the every-page refresh described above. The item is offered when the field has either kind, and not while a Motile Tracker session is open or
+returned for that field. The status sentence counts both kinds (a field with no outline operation keeps the earlier, shorter wording); a failure of the mask file is said after the
+track corrections went. The editor's *Undo* withdraws one edit at a time.
 
 **The editor.** `editor_view.py::TrackEditor` is a non-modal `QDialog` (one per application, registered `_tr_editor`) on one field of
 one well, opened by `open_editor(ctx, well, fov, timepoint=None)`. Two entries reach it: *Correct … in All-Well…* in the

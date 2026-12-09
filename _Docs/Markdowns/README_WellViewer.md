@@ -8324,8 +8324,8 @@ cell's pixels, remove takes it out of the tracks only, and Segmentation's **Dele
 **Edits are an overlay, and they can be withdrawn.** Saving an edit writes it to `<WELL>_mask_corrections.json` (outlines) or
 `<WELL>_edits.json` (links); the run's own files are never rewritten. An edit made on a frame that was later re-segmented no longer
 applies and is reported, not used. Undo withdraws an edit made in the open window, and deleting the corrections file returns the
-original. **Discard corrections of** *well* **· field** *field* in the **Correct tracks** menu withdraws a field's *link* corrections
-only. A cell you erased leaves its track (its daughters start tracks of their own) and drops out of the numbers on every page, and a cell
+original. **Discard corrections of** *well* **· field** *field* in the **Correct tracks** menu removes all of a field's corrections,
+the *link* corrections and the *outline* corrections alike (see below). A cell you erased leaves its track (its daughters start tracks of their own) and drops out of the numbers on every page, and a cell
 you redrew or drew is measured again from its new outline (see *Other pages follow*, below).
 
 **Without the raw images.** Redrawing or drawing a cell is measured again from the raw images (`in/<WELL>.zip`). If they are not on
@@ -8407,8 +8407,9 @@ Applied link corrections are stored as operations in `<WELL>_edits.json` and app
 well is read: the tracks, lineages and every figure change, the cells carry `track_edited`, and the Table gains its
 **Corrected** column. An operation that no longer applies, because the field was tracked again or its images changed, is
 reported and left out. **Discard corrections of** *well* **· field** *field* in the **Correct tracks** menu (shown when the
-field has any and has no session open or return waiting) removes that field's corrections and returns it to what tracking found; it asks nothing first and cannot be
-undone except by correcting the field again. Each session's files stay in `out/.aw_roundtrip/` until its return is applied
+field has any and has no session open or return waiting) removes that field's corrections, link and outline alike, and returns it to what tracking found. It first asks, naming how many of each it
+will remove (for example "This removes 2 track corrections and 3 outline corrections of this field"), and *No* leaves everything as it was. Other fields
+keep their corrections, and every page shows the result as soon as the outline corrections are gone. What is removed cannot be undone except by correcting the field again. Each session's files stay in `out/.aw_roundtrip/` until its return is applied
 or discarded; the folder of a session that was cancelled or failed is kept, and may be deleted by hand.
 
 #### The Datasets tools and tracks

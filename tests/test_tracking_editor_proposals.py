@@ -16,7 +16,7 @@ from PySide6.QtCore import Qt
 from review.features.tracking import editor_compute
 from review.features.tracking import strip_compute as sc
 from tests.test_tracking_editor_links import at_strip, pick_child
-from tests.test_tracking_editor_strip import pane_click, shown
+from tests.test_tracking_editor_strip import pane_click, pane_ring_colour, shown
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk, page  # noqa: F401 — fixtures
 from ui import theme
 
@@ -145,7 +145,8 @@ def test_a_waiting_override_named_in_the_next_pane_marks_the_daughter_and_says_w
     assert page.tools.pending_link() is not None
     assert after.marks() == sc.PaneMarks((4,), (), "daughter 4 (pending: parent 4 → 3)")
     assert after.caption_text() == f"Next · {TP[5]} · daughter 4 (pending: parent 4 → 3)"
-    assert shown(page, sc.NEXT) == (3,) and after.id_texts() == {3: "3", 4: "4"}     # 3's own daughter stays a relative
+    assert shown(page, sc.NEXT) == (3,) and after.id_texts() == {4: "4"}     # 3's own daughter stays a relative (ringed, no pill)
+    assert pane_ring_colour(page, sc.NEXT, 3) == ACCENT
     assert proposal_colours(after, 4) == {(SUCCESS, 255)}
     assert page.editor.pane(sc.PREVIOUS).marks() == sc.PaneMarks()
 
@@ -199,7 +200,8 @@ def test_one_picked_cell_outlines_only_its_own_relatives_and_names_no_owner(page
     before, after = page.editor.pane(sc.PREVIOUS), page.editor.pane(sc.NEXT)
     assert shown(page, sc.PREVIOUS) == (3,) and before.caption_text() == f"Previous · {TP[7]} · parent 3"
     assert shown(page, sc.NEXT) == (5,) and after.caption_text() == f"Next · {TP[9]} · daughter 5"
-    assert before.id_texts() == {3: "3"}
+    assert before.id_texts() == {}                                               # read alone: the caption names it, no pill
+    assert pane_ring_colour(page, sc.PREVIOUS, 3) == ACCENT
 
 
 def test_two_picked_cells_outline_both_cells_parents_and_daughters_each_tied_to_its_cell_and_say_what_each_parent_would_take(page):
@@ -212,10 +214,13 @@ def test_two_picked_cells_outline_both_cells_parents_and_daughters_each_tied_to_
     assert before.caption_text() == f"Previous · {TP[7]} · parents 3 (of 5) → 4, 4 (of 4) → 5"
     assert after.id_texts() == {5: "5 (of 5)", 4: "4 (of 4)"}
     assert after.caption_text() == f"Next · {TP[9]} · daughters 5 (of 5), 4 (of 4)"
+    linked = theme.Colors.track_linked.upper()
     for label in (3, 4):
-        assert before.outline_at(*corner(page, 7, label)) == (ACCENT, 255)           # both parents, in the accent
+        assert before.outline_at(*corner(page, 7, label)) == (linked, 255)           # both parents keep their own ink
+        assert pane_ring_colour(page, sc.PREVIOUS, label) == ACCENT                  # and are ringed in the accent
     for label in (5, 4):
-        assert after.outline_at(*corner(page, 9, label)) == (ACCENT, 255)
+        assert after.outline_at(*corner(page, 9, label)) == (linked, 255)
+        assert pane_ring_colour(page, sc.NEXT, label) == ACCENT
     assert before.veil_at(*centre(page, 7, 3)) == 0 and before.veil_at(*centre(page, 7, 4)) == 0
     assert before.veil_at(*centre(page, 7, 1)) > 0                                  # cell 1 is neither
     for label in (5, 4):                                                            # both picked cells in the middle frame are ringed
@@ -229,7 +234,7 @@ def test_dropping_a_pick_reads_the_remaining_cell_alone_again_and_confirming_cle
     click_cell(page, 8, 4)
     click_cell(page, 8, 4)                                                           # clicked again: dropped
     before = page.editor.pane(sc.PREVIOUS)
-    assert page.tools.picked() == [5] and shown(page, sc.PREVIOUS) == (3,) and before.id_texts() == {3: "3"}
+    assert page.tools.picked() == [5] and shown(page, sc.PREVIOUS) == (3,) and before.id_texts() == {}
     click_cell(page, 8, 4)
     page.key(Qt.Key_Return)                                                          # confirm the swap
     assert len(page.track_ops()) == 4
@@ -243,4 +248,4 @@ def test_two_picks_that_cannot_swap_read_only_the_first_cell(page):
     click_cell(page, 8, 5)
     click_cell(page, 8, 6)                                                           # both daughters of 3: refused and dropped
     assert page.tools.picked() == [5]
-    assert shown(page, sc.PREVIOUS) == (3,) and page.editor.pane(sc.PREVIOUS).id_texts() == {3: "3"}
+    assert shown(page, sc.PREVIOUS) == (3,) and page.editor.pane(sc.PREVIOUS).id_texts() == {}

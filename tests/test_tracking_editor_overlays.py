@@ -349,19 +349,19 @@ def test_the_line_is_drawn_only_while_link_is_armed_with_a_child_picked_on_this_
 def test_the_t_key_colours_every_cell_by_its_track_the_same_in_all_three_panes_and_back(page):
     _ready(page)
     editor = page.editor
-    assert not editor.colour_by_track() and editor.outline_ink_at(6, 14) == theme.Colors.cell_outline.upper()
+    assert not editor.colour_by_track() and editor.outline_ink_at(6, 14) == theme.Colors.track_linked.upper()
     assert editor.header().color_mode().currentIndex() == 0 and "Hold P" in editor.header().color_mode().toolTip()
     page.key(Qt.Key_T)
     assert editor.colour_by_track() and editor.header().color_mode().currentIndex() == 1
     before, after = editor.pane(sc.PREVIOUS), editor.pane(sc.NEXT)
-    # cell 1 is track 1 in all three frames: one colour, the palette's second entry; the neighbours dim its opacity only
+    # cell 1 is track 1 in all three frames: one colour, the palette's second entry, at full opacity in the neighbours too
     assert editor.outline_ink_at(6, 14) == PALETTE[1]
-    assert before.outline_at(6, 12) == (PALETTE[1], sc.DIM_ALPHA)
-    assert after.outline_at(6, 16) == (PALETTE[1], sc.DIM_ALPHA)
+    assert before.outline_at(6, 12) == (PALETTE[1], 255)
+    assert after.outline_at(6, 16) == (PALETTE[1], 255)
     assert editor.id_ink(1) == PALETTE[1]
     # cell 4 is track 7: another colour, again the same in the middle frame and the next
     assert editor.outline_ink_at(28, 10) == PALETTE[7] != PALETTE[1]
-    assert after.outline_at(28, 10) == (PALETTE[7], sc.DIM_ALPHA)
+    assert after.outline_at(28, 10) == (PALETTE[7], 255)
     assert editor.id_ink(4) == PALETTE[7]
     assert len({PALETTE[1], PALETTE[7], editor.outline_ink_at(18, 10)}) == 3     # cell 3 (track 6) is a third colour
     assert editor.outline_ink_at(18, 10) == PALETTE[6]
@@ -370,7 +370,7 @@ def test_the_t_key_colours_every_cell_by_its_track_the_same_in_all_three_panes_a
     assert editor.colour_by_track() and editor.outline_ink_at(6, 16) == PALETTE[1] and editor.outline_ink_at(28, 10) == PALETTE[7]
     page.key(Qt.Key_T)
     assert not editor.colour_by_track() and editor.header().color_mode().currentIndex() == 0
-    assert editor.outline_ink_at(6, 16) == theme.Colors.cell_outline.upper()
+    assert editor.outline_ink_at(6, 16) == theme.Colors.track_linked.upper()
 
 
 def test_the_button_does_what_the_key_does(page):
@@ -380,9 +380,9 @@ def test_the_button_does_what_the_key_does(page):
     link_state = mode.findChildren(QAbstractButton)[0]
     page.qtbot.mouseClick(track, Qt.LeftButton)
     assert page.editor.colour_by_track() and page.editor.outline_ink_at(6, 14) == PALETTE[1]
-    assert page.editor.pane(sc.PREVIOUS).outline_at(6, 12) == (PALETTE[1], sc.DIM_ALPHA)
+    assert page.editor.pane(sc.PREVIOUS).outline_at(6, 12) == (PALETTE[1], 255)
     page.qtbot.mouseClick(link_state, Qt.LeftButton)
-    assert page.editor.outline_ink_at(6, 14) == theme.Colors.cell_outline.upper()
+    assert page.editor.outline_ink_at(6, 14) == theme.Colors.track_linked.upper()
 
 
 def test_t_is_not_a_tool_key_and_a_tool_key_still_arms_its_tool(page):
@@ -406,7 +406,7 @@ def test_the_previous_frames_outlines_are_on_the_middle_frame_while_p_is_held_an
     assert editor.onion_outline_at(26, 10) == (PEEK, oc.ONION_ALPHA)       # cell 2's bottom-left corner at 01h30m, where 02h00m has no cell
     assert editor.onion_outline_at(42, 42) == (PEEK, oc.ONION_ALPHA)       # and the lost cell 9's
     assert editor.onion_outline_at(24, 12) is None                            # outlines only
-    assert editor.outline_ink_at(26, 10) is None and editor.outline_ink_at(6, 14) == theme.Colors.cell_outline.upper()
+    assert editor.outline_ink_at(26, 10) is None and editor.outline_ink_at(6, 14) == theme.Colors.track_linked.upper()
     assert not editor._onion_item.pixmap().isNull()
     page.qtbot.keyRelease(page.canvas, Qt.Key_P)
     assert not editor.peeking() and editor.onion_outline_at(26, 10) is None and editor._onion_item.pixmap().isNull()

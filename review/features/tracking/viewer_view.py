@@ -105,10 +105,11 @@ def popup_channels(ctx) -> list[str]:
     return chans
 
 
-#: The theme token each link state outlines the cell in (:mod:`link_state_compute`): ``cell_outline`` for a cell linked
-#: both ways, as it always was.
+#: The theme token each link state outlines the cell in (:mod:`link_state_compute`): ``track_linked``, a quiet grey, for a
+#: cell linked both ways (the healthy majority), so the three problem states' saturated inks stand out against it. Not
+#: ``cell_outline``: that is the app-wide boundary ink and stays red outside tracking (``ui.theme``'s comment has why).
 LINK_INKS = {
-    link_state_compute.NEITHER: "cell_outline",
+    link_state_compute.NEITHER: "track_linked",
     link_state_compute.NO_PARENT: "track_no_parent",
     link_state_compute.NO_DAUGHTER: "track_no_daughter",
     link_state_compute.BOTH: "track_no_parent_no_daughter",
@@ -122,7 +123,7 @@ def link_ink(state: str) -> str:
 
 def _compose(frame, crop, mask_crop, window, state: str = link_state_compute.NEITHER) -> QImage:
     """One frame of the track on show as a picture: *crop* in grey against *window*, with the nucleus outlined in the ink
-    of its link *state* (``cell_outline`` for a linked cell) when the mask is there. The only place a frame of the track on
+    of its link *state* (``track_linked`` for a linked cell) when the mask is there. The only place a frame of the track on
     show becomes pixels, so a test can watch what is drawn (a relative's card is made by :func:`_paint` directly)."""
     return _paint(frame, crop, mask_crop, window, state)
 

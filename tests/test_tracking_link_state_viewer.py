@@ -43,7 +43,7 @@ def test_each_state_outlines_the_cell_in_its_own_theme_ink(qtbot, tmp_path):
     ctx, st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", _track_of(st, 7), frames=6)
     pixels = _outline_pixels(viewer, 0)
-    inks = {ls.NEITHER: theme.Colors.cell_outline, ls.NO_PARENT: theme.Colors.track_no_parent,
+    inks = {ls.NEITHER: theme.Colors.track_linked, ls.NO_PARENT: theme.Colors.track_no_parent,
             ls.NO_DAUGHTER: theme.Colors.track_no_daughter, ls.BOTH: theme.Colors.track_no_parent_no_daughter}
     for state, ink in inks.items():
         assert ink.upper() in pixels[state], state
@@ -91,10 +91,11 @@ def test_the_picture_the_viewer_shows_and_its_thumbnail_carry_the_state_s_ink(qt
     viewer = _focus(qtbot, ctx, "A01", _track_of(st, 7), frames=6)
     viewer.set_position(5)
     shown = _colours(viewer._frame._image)
-    assert theme.Colors.track_no_daughter.upper() in shown and theme.Colors.cell_outline.upper() not in shown
+    assert theme.Colors.track_no_daughter.upper() in shown and theme.Colors.track_linked.upper() not in shown
     tile = _colours(viewer._thumbs[5].icon().pixmap(viewer._thumbs[5].iconSize()).toImage())
-    # the tile is scaled and smoothed, so its outline is looked for by hue: yellow (G close to R, B low), never red
+    # the tile is scaled and smoothed, so its outline is looked for by hue: red (R at least 48 over G and B), which neither the grey
+    # crop nor the grey linked ink is
     rgb = [(int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16)) for h in tile]
-    assert any(r > 0x50 and g * 10 > r * 8 and b * 2 < r for r, g, b in rgb)
+    assert any(r - max(g, b) >= 0x30 for r, g, b in rgb), sorted(rgb, key=lambda c: max(c[1], c[2]) - c[0])[:8]
     viewer.set_position(2)                                     # linked both ways: the ordinary outline
-    assert theme.Colors.cell_outline.upper() in _colours(viewer._frame._image)
+    assert theme.Colors.track_linked.upper() in _colours(viewer._frame._image)

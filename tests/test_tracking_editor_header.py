@@ -92,7 +92,7 @@ def test_the_color_mode_segments_color_the_outlines_and_follow_the_t_key(page):
     assert page.editor.colour_by_track() and page.editor.outline_ink_at(6, 14) == PALETTE[1]
     page.key(Qt.Key_T)
     assert not page.editor.colour_by_track() and mode.currentIndex() == 0
-    assert page.editor.outline_ink_at(6, 14) == theme.Colors.cell_outline.upper()
+    assert page.editor.outline_ink_at(6, 14) == theme.Colors.track_linked.upper()
 
 
 def test_the_inspector_toggle_folds_and_opens_the_inspector_and_keeps_the_choice(page):

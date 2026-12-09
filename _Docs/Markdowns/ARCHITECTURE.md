@@ -17845,8 +17845,13 @@ the *effective* link table, which cells have no parent and which have no daughte
 track correction or a mask correction. A cell of a field's **first** timepoint is never "no parent" and one of its **last** never
 "no daughter", where first and last are the timepoints the tracks record lists for that field (never the first and last on
 screen); a cell can be both. The four states are drawn by the viewer, the editor and the cards in four inks of the theme
-(`cell_outline` for a cell linked both ways, `track_no_parent`, `track_no_daughter`, `track_no_parent_no_daughter`), which are held
-apart under every colour-vision simulation (`tests/test_tracking_link_inks_are_colour_blind_safe.py`) and are never the only signal:
+(`track_linked` for a cell linked both ways, `track_no_parent`, `track_no_daughter`, `track_no_parent_no_daughter`; `viewer_view.LINK_INKS`). Linked, the
+healthy majority of a frame, is a quiet neutral grey and the three problem states are saturated cyan, red and violet, so a problem stands
+out against the field rather than the field against it. Linked has its own token rather than recolouring `cell_outline`, the app-wide
+boundary ink that stays red in Scatter's cell popup and Segmentation; no daughter is a red of its own, not `focused_cell`'s yellow, which
+Review's tracking pages draw the focused track in. The inks are held apart under every colour-vision simulation, from the editor's other
+inks (peek, ghost amber, pick accent, success) and from the focused yellow in every theme, with Linked a neutral and each problem ink
+saturated by CIELAB chroma (`tests/test_tracking_link_inks_are_colour_blind_safe.py`), and are never the only signal:
 the legend the viewer and the editor share (`viewer_view.make_legend`) names each state, and the frame caption, the cards and the
 tooltips say it in words. A cell with no row in the links is drawn as no parent and no daughter under the same exemption
 (`editor_compute.unlinked_state`).
@@ -18114,8 +18119,11 @@ field has no frame on that side, and `NO_MASK` where a frame has no label image)
 (`_start_load`) reads the neighbours too, reusing frames it already holds (`_frames`, dropped by `refresh`, `set_field` and `dataset_changed`), so stepping
 reads one new frame; a neighbour that cannot be read is a blank pane and a log line, never a lost middle frame. **What is outlined** is decided in the
 Qt-free `strip_compute.py`: for the cell being read (the tools' picked cell on this frame, `EditorTools.selected_label`, else the cell under the pointer) the
-previous pane outlines its parent and the next pane its daughters, in the accent ink with their ids, and every other cell of a neighbour is drawn dimmed
-(`DIM_ALPHA`) and its picture darkened by a black veil over its pixels (`overlay_compute.dim_veil`, leaving `DIM_BRIGHTNESS` of the brightness; a z-ordered item between the picture and the outlines). The links are the field's **effective** table (`TrackEditor._links`, the saved corrections applied, the table `cell_states` is built from),
+previous pane rings its parent and the next pane its daughters with the middle frame's pick ring (`editor_items_view.RingItem` in the accent, re-scaled to the
+pane's own zoom by `NeighbourPane.follow`), and every other cell of a neighbour has its picture darkened by a black veil over its pixels (`overlay_compute.dim_veil`,
+leaving `DIM_BRIGHTNESS` of the brightness; a z-ordered item between the picture and the outlines). Every outline in a neighbour keeps its state's full hue
+(`strip_compute.neighbour_outline`), so a cell's ink matches the middle frame's and the legend's swatch; the dimming is in the picture alone. A relative read alone
+has no id pill (the caption names it); with several cells read, an accent pill says which picked cell each relative belongs to (`strip_compute.pill_text`). The links are the field's **effective** table (`TrackEditor._links`, the saved corrections applied, the table `cell_states` is built from),
 never the raw one, and a parent or daughter counts only when it lies in the adjacent frame the pane shows. **One zoom and pan:** the middle canvas emits
 `viewChanged` on every zoom, scroll and resize, and `NeighbourPane.follow` fits its own frame and applies the middle frame's zoom relative to its fit
 (`relative_zoom`, `fit_scale`), centred on the same scene point as far as the field's edge allows; a wheel turned over a neighbour zooms the middle frame.

@@ -91,16 +91,23 @@ def test_the_refusal_names_the_pane_and_the_tool():
     assert sc.refusal(sc.PREVIOUS, None).startswith("The previous frame is for reading how a cell is linked")
 
 
-def test_a_neighbour_s_cells_are_dimmed_and_the_lineage_is_the_accent_at_full_opacity():
+def test_a_neighbour_s_cells_keep_their_state_s_full_hue_and_the_lineage_keeps_its_own_outline():
     mask = np.zeros((8, 8), dtype=np.uint8)
     mask[1:4, 1:4] = 2
     mask[1:4, 5:8] = 3
     ink = {"linked": "#102030", "no_parent": "#405060"}
     state = {2: "linked", 3: "no_parent"}
-    rgba = sc.highlighted(sc.dimmed_outline(mask, state, lambda s: ink[s]), mask, (3,), "#AABBCC")
-    assert tuple(rgba[1, 1]) == (0x10, 0x20, 0x30, sc.DIM_ALPHA)          # cell 2's corner: its own ink, dimmed
-    assert tuple(rgba[1, 5]) == (0xAA, 0xBB, 0xCC, 255)                   # cell 3's corner: the accent, opaque
+    rgba = sc.neighbour_outline(mask, state, lambda s: ink[s])
+    assert tuple(rgba[1, 1]) == (0x10, 0x20, 0x30, 255)                   # cell 2's corner: its own ink, opaque
+    assert tuple(rgba[1, 5]) == (0x40, 0x50, 0x60, 255)                   # cell 3's corner: its own ink (the ring is the view's)
     assert rgba[2, 2, 3] == 0 and rgba[2, 6, 3] == 0                      # insides are not outlined
+
+
+def test_a_relative_read_alone_gets_no_pill_and_one_of_several_names_its_cell():
+    assert sc.pill_text(3) == ""
+    assert sc.pill_text(3, owner=5) == "3 (of 5)"
+    assert sc.pill_text(3, owner=(5, 6)) == "3 (of 5, 6)"
+    assert sc.pill_text(3, owner=5, goes_to=4) == "3 (of 5) → 4"
 
 
 def test_the_neighbours_follow_the_zoom_past_the_fit_not_the_scale():

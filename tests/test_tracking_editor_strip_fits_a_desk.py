@@ -45,8 +45,9 @@ def test_on_a_1440_by_900_desk_the_window_fits_the_screen_and_the_pictures_are_l
         # no letterbox: a 64 x 64 image in a pane that is the same size within the few pixels fitInView leaves
         for view in (previous, middle, following):
             assert abs(view.width() - view.height()) <= 4, (view.width(), view.height())
-        for view in (middle, following):                               # the first frame has no previous: its pane is empty
-            assert abs(64 * view.transform().m11() - view.width()) <= 6, (64 * view.transform().m11(), view.width())
+        # the middle frame is fitted; the neighbours are drawn at its scale around what is read (row U71), so they are not
+        assert abs(64 * middle.transform().m11() - middle.width()) <= 6, (64 * middle.transform().m11(), middle.width())
+        assert following.transform().m11() == middle.transform().m11()
         # the neighbours take the room the middle frame leaves, between a third and 0.55 of it (strip_compute.NEIGHBOUR_*)
         assert sc.NEIGHBOUR_MIN - 0.01 <= following.width() / middle.width() <= sc.NEIGHBOUR_MAX + 0.01
         # nothing is wider than the window

@@ -26,6 +26,14 @@ the name into a colour of the theme's categorical palette, the same colour where
 middle frame at the same scene coordinates.
 
 **A drag is not a click (U12).** :func:`is_drag` says when a pointer that went down has moved far enough to be a pan.
+
+**Where a cell's number goes (U73, U75).** :func:`place_tags` puts each cell's number tag *beside* its cell, never over it: of
+the spots :data:`TAG_SPOTS` (right of the cell at its top, left of it, above, below, right at its bottom, left at its bottom)
+that lie over no other tag, the first that covers none of the other cells' boxes. A tag with no such spot gives way (it is not
+drawn) rather than covering another; the cells named *first* (the picked and hovered ones) are placed before the rest and
+always keep theirs, at the spot that covers the least. Every spot is moved inside the frame, so a cell on the frame's edge keeps
+its tag on the picture. A tag is a fixed size on screen, so the view places them again at each zoom, and a tag that gave way at
+the fit comes back once the view is zoomed in far enough.
 """
 
 from __future__ import annotations
@@ -168,3 +176,78 @@ def is_drag(dx: float, dy: float, threshold: float) -> bool:
     """Whether a pointer that moved ``(dx, dy)`` pixels since it went down has moved at least *threshold* pixels (straight
     line): a smaller movement is the wobble of a click."""
     return dx * dx + dy * dy >= threshold * threshold
+
+
+# ── where each cell's number tag goes (rows U73, U75) ───────────────────────────────────────────────────────────────
+
+#: The spots a tag is tried at, in order, around its cell's box: right of the cell at its top, left of it at its top, above
+#: it at the right, below it at the right, right of it at its bottom, left of it at its bottom.
+TAG_SPOTS = ("right", "left", "above", "below", "right_low", "left_low")
+
+Box = tuple[float, float, float, float]          # (top, left, bottom, right), bottom and right one past the last pixel
+
+
+def _spot(where: str, box: Box, size: tuple[float, float], gap: float) -> tuple[float, float]:
+    top, left, bottom, right = box
+    width, height = size
+    return {
+        "right": (right + gap, top),
+        "left": (left - gap - width, top),
+        "above": (right - width, top - gap - height),
+        "below": (right - width, bottom + gap),
+        "right_low": (right + gap, bottom - height),
+        "left_low": (left - gap - width, bottom - height),
+    }[where]
+
+
+def _inside(x: float, y: float, size: tuple[float, float], frame: tuple[float, float]) -> tuple[float, float]:
+    """The spot moved inside the frame (``frame`` is its width and height): a tag is never drawn off the picture."""
+    width, height = size
+    return min(max(x, 0.0), max(frame[0] - width, 0.0)), min(max(y, 0.0), max(frame[1] - height, 0.0))
+
+
+def _overlap(a: Box, b: Box) -> float:
+    """The area two ``(top, left, bottom, right)`` boxes share."""
+    rows = min(a[2], b[2]) - max(a[0], b[0])
+    cols = min(a[3], b[3]) - max(a[1], b[1])
+    return rows * cols if rows > 0 and cols > 0 else 0.0
+
+
+def place_tags(boxes: Mapping[int, Box], sizes: Mapping[int, tuple[float, float]], frame: tuple[float, float],
+               first: Sequence[int] = (), gap: float = 0.0) -> dict[int, tuple[float, float]]:
+    """``{label: (x, y)}``, the top-left corner in image coordinates of each tag that is drawn (see the module docstring).
+
+    *boxes* is every cell's box (all of them: a tag avoids covering any cell), *sizes* the ``(width, height)`` in image units of
+    each tag to place, *frame* the image's ``(width, height)``, *first* the labels placed first and always kept, *gap* the room
+    between a cell and its tag. A label of *sizes* missing from the answer gave way."""
+    keep = [int(v) for v in dict.fromkeys(first) if int(v) in sizes]
+    order = keep + [int(v) for v in sorted(sizes) if int(v) not in keep]
+    placed: dict[int, tuple[float, float]] = {}
+    taken: list[Box] = []
+    for label in order:
+        box, size = boxes.get(label), sizes[label]
+        if box is None:
+            continue
+        free: tuple[float, float, float] | None = None              # (covered, x, y): the best spot over no other tag
+        least: tuple[float, float, float] | None = None             # the best spot at all
+        for where in TAG_SPOTS:
+            x, y = _inside(*_spot(where, box, size, gap), size, frame)
+            tag = (y, x, y + size[1], x + size[0])
+            covered = sum(_overlap(tag, other) for k, other in boxes.items() if k != label)
+            if least is None or covered < least[0]:
+                least = (covered, x, y)
+            if any(_overlap(tag, other) for other in taken):
+                continue
+            if free is None or covered < free[0]:
+                free = (covered, x, y)
+            if covered == 0:
+                break
+        if label in keep:
+            chosen = free if free is not None else least
+        elif free is not None and free[0] == 0:
+            chosen = free
+        else:
+            continue                                                # gives way: it would cover another tag or another cell
+        placed[label] = (chosen[1], chosen[2])
+        taken.append((chosen[2], chosen[1], chosen[2] + size[1], chosen[1] + size[0]))
+    return placed

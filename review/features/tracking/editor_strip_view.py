@@ -10,10 +10,10 @@ the three captions and pictures start on one line. The decisions (which cells, w
 :mod:`.strip_compute`; the frames are read by the editor's own worker with the middle frame's, so nothing here reads a file.
 
 **Same zoom and pan.** The middle frame's canvas reports every change of its view (:attr:`editor_view._Canvas.viewChanged`) and
-:meth:`NeighbourPane.follow` applies it: the pane fits its own frame to its own size, then applies the middle frame's zoom
-*relative to its fit* (``strip_compute.relative_zoom``) and centres on the scene point the middle frame is centred on. A pane
-is narrower than the middle frame, so it is the same share of the field at the same relative zoom rather than the same number
-of screen pixels per image pixel.
+:meth:`NeighbourPane.follow` applies it: the pane draws its frame at the middle frame's own scale (``strip_compute.pane_scale``,
+never below the pane's own fit), so a cell is the same size on screen in all three frames (row U71). A neighbour beside a large
+middle frame then shows a region of the field: centred on the cells read in the middle frame and their relatives in the pane,
+else on the point the middle frame is centred on, and its caption ends with what it is centred on (``around cell 3``).
 
 **Dimmed in the picture, never in the ink.** Every cell that is not part of the lineage being read is darkened in the raw
 frame itself by a black veil (:func:`overlay_compute.dim_veil`) that leaves :data:`overlay_compute.DIM_BRIGHTNESS` of its
@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPixmap
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QLabel, QStackedWidget,
     QVBoxLayout, QWidget,
@@ -59,6 +59,42 @@ BLANK_NAME_PREFIX = "TrackEditorPaneBlank_"
 CAPTION_NAME_PREFIX = "TrackEditorPaneCaption_"
 #: The z of the ring round the lineage's cells: above the outlines, the proposal and the pills, as the middle frame's pick ring.
 _Z_RING = 17.0
+
+
+class PaneCaption(ElidedLabel):
+    """A neighbour's caption: given less room than its words, it draws the longest of its shortened forms that fits
+    (``strip_compute.caption_variants``: whole words dropped, never a name cut in two), and only the shortest is cut with an
+    ellipsis; ``text()`` and the tooltip are always the whole caption (row U75)."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__("", parent)
+        self._variants: list[str] = [""]
+
+    def set_parts(self, parts) -> None:
+        self._variants = strip_compute.caption_variants(parts)
+        self.setText(self._variants[0])
+        self.update()
+
+    def shown_text(self) -> str:
+        """The words drawn at the label's width now (an ellipsis at the end when even the shortest form is cut)."""
+        metrics, width = self.fontMetrics(), self.contentsRect().width()
+        for text in self._variants:
+            if metrics.horizontalAdvance(text) <= width:
+                return text
+        return metrics.elidedText(self._variants[-1], Qt.ElideRight, width)
+
+    def is_elided(self) -> bool:
+        return self.shown_text() != self.text()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        shown = self.shown_text()
+        if shown == self.text():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        self.style().drawItemText(painter, self.contentsRect(), int(self.alignment() | Qt.AlignVCenter), self.palette(),
+                                  self.isEnabled(), shown, self.foregroundRole())
+        painter.end()
 
 
 class NeighbourCanvas(QGraphicsView):
@@ -126,11 +162,12 @@ class NeighbourPane(QWidget):
         self._centres: dict[int, tuple[float, float]] = {}
         self._boxes: dict[int, tuple[int, int, int, int]] = {}
         self._texts: dict[int, items.IdPill] = {}
+        self._around = ""                                 # what the pane centres on when it shows a region (row U71)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.xs)
         self._lay = lay
-        self._caption = ElidedLabel("", self)
+        self._caption = PaneCaption(self)
         self._caption.setObjectName(CAPTION_NAME_PREFIX + side)
         self._caption.setProperty("textRole", "help")
         lay.addWidget(self._caption)
@@ -183,7 +220,15 @@ class NeighbourPane(QWidget):
         return self._view
 
     def caption_text(self) -> str:
+        """The whole caption (its tooltip); :meth:`caption_shown` is what is drawn at the pane's width."""
         return self._caption.text()
+
+    def caption_shown(self) -> str:
+        return self._caption.shown_text()
+
+    def around(self) -> str:
+        """What the pane is centred on when it shows less than the whole field (``strip_compute.around_words``), else ``""``."""
+        return self._around
 
     def blank_text(self) -> str | None:
         """The words of the blank when the pane is showing one, else ``None``."""
@@ -268,7 +313,7 @@ class NeighbourPane(QWidget):
         """Show *text* where the frame would be."""
         self._clear()
         self._timepoint = timepoint
-        self._caption.setText(strip_compute.caption(self.side, timepoint, ()))     # the side alone with no frame (row U59)
+        self._caption.set_parts(strip_compute.caption_parts(self.side, timepoint, ()))     # the side alone (row U59)
         self._blank.setText(text)
         self._stack.setCurrentWidget(self._blank)
 
@@ -289,7 +334,7 @@ class NeighbourPane(QWidget):
         self._centres = editor_compute.label_centres(mask)
         self._boxes = editor_compute.label_boxes(mask)
         self.set_shown(shown)
-        self._caption.setText(strip_compute.caption(self.side, frame.timepoint, shown))
+        self._write_caption()
         self._stack.setCurrentWidget(self._view)
 
     def set_inks(self, cell_state: dict[int, str], ink_of) -> None:
@@ -361,34 +406,56 @@ class NeighbourPane(QWidget):
             self._write_id(label, str(label), theme.Colors.success)
         for label in self._marks.cut:
             self._write_id(label, str(label), theme.Colors.warn)
-        self._caption.setText(strip_compute.caption(self.side, self._timepoint, self._shown, self._owners, self._goes_to,
-                                                    self._marks.words))
+        self._place_ids()
+        self._write_caption()
+
+    def _write_caption(self) -> None:
+        self._caption.set_parts(strip_compute.caption_parts(self.side, self._timepoint, self._shown, self._owners, self._goes_to,
+                                                            self._marks.words, self._around))
 
     def _write_id(self, label: int, text: str, ink: str) -> None:
-        """Write *text* on a pill edged in *ink*, above the veil and every outline: at the top right of the cell *label*, or, for
-        a long id (``3 (of 5) → 4``), beside the cell's right edge."""
+        """Write *text* on a pill edged in *ink*, above the veil and every outline, beside the cell *label*
+        (:meth:`_place_ids`)."""
         if label not in self._boxes:
             return
-        top, _left, _bottom, right = self._boxes[label]
-        long = text != str(label)
-        pill = items.IdPill(text, ink, QFont(self.font()), beside=long)
-        pill.place(right, self._centres[label][0] + 0.5 if long else top)
+        pill = items.IdPill(text, ink, QFont(self.font()))
         self._scene.addItem(pill)
         self._texts[label] = pill
 
+    def _place_ids(self) -> None:
+        """Place the pills beside their cells at the pane's zoom, on the picture and over no other pill (rows U73, U75). The
+        pane writes few, and each is one it means to show, so every one is kept."""
+        if self._mask is None or not self._texts:
+            return
+        items.place_pills(self._texts, self._boxes, (self._mask.shape[1], self._mask.shape[0]), self._view.transform().m11(),
+                          list(self._texts))
+
     # ── zoom and pan ────────────────────────────────────────────────────────────────────────────────────────
 
-    def follow(self, current: QGraphicsView, fitted: bool) -> None:
-        """Take the middle frame's view: fitted when it is, else the same zoom past the fit, centred on the same point."""
+    def follow(self, current: QGraphicsView, box=None, labels=()) -> None:
+        """Take the middle frame's zoom (row U71): drawn at its scale (``strip_compute.pane_scale``, never less than this pane's
+        fit, where it shows the whole field) and centred on *box*, the cells read in the middle frame (*labels*), together
+        with their relatives in this pane; with no cell read, on the point the middle frame is centred on. The caption says
+        what the pane is centred on whenever it shows less than the whole field."""
         if self._scene.sceneRect().isEmpty() or self._stack.currentWidget() is not self._view:
             return
         self._view.fitInView(self._scene.sceneRect(), Qt.KeepAspectRatio)
-        if not fitted:
-            size, rect = current.viewport().size(), current.sceneRect()
-            current_fit = strip_compute.fit_scale(size.width(), size.height(), int(rect.width()), int(rect.height()))
-            zoom = strip_compute.relative_zoom(current.transform().m11(), current_fit)
-            self._view.scale(zoom, zoom)
-            self._view.centerOn(current.mapToScene(current.viewport().rect().center()))
+        fit = self._view.transform().m11()
+        scale = strip_compute.pane_scale(current.transform().m11(), fit)
+        around = ""
+        if scale > fit * (1 + 1e-6):
+            self._view.scale(scale / fit, scale / fit)
+            own = [self._boxes.get(v) for v in (*self._shown, *self._marks.target, *self._marks.cut)]
+            region = strip_compute.around_box([box, *own] if box is not None else [])
+            if region is None:
+                self._view.centerOn(current.mapToScene(current.viewport().rect().center()))
+                labels = ()
+            else:
+                self._view.centerOn(QPointF((region[1] + region[3]) / 2.0, (region[0] + region[2]) / 2.0))
+            around = strip_compute.around_words(labels)
+        if around != self._around:
+            self._around = around
+            self._write_caption()
         self._sample()
 
     def _sample(self) -> None:
@@ -396,4 +463,5 @@ class NeighbourPane(QWidget):
         screen-pixel standoff at the pane's new scale."""
         items.set_sampling(self._sampled, self._view.transform().m11())
         self._ring.set_scale(self._view.transform().m11())
+        self._place_ids()
 

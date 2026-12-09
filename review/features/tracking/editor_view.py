@@ -1227,6 +1227,8 @@ class TrackEditor(QDialog):
             self._focus_ring.set_region(items.region_path(mask, labels), self._canvas.transform().m11())
         else:
             self._focus_ring.set_region(None, 1.0)
+        self._place_ids()                         # the cell read keeps its id
+        self._panes_follow()                      # the neighbours centre on the cell read
         self._strip.relayout()                    # a pending Link or a Swap changes the captions' words
         self._show_notice()
         self.inspectionChanged.emit()
@@ -1240,20 +1242,39 @@ class TrackEditor(QDialog):
 
     def _follow_strip(self) -> None:
         self._rubber_clear()                      # a zoom, a pan or a resize moves what the band was drawn between
+        self._panes_follow()
+
+    def _panes_follow(self) -> None:
+        """The neighbours take the middle frame's zoom, centred on the cells being read (row U71)."""
+        labels = [v for v in self.focus_labels() if v in self._boxes]
+        box = strip_compute.around_box([self._boxes[v] for v in labels])
         for pane in self._panes.values():
-            pane.follow(self._canvas, self._canvas.fitted)
+            pane.follow(self._canvas, box, labels)
 
     def _write_ids(self, mask: np.ndarray, ink_state: dict[int, str], ink_of) -> None:
-        """Write each cell's id on a pill at the top right of its bounding box (``editor_items_view.IdPill``)."""
+        """Write each cell's id on a pill (``editor_items_view.IdPill``), placed beside its cell by :meth:`_place_ids`."""
         font = QFont(self.font())
         self._centres = editor_compute.label_centres(mask)
-        boxes = self._boxes = editor_compute.label_boxes(mask)
+        self._boxes = editor_compute.label_boxes(mask)
         for label in list(self._centres)[:MAX_ID_LABELS]:
-            top, _left, _bottom, right = boxes[label]
             pill = items.IdPill(str(label), ink_of(ink_state.get(label, states.NEITHER)), font)
-            pill.place(right, top)
             self._scene.addItem(pill)
             self._texts[label] = pill
+        self._place_ids()
+
+    def _place_ids(self) -> None:
+        """Place the ids beside their cells at the view's zoom (rows U73, U75): none over another id or another cell, all on
+        the picture; an id with no room gives way, except the picked and hovered cells', which always keep theirs."""
+        mask = self.mask()
+        if mask is None or not self._texts:
+            return
+        first = [*self._tools.selected_labels(), self._hover_label] if hasattr(self, "_tools") else []
+        items.place_pills(self._texts, self._boxes, (mask.shape[1], mask.shape[0]), self._canvas.transform().m11(),
+                          [v for v in first if v])
+
+    def shown_ids(self) -> dict[int, str]:
+        """The ids drawn now (``{label: text}``): every cell's but those that gave way for lack of room."""
+        return {label: item.text() for label, item in self._texts.items() if item.isVisible()}
 
     def _sample(self) -> None:
         """The view's zoom changed: crisp nearest-neighbour pictures when it magnifies them, smooth when it reduces them, and the
@@ -1261,6 +1282,7 @@ class TrackEditor(QDialog):
         scale = self._canvas.transform().m11()
         items.set_sampling(self._sampled, scale)
         self._focus_ring.set_scale(scale)
+        self._place_ids()
         tools = getattr(self, "_tools", None)
         if tools is not None:
             tools.rescale(scale)

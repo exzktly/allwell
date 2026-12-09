@@ -11,6 +11,7 @@ import pytest
 from PySide6.QtCore import Qt
 
 from review.features.tracking import strip_compute as sc
+from tests.test_tracking_editor_strip import said
 from tests.test_tracking_editor_overlays import _ready
 from tests.test_tracking_editor_tools import Page, clean_memo, desk  # noqa: F401 — fixtures
 
@@ -44,8 +45,8 @@ def test_one_picked_cell_is_read_as_before_and_says_nothing_of_a_merge(page):
     page.cell(20, 12)
     assert page.editor.focus_labels() == [3]
     assert page.editor._current_caption.text() == "Editing · 02h00m"
-    assert page.editor.pane(sc.PREVIOUS).caption_text() == "Previous · 01h30m · parent 2"
-    assert page.editor.pane(sc.NEXT).caption_text() == "Next · 02h30m · daughter 3"
+    assert said(page.editor.pane(sc.PREVIOUS)) == "Previous · 01h30m · parent 2"
+    assert said(page.editor.pane(sc.NEXT)) == "Next · 02h30m · daughter 3"
 
 
 def test_every_picked_cell_is_outlined_and_each_neighbour_relative_names_its_owner(page):
@@ -56,8 +57,8 @@ def test_every_picked_cell_is_outlined_and_each_neighbour_relative_names_its_own
     ring = editor._focus_ring.boundingRect()
     for row in (20.5, 30.5):                                       # the ring surrounds both picked cells
         assert ring.contains(12.5, row)
-    assert editor.pane(sc.PREVIOUS).caption_text() == "Previous · 01h30m · parent 2 (of 3, 4)"
-    assert editor.pane(sc.NEXT).caption_text() == "Next · 02h30m · daughters 3 (of 3), 4 (of 4)"
+    assert said(editor.pane(sc.PREVIOUS)) == "Previous · 01h30m · parent 2 (of 3, 4)"
+    assert said(editor.pane(sc.NEXT)) == "Next · 02h30m · daughters 3 (of 3), 4 (of 4)"
 
 
 def test_a_merge_waiting_says_what_the_merged_cell_becomes_and_the_words_go_with_the_pick(page):

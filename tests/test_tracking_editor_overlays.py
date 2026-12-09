@@ -82,8 +82,10 @@ def _brightness(view, row: int, col: int) -> int:
 def test_a_neighbouring_cell_that_is_not_a_relative_is_darkened_in_the_picture_and_a_relative_is_not(page):
     _ready(page)
     pane = page.editor.pane(sc.PREVIOUS)
-    page.canvas.zoom_by(6, about_centre=True)                      # cells large enough for a pixel that is neither outline nor id
-    page.canvas.centerOn(QPointF(12.5, 24.5))                      # on cell 2 of 01h30m
+    # Three frames of one size, fitted: each neighbour shows the whole field (row U71: beside a large middle frame it shows
+    # only the region around the cell read), at about five screen pixels to a pixel, so a cell's middle is neither outline nor id.
+    page.editor.set_equal_frames(True)
+    page.qtbot.wait(50)
     view = pane.view()
     want_dim = round(255 * (1 - oc.veil_alpha() / 255))            # black at the veil's opacity over a 255 cell
     assert want_dim == 89
@@ -100,6 +102,8 @@ def test_a_neighbouring_cell_that_is_not_a_relative_is_darkened_in_the_picture_a
 
 def test_the_background_of_a_neighbour_is_left_as_it_is_and_the_next_pane_dims_too(page):
     _ready(page)
+    page.editor.set_equal_frames(True)                             # the whole field in the pane (see the test above)
+    page.qtbot.wait(50)
     after = page.editor.pane(sc.NEXT)
     hover(page, 20, 12)                                            # 3 at 02h00m: its continuation 3 is the relative at 02h30m
     assert after.shown_labels() == (3,)

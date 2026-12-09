@@ -16,7 +16,7 @@ from PySide6.QtCore import Qt
 from review.features.tracking import editor_compute
 from review.features.tracking import strip_compute as sc
 from tests.test_tracking_editor_links import at_strip, pick_child
-from tests.test_tracking_editor_strip import pane_click, pane_ring_colour, shown
+from tests.test_tracking_editor_strip import pane_click, pane_ring_colour, said, shown
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk, page  # noqa: F401 — fixtures
 from ui import theme
 
@@ -66,11 +66,11 @@ def test_a_waiting_override_outlines_the_chosen_parent_as_target_and_the_parent_
     page.tool("Link")
     click_cell(page, 4, 3)                                             # the child, whose parent is 2
     before = page.editor.pane(sc.PREVIOUS)
-    assert shown(page, sc.PREVIOUS) == (2,) and before.caption_text() == f"Previous · {TP[3]} · parent 2"
+    assert shown(page, sc.PREVIOUS) == (2,) and said(before) == f"Previous · {TP[3]} · parent 2"
     click_in_pane(page, sc.PREVIOUS, 3, 1)                             # the new parent: cell 1
     assert page.tools.pending_link() is not None
     assert before.marks() == sc.PaneMarks((1,), (2,), "parent 2 → 1 (pending)")
-    assert before.caption_text() == f"Previous · {TP[3]} · parent 2 → 1 (pending)"
+    assert said(before) == f"Previous · {TP[3]} · parent 2 → 1 (pending)"
     assert shown(page, sc.PREVIOUS) == () and before.id_texts() == {1: "1", 2: "2"}      # 2 is no longer outlined as the parent
     r1, c1 = corner(page, 3, 1)
     assert before.proposal_outline_at(r1, c1) == (SUCCESS, 255) and proposal_colours(before, 1) == {(SUCCESS, 255)}
@@ -80,7 +80,7 @@ def test_a_waiting_override_outlines_the_chosen_parent_as_target_and_the_parent_
     assert before.veil_at(*centre(page, 3, 1)) == 0 and before.veil_at(*centre(page, 3, 2)) == 0     # neither is dimmed
     assert before.veil_at(*centre(page, 3, 8)) > 0                     # another cell still is
     after = page.editor.pane(sc.NEXT)
-    assert shown(page, sc.NEXT) == (3,) and after.caption_text() == f"Next · {TP[5]} · daughter 3" and after.marks() == sc.PaneMarks()
+    assert shown(page, sc.NEXT) == (3,) and said(after) == f"Next · {TP[5]} · daughter 3" and after.marks() == sc.PaneMarks()
     assert page.track_ops() == []
 
 
@@ -121,7 +121,7 @@ def test_a_key_that_answers_no_clears_the_marks_without_a_step_or_a_redraw_of_th
     page.key(Qt.Key_O)                                                 # no tool and no view key: it only answers no
     assert page.tools.pending_link() is None and page.editor.message_text() == "Link not made: nothing was written."
     assert page.editor.pane(sc.PREVIOUS).marks() == sc.PaneMarks()
-    assert shown(page, sc.PREVIOUS) == (2,) and page.editor.pane(sc.PREVIOUS).caption_text() == f"Previous · {TP[3]} · parent 2"
+    assert shown(page, sc.PREVIOUS) == (2,) and said(page.editor.pane(sc.PREVIOUS)) == f"Previous · {TP[3]} · parent 2"
 
 
 def test_after_escape_the_old_parent_is_outlined_as_a_relative_again_when_the_child_is_picked_again(page):
@@ -132,7 +132,7 @@ def test_after_escape_the_old_parent_is_outlined_as_a_relative_again_when_the_ch
     page.key(Qt.Key_Escape)
     click_cell(page, 4, 3)
     before = page.editor.pane(sc.PREVIOUS)
-    assert shown(page, sc.PREVIOUS) == (2,) and before.caption_text() == f"Previous · {TP[3]} · parent 2"
+    assert shown(page, sc.PREVIOUS) == (2,) and said(before) == f"Previous · {TP[3]} · parent 2"
     assert before.marks() == sc.PaneMarks()
 
 
@@ -144,7 +144,7 @@ def test_a_waiting_override_named_in_the_next_pane_marks_the_daughter_and_says_w
     after = page.editor.pane(sc.NEXT)
     assert page.tools.pending_link() is not None
     assert after.marks() == sc.PaneMarks((4,), (), "daughter 4 (pending: parent 4 → 3)")
-    assert after.caption_text() == f"Next · {TP[5]} · daughter 4 (pending: parent 4 → 3)"
+    assert said(after) == f"Next · {TP[5]} · daughter 4 (pending: parent 4 → 3)"
     assert shown(page, sc.NEXT) == (3,) and after.id_texts() == {4: "4"}     # 3's own daughter stays a relative (ringed, no pill)
     assert pane_ring_colour(page, sc.NEXT, 3) == ACCENT
     assert proposal_colours(after, 4) == {(SUCCESS, 255)}
@@ -160,7 +160,7 @@ def test_a_waiting_override_named_by_a_ghost_marks_the_ghost_s_cell_in_the_previ
     before = page.editor.pane(sc.PREVIOUS)
     assert page.tools.pending_link() is not None
     assert before.marks() == sc.PaneMarks((9,), (2,), "parent 2 → 9 (pending)")
-    assert before.caption_text() == f"Previous · {TP[3]} · parent 2 → 9 (pending)"
+    assert said(before) == f"Previous · {TP[3]} · parent 2 → 9 (pending)"
     assert proposal_colours(before, 9) == {(SUCCESS, 255)} and proposal_colours(before, 2) == {(WARN, 255)}
     page.key(Qt.Key_Escape)
     assert before.marks() == sc.PaneMarks()
@@ -198,8 +198,8 @@ def _swap_five_and_four(page) -> None:
 def test_one_picked_cell_outlines_only_its_own_relatives_and_names_no_owner(page):
     _swap_five_and_four(page)
     before, after = page.editor.pane(sc.PREVIOUS), page.editor.pane(sc.NEXT)
-    assert shown(page, sc.PREVIOUS) == (3,) and before.caption_text() == f"Previous · {TP[7]} · parent 3"
-    assert shown(page, sc.NEXT) == (5,) and after.caption_text() == f"Next · {TP[9]} · daughter 5"
+    assert shown(page, sc.PREVIOUS) == (3,) and said(before) == f"Previous · {TP[7]} · parent 3"
+    assert shown(page, sc.NEXT) == (5,) and said(after) == f"Next · {TP[9]} · daughter 5"
     assert before.id_texts() == {}                                               # read alone: the caption names it, no pill
     assert pane_ring_colour(page, sc.PREVIOUS, 3) == ACCENT
 
@@ -211,9 +211,9 @@ def test_two_picked_cells_outline_both_cells_parents_and_daughters_each_tied_to_
     before, after = page.editor.pane(sc.PREVIOUS), page.editor.pane(sc.NEXT)
     assert shown(page, sc.PREVIOUS) == (3, 4) and shown(page, sc.NEXT) == (5, 4)
     assert before.id_texts() == {3: "3 (of 5) → 4", 4: "4 (of 4) → 5"}           # 5's parent 3 would take 4; 4's parent 4, 5
-    assert before.caption_text() == f"Previous · {TP[7]} · parents 3 (of 5) → 4, 4 (of 4) → 5"
+    assert said(before) == f"Previous · {TP[7]} · parents 3 (of 5) → 4, 4 (of 4) → 5"
     assert after.id_texts() == {5: "5 (of 5)", 4: "4 (of 4)"}
-    assert after.caption_text() == f"Next · {TP[9]} · daughters 5 (of 5), 4 (of 4)"
+    assert said(after) == f"Next · {TP[9]} · daughters 5 (of 5), 4 (of 4)"
     linked = theme.Colors.track_linked.upper()
     for label in (3, 4):
         assert before.outline_at(*corner(page, 7, label)) == (linked, 255)           # both parents keep their own ink
@@ -239,7 +239,7 @@ def test_dropping_a_pick_reads_the_remaining_cell_alone_again_and_confirming_cle
     page.key(Qt.Key_Return)                                                          # confirm the swap
     assert len(page.track_ops()) == 4
     page.settle(8)
-    assert "→" not in before.caption_text() and page.tools.picked() == []
+    assert "→" not in said(before) and page.tools.picked() == []
 
 
 def test_two_picks_that_cannot_swap_read_only_the_first_cell(page):

@@ -18148,8 +18148,16 @@ leaving `DIM_BRIGHTNESS` of the brightness; a z-ordered item between the picture
 (`strip_compute.neighbour_outline`), so a cell's ink matches the middle frame's and the legend's swatch; the dimming is in the picture alone. A relative read alone
 has no id pill (the caption names it); with several cells read, an accent pill says which picked cell each relative belongs to (`strip_compute.pill_text`). The links are the field's **effective** table (`TrackEditor._links`, the saved corrections applied, the table `cell_states` is built from),
 never the raw one, and a parent or daughter counts only when it lies in the adjacent frame the pane shows. **One zoom and pan:** the middle canvas emits
-`viewChanged` on every zoom, scroll and resize, and `NeighbourPane.follow` fits its own frame and applies the middle frame's zoom relative to its fit
-(`relative_zoom`, `fit_scale`), centred on the same scene point as far as the field's edge allows; a wheel turned over a neighbour zooms the middle frame.
+`viewChanged` on every zoom, scroll and resize, and `NeighbourPane.follow` draws its frame at the middle frame's own scale (`strip_compute.pane_scale`: screen
+pixels per image pixel, never below the pane's own fit, `fit_scale`), so a cell is the same size on screen in all three frames and a neighbour beside a large
+middle frame shows a region rather than the whole field, in which a real nucleus was a few pixels across. The region is centred on the cells being read in the
+middle frame (the picked or pinned ones, else the hovered one) together with their relatives in the pane (`strip_compute.around_box`), or, with none, on the
+point the middle frame is centred on, as far as the field's edge allows; the caption ends with what it is centred on (`strip_compute.around_words`:
+`around cell 3`, `around cells 32, 33`, `around the view`) whenever the pane shows less than the whole field. In *All equal* the three frames are one size,
+so a neighbour's scale is its own fit and it shows the whole field. `TrackEditor._panes_follow` runs on every zoom and pan and whenever the cells read
+change. A caption too long for its pane (`editor_strip_view.PaneCaption`) is shortened by whole words (`strip_compute.caption_variants`: the side's word,
+then where it is centred, then what each relative belongs to, then all but the time), never cut inside a name, and its tooltip is the whole caption; a wheel
+turned over a neighbour zooms the middle frame.
 **Read-only:** a press in a neighbour reaches `EditorTools.neighbour_press`, which refuses every tool but *Link* with its reason in a toast
 (`strip_compute.refusal`) and writes nothing. With *Link* and a cell picked in the middle frame, a click in the previous pane names that cell's parent and a
 click in the next pane its daughter (`strip_compute.link_cells`); both end in `_link_commit`, the one place a `link` operation is built, so the operation is the
@@ -18197,7 +18205,9 @@ the rest, so the band, the strip and the slider share one left and right edge in
 `StripBox` places previous | middle | next from the Qt-free
 `strip_compute.strip_geometry`: each picture has the image's own
 aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare, or, with `equal`
-(*All equal*), all three take one size, a third of the width or the height's limit if smaller; the pictures are centred in the strip's height,
+(*All equal*), all three take one size, the larger of a row of three (a third of the width, or the height's limit if smaller) and two rows, previous |
+middle over next, which a strip much taller than a third of its width allows (`strip_compute.equal_side`; the next pane then has no notice room above it,
+`StripLayout.stacked`); the pictures are centred in the strip's height,
 the neighbours on the middle frame's centre line, and the three are centred in its width, sharing what the height leaves over either side. The strip's minimum
 size (`StripBox.minimumSizeHint`, from `strip_compute.minimum_strip`) holds the middle frame at `theme.Metrics.editor_min_frame` (300 px) with its neighbours
 at a third of it, so shrinking the window never takes the frame being edited below a size a cell can be drawn on. The strip holds the three panes and nothing else: the key to the outline colors is the
@@ -18229,7 +18239,11 @@ measured from their text (`editor_layout_view.caption_height`, `QFontMetrics.bou
 already set), so a long caption cannot leave the middle frame smaller after it is gone. The pictures sit on `Colors.canvas` with a one-pixel
 `Colors.hairline` edge (`editor_items_view.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
 (`overlay_compute.magnified`), so an outline edge is a hard edge at 1:1 and a thin line survives zooming out. Picked cells are ringed outside their own edge
-(`RingItem`) and every id is a pill at its cell's top right (`IdPill`), both in screen pixels. A Merge waiting for confirmation reads like a Swap: every picked cell is outlined,
+(`RingItem`) and every id is a pill (`IdPill`), both in screen pixels. A pill goes *beside* its cell, never over it
+(`overlay_compute.place_tags` through `editor_items_view.place_pills`): of the spots right, left, above, below and right or left at the cell's bottom, the
+first over no other pill and over no other cell, moved inside the frame so a cell on the frame's edge keeps its pill on the picture; a pill with no such spot
+gives way and is not drawn, except the picked and hovered cells', which are placed first and always kept. The pills are placed again at every zoom, since
+their size is fixed on screen, so a pill that gave way at the fit comes back once the view is zoomed in. A Merge waiting for confirmation reads like a Swap: every picked cell is outlined,
 each relative in the side panes names its owner (`parent 2 (of 3, 4)`), and the middle frame's caption says which cell survives (the first picked, starting with no parent and no
 daughter) and which links are dropped (`strip_compute.merge_words`).
 

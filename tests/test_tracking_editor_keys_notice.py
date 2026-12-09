@@ -15,6 +15,7 @@ from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QApplication, QWidget
 
 from review.features.tracking import strip_compute as sc
+from tests.test_tracking_editor_strip import said
 from tests.test_tracking_editor_overlays import _ready
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401
 from widgets.kbd_hint import KbdHint
@@ -235,7 +236,7 @@ def test_the_first_frame_s_missing_neighbour_says_so_once(qtbot, tmp_path):
     page.goto(0)
     pane = page.editor.pane(sc.PREVIOUS)
     qtbot.waitUntil(lambda: pane.blank_text() is not None, timeout=10000)
-    assert pane.caption_text() == "Previous"
+    assert said(pane) == "Previous"
     assert pane.blank_text() == "No earlier frame"
 
 

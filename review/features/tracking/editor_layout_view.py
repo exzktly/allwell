@@ -9,8 +9,15 @@ key while the inspector is folded (row U47). The picture area of each pane is th
 header's layout control (key ``V``) switches the strip to three frames of one size and back; the choice is a preference,
 ``tracking/editor_equal_frames`` (``core.app_settings``), so the editor opens the way it was last left.
 
-Captions come first: a long caption wraps, so the strip asks each pane how tall its caption is at the width the first pass gave
-it, takes the tallest, and places the panes again so every picture starts on one line.
+Captions come first: each pane's caption is one line, cut short with an ellipsis and given whole as its tooltip
+(``widgets.elided_label.ElidedLabel``), and the strip asks each pane how tall its caption is at the width the first pass gave
+it, measured from the text itself (:func:`caption_height`, never ``QLabel.heightForWidth``, which answers with the fixed
+height the strip last set), takes the tallest, and places the panes again so every picture starts on one line. Over the middle
+frame's caption is the editor's notice (:class:`MiddleFrame`, row U45): what the armed tool wants next, a refusal, or a
+question waiting for its Confirm, held to two lines so its words never move the pictures; the neighbours keep the same room
+empty above their captions, so the three captions and the three pictures still start on one line. The strip is never smaller
+than :func:`strip_compute.minimum_strip` for a middle frame ``Metrics.editor_min_frame`` on a side (row U57), and that is the
+editor window's minimum size through the body.
 
 :class:`InspectorColumn` is the 280 px right-hand column the cell inspector is mounted in (:meth:`TrackEditor.inspector_slot`).
 It is hidden while its slot is empty, so a window with no inspector shows no empty panel. The column draws nothing of its own:
@@ -35,7 +42,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, Signal
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
 
 from core import app_settings as settings
@@ -59,26 +66,46 @@ def set_equal_frames_chosen(on: bool) -> None:
     settings.app_settings().setValue(EQUAL_FRAMES_KEY, bool(on))
 
 
-class MiddleFrame(QWidget):
-    """The frame being edited: its caption over the canvas."""
+def caption_height(label: QLabel, width: int) -> int:
+    """How tall *label* is with its own text at *width*, from the text and the font (``QFontMetrics.boundingRect`` with word
+    wrap when the label wraps), never from ``QLabel.heightForWidth``: once a height is fixed, that answers with the fixed height,
+    so a caption made two lines tall once was measured two lines tall for good and the middle frame never grew back (row U54)."""
+    label.ensurePolished()
+    font = label.fontMetrics()
+    margins = label.contentsMargins()
+    inner = max(width - margins.left() - margins.right() - 2 * label.margin(), 1)
+    flags = Qt.TextWordWrap if label.wordWrap() else Qt.TextSingleLine
+    text_h = font.boundingRect(QRect(0, 0, inner, 1 << 20), int(flags), label.text() or " ").height()
+    return max(text_h, font.height()) + margins.top() + margins.bottom() + 2 * label.margin()
 
-    def __init__(self, caption: QLabel, canvas: QWidget, parent: QWidget | None = None) -> None:
+
+class MiddleFrame(QWidget):
+    """The frame being edited: the editor's notice (row U45), its one-line caption, and the canvas, one under another."""
+
+    def __init__(self, notice: QWidget, caption: QLabel, canvas: QWidget, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.caption, self.canvas = caption, canvas
+        self.notice, self.caption, self.canvas = notice, caption, canvas
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.xs)
-        caption.setParent(self)
-        canvas.setParent(self)
-        caption.setWordWrap(True)
+        for part in (notice, caption, canvas):
+            part.setParent(self)
+        lay.addWidget(notice)
         lay.addWidget(caption)
         lay.addWidget(canvas, 1)
 
+    def notice_height(self) -> int:
+        """The room the notice takes over the caption: its held height (the same whatever it says) and the gap under it."""
+        return self.notice.heightForWidth(max(self.width(), 1)) + theme.Spacing.xs
+
     def caption_height_for(self, width: int) -> int:
-        return self.caption.heightForWidth(width)
+        return caption_height(self.caption, width)
 
     def set_caption_height(self, height: int) -> None:
         self.caption.setFixedHeight(height)
+
+    def set_top_room(self, height: int) -> None:
+        """The middle frame's own notice is the room above its caption (the neighbours leave it empty)."""
 
 
 class StripBox(QWidget):
@@ -128,7 +155,10 @@ class StripBox(QWidget):
         return QSize(metrics.chars_width(self, 90), metrics.chars_width(self, 40))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
-        return QSize(metrics.chars_width(self, 40), metrics.chars_width(self, 20))
+        """The smallest strip whose middle frame is ``Metrics.editor_min_frame`` on a side (row U57)."""
+        line = self.fontMetrics().lineSpacing()
+        extra = self._parts[1].notice_height() + line + theme.Spacing.xs
+        return QSize(*strip_compute.minimum_strip(theme.Metrics.editor_min_frame, extra, theme.Spacing.sm))
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
@@ -140,13 +170,15 @@ class StripBox(QWidget):
         self._placing = True
         try:
             gap, line = theme.Spacing.sm, self.fontMetrics().lineSpacing()
-            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, line + theme.Spacing.xs, gap,
-                                                  self._equal)
+            top = self._parts[1].notice_height()            # the notice over the middle frame; the neighbours leave it empty
+            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, top + line + theme.Spacing.xs,
+                                                  gap, self._equal)
             rects = (layout.previous, layout.current, layout.following)
             tallest = max([line, *(part.caption_height_for(rect[2]) for part, rect in zip(self._parts, rects))])
-            self._extra = tallest + theme.Spacing.xs
+            self._extra = top + tallest + theme.Spacing.xs
             layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, self._extra, gap, self._equal)
             for part, rect in zip(self._parts, (layout.previous, layout.current, layout.following)):
+                part.set_top_room(top)
                 part.set_caption_height(tallest)
                 part.setGeometry(*rect)
         finally:
@@ -234,10 +266,13 @@ def body_rects(width: int, height: int, *, place: str, column_w: int, side_w: in
     whatever the inspector does; see the module docstring."""
     lower = bar_h + (band_h + gap_y if band_h else 0)
     if place == UNDER_INSPECTOR:
+        # The jumps take the band's and the bar's height when they fit in it, so the inspector ends where the strip does, on
+        # the band's top edge, and the jumps start on it (row U66); taller than that (the band folded), they take their own.
+        below = max(jumps_h, lower)
         main = max(width - column_w - gap_x, 0)
         right = main + gap_x
-        column = (right, 0, column_w, max(height - jumps_h - gap_y, 0))
-        jumps = (right, height - jumps_h, column_w, jumps_h)
+        column = (right, 0, column_w, max(height - below - gap_y, 0))
+        jumps = (right, height - below, column_w, below)
         strip = (0, 0, main, max(height - lower - gap_y, 0))
     else:
         beside = column_w + gap_x if column_w else 0
@@ -245,7 +280,7 @@ def body_rects(width: int, height: int, *, place: str, column_w: int, side_w: in
         column = (width - column_w, 0, column_w, strip[3]) if column_w else None
         if place == BESIDE_BAND:
             main = max(width - side_w - gap_x, 0)
-            jumps = (main + gap_x, height - min(jumps_h, lower), side_w, min(jumps_h, lower))
+            jumps = (main + gap_x, height - lower, side_w, lower)
         else:
             main, jumps = width, None
     band = (0, height - lower, main, band_h) if band_h else None

@@ -3,8 +3,8 @@
 QSS sub-control styling of ``QSlider`` (groove / handle / sub-page) is
 notoriously platform-flaky — depending on the active ``QStyle`` the handle can
 fall back to the native look or get squished. So this subclass paints the groove
-(token ``border_subtle``), the filled portion (token ``accent``) and a circular
-handle itself, with an accent halo on keyboard focus, and drives the value from
+(:func:`groove_color`), the filled portion (token ``accent``) and a circular
+handle (:func:`handle_color`) itself, with an accent halo on keyboard focus, and drives the value from
 the pointer x-position so the hit area matches the painting.
 
 Behaves like ``QSlider`` (same API / signals). Optimised for horizontal use;
@@ -30,6 +30,20 @@ from widgets._support import with_alpha
 
 #: Room beyond the handle's diameter that the slider's cross axis keeps, so the handle is not clipped.
 _HANDLE_CLEARANCE = 6
+
+
+def handle_color(enabled: bool = True) -> str:
+    """The handle's fill. The handle is the slider's value, so it is drawn in an ink rather than a surface: the
+    secondary text ink reaches 7.4 : 1 on the canvas in every palette, where the control fill it once took measured
+    1.37 : 1 in grey. Disabled, the disabled ink (4.6 : 1 and above), so a greyed-out slider still says its value."""
+    return theme.Colors.text_secondary if enabled else theme.Colors.text_disabled
+
+
+def groove_color(enabled: bool = True) -> str:
+    """The groove's colour where the accent fill does not cover it: a field's edge, the palettes' one edge that is
+    3 : 1 on the canvas and on a card (3.6 and 3.3 in blue), so the track the handle can move along is seen. The
+    ``border_subtle`` it once took measured 1.03 : 1 in grey. Disabled, the hairline, quieter but still a track."""
+    return theme.Colors.field_edge if enabled else theme.Colors.hairline
 
 
 class StyledSlider(QSlider):
@@ -140,8 +154,8 @@ class StyledSlider(QSlider):
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setPen(Qt.NoPen)
 
-        # groove (full extent)
-        p.setBrush(QColor(c.border_subtle))
+        # groove (full extent; what the fill does not cover is the part past the handle)
+        p.setBrush(QColor(groove_color(enabled)))
         p.drawRoundedRect(QRectF(lo, cy - gh / 2.0, hi - lo, gh), gh / 2.0, gh / 2.0)
 
         # filled portion up to the handle
@@ -152,7 +166,7 @@ class StyledSlider(QSlider):
 
         # handle
         handle_rect = QRectF(handle_cx - hd / 2.0, cy - hd / 2.0, hd, hd)
-        p.setBrush(QColor(c.control if enabled else c.card))
+        p.setBrush(QColor(handle_color(enabled)))
         p.setPen(QPen(QColor(c.rail if enabled else c.border_subtle), 2.0))
         p.drawEllipse(handle_rect)
 

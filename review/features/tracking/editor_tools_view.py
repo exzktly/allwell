@@ -20,9 +20,13 @@ goes on to ``apply_mask_ops`` / ``apply_track_ops``. While a polygon is being dr
 the pixels it would take and the cells it would empty (decision D2).
 
 **A Link that would break a link asks first** (row U17). If the child already has a different parent, the Link is not saved: the
-message line says exactly what it would cut, and a second click on the same cell (or Enter) saves a ``cut`` of the child and the
-``link`` as one edit, one batch, one history entry, so one Undo takes both back. Esc, any other key, any other click or a step to
-another frame cancels it and nothing was written. A Link that would give its parent a third daughter is refused, naming the
+notice says exactly what it would cut, and a second click on the same cell, the notice's *Confirm* or Enter saves a ``cut`` of
+the child and the ``link`` as one edit, one batch, one history entry, so one Undo takes both back. Esc, any other key, any other
+click or a step to another frame cancels it and nothing was written. A Merge with two or more cells picked and a Swap with two
+wait the same way, for the same one *Confirm* button (Enter), and Esc cancels each (row U45).
+
+**Esc never closes the window** (row U53): it cancels what is pending or half drawn, else disarms the armed tool, else does
+nothing; :meth:`EditorTools.key` takes it in every case, so it never reaches ``QDialog``'s own Esc, which would close. A Link that would give its parent a third daughter is refused, naming the
 two it has, and a second click does not confirm it. **Swap parents** (row U18) saves what four hand steps save (``cut a``,
 ``cut b``, ``link`` each to the other's parent), as one edit. **Auto-advance** (row U19) is the toggle :class:`.editor_nav_view.Navigator`
 holds; after a saved Link, :meth:`EditorTools._advance` steps on and picks the linked cell's daughter as the next child.
@@ -60,7 +64,7 @@ log = logging.getLogger(__name__)
 
 #: Object names a test or another module finds the parts by.
 TOOL_BUTTON_PREFIX = "TrackEditorTool_"
-CONFIRM_NAME, CANCEL_NAME = "TrackEditorConfirm", "TrackEditorCancel"
+CONFIRM_NAME = "TrackEditorConfirm"
 
 #: The opacity of the preview of the pixels a polygon would take (the colours are the theme's).
 PREVIEW_ALPHA = 110
@@ -79,6 +83,22 @@ class _Pending:
     target: tuple[str, str, int]
     frame: str | None
     former: tuple[str, str, int] | None = None
+
+
+#: The glyphs of Undo and Redo (``widgets/icons.py``).
+UNDO_GLYPH, REDO_GLYPH = "rotate-ccw", "rotate-cw"
+#: Their size, the one `ui.buttons.set_icon` draws every icon button's glyph at.
+ICON_SIZE = 14
+
+
+def quiet_when_disabled(button, glyph: str) -> None:
+    """Draw icon button *button*'s glyph in the primary text ink while it can be pressed and in ``border_strong`` while it
+    cannot, so a disabled Undo or Redo differs from an enabled one by far more than a tint (row U58: the theme's own icon
+    inks gave 7.48 : 1 against 4.87 : 1 on the header's ground)."""
+    from widgets import icons
+
+    button.setIcon(icons.make_icon(glyph, ICON_SIZE, normal="text_primary", active="text_primary",
+                                   disabled="border_strong", dpr=button.devicePixelRatioF() or 1.0))
 
 
 def _rgba(mask: np.ndarray, ink: str, alpha: int) -> np.ndarray:
@@ -137,19 +157,14 @@ class EditorTools:
         self._undo, self._redo = editor.header().undo_button, editor.header().redo_button
         self._undo.clicked.connect(lambda _c=False: self.undo())
         self._redo.clicked.connect(lambda _c=False: self.redo())
-        actions = editor.message_actions().layout()
-        actions.setSpacing(theme.Spacing.sm)
-        self._confirm = buttons.primary("Merge", editor.message_actions())
+        for button, glyph in ((self._undo, UNDO_GLYPH), (self._redo, REDO_GLYPH)):
+            quiet_when_disabled(button, glyph)
+        # The notice's one button confirms whatever waits: a Merge, a Swap or a Link that would break a link (row U45).
+        self._confirm = editor.notice().action_button()
         self._confirm.setObjectName(CONFIRM_NAME)
-        self._confirm.clicked.connect(lambda _c=False: self._swap() if self.tool == tc.SWAP else self._merge())
-        self._cancel = buttons.quiet("Cancel", editor.message_actions())
-        self._cancel.setObjectName(CANCEL_NAME)
-        self._cancel.clicked.connect(lambda _c=False: self.cancel())
-        for widget in (self._confirm, self._cancel):
-            actions.addWidget(widget)
+        self._confirm.setToolTip("Confirm what the notice asks. Key: Enter.")
+        self._confirm.clicked.connect(lambda _c=False: self._confirm_waiting())
         row.addStretch(1)
-        self._confirm.hide()
-        self._cancel.hide()
         editor.tool_row.show()
         scene = editor._scene
         self._take_item = QGraphicsPixmapItem()
@@ -175,10 +190,27 @@ class EditorTools:
         return {"Undo": self._undo, "Redo": self._redo}.get(name) or self._buttons[name]
 
     def confirm_button(self):
+        """The notice's *Confirm*: shown and enabled only while a Merge, a Swap or a Link override waits."""
         return self._confirm
 
-    def cancel_button(self):
-        return self._cancel
+    def waiting(self) -> bool:
+        """Whether a question waits for its confirmation: a Merge of two or more cells, a Swap of two, a Link override."""
+        return self._pending is not None or self.merge_waiting() or self.swap_waiting()
+
+    def _sync_confirm(self) -> None:
+        """Offer the notice's *Confirm* exactly while something waits for it; the notice takes its attention tone then."""
+        waiting = self.waiting()
+        self._confirm.setEnabled(waiting)
+        self._editor.notice_waiting(waiting)
+
+    def _confirm_waiting(self) -> None:
+        """The notice's *Confirm* (or Enter): save what waits."""
+        if self._pending is not None:
+            self._confirm_pending()
+        elif self.swap_waiting():
+            self._swap()
+        elif self.merge_waiting():
+            self._merge()
 
     def vertices(self) -> list[list[int]]:
         return [list(v) for v in self.sketch.vertices]
@@ -270,7 +302,6 @@ class EditorTools:
             return
         previous = self.tool
         self.tool = tool
-        self._confirm.setText("Swap" if tool == tc.SWAP else "Merge")
         if previous is not None and previous != tool:
             self._buttons[previous].blockSignals(True)
             self._buttons[previous].setChecked(False)
@@ -374,12 +405,16 @@ class EditorTools:
                 return True
             return False
         if key == Qt.Key_Escape:
+            # Esc is always this module's, so it never reaches QDialog, whose own Esc closes the window (row U53): it cancels
+            # what is pending or half done, else disarms the armed tool, else does nothing.
             if self._in_progress():
                 was_pending = self._pending is not None
                 self.cancel()
                 self._say("Link cancelled: nothing was written." if was_pending else self._prompt())
-                return True
-            return False
+            elif self.tool is not None:
+                self.select(None)
+                self._say("")
+            return True
         if key in (Qt.Key_Return, Qt.Key_Enter):
             if self._drawing():
                 if self.sketch.closable():
@@ -422,8 +457,7 @@ class EditorTools:
         self._set_pending(None)
         self._frame_tp = None
         self._covered = None
-        self._confirm.hide()
-        self._cancel.hide()
+        self._sync_confirm()
         self._show_sketch()
         self._show_picks()
 
@@ -450,6 +484,7 @@ class EditorTools:
     def _set_pending(self, pending: _Pending | None) -> None:
         """Wait for (or stop waiting for) a Link's confirmation; the strip redraws what it proposes."""
         self._pending = pending
+        self._sync_confirm()
         self._editor.selection_changed()
 
     def selected_labels(self) -> list[int]:
@@ -569,9 +604,7 @@ class EditorTools:
         elif tool == tc.MERGE:
             self.picks = [v for v in self.picks if v != label] if label in self.picks else [*self.picks, label]
             self._show_picks()
-            self._confirm.setVisible(bool(self.picks))
-            self._cancel.setVisible(bool(self.picks))
-            self._confirm.setEnabled(len(self.picks) >= 2)
+            self._sync_confirm()
             self._say(self._merge_prompt())
         elif tool == tc.LINK:
             self._link_pick(label, tp)
@@ -587,7 +620,7 @@ class EditorTools:
         names = ", ".join(str(v) for v in self.picks)
         if len(self.picks) < 2:
             return f"Cell {names} picked. Click at least one more cell, or click it again to drop it."
-        return f"Cells {names} picked. Merge makes them one cell, {self.picks[0]}, which starts with no parent and no daughter. Press Merge or Enter."
+        return f"{self._editor.merge_sentence()}. {tc.CONFIRM_WORDS}"     # what the merge drops, said once (row U45)
 
     def _link_pick(self, label: int, tp: str) -> None:
         if self.link_child is None:
@@ -716,9 +749,7 @@ class EditorTools:
                 return
             self.picks.append(label)
         self._show_picks()
-        self._confirm.setVisible(bool(self.picks))
-        self._cancel.setVisible(bool(self.picks))
-        self._confirm.setEnabled(len(self.picks) == 2)
+        self._sync_confirm()
         if len(self.picks) == 2:
             a, b = (self._cell(tp, v) for v in self.picks)
             plan = tc.plan_swap(self._editor._links, a, b)

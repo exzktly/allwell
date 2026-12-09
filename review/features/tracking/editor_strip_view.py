@@ -3,7 +3,10 @@
 A :class:`NeighbourPane` is a caption over a stack of two pages: a small ``QGraphicsView`` of the frame (its raw picture with
 the cells that are not the lineage veiled, every cell outlined in its own state's ink at full hue, the cells of the lineage
 ringed as the middle frame rings its picked cell) and a labelled blank for where the field has no frame
-on that side (``strip_compute.BLANKS``). The decisions (which cells, which words, the zoom) are
+on that side (``strip_compute.BLANKS``, under a caption that names only the side, so the words are said once) or a frame with
+no label image (``No segmentation at 03h00m`` for a gap, ``strip_compute.no_mask_words``). The caption is one line, cut short
+with an ellipsis and given whole as its tooltip; above it the pane keeps empty the room the middle frame's notice takes, so
+the three captions and pictures start on one line. The decisions (which cells, which words, the zoom) are
 :mod:`.strip_compute`; the frames are read by the editor's own worker with the middle frame's, so nothing here reads a file.
 
 **Same zoom and pan.** The middle frame's canvas reports every change of its view (:attr:`editor_view._Canvas.viewChanged`) and
@@ -46,8 +49,10 @@ from PySide6.QtWidgets import (
 
 from review.features.tracking import editor_compute, overlay_compute, strip_compute
 from review.features.tracking import editor_items_view as items
+from review.features.tracking.editor_layout_view import caption_height
 from review.features.tracking.viewer_view import link_ink
 from ui import theme
+from widgets.elided_label import ElidedLabel
 
 PANE_NAME_PREFIX = "TrackEditorPane_"
 BLANK_NAME_PREFIX = "TrackEditorPaneBlank_"
@@ -124,10 +129,10 @@ class NeighbourPane(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.xs)
-        self._caption = QLabel("", self)
+        self._lay = lay
+        self._caption = ElidedLabel("", self)
         self._caption.setObjectName(CAPTION_NAME_PREFIX + side)
         self._caption.setProperty("textRole", "help")
-        self._caption.setWordWrap(True)
         lay.addWidget(self._caption)
         self._stack = QStackedWidget(self)
         lay.addWidget(self._stack, 1)
@@ -161,8 +166,14 @@ class NeighbourPane(QWidget):
     # ── what tests and the editor read ──────────────────────────────────────────────────────────────────────
 
     def caption_height_for(self, width: int) -> int:
-        """How tall the caption is at *width* (it wraps), for the strip's layout."""
-        return self._caption.heightForWidth(width)
+        """How tall the caption is at *width*, measured from its text (``editor_layout_view.caption_height``), for the strip's
+        layout."""
+        return caption_height(self._caption, width)
+
+    def set_top_room(self, height: int) -> None:
+        """Leave *height* pixels empty above the caption: the room the middle frame's notice takes."""
+        if self._lay.contentsMargins().top() != height:
+            self._lay.setContentsMargins(0, height, 0, 0)
 
     def set_caption_height(self, height: int) -> None:
         """Make the caption this tall, so every picture of the strip starts on one line."""
@@ -257,7 +268,7 @@ class NeighbourPane(QWidget):
         """Show *text* where the frame would be."""
         self._clear()
         self._timepoint = timepoint
-        self._caption.setText(strip_compute.caption(self.side, timepoint, ()) if timepoint else text)
+        self._caption.setText(strip_compute.caption(self.side, timepoint, ()))     # the side alone with no frame (row U59)
         self._blank.setText(text)
         self._stack.setCurrentWidget(self._blank)
 

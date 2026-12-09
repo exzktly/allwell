@@ -23,6 +23,7 @@ from review.features.tracking.editor_lineage_view import PITCH, TICK
 from review.features.tracking.viewer_view import link_ink
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
+from widgets.styled_slider import handle_color
 
 pytest.importorskip("tifffile")
 
@@ -44,7 +45,7 @@ def _handle_x(page) -> float:
     """The x, in the editor's coordinates, of the centre of the slider's handle as the slider paints it (the handle's fill)."""
     slider = page.editor.frame_bar().slider
     image = slider.grab().toImage()
-    found = _columns(image, image.height() // 2, theme.Colors.control, tolerance=6)
+    found = _columns(image, image.height() // 2, handle_color(), tolerance=6)
     assert found, "no handle fill found in the slider's rendering"
     return slider.mapTo(page.editor, slider.rect().topLeft()).x() + (min(found) + max(found) + 1) / 2.0
 
@@ -265,7 +266,7 @@ def _box(widget, editor):
 
 def test_the_band_and_the_slider_span_the_strip_s_column_and_the_jumps_sit_under_the_inspector(page):
     """The strip, the band and the frame bar are one column of one width; the slider runs to its right edge; the inspector
-    runs down beside the strip and the band; the jumps and the switch are under the inspector, beside the bar."""
+    runs down beside the strip; the jumps and the switch are under the inspector, beside the band and the bar."""
     from review.features.tracking import editor_layout_view as lv
 
     editor = page.editor
@@ -281,12 +282,13 @@ def test_the_band_and_the_slider_span_the_strip_s_column_and_the_jumps_sit_under
         band_widget = editor.lineage_band()
         last = band_widget.x_of(len(TP) - 0.5) + band_widget.end_room()
         assert band_widget.width() - 2 <= last <= band_widget.width() + 1, (width, last, band_widget.width())
-        # the inspector runs down beside the strip and into the band's height; the jumps' three lines under it end with the bar
-        assert column.left() > band.right() and column.bottom() > band.top() and column.width() == 280
-        assert jumps.left() == column.left() and jumps.top() > column.bottom() and jumps.right() == column.right()
+        # the inspector runs down beside the strip and ends with it; the jumps, one to a line so all three show in 280 px, and
+        # the switch fill the band's and the bar's height under it, from the band's top to the bar's foot (row U66)
+        assert column.left() > band.right() and column.bottom() == strip.bottom() and column.width() == 280
+        assert jumps.left() == column.left() and jumps.top() == band.top() and jumps.right() == column.right()
         assert jumps.bottom() == bar.bottom()
         assert editor.frame_bar().auto_switch.isVisibleTo(editor) and not editor.frame_bar().jumps_inline()
-        for kind in ("no_parent", "no_daughter"):
+        for kind in ("no_parent", "no_daughter", "division"):
             button = _box(page.tools.nav.jump_button(kind), editor)
             assert column.left() <= button.left() and button.right() <= column.right()
         assert editor.body().jumps_place() == lv.UNDER_INSPECTOR

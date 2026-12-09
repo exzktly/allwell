@@ -122,11 +122,12 @@ def test_a_cell_in_one_frame_only_outlines_nothing_in_either_neighbour(page):
 def test_the_first_and_last_frames_have_a_labelled_blank_not_a_picture(page):
     assert page.editor.position() == 0
     before, after = page.editor.pane(sc.PREVIOUS), page.editor.pane(sc.NEXT)
-    assert (before.blank_text(), before.caption_text()) == ("No earlier frame", "No earlier frame")
+    # the words once, in the blank; the caption names the side alone (row U59: it used to repeat them)
+    assert (before.blank_text(), before.caption_text()) == ("No earlier frame", "Previous")
     assert after.blank_text() is None and after.timepoint() == TP[1]
     page.goto(11)
     pane_at(page, sc.PREVIOUS, TP[10])
-    assert (after.blank_text(), after.caption_text()) == ("No later frame", "No later frame")
+    assert (after.blank_text(), after.caption_text()) == ("No later frame", "Next")
     assert before.blank_text() is None and before.timepoint() == TP[10]
     assert after.mask() is None                                    # nothing stretched to fill the pane
 

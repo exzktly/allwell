@@ -17818,6 +17818,14 @@ cell's daughters, and the cell before the removed one, are `track_edited`. The m
 modification time), and `invalidate` forgets the whole entry. A well with mask corrections but **no tracking record shows none of
 them**, because the cell sets come from the store.
 
+The store's memo is keyed on both corrections files, so it rebuilds after every save, and a rebuild has to know what each edited frame's
+operations did. That is kept per frame (`track_store._edited_frame`): the report of `apply_mask_edits` and the pixel centre of each created
+cell, keyed on the archive file (path, size, modification time), the label member, the frame's checksum text and the frame's operations by
+content, ids included. The drift is added after, so it is not in the key. A save that leaves a frame's operations alone does not decode it
+again; a failed read is never kept; `clear_memo` drops them all. `apply_mask_edits` finds the reshaped cells in one pass over the pixels
+the edit changed and the labels of a 16-bit image with `bincount`, because a comparison of the whole image per label made one rebuild of 48
+edited 1024 x 1024 frames with about 400 cells each take 12 s.
+
 Everything in the Tracking feature that draws a mask reads the same frame through one function,
 `review/data/effective_mask.py::effective_frame(out_dir, well, fov, timepoint, original, *, schema=None, sep=None)`, which is Qt-free
 and returns `EffectiveFrame(mask, report, problem)`; `effective_mask` returns the array alone and `load_effective_mask(ctx, cache, ...)`
@@ -18024,8 +18032,12 @@ of `TrackingState.mask_request` for the well and builds the plan on a worker (`c
 which re-measures the reshaped and created cells). The result arrives as the bridge's queued signal on the window's thread, and `_land` then runs in this
 order: `refresh_well(..., keep_plan=True)` re-projects the held frame with the plan just built; `tr_refresh_well` collects the Tracking page again from
 that frame; then `plot_orchestrator.redraw_every_scope` repaints every plot (their edit notice is drawn by that repaint), and the services
-`review_image.refresh` (Segmentation's status line) and `cell_browser.refresh_count` (the Cell Browser's count label) redraw the image pages. The
-Image Table's Generate status is a message of a grid already generated and is not recomputed; it says so at the next Generate. A landing is dropped
+`review_image.refresh` (Segmentation's status line) and `cell_browser.refresh_count` (the Cell Browser's count label) redraw the image pages.
+`cell_browser.redraw_outlines(ctx, well)` composes the thumbnails already loaded again on the gallery's worker under a new generation, when
+the gallery is built and shows a cell of the well. `image_table.refresh_outlines(ctx, well)` generates the grid again (so its outlines, Binary
+views and Generate status clause are the edited cells') when a grid was generated, shows a cell of the well and its page is showing; when the
+page is built but not showing it sets `ImageTableState.outlines_stale`, and the page's activation hook draws it, so no Image Table status line
+is written over another page. Neither builds a page that has not been built. A landing is dropped
 when a newer request exists for the same well (two saves in quick succession build once more and refresh once, with both edits), when the dataset was
 changed (`TrackingState.adopt` forgets the newest request of every well) and does nothing after the window is gone; it holds no editor, which it
 finds through the registry as `_refresh_after_write` does, so closing the editor mid-build changes nothing. With no Qt application the same steps run

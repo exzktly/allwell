@@ -8346,7 +8346,7 @@ is already open stays open.
 **Other pages follow.** The corrections are applied wherever the cells are read, not only on the Tracking page. Plots, gating, the
 plate views and the Auto-threshold button count the cells as they now stand, and every plot says so (*Edited cells are stated on
 every plot*, above). The Tracking page, the track viewer and the editor show a saved edit at once; a page that already holds the
-well's numbers picks the edit up as soon as the edit is saved or undone: the new numbers are measured in the background, the editor stays usable meanwhile, and when they are ready every plot, Segmentation's status line and the Cell Browser's count are redrawn without a reload. Saving two edits quickly shows both after one refresh. The Segmentation, Image Table and Cell Browser pages draw the edited outlines, and the Scatter plot's cell viewer
+well's numbers picks the edit up as soon as the edit is saved or undone: the new numbers are measured in the background, the editor stays usable meanwhile, and when they are ready every plot, Segmentation's status line and the Cell Browser's count are redrawn, and an Image Table that was generated and the Cell Browser's loaded thumbnails draw the edited outlines, without a reload (an Image Table on another page is drawn when you return to it). Saving two edits quickly shows both after one refresh. The Segmentation, Image Table and Cell Browser pages draw the edited outlines, and the Scatter plot's cell viewer
 cuts the edited cell. Plots that draw the edited cells say so at their foot; the three image pages' own captions are described
 under those pages.
 

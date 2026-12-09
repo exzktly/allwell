@@ -823,7 +823,6 @@ def generate_status_message(ctx, cells, n, rendered, unrendered, failed,
     return msg
 
 
-@_load_progress.one_at_a_time
 def image_table_refresh_outlines(ctx, well: str) -> None:
     """A saved or withdrawn mask edit of *well*: draw the grid again, so its outlines, Binary views and status clause
     are the edited cells'.
@@ -858,6 +857,7 @@ def image_table_redraw_if_stale(ctx) -> None:
         image_table_generate(ctx)
 
 
+@_load_progress.one_at_a_time
 def image_table_generate(ctx, *, retry_missing: bool = False) -> None:
     """Load images for every cell and lay out the rendered image table.
 

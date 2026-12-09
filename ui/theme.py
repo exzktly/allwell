@@ -597,6 +597,9 @@ class Metrics:
     # Review pane, so the Properties sidebar and the Playground's controls do
     # not open to different widths and read as two different kinds of panel.
     dock_w       = 360
+    # Width of the track editor's cell inspector, the column beside the three-frame strip (the width the Detail tab's
+    # track viewer is designed for: ``_Docs/design/tracking/DESIGN.md`` §4).
+    cell_inspector_w = 280
     # The navigation rail down the left of a pane: Review's sidebar and the
     # Datasets tool panel both set exactly this width, and the title bar's mode
     # segment is pinned to it so they line up as one column rather than two

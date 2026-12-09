@@ -1,0 +1,514 @@
+"""What the editor's cell inspector says, worked out from plain data with no widget (row U30, U31, U32).
+
+The inspector (:mod:`.editor_inspector_view`) is a column beside the three-frame strip that answers "what is this cell?"
+without leaving the editor. It is in one of three states, each a frozen dataclass here so the widget only has to draw it and
+a test can compare it with ``==``:
+
+- :class:`CellState`, **one cell**: the cell the tools picked (or the focus a jump chose), else the one under the pointer
+  as a *Hovering* preview. Identity, lineage as chips that jump, measurements, status, the edits made to it, a copy action.
+- :class:`SummaryState`, **nothing picked**: the frame's cells by link state, the lost cells, the problems left to the end of
+  the field, the edits of this session and what is saved.
+- :class:`PairState`, **two cells picked for Swap or Merge**: one column per cell; Swap says each cell's parent now and after,
+  Merge each area and the merged area.
+
+**Where the numbers come from.** Never from a read made here. A cell's measurements are the *effective* row: the well's row
+in the cache (``data_loading.get_rows``, which the mask-edit projector has already carried the edits onto) overlaid with the
+mask-edit plan's own record for the cells an edit reshaped or created (:class:`FrameRows`, read on a worker by
+:mod:`._inspector_reads`). So a reshaped cell shows the area measured in its new outline, whether or not the cache has been
+re-projected yet. **A value that was not measured is never shown as 0**: it reads :data:`NOT_MEASURED`, with the projector's
+reason (``MaskPlan.unmeasured``, ``.shortfalls``, ``.neighbours_unmeasured``) as :attr:`Measure.reason` when it gave one.
+
+**Verdict layers.** The cache's row carries the run's verdict columns (``data_loading.VERDICT_LAYERS``, ``Included``); a
+column that is ``0`` names a layer that excludes the cell, so "excluded by" costs nothing beyond the row already in hand.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+
+import pandas as pd
+
+from domain.image_identity import normalize_fov
+from review.data.data_loading import VERDICT_LAYERS
+from review.features.tracking import editor_tools_compute as tc
+from review.features.tracking import link_state_compute as states
+from review.features.tracking import problem_search_compute as psc
+from review.features.tracking import strip_compute
+
+#: What a measurement that was not made reads, wherever it is shown. Never ``0``: zero is a measurement.
+NOT_MEASURED = "not measured"
+YES, NO = "yes", "no"
+#: The words of the status line.
+RESHAPED, CREATED, TRACK_EDITED, UNTRACKED_WORDS = "Reshaped", "Created", "Track edited", "Removed from the tracks"
+#: What the inspector says while a frame's rows are being read, and when a cell has none.
+READING = "Reading this cell's measurements…"
+NO_ROW = "The measurement table has no row for this cell."
+
+MEAN, TOTAL = "_mean_intensity", "_total_intensity"
+#: The per-channel statistics kept behind the fold, by column suffix.
+EXTRA_SUFFIXES = {"_max_intensity": "max intensity", "_min_intensity": "min intensity", "_std_intensity": "std intensity"}
+SMFISH_SUFFIX = "_smfish_count"
+AREA, REGION_AREA, BORDER, EDGE_FOCUS = "area_px", "qc_region_area", "qc_touches_border", "qc_edge_focus"
+SHAPE_PREFIX = "shape_"
+SOLIDITY_COLUMNS = ("shape_solidity", "solidity")
+
+Cell = tuple[str, str, int]
+
+
+# ── the plain data the widget draws ─────────────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class Chip:
+    """A button that goes to a cell: its words, and the ``(timepoint, label)`` it names."""
+
+    text: str
+    timepoint: str
+    label: int
+
+
+@dataclass(frozen=True)
+class Measure:
+    """One line of measurements: its name, the value as shown and, when it was not measured, the reason if one is known."""
+
+    name: str
+    value: str
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class EditLine:
+    """One saved edit that touched the cell: *key* names it to ``EditorTools.undo_entry``."""
+
+    key: str
+    words: str
+
+
+@dataclass(frozen=True)
+class CellState:
+    """One cell, as the inspector shows it."""
+
+    label: int
+    timepoint: str
+    frame: int                                   # 1-based position of the frame in the field
+    frames: int
+    hovering: bool
+    link_state: str
+    track_id: int | None
+    parent: Chip | None
+    daughters: tuple[Chip, ...]
+    track_start: Chip | None
+    track_end: Chip | None
+    measures: tuple[Measure, ...]
+    more: tuple[Measure, ...]
+    status: tuple[str, ...]
+    excluded_by: tuple[str, ...]
+    edits: tuple[EditLine, ...]
+    notes: tuple[str, ...]
+    reading: bool = False
+    same_state: tuple[int, ...] = ()             # every cell of the frame in this cell's link state, in label order
+    focused: bool = False                        # the cell is the focus a jump, a chip or a count set (no tool picked it)
+
+    @property
+    def next_like_this(self) -> int | None:
+        """The next cell of the frame in the same link state after this one in label order (wrapping), or ``None`` when this
+        is the only one."""
+        others = [n for n in self.same_state if n != self.label]
+        if not others:
+            return None
+        return next((n for n in others if n > self.label), others[0])
+
+    @property
+    def title(self) -> str:
+        return f"Cell {self.label}"
+
+    @property
+    def subtitle(self) -> str:
+        track = "no track" if self.track_id is None else f"track {self.track_id}"
+        return f"{track} · {self.timepoint} (frame {self.frame} of {self.frames})"
+
+    @property
+    def state_word(self) -> str:
+        return states.WORDS[self.link_state]
+
+    def copy_text(self) -> str:
+        """The cell's values as text for the clipboard: a header line, then one ``name<TAB>value`` line per measurement."""
+        head = f"{self.title} · {self.subtitle} · {self.state_word}"
+        return "\n".join([head, *(f"{m.name}\t{m.value}" for m in (*self.measures, *self.more))])
+
+
+@dataclass(frozen=True)
+class CountLine:
+    """One link state's count in the frame, and which cells they are (what the count cycles through)."""
+
+    state: str
+    word: str
+    labels: tuple[int, ...]
+
+    @property
+    def count(self) -> int:
+        return len(self.labels)
+
+
+@dataclass(frozen=True)
+class ProblemLine:
+    """One kind of problem left from the frame shown to the end of the field."""
+
+    kind: str
+    word: str
+    count: int
+
+
+@dataclass(frozen=True)
+class SummaryState:
+    """The frame as a whole, with nothing picked."""
+
+    timepoint: str | None
+    frame: int
+    frames: int
+    cells: int
+    counts: tuple[CountLine, ...]
+    lost: tuple[int, ...]
+    problems: tuple[ProblemLine, ...]
+    edits: int
+    saved: str
+    reading: bool = False
+
+
+@dataclass(frozen=True)
+class PairColumn:
+    """One of two (or more) cells picked together: its place in the tracks, its area and its parent now and after a swap."""
+
+    label: int
+    track_id: int | None
+    link_state: str
+    area: str
+    parent_now: str
+    parent_after: str
+
+
+@dataclass(frozen=True)
+class PairState:
+    """Cells picked for Swap (two) or Merge (two or more), one column each."""
+
+    mode: str                                    # tc.SWAP or tc.MERGE
+    timepoint: str
+    columns: tuple[PairColumn, ...]
+    merged_area: str                             # Merge: the area the merged cell will have ("" for Swap)
+    sentence: str
+
+
+InspectorState = CellState | SummaryState | PairState
+
+
+@dataclass
+class FrameRows:
+    """What one field-frame's cells measure, as read on a worker: ``rows`` maps a label to its effective row, ``reshaped`` /
+    ``created`` the cells a mask edit made so, ``removed`` those a mask edit took out, ``untracked`` those a track edit took
+    out of the tracks, and ``reasons`` the projector's word for a value it could not give (per label, per column; ``"*"`` for
+    every measurement of the cell). ``error`` is set when the read failed."""
+
+    fov: str
+    timepoint: str
+    rows: dict[int, dict] = field(default_factory=dict)
+    reshaped: frozenset = frozenset()
+    created: frozenset = frozenset()
+    removed: frozenset = frozenset()
+    untracked: frozenset = frozenset()
+    reasons: dict[int, dict[str, str]] = field(default_factory=dict)
+    error: str = ""
+
+
+# ── numbers ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def as_number(value: object) -> float | None:
+    """*value* as a finite float, or ``None`` when it is missing, not a number or not finite."""
+    if value is None or isinstance(value, str) and not value.strip():
+        return None
+    try:
+        number = float(value)                    # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def format_number(value: float) -> str:
+    """A measurement as shown: a whole number plainly, 100 and over to a tenth, anything smaller to three significant
+    figures (``212``, ``41.2``, ``0.94``)."""
+    if float(value).is_integer():
+        return str(int(value))
+    return f"{value:.1f}" if abs(value) >= 100 else f"{value:.3g}"
+
+
+def _words(column: str) -> str:
+    return column.replace("_", " ")
+
+
+def _channel(prefix: str) -> str:
+    return prefix.upper()
+
+
+def _measure(name: str, column: str, row: Mapping, reasons: Mapping[str, str], *, flag: bool = False) -> Measure:
+    """The line for *column* of *row*: its value, or :data:`NOT_MEASURED` with the reason for that column (else the cell's)."""
+    number = as_number(row.get(column))
+    if number is None:
+        return Measure(name, NOT_MEASURED, reasons.get(column) or reasons.get("*", ""))
+    if flag:
+        return Measure(name, YES if number else NO)
+    return Measure(name, format_number(number))
+
+
+def measures_of(row: Mapping | None, reasons: Mapping[str, str] | None = None) -> tuple[tuple[Measure, ...], tuple[Measure, ...]]:
+    """``(shown, folded)``: the measurement lines of an effective *row*, in the order the inspector lists them.
+
+    Shown: ``area_px``; each channel's mean then total intensity (channels in the row's column order); solidity and the other
+    ``shape_*`` columns; ``qc_region_area``; ``qc_touches_border`` as yes or no; ``qc_edge_focus``; each channel's
+    ``*_smfish_count``. Folded: each channel's max, min and std intensity. A column the row does not have is not listed; one
+    it has with no number reads :data:`NOT_MEASURED`.
+    """
+    if not row:
+        return (), ()
+    reasons = reasons or {}
+    columns = [str(c) for c in row]
+    shown: list[Measure] = []
+    if AREA in columns:
+        shown.append(_measure("Area (px)", AREA, row, reasons))
+    prefixes = [c[: -len(MEAN)] for c in columns if c.endswith(MEAN)]
+    for prefix in prefixes:
+        shown.append(_measure(f"{_channel(prefix)} mean intensity", prefix + MEAN, row, reasons))
+        if prefix + TOTAL in columns:
+            shown.append(_measure(f"{_channel(prefix)} total intensity", prefix + TOTAL, row, reasons))
+    solidity = next((c for c in SOLIDITY_COLUMNS if c in columns), None)
+    if solidity is not None:
+        shown.append(_measure("Solidity", solidity, row, reasons))
+    for column in columns:
+        if column.startswith(SHAPE_PREFIX) and column != solidity:
+            shown.append(_measure(f"Shape {_words(column[len(SHAPE_PREFIX):])}", column, row, reasons))
+    if REGION_AREA in columns:
+        shown.append(_measure("Region area (px)", REGION_AREA, row, reasons))
+    if BORDER in columns:
+        shown.append(_measure("Touches border", BORDER, row, reasons, flag=True))
+    if EDGE_FOCUS in columns:
+        shown.append(_measure("Edge focus", EDGE_FOCUS, row, reasons))
+    for column in columns:
+        if column.endswith(SMFISH_SUFFIX):
+            shown.append(_measure(f"{_channel(column[: -len(SMFISH_SUFFIX)])} smFISH count", column, row, reasons))
+    folded = [
+        _measure(f"{_channel(prefix)} {words}", prefix + suffix, row, reasons)
+        for prefix in prefixes for suffix, words in EXTRA_SUFFIXES.items() if prefix + suffix in columns
+    ]
+    return tuple(shown), tuple(folded)
+
+
+def excluded_by(row: Mapping | None) -> tuple[str, ...]:
+    """The layers that exclude the cell: each verdict column of *row* that is ``0`` (named without ``_Pass``), and cell gating
+    when ``Included`` is ``0``. A verdict that is missing or unreadable keeps the cell, as ``data_loading.df_included_mask``
+    reads it."""
+    if not row:
+        return ()
+    names = []
+    for column in ("Included", *VERDICT_LAYERS):
+        number = as_number(row.get(column))
+        if number is not None and number == 0:
+            names.append("Cell gating" if column == "Included" else _words(column.removesuffix("_Pass")))
+    return tuple(names)
+
+
+# ── the edits that touched a cell ───────────────────────────────────────────────────────────────────────────
+
+
+def op_cells(op: Mapping) -> set[Cell]:
+    """Every cell ``(field, timepoint, label)`` an operation names: a mask op's ``label`` / ``labels`` / ``into`` on its own
+    frame, a track op's ``cell`` / ``parent`` / ``child``."""
+    out: set[Cell] = set()
+    fov, tp = op.get("fov"), op.get("timepoint")
+    if fov is not None and tp is not None:
+        names = [op[k] for k in ("label", "into") if op.get(k) is not None] + list(op.get("labels") or ())
+        out.update((normalize_fov(fov), str(tp), int(n)) for n in names)
+    for key in ("cell", "parent", "child"):
+        found = op.get(key)
+        if isinstance(found, (list, tuple)) and len(found) == 3:
+            out.add((normalize_fov(found[0]), str(found[1]), int(found[2])))
+    return out
+
+
+def edits_to(entries: Sequence[tc.Entry], fov: str, timepoint: str, label: int) -> tuple[EditLine, ...]:
+    """The saved edits (oldest first) with an operation that names the cell, each keyed by its first operation's id."""
+    cell = (normalize_fov(fov), str(timepoint), int(label))
+    return tuple(EditLine(e.ops[0]["id"], e.words) for e in entries if e.ops and any(cell in op_cells(op) for op in e.ops))
+
+
+# ── the lineage ─────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _chip(timepoint: str, label: int) -> Chip:
+    return Chip(f"{label} @ {timepoint}", timepoint, label)
+
+
+def track_ends(links: pd.DataFrame | None, fov: str, track_id: int | None, timepoints: Sequence[str]) -> tuple[Chip | None, Chip | None]:
+    """The first and last cell of track *track_id* in *fov*, as chips ``Starts <tp>`` and ``Ends <tp>`` that name that cell;
+    ``(None, None)`` for a cell in no track or a table with no ``track_id``."""
+    if track_id is None or links is None or not len(links) or "track_id" not in links.columns:
+        return None, None
+    order = {str(t): i for i, t in enumerate(timepoints)}
+    rows = links[(links["fov"].astype(str) == str(fov)) & (links["track_id"] == track_id)]
+    cells = sorted(((order.get(str(t), len(order)), str(t), int(n)) for t, n in zip(rows["timepoint"], rows["nucleus_id"])))
+    if not cells:
+        return None, None
+    first, last = cells[0], cells[-1]
+    return Chip(f"Starts {first[1]}", first[1], first[2]), Chip(f"Ends {last[1]}", last[1], last[2])
+
+
+def _status(label: int, rows: FrameRows | None, track_edited: bool) -> tuple[str, ...]:
+    out = []
+    if rows is not None and label in rows.created:
+        out.append(CREATED)
+    elif rows is not None and label in rows.reshaped:
+        out.append(RESHAPED)
+    if track_edited:
+        out.append(TRACK_EDITED)
+    if rows is not None and label in rows.untracked:
+        out.append(UNTRACKED_WORDS)
+    return tuple(out)
+
+
+def build_cell(
+    label: int,
+    timepoint: str,
+    timepoints: Sequence[str],
+    fov: str,
+    links: pd.DataFrame | None,
+    link_state: str,
+    tracks: Mapping[tuple[str, int], int],
+    rows: FrameRows | None,
+    entries: Sequence[tc.Entry],
+    *,
+    hovering: bool = False,
+    reading: bool = False,
+    focused: bool = False,
+    cell_states: Mapping[int, str] | None = None,
+) -> CellState:
+    """The state for cell *label* of the frame *timepoint*: *rows* is what the worker read for that frame (``None`` while it is
+    being read), *tracks* ``overlay_compute.track_ids``, *entries* the window's saved edits, *cell_states* the link state of
+    every cell of the frame (what ``same_state`` is made from)."""
+    track_id = tracks.get((str(timepoint), int(label)))
+    parent = strip_compute.parent_of(links, fov, timepoint, label)
+    daughters = strip_compute.daughters_of(links, fov, timepoint, label)
+    start, end = track_ends(links, fov, track_id, timepoints)
+    row = None if rows is None else rows.rows.get(label)
+    reasons = {} if rows is None else rows.reasons.get(label, {})
+    shown, folded = measures_of(row, reasons)
+    notes: list[str] = []
+    if rows is None:
+        notes.append(READING)
+    elif rows.error:
+        notes.append(f"The measurements could not be read: {rows.error}")
+    elif row is None:
+        notes.append(NO_ROW)
+    notes.extend(dict.fromkeys(m.reason for m in (*shown, *folded) if m.reason))
+    edited = bool(links is not None and len(links) and "track_edited" in links.columns and track_id is not None
+                  and links[(links["fov"].astype(str) == str(fov)) & (links["track_id"] == track_id)]["track_edited"].any())
+    index = list(timepoints).index(timepoint) if timepoint in timepoints else 0
+    return CellState(
+        label=int(label), timepoint=str(timepoint), frame=index + 1, frames=len(timepoints), hovering=hovering,
+        link_state=link_state, track_id=track_id,
+        parent=None if parent is None else _chip(*parent),
+        daughters=tuple(_chip(t, n) for t, n in daughters),
+        track_start=start, track_end=end, measures=shown, more=folded,
+        status=_status(int(label), rows, edited), excluded_by=excluded_by(row),
+        edits=edits_to(entries, fov, timepoint, label), notes=tuple(notes), reading=reading or rows is None,
+        same_state=tuple(sorted(n for n, st in (cell_states or {}).items() if st == link_state)), focused=focused,
+    )
+
+
+# ── the frame as a whole ────────────────────────────────────────────────────────────────────────────────────
+
+NO_EDITS = "No edits in this window yet."
+
+
+def saved_words(edits: int, reading: bool) -> str:
+    """What the summary says about the edits: how many this window saved (every one is written as it is made) and, while the
+    measurements are being read again, that."""
+    if not edits:
+        return NO_EDITS
+    text = f"{edits} edit{'s' if edits != 1 else ''} this session, all saved."
+    return text + (" Measuring the edited cells…" if reading else "")
+
+
+def build_summary(
+    timepoint: str | None,
+    timepoints: Sequence[str],
+    cell_states: Mapping[int, str],
+    lost: Sequence[int],
+    problems: Mapping[str, Sequence[psc.Address]],
+    edits: int,
+    *,
+    reading: bool = False,
+) -> SummaryState:
+    """The summary of the frame *timepoint*: its cells counted by link state, the cells it lost, the problems at or after it
+    (*problems* maps each ``problem_search_compute`` kind to every address of the field, which is filtered here)."""
+    here = list(timepoints).index(timepoint) if timepoint in timepoints else 0
+    counts = tuple(
+        CountLine(state, states.WORDS[state], tuple(sorted(n for n, s in cell_states.items() if s == state)))
+        for state in states.STATES)
+    ahead = tuple(ProblemLine(kind, psc.WORDS[kind].capitalize(), sum(1 for i, _n in problems.get(kind, ()) if i >= here))
+                  for kind in psc.KINDS)
+    return SummaryState(
+        timepoint=timepoint, frame=here + 1 if timepoint is not None else 0, frames=len(timepoints), cells=len(cell_states),
+        counts=counts, lost=tuple(sorted(int(v) for v in lost)), problems=ahead, edits=edits, saved=saved_words(edits, reading),
+        reading=reading)
+
+
+# ── two cells ───────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _parent_words(parent: tuple[str, int] | None) -> str:
+    return "none" if parent is None else f"{parent[1]} @ {parent[0]}"
+
+
+def build_pair(
+    mode: str,
+    timepoint: str,
+    fov: str,
+    labels: Sequence[int],
+    links: pd.DataFrame | None,
+    link_states: Mapping[int, str],
+    tracks: Mapping[tuple[str, int], int],
+    rows: FrameRows | None,
+    merged_pixels: int,
+) -> PairState:
+    """The state for cells *labels* picked for *mode* (Swap or Merge) on *timepoint*.
+
+    Each column's area is the effective row's ``area_px`` (:data:`NOT_MEASURED` when the row has none, never ``0``). A Swap's
+    parents are read from the effective links and exchanged (``tc.plan_swap``); a Merge's merged area is the pixel count of the
+    cells together, *merged_pixels*, which is what the merged cell will measure.
+    """
+    cells = [(fov, timepoint, int(v)) for v in labels]
+    parents = [strip_compute.parent_of(links, fov, timepoint, v) for v in labels]
+    after = list(parents)
+    sentence = ""
+    if mode == tc.SWAP and len(labels) == 2:
+        plan = tc.plan_swap(links, cells[0], cells[1])
+        if plan.parents is None:
+            sentence = plan.refusal or ""
+        else:
+            after = [(plan.parents[1][1], plan.parents[1][2]), (plan.parents[0][1], plan.parents[0][2])]
+            sentence = tc.swap_prompt(cells[0], cells[1], plan.parents)
+    columns = []
+    for k, label in enumerate(labels):
+        row = None if rows is None else rows.rows.get(int(label))
+        area = as_number(None if row is None else row.get(AREA))
+        shown = NOT_MEASURED if area is None else format_number(area)
+        columns.append(PairColumn(
+            label=int(label), track_id=tracks.get((str(timepoint), int(label))), link_state=link_states.get(int(label), states.NEITHER),
+            area=shown, parent_now=_parent_words(parents[k]),
+            parent_after=_parent_words(after[k]) if mode == tc.SWAP else ""))
+    merged = ""
+    if mode == tc.MERGE:
+        merged = format_number(float(merged_pixels))
+        names = f"{', '.join(str(v) for v in labels[:-1])} and {labels[-1]}"
+        sentence = f"Merging makes cells {names} one cell, {labels[0]}, of {merged} px, with no parent and no daughter."
+    return PairState(mode, str(timepoint), tuple(columns), merged, sentence)

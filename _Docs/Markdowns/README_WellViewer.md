@@ -8334,6 +8334,17 @@ so the colour is never the only signal.
 
 A second row of the toolbar holds **No parent (1)**, **No daughter (2)** and **Division (3)**: each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after Link** (off when the window opens, not remembered) steps to the next frame after a saved link and picks the linked cell's daughter there as the next child when it has exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in the message line how many and which.
 
+The **cell inspector** is a column beside the canvas (its arrow button folds it away, and the choice is remembered). With one cell picked, or
+the pointer resting on one (headed *Hovering*), it shows the cell's number, track, timepoint and link state in words and in the outline's own color;
+its parent and daughters and the start and end of its track as buttons that step to that frame and select the cell; its measurements as the
+analysis wrote them for the cell as it is now (a cell you redrew shows the area of its new outline; a value that was not measured says *not
+measured*, with the reason when there is one, and is never shown as 0; per-channel maximum, minimum and standard deviation are under a fold);
+whether the cell is edited, created, reshaped or removed; and the edits you made to it in this window, each with an **Undo** link that withdraws that edit
+alone. **Copy values** puts them on the clipboard. With nothing picked it shows the frame: how many cells are in each link state (press a count to go to
+the first of them, **Next** for the others, **Frame summary** to come back), the cells with no parent, no daughter and divisions from here to the end of the field
+(press one to jump), the cells lost since the previous frame, how many edits you have made and that they are saved, and the legend of the outline colors. With two cells
+picked for **Swap parents** it shows each cell's parent now and after the swap; for **Merge**, both areas and the area of the merged cell.
+
 **Undo** (Ctrl+Z) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) walk back and forward through what you saved in this window, one edit at a
 time; a new edit clears Redo. Every edit is checked before it is saved: if it cannot apply, the message line says `Not saved:` and
 why, and nothing is written. Erase cell, Remove from tracks and Segmentation's **Delete** are three different things: erase removes a

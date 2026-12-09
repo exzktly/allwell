@@ -11557,12 +11557,12 @@ that writes into the folder being watched waits for the watch to finish.
 chain is set up the way you want it — Watch Folder → Convert → Analyze, say —
 open any of its jobs' **⋯** menu and choose **Save chain as recipe…**, and
 give it a name. The recipe keeps every job in the chain, how they are linked,
-and their settings. To use it, press **Add job** on the Job Queue, open
-**From a recipe** and choose **Apply “*name*”…**, then choose the folder (or, for a chain that
+and their settings. To use it, press **Add job** on the Job Queue and, under
+**From a recipe**, choose **Apply “*name*”…**, then choose the folder (or, for a chain that
 starts with Convert ND2 or Convert OME-TIFF, the file) to run it on. The whole
 chain is queued, linked as before. Everything else about recipes — their
 steps, renaming, copying, sharing, deleting, and every run's log — is on the
-[Recipes](#recipes) tab (**Add job ▸ From a recipe ▸ Manage recipes…**).
+[Recipes](#recipes) tab (**Add job**, then **Manage recipes…** under *From a recipe*).
 
 Paths in the recipe follow the input you apply it to. The original input, a
 path inside it, and a path beside it **named after it** are rewritten for the
@@ -11598,7 +11598,7 @@ holds the jobs a plan becomes, and the Runs tab what each use of one did.
   1"). Paths that follow the input are written as ‹input›, ‹input's folder› and
   ‹input name›; a fixed path is shown as it is.
 - **Apply to…** queues the recipe on a folder or file you choose, as the
-  queue's **Add job ▸ From a recipe** does, and takes you to the Queue tab.
+  queue's **Add job** menu does under *From a recipe*, and takes you to the Queue tab.
 - **Rename…**, **Duplicate** (a copy to change), **Export…** (a file to send
   to a colleague or another computer), **Delete…** (jobs already queued from it
   are not affected). **Import…** adds an exported recipe; one with the same

@@ -22635,7 +22635,7 @@ Qt event loop. Four layers:
   order, so a running queue never starts a later step on the placeholder path
   its input shows. `JobQueueController` owns one as `self.recipes`. The queue
   keeps only the queue's half of recipes: **Add job**'s menu ends in a
-  **From a recipe** submenu (`view.FROM_A_RECIPE`), `JobQueuePage.build_recipes_menu`,
+  **From a recipe** section (`view.FROM_A_RECIPE`, a titled section rather than a submenu because a menu holds commands only), `JobQueuePage.recipe_actions`,
   which lists **Apply “name”…** per recipe and **Manage recipes…** — applying a
   recipe adds jobs, so it is part of adding one, and a separate **Recipes**
   header button beside the **Recipes** tab read as the same thing twice. The

@@ -111,7 +111,8 @@ def test_add_job_menu_offers_every_kind(qapp):
     seen = []
     page.addKindRequested.connect(seen.append)
     menu = page.build_add_menu()
-    kinds = [a for a in menu.actions() if not a.isSeparator() and a.menu() is None]
+    recipes = page.recipe_actions(menu)
+    kinds = [a for a in menu.actions() if not a.isSeparator() and a not in recipes]
     assert len(kinds) == len(ADD_KINDS)
     kinds[0].trigger()
     assert seen == [ADD_KINDS[0]]
@@ -119,7 +120,8 @@ def test_add_job_menu_offers_every_kind(qapp):
 
 def test_a_recipe_is_queued_from_add_job_and_the_header_has_no_recipes_button(qapp):
     """Design tracker P22: the header's *Recipes* button sat beside the *Recipes* tab and read as the same thing twice.
-    Applying a recipe adds jobs, so it is *Add job*'s *From a recipe* submenu, and no header button says *Recipes*."""
+    Applying a recipe adds jobs, so it is *Add job*'s *From a recipe* section (a section, never a submenu), and no
+    header button says *Recipes*."""
     from PySide6.QtWidgets import QPushButton
 
     from datasets.job_queue.view import FROM_A_RECIPE
@@ -128,9 +130,11 @@ def test_a_recipe_is_queued_from_add_job_and_the_header_has_no_recipes_button(qa
     page.set_recipes([("Nightly", "Analyze → Concatenate")])
     applied = []
     page.applyRecipeRequested.connect(applied.append)
-    sub = [a.menu() for a in page.build_add_menu().actions() if a.menu() is not None]
-    assert [m.title() for m in sub] == [FROM_A_RECIPE]
-    next(a for a in sub[0].actions() if a.text() == "Apply “Nightly”…").trigger()
+    menu = page.build_add_menu()
+    assert not [a for a in menu.actions() if a.menu() is not None]
+    assert [a.text() for a in menu.actions() if a.isSeparator() and a.text()] == [FROM_A_RECIPE]
+    assert [a.text() for a in page.recipe_actions(menu)] == ["Apply “Nightly”…", "Manage recipes…"]
+    next(a for a in page.recipe_actions(menu) if a.text() == "Apply “Nightly”…").trigger()
     assert applied == ["Nightly"]
     assert not [b for b in page.findChildren(QPushButton) if b.text() == "Recipes"]
 

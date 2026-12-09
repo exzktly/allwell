@@ -2,7 +2,7 @@
 
 * The queue's header: *Clear completed*, *Clear all*, *Add job* (once the queue holds a job), *Stop job* and the
   primary *Start queue*, and the empty state's own *Add job*, on :class:`~datasets.job_queue.state.QueueViewState`.
-  Recipes are applied from *Add job*'s menu (its *From a recipe* submenu); the Recipes tab beside the queue manages
+  Recipes are applied from *Add job*'s menu (its *From a recipe* section); the Recipes tab beside the queue manages
   them.
 * The Recipes page's *Open the result in Review…* box, on :class:`~datasets.job_queue.state.RecipePageState`.
 * The Runs page's recipe filter, on :class:`~datasets.job_queue.state.RunsPageState`.

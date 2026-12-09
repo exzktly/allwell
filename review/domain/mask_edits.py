@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import math
 import numbers
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -241,17 +241,70 @@ def minted_labels(ops: Sequence[Mapping], fov: str, timepoint: str) -> set[int]:
     return out
 
 
-def next_label(mask: np.ndarray, ops: Sequence[Mapping], fov: str, timepoint: str) -> int:
-    """The label for a cell about to be added to field-frame ``(fov, timepoint)``: one more than the largest of
-    the original frame's labels and every label any of *ops* names for that field-frame.
+def named_cells(value: object, fov: str, timepoint: str) -> set[int]:
+    """Every label a nested structure addresses on field-frame ``(fov, timepoint)`` as a cell triple ``[fov, timepoint, label]``.
+
+    Used on the track corrections file's operations (``cell``, ``parent`` and ``child`` are such triples, and so is anything a
+    later All-Well adds in the same shape), walked recursively so a key this version does not know is still read. A triple
+    for another field-frame, or whose label is not an integer, names nothing here.
+    """
+    out: set[int] = set()
+    if isinstance(value, Mapping):
+        for item in value.values():
+            out |= named_cells(item, fov, timepoint)
+    elif isinstance(value, (list, tuple)):
+        if len(value) == 3 and value[0] == fov and value[1] == timepoint and _is_int(value[2]):
+            out.add(int(value[2]))
+        else:
+            for item in value:
+                out |= named_cells(item, fov, timepoint)
+    return out
+
+
+def high_water(marks: object, fov: str, timepoint: str) -> int:
+    """The largest label field-frame ``(fov, timepoint)`` has ever had written, from the ``{fov: {timepoint: label}}`` record
+    the mask corrections file keeps; ``0`` for a frame it has none for or a record that is not that shape."""
+    frames = marks.get(fov) if isinstance(marks, Mapping) else None
+    value = frames.get(timepoint) if isinstance(frames, Mapping) else None
+    return int(value) if _is_int(value) else 0
+
+
+def raised_high_water(marks: object, ops: Sequence[Mapping]) -> dict:
+    """A copy of the high-water record *marks* raised to cover every label *ops* name, each for its own field-frame.
+
+    It only ever raises: withdrawing an operation does not call this with a smaller number, so the record is the largest label
+    that file has ever held for the frame, whether or not the operation that held it is still there.
+    """
+    out: dict = {f: dict(t) if isinstance(t, Mapping) else {} for f, t in marks.items()} if isinstance(marks, Mapping) else {}
+    for op in ops:
+        if not (isinstance(op, Mapping) and isinstance(op.get("fov"), str) and isinstance(op.get("timepoint"), str)):
+            continue
+        top = max(_named_labels(op), default=0)
+        frames = out.setdefault(op["fov"], {})
+        if top > high_water(out, op["fov"], op["timepoint"]):
+            frames[op["timepoint"]] = top
+    return out
+
+
+def next_label(
+    mask: np.ndarray,
+    ops: Sequence[Mapping],
+    fov: str,
+    timepoint: str,
+    taken: Iterable[int] = (),
+) -> int:
+    """The label for a cell about to be added to field-frame ``(fov, timepoint)``: one more than the largest of the
+    original frame's labels, every label any of *ops* names for that field-frame, and every label in *taken*.
 
     *mask* is the **original** label image (not the effective one: a label an erased cell held stays taken
-    through the operation that names it). Because the operations stay in the file after the cell is erased, a
-    label is never given out twice while its operation is in the file; withdrawing the operation (undo) frees
-    it. *ops* may hold other fields' and frames' operations; they are ignored.
+    through the operation that names it). *taken* is everything else that has ever named a label of this frame and can
+    outlive the operation that minted it: the high-water mark the mask corrections file keeps (withdrawing an operation
+    does not lower it), the labels the track corrections file's operations address, and the curation overrides. A label is
+    therefore never given out twice, undo included, so a link or an override written for a cell cannot attach to a later
+    one. *ops* may hold other fields' and frames' operations; they are ignored.
     """
     top = int(mask.max()) if mask.size else 0
-    return max(top, *minted_labels(ops, fov, timepoint), 0) + 1
+    return max(top, *minted_labels(ops, fov, timepoint), *(int(v) for v in taken), 0) + 1
 
 
 # --- applying ---------------------------------------------------------------------------------------------

@@ -426,3 +426,31 @@ def test_without_the_raw_images_the_mask_tools_are_disabled_with_the_reason_and_
     qtbot.mouseClick(editor.canvas().viewport(), Qt.LeftButton, pos=pos)
     path = ds.out_dir / "tracks" / "A01_edits.json"
     assert json.loads(path.read_text(encoding="utf-8"))["ops"][0]["cell"] == ["001", TP[8], 5]
+
+
+def test_a_label_freed_by_undo_is_not_given_to_the_next_cell_a_saved_link_named_it(page):
+    """F1: draw (label 9), save a link to 9, Undo the add, draw another cell. The second cell must not be 9, or the link
+    written for the first would attach to it (D3: relinking is manual only)."""
+    from review.features.tracking import controller, editor_tools_compute as tc
+
+    page.goto(5)
+    _draw(page, _rect(30, 30, 38, 34))
+    page.key(Qt.Key_Return)
+    (first,) = page.mask_ops()
+    assert first["label"] == 9
+    page.settle(5)
+    stamps = {**controller.frame_stamp(page.ctx, "A01", "001", TP[4]), **controller.frame_stamp(page.ctx, "A01", "001", TP[5])}
+    link = tc.track_op("link", stamps, tc.new_id(), parent=["001", TP[4], 1], child=["001", TP[5], 9])
+    controller.apply_track_ops(page.ctx, "A01", [link])
+    assert [op["op"] for op in page.track_ops()] == ["link"]
+    page.key(Qt.Key_Z, Qt.ControlModifier)                         # the add is the editor's last edit: Undo withdraws it
+    assert page.mask_ops() == []
+    page.settle(5)
+    for x, y in _rect(44, 10, 52, 16):                             # Draw is still armed: clicking its button again would disarm it
+        page.click(x, y)
+    page.key(Qt.Key_Return)
+    (second,) = page.mask_ops()
+    assert second["label"] == 10                                   # 9 was named by the link and by the withdrawn add
+    page.settle(5)
+    page.qtbot.waitUntil(lambda: 10 in page.editor.cell_states(), timeout=10000)
+    assert page.editor.cell_states()[10] == "no_parent_no_daughter"  # the new cell is not linked

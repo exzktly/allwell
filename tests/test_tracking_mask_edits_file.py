@@ -186,7 +186,7 @@ def test_remove_ops_without_a_file_removes_nothing_and_creates_nothing(tmp_path)
 def test_removing_the_last_operation_keeps_the_file_with_an_empty_list(tmp_path):
     pm.append_ops(tmp_path, WELL, [_complete(_add(), "a")])
     assert pm.remove_ops(tmp_path, WELL, ["a" * 32]) == 1
-    assert json.loads(pm.mask_edits_path(tmp_path, WELL).read_text()) == {"format_version": 1, "ops": []}
+    assert json.loads(pm.mask_edits_path(tmp_path, WELL).read_text()) == {"format_version": 1, "ops": [], "label_high_water": {"001": {"T2": 4}}}
 
 
 def test_an_operation_and_a_top_level_key_of_a_later_version_survive_append_and_remove(tmp_path):
@@ -197,7 +197,7 @@ def test_an_operation_and_a_top_level_key_of_a_later_version_survive_append_and_
     pm.append_ops(tmp_path, WELL, [_complete(_add(), "a")])
     pm.remove_ops(tmp_path, WELL, ["a" * 32])
     doc = json.loads(path.read_text())
-    assert doc == {"format_version": 1, "ops": [later], "note": {"keep": "me"}}
+    assert doc == {"format_version": 1, "ops": [later], "note": {"keep": "me"}, "label_high_water": {"001": {"T2": 4}}}
 
 
 def test_a_newer_format_is_refused_by_every_function_and_the_file_is_not_touched(tmp_path):
@@ -282,12 +282,44 @@ def test_two_adds_made_one_after_another_get_distinct_labels_that_survive_a_rere
     assert [op["label"] for op in pm.read_mask_edits(tmp_path, WELL)] == [4, 5]
 
 
-def test_a_label_is_not_reused_after_its_cell_is_erased_but_is_after_its_operation_is_withdrawn(tmp_path):
+def test_a_label_is_not_reused_after_its_cell_is_erased_or_after_its_operation_is_withdrawn(tmp_path):
+    # This test used to assert 4 after the withdrawal, which pinned the defect: a saved link or override that named
+    # cell 4 then attached to the next cell drawn.
     frame = _frame()
     ids = pm.append_ops(tmp_path, WELL, [_add(4), _delete(4)])
     assert pm.mint_label(tmp_path, WELL, "001", "T2", frame) == 5
     pm.remove_ops(tmp_path, WELL, ids)
-    assert pm.mint_label(tmp_path, WELL, "001", "T2", frame) == 4
+    assert pm.mint_label(tmp_path, WELL, "001", "T2", frame) == 5
+    again = pm.append_ops(tmp_path, WELL, [_add(5)])      # a redo-like write of label 5: the next is 6, with or without it
+    assert pm.mint_label(tmp_path, WELL, "001", "T2", frame) == 6
+    pm.remove_ops(tmp_path, WELL, again)
+    assert pm.mint_label(tmp_path, WELL, "001", "T2", frame) == 6
+
+
+def test_the_high_water_mark_is_per_field_frame_and_covers_a_file_written_before_it_existed(tmp_path):
+    frame = _frame()
+    path = pm.mask_edits_path(tmp_path, WELL)
+    path.parent.mkdir(parents=True)
+    old = _add(7)
+    old["id"] = "a" * 32
+    path.write_text(json.dumps({"format_version": 1, "ops": [old], "future_key": 1}), encoding="utf-8")
+    pm.remove_ops(tmp_path, WELL, ["a" * 32])             # undo of an op the old file held with no mark
+    assert pm.mint_label(tmp_path, WELL, "001", "T2", frame) == 8
+    assert pm.mint_label(tmp_path, WELL, "001", "T3", frame) == 4
+    assert pm.mint_label(tmp_path, WELL, "002", "T2", frame) == 4
+    assert json.loads(path.read_text(encoding="utf-8"))["future_key"] == 1
+
+
+def test_a_label_a_track_edit_or_an_override_names_is_never_minted(tmp_path):
+    frame = _frame()
+    pt.append_ops(tmp_path, WELL, [{"op": "link", "parent": ["001", "T1", 2], "child": ["001", "T2", 9]},
+                                   {"op": "cut", "cell": ["001", "T2", 12]},
+                                   {"op": "delete", "cell": ["002", "T2", 40]}])
+    assert pm.mint_label(tmp_path, WELL, "001", "T2", frame) == 13       # the link's child 9 and the cut's 12, not 002's 40
+    (tmp_path / "cell_overrides.json").write_text(json.dumps({"version": 2, "overrides": [
+        {"well": WELL, "fov": "001", "tp": "T2", "nucleus_id": "20", "included": "0", "seg_fp": "stale"},
+        {"well": "B02", "fov": "001", "tp": "T2", "nucleus_id": "50", "included": "0"}]}), encoding="utf-8")
+    assert pm.mint_label(tmp_path, WELL, "001", "T2", frame) == 21       # a stale override still counts; another well's does not
 
 
 def test_what_is_written_is_what_apply_mask_edits_applies(tmp_path):

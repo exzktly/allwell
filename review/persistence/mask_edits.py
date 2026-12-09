@@ -7,6 +7,10 @@ write, and the same guarantees: the file is held as parsed dictionaries and ever
 unchanged and in order, so an operation, a key of one, or a top-level key that a later All-Well wrote survives an
 earlier one's append or removal; a file from a newer format is neither applied nor rewritten.
 
+Besides ``ops`` the envelope carries ``label_high_water``, ``{fov: {timepoint: largest label ever written}}``: ``append_ops``
+raises it and ``remove_ops`` (undo) never lowers it, which is how :func:`mint_label` knows a label was used after its
+operation is gone.
+
 Each operation is one of ``add``, ``redraw``, ``delete``, ``merge``, ``paint`` (``review/domain/mask_edits.py``
 specifies them and applies them) and carries ``id``, ``fov``, ``timepoint``, ``frames``, ``source``, ``batch`` and
 ``written_at``; a kind this version does not know is stored as given.
@@ -30,6 +34,7 @@ from pathlib import Path
 import numpy as np
 
 from pipeline import track_tables
+from domain.image_identity import CellKey
 from review.domain import mask_edits as domain
 from review.persistence._io import atomic_write_json
 from review.persistence.track_edits import (
@@ -39,6 +44,7 @@ from review.persistence.track_edits import (
     _fsync_dir,
     _now,
     _same_op,
+    read_edits,
 )
 from util.well_token import canonical_well_label
 
@@ -56,6 +62,7 @@ __all__ = [
 
 MASK_EDITS_FORMAT_VERSION = 1
 _SUFFIX = "_mask_corrections.json"
+_MARKS = "label_high_water"  # {fov: {timepoint: largest label ever written}}, raised by append_ops, never lowered
 
 
 def mask_edits_path(out_dir: Path, well: str) -> Path:
@@ -192,6 +199,7 @@ def append_ops(out_dir: Path, well: str, ops: Iterable[dict]) -> list[str]:
     if not fresh:
         return []
     doc["ops"] = existing + fresh
+    doc[_MARKS] = domain.raised_high_water(doc.get(_MARKS), fresh)
     _write(path, doc)
     return [op["id"] for op in fresh]
 
@@ -210,17 +218,57 @@ def remove_ops(out_dir: Path, well: str, ids: Iterable[str]) -> int:
     kept = [op for op in doc["ops"] if op.get("id") not in wanted]
     removed = len(doc["ops"]) - len(kept)
     if removed:
+        # A file written before the record existed holds labels it has no mark for: record them before they leave.
+        doc[_MARKS] = domain.raised_high_water(doc.get(_MARKS), doc["ops"])
         doc["ops"] = kept
         _write(path, doc)
     return removed
 
 
-def mint_label(out_dir: Path, well: str, fov: str, timepoint: str, original: np.ndarray) -> int:
-    """The label for the next cell added to field-frame ``(fov, timepoint)`` of the well.
+def _override_labels(out_dir: Path, well: str, fov: str, timepoint: str) -> set[int]:
+    """Every label a curation override (``<out_dir>/cell_overrides.json``) names for this well's field-frame.
 
-    *original* is the frame as the archive holds it. The result is one more than the largest of its labels and
-    every label any operation in the well's file names for that field-frame (see
-    ``review.domain.mask_edits.next_label``); the caller stores it in the ``add`` it builds, so the label never
-    changes on re-read and is not handed out again while that operation is in the file.
+    Read raw, not through ``cell_overrides.load_overrides``, which drops a row whose segmentation fingerprint no longer
+    matches: such a row would bind again if the zip it was saved against came back, so its label stays taken. A file that is
+    absent or not readable names nothing (the same answer the overrides' own reader gives).
     """
-    return domain.next_label(original, read_mask_edits(out_dir, well), fov, timepoint)
+    try:
+        data = json.loads((Path(out_dir) / "cell_overrides.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    rows = data.get("overrides") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return set()
+    probe = CellKey.from_row({"fov": fov, "timepoint": timepoint, "nucleus_id": "0"}, well=well)
+    out: set[int] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        key = CellKey.from_row(
+            {"fov": str(row.get("fov", "")).strip(), "timepoint": str(row.get("tp", "")).strip(),
+             "nucleus_id": str(row.get("nucleus_id", "")).strip()},
+            well=str(row.get("well", "")).strip(),
+        )
+        if (key.well, key.fov, key.tp) == (probe.well, probe.fov, probe.tp) and key.nid.lstrip("-").isdigit():
+            out.add(int(key.nid))
+    return out
+
+
+def mint_label(out_dir: Path, well: str, fov: str, timepoint: str, original: np.ndarray) -> int:
+    """The label for the next cell added to field-frame ``(fov, timepoint)`` of the well, one nobody has ever used there.
+
+    *original* is the frame as the archive holds it. The result is one more than the largest of: the archive frame's labels;
+    every label an operation now in the well's mask file names; the file's high-water record for the frame, which
+    withdrawing an operation (undo) never lowers; every cell the well's track corrections file addresses on the frame; and
+    every label a curation override names there (see ``review.domain.mask_edits.next_label``). The caller stores it in the
+    ``add`` it builds, so it never changes on re-read, and nothing that named a label (a saved link, an override) can attach
+    to a later cell that was given the number. Redo rewrites the same operation with the same label, which the record
+    already covers, so it neither collides nor needs a new one. Raises the errors :func:`read_mask_edits` and
+    ``track_edits.read_edits`` raise.
+    """
+    doc = _read_doc(mask_edits_path(out_dir, well))
+    taken: set[int] = {domain.high_water(doc.get(_MARKS), fov, timepoint)}
+    for op in read_edits(out_dir, well):
+        taken |= domain.named_cells(op, fov, timepoint)
+    taken |= _override_labels(out_dir, well, fov, timepoint)
+    return domain.next_label(original, doc["ops"], fov, timepoint, taken)

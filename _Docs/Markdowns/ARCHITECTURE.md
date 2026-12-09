@@ -17789,10 +17789,7 @@ its input.
 - **Order is meaning.** Operations apply in file order, each judged against the frame the earlier ones left. An operation that
   cannot apply (a malformed one, a label that does not exist, a polygon covering no pixel, a frame whose checksum changed) is
   reported as `not_applicable`, `stale` or `unknown` and changes nothing; there is no partial application.
-- **A label is never reused.** The label of an `add` is chosen when the operation is made and stored in it (`mint_label`,
-  `next_label`): one more than the largest of the original frame's labels and every label any operation of that field-frame names,
-  even an erased, stale or refused one, so a curation override, a track operation or a saved selection that still names the label
-  cannot come to mean another cell. A label becomes free again only when the operation that minted it is withdrawn.
+- **A label is never reused.** The label of an `add` is chosen when the operation is made and stored in it (`mint_label`, `next_label`): one more than the largest of the original frame's labels, every label any operation of that field-frame names (even an erased, stale or refused one), the mask corrections file's `label_high_water` record for the frame, every cell the well's track corrections file addresses on it, and every label a curation override names there. The record is `{fov: {timepoint: largest label ever written}}`, raised by `append_ops` and by `remove_ops` (for the operations it drops) and never lowered, so withdrawing an `add` (Undo) does not free its label: a saved link, cut, delete or override that named it cannot come to mean the next cell drawn. Redo writes the same operation back with the same label and mints nothing.
 - **A merge keeps the links of `into`.** A track has one parent, so merges are not representable: each cell merged away leaves the
   tracks as a track `delete` would take it out, its daughters becoming track starts, and the report says so.
 - **Three deletes, kept apart.** Segmentation's *Delete* excludes a cell by curation (its pixels stay and `Curation_Pass` is 0); the

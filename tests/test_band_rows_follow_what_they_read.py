@@ -7,6 +7,8 @@ row kept the title it was built with when its page's caption became "ON spots" f
 
 from __future__ import annotations
 
+from widgets.summary_button import summary_of  # noqa: E402
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -41,11 +43,11 @@ def test_the_on_threshold_row_is_titled_what_its_page_says(loaded_app, monkeypat
     app._notebook.setCurrentByName("Plotting")
     app._plotting_notebook.setCurrentByName("Bar Plots")
     row = ctx.widgets.get("_plotting_thresh_frac_btn")
-    assert row.text().startswith("ON threshold")
+    assert summary_of(row)[0].startswith("ON threshold")       # its caption: the band draws it above the value
     # The mini dataset has no spot-count Property, so the answer a spot count would give is given here.
     monkeypatch.setattr(csc, "quick_edit_cutoff_is_count", lambda *_a, **_k: True)
     csc.refresh_thresh_frac_quick_edit(ctx)
-    assert row.text().startswith("ON spots") and inspector_panels.panel_of(row).title == "ON spots"
+    assert summary_of(row)[0].startswith("ON spots") and inspector_panels.panel_of(row).title == "ON spots"
     # And the page the row opens says the same: its box is captioned "ON spots" (a spec on the band's binder, built
     # when the row is pressed).
     from tests._fold_change_page import open_row, spec_widget

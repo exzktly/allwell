@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from ui.controls.build import adopt
 from ui.controls.spec import ControlSpec, Option
 from widgets.multi_select import MultiSelectButton
-from widgets.summary_button import split_summary_text
+from widgets.summary_button import set_summary, split_summary_text
 
 
 def plain_picker(ctx, binder, spec: ControlSpec, parent, face: Callable[[], str],
@@ -32,12 +32,13 @@ def plain_picker(ctx, binder, spec: ControlSpec, parent, face: Callable[[], str]
 
 def refresh_face(button, text: str) -> None:
     """Put *text* on a picker's face: a ``MultiSelectButton`` words its own face from the formatter its page gave it, so
-    it is asked to read again; a plain button is written."""
+    it is asked to read again; a plain button is given *text* as a summary, its caption and value apart, as a picker's
+    face is (design tracker P12)."""
     refresh = getattr(button, "refreshFace", None)
     if callable(refresh):
         refresh()
     else:
-        button.setText(text)
+        set_summary(button, *split_summary_text(text))
 
 
 def timepoint_options(selections: Mapping | None) -> list[Option]:

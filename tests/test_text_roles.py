@@ -62,17 +62,17 @@ def test_help_wraps():
     assert tr.help_text("A sentence that explains.").wordWrap()
 
 
-def test_an_unset_value_reads_not_set_in_the_disabled_ink_and_a_value_does_not(sheet):
+def test_an_unset_value_reads_not_set_in_the_secondary_ink_and_a_value_does_not(sheet):
     label = tr.body("")
     tr.show_value(label, None)
     assert label.text() == tr.NOT_SET == "not set"
-    assert _drawn(label)[2] == sheet.Colors.text_disabled.upper()
+    assert _drawn(label)[2] == sheet.Colors.text_secondary.upper()
     tr.show_value(label, "StarDist")
     assert label.text() == "StarDist"
     assert _drawn(label)[2] == sheet.Colors.text_primary.upper()
     tr.show_value(label, "   ")
     assert label.text() == tr.NOT_SET
-    assert _drawn(label)[2] == sheet.Colors.text_disabled.upper()
+    assert _drawn(label)[2] == sheet.Colors.text_secondary.upper()
 
 
 def test_the_selected_row_is_bold_and_only_while_it_is_selected(sheet):

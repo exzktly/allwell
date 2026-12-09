@@ -1,4 +1,4 @@
-"""An unset value reads "not set", in the disabled ink, through ``ui.text_roles.NOT_SET``.
+"""An unset value reads "not set", in the secondary ink, through ``ui.text_roles.NOT_SET``.
 
 The same absence read "(not set)", "none" and "—" on different pages, so a reader could not tell an empty field
 from a value. A site is the literal "(not set)" or "not set" written anywhere but ``ui/text_roles.py``, or "—",

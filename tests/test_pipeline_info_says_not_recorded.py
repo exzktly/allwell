@@ -34,6 +34,6 @@ def test_an_unrecorded_value_is_drawn_in_the_disabled_ink(qapp):
     tree = QTreeWidget()
     tree.setColumnCount(2)
     unset, given = _value_row(tree, "Min solidity", None), _value_row(tree, "Separator", "_")
-    disabled = QColor(theme.Colors.text_disabled).name()
-    assert unset.text(1) == "not recorded" and unset.foreground(1).color().name() == disabled
-    assert given.foreground(1).color().name() != disabled
+    quiet = QColor(theme.Colors.text_secondary).name()
+    assert unset.text(1) == "not recorded" and unset.foreground(1).color().name() == quiet
+    assert given.foreground(1).color().name() != quiet

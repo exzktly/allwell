@@ -67,9 +67,9 @@ class Colors:
     border_strong   = "#3B475C"   # an input's hover / focus-adjacent edge
 
     # ── Text ─────────────────────────────────────────────────────────────
-    # Three inks: primary for text and values, secondary for labels, help and
-    # anything quieter, disabled for a disabled control's label, a placeholder
-    # and a value that reads *not set*.
+    # Three inks: primary for text and values, secondary for labels, help,
+    # anything quieter and a value that reads *not set*, disabled for a disabled
+    # control's label and a placeholder.
     text_primary    = "#E6E9EF"
     text_secondary  = "#98A2B3"
     text_disabled   = "#717D90"

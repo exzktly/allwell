@@ -6,8 +6,9 @@ read the role tokens, compute each pair. The floors are the design language's
 
 - primary and secondary text at least 4.5 : 1 on the canvas, a card and a control — the WCAG AA floor for
   body text, which a label or a line of help is;
-- the disabled ink at least 3.5 : 1 on the same three: it is what a placeholder and an unset value
-  (*not set*) are drawn in, and those are information, not decoration;
+- the disabled ink at least 3.5 : 1 on the same three: it is what a placeholder is drawn in;
+- an unset value (*not set*, *not recorded*, *n/a*) at 4.5 : 1, like any other text a reader must read, in the
+  ink ``ui.text_roles.UNSET_INK`` names and the sheet's ``[unset="true"]`` rule really draws;
 - the label on an accent fill (the primary button) and the text of a selected item at least 4.5 : 1;
 - a destructive button's red label at least 4.5 : 1 on the control fill;
 - a field's edge at least 3.0 : 1 on a card and on the canvas — the WCAG floor for the boundary of a control
@@ -28,7 +29,7 @@ SURFACES = ("canvas", "card", "control")
 FLOORS = (
     ("primary text", "text_primary", SURFACES, 4.5),
     ("secondary text", "text_secondary", SURFACES, 4.5),
-    ("disabled ink (placeholder, not set)", "text_disabled", SURFACES, 3.5),
+    ("disabled ink (placeholder)", "text_disabled", SURFACES, 3.5),
     ("label on the primary button", "on_accent", ("accent", "accent_hover", "accent_pressed"), 4.5),
     ("accent as text (a link, a kicker, a selected value)", "accent_text", SURFACES, 4.5),
     ("selected item's text", "selected_fg", ("selected",), 4.5),
@@ -107,5 +108,27 @@ def test_a_selected_well_s_edge_stands_off_its_fill(name):
             edge = re.search(r"border:\s*1px solid\s*(#[0-9A-Fa-f]{6})", rule).group(1)
             assert fill.upper() == c.accent.upper()
             assert contrast(edge, fill) >= 3.0, f"{name}: the {state} well's edge {edge} on {fill}: {contrast(edge, fill):.2f}"
+    finally:
+        theme.apply_theme("blue")
+
+
+@pytest.mark.parametrize("name", theme.available_themes())
+def test_an_unset_value_is_drawn_in_an_ink_that_meets_the_text_floor(name):
+    """Design tracker P9: "not set" was drawn in the disabled ink, 4.0 : 1 on a card, under the 4.5 : 1 its 12-13 px
+    text needs. The ink is read off the application sheet's own rule, so a sheet that went back to the disabled ink
+    fails here whatever ``UNSET_INK`` says."""
+    import re
+
+    from ui import text_roles
+
+    theme.apply_theme(name)
+    try:
+        sheet, c = theme.qss(), theme.Colors
+        rule = re.search(r'QLabel\[unset="true"\]\s*\{\s*color:\s*(#[0-9A-Fa-f]{6});', sheet)
+        assert rule, "the application sheet has no rule for an unset value"
+        ink = rule.group(1)
+        assert ink.upper() == getattr(c, text_roles.UNSET_INK).upper()
+        low = {g: round(contrast(ink, getattr(c, g)), 2) for g in SURFACES if contrast(ink, getattr(c, g)) < 4.5}
+        assert not low, f"{name}: not set in {ink} falls under 4.5 : 1 on {low}"
     finally:
         theme.apply_theme("blue")

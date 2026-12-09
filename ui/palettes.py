@@ -10,8 +10,8 @@ language sets.
 (``_Docs/Markdowns/ARCHITECTURE.md`` §8, *The design language*):
 
 - three surfaces — ``canvas`` (the page), ``card`` (a card on it) and ``control`` (a button's fill);
-- three inks — ``text_primary``, ``text_secondary`` (labels, help, anything quieter) and ``text_disabled``
-  (a disabled control's label, a placeholder, a value that reads *not set*);
+- three inks — ``text_primary``, ``text_secondary`` (labels, help, anything quieter, a value that reads
+  *not set*) and ``text_disabled`` (a disabled control's label, a placeholder);
 - three edges — ``hairline`` (a card's outline and dividers inside it), ``button_edge`` and ``field_edge``
   (a field's outline, at least 3 : 1 on a card so a field can be found without reading its label);
 - ``accent`` (actionable or selected) with ``on_accent``, the label drawn on an accent fill;

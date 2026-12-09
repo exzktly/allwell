@@ -23722,7 +23722,9 @@ tracked, secondary ink), body text (13), a label or help (12, secondary ink) and
 number (12, monospace). Each builder returns a `QLabel` carrying a `textRole`
 property; `text_roles.qss` writes one rule per role, and `theme.qss()` includes
 it last among the label rules. An unset value reads `NOT_SET` — *not set* — in
-the disabled ink, through `show_value`. A line whose meaning has a colour — a
+the secondary ink (`text_roles.UNSET_INK`), through `show_value`; the disabled ink
+is for a control that cannot be used, and at 4.0 : 1 on a card it is under the
+floor for text a reader has to read. A line whose meaning has a colour — a
 field's refusal, an import's verdict, a QC line that turns into an alert —
 carries a tone beside its role: `set_role(label, role, tone=ATTENTION|FAILURE)`
 draws it amber or red and re-polishes, so a status line that is sometimes a hint
@@ -23736,7 +23738,8 @@ role's polished font and ink in every palette.
 
 Every palette is measured against the design language's floors by
 `tests/test_theme_contrast.py`, from the tokens: primary and secondary text
-4.5 : 1 on all three surfaces, the disabled ink 3.5 : 1, the label on the
+4.5 : 1 on all three surfaces, the disabled ink 3.5 : 1, the ink the sheet
+really draws an unset value in 4.5 : 1, the label on the
 accent and the text of a selected item 4.5 : 1, a destructive button's red
 label 4.5 : 1 on the control fill, and the field edge 3.0 : 1 on a card and on
 the canvas. Radii are three — 4 for a control, 6 for a card, 10 for an overlay —
@@ -24237,7 +24240,7 @@ are its rules; the guards below hold the half the source can show, and the page 
 7. *Plain words, one spelling.* Sentence case (Microsoft's Windows guidance, "Capitalize the start of every string
    of text in your app"). No colon after a label. "…" only on a command that opens another window or needs more
    input before it acts. Icons from the drawn set, never a text glyph. An unset value reads **not set**, in the
-   disabled ink. The interface spells "Color" — every string the code holds outside a docstring and a style
+   secondary ink. The interface spells "Color" — every string the code holds outside a docstring and a style
    sheet's comment, because words reach the screen through a spec's label, a `place=` section name, a figure's
    note and an exception's message as well as through the widget calls; a key (a lower-case string with no space,
    a camel-case object name) keeps its spelling, since renaming one orphans what was saved under it
@@ -24283,7 +24286,7 @@ column, and one row of actions at the foot (`ui/page_chrome.py`); a dialog is a 
   empty state is a heading, two lines and one *Add job*; *Stop* is shown only while a job runs.
 - *Home* has no band: its Overview is a report — title and path, one attention notice with the one button that does
   what it asks, stat tiles, and cards of label and value rows, an unrecorded value reading *not recorded* in the
-  disabled ink — and each editor carries its own commands, Import beside Sample Map's layer switch.
+  secondary ink — and each editor carries its own commands, Import beside Sample Map's layer switch.
 - *Batch Export* has no band either: each mode's title row carries a quiet *Sync from app* and the primary *Export*,
   over a *Groups* card and one card of two form grids, *Output* and *Plot* (`review/features/batch_export/_page.py`).
 - *Multivariate*'s four modes — Correlation, Dimension reduction, Clustering, Faceting — are views of one page, so

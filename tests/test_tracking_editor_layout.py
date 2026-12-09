@@ -85,3 +85,22 @@ def test_a_caption_that_grows_a_line_with_a_pending_link_is_shown_whole_above_it
     caption_bottom = caption.mapTo(pane, QPoint(0, caption.height())).y()
     assert caption_bottom <= pane.view().mapTo(pane, QPoint(0, 0)).y()          # and none runs onto the picture
     page.key(Qt.Key_Escape)
+
+
+def test_the_body_puts_the_band_and_bar_in_the_strip_s_column_and_the_jumps_in_the_inspector_s_width():
+    """Row U39, worked by hand on a 1000 x 600 body (bar 23, band 96, jumps 68, gaps 8 and 4)."""
+    common = dict(side_w=280, bar_h=23, jumps_h=68, gap_x=8, gap_y=4)
+    assert lv.jumps_place(280, 280, True) == lv.jumps_place(280, 280, False) == lv.UNDER_INSPECTOR
+    assert lv.jumps_place(44, 280, True) == lv.jumps_place(0, 280, True) == lv.BESIDE_BAND
+    assert lv.jumps_place(44, 280, False) == lv.jumps_place(0, 280, False) == lv.INLINE
+    opened = lv.body_rects(1000, 600, place=lv.UNDER_INSPECTOR, column_w=280, band_h=96, **common)
+    assert opened == lv.BodyRects(strip=(0, 0, 712, 473), column=(720, 0, 280, 528), band=(0, 477, 712, 96),
+                                  bar=(0, 577, 712, 23), jumps=(720, 532, 280, 68))
+    # the inspector folded to 44: the strip takes the width, the band, the bar and the jumps keep theirs
+    folded = lv.body_rects(1000, 600, place=lv.BESIDE_BAND, column_w=44, band_h=96, **common)
+    assert folded == lv.BodyRects(strip=(0, 0, 948, 473), column=(956, 0, 44, 473), band=opened.band, bar=opened.bar,
+                                  jumps=opened.jumps)
+    # the band folded too: the jumps are on the bar's own row, which spans the body
+    inline = lv.body_rects(1000, 600, place=lv.INLINE, column_w=44, band_h=0, **common)
+    assert inline == lv.BodyRects(strip=(0, 0, 948, 573), column=(956, 0, 44, 573), band=None, bar=(0, 577, 1000, 23),
+                                  jumps=None)

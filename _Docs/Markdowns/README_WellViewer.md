@@ -8308,21 +8308,23 @@ window is closed. **Hold P** to see the previous frame's outlines in white on th
 is ringed just outside its edge. The header's **Middle large / All equal** choice (or **V**) shows the three frames the same size instead of the frame being
 edited large; the editor opens the way you last left it. The editor is available only in desk layout.
 
-**The lineages along the bottom.** Between the pictures and the frame slider, a band shows every lineage of the field, one row per branch, on the slider's own
-time axis: a frame's place in the band is straight above the slider's handle for that frame. The three frames on show are shaded and a blue line marks the frame
-you are editing. A branch is drawn in the colors the pictures outline its cells in, so a track that starts with no parent or ends with no daughter shows a cyan or
-red end, and in **Track** color mode each branch takes its track's color. A branch that does not divide ends in a mark that says why: ▶ present at the end,
-□ left the field, × lost, | before a gap (the Lineage view's marks). A dot on a branch marks a cell you edited in this window, at that cell's own
-frame (the edits the inspector lists under *Edits to this cell*); hovering it says *edited here*. The key to these marks, with the number of lineages, is at the
-right end of the row under the slider. The cell you have picked (or jumped
-to) has its lineage tinted and its branch ringed, scrolled into view. **Click a branch** to go to that frame with that cell picked, as a jump does; this
+**The lineages along the bottom.** Between the pictures and the frame slider, under the pictures' column, a band shows every lineage of the field, one row per
+branch, on the slider's own time axis: a frame's place in the band is straight above the slider's handle for that frame, and the times along the band's foot,
+right over the slider, label both. Its top line is the key: the number of lineages and the marks the band uses. A thin white line marks the frame you are
+editing, and two small triangles under the axis mark the frames before and after it. Each row's track number stands at its left. A branch is drawn in the colors
+the pictures outline its cells in, so a track that starts with no parent or ends with no daughter shows a cyan or red end, and in **Track** color mode each
+branch takes its track's color. A branch that does not divide ends in a mark in its own color that says why: ▶ present at the end, □ left the field, × lost,
+| before a gap (the Lineage view's marks). A small ring on a branch marks a cell you edited in this window, at that cell's own frame (the edits the inspector lists
+under *Edits to this cell*); hovering it says *edited here*. The cell you have picked (or jumped to) has its branch drawn thicker in blue and its track number
+highlighted, and its lineage is scrolled into view. **Click a branch** to go to that frame with that cell picked, as a jump does; this
 only navigates, even with Link armed. Hover a branch to read the cell, track and time. Scroll the wheel over the band to see more lineages. Every correction you
 save redraws it at once. The header's band button (beside the inspector's) folds it and gives its height back to the pictures; the editor opens with it the way you
 left it.
 Every cell is outlined and carries its label number, and the outline is colored by its link state. The key to the colors is the cell
-inspector's **Cells by link state** rows, each with a small square in its state's color; with the inspector folded it is one line beside the
-lineage band's key at the bottom right, which also names the ghosts of lost cells while the frame shows one and the previous frame's
-outlines while **P** is held (an entry that does not fit the line is named in its tooltip). Hover a cell to read its state in words in the inspector. A linked cell, the usual case, is outlined in a quiet grey, so the three problem colors stand out:
+inspector's **Cells by link state** rows, each with a small square in its state's color; with the inspector folded it is one line on the lineage
+band's top line, after the band's own key (beside the slider while the band is folded), which also names the ghosts of lost cells while the frame shows one and the previous frame's
+outlines while **P** is held (an entry that does not fit the line is named in its tooltip). Hover a cell to read its state in words in the
+inspector. A linked cell, the usual case, is outlined in a quiet grey, so the three problem colors stand out:
 
 | Outline | Meaning |
 |---|---|
@@ -8349,8 +8351,9 @@ so the colour is never the only signal.
 | Remove from tracks | X | Take a cell out of the tracks. Its pixels stay and its daughters start tracks of their own |
 | Swap parents | S | Click two cells of this frame that have different parents, then press **Swap** or Enter: each takes the other's parent. It saves what cutting both cells and linking each to the other's parent by hand saves, as one edit. A cell with no parent, or two cells with the same parent, is refused with the reason. The side frames outline the parents and daughters of **both** picked cells, each marked with the cell it belongs to ("3 (of 5)"), and once two are picked each parent says which cell it would take ("3 (of 5) → 4") |
 
-The bar under the frames is two rows: the step arrows, the slider and *frame N of M* across nearly the whole window (so the lineages above have the same width
-of time axis), and under them **No parent (1)**, **No daughter (2)** and **Division (3)** under *Jump to*: each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after link** (a switch, off when the window opens, not remembered) steps to the next frame after a saved link and picks the linked cell's daughter there as the next child when it has exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in the message line how many and which.
+The bar under the frames holds the step arrows, *frame N of M* and the slider, as wide as the pictures' column (so the lineages above have the same time
+axis). Beside it, under the inspector, are **No parent (1)**, **No daughter (2)** and **Division (3)** under *Jump to* (the ones the column has no room for are under
+its **⋯** button; with the inspector folded they stay where they were, and with the band folded too they move to the right end of the slider's row): each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after link** (a switch, off when the window opens, not remembered) steps to the next frame after a saved link and picks the linked cell's daughter there as the next child when it has exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in the message line how many and which.
 
 The **cell inspector** is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (its arrow button folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked, or
 the pointer resting on one (headed *Hovering*), it shows the cell's number, track, timepoint and link state in words and in the outline's own color;

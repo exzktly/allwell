@@ -12,19 +12,21 @@ layout the band draws after a saved edit.
 
 from __future__ import annotations
 
+import math
+
 import pytest
 from PySide6.QtCore import QPointF, Qt
 
 from review.features.tracking import editor_lineage_compute as lc
 from review.features.tracking import strip_compute as sc
-from review.features.tracking.editor_lineage_view import PITCH
+from review.features.tracking.editor_lineage_view import PITCH, TICK
 from review.features.tracking.viewer_view import link_ink
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
 
 pytest.importorskip("tifffile")
 
-ACCENT = theme.Colors.accent
+PLAYHEAD = theme.Colors.text_primary
 
 
 def _distance(colour, ink: str) -> float:
@@ -48,12 +50,13 @@ def _handle_x(page) -> float:
 
 
 def _line_x(page) -> float:
-    """The x, in the editor's coordinates, of the band's current-frame line as painted: the accent column at the band's foot,
-    under every branch row."""
+    """The x, in the editor's coordinates, of the band's current-frame line as painted: the playhead's column (the primary
+    text ink) at the band's foot, under every branch row."""
     band = page.editor.lineage_band()
     image = band.grab().toImage()
     y = int(band.y_of(lc.VISIBLE_ROWS - 0.5)) - 2
-    found = _columns(image, y, ACCENT)
+    bar = band.scroll_bar()
+    found = [x for x in _columns(image, y, PLAYHEAD) if not (bar.isVisible() and x >= bar.x())]   # not the scroll bar
     assert found, "no current-frame line found in the band's rendering"
     return band.mapTo(page.editor, band.rect().topLeft()).x() + (min(found) + max(found) + 1) / 2.0
 
@@ -212,6 +215,15 @@ def _pixel(band, point) -> str:
     return band.grab().toImage().pixelColor(round(point.x()), round(point.y())).name().upper()
 
 
+def _ring_at(band, x: float, y: float, ink: str) -> bool:
+    """Whether the edited ring is drawn round ``(x, y)``: a ring of *ink* a ring's radius above the point (within
+    antialiasing) and the canvas inside it, where a bare branch leaves its own ink at the point and the canvas above it."""
+    image = band.grab().toImage()
+    top = int(y - PITCH / 4.0)
+    rim = any(_distance(image.pixelColor(int(x) + dx, top + dy), ink) <= 120 for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+    return rim and image.pixelColor(int(x), int(y)).name().upper() == theme.Colors.canvas.upper()
+
+
 def test_an_edit_marks_the_cell_it_names_at_its_own_frame_on_its_branch_and_nowhere_else(page):
     """A Cut of cell 3 at frame 4 names that one cell (``inspector_compute.op_cells``): the band marks frame 4 of the branch
     the cut started, and no other cell of any track; Undo takes the mark away with the edit."""
@@ -224,70 +236,252 @@ def test_an_edit_marks_the_cell_it_names_at_its_own_frame_on_its_branch_and_nowh
     page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "no_parent", timeout=10000)   # the picture has it
     cut = _track_at(page, 4, 3)
     assert band.band_layout().edits == {cut: (4,)}
-    page.goto(8)                                                              # off the shaded window, so the dot is on canvas ink
+    page.goto(8)                                                              # the playhead away from the mark
     top = lc.scroll_to_show(band.band_layout(), cut, band.top_row(), lc.VISIBLE_ROWS)   # eight rows now: bring the cut one in
     band.scroll_bar().setValue(round(top * PITCH))
     page.qtbot.wait(20)
     assert 0 < band.point_of(cut, 4).y() < band.height()
-    mark = theme.Colors.accent2.upper()
-    assert _pixel(band, band.point_of(cut, 4)) == mark
+    # a ring in its line's own ink with the canvas inside: a bead on the line at frame 4 (the cut cell has no parent now)
+    y = band.y_of(band.band_layout().branches[cut].row)
+    ink = band.ink_of(cut, 4)
+    assert ink in (link_ink("no_parent").upper(), theme.Colors.accent.upper())
+    assert _ring_at(band, band.x_of(4), y, ink)
     for position in (5, 6, 7):                                                # the same branch's other cells carry no mark
-        assert _pixel(band, band.point_of(cut, position)) != mark
+        assert not _ring_at(band, band.x_of(position), y, band.ink_of(cut, position))
     assert band.tooltip_at(QPointF(band.point_of(cut, 4))).endswith("· edited here")
     assert "edited here" not in band.tooltip_at(QPointF(band.point_of(cut, 6)))
     assert page.tools.undo()
     page.qtbot.waitUntil(lambda: band.band_layout().edits == {}, timeout=10000)
 
 
-# ── full width: the axis and the key ─────────────────────────────────────────────────────────────────────────
+# ── two columns: the band and the bar span the strip's column (row U39) ─────────────────────────────────────
 
 
-def test_the_slider_and_so_the_band_s_axis_run_nearly_the_whole_window_width(page):
-    """The jumps and the auto-advance switch are on a row of their own under the slider, so the slider's first and last frame
-    are nearly at the window's edges: the axis loses only the step buttons and the readout."""
+def _box(widget, editor):
+    from PySide6.QtCore import QRect
+
+    return QRect(widget.mapTo(editor, widget.rect().topLeft()), widget.size())
+
+
+def test_the_band_and_the_slider_span_the_strip_s_column_and_the_jumps_sit_under_the_inspector(page):
+    """The strip, the band and the frame bar are one column of one width; the slider runs to its right edge; the inspector
+    runs down beside the strip and the band; the jumps and the switch are under the inspector, beside the bar."""
+    from review.features.tracking import editor_layout_view as lv
+
     editor = page.editor
     for width in (1368, 1100):
         editor.resize(width, 855)
         page.qtbot.waitUntil(lambda w=width: editor.width() == w, timeout=5000)
         page.qtbot.wait(20)
-        bar = editor.frame_bar()
-        slider = bar.slider
-        left = slider.mapTo(editor, slider.rect().topLeft()).x()
-        span = slider.value_x(slider.maximum()) - slider.value_x(0)
-        assert span >= 0.8 * width, (width, span)
-        assert left + slider.value_x(slider.maximum()) <= width
-        jumps = page.tools.nav.jump_button("no_parent")
-        assert jumps.mapTo(editor, jumps.rect().topLeft()).y() >= slider.mapTo(editor, slider.rect().bottomLeft()).y()
-        switch = bar.auto_switch
-        assert switch.mapTo(editor, switch.rect().topLeft()).y() >= slider.mapTo(editor, slider.rect().bottomLeft()).y()
-        band = editor.lineage_band()
-        assert band.mapTo(editor, band.rect().bottomLeft()).y() <= slider.mapTo(editor, slider.rect().topLeft()).y()
+        strip, band, bar = _box(editor.strip(), editor), _box(editor.lineage_band(), editor), _box(editor.frame_bar(), editor)
+        column = _box(editor.findChild(lv.InspectorColumn, lv.INSPECTOR_COLUMN_NAME), editor)
+        jumps = _box(editor.frame_bar().jump_row, editor)
+        assert band.left() == strip.left() == bar.left() and band.right() == strip.right() == bar.right(), (width, strip, band)
+        # the slider stops where the band's last frame, its end glyph and its scroll bar still fit inside the column
+        band_widget = editor.lineage_band()
+        last = band_widget.x_of(len(TP) - 0.5) + band_widget.end_room()
+        assert band_widget.width() - 2 <= last <= band_widget.width() + 1, (width, last, band_widget.width())
+        # the inspector runs down beside the strip and into the band's height; the jumps' three lines under it end with the bar
+        assert column.left() > band.right() and column.bottom() > band.top() and column.width() == 280
+        assert jumps.left() == column.left() and jumps.top() > column.bottom() and jumps.right() == column.right()
+        assert jumps.bottom() == bar.bottom()
+        assert editor.frame_bar().auto_switch.isVisibleTo(editor) and not editor.frame_bar().jumps_inline()
+        for kind in ("no_parent", "no_daughter"):
+            button = _box(page.tools.nav.jump_button(kind), editor)
+            assert column.left() <= button.left() and button.right() <= column.right()
+        assert editor.body().jumps_place() == lv.UNDER_INSPECTOR
 
 
-def test_the_key_is_at_the_right_of_the_row_under_the_slider_whole_and_folds_with_the_band(page):
-    """The key takes no band height and no axis width: it is in the frame bar's second row, right of the switch, every entry
-    painted on one line, its edited mark the band's; folding the band hides it."""
+def test_with_the_inspector_folded_the_strip_takes_its_room_and_the_band_bar_and_jumps_keep_theirs(page):
+    from review.features.tracking import editor_layout_view as lv
+
     editor = page.editor
-    band, bar = editor.lineage_band(), editor.frame_bar()
-    key = band.key
-    assert key.parentWidget() is bar.jump_row and key.isVisible()
-    switch = bar.auto_switch
-    assert key.geometry().left() >= switch.geometry().right()
-    assert key.geometry().right() <= bar.jump_row.width()
-    image = key.grab().toImage()
-    places = key.places()
+    band_before = _box(editor.lineage_band(), editor)
+    try:
+        editor.cell_inspector.set_open(False)
+        page.qtbot.waitUntil(lambda: editor.body().jumps_place() == lv.BESIDE_BAND, timeout=5000)
+        page.qtbot.wait(20)
+        strip, band, column = _box(editor.strip(), editor), _box(editor.lineage_band(), editor), _box(
+            editor.findChild(lv.InspectorColumn, lv.INSPECTOR_COLUMN_NAME), editor)
+        jumps = _box(editor.frame_bar().jump_row, editor)
+        assert band == band_before                                                  # the axis keeps its width
+        assert strip.right() > band.right() + 200 and column.left() > strip.right() and column.bottom() <= strip.bottom()
+        assert jumps.left() > band.right() and jumps.top() >= band.top() and jumps.width() == 280
+        # the band folded too: no room beside the bar for three lines, so the jumps go on the bar's own row
+        editor.lineage_band().set_open(False)
+        page.qtbot.waitUntil(lambda: editor.body().jumps_place() == lv.INLINE, timeout=5000)
+        bar = editor.frame_bar()
+        assert bar.jumps_inline() and bar.jump_row.parentWidget() is bar
+        assert _box(bar.jump_row, editor).left() > _box(bar.slider, editor).right()
+    finally:
+        editor.lineage_band().set_open(True)
+        editor.cell_inspector.set_open(True)
+    page.qtbot.waitUntil(lambda: editor.body().jumps_place() == lv.UNDER_INSPECTOR, timeout=5000)
+
+
+# ── the head line, the time axis at the foot, and the rows' look (row U38, with the user's decisions) ────────
+
+
+def _blend(ink: str, cover: float) -> tuple[int, int, int]:
+    """The colour a pixel *cover* of which is *ink* reads over the canvas."""
+    from PySide6.QtGui import QColor
+
+    a, b = QColor(ink), QColor(theme.Colors.canvas)
+    return tuple(round(cover * x + (1 - cover) * y) for x, y in ((a.red(), b.red()), (a.green(), b.green()),
+                                                                 (a.blue(), b.blue())))
+
+
+def _rgb(image, x: float, y: float) -> tuple[int, int, int]:
+    c = image.pixelColor(int(x), int(y))
+    return c.red(), c.green(), c.blue()
+
+
+def _close(got, want, tolerance: int = 10) -> bool:
+    return all(abs(g - w) <= tolerance for g, w in zip(got, want))
+
+
+def test_the_key_is_the_band_s_head_line_from_the_gutter_s_left_edge(page):
+    band = page.editor.lineage_band()
+    page.qtbot.wait(20)
+    band.grab()
+    places = band.key_places()
     assert [shape for shape, _rect in places] == [shape for shape, _words in band.key_entries()]
     assert places[0][0] == "title" and places[-1][0] == "edited" and band.key_entries()[0][1] == "5 lineages"
-    assert all(rect.right() <= key.width() + 1 for _shape, rect in places)
+    assert places[0][1].left() == theme.Spacing.sm and places[0][1].left() < band.gutter_right()
+    assert all(rect.bottom() <= band.head_height() for _shape, rect in places)
+    assert all(a[1].right() < b[1].left() for a, b in zip(places, places[1:]))        # on one line, in order
     edited = places[-1][1]
-    centre = QPointF(edited.left() + PITCH / 2.0, edited.center().y())
-    assert image.pixelColor(round(centre.x()), round(centre.y())).name().upper() == theme.Colors.accent2.upper()
-    try:
-        band.set_open(False)
-        assert not key.isVisible()
-    finally:
-        band.set_open(True)
-    page.qtbot.waitUntil(key.isVisible, timeout=5000)
+    assert _ring_at(band, edited.left() + PITCH / 2.0, edited.center().y(), theme.Colors.text_secondary)
+
+
+def test_a_row_is_14_px_and_the_band_is_the_head_six_rows_and_the_axis(page):
+    band = page.editor.lineage_band()
+    assert PITCH == 14
+    assert band.y_of(0) == band.head_height() + 7.5 and band.y_of(1) - band.y_of(0) == 14
+    assert band.height() == round(band.head_height() + 6 * 14 + band.foot_height())
+    assert band.axis_y() == band.head_height() + 84.5
+
+
+def test_the_time_axis_is_at_the_band_s_foot_right_over_the_slider_its_times_centred_under_their_ticks(page):
+    editor, band = page.editor, page.editor.lineage_band()
+    page.qtbot.wait(20)
+    image = band.grab().toImage()
+    ticks = band.tick_places()
+    assert [p for p, _r in ticks] == [0, 5, 10]                               # twelve frames: every fifth (lc.time_ticks)
+    slider = editor.frame_bar().slider
+    for position, rect in ticks:
+        x = band.x_of(position)
+        handle = band.mapFrom(editor, slider.mapTo(editor, QPointF(slider.value_x(position), 0).toPoint())).x()
+        assert abs(x - handle) <= 1 and abs(rect.center().x() - x) <= 1
+        assert rect.top() >= band.axis_y() + 3 and rect.bottom() <= band.height()
+        assert image.pixelColor(int(x), int(band.axis_y()) + 2).name().upper() != theme.Colors.canvas.upper()   # its tick
+    # the axis is the band's foot, and the slider is right under it
+    gap = slider.mapTo(editor, slider.rect().topLeft()).y() - band.mapTo(editor, band.rect().bottomLeft()).y()
+    assert 0 <= gap <= theme.Spacing.sm
+
+
+def test_the_previous_and_next_frames_are_marked_on_the_axis_and_no_shade_lies_over_the_rows(page):
+    page.goto(7)
+    band = page.editor.lineage_band()
+    page.qtbot.wait(20)
+    image = band.grab().toImage()
+    y = int(band.axis_y() + TICK - 1)
+    for position in (6, 8):
+        assert _distance(image.pixelColor(int(band.x_of(position)), y), theme.Colors.text_secondary) <= 60
+    for position in (5, 9, 7):                                                # nothing marks the frames outside the window
+        assert image.pixelColor(int(band.x_of(position)), y).name().upper() != theme.Colors.text_secondary.upper()
+    between = int(band.y_of(0.25))
+    for position in (6.3, 2.3):
+        assert image.pixelColor(int(band.x_of(position)), between).name().upper() == theme.Colors.canvas.upper()
+
+
+def test_lines_are_1_5_px_and_the_picked_track_2_5_px_in_the_accent(page):
+    """A line centred on a pixel's middle: 1.5 px covers that pixel and a quarter of each neighbour, 2.5 px three quarters."""
+    band = page.editor.lineage_band()
+    page.goto(9)
+    page.qtbot.wait(20)
+    image = band.grab().toImage()
+    linked = link_ink("linked")
+    y = band.y_of(band.band_layout().branches[_track_at(page, 3, 1)].row)       # track 1, row 0, nothing picked
+    assert _rgb(image, band.x_of(3), y) == _blend(linked, 1.0)
+    assert _close(_rgb(image, band.x_of(3), y - 1), _blend(linked, 0.25))
+    assert _close(_rgb(image, band.x_of(3), y + 1), _blend(linked, 0.25))
+    track = _track_at(page, 9, 5)
+    page.tools.nav.go_to(TP[9], 5, "picked")
+    page.qtbot.waitUntil(lambda: band.picked_track() == track, timeout=5000)
+    page.qtbot.wait(20)
+    image = band.grab().toImage()
+    y = band.y_of(band.band_layout().branches[track].row)
+    assert _rgb(image, band.x_of(10), y) == _blend(theme.Colors.accent, 1.0)
+    assert _close(_rgb(image, band.x_of(10), y - 1), _blend(theme.Colors.accent, 0.75))
+    assert _close(_rgb(image, band.x_of(10), y + 1), _blend(theme.Colors.accent, 0.75))
+
+
+def test_each_end_mark_is_drawn_in_its_line_s_own_ink(page):
+    band = page.editor.lineage_band()
+    page.goto(0)
+    page.qtbot.wait(20)
+    image = band.grab().toImage()
+    r = PITCH * 0.3
+    lost = band.band_layout().branches[_track_at(page, 6, 8)]                   # lost after frame 6, no daughter: yellow x
+    x, y = band.x_of(lost.last + 0.5), band.y_of(lost.row)
+    assert lost.fate == "lost" and _distance(image.pixelColor(int(x + r * 0.7), int(y - r * 0.7)),
+                                            theme.Colors.track_no_daughter) <= 150
+    present = band.band_layout().branches[_track_at(page, 3, 1)]               # present at the end, linked: a red triangle
+    x, y = band.x_of(present.last + 0.5), band.y_of(present.row)
+    assert present.fate == "present_at_end" and _rgb(image, x - r / 2.0, y - 1) == _blend(link_ink("linked"), 1.0)
+
+
+def test_each_row_s_id_is_in_the_gutter_and_the_picked_one_on_a_selected_chip_with_no_box_over_its_lineage(page):
+    band = page.editor.lineage_band()
+    page.goto(9)
+    track = _track_at(page, 9, 5)                       # cell 5's track (8): a leaf on row 1 of root 2's three rows
+    page.tools.nav.go_to(TP[9], 5, "picked")
+    page.qtbot.waitUntil(lambda: band.picked_track() == track, timeout=5000)
+    page.qtbot.wait(20)
+    image = band.grab().toImage()
+    gutter = band.gutter_right()
+    ids = lc.row_ids(band.band_layout())
+    places = band.id_places()
+    assert set(places) == set(ids.values())
+    for row, other in ids.items():
+        if other != track:
+            assert abs(places[other].right() - (gutter - theme.Spacing.xs)) <= 0.01
+            assert places[other].center().y() == band.y_of(row)
+    chip = band.chip()
+    row = band.band_layout().branches[track].row
+    assert places[track] == chip and chip.right() == gutter and chip.height() == PITCH and chip.center().y() == band.y_of(row)
+    selected = theme.Colors.selected.upper()
+    assert image.pixelColor(int(chip.left()) + 2, int(chip.center().y())).name().upper() == selected
+    inside = (math.ceil(chip.left()), math.ceil(chip.top()))                 # the chip's own top-left pixel
+    assert image.pixelColor(inside[0] + theme.Radii.sm, inside[1]).name().upper() == selected        # its top edge
+    assert image.pixelColor(*inside).name().upper() != selected               # but its corner is rounded off
+    assert any(_distance(image.pixelColor(x, yy), theme.Colors.selected_fg) <= 60
+               for x in range(int(chip.left()), int(chip.right())) for yy in range(int(chip.top()), int(chip.bottom())))
+    assert image.pixelColor(int(chip.left()) - 2, int(chip.center().y())).name().upper() != selected  # a chip, not a strip
+    # no box fill over the picked lineage's rows: on its row before its branch starts, the canvas
+    assert image.pixelColor(int(band.x_of(1)), int(band.y_of(row))).name().upper() == theme.Colors.canvas.upper()
+
+
+def test_the_guides_between_lineages_are_a_light_seam_in_the_card_ink(page):
+    """``card`` is lighter than ``canvas`` in every palette, so the guide reads as a seam; ``border_subtle`` is darker than the
+    canvas in grey, the palette the app starts in, and would draw a groove."""
+    from tests.test_theme_contrast import _luminance
+
+    band = page.editor.lineage_band()
+    page.goto(0)
+    page.qtbot.wait(20)
+    image = band.grab().toImage()
+    _root, first, _rows = band.band_layout().lineages[1]
+    y = int(band.y_of(first - 0.5))
+    found = {image.pixelColor(int(band.x_of(position)), y).name().upper() for position in (3.3, 9.3)}
+    assert found == {theme.Colors.card.upper()}
+    for name in theme.available_themes():
+        theme.apply_theme(name)
+        try:
+            assert _luminance(theme.Colors.card) > _luminance(theme.Colors.canvas), name
+        finally:
+            theme.apply_theme("blue")
 
 
 # ── fold ─────────────────────────────────────────────────────────────────────────────────────────────────────

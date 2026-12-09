@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFontInfo
 from PySide6.QtWidgets import QLabel, QWidget
 
 from review.features.tracking import editor_inspector_view as view
@@ -113,22 +113,40 @@ def test_a_lost_cell_is_a_quiet_button_drawn_with_the_ghosts_dashed_swatch(rig):
                                                    if lab.isVisibleTo(rig.inspector) and lab.objectName() != "CollapsibleSectionTitle"]
 
 
-def test_with_the_inspector_folded_the_key_is_a_caption_line_beside_the_band_key_and_open_it_is_hidden(rig):
-    editor, legend = rig.editor, rig.editor.legend()
+def test_with_the_inspector_folded_the_key_is_a_caption_line_on_the_band_s_head_line_and_open_it_is_hidden(rig):
+    editor, legend, band = rig.editor, rig.editor.legend(), rig.editor.lineage_band()
     assert rig.inspector.is_open() and not legend.isVisibleTo(editor)    # open: the summary is the key
     rig.inspector.set_open(False)
+    editor.resize(1368, 855)                                          # a 1440 x 900 desk's window
+    rig.qtbot.waitUntil(lambda: editor.width() == 1368, timeout=5000)
+    rig.qtbot.wait(20)
     assert legend.isVisibleTo(editor)
-    key = editor._band.key
-    assert legend.parent() is key.parent()                            # in the row the band's key is in, just before it
-    row = legend.parent().layout()
-    assert row.indexOf(legend) + 1 == row.indexOf(key)
+    # on the band's head line, from Spacing.lg past the band's own key to the band's right edge (rows U38, U47)
+    assert legend.parent() is band and legend.geometry() == band.head_widget_rect()
+    assert legend.x() >= band.key_end() + theme.Spacing.lg and legend.geometry().bottom() < band.head_height()
+    assert legend.shown_entries() == legend.entries() and len(legend.entries()) == 4
     rig.goto(6)                                                       # a frame with a ghost: the line keys it too
     rig.ready()
     assert [e.kind for e in legend.entries()][-1] == lc.GHOST
+    assert len(legend.entries()) == 5
+    words = [lab for lab in legend.findChildren(QLabel) if lab.text()]
+    if QFontInfo(words[0].font()).family() == "Inter":
+        # In the app's own font (Inter, bundled) all five fit at 1368: 638 px needed, 643 given (measured)
+        assert legend.shown_entries() == legend.entries()
+    else:
+        # Another machine's fallback font (DejaVu Sans on CI) is wider: what does not fit is named in the tooltip, never lost
+        left_off = [e for e in legend.entries() if e not in legend.shown_entries()]
+        assert all(e.word in legend.toolTip() for e in left_off)
     labels = [lab for lab in legend.findChildren(QLabel) if lab.text() and lab.isVisibleTo(legend)]
     assert labels
     assert len({lab.mapTo(legend, QPoint(0, lab.height() // 2)).y() for lab in labels}) == 1   # one line
     assert all(lab.property("textRole") == "help" for lab in labels)
+    band.set_open(False)                                              # the band folded: the line goes to the frame bar's row
+    bar = editor.frame_bar()
+    assert legend.parent() is bar and bar.layout().indexOf(legend) > bar.layout().indexOf(bar.slider)
+    assert legend.isVisibleTo(editor)
+    band.set_open(True)
+    assert legend.parent() is band and bar.layout().indexOf(legend) == -1 and legend.isVisibleTo(editor)
     rig.inspector.set_open(True)
     assert not legend.isVisibleTo(editor)
 

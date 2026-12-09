@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractButton
+from PySide6.QtWidgets import QAbstractButton, QLabel
 
 from review.features.tracking import editor_header_compute as hc
 from tests.test_tracking_editor_overlays import PALETTE, _ready
@@ -156,17 +156,23 @@ def test_confirm_and_cancel_are_in_the_message_row_beside_the_question_they_answ
 # ── U29: the frame bar ──────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_frame_bar_holds_the_step_buttons_the_slider_and_the_readout_on_one_row_and_the_jumps_and_switch_under_it(page):
+def test_the_frame_bar_is_one_row_of_step_buttons_readout_and_slider_and_its_jumps_stack_under_the_inspector(page):
     bar = page.editor.frame_bar()
     assert isinstance(bar.slider, StyledSlider) and isinstance(bar.auto_switch, ToggleSwitch)
     assert bar.back_button.text() == "" and bar.forward_button.text() == "" and not bar.back_button.isEnabled()
     assert bar.readout_text() == "frame 1 of 12" and bar.slider.maximum() == 11
     page.editor.show()
-    assert isinstance(bar.findChild(OverflowRow), OverflowRow)
-    # the jumps and the switch are on the second row (``jump_row``), wholly under the slider's row, so the slider's row is the
-    # window's width less the step buttons and the readout
-    assert bar.findChild(OverflowRow).parentWidget() is bar.jump_row and bar.auto_switch.parentWidget() is bar.jump_row
-    assert bar.jump_row.geometry().top() >= max(bar.slider.geometry().bottom(), bar.back_button.geometry().bottom())
+    # one row, left to right: the step buttons, the readout, the slider; the readout is the band's gutter, left of the axis
+    row = [bar.back_button, bar.forward_button, bar.findChild(QLabel), bar.slider]
+    lefts = [w.geometry().left() for w in row]
+    assert lefts == sorted(lefts) and len({w.geometry().center().y() // 4 for w in row}) <= 2
+    # the jumps and the switch (``jump_row``) are out of the bar, stacked under the inspector: the label, the buttons, the switch
+    jumps = bar.jump_row
+    assert jumps.parentWidget() is page.editor.body() and not bar.jumps_inline()
+    group = jumps.findChild(OverflowRow)
+    assert group.parentWidget() is jumps and bar.auto_switch.parentWidget() is jumps
+    assert group.geometry().top() >= jumps.findChild(QLabel).geometry().bottom()
+    assert bar.auto_switch.geometry().top() >= group.geometry().bottom()
     assert [page.tools.nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
         "No parent (1)", "No daughter (2)", "Division (3)"]
     bar.forward_button.click()

@@ -3482,7 +3482,7 @@ does not come here: it takes you to the tab that plot came from.
 The rest of Home's tabs are where you *declare* things, rather than read them:
 which cells count, which wells are replicates of each other, what you varied
 across the plate, what to call them, and what ratios to derive. **Import…**, on
-Sample Map beside its layer switch, brings in groups from a JSON file —
+Sample Map beside its layer tabs, brings in groups from a JSON file —
 one saved with a group's **Export**, a `pipeline_info.json`, or an older
 group-definitions file. When the dataset already has groups it asks whether to
 **Add to current groups** (a name already in use gets a suffix) or **Replace
@@ -11891,7 +11891,7 @@ the next step, the plate, its legend, your notes, the counts, Health, Run
 parameters, your work, saved plots and recent datasets, one under another, with
 nothing to scroll sideways for. Long folder paths and dataset names wrap.
 
-**Sample Map** keeps its **Replicates · Variables · Well Labels** switch at the
+**Sample Map** keeps its **Replicates · Variables · Well Labels** tabs at the
 top and scrolls everything under it, one column at the phone's width:
 
 - **Replicates** — the plate as wide as the screen, then **Clear all groups** and

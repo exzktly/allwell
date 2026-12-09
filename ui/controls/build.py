@@ -513,6 +513,12 @@ def build_control(spec: ControlSpec, parent: QWidget | None, *, in_inspector: bo
         adapter = _SegmentedAdapter(w)
         if store is not None:
             adapter.set_options(spec.options_for(store))
+    elif kind == k.TABS:
+        from widgets.view_tabs import ViewTabs
+        w = ViewTabs(parent)
+        adapter = _WidgetAdapter(w)
+        if store is not None:
+            adapter.set_options(spec.options_for(store))
     elif kind == k.CHECKBOX and not inspector_row:
         w = QCheckBox(label, parent)
         adapter = _CheckAdapter(w)

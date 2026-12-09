@@ -1282,7 +1282,8 @@ QToolButton[popupMode="1"]::menu-arrow {{
 QTabBar#HomeSubTabs::tab,
 QTabBar#ImageBrowserSubTabs::tab,
 QTabBar#PlottingSubTabs::tab,
-QTabBar#AutomationSubTabs::tab {{
+QTabBar#AutomationSubTabs::tab,
+QTabBar#ViewTabs::tab {{
     padding: {s.xs}px {s.md}px;
     min-width: 72px;
     color: {c.text_secondary};
@@ -1290,7 +1291,8 @@ QTabBar#AutomationSubTabs::tab {{
 QTabBar#HomeSubTabs::tab:selected,
 QTabBar#ImageBrowserSubTabs::tab:selected,
 QTabBar#PlottingSubTabs::tab:selected,
-QTabBar#AutomationSubTabs::tab:selected {{
+QTabBar#AutomationSubTabs::tab:selected,
+QTabBar#ViewTabs::tab:selected {{
     color: {c.text_primary};
     border-bottom: 2px solid {c.accent};
 }}

@@ -9,6 +9,12 @@ from __future__ import annotations
 
 NOT_SAVED_PREFIX = "Not saved"
 
+#: The kinds of what the editor reports as a toast (row U67), in ``widgets.toast.Toast``'s own words: an edit saved (or
+#: undone, redone), an edit or a click the rules refused, a write that failed, and a plain note (a jump's find, a cancel).
+DONE, REFUSED, FAILED, NOTE = "success", "warn", "danger", "neutral"
+#: How long a report stays on show (ms): long enough to read a two-line sentence.
+REPORT_MS = 5000
+
 #: The View menu button at the toolbar's right end, which holds the two sections below.
 VIEW_TEXT = "View"
 VIEW_TIP = "How the frames are laid out (key V) and how the outlines are colored (key T)."

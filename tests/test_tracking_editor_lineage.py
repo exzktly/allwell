@@ -264,9 +264,9 @@ def _box(widget, editor):
     return QRect(widget.mapTo(editor, widget.rect().topLeft()), widget.size())
 
 
-def test_the_band_and_the_slider_span_the_strip_s_column_and_the_jumps_sit_under_the_inspector(page):
-    """The strip, the band and the frame bar are one column of one width; the slider runs to its right edge; the inspector
-    runs down beside the strip; the jumps and the switch are under the inspector, beside the band and the bar."""
+def test_the_band_and_the_slider_span_the_strip_s_column_and_the_inspector_runs_the_full_height(page):
+    """The strip, the band and the frame bar are one column of one width; the slider runs to its right edge; the inspector runs
+    the body's full height beside them (row U68), its *Jump to* row the last line of its footer."""
     from review.features.tracking import editor_layout_view as lv
 
     editor = page.editor
@@ -282,43 +282,48 @@ def test_the_band_and_the_slider_span_the_strip_s_column_and_the_jumps_sit_under
         band_widget = editor.lineage_band()
         last = band_widget.x_of(len(TP) - 0.5) + band_widget.end_room()
         assert band_widget.width() - 2 <= last <= band_widget.width() + 1, (width, last, band_widget.width())
-        # the inspector (with its fold handle, 8 px) runs down beside the strip and ends with it; the jumps, one to a line so all
-        # three show in 280 px, and the switch fill the band's and the bar's height under it, from the band's top (row U66)
-        assert column.left() > band.right() and column.bottom() == strip.bottom() and column.width() == 280 + 8
-        assert jumps.left() == column.left() + 8 and jumps.top() == band.top() and jumps.right() == column.right()
-        assert jumps.bottom() == bar.bottom()
-        assert editor.frame_bar().auto_switch.isVisibleTo(editor) and not editor.frame_bar().jumps_inline()
+        # the inspector (with its fold handle, 8 px) runs from the strip's top to the bar's bottom
+        assert column.left() == strip.right() + 1 and column.width() == 280 + 8
+        assert (column.top(), column.bottom()) == (strip.top(), bar.bottom()), (width, column, strip, bar)
+        # the jump row is one line, the last of the column, inside it
+        row = editor.frame_bar().jump_row
+        assert not editor.frame_bar().jumps_inline() and row.isVisibleTo(editor)
+        assert jumps.height() == row.sizeHint().height() <= 2 * theme.Metrics.control_h
+        assert column.left() + 8 <= jumps.left() and jumps.right() <= column.right()
+        assert column.bottom() - jumps.bottom() == theme.Spacing.sm                 # the footer's own margin under it
         for kind in ("no_parent", "no_daughter", "division"):
-            button = _box(page.tools.nav.jump_button(kind), editor)
-            assert column.left() <= button.left() and button.right() <= column.right()
-        assert editor.body().jumps_place() == lv.UNDER_INSPECTOR
+            button = page.tools.nav.jump_button(kind)
+            if button.isVisibleTo(editor):
+                box = _box(button, editor)
+                assert jumps.left() <= box.left() and box.right() <= jumps.right()
 
 
-def test_with_the_inspector_folded_the_strip_takes_its_room_and_the_band_bar_and_jumps_keep_theirs(page):
+def test_with_the_inspector_folded_the_strip_band_and_bar_take_its_room_and_the_jumps_go_to_the_bar(page):
     from review.features.tracking import editor_layout_view as lv
 
     editor = page.editor
     band_before = _box(editor.lineage_band(), editor)
+    bar = editor.frame_bar()
     try:
         editor.cell_inspector.set_open(False)
-        page.qtbot.waitUntil(lambda: editor.body().jumps_place() == lv.BESIDE_BAND, timeout=5000)
+        page.qtbot.waitUntil(lambda: bar.jumps_inline(), timeout=5000)
         page.qtbot.wait(20)
         strip, band, column = _box(editor.strip(), editor), _box(editor.lineage_band(), editor), _box(
             editor.findChild(lv.InspectorColumn, lv.INSPECTOR_COLUMN_NAME), editor)
-        jumps = _box(editor.frame_bar().jump_row, editor)
-        assert band == band_before                                                  # the axis keeps its width
-        assert strip.right() > band.right() + 200 and column.left() > strip.right() and column.bottom() <= strip.bottom()
-        assert jumps.left() > band.right() and jumps.top() >= band.top() and jumps.width() == 280
-        # the band folded too: no room beside the bar for three lines, so the jumps go on the bar's own row
-        editor.lineage_band().set_open(False)
-        page.qtbot.waitUntil(lambda: editor.body().jumps_place() == lv.INLINE, timeout=5000)
-        bar = editor.frame_bar()
-        assert bar.jumps_inline() and bar.jump_row.parentWidget() is bar
+        assert column.width() == 8 and column.left() == strip.right() + 1
+        assert band.left() == strip.left() and band.right() == strip.right() == band_before.right() + 280
+        # the jumps are on the bar's own line, right of the slider, never out of sight
+        assert bar.jump_row.parentWidget() is bar and bar.jump_row.isVisibleTo(editor)
         assert _box(bar.jump_row, editor).left() > _box(bar.slider, editor).right()
+        # the band folded too: the jumps stay there
+        editor.lineage_band().set_open(False)
+        page.qtbot.wait(20)
+        assert bar.jumps_inline() and bar.jump_row.isVisibleTo(editor)
     finally:
         editor.lineage_band().set_open(True)
         editor.cell_inspector.set_open(True)
-    page.qtbot.waitUntil(lambda: editor.body().jumps_place() == lv.UNDER_INSPECTOR, timeout=5000)
+    page.qtbot.waitUntil(lambda: not bar.jumps_inline(), timeout=5000)
+    assert bar.jump_row.parentWidget() is editor.cell_inspector.footer()
 
 
 # ── the head line, the time axis at the foot, and the rows' look (row U38, with the user's decisions) ────────

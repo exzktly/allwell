@@ -1,5 +1,5 @@
-"""Rows U57, U58 and U66: the editor's minimum size and the strip's centring, a key hint and Undo / Redo that look disabled when
-they are, the band's chip and rows, and the inspector column's foot, through the real editor on J13's tracked dataset
+"""Rows U57, U58, U66 and U68: the editor's minimum size and the strip's centring, a key hint, a tool's key letter and Undo / Redo
+that look disabled when they are, the band's chip and rows, and the inspector column's height, through the real editor on J13's tracked dataset
 (``tests/test_tracking_editor_tools.py`` has the script of the cells).
 
 Cell 3 at ``02h30m`` (index 5) is on track 6, which divides at index 8 into 5 and 6: a divided track, whose chip used to sit
@@ -70,8 +70,8 @@ def test_a_key_hint_follows_its_button(qtbot):
     assert hint.isEnabled()
 
 
-def _ink(icon: QIcon, mode) -> str:
-    image = icon.pixmap(QSize(14, 14), 1.0, mode).toImage()
+def _ink(icon: QIcon, mode, side: int) -> str:
+    image = icon.pixmap(QSize(side, side), 1.0, mode).toImage()
     best = None
     for y in range(image.height()):
         for x in range(image.width()):
@@ -83,11 +83,48 @@ def _ink(icon: QIcon, mode) -> str:
 
 
 def test_a_disabled_undo_is_drawn_in_the_quiet_ink(qtbot, tmp_path):
+    """Read after the window is shown, because the toolbar's icon buttons draw their glyph again on every show (the merge of
+    U58 with U65's ``IconButton`` lost the quiet inks exactly there); at the button's own icon size."""
     page = Page(qtbot, tmp_path)
-    undo = page.tools._undo
-    assert not undo.isEnabled()                                     # nothing done yet
-    assert _ink(undo.icon(), QIcon.Disabled) == QColor(theme.Colors.border_strong).name().upper()
-    assert _ink(undo.icon(), QIcon.Normal) == QColor(theme.Colors.text_primary).name().upper()
+    _ready(page, 4)
+    for name in ("Undo", "Redo"):
+        button = page.tools.button(name)
+        assert not button.isEnabled()                                   # nothing done yet
+        side = button.iconSize().width()
+        assert _ink(button.icon(), QIcon.Disabled, side) == QColor(theme.Colors.border_strong).name().upper(), name
+        assert _ink(button.icon(), QIcon.Normal, side) == QColor(theme.Colors.text_primary).name().upper(), name
+
+
+def test_a_disabled_tool_s_key_letter_dims_with_it(qtbot, tmp_path, qapp):
+    """Row U58 for the key letters drawn inside the segments (U44): with the mask tools disabled (no raw images), each one's
+    letter is drawn in ``border_strong``, quieter than its own disabled name, while an enabled tool's is ``text_disabled``."""
+    from review.features.tracking import editor_toolbar_view as tv
+
+    qapp.setStyleSheet(theme.qss())
+    try:
+        page = Page(qtbot, tmp_path)
+        page.editor.resize(1368, 855)
+        _ready(page, 4)
+        tools = page.tools
+        tools.mask_reason = "The raw images are not on this machine."
+        tools._sync_buttons()
+        qtbot.wait(20)
+        for name, enabled in (("Draw", False), ("Link", True)):
+            segment = tools.button(name)
+            assert segment.isEnabled() is enabled
+            image = segment.grab().toImage()
+            box = segment.key_rect()
+            dpr = image.devicePixelRatio()
+            inked = [image.pixelColor(int(x * dpr), int(y * dpr)) for x in range(int(box.left()), int(box.right()))
+                     for y in range(segment.height())]
+            ground = image.pixelColor(1, int(segment.height() * dpr / 2))
+            far = max(inked, key=lambda c: abs(c.lightness() - ground.lightness()))
+            want = QColor(tv.key_ink(enabled))
+            assert max(abs(far.red() - want.red()), abs(far.green() - want.green()), abs(far.blue() - want.blue())) <= 24, \
+                (name, far.name(), want.name())
+        assert tv.key_ink(False) == theme.Colors.border_strong and tv.key_ink(True) == theme.Colors.text_disabled
+    finally:
+        qapp.setStyleSheet("")
 
 
 # ── U66: the band's chip and rows, and the inspector's foot ─────────────────────────────────────────────────────────────
@@ -126,11 +163,15 @@ def test_the_band_scrolls_by_whole_rows(qtbot, tmp_path):
     assert bar.value() % PITCH == 0, (bar.value(), PITCH)
 
 
-def test_the_inspector_column_ends_with_the_strip(qtbot, tmp_path):
+def test_the_inspector_column_runs_the_full_height_of_the_body(qtbot, tmp_path):
+    """Row U68 reverses U66's "the inspector ends with the strip": the column runs from the strip's top to the frame bar's
+    bottom, as the Properties sidebar runs its window's height."""
     page = Page(qtbot, tmp_path)
     page.editor.resize(1368, 855)
     _ready(page, 5)
     page.tools.nav.go_to(TP[5], 3, "")
     qtbot.wait(100)
     column = page.editor.inspector_slot().parentWidget()
-    assert _bottom(page, column) == _bottom(page, page.editor.strip())
+    assert _bottom(page, column) == _bottom(page, page.editor.frame_bar())
+    assert column.mapTo(page.editor, column.rect().topLeft()).y() == page.editor.strip().mapTo(page.editor,
+                                                                                                page.editor.strip().rect().topLeft()).y()

@@ -8,8 +8,9 @@ tools module (``editor_tools_view``) keeps one armed at a time, as it did with s
 
 :class:`ToolSegment` draws itself: its name in the label size, and its key letter inside its own right padding in the
 number role's font and the disabled ink (U44), so the key reads as part of the button and not as a second, disabled
-button beside it. An armed segment takes the selected look the app's switches use, the ``selected`` fill with an
-``accent`` edge (U43), never a solid accent fill: the armed tool is announced by the message line and the cursor too, and a
+button beside it; on a disabled segment (the mask tools without the raw images) the letter takes the quieter
+``border_strong``, so it dims with its button (U58, :func:`key_ink`). The editor builds no ``KbdHint``. An armed segment takes the selected look the app's switches use, the ``selected`` fill with an
+``accent`` edge (U43), never a solid accent fill: the armed tool is announced by the notice over the middle frame and the cursor too, and a
 full accent fill was the brightest object on the screen, brighter than the cells.
 
 :class:`FoldHandle` is a thin strip on a panel's own edge that folds the panel and opens it again (U65): the inspector's on
@@ -53,6 +54,25 @@ def _frame_pad() -> int:
     return theme.Metrics.hairline + theme.Spacing.xs // 2
 
 
+def _painter_fonts(base: QFont) -> tuple[QFont, QFont]:
+    """A segment's two painter fonts, for text it paints itself in ``paintEvent`` (no label is built, so the text roles cannot
+    reach it): its name in the label size at medium weight, and its key letter in the mono caption face."""
+    name = QFont(base)
+    name.setPixelSize(theme.Typography.small_size)
+    name.setWeight(QFont.Medium)
+    key = QFont(theme.Typography.family_mono)
+    key.setStyleHint(QFont.Monospace)
+    key.setPixelSize(theme.Typography.caption_size)
+    return name, key
+
+
+def key_ink(enabled: bool) -> str:
+    """The ink a segment's key letter is drawn in: ``text_disabled`` beside an enabled name, and the quieter ``border_strong``
+    on a disabled segment, so the letter dims with its button and never reads brighter than the disabled name beside it
+    (row U58, which measured a key hint at 5.39 : 1 beside a 3.51 : 1 disabled label)."""
+    return theme.Colors.text_disabled if enabled else theme.Colors.border_strong
+
+
 class ToolSegment(QToolButton):
     """One tool of a :class:`ToolCluster`: checkable, its name and its key letter drawn inside it (module docstring)."""
 
@@ -67,12 +87,7 @@ class ToolSegment(QToolButton):
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self._key = key
         self._key_shown = True
-        self._font = QFont(self.font())
-        self._font.setPixelSize(theme.Typography.small_size)
-        self._font.setWeight(QFont.Medium)
-        self._key_font = QFont(theme.Typography.family_mono)
-        self._key_font.setStyleHint(QFont.Monospace)
-        self._key_font.setPixelSize(theme.Typography.caption_size)
+        self._font, self._key_font = _painter_fonts(self.font())
         self.setFixedHeight(theme.Metrics.control_h - 2 * _frame_pad())
 
     def key(self) -> str:
@@ -136,7 +151,7 @@ class ToolSegment(QToolButton):
         painter.drawText(self.text_rect(), Qt.AlignVCenter | Qt.AlignLeft, self.text())
         if self._key_shown:
             painter.setFont(self._key_font)
-            painter.setPen(QColor(c.text_disabled))
+            painter.setPen(QColor(key_ink(enabled)))
             painter.drawText(self.key_rect(), Qt.AlignVCenter | Qt.AlignRight, self._key)
         painter.end()
 

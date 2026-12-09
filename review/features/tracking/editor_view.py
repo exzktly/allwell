@@ -84,6 +84,7 @@ from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.viewer_view import link_ink, popup_channels
 from ui import buttons, theme
 from widgets import notice as notices
+from widgets.toast import Toast
 from widgets.elided_label import ElidedLabel
 
 log = logging.getLogger(__name__)
@@ -111,8 +112,6 @@ NOTICE_NAME = "TrackEditorNotice"
 MIDDLE_BLANK_NAME = "TrackEditorMiddleBlank"
 #: The notice's lines: always this tall, whatever it says (row U45).
 NOTICE_LINES = 2
-#: What the notice says with no tool armed and nothing to report.
-IDLE_WORDS = "Arm a tool to edit (its key is beside it), or hover a cell to read it in the inspector."
 ENTRY_KEY = "_tr_viewer_edit_btn"
 ENTRY_TEXT = "Edit in All-Well…"
 ENTRY_TIP = "Open this field in the editor, at this frame"
@@ -410,7 +409,10 @@ class TrackEditor(QDialog):
         self._onion_rgba: np.ndarray | None = None
         self._rubber_target: tuple[str, int] | None = None
         self._gaps: set[str] = set()
-        self._message = ""
+        self._prompt = ""                     # the notice's words (row U67)
+        self._said = ""                       # the last sentence said, in the notice or a toast
+        self._last_report: tuple[str, str] | None = None
+        self._toast: Toast | None = None
         self._build()
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
@@ -437,10 +439,11 @@ class TrackEditor(QDialog):
         QHBoxLayout(self._tool_row).setContentsMargins(0, 0, 0, 0)
         self._header.set_tools(self._tool_row)
         # The notice over the middle frame: what the tools want next, and the one Confirm of a question waiting (row U45).
-        self._notice = notices.Notice(text=IDLE_WORDS, parent=self, action_text="Confirm")
+        self._notice = notices.Notice(text="", parent=self, action_text="Confirm")
         self._notice.setObjectName(NOTICE_NAME)
         self._notice.set_line_limit(NOTICE_LINES)
         self._notice.set_action_visible(False)
+        self._notice.hide()                           # shown only while a tool is armed or a question waits (row U67)
         self._note = QLabel("", self)
         self._note.setWordWrap(True)
         self._note.setProperty("textRole", "help")
@@ -521,11 +524,17 @@ class TrackEditor(QDialog):
         self._band.openChanged.connect(self._home_legend)
         self._legend.setVisible(not inspector.is_open())
         inspector.openChanged.connect(lambda shown: self._legend.setVisible(not shown))
+        # The Jump to row: in the inspector's footer while it is open, at the frame bar's end while it is folded (row U68).
+        self._home_jumps(inspector.is_open())
+        inspector.openChanged.connect(self._home_jumps)
         self._rubber = _RubberBand(self)
         self._rubber.setGeometry(self.rect())
         self._rubber.raise_()
         self._keys = EditorKeys(self)                 # the editor's keys wherever the focus is in this window (row U55)
         self.inspectionChanged.connect(self._keys.order_soon)
+        # The window opens with the keyboard on the picture, not on the first control Tab reaches (a focus ring on Draw read
+        # as a tool half armed).
+        self._canvas.setFocus(Qt.OtherFocusReason)
 
     def showEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().showEvent(event)
@@ -548,36 +557,73 @@ class TrackEditor(QDialog):
         return self._tools
 
     def set_message(self, text: str) -> None:
-        """Say what the tools want next, or why an edit was not saved, in the notice (``""``: the armed tool's hint, or the
-        idle words)."""
-        self._message = text
+        """Say what the armed tool wants next, or the question that waits, in the notice over the middle frame (``""``: the
+        armed tool's own hint). What already happened is :meth:`report`'s (row U67)."""
+        self._prompt = text
+        self._said = text
         self._show_notice()
 
+    def clear_prompt(self) -> None:
+        """What was half done was dropped or finished: the notice goes back to the armed tool's own hint."""
+        if self._prompt:
+            self._prompt = ""
+            self._show_notice()
+
+    def report(self, text: str, kind: str = hc.NOTE) -> None:
+        """Say what already happened, an edit saved, refused or failed, a jump's find, as a toast at the window's foot (row
+        U67), of *kind* (``editor_header_compute``'s ``DONE``, ``REFUSED``, ``FAILED``, ``NOTE``)."""
+        self._said = text
+        self._last_report = (text, kind)
+        if not text:
+            return
+        if self._toast is not None and shiboken6.isValid(self._toast):
+            self._toast.close()
+        self._toast = Toast.show_message(self, text, kind=kind, msec=hc.REPORT_MS)
+
     def message_text(self) -> str:
-        return self._message
+        """The last sentence the editor said, in the notice or in a toast."""
+        return self._said
+
+    def last_report(self) -> tuple[str, str] | None:
+        """``(text, kind)`` of the last toast the editor showed, or ``None``."""
+        return self._last_report
+
+    def toast(self) -> Toast | None:
+        """The toast on show (or last shown), or ``None``."""
+        return self._toast if self._toast is not None and shiboken6.isValid(self._toast) else None
 
     def notice(self) -> notices.Notice:
-        """The notice over the middle frame (row U45)."""
+        """The notice over the middle frame (rows U45, U67)."""
         return self._notice
+
+    def notice_text(self) -> str | None:
+        """What the notice says while it shows, else ``None``."""
+        return self._notice.shown_text() if self._notice.isVisibleTo(self) else None
 
     def notice_waiting(self, waiting: bool) -> None:
         """A question waits for its *Confirm* (``True``) or none does: the notice offers its button and takes its tone."""
         self._notice.set_action_visible(waiting)
         self._show_notice()
 
+    def notice_wanted(self) -> bool:
+        """Whether the notice shows: while a tool is armed or a question waits (row U67)."""
+        tools = getattr(self, "_tools", None)
+        return tools is not None and (tools.tool is not None or tools.waiting())
+
     def _show_notice(self) -> None:
         tools = getattr(self, "_tools", None)
-        waiting = tools is not None and tools.waiting()
-        text = self._message or (tools._prompt() if tools is not None else "") or IDLE_WORDS
-        if waiting:
-            severity = notices.ATTENTION
-        elif hc.is_refusal(text):
-            severity = notices.FAILURE
+        wanted = self.notice_wanted()
+        if wanted:
+            waiting = tools.waiting()
+            severity = notices.ATTENTION if waiting else notices.INFORMATION
+            if self._notice.severity() != severity:
+                self._notice.setSeverity(severity)
+            self._notice.setMessage("", self._prompt or tools._prompt())
         else:
-            severity = notices.INFORMATION
-        if self._notice.severity() != severity:
-            self._notice.setSeverity(severity)
-        self._notice.setMessage("", text)
+            self._prompt = ""
+        if self._notice.isHidden() == wanted:
+            self._notice.setVisible(wanted)
+            self._strip.relayout()                   # the pictures take the notice's height back, or give it up
 
     def merge_sentence(self) -> str:
         """What a Merge waiting for its confirmation does, from the links as they are: the cells it merges, into which, and
@@ -618,6 +664,17 @@ class TrackEditor(QDialog):
             self._band.mount_in_head(None)
             self._frame_bar.set_trailing(self._legend)
         self._legend.setVisible(self.legend_wanted())
+
+    def _home_jumps(self, inspector_open: bool) -> None:
+        """The *Jump to* row's place (row U68): the inspector's footer while the inspector is open, the frame bar's line while it
+        is folded, so the jumps are always on show."""
+        inspector, bar = self.cell_inspector, self._frame_bar
+        if inspector_open:
+            bar.set_jumps_inline(False)
+            inspector.set_footer_row(bar.jump_row)
+        else:
+            inspector.take_footer_row()
+            bar.set_jumps_inline(True)
 
     def legend_wanted(self) -> bool:
         """Whether the caption-line key is meant to show: while the cell inspector is folded (its summary keys the colors)."""

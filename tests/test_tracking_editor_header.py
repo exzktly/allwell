@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractButton, QLabel, QWidget
+from PySide6.QtWidgets import QAbstractButton, QLabel
 
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.editor_header_view import words_of
@@ -66,7 +66,7 @@ def test_a_refused_edit_turns_the_save_chip_to_failure_until_an_edit_is_saved(pa
     page.tool("Erase cell")
     page.cell(2, 2)                                                # no cell there: not a write at all
     assert header.save_text() == "No edits yet"
-    page.tools._say("Not saved: the disk is full.")
+    page.tools._report("Not saved: the disk is full.", hc.FAILED)      # a failed write is reported, never prompted (row U67)
     assert (header.save_text(), header.save_tone()) == ("Last edit not saved", "failure")
     page.tool("Cut")
     page.cell(20, 12)
@@ -151,7 +151,7 @@ def test_confirm_is_the_notice_s_one_button_beside_the_question_it_answers_and_e
 # ── U29: the frame bar ──────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_frame_bar_is_one_row_of_step_buttons_readout_and_slider_and_its_jumps_stack_under_the_inspector(page):
+def test_the_frame_bar_is_one_row_of_step_buttons_readout_and_slider_and_its_jumps_are_in_the_inspector_s_footer(page):
     bar = page.editor.frame_bar()
     assert isinstance(bar.slider, StyledSlider) and isinstance(bar.auto_switch, ToggleSwitch)
     assert bar.back_button.text() == "" and bar.forward_button.text() == "" and not bar.back_button.isEnabled()
@@ -161,19 +161,12 @@ def test_the_frame_bar_is_one_row_of_step_buttons_readout_and_slider_and_its_jum
     row = [bar.back_button, bar.forward_button, bar.findChild(QLabel), bar.slider]
     lefts = [w.geometry().left() for w in row]
     assert lefts == sorted(lefts) and len({w.geometry().center().y() // 4 for w in row}) <= 2
-    # the jumps and the switch (``jump_row``) are out of the bar, stacked under the inspector: the label, the buttons, the switch
+    # the switch, the words and the jumps (``jump_row``) are one OverflowRow line in the open inspector's footer (row U68)
     jumps = bar.jump_row
-    assert jumps.parentWidget() is page.editor.body() and not bar.jumps_inline()
-    group = jumps.findChild(OverflowRow)
-    assert group.parentWidget() is jumps and bar.auto_switch.parentWidget() is jumps
-    # stacked, the jumps are one to a line (row U66: all three show in 280 px), under the label and above the switch
-    stack = jumps.findChild(QWidget, "TrackEditorJumpStack")
-    assert stack.isVisibleTo(jumps) and not group.isVisibleTo(jumps)
-    assert stack.geometry().top() >= jumps.findChild(QLabel).geometry().bottom()
-    assert bar.auto_switch.geometry().top() >= stack.geometry().bottom()
-    tops = [page.tools.nav.jump_button(k).mapTo(jumps, page.tools.nav.jump_button(k).rect().topLeft()).y()
-            for k in ("no_parent", "no_daughter", "division")]
-    assert tops == sorted(tops) and len(set(tops)) == 3
+    assert isinstance(jumps, OverflowRow) and not bar.jumps_inline()
+    assert jumps.parentWidget() is page.editor.cell_inspector.footer()
+    assert jumps.items()[:2] == [bar.auto_switch, jumps.findChild(QLabel)] and jumps.findChild(QLabel).text() == "Jump to"
+    assert jumps.items()[2:] == [page.tools.nav.jump_button(k) for k in ("no_parent", "no_daughter", "division")]
     assert [page.tools.nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
         "No parent · 1", "No daughter · 3", "Division · 2"]
     bar.forward_button.click()

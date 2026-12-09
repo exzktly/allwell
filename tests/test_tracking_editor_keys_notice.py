@@ -31,7 +31,8 @@ def _override_pending(page) -> None:
     """At frame 5 (``02h30m``) with *Link* armed: pick cell 3, then click cell 4 of the previous frame, which would cut cell 3's
     link to its parent 3 (the editor asks before it does)."""
     page.goto(5)
-    page.tool("Link")
+    if page.tools.tool != "Link":
+        page.tool("Link")
     page.cell(20, 12)
     view = page.editor.pane(sc.PREVIOUS).view()
     page.qtbot.mouseClick(view.viewport(), Qt.LeftButton, pos=view.mapFromScene(QPointF(12.5, 30.5)))
@@ -76,10 +77,12 @@ def test_esc_cancels_a_pending_link_and_keeps_the_window(qtbot, tmp_path):
 
 def test_the_middle_frame_does_not_move_while_a_link_waits_and_after(qtbot, tmp_path):
     """The sequence that moved it: a two-line sentence and a long neighbour caption (a link waiting to be confirmed), then
-    one-line ones. The canvas is the same rectangle before, during and after."""
+    one-line ones. With *Link* armed throughout, the notice shows throughout (row U67), so the canvas is the same rectangle
+    before, during and after."""
     page = Page(qtbot, tmp_path)
     _ready(page)
     page.goto(5)
+    page.tool("Link")
     qtbot.wait(50)
     before = _geometry(page, page.canvas)
     _override_pending(page)
@@ -197,6 +200,9 @@ def test_the_step_buttons_name_their_keys(qtbot, tmp_path):
 
 
 def test_jump_buttons_count_the_field_and_name_their_key(qtbot, tmp_path):
+    """Each jump names its kind and the field's count; its key is at the end of its tooltip, never in a key box beside it
+    (row U44: the editor builds no ``KbdHint``). In the inspector's 280 px footer (row U68) a jump is on the line or, when the
+    line has no room for it, an entry of the row's ⋯ with the same words and tooltip; every jump is one or the other."""
     page = Page(qtbot, tmp_path)
     page.editor.resize(1368, 855)
     _ready(page, 4)
@@ -204,14 +210,20 @@ def test_jump_buttons_count_the_field_and_name_their_key(qtbot, tmp_path):
     assert [nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
         "No parent · 1", "No daughter · 3", "Division · 2"]     # 9 is born late; 7, 8 and 9 end early; 2 and 3 divide
     division = nav.jump_button("division")
-    assert "2 in this field. Key: 3." in division.toolTip()
-    hints = [h.text() for h in division.parentWidget().findChildren(KbdHint)]
-    assert hints == ["3"]
+    assert division.toolTip().endswith("2 in this field. Key: 3.")
+    assert page.editor.findChildren(KbdHint) == []
+    row = page.editor.frame_bar().jump_row
+    row.fit()
+    row.menu.aboutToShow.emit()
+    entries = {a.text(): a.toolTip() for a in row.menu.actions()}
     for kind in ("no_parent", "no_daughter", "division"):
         button = nav.jump_button(kind)
-        assert button.isVisibleTo(page.editor), kind
-        right = button.mapTo(page.editor, button.rect().topRight()).x()
-        assert right <= page.editor.width(), (kind, right)
+        if button.isVisibleTo(page.editor):
+            right = button.mapTo(page.editor, button.rect().topRight()).x()
+            assert right <= page.editor.width(), (kind, right)
+            assert button.text() not in entries
+        else:
+            assert entries.get(button.text()) == button.toolTip(), (kind, entries)
 
 
 # ── U59: a missing neighbour says so once ──────────────────────────────────────────────────────────────────────────────
@@ -240,7 +252,7 @@ def test_stepping_across_a_gap_shows_the_gap_frame(qtbot, tmp_path):
     qtbot.waitUntil(lambda: editor.shown_timepoint() == "03h00m", timeout=10000)
     qtbot.waitUntil(lambda: editor.middle_blank_text() is not None, timeout=10000)
     assert editor.middle_blank_text() == "No segmentation at 03h00m"
-    assert editor.position_text() == "frame 7 of 12"
+    assert editor.position_text() == "03h00m · 7 / 12"                     # the readout's words (row U46): frame 7 of 12
     assert editor.mask() is None
     page.goto(7)
     previous = editor.pane(sc.PREVIOUS)

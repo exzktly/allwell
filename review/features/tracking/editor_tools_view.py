@@ -16,7 +16,7 @@ made only by the *Link* tool.
 
 **Every operation is previewed before it is saved** (row U5). :meth:`EditorTools._commit` is the one place an operation
 leaves this module: it asks the controller what the operation would do (``preview_mask_ops`` / ``preview_track_ops``), and
-if the preview does not apply it, shows the reason in the editor's message line and writes nothing; only an applied preview
+if the preview does not apply it, shows the reason in a toast and writes nothing; only an applied preview
 goes on to ``apply_mask_ops`` / ``apply_track_ops``. While a polygon is being drawn it is previewed in the picture too, with
 the pixels it would take and the cells it would empty (decision D2).
 
@@ -36,7 +36,7 @@ holds; after a saved Link, :meth:`EditorTools._advance` steps on and picks the l
 them again; the history is this window's, per field, and starts empty.
 
 **The raw images** (decision D11): without ``in/<WELL>.zip`` the four mask tools are disabled, the reason their tooltip
-and the editor's note; the track tools still work.
+and, when one is asked for by its key, a toast; the track tools still work.
 """
 
 from __future__ import annotations
@@ -85,22 +85,6 @@ class _Pending:
     target: tuple[str, str, int]
     frame: str | None
     former: tuple[str, str, int] | None = None
-
-
-#: The glyphs of Undo and Redo (``widgets/icons.py``).
-UNDO_GLYPH, REDO_GLYPH = "rotate-ccw", "rotate-cw"
-#: Their size, the one `ui.buttons.set_icon` draws every icon button's glyph at.
-ICON_SIZE = 14
-
-
-def quiet_when_disabled(button, glyph: str) -> None:
-    """Draw icon button *button*'s glyph in the primary text ink while it can be pressed and in ``border_strong`` while it
-    cannot, so a disabled Undo or Redo differs from an enabled one by far more than a tint (row U58: the theme's own icon
-    inks gave 7.48 : 1 against 4.87 : 1 on the header's ground)."""
-    from widgets import icons
-
-    button.setIcon(icons.make_icon(glyph, ICON_SIZE, normal="text_primary", active="text_primary",
-                                   disabled="border_strong", dpr=button.devicePixelRatioF() or 1.0))
 
 
 def _rgba(mask: np.ndarray, ink: str, alpha: int) -> np.ndarray:
@@ -167,8 +151,6 @@ class EditorTools:
         self._undo, self._redo = editor.header().undo_button, editor.header().redo_button
         self._undo.clicked.connect(lambda _c=False: self.undo())
         self._redo.clicked.connect(lambda _c=False: self.redo())
-        for button, glyph in ((self._undo, UNDO_GLYPH), (self._redo, REDO_GLYPH)):
-            quiet_when_disabled(button, glyph)
         # The notice's one button confirms whatever waits: a Merge, a Swap or a Link that would break a link (row U45).
         self._confirm = editor.notice().action_button()
         self._confirm.setObjectName(CONFIRM_NAME)
@@ -257,11 +239,11 @@ class EditorTools:
         return Path(data_dir) if data_dir else None
 
     def _dataset_moved(self) -> bool:
-        """Whether the dataset now loaded is not the one this field was opened on. Said in the message line; nothing is
+        """Whether the dataset now loaded is not the one this field was opened on. Said in a toast; nothing is
         written. The window is closed by the dataset load itself, so this is the second line of defence."""
         if self._current_dir() == self._data_dir:
             return False
-        self._say("Not saved: the dataset changed since this field was opened. Open the field again.")
+        self._report("Not saved: the dataset changed since this field was opened. Open the field again.", hc.REFUSED)
         return True
 
     def refresh_availability(self) -> None:
@@ -293,7 +275,7 @@ class EditorTools:
     def select(self, tool: str | None) -> None:
         """Arm *tool* (``None``: none). Only one is armed at a time."""
         if tool is not None and not self._buttons[tool].isEnabled():
-            self._say(self._buttons[tool].toolTip())
+            self._report(self._buttons[tool].toolTip(), hc.REFUSED)
             return
         if tool is None:
             if self.tool is not None:
@@ -331,10 +313,15 @@ class EditorTools:
         }.get(self.tool or "", "")
 
     def _say(self, text: str) -> None:
+        """The armed tool's next step, or the question that waits: the notice over the middle frame (row U67)."""
+        self._editor.set_message(text)
+
+    def _report(self, text: str, kind: str = hc.NOTE) -> None:
+        """What already happened: a toast of *kind* (row U67). A refusal to save marks the save chip."""
         if hc.is_refusal(text):
             self._refused = True
             self._sync_buttons()
-        self._editor.set_message(text)
+        self._editor.report(text, kind)
 
     # ── the canvas's events ─────────────────────────────────────────────────────────────────────────────────
 
@@ -344,7 +331,7 @@ class EditorTools:
             return False
         mask = self._editor.mask()
         if mask is None or self._editor.shown_timepoint() is None:
-            self._say("There is no frame to edit here.")
+            self._report("There is no frame to edit here.", hc.REFUSED)
             return True
         self.nav.clear_focus()
         if self._pending is not None and self._answers_pending(self._cell(self._editor.shown_timepoint(), tc.cell_at(mask, scene.x(), scene.y()))):
@@ -355,7 +342,7 @@ class EditorTools:
                 return True
             vertex = tc.snap_vertex(scene.x(), scene.y(), *mask.shape)
             if vertex is None:
-                self._say("That point is off the picture.")
+                self._report("That point is off the picture.", hc.REFUSED)
             else:
                 self._add_vertex(vertex)
             return True
@@ -365,7 +352,7 @@ class EditorTools:
             if ghost:
                 self._ghost_press(ghost)
                 return True
-            self._say("There is no cell there.")
+            self._report("There is no cell there.", hc.REFUSED)
             return True
         self._picked(label)
         return True
@@ -375,7 +362,7 @@ class EditorTools:
         ghost's cell becomes its parent (the operation a click in the previous pane writes)."""
         picked, previous = self.link_child, self._editor.neighbour_timepoints()[0]
         if picked is None or picked[1] != self._editor.shown_timepoint() or previous is None:
-            self._say("Link: click a cell in this frame first, then the dashed outline of the cell it came from.")
+            self._report("Link: click a cell in this frame first, then the dashed outline of the cell it came from.", hc.REFUSED)
             return
         parent, child = strip_compute.link_cells(strip_compute.PREVIOUS, picked, self._cell(previous, ghost))
         self._link_commit(parent, child, parent)
@@ -393,7 +380,7 @@ class EditorTools:
         if self.sketch.closable():
             self._close()
         else:
-            self._say("A cell needs at least three points.")
+            self._report("A cell needs at least three points.", hc.REFUSED)
         return True
 
     def key(self, event) -> bool:
@@ -419,7 +406,8 @@ class EditorTools:
             if self._in_progress():
                 was_pending = self._pending is not None
                 self.cancel()
-                self._say("Link cancelled: nothing was written." if was_pending else self._prompt())
+                if was_pending:
+                    self._report("Link cancelled: nothing was written.")
             elif self.tool is not None:
                 self.select(None)
                 self._say("")
@@ -429,7 +417,7 @@ class EditorTools:
                 if self.sketch.closable():
                     self._close()
                 else:
-                    self._say("A cell needs at least three points.")
+                    self._report("A cell needs at least three points.", hc.REFUSED)
                 return True
             if self.tool == tc.MERGE and self.picks:
                 self._merge()
@@ -469,6 +457,7 @@ class EditorTools:
         self._sync_confirm()
         self._show_sketch()
         self._show_picks()
+        self._editor.clear_prompt()
 
     def _on_frame(self, timepoint: str) -> None:
         """A frame was drawn: what was half done on another frame is dropped (labels and vertices belong to one frame);
@@ -481,7 +470,6 @@ class EditorTools:
         if self.tool in (tc.DRAW, tc.REDRAW, tc.MERGE, tc.SWAP) and self._in_progress() and self._frame_tp not in (None, timepoint):
             self.cancel()
             note = "Stepping to another frame cancelled what was half done."
-            self._say(note)
         self.nav.on_frame(timepoint, note)
         self._show_picks()
         self._show_sketch()
@@ -635,11 +623,16 @@ class EditorTools:
         if self.link_child is None:
             self.link_child = self._cell(tp, label)
             self._show_picks()
-            self._say(f"Cell {label} at {tp} is picked. Click its parent in the previous frame or its daughter in the next, "
-                      "or step to an earlier frame and click its parent there.")
+            self._say(self._child_prompt(label, tp))
             return
         clicked = self._cell(tp, label)
         self._link_commit(clicked, self.link_child, clicked)
+
+    @staticmethod
+    def _child_prompt(label: int, tp: str) -> str:
+        """The notice while a *Link* has its child picked: what to click next."""
+        return (f"Cell {label} at {tp} is picked. Click its parent in the previous frame or its daughter in the next, "
+                "or step to an earlier frame and click its parent there.")
 
     def neighbour_press(self, side: str, scene: QPointF) -> None:
         """A press in the neighbouring pane *side* (a frame that is only read). Every tool but *Link* is refused and says
@@ -647,17 +640,17 @@ class EditorTools:
         daughter in the next (``strip_compute.link_cells``), the same operation the step-back flow writes."""
         pane = self._editor.pane(side)
         if self.tool != tc.LINK:
-            self._say(strip_compute.refusal(side, self.tool))
+            self._report(strip_compute.refusal(side, self.tool), hc.REFUSED)
             return
         picked = self.link_child
         if picked is None or picked[1] != self._editor.shown_timepoint():
-            self._say("Link: click a cell in the middle frame first, then its parent in the previous frame or its daughter in the next.")
+            self._report("Link: click a cell in the middle frame first, then its parent in the previous frame or its daughter in the next.", hc.REFUSED)
             return
         mask = pane.mask()
         label = 0 if mask is None else tc.cell_at(mask, scene.x(), scene.y())
         if not label:
             self._drop_pending()
-            self._say("There is no cell there.")
+            self._report("There is no cell there.", hc.REFUSED)
             return
         clicked = self._cell(pane.timepoint(), label)
         if self._pending is not None and self._answers_pending(clicked):
@@ -684,7 +677,7 @@ class EditorTools:
         ops = self._link_ops(parent, child, plan.cuts, tc.new_id())
         refused = tc.refusal_text(self._preview(tc.TRACK, ops), [op["id"] for op in ops])
         if refused is not None or plan.third:
-            self._say(tc.third_daughter_refusal(parent, child, plan.third) if plan.third else refused)
+            self._report(tc.third_daughter_refusal(parent, child, plan.third) if plan.third else refused, hc.REFUSED)
             return False
         if plan.cuts and not confirmed:
             self._set_pending(_Pending(parent, child, clicked, self._editor.shown_timepoint(), plan.former))
@@ -716,7 +709,7 @@ class EditorTools:
     def _drop_pending(self) -> None:
         if self._pending is not None:
             self._set_pending(None)
-            self._say("Link not made: nothing was written.")
+            self._report("Link not made: nothing was written.")
 
     # ── auto-advance after a Link (row U19) ─────────────────────────────────────────────────────────────────
 
@@ -727,16 +720,17 @@ class EditorTools:
         timepoints = editor.timepoints()
         saved = f"Linked cell {child[2]} at {child[1]}."
         if child[1] not in timepoints or timepoints.index(child[1]) + 1 >= len(timepoints):
-            self._say(f"{saved} Auto-advance stopped: {child[1]} is the last frame of this field.")
+            self._report(f"{saved} Auto-advance stopped: {child[1]} is the last frame of this field.", hc.DONE)
             return
         following = timepoints[timepoints.index(child[1]) + 1]
         daughters = [n for t, n in strip_compute.daughters_of(editor._links, child[0], child[1], child[2]) if t == following]
         if len(daughters) != 1:
             why = (f"cell {child[2]} has no daughter at {following}" if not daughters else
                    f"cell {child[2]} divides at {following} into {' and '.join(str(n) for n in daughters)}, so there is no one next child")
-            self._say(f"{saved} Auto-advance stopped: {why}.")
+            self._report(f"{saved} Auto-advance stopped: {why}.", hc.DONE)
             return
         self.link_child = self._cell(following, daughters[0])
+        self._say(self._child_prompt(daughters[0], following))
         self.nav.arrival = (following, None, f"{saved} Auto-advanced to {following}: cell {daughters[0]}, its daughter, is "
                             "picked as the next child. Click its parent in the previous frame, or press Esc to stop.")
         editor.set_position(timepoints.index(following))
@@ -749,12 +743,12 @@ class EditorTools:
         if label in self.picks:
             self.picks.remove(label)
         elif len(self.picks) >= 2:
-            self._say("Swap exchanges two cells' parents: click one of the two picked cells to drop it first.")
+            self._report("Swap exchanges two cells' parents: click one of the two picked cells to drop it first.", hc.REFUSED)
             return
         else:
             refusal = tc.swap_pick_refusal(self._editor._links, [self._cell(tp, v) for v in self.picks], self._cell(tp, label))
             if refusal:
-                self._say(refusal)
+                self._report(refusal, hc.REFUSED)
                 return
             self.picks.append(label)
         self._show_picks()
@@ -771,12 +765,12 @@ class EditorTools:
         other's parent by hand saves: ``cut a``, ``cut b``, ``link parent-of-b -> a``, ``link parent-of-a -> b``."""
         tp = self._editor.shown_timepoint()
         if len(self.picks) != 2 or tp is None:
-            self._say("A swap needs two cells.")
+            self._report("A swap needs two cells.", hc.REFUSED)
             return
         a, b = (self._cell(tp, v) for v in self.picks)
         plan = tc.plan_swap(self._editor._links, a, b)
         if plan.refusal:
-            self._say(plan.refusal)
+            self._report(plan.refusal, hc.REFUSED)
             return
         parent_a, parent_b = plan.parents
         batch = tc.new_id()
@@ -788,7 +782,7 @@ class EditorTools:
 
     def _merge(self) -> None:
         if len(self.picks) < 2:
-            self._say("A merge needs two or more cells.")
+            self._report("A merge needs two or more cells.", hc.REFUSED)
             return
         labels, tp = list(self.picks), self._begin()
         words = f"Merged cells {', '.join(str(v) for v in labels)} into {labels[0]}."
@@ -804,7 +798,7 @@ class EditorTools:
         else:
             frame = _frame_masks.original_mask(self._editor.ctx, self._editor._cache, self._editor.well, self._editor.fov, tp)
             if frame is None:
-                self._say("There is no frame to edit here.")
+                self._report("There is no frame to edit here.", hc.REFUSED)
                 return
             label = mint_label(self._out_dir(), self._editor.well, self._editor.fov, tp, frame)
             op = self._mask_op("add", tp, label=label, polygon=polygon)
@@ -852,13 +846,13 @@ class EditorTools:
         report = self._preview(kind, ops)
         refused = tc.refusal_text(report, [op["id"] for op in ops])
         if refused is not None:
-            self._say(refused)
+            self._report(refused, hc.REFUSED)
             return False
         try:
             self._write(kind, ops)
         except (EditsFormatTooNew, EditsUnreadable, OSError, ValueError) as err:
             log.warning("Tracking editor: %s could not be saved: %s", kind, err)
-            self._say(f"Not saved: {err}.")
+            self._report(f"Not saved: {err}.", hc.FAILED)
             return False
         self.history.saved(tc.Entry(kind, tuple(ops), words))
         self._refused = False
@@ -869,14 +863,14 @@ class EditorTools:
         """An edit was saved: what was in progress is done, and the redraw the writer started will show it."""
         self.cancel()
         self._sync_buttons()
-        self._say(words)
+        self._report(words, hc.DONE)
 
     # ── undo and redo ───────────────────────────────────────────────────────────────────────────────────────
 
     def undo(self) -> bool:
         """Withdraw the last saved edit's operations by id."""
         if not self.history.can_undo():
-            self._say("There is nothing to undo.")
+            self._report("There is nothing to undo.")
             return False
         return self.undo_entry(self.history.done[-1])
 
@@ -885,7 +879,7 @@ class EditorTools:
         beside an edit to a cell. A later edit that rested on this one is judged by the store as it reads the file, and
         what it declines is said by its own preview, never silently."""
         if entry not in self.history.done:
-            self._say("That edit is not among this window's saved edits.")
+            self._report("That edit is not among this window's saved edits.", hc.REFUSED)
             return False
         if self._dataset_moved():
             return False
@@ -898,18 +892,18 @@ class EditorTools:
                 count = len(saved & set(entry.ids))
                 trc.withdraw_track_ops(editor.ctx, editor.well, entry.ids)
         except (EditsFormatTooNew, EditsUnreadable, OSError) as err:
-            self._say(f"Not undone: {err}.")
+            self._report(f"Not undone: {err}.", hc.FAILED)
             return False
         self.history.withdraw(entry)
         self._sync_buttons()
-        self._say(f"Undone: {entry.words[:1].lower()}{entry.words[1:]}" if count else
-                  "Those operations are no longer saved, so there was nothing to withdraw.")
+        self._report(f"Undone: {entry.words[:1].lower()}{entry.words[1:]}" if count else
+                     "Those operations are no longer saved, so there was nothing to withdraw.", hc.DONE if count else hc.NOTE)
         return True
 
     def redo(self) -> bool:
         """Write the operations of the edit just undone, as they were."""
         if not self.history.can_redo():
-            self._say("There is nothing to redo.")
+            self._report("There is nothing to redo.")
             return False
         if self._dataset_moved():
             return False
@@ -917,14 +911,14 @@ class EditorTools:
         ops = list(entry.ops)
         refused = tc.refusal_text(self._preview(entry.kind, ops), entry.ids)
         if refused is not None:
-            self._say(refused.replace("Not saved", "Not redone", 1))
+            self._report(refused.replace("Not saved", "Not redone", 1), hc.REFUSED)
             return False
         try:
             self._write(entry.kind, ops)
         except (EditsFormatTooNew, EditsUnreadable, OSError, ValueError) as err:
-            self._say(f"Not redone: {err}.")
+            self._report(f"Not redone: {err}.", hc.FAILED)
             return False
         self.history.redo()
         self._sync_buttons()
-        self._say(f"Redone: {entry.words[:1].lower()}{entry.words[1:]}")
+        self._report(f"Redone: {entry.words[:1].lower()}{entry.words[1:]}", hc.DONE)
         return True

@@ -13,9 +13,11 @@ Captions come first: each pane's caption is one line, cut short with an ellipsis
 (``widgets.elided_label.ElidedLabel``), and the strip asks each pane how tall its caption is at the width the first pass gave
 it, measured from the text itself (:func:`caption_height`, never ``QLabel.heightForWidth``, which answers with the fixed
 height the strip last set), takes the tallest, and places the panes again so every picture starts on one line. Over the middle
-frame's caption is the editor's notice (:class:`MiddleFrame`, row U45): what the armed tool wants next, a refusal, or a
-question waiting for its Confirm, held to two lines so its words never move the pictures; the neighbours keep the same room
-empty above their captions, so the three captions and the three pictures still start on one line. The strip is never smaller
+frame's caption is the editor's notice (:class:`MiddleFrame`, rows U45 and U67): what the armed tool wants next, or a question
+waiting for its Confirm, held to two lines so its words never move the pictures while it shows. It shows only while a tool is
+armed or something waits, so the pictures give up its height only then; what already happened is a toast, not a line here.
+The neighbours keep the same room empty above their captions, so the three captions and the three pictures still start on
+one line, and the strip places them again when the notice comes or goes. The strip is never smaller
 than :func:`strip_compute.minimum_strip` for a middle frame ``Metrics.editor_min_frame`` on a side (row U57), and that is the
 editor window's minimum size through the body.
 
@@ -27,17 +29,14 @@ the inspector in it takes the look of the app's right-hand dock (``editor_inspec
 ``Metrics.cell_inspector_w`` wide rather than the docks' ``Metrics.dock_w``, because the wider column would take the middle frame
 under the size the strip is held to on a 1440 x 900 screen (the numbers are beside the metric in ``ui.theme``).
 
-:class:`EditorBody` places the strip, the inspector column, the lineage band, the frame bar and the frame bar's jumps
-(``FrameBar.jump_row``) in two columns (row U39), from :func:`body_rects`, which is worked out with no widget. The left column is
-the strip's: the strip, the band under it and the frame bar under that, all three one width, so the band's time axis (the
-slider's) runs to the strip's right edge. The right column is the inspector's width: the inspector runs down beside the strip
-and the band, and the jumps and the auto-advance switch sit under it, stacked, beside the frame bar. A body of two columns
-rather than rows lets each column spend its own height: the jumps' three lines come out of the inspector's height, never the
-strip's. With the inspector folded (or no inspector), the strip takes the whole width and the band and the bar stay as wide as
-they were, with the jumps in the inspector's width beside them, so folding gives the strip room and changes neither the band's
-axis nor the strip's height. With the band folded too there is no room beside the bar for three lines, so the jumps go on one
-line at the bar's right end (``FrameBar.set_jumps_inline``): no band is on show for the shorter slider to cost, and a
-second line would cost the strip its height.
+:class:`EditorBody` places the strip, the inspector column, the lineage band and the frame bar in two columns (rows U39, U68),
+from :func:`body_rects`, which is worked out with no widget. The right column is the inspector's, and it runs the body's full
+height, as the app's Properties sidebar does: its *Jump to* line and the auto-advance switch are in the inspector's footer
+(``FrameBar.jump_row``, which the editor mounts there while the inspector is open). The left column is the strip's: the strip,
+the band under it and the frame bar under that, all three one width, so the band's time axis (the slider's) runs to the
+strip's right edge. With the inspector folded the column is its fold handle alone, the strip's column takes the rest of the
+width, and the jump row moves to the right end of the frame bar's own line (``FrameBar.set_jumps_inline``), so the jumps are
+never out of sight.
 
 The band folds from a handle on its own top edge (:attr:`EditorBody.band_handle`, row U65), a thin strip as wide as the band
 directly above it. Folded, the band is gone and the handle stays, directly above the frame bar, where a press opens the band
@@ -89,7 +88,7 @@ def caption_height(label: QLabel, width: int) -> int:
 
 
 class MiddleFrame(QWidget):
-    """The frame being edited: the editor's notice (row U45), its one-line caption, and the canvas, one under another."""
+    """The frame being edited: the editor's notice (rows U45, U67), its one-line caption, and the canvas, one under another."""
 
     def __init__(self, notice: QWidget, caption: QLabel, canvas: QWidget, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -103,9 +102,11 @@ class MiddleFrame(QWidget):
         lay.addWidget(caption)
         lay.addWidget(canvas, 1)
 
-    def notice_height(self) -> int:
-        """The room the notice takes over the caption: its held height (the same whatever it says) and the gap under it."""
-        return self.notice.heightForWidth(max(self.width(), 1)) + theme.Spacing.xs
+    def notice_height(self, *, shown: bool | None = None) -> int:
+        """The room the notice takes over the caption: its held height (the same whatever it says) and the gap under it while it
+        shows, nothing while it is hidden (row U67). *shown* asks for the room it would take shown or hidden."""
+        shown = not self.notice.isHidden() if shown is None else shown
+        return self.notice.heightForWidth(max(self.width(), 1)) + theme.Spacing.xs if shown else 0
 
     def caption_height_for(self, width: int) -> int:
         return caption_height(self.caption, width)
@@ -166,7 +167,7 @@ class StripBox(QWidget):
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         """The smallest strip whose middle frame is ``Metrics.editor_min_frame`` on a side (row U57)."""
         line = self.fontMetrics().lineSpacing()
-        extra = self._parts[1].notice_height() + line + theme.Spacing.xs
+        extra = self._parts[1].notice_height(shown=True) + line + theme.Spacing.xs     # a tool armed keeps the frame at its floor
         return QSize(*strip_compute.minimum_strip(theme.Metrics.editor_min_frame, extra, theme.Spacing.sm))
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
@@ -243,78 +244,43 @@ class InspectorColumn(QFrame):
         self.setVisible(self._wanted and self.has_content())
 
 
-# ── the body: the strip's column and the inspector's (row U39) ───────────────────────────────────────────────────────────
-
-#: Where the jumps go (:func:`jumps_place`).
-UNDER_INSPECTOR, BESIDE_BAND, INLINE = "under_inspector", "beside_band", "inline"
+# ── the body: the strip's column and the inspector's (rows U39, U68) ───────────────────────────────────────────────────
 
 Rect = tuple[int, int, int, int]
 
 
-def jumps_place(column_w: int, side_w: int, band_open: bool) -> str:
-    """Where the frame bar's jumps go: under the inspector column while it is open (*column_w*, its width now, at least the
-    inspector's width *side_w*), beside the band and the bar while the inspector is folded or absent and the band is open,
-    and on the bar's own row otherwise."""
-    if column_w >= side_w:
-        return UNDER_INSPECTOR
-    return BESIDE_BAND if band_open else INLINE
-
-
 @dataclass(frozen=True)
 class BodyRects:
-    """``(x, y, width, height)`` of each part; ``band``, ``jumps`` and ``handle`` are ``None`` when not placed by the body."""
+    """``(x, y, width, height)`` of each part; ``column``, ``band`` and ``handle`` are ``None`` when not placed by the body."""
 
     strip: Rect
     column: Rect | None
     band: Rect | None
     bar: Rect
-    jumps: Rect | None
     handle: Rect | None = None
 
 
-def body_rects(width: int, height: int, *, place: str, column_w: int, side_w: int, band_h: int, bar_h: int, jumps_h: int,
-               gap_x: int, gap_y: int, handle_h: int = 0, column_gap: int | None = None) -> BodyRects:
-    """The parts of the body for a body of *width* x *height*, the jumps in *place* (:func:`jumps_place`). *column_w* is the
-    inspector column's width (0 when hidden), *side_w* the inspector's open width, *band_h* the band's height (0 when folded),
-    *bar_h* the frame bar's and *jumps_h* the stacked jumps'. *handle_h* is the band's fold handle's height (0: none), placed
-    directly above the band, or above the bar while the band is folded. *column_gap* is the gap between the strip's column
-    and the inspector's (*gap_x* when not given; 0 when the column's own fold handle is that gap, and then the jumps start
-    past the handle, *gap_x* from the band). The band, its handle and the bar are one width, the strip's column's, whatever
-    the inspector does; see the module docstring."""
-    column_gap = gap_x if column_gap is None else column_gap
-    pad = gap_x - column_gap
-    if handle_h:
-        lower = bar_h + gap_y + band_h + handle_h
-    else:
-        lower = bar_h + (band_h + gap_y if band_h else 0)
-    if place == UNDER_INSPECTOR:
-        # The jumps take the band's and the bar's height when they fit in it, so the inspector ends where the strip does, on
-        # the band's top edge, and the jumps start on it (row U66); taller than that (the band folded), they take their own.
-        below = max(jumps_h, lower)
-        main = max(width - column_w - column_gap, 0)
-        right = main + column_gap
-        column = (right, 0, column_w, max(height - below - gap_y, 0))
-        jumps = (right + pad, height - below, column_w - pad, below)
-        strip = (0, 0, main, max(height - lower - gap_y, 0))
-    else:
-        beside = column_w + column_gap if column_w else 0
-        strip = (0, 0, max(width - beside, 0), max(height - lower - gap_y, 0))
-        column = (width - column_w, 0, column_w, strip[3]) if column_w else None
-        if place == BESIDE_BAND:
-            main = max(width - side_w - column_gap, 0)
-            jumps = (main + gap_x, height - lower, side_w - pad, lower)
-        else:
-            main, jumps = width, None
+def body_rects(width: int, height: int, *, column_w: int, band_h: int, bar_h: int, gap_y: int, handle_h: int = 0,
+               column_gap: int = 0) -> BodyRects:
+    """The parts of a body *width* x *height*. *column_w* is the inspector column's width (0 when hidden), *band_h* the band's
+    height (0 when folded), *bar_h* the frame bar's, *handle_h* the band's fold handle's (0: none), placed directly above the
+    band, or above the bar while the band is folded. *column_gap* is the gap between the strip's column and the inspector's (0:
+    the column's own fold handle is that gap). The inspector's column runs the body's full height; the strip, the band's handle,
+    the band and the bar are one width, the strip's column's (see the module docstring)."""
+    lower = bar_h + gap_y + band_h + handle_h if handle_h else bar_h + (band_h + gap_y if band_h else 0)
+    main = max(width - column_w - (column_gap if column_w else 0), 0)
+    column = (width - column_w, 0, column_w, height) if column_w else None
+    strip = (0, 0, main, max(height - lower - gap_y, 0))
     band = (0, height - bar_h - gap_y - band_h, main, band_h) if band_h else None
     bar = (0, height - bar_h, main, bar_h)
     handle = (0, height - lower, main, handle_h) if handle_h else None
-    return BodyRects(strip, column, band, bar, jumps, handle)
+    return BodyRects(strip, column, band, bar, handle)
 
 
 class EditorBody(QWidget):
-    """The strip, the inspector column, the lineage band and the frame bar with its jumps, placed from :func:`body_rects` (see
-    the module docstring). It lays itself out again whenever one of them shows, hides or asks for another size: the band
-    folding, the inspector folding (its column's width hint changes), the bar's readout growing a digit."""
+    """The strip, the inspector column, the lineage band and the frame bar, placed from :func:`body_rects` (see the module
+    docstring). It lays itself out again whenever one of them shows, hides or asks for another size: the band folding, the
+    inspector folding (its column's width hint changes), the bar's readout growing a digit."""
 
     def __init__(self, strip: QWidget, column: InspectorColumn, band: QWidget, bar, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -325,12 +291,7 @@ class EditorBody(QWidget):
         for part in (strip, column, band, bar):
             part.setParent(self)
             part.installEventFilter(self)
-        self._place_now = UNDER_INSPECTOR
         self._placing = False
-
-    def jumps_place(self) -> str:
-        """Where the jumps are now (:data:`UNDER_INSPECTOR`, :data:`BESIDE_BAND` or :data:`INLINE`)."""
-        return self._place_now
 
     def _column_w(self) -> int:
         if self._column.isHidden():
@@ -338,7 +299,7 @@ class EditorBody(QWidget):
         return max(self._column.sizeHint().width(), self._column.minimumSizeHint().width())
 
     def _side_w(self) -> int:
-        # the open column: the inspector and its fold handle, so the band keeps its width when the inspector folds
+        # the open column: the inspector and its fold handle
         return theme.Metrics.cell_inspector_w + self._column.handle.width()
 
     def _band_h(self) -> int:
@@ -353,8 +314,7 @@ class EditorBody(QWidget):
     def _hint(self, strip: QSize) -> QSize:
         gap_y = theme.Spacing.xs
         width = strip.width() + self._side_w()           # the column's fold handle is the gap beside the strip
-        band = self._band_h()
-        lower = self._bar.sizeHint().height() + gap_y + band + self.band_handle.height()
+        lower = self._bar.sizeHint().height() + gap_y + self._band_h() + self.band_handle.height()
         return QSize(width, strip.height() + gap_y + lower)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 — Qt naming
@@ -376,20 +336,9 @@ class EditorBody(QWidget):
             return
         self._placing = True
         try:
-            place = jumps_place(self._column_w(), self._side_w(), self._band_h() > 0)
-            jump_row = self._bar.jump_row
-            if place != self._place_now or (place == INLINE) != self._bar.jumps_inline():
-                self._place_now = place
-                self._bar.set_jumps_inline(place == INLINE)
-                if place != INLINE:
-                    jump_row.setParent(self)
-                    jump_row.installEventFilter(self)
-                    jump_row.show()
-                self.updateGeometry()
-            rects = body_rects(self.width(), self.height(), place=place, column_w=self._column_w(), side_w=self._side_w(),
-                               band_h=self._band_h(), bar_h=self._bar.sizeHint().height(),
-                               jumps_h=jump_row.sizeHint().height(), gap_x=theme.Spacing.sm, gap_y=theme.Spacing.xs,
-                               handle_h=self.band_handle.height(), column_gap=0)
+            rects = body_rects(self.width(), self.height(), column_w=self._column_w(), band_h=self._band_h(),
+                               bar_h=self._bar.sizeHint().height(), gap_y=theme.Spacing.xs,
+                               handle_h=self.band_handle.height())
             self._strip.setGeometry(*rects.strip)
             if rects.column is not None:
                 self._column.setGeometry(*rects.column)
@@ -398,7 +347,5 @@ class EditorBody(QWidget):
             self._bar.setGeometry(*rects.bar)
             if rects.handle is not None:
                 self.band_handle.setGeometry(*rects.handle)
-            if rects.jumps is not None:
-                jump_row.setGeometry(*rects.jumps)
         finally:
             self._placing = False

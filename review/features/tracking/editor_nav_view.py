@@ -1,4 +1,4 @@
-"""Getting to the cells that need a person's eye, and walking a field forward: the controls in the editor's frame bar (rows U19, U20).
+"""Getting to the cells that need a person's eye, and walking a field forward: the jump row's controls (rows U19, U20, U68).
 
 :class:`Navigator` is attached to an :class:`~review.features.tracking.editor_tools_view.EditorTools`. It gives the
 frame bar (:mod:`.editor_frame_bar_view`) its three **jump** buttons, takes hold of its **auto-advance** switch, and answers
@@ -6,16 +6,16 @@ the jump keys the tools hand it. The search
 itself is :mod:`.problem_search_compute`; this module is the Qt around it.
 
 **Jump** (keys ``1``, ``2``, ``3``, and the buttons, which are the only way a pointer reaches them; each button names how
-many cells of its kind the field holds, ``No parent · 3``, read again whenever the field's links are, and carries its key in a
-hint beside it and in its tooltip rather than in its label, row U56): from the frame on show
+many cells of its kind the field holds, ``No parent · 3``, read again whenever the field's links are, and carries its key at
+the end of its tooltip rather than in its label, row U56; a jump the row has no room for is an entry of its ⋯ menu, row U68): from the frame on show
 forward to the next cell with no parent, the next cell with no daughter, the next division. The cell found is made the
 *focus*: the strip reads it exactly as it reads a picked cell, outlining its parent in the previous pane and its daughters in
 the next. It is no tool's pick, so a jump changes nothing a tool is doing; it goes when another frame is shown or any cell is
 clicked. The search stops at the end of the field and says so rather than wrapping (``problem_search_compute``). Digit keys
 are used because the letters are taken by the tools and by the view's own keys.
 
-**Lost cells.** Stepping forward by exactly one frame past a frame that still holds cells with no daughter says in the message
-line how many and which. It is a sentence, never a dialog, and it replaces nothing the person must answer. A step of several
+**Lost cells.** Stepping forward by exactly one frame past a frame that still holds cells with no daughter says in a toast (row
+U67) how many and which. It is a sentence, never a dialog, and it replaces nothing the person must answer. A step of several
 frames (a jump, a drag of the slider) names nothing: the person went there on purpose.
 
 **Auto-advance** is a per-window toggle, off when the window opens and not remembered: no other choice the editor offers
@@ -31,6 +31,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtCore import Qt
 
+from review.features.tracking import editor_header_compute as hc
 from review.features.tracking import problem_search_compute as psc
 
 JUMP_PREFIX = "TrackEditorJump_"
@@ -63,18 +64,16 @@ class Navigator:
         self.focus: tuple[str, int] | None = None                 # (timepoint, label) of the cell a jump landed on
         self.arrival: tuple[str, int | None, str] | None = None   # (timepoint, focus label, sentence) shown when it lands
         self._last: str | None = None                             # the timepoint shown before the one now
-        self._jumps: dict[str, tuple] = {}
+        self._jumps: dict[str, object] = {}
         self._counted: object = None                              # the links the counts were read from
         self._build()
 
     def _build(self) -> None:
         bar = self._editor.frame_bar()
         for kind in psc.KINDS:
-            pair = bar.add_jump(JUMP_LABELS[kind], JUMP_PREFIX + kind, f"{JUMP_TIPS[kind]} Key: {JUMP_DIGITS[kind]}.",
-                                JUMP_DIGITS[kind])
-            for button in pair:
-                button.clicked.connect(lambda _c=False, k=kind: self.jump(k))
-            self._jumps[kind] = pair
+            button = bar.add_jump(JUMP_LABELS[kind], JUMP_PREFIX + kind, f"{JUMP_TIPS[kind]} Key: {JUMP_DIGITS[kind]}.")
+            button.clicked.connect(lambda _c=False, k=kind: self.jump(k))
+            self._jumps[kind] = button
         self._auto = bar.auto_switch
         self._auto.setObjectName(AUTO_ADVANCE_NAME)
         self._auto.setToolTip(AUTO_ADVANCE_TIP)
@@ -82,12 +81,7 @@ class Navigator:
     # ── what tests and the tools read ───────────────────────────────────────────────────────────────────────
 
     def jump_button(self, kind: str):
-        """The jump button of *kind* in the arrangement on show (stacked or on the frame bar's row)."""
-        stacked, inline = self._jumps[kind]
-        return inline if self._editor.frame_bar().jumps_inline() else stacked
-
-    def jump_buttons(self, kind: str) -> tuple:
-        """Both buttons of *kind*: ``(stacked, inline)``."""
+        """The jump button of *kind* (on the jump row's line, or in its ⋯ when the row is narrow)."""
         return self._jumps[kind]
 
     def count_jumps(self) -> None:
@@ -99,13 +93,10 @@ class Navigator:
             return
         self._counted = links
         timepoints = editor.timepoints()
-        for kind, pair in self._jumps.items():
+        for kind, button in self._jumps.items():
             count = len(psc.problem_cells(kind, links, editor._bounds, timepoints, editor.fov)) if editor.fov else 0
-            words = jump_text(kind, count)
-            tip = f"{JUMP_TIPS[kind]} {count} in this field. Key: {JUMP_DIGITS[kind]}."
-            for button in pair:
-                button.setText(words)
-                button.setToolTip(tip)
+            button.setText(jump_text(kind, count))
+            button.setToolTip(f"{JUMP_TIPS[kind]} {count} in this field. Key: {JUMP_DIGITS[kind]}.")
 
     def auto_advance_button(self):
         return self._auto
@@ -144,14 +135,14 @@ class Navigator:
         editor, tools = self._editor, self._tools
         timepoints, shown = editor.timepoints(), editor.shown_timepoint()
         if shown not in timepoints:
-            tools._say("There is no frame on show to search from.")
+            tools._report("There is no frame on show to search from.", hc.REFUSED)
             return False
         here = timepoints.index(shown)
         cells = psc.problem_cells(kind, editor._links, editor._bounds, timepoints, editor.fov)
         after = (here, self.focus_label())
         target = psc.next_after(cells, after)
         if target is None:
-            tools._say(psc.none_ahead_words(kind, shown, sum(1 for c in cells if c <= after)))
+            tools._report(psc.none_ahead_words(kind, shown, sum(1 for c in cells if c <= after)))
             return False
         ahead = sum(1 for c in cells if c > target)
         behind = sum(1 for c in cells if c < target)
@@ -165,13 +156,13 @@ class Navigator:
         editor = self._editor
         timepoints = editor.timepoints()
         if timepoint not in timepoints:
-            self._tools._say(f"The field has no frame {timepoint}.")
+            self._tools._report(f"The field has no frame {timepoint}.", hc.REFUSED)
             return False
         if timepoint == editor.shown_timepoint():
             self.focus = (timepoint, label)
             editor.selection_changed()
             if note:
-                self._tools._say(note)
+                self._tools._report(note)
         else:
             self.arrival = (timepoint, label, note)
             editor.set_position(timepoints.index(timepoint))
@@ -206,7 +197,9 @@ class Navigator:
                 parts.append(psc.lost_words(previous, lost))
         editor.selection_changed()
         if parts:
-            editor.set_message(" ".join(parts))
+            # an arrival with no cell to focus is the auto-advance after a saved Link: it reports the save
+            done = arrival is not None and arrival[0] == timepoint and arrival[1] is None
+            editor.report(" ".join(parts), hc.DONE if done else hc.NOTE)
 
     def reset(self) -> None:
         """A field was opened or the dataset replaced: nothing seen before belongs to it."""

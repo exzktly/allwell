@@ -12,16 +12,15 @@ scroll bar beyond it, so the field's last frame is drawn whole and never under t
 The step buttons' tooltips name their keys, ← and →, which step the frame wherever the keyboard focus is in the window
 (``editor_keys_view``).
 
-What is not the axis is :attr:`FrameBar.jump_row`: a **Jump to** group and the **auto-advance** switch. Each jump is a button
-naming its kind and how many cells of that kind the field holds (``No parent · 3``), with its key (``1``, ``2``, ``3``) in a
-key hint beside it and in its tooltip, never in its label, where ``(1)`` read as a count (row U56). The editor's body
-(``editor_layout_view.EditorBody``) places the group: stacked while the inspector is open, one jump to a line under *Jump to*
-and the switch under them, in the inspector's width beside the band and the bar (so every jump is shown whole in the 280 px
-column, none behind a ⋯, row U66), likewise while the inspector is folded and the band open, and at the right end of this row
-(:meth:`FrameBar.set_jumps_inline`) only when neither the inspector nor the band leaves room for it. Inline the jumps are
-one shared ``OverflowRow``, so a narrow window moves what does not fit into its ⋯ menu; stacked they are a column of their own.
-The two arrangements hold a button each per jump (:meth:`FrameBar.add_jump`), one shown at a time, so neither is ever moved
-between layouts.
+What is not the axis is :attr:`FrameBar.jump_row`: the **Auto-advance after link** switch, the words *Jump to* and the three
+**jump** buttons, on one line, a shared ``widgets.overflow_row.OverflowRow`` (row U68). Each jump is a button naming its kind and
+how many cells of that kind the field holds (``No parent · 3``), with its key (``1``, ``2``, ``3``) at the end of its tooltip,
+never in its label, where ``(1)`` read as a count (row U56); the editor draws no key box beside a button (row U44). The switch
+and the words stay on the line; a jump that does not fit goes into the row's ⋯ menu, last first, the menu entry pressing the
+same button. The row sits in the cell inspector's footer while the inspector is open, as the Properties sidebar keeps its
+commands in its footer (the editor's body moves it there, ``editor_layout_view.EditorBody``), and at the right end of this
+row (:meth:`FrameBar.set_jumps_inline`) while the inspector is folded or absent, so the jumps are never out of sight. It is
+one widget moved whole, with one button per jump.
 The editor owns what the controls do; the jump buttons and the switch are given by
 :class:`~review.features.tracking.editor_nav_view.Navigator`, which owns what they mean.
 """
@@ -33,25 +32,20 @@ import re
 import math
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSpacerItem, QWidget
 
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.editor_toolbar_view import fit_control
 from ui import buttons, text_roles, theme
-from widgets.kbd_hint import KbdHint
 from widgets.overflow_row import OverflowRow
 from widgets.styled_slider import StyledSlider
 from widgets.toggle_switch import ToggleSwitch
 
 FRAME_BAR_NAME = "TrackEditorFrameBar"
-JUMP_GROUP_NAME = "TrackEditorJumpGroup"
-#: The jumps and the auto-advance switch, placed by the editor's body.
+#: The one line of the auto-advance switch, *Jump to* and the jumps (an ``OverflowRow``), placed by the editor's body.
 JUMP_ROW_NAME = "TrackEditorJumpRow"
-#: The stacked jumps' column.
-JUMP_STACK_NAME = "TrackEditorJumpStack"
-#: The object names of the jump buttons start with this; the inline arrangement's end with :data:`INLINE_SUFFIX`.
-JUMP_NAME_STEM = "TrackEditorJump_"
-INLINE_SUFFIX = "_inline"
+#: The words before the jumps.
+JUMP_LABEL_TEXT = "Jump to"
 
 
 def readout_words(index: int, count: int, timepoint: str | None = None) -> str:
@@ -91,55 +85,30 @@ class FrameBar(QWidget):
         self._row = lay
         self._trailing: QWidget | None = None
         self.slider.installEventFilter(self)
-        self.jump_row = QWidget(self)
+        self.jump_row = OverflowRow(self)
         self.jump_row.setObjectName(JUMP_ROW_NAME)
-        self._jump_grid = QGridLayout(self.jump_row)
-        self._jump_grid.setContentsMargins(0, 0, 0, 0)
-        self._jump_grid.setHorizontalSpacing(theme.Spacing.sm)
-        self._jump_grid.setVerticalSpacing(theme.Spacing.xs)
-        self._jump_label = text_roles.field_label("Jump to", self.jump_row)
-        self._jumps = OverflowRow(self.jump_row)
-        self._jumps.setObjectName(JUMP_GROUP_NAME)
-        self._stack = QWidget(self.jump_row)                 # the jumps one to a line, while stacked
-        self._stack.setObjectName(JUMP_STACK_NAME)
-        self._stack_lay = QVBoxLayout(self._stack)
-        self._stack_lay.setContentsMargins(0, 0, 0, 0)
-        self._stack_lay.setSpacing(theme.Spacing.xs)
         self.auto_switch = ToggleSwitch("Auto-advance after link", self.jump_row)
+        self._jump_label = text_roles.field_label(JUMP_LABEL_TEXT, self.jump_row)
+        # The switch and the words stay on the line; the jumps, added after them, leave it for the ⋯ when it is too narrow.
+        self.jump_row.add(self.auto_switch, keep=True)
+        self.jump_row.add(self._jump_label, keep=True)
         self._inline: bool | None = None
         self.set_jumps_inline(True)
 
     # ── where the jumps are ─────────────────────────────────────────────────────────────────────────────────
 
     def set_jumps_inline(self, inline: bool) -> None:
-        """``True``: the jumps and the switch on one line at the right end of this row. ``False``: stacked (the label, the
-        buttons, the switch, one under another) and out of this row, for the editor's body to place."""
+        """``True``: the jump row at the right end of this row. ``False``: out of this row, for the editor's body to place in the
+        cell inspector's footer."""
         inline = bool(inline)
         if inline == self._inline:
             return
         self._inline = inline
-        grid = self._jump_grid
-        for widget in (self._jump_label, self._jumps, self._stack, self.auto_switch):
-            grid.removeWidget(widget)
-        for column in range(3):
-            grid.setColumnStretch(column, 0)
-        for row in range(4):
-            grid.setRowStretch(row, 0)
-        self._jumps.setVisible(inline)
-        self._stack.setVisible(not inline)
         if inline:
-            grid.addWidget(self._jump_label, 0, 0)
-            grid.addWidget(self._jumps, 0, 1)
-            grid.addWidget(self.auto_switch, 0, 2)
             self.jump_row.setParent(self)
             self._row.addWidget(self.jump_row)
             self.jump_row.show()
         else:
-            grid.addWidget(self._jump_label, 0, 0, Qt.AlignLeft)
-            grid.addWidget(self._stack, 1, 0)
-            grid.addWidget(self.auto_switch, 2, 0, Qt.AlignLeft)
-            grid.setColumnStretch(0, 1)
-            grid.setRowStretch(3, 1)                         # given more height than it needs, the group keeps to the top
             self._row.removeWidget(self.jump_row)
 
     def set_trailing(self, widget: QWidget | None) -> None:
@@ -189,28 +158,20 @@ class FrameBar(QWidget):
     def jumps_inline(self) -> bool:
         return bool(self._inline)
 
-    def add_jump(self, text: str, name: str, tip: str, key: str):
-        """A jump, named *name*, with its key *key* in a hint beside it: ``(stacked, inline)``, its button in each
-        arrangement (only the one of the arrangement on show is visible). The caller connects both and keeps their texts."""
-        made = []
-        for suffix in ("", INLINE_SUFFIX):
-            button = buttons.default(text, self.jump_row)
-            button.setObjectName(name + suffix)
-            button.setToolTip(tip)
-            wrap = KbdHint.attach(button, key)
-            if suffix:
-                self._jumps.add(wrap, menu_text=button.text, on_menu=button.click)
-            else:
-                button.setSizePolicy(QSizePolicy.Expanding, button.sizePolicy().verticalPolicy())
-                self._stack_lay.addWidget(wrap)
-            made.append(button)
-        return made[0], made[1]
+    def add_jump(self, text: str, name: str, tip: str):
+        """A jump button named *name*, added at the jump row's end (the first to leave for the ⋯ when the row is narrow). The
+        caller connects it and keeps its text."""
+        button = buttons.default(text, self.jump_row)
+        button.setObjectName(name)
+        button.setToolTip(tip)
+        fit_control(button)
+        self.jump_row.add(button)
+        return button
 
     def jump_buttons_shown(self) -> list:
-        """The jump buttons of the arrangement on show, in order."""
-        host = self._jumps if self.jumps_inline() else self._stack
-        return [w for w in host.findChildren(QWidget) if w.objectName().startswith(JUMP_NAME_STEM)
-                and w.objectName().endswith(INLINE_SUFFIX) == self.jumps_inline()]
+        """The jump buttons on the line now, in order (the others are in the row's ⋯)."""
+        hidden = self.jump_row.hidden_items()
+        return [w for w in self.jump_row.items() if w not in (self.auto_switch, self._jump_label) and w not in hidden]
 
     # ── the frame ───────────────────────────────────────────────────────────────────────────────────────────
 

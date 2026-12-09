@@ -18150,7 +18150,7 @@ has no id pill (the caption names it); with several cells read, an accent pill s
 never the raw one, and a parent or daughter counts only when it lies in the adjacent frame the pane shows. **One zoom and pan:** the middle canvas emits
 `viewChanged` on every zoom, scroll and resize, and `NeighbourPane.follow` fits its own frame and applies the middle frame's zoom relative to its fit
 (`relative_zoom`, `fit_scale`), centred on the same scene point as far as the field's edge allows; a wheel turned over a neighbour zooms the middle frame.
-**Read-only:** a press in a neighbour reaches `EditorTools.neighbour_press`, which refuses every tool but *Link* with its reason in the notice
+**Read-only:** a press in a neighbour reaches `EditorTools.neighbour_press`, which refuses every tool but *Link* with its reason in a toast
 (`strip_compute.refusal`) and writes nothing. With *Link* and a cell picked in the middle frame, a click in the previous pane names that cell's parent and a
 click in the next pane its daughter (`strip_compute.link_cells`); both end in `_link_commit`, the one place a `link` operation is built, so the operation is the
 one the step-back flow writes and goes through the same preview and refusal.
@@ -18161,8 +18161,8 @@ text role; the frame chip, `02h00m · 5 / 12` in the number role (`editor_header
 the frame are said once); the save-state chip (`editor_header_compute.save_state`), whose green dot settles to the `settled` tone (`text_disabled`) `SETTLE_MS` after a
 save; then the tools, which `EditorTools` builds into the editor's tool row and `EditorHeader.set_tools` puts in the toolbar: two joined clusters
 (`editor_toolbar_view.ToolCluster`), *Mask* (Draw, Redraw, Erase cell, Merge) and *Links* (Link, Cut, Remove from tracks, Swap parents), each with its title as an
-eyebrow, each tool a `ToolSegment` that paints its name and its key letter inside its own right padding (number-role font, `text_disabled`), an armed tool in the
-`selected` fill with an `accent` edge; then *Undo* and *Redo*, `IconButton`s (`undo-2`, `redo-2`) at the title bar's icon size (a disabled one draws its glyph in `border_strong`, an enabled one in `text_primary`, `editor_tools_view.quiet_when_disabled`); and at the row's right end one
+eyebrow, each tool a `ToolSegment` that paints its name and its key letter inside its own right padding (number-role font, `editor_toolbar_view.key_ink`: `text_disabled`, and `border_strong` while the tool is disabled, so the key dims with its tool; the editor builds no `KbdHint`), an armed tool in the
+`selected` fill with an `accent` edge; then *Undo* and *Redo*, `IconButton`s (`undo-2`, `redo-2`) at the title bar's icon size (`editor_header_view.QuietWhenDisabled`, an `IconButton` whose redrawn icon puts a disabled glyph in `border_strong` and an enabled one in `text_primary`; it overrides the icon refresh `IconButton` runs on every show, which would otherwise put back the default inks); and at the row's right end one
 **View** menu button (`review.core.ui_helpers.make_action_menu_button`, so one arrow), whose menu has a *Layout* section (*Middle large* / *All equal*, key `V`, kept in
 the preference `tracking/editor_equal_frames` by `editor_layout_view.equal_frames_chosen`) and a *Color* section (*Link state* / *Track*, key `T`); the current entry of
 each is marked bold (`widgets.menu_marks`), as a menu of commands marks it, and each entry names its key. Nothing else is in the window's top-right corner, under the
@@ -18172,21 +18172,23 @@ chips keep their own height, centred on the row. When the window is narrower tha
 about 1,110 px in the app's own font and sheet. `EditorHeader._fit` decides both on each resize and on each layout request, and when it changes either it
 drops the cached sizes from the segments up to the row at once (`_resize_now`), so the window's minimum follows straight away; each title sits with its cluster
 in a holder of its own, so a dropped title takes exactly its width and one gap, and `ToolSegment.key_saving` counts only the width a style's minimum does not
-hold back. Below the row comes the **body** (`editor_layout_view.EditorBody`), which places four parts itself
+hold back. Below the row comes the **body** (`editor_layout_view.EditorBody`), which places its parts itself
 rather than nesting box layouts, so each column spends its own height: in a left column the `StripBox`, under it the **lineage band**
 (`editor_lineage_view.LineageBand`, below), with its fold handle on its top edge (`EditorBody.band_handle`, an `editor_toolbar_view.FoldHandle`: a strip
 `Spacing.sm` tall that stays directly over the frame bar while the band is folded), and under that the **frame bar** (`editor_frame_bar_view.FrameBar`, one row: the
 step icons, the readout `02h00m · 5 / 12` in the number role and held at its widest digits' width so the slider does not shift as the number grows, the `StyledSlider`, and an end gap `FrameBar.set_end_room`
 solves so the band's last half-frame, its end marks and its scroll bar fit past the slider's last value); in a right
-column the `InspectorColumn`, ending with the strip, and under it, from the band's top to the frame bar's bottom, `FrameBar.jump_row`: *Jump to* over the jumps
-one to a line, each its whole width with its key in a `KbdHint` beside it, over the *Auto-advance after link* `ToggleSwitch` (which the `Navigator` holds).
-Each jump's text is its kind and how many cells of it the field holds (*No parent · 1*, `editor_nav_view.jump_text`, counted by `Navigator.count_jumps` once
-per reading of the links), and its tooltip ends with its key; `FrameBar.add_jump` builds two buttons per jump, one for the stacked list and one for the bar's
-own row, and `Navigator.jump_button` answers the one on show. The rectangles come from the Qt-free `editor_layout_view.body_rects`, and where the jumps go from `jumps_place`: under the inspector
-(`UNDER_INSPECTOR`) while it is open; with it folded, the strip takes the whole width and the band, the frame bar and the jumps keep the rectangles they had
-(`BESIDE_BAND`), so the band's axis and the strip's height do not move when the inspector folds; with the band folded too, the jumps go back to the right end of
-the frame bar's one row (`INLINE`, `FrameBar.set_jumps_inline`, in their `OverflowRow`), where they cost no height. So the band, the strip and the slider share one
-left and right edge in every state, and the inspector column and the strip one bottom edge. `StripBox` places previous | middle | next from the Qt-free
+column the `InspectorColumn`, the body's whole height from the strip's top to the frame bar's bottom, as the Properties sidebar runs the window's height. The
+inspector ends with a footer (`CellInspector.footer()`, `FOOTER_NAME`), built as `review/features/export/properties_view.py` builds the Properties footer, which
+holds `FrameBar.jump_row` while the inspector is open: one `widgets.overflow_row.OverflowRow` line (`JUMP_ROW_NAME`) of the *Auto-advance after link*
+`ToggleSwitch` (which the `Navigator` holds) and the *Jump to* label, both kept on the line, then one button per jump; a jump that does not fit goes into the row's
+**⋯** menu, the last first, and its entry presses the same button. Each jump's text is its kind and how many cells of it the field holds (*No parent · 1*,
+`editor_nav_view.jump_text`, counted by `Navigator.count_jumps` once per reading of the links), and its tooltip ends with its key; the keys are not drawn beside
+the jumps. `TrackEditor._home_jumps` moves the row on `CellInspector.openChanged`: with the inspector folded it goes back to the right end of the frame bar's one
+row (`FrameBar.set_jumps_inline`), where it costs no height, and returns to the footer when the inspector opens. The rectangles come from the Qt-free
+`editor_layout_view.body_rects`: the column takes the window's right edge and the whole height, and the strip, the band's handle, the band and the frame bar span
+the rest, so the band, the strip and the slider share one left and right edge in every state, and folding the inspector widens all of them by the same amount.
+`StripBox` places previous | middle | next from the Qt-free
 `strip_compute.strip_geometry`: each picture has the image's own
 aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare, or, with `equal`
 (*All equal*), all three take one size, a third of the width or the height's limit if smaller; the pictures are centred in the strip's height,
@@ -18198,12 +18200,19 @@ cell inspector's frame summary while the inspector is open, and while it is fold
 inspector's own width (280 px open, none folded) beside its fold handle (`InspectorColumn.handle`, a `FoldHandle` `Spacing.sm` wide on the inspector's left edge, standing in the gap between the strip and the inspector so the band keeps its width either way, the
 whole column while it is folded), and the handle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both directions. The inspector's
 title stands on the middle frame's caption baseline: on every `StripBox.laidOut` the editor hands `CellInspector.set_title_baseline` the caption's baseline
-(`TrackEditor.caption_baseline`). **The notice and the captions.** Over the middle frame, as wide as it, sits the editor's one notice (`widgets.notice.Notice`, `TrackEditor.notice()`),
-held at two lines whatever it says (`Notice.set_line_limit`: a longer sentence is elided, `widgets.notice.elide_lines`, with the whole in its tooltip), so
-nothing under it moves when a sentence grows. It says what the armed tool wants next, a refusal or a failed save (failure tone, `editor_header_compute.is_refusal`),
-or, when something waits on a confirmation (a Merge, a Swap, a Link that would cut a link), the question in the attention tone with the notice's one button,
-*Confirm* (`EditorTools.confirm_button`, key Enter), and the words *Esc cancels* (`editor_tools_compute.CONFIRM_WORDS`); the merge sentence is said there
-once. The captions over the three pictures are one line each (`ElidedLabel`, the whole in the tooltip), the middle one *Editing · 02h30m*, and their height is
+(`TrackEditor.caption_baseline`). **The notice, the toasts and the captions.** The editor follows the app's two standards for a message. What is *pending* is said in its one notice over the
+middle frame, as wide as it (`widgets.notice.Notice`, `TrackEditor.notice()`): what the armed tool wants next (`EditorTools._prompt`, or the next step a tool sets
+with `TrackEditor.set_message`), or, when something waits on a confirmation (a Merge, a Swap, a Link that would cut a link), the question in the attention tone
+with the notice's one button, *Confirm* (`EditorTools.confirm_button`, key Enter), and the words *Esc cancels* (`editor_tools_compute.CONFIRM_WORDS`); the merge
+sentence is said there once. The notice is shown only while a tool is armed or something waits (`TrackEditor.notice_wanted`), so with nothing armed the pictures
+take its height, and `TrackEditor._show_notice` re-places the strip whenever it appears or goes. While shown it is held at two lines whatever it says
+(`Notice.set_line_limit`: a longer sentence is elided, `widgets.notice.elide_lines`, with the whole in its tooltip), so nothing under it moves when a sentence
+grows; the strip's minimum counts it, so an armed tool keeps the middle frame at its floor. What has *already happened* is a toast
+(`TrackEditor.report`, `widgets.toast.Toast.show_message` on the editor window, `editor_header_compute.REPORT_MS`), one at a time, each replacing the last, in the
+kind that says how it went (`editor_header_compute.DONE` for a saved edit, an undo, a redo; `REFUSED` for a refusal or a click that names no cell, which also
+paints the save-state chip; `FAILED` for a write that failed, `Not saved: <reason>`; `NOTE` for the rest, such as a jump's find or a link left unmade). A test
+reads the last one from `TrackEditor.last_report()` and the toast itself from `TrackEditor.toast()`, and the notice's shown text from `notice_text()`, which is
+`None` while it is hidden. The captions over the three pictures are one line each (`ElidedLabel`, the whole in the tooltip), the middle one *Editing · 02h30m*, and their height is
 measured from their text (`editor_layout_view.caption_height`, `QFontMetrics.boundingRect`, never `QLabel.heightForWidth`, which answers the fixed height
 already set), so a long caption cannot leave the middle frame smaller after it is gone. The pictures sit on `Colors.canvas` with a one-pixel
 `Colors.hairline` edge (`editor_items_view.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
@@ -18214,8 +18223,9 @@ daughter) and which links are dropped (`strip_compute.merge_words`).
 
 **The lineage band** (`editor_lineage_view.LineageBand`, numbers in the Qt-free `editor_lineage_compute`) spans the strip's column between the strip and the
 frame bar: a head line, six rows (`VISIBLE_ROWS`) of `PITCH` (14 px) and the time axis at its foot, 122 px in all. At 1440 x 900, measured unthemed as
-`tests/test_tracking_editor_strip_fits_a_desk.py` measures it, the middle frame is 585 px square with the band open and 628 with it folded (711 with the inspector
-folded too); with the app's theme and `QT_SCALE_FACTOR=2` it is 570 with the band open. The head line is the key, from the gutter's left edge: the count of
+`tests/test_tracking_editor_strip_fits_a_desk.py` measures it, with nothing armed the middle frame is 610 px square with the band open and 619 with it folded (bound
+by the width then; 732 with the inspector folded too), and an armed tool's notice takes 50 of it (560, 682); with the app's theme and `QT_SCALE_FACTOR=2` it is 609
+with the band open, 557 with a tool armed. The head line is the key, from the gutter's left edge: the count of
 lineages in the body text role, then each end mark the field draws and the edited ring, each with its words, `Spacing.md` apart, in `text_secondary` (`key_places`, `key_end`). The
 time axis is a hairline at the rows' foot, right over the slider, so its times label both: ticks from `time_ticks` (multiples of the smallest of
 `TICK_STEPS` giving at most five), each with its frame's time centred under it, and a small filled triangle under the previous and the next frame on
@@ -18352,7 +18362,7 @@ over the pure `editor_tools_compute.py` (`TOOLS`, `SHORTCUTS`, `HINTS`, `snap_ve
 through `withdraw_mask_ops` or `withdraw_track_ops`, redo writes the **same** operations (same ids) again after a preview, and a new
 edit empties the redo side. A vertex is `snap_vertex`'s nearest pixel corner, which is the file's unit, so the scene point under the
 pointer is a vertex. **Every edit leaves through one exit**, `EditorTools._commit`: the operations are previewed through
-`preview_mask_ops` or `preview_track_ops`, and unless every one applies the window says `Not saved: <reason>.` in its notice and
+`preview_mask_ops` or `preview_track_ops`, and unless every one applies the window says `Not saved: <reason>.` in a toast and
 writes nothing; otherwise the one writer of that file saves them. No tool relinks anything by itself.
 
 
@@ -18365,14 +18375,14 @@ All-Well…* menu action and the button's tooltip, rebuilt by `rebuild_menu` whe
 layout. The mask tools' second precondition is the re-measurer's own: `EditorTools.refresh_availability` asks
 `_remeasure_reads.refusal_for(out_dir, in_dir, well)` (the same call and the same `well_archive`, which finds `in/A1.zip` for
 A01, that the re-measurement itself uses) and `editor_tools_compute.mask_tools_reason` puts the refusal in a sentence. Draw,
-Redraw, Erase cell and Merge are disabled with that sentence as their tooltip and in the editor's note when the raw archive is not
+Redraw, Erase cell and Merge are disabled with that sentence as their tooltip and in a toast when one is asked for by its key while the raw archive is not
 on this machine or the run's settings cannot be recovered (no `execution_options`, a nanowell run, a blank-well flat-field or
 background model), because a mask correction is re-measured from `in/<WELL>.zip` with those settings and would otherwise leave
 every edited cell NaN; the track tools need no re-measurement and still work. The check runs when a field is opened and again on
 every frame, which costs one small JSON read and one directory listing. **A dataset change closes the editor.**
 `controller.tr_on_dataset_loaded` calls the window's `dataset_changed`, which hides it and drops its field, any half-drawn shape,
 the picks, the undo history and the frame being read; as a second line of defence `EditorTools` records the data folder when a
-field is opened and `_commit`, `undo` and `redo` write nothing, saying so in the notice, when the loaded dataset's folder is
+field is opened and `_commit`, `undo` and `redo` write nothing, saying so in a toast, when the loaded dataset's folder is
 another. `tests/test_tracking_editor_is_desk_only.py` drives the page's real builder at phone size and
 switches the layout while the page is open.
 

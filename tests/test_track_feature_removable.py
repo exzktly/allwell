@@ -413,6 +413,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                        "Tracking file that is absent from disk, and no other",
     "tests/test_row_cache_readers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
                                        "feature file that is absent from disk, and no other",
+    "tests/test_text_has_a_role.py": "its exemptions are a table of ``(file, function)`` sites, read as data; a file that "
+                                     "is not on disk is never opened",
     "tests/test_track_finished_note.py": "the one test that reads the section's note skips itself when "
                                          "``analyze.tracking_section`` is absent",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "

@@ -44,7 +44,9 @@ handle on its left edge, ``editor_layout_view.InspectorColumn``, not from a butt
 panel's own label / value grid (``widgets.collapsible_section.dock_grid``: a ``Metrics.dock_label_w`` label column, each row as
 tall as a Properties row's field, ``control_row_height``); a link to a relative is a quiet button, each row's label above its
 links, which flow on one line across the card; and *Copy values* sits in a foot under the scrolling sections, at the right, in the ``OverflowRow`` the
-Properties panel's own commands sit in. A section a person folds stays folded while the
+Properties panel's own commands sit in. Under it, the column's last line is its footer, which the editor lends its *Jump to*
+row (the auto-advance switch, the words, the three jumps, one ``OverflowRow`` line, row U68: :meth:`CellInspector.set_footer_row`),
+so the column runs the window's height and ends with its commands, as the Properties sidebar does. A section a person folds stays folded while the
 page is rebuilt for the next cell.
 
 **Collapsing.** The fold handle on the column's left edge (row U65) folds the inspector away and opens it again
@@ -68,6 +70,7 @@ from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout,
 from core import app_settings as settings
 from core.worker_bridge import run_off_thread
 from review.features.tracking import _inspector_reads as reads
+from review.features.tracking import editor_header_compute as hc
 from review.features.tracking import editor_legend_compute as lc
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import inspector_compute as ic
@@ -89,6 +92,7 @@ log = logging.getLogger(__name__)
 
 #: The app setting that remembers whether the column is open, and the object names a test or a layout finds the parts by.
 OPEN_KEY = "tracking/editor_inspector_open"
+FOOTER_NAME = "TrackEditorInspectorFooter"
 INSPECTOR_NAME, CHIP_NAME = "TrackEditorInspector", "TrackEditorInspectorLink"
 NEXT_NAME, SUMMARY_NAME = "InspectorNext", "InspectorSummary"
 COPY_NAME, MORE_NAME = "TrackEditorInspectorCopy", "TrackEditorInspectorMore"
@@ -191,6 +195,16 @@ class CellInspector(QWidget):
         self._copy.setToolTip(COPY_TIP)
         self._foot.add(self._copy, keep=True)
         root.addWidget(self._foot)
+        # The footer line the editor lends its *Jump to* row to while the column is open (row U68): last, at the panel's foot,
+        # as the Properties sidebar's commands are.
+        self._footer = QWidget(self)
+        self._footer.setObjectName(FOOTER_NAME)
+        footer = QVBoxLayout(self._footer)
+        footer.setContentsMargins(s.sm, 0, s.sm, s.sm)
+        footer.setSpacing(0)
+        self._footer.hide()
+        root.addWidget(self._footer)
+        self._footer_row: QWidget | None = None
         self._page: QWidget | None = None
         self._apply_open()
 
@@ -218,8 +232,32 @@ class CellInspector(QWidget):
         self.setMaximumWidth(width)
 
     def _sync_foot(self) -> None:
-        """The foot holds *Copy values*, which copies a cell: it is shown while the column is open on one."""
+        """The foot holds *Copy values*, which copies a cell: it is shown while the column is open on one. The footer line shows
+        while the column is open and holds a row."""
         self._foot.setVisible(self._open and isinstance(self._state, ic.CellState))
+        self._footer.setVisible(self._open and self._footer_row is not None)
+
+    def set_footer_row(self, row: QWidget) -> None:
+        """Put *row* (the editor's *Jump to* line) at the column's foot, under *Copy values* (row U68)."""
+        if self._footer_row is row:
+            return
+        self._footer_row = row
+        row.setParent(self._footer)
+        self._footer.layout().addWidget(row)
+        row.show()
+        self._sync_foot()
+
+    def take_footer_row(self) -> QWidget | None:
+        """Take the footer's row out (the caller places it elsewhere) and return it; ``None`` when there is none."""
+        row, self._footer_row = self._footer_row, None
+        if row is not None:
+            self._footer.layout().removeWidget(row)
+        self._sync_foot()
+        return row
+
+    def footer(self) -> QWidget:
+        """The line at the column's foot the editor's *Jump to* row is lent to."""
+        return self._footer
 
     def set_title_baseline(self, y: float) -> None:
         """Put the title's baseline *y* pixels below the inspector's top (row U49), by the header's top margin. A *y* the
@@ -697,7 +735,7 @@ class InspectorFeed(QObject):
         tools = self._editor.tools()
         entry = tools.history.entry(key)
         if entry is None:
-            self._editor.set_message("That edit is no longer among this window's saved edits.")
+            self._editor.report("That edit is no longer among this window's saved edits.", hc.REFUSED)
             return
         tools.undo_entry(entry)
 

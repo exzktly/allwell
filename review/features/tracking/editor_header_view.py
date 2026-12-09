@@ -4,7 +4,8 @@ Left to right: the field's heading (the section-heading role), the frame chip (`
 time and the frame said once, U46) and the save chip (how many edits this window has saved, ``editor_header_compute``); then
 the tools, which :class:`~.editor_tools_view.EditorTools` builds as two joined clusters, *Mask* and *Links*, into the slot
 :meth:`EditorHeader.set_tools` puts in the row; then Undo and Redo, icon buttons of the app's icon set (``undo-2`` /
-``redo-2``) whose tooltips carry their keys (Ctrl+Z, Ctrl+Y); and at the row's right end one **View** menu button. Nothing
+``redo-2``, in the primary ink and a quiet ``border_strong`` while disabled, :class:`QuietWhenDisabled`, row U58) whose
+tooltips carry their keys (Ctrl+Z, Ctrl+Y); and at the row's right end one **View** menu button. Nothing
 else is in the window's top-right corner, where the application's own title-bar icons are: the inspector and the lineage
 band fold from handles on their own edges (``editor_toolbar_view.FoldHandle``), not from buttons here.
 
@@ -37,6 +38,7 @@ from review.core.ui_helpers import make_action_menu_button
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.editor_toolbar_view import CLUSTER_TITLE, ToolCluster, ToolSegment, fit_control
 from ui import text_roles, theme
+from widgets import icons
 from widgets.icon_button import IconButton
 from widgets.menu_marks import is_current, mark_current
 from widgets.status_chip import StatusChip
@@ -59,6 +61,19 @@ def words_of(action: QAction) -> str:
 def key_of(action: QAction) -> str:
     """The key a View menu entry names beside its words (``""`` for a section title)."""
     return action.text().partition("\t")[2]
+
+
+class QuietWhenDisabled(IconButton):
+    """Undo and Redo: an ``IconButton`` whose glyph is drawn in the primary text ink while it can be pressed and in
+    ``border_strong`` while it cannot, so a disabled Undo or Redo differs from an enabled one by far more than a tint (row U58:
+    the icon set's own inks gave 7.48 : 1 against 4.87 : 1 on the header's ground). The inks are set where the button draws its
+    icon, which it does again on every show, so they hold for the life of the button."""
+
+    def _refresh_icon(self) -> None:
+        dpr = self.devicePixelRatioF() or 1.0
+        self.setIcon(icons.make_icon(self.iconName(), self._px, normal="text_primary", active="text_primary",
+                                     disabled="border_strong", dpr=dpr))
+        self.setIconSize(QSize(self._px, self._px))
 
 
 class EditorHeader(QWidget):
@@ -84,9 +99,9 @@ class EditorHeader(QWidget):
             lay.addWidget(widget, 0, Qt.AlignVCenter)
         lay.addSpacing(theme.Spacing.sm)
         self._tools_at = lay.count()                   # where set_tools puts the clusters
-        self.undo_button = IconButton("undo-2", self, tooltip="Withdraw the last edit saved in this window. Key: Ctrl+Z.")
+        self.undo_button = QuietWhenDisabled("undo-2", self, tooltip="Withdraw the last edit saved in this window. Key: Ctrl+Z.")
         self.undo_button.setObjectName(UNDO_NAME)
-        self.redo_button = IconButton("redo-2", self,
+        self.redo_button = QuietWhenDisabled("redo-2", self,
                                       tooltip="Write back the edit that was just undone. Key: Ctrl+Shift+Z or Ctrl+Y.")
         self.redo_button.setObjectName(REDO_NAME)
         for button in (self.undo_button, self.redo_button):

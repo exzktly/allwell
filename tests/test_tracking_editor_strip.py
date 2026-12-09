@@ -10,6 +10,7 @@ before its centre: cell 2 at index 3 has its on ``(22, 10)``.
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent, QWheelEvent
@@ -44,6 +45,16 @@ def shown(page, side: str) -> tuple[int, ...]:
     return page.editor.pane(side).shown_labels()
 
 
+def pane_ring_colour(page, side: str, label: int, outside: int = 2) -> str:
+    """The ``#RRGGBB`` the pane draws *outside* screen pixels left of cell *label*'s left edge at mid-height, read from the
+    pane's rendered viewport: the ring when the cell is ringed, else whatever is under it."""
+    pane = page.editor.pane(side)
+    rows, cols = np.nonzero(pane.mask() == label)
+    view = pane.view()
+    middle = view.mapFromScene(QPointF(float(cols.min()), float(rows.mean()) + 0.5))
+    return view.viewport().grab().toImage().pixelColor(middle.x() - outside, middle.y()).name().upper()
+
+
 def pane_at(page, side: str, timepoint: str) -> None:
     page.qtbot.waitUntil(lambda: page.editor.pane(side).timepoint() == timepoint, timeout=10000)
 
@@ -51,22 +62,27 @@ def pane_at(page, side: str, timepoint: str) -> None:
 # ── what is outlined ────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_hovering_a_cell_outlines_its_parent_before_and_its_continuation_after_in_the_accent_and_dims_the_rest(page):
+def test_hovering_a_cell_rings_its_parent_before_and_its_continuation_after_in_the_accent_and_dims_the_rest(page):
     page.goto(4)                                                   # 3 and 4 have just come from 2
     pane_at(page, sc.PREVIOUS, TP[3])
     pane_at(page, sc.NEXT, TP[5])
     hover(page, 20, 12)                                            # inside cell 3
     before, after = page.editor.pane(sc.PREVIOUS), page.editor.pane(sc.NEXT)
     assert (shown(page, sc.PREVIOUS), shown(page, sc.NEXT)) == ((2,), (3,))
-    assert before.id_texts() == {2: "2"} and after.id_texts() == {3: "3"}
-    assert before.outline_at(22, 10) == (ACCENT, 255)              # cell 2's corner at 01h30m: the accent, opaque
-    assert before.outline_at(6, 12) == (theme.Colors.cell_outline.upper(), sc.DIM_ALPHA)    # cell 1 there: its own ink, dimmed
-    assert after.outline_at(18, 10) == (ACCENT, 255)               # cell 3's corner at 02h30m
+    assert before.id_texts() == {} and after.id_texts() == {}     # a relative read alone: its id is in the caption, no pill
+    linked = theme.Colors.track_linked.upper()
+    assert before.outline_at(22, 10) == (linked, 255)              # cell 2's corner at 01h30m: its own ink, full hue
+    assert before.outline_at(6, 12) == (linked, 255)               # cell 1 there: its own ink, full hue too (the veil dims it)
+    assert after.outline_at(18, 10) == (linked, 255)               # cell 3's corner at 02h30m
+    assert pane_ring_colour(page, sc.PREVIOUS, 2) == ACCENT        # ringed outside its edge, as the middle frame rings a pick
+    assert pane_ring_colour(page, sc.NEXT, 3) == ACCENT
+    assert pane_ring_colour(page, sc.PREVIOUS, 1) != ACCENT        # cell 1 is no relative
     assert before.caption_text() == f"Previous · {TP[3]} · parent 2"
     assert after.caption_text() == f"Next · {TP[5]} · daughter 3"
     assert page.editor.outline_ink_at(0, 0) is None
     hover(page, 0, 0)                                              # background: nothing is read
     assert (shown(page, sc.PREVIOUS), shown(page, sc.NEXT)) == ((), ())
+    assert before.ring().is_empty() and pane_ring_colour(page, sc.PREVIOUS, 2) != ACCENT
     assert before.caption_text() == f"Previous · {TP[3]}"
 
 
@@ -86,7 +102,8 @@ def test_a_picked_cell_outlines_its_daughters_and_keeps_doing_so_while_the_point
     page.cell(24, 12)                                              # pick cell 2
     assert page.tools.link_child == ("001", TP[3], 2)
     assert shown(page, sc.NEXT) == (3, 4) and shown(page, sc.PREVIOUS) == (2,)      # 2 came from 2 at 01h00m
-    assert page.editor.pane(sc.NEXT).id_texts() == {3: "3", 4: "4"}
+    assert page.editor.pane(sc.NEXT).id_texts() == {}
+    assert pane_ring_colour(page, sc.NEXT, 3) == ACCENT and pane_ring_colour(page, sc.NEXT, 4) == ACCENT
     assert page.editor.pane(sc.NEXT).caption_text() == f"Next · {TP[4]} · daughters 3, 4"
     assert page.editor.pane(sc.PREVIOUS).caption_text() == f"Previous · {TP[2]} · parent 2"
     hover(page, 8, 14)                                             # cell 1: the pick still wins over the pointer
@@ -98,7 +115,8 @@ def test_a_cell_in_one_frame_only_outlines_nothing_in_either_neighbour(page):
     hover(page, 44, 44)                                            # cell 9
     assert page.editor.mask()[44, 44] == 9
     assert (shown(page, sc.PREVIOUS), shown(page, sc.NEXT)) == ((), ())
-    assert page.editor.pane(sc.PREVIOUS).outline_at(22, 10) == (theme.Colors.cell_outline.upper(), sc.DIM_ALPHA)   # dimmed, there
+    assert page.editor.pane(sc.PREVIOUS).outline_at(22, 10) == (theme.Colors.track_linked.upper(), 255)   # there, full hue
+    assert page.editor.pane(sc.PREVIOUS).ring().is_empty()
 
 
 def test_the_first_and_last_frames_have_a_labelled_blank_not_a_picture(page):

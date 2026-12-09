@@ -36,7 +36,7 @@ def _row(page, label: int, before: int = 12, after: int = 30) -> list[str]:
 def test_a_zoomed_in_outline_has_hard_edges_with_nothing_between_the_picture_and_the_ink(page):
     _ready(page)
     assert page.canvas.transform().m11() >= 4              # the whole 64 px frame in a view several times larger
-    ink = theme.Colors.cell_outline.upper()
+    ink = theme.Colors.track_linked.upper()
     row = _row(page, 4)                                     # cell 4: no parent... linked, outlined in the link ink
     assert ink in row
     known = {row[0], ink, "#FFFFFF", "#000000"}             # the dark ground, the ink, the cell's own bright inside
@@ -120,7 +120,7 @@ def test_an_id_is_a_pill_at_the_top_right_of_its_cell_edged_in_the_cell_s_ink(pa
     editor = page.editor
     pill = editor._texts[3]                                 # cell 3 at 02h00m: rows 18 to 22, columns 10 to 14
     assert pill.pos() == QPointF(15.0, 18.0)               # its top-right corner: the box's right edge and top
-    assert pill.text() == "3" and editor.id_ink(3) == theme.Colors.cell_outline.upper()
+    assert pill.text() == "3" and editor.id_ink(3) == theme.Colors.track_linked.upper()
     assert pill.brush().color().name().upper() == theme.Colors.ink_dark.upper()
     (text,) = pill.childItems()
     assert text.brush().color().name().upper() == theme.Colors.text_primary.upper()

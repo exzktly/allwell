@@ -261,14 +261,25 @@ class Colors:
     # on every plot that draws it and outlined in Segmentation, the overlay's
     # default "selected" ink.
     cell_outline      = "#FF4040"
-    # The track viewer's cell outline by what its links say (``review.features.tracking.link_state_compute``): a cell
-    # with no parent, with no daughter, and with neither, against ``cell_outline`` for a cell linked both ways. Cyan,
-    # yellow and violet beside the red: measured CIEDE2000 >= 21 between every pair of the four under normal vision,
-    # deuteranopia, deuteranomaly, protanopia, protanomaly and tritanopia, and >= 3:1 against black, the dark
-    # background a crop is drawn on (``tests/test_tracking_link_inks_are_colour_blind_safe.py``). The words in the legend and
-    # on the cell's card carry the state as well, so colour is never the only signal.
+    # The track viewer's and the track editor's cell outline by what its links say
+    # (``review.features.tracking.link_state_compute``): a cell linked both ways (``track_linked``), and a cell with no
+    # parent, with no daughter, and with neither. Linked is the healthy majority of every frame, so it is a quiet neutral
+    # grey and the three problem states keep saturated hues (cyan, red and violet) that stand out against it. Linked has a
+    # token of its own rather than recolouring ``cell_outline``, which is the app-wide boundary ink (the Scatter cell popup,
+    # Segmentation's kept cells) and stays red there. No daughter is red, not the yellow it was: that yellow was the
+    # value of ``focused_cell``, the app-wide mark of the one cell you are looking at, which Review's tracking pages draw
+    # the focused track in beside crops outlined by link state, so a cell with no daughter read as the focused one; the
+    # red left free when Linked went grey is the hue furthest from everything else the editor draws, and it is a darker
+    # red (not ``cell_outline``'s) because a brighter one sits within CIEDE2000 13 of the grey theme's success green
+    # under deuteranopia. Measured CIEDE2000 >= 22 between every pair of the four under normal vision, deuteranopia,
+    # deuteranomaly, protanopia, protanomaly and tritanopia; Linked >= 21 and no daughter >= 18 from the peek white,
+    # the ghost's amber, the pick accent, the success green and the focused yellow in both themes; and every ink
+    # >= 3:1 against black, the dark background a crop is drawn on
+    # (``tests/test_tracking_link_inks_are_colour_blind_safe.py``). The words in the legend and on the cell's card carry
+    # the state as well, so colour is never the only signal.
+    track_linked       = "#8C8C8C"
     track_no_parent    = "#00E5FF"
-    track_no_daughter  = "#FFE640"
+    track_no_daughter  = "#C40014"
     track_no_parent_no_daughter = "#B040FF"
     # The editor's hold-to-peek overlay (the previous frame's outlines laid over the frame being edited): white, a neutral
     # that no link-state ink, the pick accent, the success green or the warning amber is, measured CIEDE2000 >= 14 from

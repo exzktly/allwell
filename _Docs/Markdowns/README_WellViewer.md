@@ -8292,8 +8292,10 @@ is always in the menu.
 
 **The three-frame strip.** The window shows the frame before the one you are editing on its left and the frame after it on its right, with the frame you
 edit, larger, in the middle (every picture has the image's own shape, so nothing is padded with empty bars, and the side frames take the room the middle one leaves). Zoom (the wheel, over any of the three), scrolling and **dragging the middle frame with the mouse** move all three together, and stepping moves the whole strip. A press that moves less than the system's drag distance (about 10 pixels) is still a click, so a tool's click lands where the button went down; a longer one pans. Hover a cell, or
-pick one, and its **parent is outlined in the previous frame** and its **daughter or daughters in the next**, in the blue highlight colour with their numbers;
-every other cell in those frames is darkened in the picture itself, so the relatives are the brightest cells there. What is outlined follows your saved corrections: cut a link and the outline goes, restore it and it comes back. At
+pick one, and its **parent is ringed in the previous frame** and its **daughter or daughters in the next**, with the same blue ring the picked cell has in the
+middle frame, and the frame's title names them (when two cells are picked, a small label on each relative says which picked cell it belongs to);
+every other cell in those frames is darkened in the picture itself, so the relatives are the brightest cells there. Every outline in the side frames keeps
+its full color, the same as in the middle frame and on the legend. What is ringed follows your saved corrections: cut a link and the ring goes, restore it and it comes back. At
 the first or last frame the missing side says *No earlier frame* or *No later frame*. The side frames are for reading: clicking a cell in one with Draw, Redraw,
 Erase cell, Merge, Cut or Remove from tracks does nothing but say so under the toolbar. They are only for **Link**: with Link armed, click a cell in the middle frame,
 then click its parent in the previous frame, or its daughter in the next, to save the link without stepping (stepping to an earlier frame and clicking the parent still
@@ -8309,7 +8311,7 @@ edited large; the editor opens the way you last left it. The editor is available
 **The lineages along the bottom.** Between the pictures and the frame slider, a band shows every lineage of the field, one row per branch, on the slider's own
 time axis: a frame's place in the band is straight above the slider's handle for that frame. The three frames on show are shaded and a blue line marks the frame
 you are editing. A branch is drawn in the colors the pictures outline its cells in, so a track that starts with no parent or ends with no daughter shows a cyan or
-yellow end, and in **Track** color mode each branch takes its track's color. A branch that does not divide ends in a mark that says why: ▶ present at the end,
+red end, and in **Track** color mode each branch takes its track's color. A branch that does not divide ends in a mark that says why: ▶ present at the end,
 □ left the field, × lost, | before a gap (the Lineage view's marks). A dot on a branch marks a cell you edited in this window, at that cell's own
 frame (the edits the inspector lists under *Edits to this cell*); hovering it says *edited here*. The key to these marks, with the number of lineages, is at the
 right end of the row under the slider. The cell you have picked (or jumped
@@ -8320,14 +8322,13 @@ left it.
 Every cell is outlined and carries its label number, and the outline is colored by its link state. The key to the colors is the cell
 inspector's **Cells by link state** rows, each with a small square in its state's color; with the inspector folded it is one line beside the
 lineage band's key at the bottom right, which also names the ghosts of lost cells while the frame shows one and the previous frame's
-outlines while **P** is held (an entry that does not fit the line is named in its tooltip). Hover a cell to read its state in words in the
-inspector:
+outlines while **P** is held (an entry that does not fit the line is named in its tooltip). Hover a cell to read its state in words in the inspector. A linked cell, the usual case, is outlined in a quiet grey, so the three problem colors stand out:
 
 | Outline | Meaning |
 |---|---|
-| Linked (red) | The cell is linked to a cell before it and to one after it, or it is at the field's first or last timepoint, where there is none to link to |
+| Linked (grey) | The cell is linked to a cell before it and to one after it, or it is at the field's first or last timepoint, where there is none to link to |
 | No parent (cyan) | No cell in the timepoint before links to this one, and it is not at the field's first timepoint |
-| No daughter (yellow) | No cell in the timepoint after links to this one, and it is not at the field's last timepoint |
+| No daughter (red) | No cell in the timepoint after links to this one, and it is not at the field's last timepoint |
 | No parent and no daughter (purple) | Both: an isolated cell in the middle of the field |
 
 The first timepoint of a field is never "no parent" and the last is never "no daughter", because there is nothing before or after

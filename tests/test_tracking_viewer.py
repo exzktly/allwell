@@ -562,7 +562,7 @@ def test_the_mask_is_read_with_the_dictionary_the_frame_loader_was_given(qtbot, 
     assert any(isinstance(k, tuple) and k[1] == "__mask__" for k in first_frames[0])  # the frame loader left the masks there
 
 
-def test_the_outline_is_drawn_from_the_mask_in_the_cell_outline_colour(qtbot, tmp_path):
+def test_the_outline_is_drawn_from_the_mask_in_the_linked_colour(qtbot, tmp_path):
     from review.features.tracking import viewer_view
     from ui import theme
 
@@ -571,7 +571,7 @@ def test_the_outline_is_drawn_from_the_mask_in_the_cell_outline_colour(qtbot, tm
     loaded = viewer._loaded[0]
     assert loaded.mask_crop is not None and loaded.mask_crop[24, 24] == 3
     image = viewer_view._compose(loaded.frame, loaded.crop, loaded.mask_crop, viewer.display_range())
-    ink = theme.Colors.cell_outline.lstrip("#")
+    ink = theme.Colors.track_linked.lstrip("#")
     expected = tuple(int(ink[i:i + 2], 16) for i in (0, 2, 4))
     pixel = image.pixelColor(22, 22)                                         # the corner of the 5 x 5 square
     assert (pixel.red(), pixel.green(), pixel.blue()) == expected

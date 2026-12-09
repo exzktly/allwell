@@ -1,7 +1,8 @@
 """The editor's neighbouring panes: the frame before and the frame after the one being edited, read-only.
 
-A :class:`NeighbourPane` is a caption over a stack of two pages: a small ``QGraphicsView`` of the frame (its raw picture, its
-cells dimmed, the cells of the lineage in the accent ink with their ids) and a labelled blank for where the field has no frame
+A :class:`NeighbourPane` is a caption over a stack of two pages: a small ``QGraphicsView`` of the frame (its raw picture with
+the cells that are not the lineage veiled, every cell outlined in its own state's ink at full hue, the cells of the lineage
+ringed as the middle frame rings its picked cell) and a labelled blank for where the field has no frame
 on that side (``strip_compute.BLANKS``). The decisions (which cells, which words, the zoom) are
 :mod:`.strip_compute`; the frames are read by the editor's own worker with the middle frame's, so nothing here reads a file.
 
@@ -11,9 +12,17 @@ on that side (``strip_compute.BLANKS``). The decisions (which cells, which words
 is narrower than the middle frame, so it is the same share of the field at the same relative zoom rather than the same number
 of screen pixels per image pixel.
 
-**Dimmed in the picture.** Every cell that is not part of the lineage being read is darkened in the raw frame itself by a black
-veil (:func:`overlay_compute.dim_veil`) that leaves :data:`overlay_compute.DIM_BRIGHTNESS` of its brightness, as well as being
-outlined in a dimmed ink, so the parent and the daughters are the brightest cells of the pane.
+**Dimmed in the picture, never in the ink.** Every cell that is not part of the lineage being read is darkened in the raw
+frame itself by a black veil (:func:`overlay_compute.dim_veil`) that leaves :data:`overlay_compute.DIM_BRIGHTNESS` of its
+brightness, so the parent and the daughters are the brightest cells of the pane. Its outline keeps its state's full hue
+(``strip_compute.neighbour_outline``): an outline faded toward the dark ground turned the link inks into other colours, so a
+neighbour's cells no longer matched the legend's swatches.
+
+**The lineage is ringed.** The parent (or the daughters) keep their own outline and are ringed in the accent a couple of
+screen pixels outside it, by the same ``editor_items_view.RingItem`` the middle frame rings its picked cell with, at this
+pane's own scale (:meth:`NeighbourPane.follow` re-scales it). A relative read alone carries no id pill, its id is in the
+caption; when several cells are read, a pill in the accent says which picked cell each relative belongs to
+(``strip_compute.pill_text``).
 
 **A Link waiting for confirmation, and several cells read at once.** :meth:`NeighbourPane.set_shown` also takes the pane's
 *marks* (``strip_compute.PaneMarks``): the cell a waiting Link would make the parent (or the daughter) outlined solid in the
@@ -43,6 +52,8 @@ from ui import theme
 PANE_NAME_PREFIX = "TrackEditorPane_"
 BLANK_NAME_PREFIX = "TrackEditorPaneBlank_"
 CAPTION_NAME_PREFIX = "TrackEditorPaneCaption_"
+#: The z of the ring round the lineage's cells: above the outlines, the proposal and the pills, as the middle frame's pick ring.
+_Z_RING = 17.0
 
 
 class NeighbourCanvas(QGraphicsView):
@@ -133,6 +144,8 @@ class NeighbourPane(QWidget):
         self._scene.addItem(self._edge)
         self._cut = items.DashedOutline(theme.Colors.warn, 3.5)          # the link a waiting override would cut, dashed on screen
         self._scene.addItem(self._cut)
+        self._ring = items.RingItem(theme.Colors.accent, _Z_RING)        # the lineage's cells, ringed as the middle frame's pick
+        self._scene.addItem(self._ring)
         self._sampled = (self._picture, self._dim, self._outlines, self._proposal, self._pointed)
         self._view = NeighbourCanvas(self._scene, self)
         self._view.pressed.connect(lambda point: self.pressed.emit(self.side, point))
@@ -172,8 +185,12 @@ class NeighbourPane(QWidget):
         return self._mask
 
     def shown_labels(self) -> tuple[int, ...]:
-        """The labels outlined in the accent ink."""
+        """The labels ringed in the accent ink: the lineage's cells in this pane."""
         return self._shown
+
+    def ring(self) -> items.RingItem:
+        """The ring round the lineage's cells (empty when none is shown)."""
+        return self._ring
 
     def id_texts(self) -> dict[int, str]:
         return {label: item.text() for label, item in self._texts.items()}
@@ -229,6 +246,7 @@ class NeighbourPane(QWidget):
         self._owners, self._goes_to, self._marks, self._proposal_rgba = {}, {}, strip_compute.PaneMarks(), None
         self._proposal.setPixmap(QPixmap())
         self._cut.set_region(None)
+        self._ring.set_region(None, 1.0)
         self._edge.set_frame(0, 0)
         self._picture.setPixmap(QPixmap())
         self._dim.setPixmap(QPixmap())
@@ -244,7 +262,7 @@ class NeighbourPane(QWidget):
         self._stack.setCurrentWidget(self._blank)
 
     def show_frame(self, frame, cell_state: dict[int, str], shown: tuple[int, ...], ink_of=link_ink) -> None:
-        """Draw *frame* (an ``EditorFrame`` with a label image) dimmed, with the cells *shown* outlined in the accent. Each
+        """Draw *frame* (an ``EditorFrame`` with a label image) with the cells *shown* ringed and every other cell veiled. Each
         cell is outlined in the ink *ink_of* gives its state in *cell_state* (the link-state inks, or the track colours)."""
         self._clear()
         self._state, self._ink_of = dict(cell_state), ink_of
@@ -256,7 +274,7 @@ class NeighbourPane(QWidget):
         if frame.grey is not None and frame.grey.shape == mask.shape:
             grey = np.ascontiguousarray(frame.grey)
             self._picture.setPixmap(QPixmap.fromImage(QImage(grey.data, width, height, width, QImage.Format_Grayscale8).copy()))
-        self._base = strip_compute.dimmed_outline(mask, cell_state, ink_of)
+        self._base = strip_compute.neighbour_outline(mask, cell_state, ink_of)
         self._centres = editor_compute.label_centres(mask)
         self._boxes = editor_compute.label_boxes(mask)
         self.set_shown(shown)
@@ -268,7 +286,7 @@ class NeighbourPane(QWidget):
         if self._mask is None:
             return
         self._state, self._ink_of = dict(cell_state), ink_of
-        self._base = strip_compute.dimmed_outline(self._mask, self._state, ink_of)
+        self._base = strip_compute.neighbour_outline(self._mask, self._state, ink_of)
         self.set_shown(self._shown, self._owners, self._goes_to, self._marks)
 
     def set_target(self, label: int) -> None:
@@ -291,7 +309,7 @@ class NeighbourPane(QWidget):
 
     def set_shown(self, shown, owners: dict[int, int | tuple[int, ...]] | None = None, goes_to: dict[int, int] | None = None,
                   marks: strip_compute.PaneMarks | None = None) -> None:
-        """Outline the cells *shown* in the accent ink (with their ids) and dim every other cell; the picture stays.
+        """Ring the cells *shown* in the accent ink and veil every other cell; the picture and every outline stay.
 
         *owners* names, for each relative, the cell it belongs to (given when several cells are read), *goes_to* the cell a
         waiting swap would give each parent to, and *marks* what a waiting Link outlines (the target solid in the success
@@ -306,7 +324,8 @@ class NeighbourPane(QWidget):
         marked = {*self._marks.target, *self._marks.cut}
         self._shown = tuple(int(v) for v in shown if int(v) not in marked)
         height, width = self._mask.shape
-        self._rgba = strip_compute.highlighted(self._base, self._mask, self._shown, theme.Colors.accent)
+        self._rgba = self._base
+        self._ring.set_region(items.region_path(self._mask, self._shown) if self._shown else None, self._view.transform().m11())
         self._veil = np.ascontiguousarray(overlay_compute.dim_veil(self._mask, (*self._shown, *marked), theme.Colors.ink_dark))
         self._dim.setPixmap(QPixmap.fromImage(QImage(self._veil.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
         rgba = np.ascontiguousarray(self._rgba)
@@ -324,8 +343,9 @@ class NeighbourPane(QWidget):
             self._proposal.setPixmap(QPixmap())
             self._cut.set_region(None)
         for label in self._shown:
-            self._write_id(label, strip_compute.relative_text(label, self._owners.get(label), self._goes_to.get(label)),
-                           theme.Colors.accent)
+            words = strip_compute.pill_text(label, self._owners.get(label), self._goes_to.get(label))
+            if words:
+                self._write_id(label, words, theme.Colors.accent)
         for label in self._marks.target:
             self._write_id(label, str(label), theme.Colors.success)
         for label in self._marks.cut:
@@ -361,6 +381,8 @@ class NeighbourPane(QWidget):
         self._sample()
 
     def _sample(self) -> None:
-        """Pictures drawn nearest-neighbour when the pane magnifies them and smooth when it reduces them."""
+        """Pictures drawn nearest-neighbour when the pane magnifies them and smooth when it reduces them; the ring kept its
+        screen-pixel standoff at the pane's new scale."""
         items.set_sampling(self._sampled, self._view.transform().m11())
+        self._ring.set_scale(self._view.transform().m11())
 

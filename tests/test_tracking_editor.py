@@ -74,15 +74,15 @@ def test_each_cell_is_outlined_in_the_ink_of_its_link_state_and_its_id_is_writte
     editor = _press_correct(ctx)
     _shown(qtbot, editor, "00h00m")
     # 00h00m is the field's first frame: no cell can lack a parent, and each of these has a daughter
-    assert editor.outline_ink_at(6, 6) == theme.Colors.cell_outline.upper()
+    assert editor.outline_ink_at(6, 6) == theme.Colors.track_linked.upper()
     assert editor.outline_ink_at(8, 8) is None                    # the inside of a cell is not outlined
-    assert editor.id_ink(1) == theme.Colors.cell_outline.upper()
+    assert editor.id_ink(1) == theme.Colors.track_linked.upper()
     editor.set_position(3)                                        # 01h30m: nucleus 9 alone, mid-field
     _shown(qtbot, editor, "01h30m")
     assert editor.cell_states()[9] == "no_parent_no_daughter"
     assert editor.outline_ink_at(42, 42) == theme.Colors.track_no_parent_no_daughter.upper()
     assert editor.id_ink(9) == theme.Colors.track_no_parent_no_daughter.upper()
-    assert editor.outline_ink_at(42, 22) == theme.Colors.cell_outline.upper()       # nucleus 8, still tracked
+    assert editor.outline_ink_at(42, 22) == theme.Colors.track_linked.upper()       # nucleus 8, still tracked
     editor.set_position(6)                                        # 03h00m: nucleus 8's last frame, the field goes on
     _shown(qtbot, editor, "03h00m")
     assert editor.outline_ink_at(42, 22) == theme.Colors.track_no_daughter.upper()

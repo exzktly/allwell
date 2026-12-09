@@ -39,8 +39,6 @@ BLANKS = {PREVIOUS: "No earlier frame", NEXT: "No later frame"}
 #: What a pane shows when its frame has no label image on this machine.
 NO_MASK = "No label image for this frame"
 
-#: The opacity of a cell that is not outlined as part of the lineage: dimmed, still readable as a cell.
-DIM_ALPHA = 70
 #: A pane's width as a share of the strip, the middle frame's first: the middle frame is the larger.
 STRETCH = {PREVIOUS: 1, "current": 3, NEXT: 1}
 
@@ -241,22 +239,19 @@ def refusal(side: str, tool: str | None) -> str:
 # ── the picture ─────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def dimmed_outline(mask: np.ndarray, state_of, ink_of) -> np.ndarray:
-    """The neighbour's outline image with every cell in the ink of its state, dimmed to :data:`DIM_ALPHA`."""
-    rgba = editor_compute.outline_rgba(mask, state_of, ink_of)
-    rgba[rgba[..., 3] > 0, 3] = DIM_ALPHA
-    return rgba
+def neighbour_outline(mask: np.ndarray, state_of, ink_of) -> np.ndarray:
+    """The neighbour's outline image: every cell in the ink of its state at full opacity, the middle frame's own look. A
+    neighbour dims the cells that are not the lineage in the *picture* (``overlay_compute.dim_veil``), never in their
+    outline, so a state's hue reads the same in every pane and on the legend's swatch; the lineage's cells are ringed by
+    the view (``editor_items_view.RingItem``, the middle frame's pick ring) outside their own outline, which they keep."""
+    return editor_compute.outline_rgba(mask, state_of, ink_of)
 
 
-def highlighted(base: np.ndarray, mask: np.ndarray, shown: Sequence[int], accent: str) -> np.ndarray:
-    """A copy of *base* (:func:`dimmed_outline`) with the cells in *shown* outlined in the *accent* ink, fully opaque (the ink
-    the middle frame outlines its own picked cell in)."""
-    rgba = base.copy()
-    if len(shown):
-        mine = editor_compute.boundary(np.where(np.isin(mask, list(shown)), mask, 0))
-        rgba[mine, :3] = editor_compute._rgb(accent)
-        rgba[mine, 3] = 255
-    return rgba
+def pill_text(label: int, owner: int | tuple[int, ...] | None = None, goes_to: int | None = None) -> str:
+    """The words a relative's id pill carries in a neighbour, or ``""`` for none: a relative read alone is named by the
+    pane's caption and marked by its ring, so its bare id gets no pill; with several cells read (or a swap waiting) the
+    pill says which picked cell each relative belongs to (:func:`relative_text`), which the ring cannot."""
+    return "" if owner is None and goes_to is None else relative_text(label, owner, goes_to)
 
 
 def proposal_outline(mask: np.ndarray, target: Sequence[int], cut: Sequence[int], target_ink: str, cut_ink: str) -> np.ndarray:

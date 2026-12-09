@@ -228,12 +228,13 @@ def _activate_image_table(ctx) -> None:
         builder_refresh,
     )
     from review.features.image_browser.image_table.controller import (
-        image_table_refresh_empty_state, image_table_refresh_picker,
-        image_table_repopulate_dropdowns,
+        image_table_redraw_if_stale, image_table_refresh_empty_state,
+        image_table_refresh_picker, image_table_repopulate_dropdowns,
     )
     image_table_repopulate_dropdowns(ctx)
     image_table_refresh_picker(ctx)
     image_table_refresh_empty_state(ctx)
+    image_table_redraw_if_stale(ctx)
     # Redraw the builder shelf (trees + channel tray) from current state so the
     # channel chips reflect the loaded dataset. builder_refresh reads
     # ctx.state.channel and no-ops before the shelf is built, so this is a safe
@@ -632,6 +633,18 @@ def _svc_cell_browser_browse():
 def _svc_cell_browser_refresh_count():
     from review.features.image_browser.cell_browser.controller import _update_count
     return _update_count
+
+
+def _svc_cell_browser_redraw_outlines():
+    from review.features.image_browser.cell_browser.controller import redraw_outlines
+    return redraw_outlines
+
+
+def _svc_image_table_refresh_outlines():
+    from review.features.image_browser.image_table.controller import (
+        image_table_refresh_outlines,
+    )
+    return image_table_refresh_outlines
 
 
 def _svc_cell_gating_show():
@@ -1513,7 +1526,9 @@ def _features() -> list[FeatureDescriptor]:
                           rail_sections=_IMAGE_TABLE,
                           on_activate=_activate_image_table,
                           on_dataset_loaded=_loaded_image_table,
-                          view_state_io=_image_table_view_state_io),
+                          view_state_io=_image_table_view_state_io,
+                          # The track editor's saved mask edit: the grid on screen is drawn again.
+                          services={"image_table.refresh_outlines": _svc_image_table_refresh_outlines}),
         FeatureDescriptor(name="Cell Browser", parent="Image Browser",
                           build=_build_cell_browser_subtab,
                           rail_sections=_CELL_BROWSER,
@@ -1522,7 +1537,8 @@ def _features() -> list[FeatureDescriptor]:
                           per_well_selection=True,
                           # Saved Cells' *View in Cell Browser*.
                           services={"cell_browser.browse": _svc_cell_browser_browse,
-                                    "cell_browser.refresh_count": _svc_cell_browser_refresh_count}),
+                                    "cell_browser.refresh_count": _svc_cell_browser_refresh_count,
+                                    "cell_browser.redraw_outlines": _svc_cell_browser_redraw_outlines}),
         FeatureDescriptor(name="Playground", parent="Image Browser",
                           build=_build_playground_subtab,
                           rail_sections=_MAIN,

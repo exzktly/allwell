@@ -161,6 +161,9 @@ class ImageTableState:
     # is a decode-cache hit.
     last_render: dict = field(default_factory=dict)
     image_cache: dict = field(default_factory=dict)
+    #: The grid on screen was drawn before a saved mask edit of one of its wells (``controller.image_table_refresh_outlines``
+    #: while the page was not showing); activating the page draws it again. Not persisted.
+    outlines_stale: bool = False
     # Pooled Auto-LUT window per base channel, {chan_lower: (lo, hi)}, computed each
     # Generate so a channel left on Auto uses ONE brightness window across every cell
     # (comparable) instead of each cell auto-fitting independently. Not persisted.
@@ -244,6 +247,7 @@ class ImageTableState:
         """
         self.generation += 1
         self.last_render = {}
+        self.outlines_stale = False
         self.image_cache = {}
         self.mfi_index = {}
         self.auto_lut_by_channel = {}

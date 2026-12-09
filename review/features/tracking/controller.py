@@ -1068,6 +1068,10 @@ def _land(ctx, well: str) -> None:
         ctx.features.call("review_image.refresh", ctx)
     with swallow(f"refreshing the Cell Browser's count after the mask edits of {well}", level=logging.WARNING):
         ctx.features.call("cell_browser.refresh_count", ctx)
+    with swallow(f"redrawing the Cell Browser's thumbnails after the mask edits of {well}", level=logging.WARNING):
+        ctx.features.call("cell_browser.redraw_outlines", ctx, well)
+    with swallow(f"redrawing the Image Table after the mask edits of {well}", level=logging.WARNING):
+        ctx.features.call("image_table.refresh_outlines", ctx, well)
 
 
 def apply_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:

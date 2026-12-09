@@ -6552,15 +6552,23 @@ scatter gates — the cells inside the thresholding gate.
   and the results get the height back. It is on the page rather than in the
   sidebar so that defining groups never depends on which pane has the focus —
   see [Saved selections and Split View](#saved-selections-and-split-view).
-  Outside Split View the sidebar keeps its usual well picker, which selects
-  wells to plot as it does everywhere else; the map on this page is the one
-  that paints groups. Everything else is on the
+  The sidebar shows no well picker on this page: the map here is the one
+  that decides which wells go into which group, and nothing on the page reads
+  the sidebar's selection. Everything else is on the
   same one-row controls band every tab uses — **Channel**, **Property**,
   **Statistic**, **Timepoint** and **Test**, then an FOV-replicate indicator
   that mirrors the plot tabs' FOV mode, with **Run test** at the right. Three
   more pickers appear only when the chosen test needs them: **Control** for
   Dunnett, **Pair by** for the paired tests, and **Factor** / **and** for the
   two-way ANOVA.
+- **When a test cannot run, the page says why above the results.** Pressing
+  **Run test** with fewer than two groups that hold wells, with a group of one
+  solo well while FOV mode is off, or with the KS test and more than two
+  groups, shows an attention notice — *The test did not run.* — with the
+  reason and what to change. The next press of **Run test** clears it. The
+  reason is also written into the **Full report**, which stays the whole record
+  of the last press. The tables and the report sit directly under the groups,
+  with any spare height below them.
 - **Every run reports the size of the difference, not only its p-value.** Under
   each pairwise result you get Hedges' *g* and a 95% confidence interval on the
   difference of means, in the data's own units. With three replicate wells a

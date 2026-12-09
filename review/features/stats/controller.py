@@ -799,19 +799,20 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
     # A run starts from empty tables: one that declines (no timepoint, too few groups, …) must not leave the
     # previous run's rows beside its reason.
     _fill_result_tables(ctx, [], [], {}, False, None)
+    _stats_show_refusal(ctx, "")
     tp_str = selected_timepoint(ctx)
     if tp_str in ("—", ""):
-        app._stats_write_result("No timepoint selected.")
+        _stats_refuse(app._ctx, "No timepoint selected.")
         return
     try:
         target_t = float(tp_str)
     except ValueError:
-        app._stats_write_result("Invalid timepoint.")
+        _stats_refuse(app._ctx, "Invalid timepoint.")
         return
 
     groups = [g for g in app._app_state.stats.groups if g.wells]
     if len(groups) < 2:
-        app._stats_write_result("Define at least 2 non-empty groups to run a test.")
+        _stats_refuse(app._ctx, "Define at least 2 non-empty groups to run a test.")
         return
 
     # The pickers list things that live elsewhere — the tab's groups, and the
@@ -827,11 +828,11 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
 
     if is_ks:
         if len(groups) != 2:
-            app._stats_write_result("KS test requires exactly 2 groups.")
+            _stats_refuse(app._ctx, "KS test requires exactly 2 groups.")
             return
         for g in groups:
             if len(g.wells) != 1:
-                app._stats_write_result(
+                _stats_refuse(app._ctx,
                     "KS test requires each group to contain exactly 1 well.\n"
                     f"Group '{g.name}' has {len(g.wells)} well(s)."
                 )
@@ -854,7 +855,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
     stat_lbl = _STAT_LABELS.get(statistic, statistic)
     if is_ks and is_class_ratio_column(val_col):
         # A KS test compares two distributions of per-cell values, and a size-class ratio has none.
-        app._stats_write_result(class_ratio_not_per_cell(val_col))
+        _stats_refuse(app._ctx, class_ratio_not_per_cell(val_col))
         return
 
     group_vals: list[tuple[str, list[float]]] = []
@@ -864,7 +865,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
                 app._ctx, g, target_t, val_col=val_col, threshold=threshold,
             )
             if not vals:
-                app._stats_write_result(
+                _stats_refuse(app._ctx,
                     f"Group '{g.name}' has no per-cell {channel_lbl} data "
                     f"at {timepoint_label(tp_str)} in the ON population (inside the thresholding "
                     f"gate, or above threshold {threshold:.2f})."
@@ -878,18 +879,18 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
             # per-well.
             if len(vals) < 2:
                 if use_fov:
-                    app._stats_write_result(
+                    _stats_refuse(app._ctx,
                         f"Group '{g.name}' (per-FOV) has fewer than 2 FOV samples "
                         f"across its well(s) at {timepoint_label(tp_str)} (threshold {threshold:.2f})."
                     )
                 elif n_wells <= 1:
-                    app._stats_write_result(
+                    _stats_refuse(app._ctx,
                         f"Group '{g.name}' is a single well and FOV mode is off "
                         f"— enable FOV mode (FOVs become replicates) or add "
                         f"replicate wells to run a test."
                     )
                 else:
-                    app._stats_write_result(
+                    _stats_refuse(app._ctx,
                         f"Group '{g.name}' has fewer than 2 {channel_lbl} per-well "
                         f"samples at {timepoint_label(tp_str)} (threshold {threshold:.2f})."
                     )
@@ -899,7 +900,7 @@ def run_stats(ctx, *, collect_group_values_fn, draw_ks_cdf_fn) -> None:
     try:
         import scipy.stats  # noqa: F401  (availability probe; tests run in _run_pair_tests)
     except ImportError:
-        app._stats_write_result("scipy is required.\nInstall with: pip install scipy")
+        _stats_refuse(app._ctx, "scipy is required.\nInstall with: pip install scipy")
         return
 
     # Replicate unit is per-FOV (FOVs pooled across each group's wells) when FOV
@@ -1492,6 +1493,25 @@ def _fill_result_tables(ctx, group_vals, pair_results, adjusted, show_adjusted, 
     """The Groups and Comparisons tables of a run (``results_table_view``), from the values its report used."""
     _tables.fill_table(ctx, _tables.GROUPS_KEY, _rows.group_rows(group_vals))
     _tables.fill_table(ctx, _tables.PAIRS_KEY, _rows.pair_rows(pair_results, adjusted, show_adjusted, effects))
+
+
+def _stats_show_refusal(ctx, text: str) -> None:
+    """Show why the test did not run as an attention notice above the results, or hide the notice for ``""``.
+
+    A reason the test cannot run is something to act on, so it is a notice (``widgets/notice.py``), not a line of
+    plain text in the report's box where it read as a result (design tracker P18)."""
+    notice = ctx.widgets.get_or_none("_stats_refusal_notice")
+    if notice is None:
+        return
+    if text:
+        notice.setMessage("The test did not run.", text)
+    notice.setVisible(bool(text))
+
+
+def _stats_refuse(ctx, text: str) -> None:
+    """A run that declined: the reason as a notice, and in the report too, which stays the run's whole record."""
+    _stats_show_refusal(ctx, text)
+    _stats_write_result(ctx, text)
 
 
 def _stats_write_result(ctx, text: str) -> None:

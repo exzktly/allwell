@@ -16,7 +16,10 @@ the map beside it shows the same wells.
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QFontMetricsF
 from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
 
@@ -42,10 +45,14 @@ class ElidingLabel(QLabel):
 
     def sizeHint(self) -> QSize:  # Qt override
         hint = super().sizeHint()
-        fm = self.fontMetrics()
         m = self.contentsMargins()
-        return QSize(fm.horizontalAdvance(self._full) + m.left() + m.right() + 2 * self.margin(),
-                     hint.height())
+        return QSize(self._full_width() + m.left() + m.right() + 2 * self.margin(), hint.height())
+
+    def _full_width(self) -> int:
+        """The whole text's width, rounded up: ``QFontMetrics.horizontalAdvance`` rounds a fractional advance to the
+        nearest pixel, so a label given exactly that width was a fraction short and drew its text cut — every
+        Statistics group card read "(1 solo w…" with room to spare (design tracker P18)."""
+        return math.ceil(QFontMetricsF(self.font()).horizontalAdvance(self._full))
 
     def minimumSizeHint(self) -> QSize:  # Qt override
         fm = self.fontMetrics()

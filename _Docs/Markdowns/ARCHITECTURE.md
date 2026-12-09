@@ -634,7 +634,11 @@ there is one per Review window. It has three tabs — **Data**, **Appearance**,
 own widget, and a sub-option (Fold change, Fit, Colour & split, Brightness, a
 style section) is a page pushed on top of it, reached with one press and left with
 the back arrow. Its header is the same on every page: ‹ (hidden on a tab's first
-page), a breadcrumb above the page's title, and ✕. A
+page), a breadcrumb above the page's title — the crumb in the help role's
+smaller secondary ink and the title a section heading, so "Data" over "Layout"
+reads as where the page sits and not as one title wrapped onto two lines
+(`tests/test_inspector_crumb_reads_apart_from_its_title.py`; nothing sets the
+unread `role` property, `tests/test_theme_selectors.py`) — and ✕. A
 tab the page has nothing for is disabled, never removed, so the inspector has
 one shape everywhere. Nothing it shows is built for it: every widget is *lent*
 — its parent, its index in that parent's layout, its width limits and its

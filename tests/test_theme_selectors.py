@@ -24,7 +24,7 @@ import ast
 from functools import lru_cache
 from pathlib import Path
 
-from tests._repo_scan import parse_source
+from tests._repo_scan import parse_source, parsed_sources, rel
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ROOTS = [
@@ -202,3 +202,17 @@ def test_unstyled_allowlist_only_shrinks():
         f"UNSTYLED_NAMES lists names nothing sets any more: {stale}. "
         "Remove them — the list is a ratchet and only shrinks."
     )
+
+
+def test_no_widget_is_given_a_role_property_nothing_reads():
+    """No stylesheet rule and no code reads a ``role`` dynamic property. The inspector's crumb and title carried one,
+    styled nothing, and drew as one heading wrapped onto two lines (design tracker P24)."""
+    sites = []
+    for path, tree in parsed_sources():
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "setProperty" and node.args
+                    and isinstance(node.args[0], ast.Constant) and node.args[0].value == "role"):
+                sites.append(f"{rel(path)}:{node.lineno}")
+    assert not sites, ("no stylesheet rule or code reads a ``role`` property, so these style nothing; use "
+                       f"``textRole`` (ui/text_roles.py): {sites}")

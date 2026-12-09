@@ -111,6 +111,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_stats_results_pack_under_the_groups.py": "Statistics' report packed under its groups and a group's count drawn whole, measured in geometry",
     "test_automation_tabs_draw_no_base_line.py": "no white document-mode base line over Automation's tab strip, from pixels",
     "test_equation_row_drops_its_glyphs_on_a_phone.py": "Merge Plates' and Concatenate's + and = hidden when a phone stacks the row, from layout and visibility",
+    "test_inspector_crumb_reads_apart_from_its_title.py": "the inspector header's crumb in the help role's size and ink, apart from its title",
     "test_page_tabs_set_share_apart.py": "Share a gap after the inspector's views; a disabled view's ink, from pixels",
     "test_an_on_switch_is_selected_not_the_action.py": "an on switch's track fill, sampled from pixels",
     "test_image_table_shelf_draws_no_inner_boxes.py": "Image Table's shelf draws no box inside the card, measured in pixels",

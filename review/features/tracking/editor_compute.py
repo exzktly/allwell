@@ -117,12 +117,37 @@ def stepped(index: int, delta: int, count: int) -> int:
 
 
 def field_timepoints(record: Mapping | None, fov: str, linked: Sequence[str]) -> list[str]:
-    """The timepoints of field *fov* in order: the record's list for it, else the *linked* tokens in the record's own
-    timepoint order (and plain string order for any it does not list)."""
+    """The timepoints of field *fov* in order: the record's list for it with its interior gaps (:func:`interior_gaps`) put
+    back in the well's order, else the *linked* tokens in the record's own timepoint order (and plain string order for any it
+    does not list). A gap stays in the sequence so the editor shows it as a frame with no segmentation rather than stepping
+    over it as if the field had no frame there (row U62)."""
     fields = (record or {}).get("fields") if isinstance(record, Mapping) else None
     entry = fields.get(fov) if isinstance(fields, Mapping) else None
     listed = entry.get("timepoints") if isinstance(entry, Mapping) else None
     if listed:
-        return [str(t) for t in listed]
+        gaps = interior_gaps(record, fov)
+        if not gaps:
+            return [str(t) for t in listed]
+        order = {str(t): i for i, t in enumerate(record.get("timepoints") or ())}
+        return sorted({str(t) for t in listed} | gaps, key=lambda t: order[t])
     order = {str(t): i for i, t in enumerate((record or {}).get("timepoints") or ())} if isinstance(record, Mapping) else {}
     return sorted({str(t) for t in linked}, key=lambda t: (order.get(t, len(order)), t))
+
+
+def interior_gaps(record: Mapping | None, fov: str) -> set[str]:
+    """The timepoints the record lists as gaps of field *fov* (``fields[fov]["gaps"]``, frames whose segmentation failed or
+    is missing) that lie between the field's first and last listed timepoints, by the well's order
+    (``record["timepoints"]``). A gap before the field's first frame or after its last is not a frame of its sequence; with no
+    well order a gap cannot be placed, and none is returned."""
+    if not isinstance(record, Mapping):
+        return set()
+    fields = record.get("fields")
+    entry = fields.get(fov) if isinstance(fields, Mapping) else None
+    if not isinstance(entry, Mapping):
+        return set()
+    order = {str(t): i for i, t in enumerate(record.get("timepoints") or ())}
+    listed = [order[str(t)] for t in entry.get("timepoints") or () if str(t) in order]
+    if not listed:
+        return set()
+    first, last = min(listed), max(listed)
+    return {str(t) for t in entry.get("gaps") or () if str(t) in order and first < order[str(t)] < last}

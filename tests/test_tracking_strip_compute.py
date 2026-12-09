@@ -81,7 +81,8 @@ def test_the_captions_say_the_side_the_timepoint_and_what_is_outlined():
     assert sc.caption(sc.PREVIOUS, "t3", (2,)) == "Previous · t3 · parent 2"
     assert sc.caption(sc.NEXT, "t5", (3,)) == "Next · t5 · daughter 3"
     assert sc.caption(sc.NEXT, "t5", (3, 4)) == "Next · t5 · daughters 3, 4"
-    assert sc.caption(sc.PREVIOUS, None, ()) == "No earlier frame" and sc.caption(sc.NEXT, None, ()) == "No later frame"
+    # With no frame on a side the caption names the side alone: the blank under it says "No earlier frame" (row U59).
+    assert sc.caption(sc.PREVIOUS, None, ()) == "Previous" and sc.caption(sc.NEXT, None, ()) == "Next"
 
 
 def test_the_refusal_names_the_pane_and_the_tool():
@@ -135,8 +136,9 @@ def test_a_strip_too_narrow_for_the_height_is_width_bound_with_neighbours_a_thir
 def test_a_strip_with_width_to_spare_keeps_the_middle_frame_height_bound_and_grows_the_neighbours_to_a_share_of_it():
     layout = sc.strip_geometry(1336, 600, 1.0, 28, 8)
     # 572 tall: the middle frame 572; the neighbours take (1336 - 572 - 16) / 2 = 374, capped at 0.55 * 572 = 314.6.
-    # The middle frame fills the height (y 0); the neighbours sit on its centre line, (572 - 314) // 2 = 129.
-    assert layout.previous == (0, 129, 314, 342) and layout.current == (322, 0, 572, 600) and layout.following == (902, 129, 314, 342)
+    # The middle frame fills the height (y 0); the neighbours sit on its centre line, (572 - 314) // 2 = 129. The three take
+    # 314 + 8 + 572 + 8 + 314 = 1216, and the 120 left over is shared, 60 either side (row U57).
+    assert layout.previous == (60, 129, 314, 342) and layout.current == (382, 0, 572, 600) and layout.following == (962, 129, 314, 342)
 
 
 def test_a_wide_image_gets_wide_pictures_of_its_own_shape():
@@ -155,8 +157,8 @@ def test_all_equal_lays_the_three_frames_out_one_size_bound_by_the_width():
 
 def test_all_equal_in_a_short_strip_is_bound_by_the_height_and_still_one_size():
     layout = sc.strip_geometry(1336, 300, 1.0, 28, 8, equal=True)
-    # 272 tall is smaller than (1336 - 16) / 3 = 440: three 272 squares, left-aligned.
-    assert layout.previous == (0, 0, 272, 300) and layout.current == (280, 0, 272, 300) and layout.following == (560, 0, 272, 300)
+    # 272 tall is smaller than (1336 - 16) / 3 = 440: three 272 squares, 832 wide in all, centred: (1336 - 832) // 2 = 252.
+    assert layout.previous == (252, 0, 272, 300) and layout.current == (532, 0, 272, 300) and layout.following == (812, 0, 272, 300)
 
 
 def test_the_strip_holds_three_panes_and_nothing_moves_them_off_the_centre_line():

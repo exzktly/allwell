@@ -441,6 +441,7 @@ class CellInspector(QWidget):
             button = self._button(chip.text, CHIP_PREFIX + chip.text,
                                   lambda c=chip: self.jump_requested.emit(c.timepoint, c.label), kind=buttons.QUIET)
             button.setToolTip(f"Go to cell {chip.label} at {chip.timepoint}")
+            button.setMinimumHeight(control_row_height())        # a hit target as tall as a field (row U63)
             flow.addWidget(button)
         return host
 
@@ -604,6 +605,7 @@ class CellInspector(QWidget):
             button.setIconSize(mark.deviceIndependentSize().toSize())
             button.setEnabled(before is not None)
             button.setToolTip(f"Cell {label} of {before}: {lc.GHOST_MEANING} Press to go to it.")
+            button.setMinimumHeight(control_row_height())        # a hit target as tall as a field (row U63)
             flow.addWidget(button)
         return host
 
@@ -630,8 +632,10 @@ class CellInspector(QWidget):
             self._caption(grid, r, name)
             for k, column in enumerate(pair.columns, start=1):
                 text = getter(column)
-                # A state is words, not a number: it keeps the body role, at the same right edge.
-                value = self._label(text, text_roles.BODY if name == "State" else VALUE_ROLE, wrap=True)
+                # A state is words, not a number: it keeps the body role, at the same right edge. A parent is one phrase,
+                # ``2 @ 01h30m``, never broken between its cell and its time (row U63): it does not wrap.
+                value = self._label(text, text_roles.BODY if name == "State" else VALUE_ROLE,
+                                    wrap=name not in ("Parent now", "Parent after"))
                 value.setAlignment(VALUE_ALIGN)
                 if text == ic.NOT_MEASURED:
                     _quiet(value)

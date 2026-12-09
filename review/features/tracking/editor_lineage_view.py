@@ -30,6 +30,14 @@ names is a ring with the canvas inside it, a bead on its line, at that cell's fr
 changes (``set_edited``), which is after the save that redrew the band: an edit is written, the editor reads its links
 again, and only then is the edit entered in the history.
 
+A frame of the field with no segmentation (a gap the record lists, which the editor shows as a labelled blank) is a hatched
+column across the rows, with *No segmentation* in the key and its time in the hover text, so a branch that stops before it and
+one that starts after it read as cut by a missing frame and not as one cell's ends (row U62). The rows scroll a whole row at a
+time, so the bottom row on show is never cut by the rows' edge with its marks half drawn (row U66). The picked track's id sits on
+a ``selected`` chip in the gutter at its own row; a track that divided has no row of its own in the gutter (it sits between its
+daughters' rows), so its chip is drawn on its branch instead, mid-span, and every daughter's id in the gutter stays readable
+(row U66).
+
 A click on a branch steps the editor to that frame and makes that cell the focus, as a jump does (``Navigator.go_to``): the
 strip and the inspector read it, and no tool acts on it. That holds with *Link* armed too: the band navigates and picks; a link
 is made by clicking pictures. The wheel scrolls the lineages; the band never takes the keyboard focus, so the arrow keys keep
@@ -43,7 +51,7 @@ import math
 import time
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QScrollBar, QToolTip, QWidget
 
 from core import app_settings as settings
@@ -58,6 +66,8 @@ BAND_NAME = "TrackEditorLineageBand"
 #: The preference that keeps the band open or folded (the default is open).
 OPEN_KEY = "tracking/editor_lineage_open"
 EDITED_WORDS = "Edited"
+#: The key's words for a frame with no segmentation (a gap), drawn hatched across the rows.
+GAP_WORDS = "No segmentation"
 #: The height of one row of the band: 14 px (the user's choice for a quieter band: room between the lines).
 PITCH = theme.Spacing.md + theme.Spacing.xs // 2
 #: The height of the time axis's ticks, under its line at the band's foot.
@@ -98,7 +108,7 @@ class LineageBand(QFrame):
         self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self._bar = QScrollBar(Qt.Vertical, self)
         self._bar.setFocusPolicy(Qt.NoFocus)
-        self._bar.valueChanged.connect(lambda _v: self.update())
+        self._bar.valueChanged.connect(self._whole_rows)
         self._font = QFont(self.font())
         self._font.setPixelSize(theme.Typography.caption_size)
         self._title_font = QFont(self.font())
@@ -119,6 +129,7 @@ class LineageBand(QFrame):
         self._timepoints: list[str] = []
         self._position = -1
         self._edited: set[tuple[str, int]] = set()
+        self._gaps: tuple[int, ...] = ()
         self._picked: int | None = None
         self._by_track = False
         self._open = band_open()
@@ -168,6 +179,25 @@ class LineageBand(QFrame):
         self._place_head_widget()                                       # the key's entries follow the fates drawn
         self.update()
 
+    def set_gaps(self, positions) -> None:
+        """The field positions with no segmentation (the editor's gap frames): each is drawn hatched across the rows."""
+        positions = tuple(sorted(int(p) for p in positions))
+        if positions != self._gaps:
+            self._gaps = positions
+            self._place_head_widget()                                   # the key gains or loses its gap entry
+            self.update()
+
+    def gaps(self) -> tuple[int, ...]:
+        return self._gaps
+
+    def _whole_rows(self, value: int) -> None:
+        """Keep the rows' scroll on a whole row (a drag of the scroll bar included), so no row on show is cut by the edge."""
+        snapped = round(value / PITCH) * PITCH
+        if snapped != value and snapped <= self._bar.maximum():
+            self._bar.setValue(snapped)
+            return
+        self.update()
+
     def set_edited(self, cells) -> None:
         """The cells this window's saved edits name (``editor_lineage_compute.edited_cells``), given whenever the editor's
         history changes (a save, an undo, a redo, a new field): each is marked at its frame on the branch that holds it."""
@@ -193,7 +223,7 @@ class LineageBand(QFrame):
         self._picked = track
         if track is not None:
             top = lc.scroll_to_show(self._layout, track, self.top_row(), lc.VISIBLE_ROWS)
-            self._bar.setValue(round(top * PITCH))
+            self._bar.setValue(int(math.floor(top)) * PITCH)          # a whole row: the bottom row is never cut
         self.update()
 
     def set_colour_by_track(self, on: bool) -> None:
@@ -304,7 +334,18 @@ class LineageBand(QFrame):
 
     def tooltip_at(self, point: QPointF) -> str:
         found = self.at(point)
-        return "" if found is None else lc.hover_words(self._layout, found[0], found[1], self._timepoints)
+        if found is None:
+            gap = self.gap_at(point)
+            return "" if gap is None else f"No segmentation at {self._timepoints[gap]}"
+        return lc.hover_words(self._layout, found[0], found[1], self._timepoints)
+
+    def gap_at(self, point: QPointF) -> int | None:
+        """The gap position whose hatched column is under the band point *point* (within the rows), or ``None``."""
+        axis = self.axis()
+        if axis is None or not self.head_height() <= point.y() <= self.axis_y():
+            return None
+        position = round((point.x() - axis[0]) / axis[1])
+        return position if position in self._gaps else None
 
     def ink_of(self, track: int, position: int) -> str:
         """The ``#RRGGBB`` *track*'s branch is inked in at *position*: its cell's link state, or its track colour; the accent
@@ -419,6 +460,10 @@ class LineageBand(QFrame):
             centre = QPointF(rect.left() + PITCH / 2.0, y)
             if shape == "edited":
                 _paint_edit_mark(painter, centre, theme.Colors.text_secondary)
+            elif shape == "gap":
+                r = PITCH * 0.35
+                painter.fillRect(QRectF(centre.x() - r, centre.y() - r, 2 * r, 2 * r),
+                                 QBrush(QColor(theme.Colors.text_disabled), Qt.BDiagPattern))
             elif shape != "title":
                 _paint_glyph(painter, shape, centre, theme.Colors.text_secondary)
             painter.setPen(QColor(theme.Colors.text_primary if shape == "title" else theme.Colors.text_secondary))
@@ -480,12 +525,24 @@ class LineageBand(QFrame):
         painter.setPen(_pen(theme.Colors.text_secondary, 1.0))
         for cx0, cy0, cx1, cy1 in layout.connectors:
             painter.drawLine(QPointF(x(cx0), self.y_of(cy0)), QPointF(x(cx1), self.y_of(cy1)))
+        self._paint_gaps(painter, x)
         visible = (self.top_row() - 1, self.top_row() + lc.VISIBLE_ROWS + 1)
         for branch in layout.branches.values():
             if visible[0] <= branch.row <= visible[1] and branch is not picked:
                 self._paint_branch(painter, branch, x)
         if picked is not None:                                          # on top of every other line
             self._paint_branch(painter, picked, x)
+            if self._chip is not None and not picked.leaf:              # a divided track's chip sits on its own branch
+                self._paint_chip(painter, self._chip, picked.track)
+
+    def _paint_gaps(self, painter: QPainter, x) -> None:
+        """Each frame with no segmentation, hatched across the rows from half a frame before it to half a frame after."""
+        if not self._gaps:
+            return
+        top, bottom = self.head_height(), self.head_height() + self._rows_height()
+        brush = QBrush(QColor(theme.Colors.text_disabled), Qt.BDiagPattern)
+        for position in self._gaps:
+            painter.fillRect(QRectF(x(position - 0.5), top, x(position + 0.5) - x(position - 0.5), bottom - top), brush)
 
     def _paint_ids(self, painter: QPainter, gutter: float, picked: lc.Branch | None) -> None:
         """Each row's track id, right-aligned at the gutter's edge in the number role. The picked track's id sits on a
@@ -500,29 +557,45 @@ class LineageBand(QFrame):
             words = str(picked.track)
             pad = theme.Spacing.xs
             width = metrics.horizontalAdvance(words) + 2 * pad
-            chip = QRectF(right + pad - width, self.y_of(picked.row) - PITCH / 2.0, width, PITCH)
+            if picked.leaf:                                             # its own row in the gutter
+                chip = QRectF(right + pad - width, self.y_of(picked.row) - PITCH / 2.0, width, PITCH)
+            else:                                                       # between its daughters' rows: on its branch
+                axis = self.axis()
+                mid = axis[0] + (picked.first + picked.last) / 2.0 * axis[1]
+                low, high = axis[0] + (picked.first - 0.5) * axis[1], axis[0] + (picked.last + 0.5) * axis[1]
+                left = min(max(mid - width / 2.0, low), max(high - width, low))
+                chip = QRectF(left, self.y_of(picked.row) - PITCH / 2.0, width, PITCH)
         for row, track in lc.row_ids(self._layout).items():
             if not top - 1 <= row <= top + lc.VISIBLE_ROWS or (picked is not None and track == picked.track):
                 continue
             words = str(track)
             rect = QRectF(right - metrics.horizontalAdvance(words), self.y_of(row) - PITCH / 2.0,
                           metrics.horizontalAdvance(words), PITCH)
-            if chip is not None and rect.intersects(chip):
+            if chip is not None and picked.leaf and rect.intersects(chip):
                 continue
             painter.setPen(QColor(theme.Colors.text_secondary))
             painter.drawText(QPointF(rect.left(), self.y_of(row) + (metrics.ascent() - metrics.descent()) / 2.0), words)
             self._id_places[track] = rect
+        if chip is not None and picked.leaf:
+            self._paint_chip(painter, chip, picked.track)
         if chip is not None:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(theme.Colors.selected))
-            painter.drawRoundedRect(chip, theme.Radii.sm, theme.Radii.sm)
-            painter.setBrush(Qt.NoBrush)
-            painter.setPen(QColor(theme.Colors.selected_fg))
-            words = str(picked.track)
-            painter.drawText(QPointF(chip.right() - theme.Spacing.xs - metrics.horizontalAdvance(words),
-                                     chip.center().y() + (metrics.ascent() - metrics.descent()) / 2.0), words)
             self._id_places[picked.track] = chip
         self._chip = chip
+
+    def _paint_chip(self, painter: QPainter, chip: QRectF, track: int) -> None:
+        """The picked track's id on its ``selected`` chip."""
+        painter.save()
+        painter.setFont(self._id_font)
+        metrics = QFontMetricsF(self._id_font)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(theme.Colors.selected))
+        painter.drawRoundedRect(chip, theme.Radii.sm, theme.Radii.sm)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QColor(theme.Colors.selected_fg))
+        words = str(track)
+        painter.drawText(QPointF(chip.right() - theme.Spacing.xs - metrics.horizontalAdvance(words),
+                                 chip.center().y() + (metrics.ascent() - metrics.descent()) / 2.0), words)
+        painter.restore()
 
     def _paint_branch(self, painter: QPainter, branch: lc.Branch, x) -> None:
         y = self.y_of(branch.row)
@@ -553,6 +626,8 @@ class LineageBand(QFrame):
         fates = {b.fate for b in self._layout.branches.values() if b.leaf}
         entries = [("title", lc.count_words(len(self._layout.lineages)))]
         entries += [(lc.FATE_SHAPES[f], END_MARKS[f][1]) for f in lc.FATE_ORDER if f != "before_gap" or f in fates]
+        if self._gaps:
+            entries.append(("gap", GAP_WORDS))
         entries.append(("edited", EDITED_WORDS))
         return entries
 

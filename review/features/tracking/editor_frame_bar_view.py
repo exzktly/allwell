@@ -9,12 +9,19 @@ it the band's axis. The slider stops short of the column's right edge by the roo
 centre (:meth:`FrameBar.set_end_room`): half a frame, for the last cell's half of its branch, and the band's end glyph and
 scroll bar beyond it, so the field's last frame is drawn whole and never under the band's scroll bar.
 
-What is not the axis is :attr:`FrameBar.jump_row`: a **Jump to** group of buttons (one shared ``OverflowRow``, so a narrow
-column moves what does not fit into a menu) and the **auto-advance** switch. The editor's body
-(``editor_layout_view.EditorBody``) places it: stacked in three lines under the inspector column while the inspector is open,
-beside the band and the bar while the inspector is folded and the band open, and at the right end of this row
-(:meth:`FrameBar.set_jumps_inline`) only when neither the inspector nor the band leaves room for it, where the slider then
-gives it the width it needs.
+The step buttons' tooltips name their keys, ← and →, which step the frame wherever the keyboard focus is in the window
+(``editor_keys_view``).
+
+What is not the axis is :attr:`FrameBar.jump_row`: a **Jump to** group and the **auto-advance** switch. Each jump is a button
+naming its kind and how many cells of that kind the field holds (``No parent · 3``), with its key (``1``, ``2``, ``3``) in a
+key hint beside it and in its tooltip, never in its label, where ``(1)`` read as a count (row U56). The editor's body
+(``editor_layout_view.EditorBody``) places the group: stacked while the inspector is open, one jump to a line under *Jump to*
+and the switch under them, in the inspector's width beside the band and the bar (so every jump is shown whole in the 280 px
+column, none behind a ⋯, row U66), likewise while the inspector is folded and the band open, and at the right end of this row
+(:meth:`FrameBar.set_jumps_inline`) only when neither the inspector nor the band leaves room for it. Inline the jumps are
+one shared ``OverflowRow``, so a narrow window moves what does not fit into its ⋯ menu; stacked they are a column of their own.
+The two arrangements hold a button each per jump (:meth:`FrameBar.add_jump`), one shown at a time, so neither is ever moved
+between layouts.
 The editor owns what the controls do; the jump buttons and the switch are given by
 :class:`~review.features.tracking.editor_nav_view.Navigator`, which owns what they mean.
 """
@@ -26,9 +33,10 @@ import re
 import math
 
 from PySide6.QtCore import QEvent, Qt, Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
 from ui import buttons, text_roles, theme
+from widgets.kbd_hint import KbdHint
 from widgets.overflow_row import OverflowRow
 from widgets.styled_slider import StyledSlider
 from widgets.toggle_switch import ToggleSwitch
@@ -37,6 +45,11 @@ FRAME_BAR_NAME = "TrackEditorFrameBar"
 JUMP_GROUP_NAME = "TrackEditorJumpGroup"
 #: The jumps and the auto-advance switch, placed by the editor's body.
 JUMP_ROW_NAME = "TrackEditorJumpRow"
+#: The stacked jumps' column.
+JUMP_STACK_NAME = "TrackEditorJumpStack"
+#: The object names of the jump buttons start with this; the inline arrangement's end with :data:`INLINE_SUFFIX`.
+JUMP_NAME_STEM = "TrackEditorJump_"
+INLINE_SUFFIX = "_inline"
 
 
 def readout_words(index: int, count: int) -> str:
@@ -56,8 +69,10 @@ class FrameBar(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.sm)
-        self.back_button = buttons.icon_button("chevron-left", "Previous frame", self, on_click=lambda: self.stepRequested.emit(-1))
-        self.forward_button = buttons.icon_button("chevron-right", "Next frame", self, on_click=lambda: self.stepRequested.emit(1))
+        self.back_button = buttons.icon_button("chevron-left", "Previous frame. Key: \u2190.", self,
+                                               on_click=lambda: self.stepRequested.emit(-1))
+        self.forward_button = buttons.icon_button("chevron-right", "Next frame. Key: \u2192.", self,
+                                                  on_click=lambda: self.stepRequested.emit(1))
         self.slider = StyledSlider(Qt.Horizontal, self)
         self.slider.setRange(0, 0)
         self.slider.valueChanged.connect(self.positionChosen)
@@ -81,6 +96,11 @@ class FrameBar(QWidget):
         self._jump_label = text_roles.field_label("Jump to", self.jump_row)
         self._jumps = OverflowRow(self.jump_row)
         self._jumps.setObjectName(JUMP_GROUP_NAME)
+        self._stack = QWidget(self.jump_row)                 # the jumps one to a line, while stacked
+        self._stack.setObjectName(JUMP_STACK_NAME)
+        self._stack_lay = QVBoxLayout(self._stack)
+        self._stack_lay.setContentsMargins(0, 0, 0, 0)
+        self._stack_lay.setSpacing(theme.Spacing.xs)
         self.auto_switch = ToggleSwitch("Auto-advance after link", self.jump_row)
         self._inline: bool | None = None
         self.set_jumps_inline(True)
@@ -95,10 +115,14 @@ class FrameBar(QWidget):
             return
         self._inline = inline
         grid = self._jump_grid
-        for widget in (self._jump_label, self._jumps, self.auto_switch):
+        for widget in (self._jump_label, self._jumps, self._stack, self.auto_switch):
             grid.removeWidget(widget)
         for column in range(3):
             grid.setColumnStretch(column, 0)
+        for row in range(4):
+            grid.setRowStretch(row, 0)
+        self._jumps.setVisible(inline)
+        self._stack.setVisible(not inline)
         if inline:
             grid.addWidget(self._jump_label, 0, 0)
             grid.addWidget(self._jumps, 0, 1)
@@ -108,9 +132,10 @@ class FrameBar(QWidget):
             self.jump_row.show()
         else:
             grid.addWidget(self._jump_label, 0, 0, Qt.AlignLeft)
-            grid.addWidget(self._jumps, 1, 0)
+            grid.addWidget(self._stack, 1, 0)
             grid.addWidget(self.auto_switch, 2, 0, Qt.AlignLeft)
             grid.setColumnStretch(0, 1)
+            grid.setRowStretch(3, 1)                         # given more height than it needs, the group keeps to the top
             self._row.removeWidget(self.jump_row)
 
     def set_trailing(self, widget: QWidget | None) -> None:
@@ -160,13 +185,28 @@ class FrameBar(QWidget):
     def jumps_inline(self) -> bool:
         return bool(self._inline)
 
-    def add_jump(self, text: str, name: str, tip: str):
-        """A jump button, named *name*, in the group; returns it."""
-        button = buttons.default(text, self.jump_row)
-        button.setObjectName(name)
-        button.setToolTip(tip)
-        self._jumps.add(button)
-        return button
+    def add_jump(self, text: str, name: str, tip: str, key: str):
+        """A jump, named *name*, with its key *key* in a hint beside it: ``(stacked, inline)``, its button in each
+        arrangement (only the one of the arrangement on show is visible). The caller connects both and keeps their texts."""
+        made = []
+        for suffix in ("", INLINE_SUFFIX):
+            button = buttons.default(text, self.jump_row)
+            button.setObjectName(name + suffix)
+            button.setToolTip(tip)
+            wrap = KbdHint.attach(button, key)
+            if suffix:
+                self._jumps.add(wrap, menu_text=button.text, on_menu=button.click)
+            else:
+                button.setSizePolicy(QSizePolicy.Expanding, button.sizePolicy().verticalPolicy())
+                self._stack_lay.addWidget(wrap)
+            made.append(button)
+        return made[0], made[1]
+
+    def jump_buttons_shown(self) -> list:
+        """The jump buttons of the arrangement on show, in order."""
+        host = self._jumps if self.jumps_inline() else self._stack
+        return [w for w in host.findChildren(QWidget) if w.objectName().startswith(JUMP_NAME_STEM)
+                and w.objectName().endswith(INLINE_SUFFIX) == self.jumps_inline()]
 
     # ── the frame ───────────────────────────────────────────────────────────────────────────────────────────
 

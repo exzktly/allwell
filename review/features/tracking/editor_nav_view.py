@@ -5,7 +5,9 @@ frame bar (:mod:`.editor_frame_bar_view`) its three **jump** buttons, takes hold
 the jump keys the tools hand it. The search
 itself is :mod:`.problem_search_compute`; this module is the Qt around it.
 
-**Jump** (keys ``1``, ``2``, ``3``, and the buttons, which are the only way a pointer reaches them): from the frame on show
+**Jump** (keys ``1``, ``2``, ``3``, and the buttons, which are the only way a pointer reaches them; each button names how
+many cells of its kind the field holds, ``No parent · 3``, read again whenever the field's links are, and carries its key in a
+hint beside it and in its tooltip rather than in its label, row U56): from the frame on show
 forward to the next cell with no parent, the next cell with no daughter, the next division. The cell found is made the
 *focus*: the strip reads it exactly as it reads a picked cell, outlining its parent in the previous pane and its daughters in
 the next. It is no tool's pick, so a jump changes nothing a tool is doing; it goes when another frame is shown or any cell is
@@ -34,7 +36,7 @@ from review.features.tracking import problem_search_compute as psc
 JUMP_PREFIX = "TrackEditorJump_"
 AUTO_ADVANCE_NAME = "TrackEditorAutoAdvance"
 
-#: The key of each jump (a digit: every letter is a tool's or the view's), and the button's label.
+#: The key of each jump (a digit: every letter is a tool's or the view's), and the kind's words on its button.
 JUMP_KEYS = {psc.NO_PARENT: Qt.Key_1, psc.NO_DAUGHTER: Qt.Key_2, psc.DIVISION: Qt.Key_3}
 JUMP_DIGITS = {psc.NO_PARENT: "1", psc.NO_DAUGHTER: "2", psc.DIVISION: "3"}
 JUMP_LABELS = {psc.NO_PARENT: "No parent", psc.NO_DAUGHTER: "No daughter", psc.DIVISION: "Division"}
@@ -47,6 +49,11 @@ AUTO_ADVANCE_TIP = ("After a Link is saved, step to the next frame and pick the 
                     "if it has exactly one. Off when the window opens.")
 
 
+def jump_text(kind: str, count: int) -> str:
+    """A jump button's label: its kind and how many cells of it the field holds (``No parent · 3``)."""
+    return f"{JUMP_LABELS[kind]} \u00b7 {count}"
+
+
 class Navigator:
     """The jump buttons and keys, the focus they set, and the auto-advance toggle of one editor window."""
 
@@ -56,16 +63,18 @@ class Navigator:
         self.focus: tuple[str, int] | None = None                 # (timepoint, label) of the cell a jump landed on
         self.arrival: tuple[str, int | None, str] | None = None   # (timepoint, focus label, sentence) shown when it lands
         self._last: str | None = None                             # the timepoint shown before the one now
-        self._jumps: dict[str, object] = {}
+        self._jumps: dict[str, tuple] = {}
+        self._counted: object = None                              # the links the counts were read from
         self._build()
 
     def _build(self) -> None:
         bar = self._editor.frame_bar()
         for kind in psc.KINDS:
-            button = bar.add_jump(f"{JUMP_LABELS[kind]} ({JUMP_DIGITS[kind]})", JUMP_PREFIX + kind,
-                                  f"{JUMP_TIPS[kind]} Key: {JUMP_DIGITS[kind]}.")
-            button.clicked.connect(lambda _c=False, k=kind: self.jump(k))
-            self._jumps[kind] = button
+            pair = bar.add_jump(JUMP_LABELS[kind], JUMP_PREFIX + kind, f"{JUMP_TIPS[kind]} Key: {JUMP_DIGITS[kind]}.",
+                                JUMP_DIGITS[kind])
+            for button in pair:
+                button.clicked.connect(lambda _c=False, k=kind: self.jump(k))
+            self._jumps[kind] = pair
         self._auto = bar.auto_switch
         self._auto.setObjectName(AUTO_ADVANCE_NAME)
         self._auto.setToolTip(AUTO_ADVANCE_TIP)
@@ -73,7 +82,30 @@ class Navigator:
     # ── what tests and the tools read ───────────────────────────────────────────────────────────────────────
 
     def jump_button(self, kind: str):
+        """The jump button of *kind* in the arrangement on show (stacked or on the frame bar's row)."""
+        stacked, inline = self._jumps[kind]
+        return inline if self._editor.frame_bar().jumps_inline() else stacked
+
+    def jump_buttons(self, kind: str) -> tuple:
+        """Both buttons of *kind*: ``(stacked, inline)``."""
         return self._jumps[kind]
+
+    def count_jumps(self) -> None:
+        """Write on each jump button how many cells of its kind the field holds, from the links the editor holds now (read
+        once per reading of the links, not once per frame)."""
+        editor = self._editor
+        links = editor._links
+        if links is self._counted:
+            return
+        self._counted = links
+        timepoints = editor.timepoints()
+        for kind, pair in self._jumps.items():
+            count = len(psc.problem_cells(kind, links, editor._bounds, timepoints, editor.fov)) if editor.fov else 0
+            words = jump_text(kind, count)
+            tip = f"{JUMP_TIPS[kind]} {count} in this field. Key: {JUMP_DIGITS[kind]}."
+            for button in pair:
+                button.setText(words)
+                button.setToolTip(tip)
 
     def auto_advance_button(self):
         return self._auto
@@ -152,6 +184,7 @@ class Navigator:
         cells of the frame just left have no daughter when the step was one frame forward. *note* is what the tools already
         said about this frame (it is kept when nothing of ours replaces it)."""
         editor = self._editor
+        self.count_jumps()
         previous, self._last = self._last, timepoint
         arrival, self.arrival = self.arrival, None
         parts: list[str] = []
@@ -178,3 +211,4 @@ class Navigator:
     def reset(self) -> None:
         """A field was opened or the dataset replaced: nothing seen before belongs to it."""
         self.focus = self.arrival = self._last = None
+        self._counted = None

@@ -45,7 +45,8 @@ def test_the_strip_holds_only_the_three_pictures_centred_in_its_height_and_no_le
     assert sorted(children, key=lambda w: w.x()) == [page.editor.pane(sc.PREVIOUS), page.editor._middle, page.editor.pane(sc.NEXT)]
     assert page.editor.legend().parent() is not strip and not strip.isAncestorOf(page.editor.legend())
     for part in children:                                                       # each on the strip's centre line, to a pixel
-        assert abs(part.geometry().center().y() - strip.height() / 2) <= 1
+        middle = part.y() + part.height() / 2                                   # QRect.center() rounds down half a pixel more
+        assert abs(middle - strip.height() / 2) <= 1, (part.objectName(), middle, strip.height())
 
 
 def test_the_strip_gives_each_picture_the_shape_of_the_image(page):
@@ -88,14 +89,16 @@ def test_a_caption_that_grows_a_line_with_a_pending_link_is_shown_whole_above_it
 
 
 def test_the_body_puts_the_band_and_bar_in_the_strip_s_column_and_the_jumps_in_the_inspector_s_width():
-    """Row U39, worked by hand on a 1000 x 600 body (bar 23, band 96, jumps 68, gaps 8 and 4)."""
+    """Rows U39 and U66, worked by hand on a 1000 x 600 body (bar 23, band 96, jumps 68, gaps 8 and 4). Under the inspector the
+    jumps take the band's and the bar's height, 96 + 4 + 23 = 123 (more than their own 68), from the band's top at 477; the
+    column ends with the strip, 600 - 123 - 4 = 473."""
     common = dict(side_w=280, bar_h=23, jumps_h=68, gap_x=8, gap_y=4)
     assert lv.jumps_place(280, 280, True) == lv.jumps_place(280, 280, False) == lv.UNDER_INSPECTOR
     assert lv.jumps_place(44, 280, True) == lv.jumps_place(0, 280, True) == lv.BESIDE_BAND
     assert lv.jumps_place(44, 280, False) == lv.jumps_place(0, 280, False) == lv.INLINE
     opened = lv.body_rects(1000, 600, place=lv.UNDER_INSPECTOR, column_w=280, band_h=96, **common)
-    assert opened == lv.BodyRects(strip=(0, 0, 712, 473), column=(720, 0, 280, 528), band=(0, 477, 712, 96),
-                                  bar=(0, 577, 712, 23), jumps=(720, 532, 280, 68))
+    assert opened == lv.BodyRects(strip=(0, 0, 712, 473), column=(720, 0, 280, 473), band=(0, 477, 712, 96),
+                                  bar=(0, 577, 712, 23), jumps=(720, 477, 280, 123))
     # the inspector folded to 44: the strip takes the width, the band, the bar and the jumps keep theirs
     folded = lv.body_rects(1000, 600, place=lv.BESIDE_BAND, column_w=44, band_h=96, **common)
     assert folded == lv.BodyRects(strip=(0, 0, 948, 473), column=(956, 0, 44, 473), band=opened.band, bar=opened.bar,

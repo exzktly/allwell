@@ -23,6 +23,18 @@ in the links is outlined as a cell with no parent and no daughter (``editor_comp
 it in the cell inspector beside the strip, whose frame summary is also the key to the colors (row U47). Where the raw frames are not on this machine the outlines are drawn on an
 empty field and a note says so.
 
+**Every frame of the field is a step, a gap included** (row U62). The frame list is the record's frames for the field with its
+interior gaps put back (``editor_compute.field_timepoints``): a frame whose segmentation failed is a step of its own, drawn in
+whichever pane shows it as a labelled blank, ``No segmentation at 03h00m`` (``strip_compute.no_mask_words``), and marked on the
+lineage band, so stepping from 02h30m never lands on 03h30m as if the two were one frame apart.
+
+**The notice** over the middle frame (row U45, ``widgets.notice.Notice`` held to two lines) says what the armed tool wants next,
+why an edit was not saved, and every question waiting for an answer (a Merge, a Swap, a Link that would break a link), with the
+notice's one *Confirm* (Enter) and the words "Esc cancels". It is in the information tone, the attention tone while a question
+waits and the failure tone for a refusal; a sentence longer than its two lines is cut short and given whole as its tooltip.
+
+**Keys** reach the editor wherever the focus is in its window (``editor_keys_view``, row U55), and Esc never closes it (row U53).
+
 **Where the masks come from.** One call, ``controller.frame_mask``: the original label image with the frame's saved mask
 operations applied, until the effective-mask function (row E3) replaces its body.
 """
@@ -66,9 +78,13 @@ from review.features.tracking.editor_frame_bar_view import FrameBar
 from review.features.tracking.editor_header_view import EditorHeader
 from review.features.tracking.editor_inspector_view import attach_inspector
 from review.features.tracking.editor_legend_view import EditorLegend
+from review.features.tracking.editor_keys_view import EditorKeys
 from review.features.tracking.editor_lineage_view import LineageBand
+from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.viewer_view import link_ink, popup_channels
-from ui import buttons, text_roles, theme
+from ui import buttons, theme
+from widgets import notice as notices
+from widgets.elided_label import ElidedLabel
 
 log = logging.getLogger(__name__)
 
@@ -89,8 +105,12 @@ def _pixmap(rgba: np.ndarray) -> QPixmap:
 #: The widget names a test or another module finds the editor's parts by.
 WINDOW_KEY = "_tr_editor"
 TOOL_ROW_NAME = "TrackEditorToolRow"
-MESSAGE_NAME = "TrackEditorMessage"
-MESSAGE_ROW_NAME = "TrackEditorMessageRow"
+NOTICE_NAME = "TrackEditorNotice"
+MIDDLE_BLANK_NAME = "TrackEditorMiddleBlank"
+#: The notice's lines: always this tall, whatever it says (row U45).
+NOTICE_LINES = 2
+#: What the notice says with no tool armed and nothing to report.
+IDLE_WORDS = "Arm a tool to edit (its key is beside it), or hover a cell to read it in the inspector."
 ENTRY_KEY = "_tr_viewer_edit_btn"
 ENTRY_TEXT = "Edit in All-Well…"
 ENTRY_TIP = "Open this field in the editor, at this frame"
@@ -151,6 +171,7 @@ class _Canvas(QGraphicsView):
     peek = Signal(bool)                      # PEEK_KEY went down (True) or up (False)
     colourToggled = Signal()                 # COLOUR_KEY was pressed
     layoutToggled = Signal()                 # LAYOUT_KEY was pressed
+    PEEK, COLOUR, LAYOUT = PEEK_KEY, COLOUR_KEY, LAYOUT_KEY   # the display keys, for the window's key filter
 
     def __init__(self, scene: QGraphicsScene, parent=None) -> None:
         super().__init__(scene, parent)
@@ -166,6 +187,19 @@ class _Canvas(QGraphicsView):
         self.fitted = True
         for bar in (self.horizontalScrollBar(), self.verticalScrollBar()):
             bar.valueChanged.connect(lambda _v: self.viewChanged.emit())
+        # The labelled blank of a frame with no label image (row U62), over the empty picture.
+        self.blank = QLabel("", self)
+        self.blank.setObjectName(MIDDLE_BLANK_NAME)
+        self.blank.setAlignment(Qt.AlignCenter)
+        self.blank.setWordWrap(True)
+        self.blank.setProperty("textRole", "help")
+        self.blank.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.blank.hide()
+
+    def show_blank(self, text: str) -> None:
+        """Say *text* where the picture would be (``""``: the picture, no words)."""
+        self.blank.setText(text)
+        self.blank.setVisible(bool(text))
 
     def fit(self) -> None:
         self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
@@ -174,6 +208,7 @@ class _Canvas(QGraphicsView):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
+        self.blank.setGeometry(self.rect())
         if self.fitted and not self.sceneRect().isEmpty():
             self.fit()
         else:
@@ -259,7 +294,7 @@ class _Canvas(QGraphicsView):
         if self.handler is not None and self.handler.key(event):
             event.accept()
             return
-        event.ignore()                       # the window steps frames on the arrows and closes on Esc
+        event.ignore()                       # the window steps frames on the arrows; Esc is the tools' (row U53)
 
     def keyReleaseEvent(self, event) -> None:  # noqa: N802 — Qt naming
         if event.key() == PEEK_KEY and not event.isAutoRepeat():
@@ -372,6 +407,8 @@ class TrackEditor(QDialog):
         self._ghost_texts: list[QGraphicsSimpleTextItem] = []
         self._onion_rgba: np.ndarray | None = None
         self._rubber_target: tuple[str, int] | None = None
+        self._gaps: set[str] = set()
+        self._message = ""
         self._build()
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
@@ -389,26 +426,16 @@ class TrackEditor(QDialog):
         self._header.equalFramesChanged.connect(self.set_equal_frames)
         self._header.inspectorToggled.connect(self._on_inspector_toggle)
         lay.addWidget(self._header)
-        # The tools' buttons (editor_tools_view), and under them the line that says what the active tool wants next, with the
-        # Confirm and Cancel of a pending Merge or Swap beside the question they answer.
+        # The tools' buttons (editor_tools_view).
         self._tool_row = QWidget(self)
         self._tool_row.setObjectName(TOOL_ROW_NAME)
         QHBoxLayout(self._tool_row).setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self._tool_row)
-        self._message_row = QWidget(self)
-        self._message_row.setObjectName(MESSAGE_ROW_NAME)
-        message_lay = QHBoxLayout(self._message_row)
-        message_lay.setContentsMargins(0, 0, 0, 0)
-        message_lay.setSpacing(theme.Spacing.sm)
-        self._message = QLabel("", self._message_row)
-        self._message.setObjectName(MESSAGE_NAME)
-        self._message.setWordWrap(True)
-        text_roles.set_role(self._message, "body")
-        message_lay.addWidget(self._message, 1)
-        self._message_actions = QWidget(self._message_row)
-        QHBoxLayout(self._message_actions).setContentsMargins(0, 0, 0, 0)
-        message_lay.addWidget(self._message_actions)
-        lay.addWidget(self._message_row)
+        # The notice over the middle frame: what the tools want next, and the one Confirm of a question waiting (row U45).
+        self._notice = notices.Notice(text=IDLE_WORDS, parent=self, action_text="Confirm")
+        self._notice.setObjectName(NOTICE_NAME)
+        self._notice.set_line_limit(NOTICE_LINES)
+        self._notice.set_action_visible(False)
         self._note = QLabel("", self)
         self._note.setWordWrap(True)
         self._note.setProperty("textRole", "help")
@@ -435,9 +462,9 @@ class TrackEditor(QDialog):
         self._canvas.hovered.connect(self._on_hover)
         # The strip: the frame before | the frame being edited (the larger) | the frame after, read-only beside it.
         self._panes = {side: NeighbourPane(side, self) for side in strip_compute.SIDES}
-        self._current_caption = QLabel("", self)
+        self._current_caption = ElidedLabel("", self)
         self._current_caption.setProperty("textRole", "help")
-        self._middle = MiddleFrame(self._current_caption, self._canvas, self)
+        self._middle = MiddleFrame(self._notice, self._current_caption, self._canvas, self)
         # The key to the colors while the inspector is folded: one caption line beside the lineage band's key (row U47).
         self._legend = EditorLegend(self)
         # previous | current | next, each picture the image's own shape, centred in the strip's height.
@@ -486,6 +513,12 @@ class TrackEditor(QDialog):
         self._rubber = _RubberBand(self)
         self._rubber.setGeometry(self.rect())
         self._rubber.raise_()
+        self._keys = EditorKeys(self)                 # the editor's keys wherever the focus is in this window (row U55)
+        self.inspectionChanged.connect(self._keys.order_soon)
+
+    def showEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().showEvent(event)
+        self._keys.order_soon()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
@@ -504,11 +537,54 @@ class TrackEditor(QDialog):
         return self._tools
 
     def set_message(self, text: str) -> None:
-        """Say what the tools want next, or why an edit was not saved."""
-        self._message.setText(text)
+        """Say what the tools want next, or why an edit was not saved, in the notice (``""``: the armed tool's hint, or the
+        idle words)."""
+        self._message = text
+        self._show_notice()
 
     def message_text(self) -> str:
-        return self._message.text()
+        return self._message
+
+    def notice(self) -> notices.Notice:
+        """The notice over the middle frame (row U45)."""
+        return self._notice
+
+    def notice_waiting(self, waiting: bool) -> None:
+        """A question waits for its *Confirm* (``True``) or none does: the notice offers its button and takes its tone."""
+        self._notice.set_action_visible(waiting)
+        self._show_notice()
+
+    def _show_notice(self) -> None:
+        tools = getattr(self, "_tools", None)
+        waiting = tools is not None and tools.waiting()
+        text = self._message or (tools._prompt() if tools is not None else "") or IDLE_WORDS
+        if waiting:
+            severity = notices.ATTENTION
+        elif hc.is_refusal(text):
+            severity = notices.FAILURE
+        else:
+            severity = notices.INFORMATION
+        if self._notice.severity() != severity:
+            self._notice.setSeverity(severity)
+        self._notice.setMessage("", text)
+
+    def merge_sentence(self) -> str:
+        """What a Merge waiting for its confirmation does, from the links as they are: the cells it merges, into which, and
+        every link it drops (``strip_compute.merge_words``). Said once, in the notice (row U45)."""
+        tp, labels = self.shown_timepoint(), self._tools.selected_labels()
+        if tp is None or self.fov is None:
+            return ""
+        before, after = self.neighbour_timepoints()
+        found = strip_compute.highlights_of(self._links, self.fov, tp, labels, before, after)
+        return strip_compute.merge_words(found, labels)
+
+    def gaps(self) -> set[str]:
+        """The field's frames whose segmentation is missing (interior gaps the record lists)."""
+        return set(self._gaps)
+
+    def middle_blank_text(self) -> str | None:
+        """The words over the middle frame when it shows a labelled blank, else ``None``."""
+        return self._canvas.blank.text() if self._canvas.blank.isVisibleTo(self) else None
 
     def inspector_slot(self) -> QWidget:
         """The widget the cell inspector is added to (its ``layout()`` takes any widget). The right-hand column, 280 px wide,
@@ -599,10 +675,6 @@ class TrackEditor(QDialog):
     def frame_bar(self) -> FrameBar:
         return self._frame_bar
 
-    def message_actions(self) -> QWidget:
-        """Where the tools put Confirm and Cancel: beside the question the message asks."""
-        return self._message_actions
-
     def _set_note(self, text: str) -> None:
         self._note.setText(text)
         self._note.setVisible(bool(text))
@@ -685,8 +757,10 @@ class TrackEditor(QDialog):
         self._link_states = states.states_by_cell(links, self._bounds)
         self._timepoints = editor_compute.field_timepoints(
             tracks.record, raw, links["timepoint"].astype(str).tolist() if len(links) else [])
+        self._gaps = editor_compute.interior_gaps(tracks.record, raw)
         self._band.set_links((well, raw), links, self._timepoints, self._bounds,
                              editor_lineage_compute.fates_of(tracks.table, raw))
+        self._band.set_gaps([i for i, t in enumerate(self._timepoints) if t in self._gaps])
 
     def refresh(self) -> None:
         """Read the field's links and the frame on show again: a correction was saved."""
@@ -780,13 +854,14 @@ class TrackEditor(QDialog):
         self._texts = {}
         self._rgba, self._cell_state, self._centres, self._boxes = None, {}, {}, {}
         mask = frame.mask
+        self._canvas.show_blank("" if mask is not None else
+                                strip_compute.no_mask_words(frame.timepoint, frame.timepoint in self._gaps))
         if mask is None:
             self._picture.setPixmap(QPixmap())
             self._outlines.setPixmap(QPixmap())
             self._scene.setSceneRect(QRectF())
             self._edge.set_frame(0, 0)
-            self._strip.set_aspect(1.0)
-            self._set_note(NO_LABELS)
+            self._set_note("" if frame.timepoint in self._gaps else NO_LABELS)
             self._show_neighbours(around or {})
             self.frameShown.emit(frame.timepoint)
             return
@@ -851,7 +926,7 @@ class TrackEditor(QDialog):
             if tp is None:
                 pane.show_blank(strip_compute.BLANKS[side])
             elif frame is None or frame.mask is None:
-                pane.show_blank(strip_compute.NO_MASK, tp)
+                pane.show_blank(strip_compute.no_mask_words(tp, tp in self._gaps), tp)
             else:
                 state, ink_of = self._scheme(frame.mask, tp)
                 pane.show_frame(frame, state, (), ink_of)
@@ -1065,10 +1140,7 @@ class TrackEditor(QDialog):
         before, after = self.neighbour_timepoints()
         found = strip_compute.highlights_of(self._links, self.fov, tp, labels, before, after)
         goes = strip_compute.swap_destinations(self._links, self.fov, tp, labels, before) if self._tools.swap_waiting() else {}
-        caption = f"Editing · {tp}"
-        if self._tools.merge_waiting():
-            caption = f"{caption} · {strip_compute.merge_words(found, labels)}"
-        self._current_caption.setText(caption)
+        self._current_caption.setText(f"Editing · {tp}")     # one line; what a Merge does is said in the notice
         pending = self._tools.pending_link()
         marks = {} if pending is None else strip_compute.pending_marks(
             pending.parent, pending.child, pending.former,
@@ -1080,7 +1152,8 @@ class TrackEditor(QDialog):
             self._focus_ring.set_region(items.region_path(mask, labels), self._canvas.transform().m11())
         else:
             self._focus_ring.set_region(None, 1.0)
-        self._strip.relayout()                    # a pending Link or Merge lengthens the captions
+        self._strip.relayout()                    # a pending Link or a Swap changes the captions' words
+        self._show_notice()
         self.inspectionChanged.emit()
 
     def selection_changed(self) -> None:
@@ -1132,6 +1205,9 @@ class TrackEditor(QDialog):
             return
         if event.key() in (Qt.Key_Left, Qt.Key_Right):
             self.step(-1 if event.key() == Qt.Key_Left else 1)
+            event.accept()
+            return
+        if event.key() == Qt.Key_Escape:          # never QDialog's: its Esc closes the window (row U53)
             event.accept()
             return
         super().keyPressEvent(event)

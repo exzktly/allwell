@@ -623,6 +623,10 @@ class Metrics:
     # 628 to 580 px square, under the 600 px the strip is held to (``test_tracking_editor_strip_fits_a_desk``), the next
     # frame from 209 to 193, and three equal frames from 349 to 322.
     cell_inspector_w = 280
+    # The smallest the track editor's middle frame (the picture being edited) may be: the editor's minimum window size is
+    # built from it (``strip_compute.minimum_strip``), so shrinking the window keeps a frame a cell can still be clicked on
+    # (at 920 x 424 the middle frame was 119 px before this held it).
+    editor_min_frame = 300
     # The navigation rail down the left of a pane: Review's sidebar and the
     # Datasets tool panel both set exactly this width, and the title bar's mode
     # segment is pinned to it so they line up as one column rather than two

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractButton, QLabel
+from PySide6.QtWidgets import QAbstractButton, QLabel, QWidget
 
 from review.features.tracking import editor_header_compute as hc
 from tests.test_tracking_editor_overlays import PALETTE, _ready
@@ -138,19 +138,22 @@ def test_an_armed_tool_is_a_filled_accent_button_and_an_unarmed_one_is_not(page,
     qapp.setStyleSheet("")
 
 
-def test_confirm_and_cancel_are_in_the_message_row_beside_the_question_they_answer(page):
+def test_confirm_is_the_notice_s_one_button_beside_the_question_it_answers_and_esc_cancels(page):
+    """Row U45: the question a Merge waits on is the notice over the middle frame, and its one button is *Confirm*; there is no
+    Cancel button, the words say Esc cancels, and Esc does."""
     page.goto(4)
     page.tool("Merge")
     page.cell(20, 12)
     page.cell(30, 12)
-    confirm, cancel = page.tools.confirm_button(), page.tools.cancel_button()
-    row = page.editor.findChild(type(page.editor.message_actions().parent()), "TrackEditorMessageRow")
-    assert confirm.parent() is cancel.parent() is page.editor.message_actions() and page.editor.message_actions().parent() is row
-    assert row.findChild(type(page.editor._message), "TrackEditorMessage") is page.editor._message
-    assert confirm.isVisibleTo(page.editor) and cancel.isVisibleTo(page.editor)
-    assert confirm.text() == "Merge" and cancel.text() == "Cancel"
-    page.qtbot.mouseClick(cancel, Qt.LeftButton)
+    notice = page.editor.notice()
+    confirm = page.tools.confirm_button()
+    assert confirm is notice.action_button() and confirm.isVisibleTo(page.editor) and confirm.text() == "Confirm"
+    assert notice.shown_text().endswith("Press Confirm or Enter; Esc cancels.")
+    assert notice.property("severity") == "attention"
+    assert not hasattr(page.tools, "cancel_button")
+    page.key(Qt.Key_Escape)
     assert page.mask_ops() == [] and not confirm.isVisibleTo(page.editor)
+    assert page.editor.isVisible()
 
 
 # ── U29: the frame bar ──────────────────────────────────────────────────────────────────────────────────────
@@ -171,10 +174,16 @@ def test_the_frame_bar_is_one_row_of_step_buttons_readout_and_slider_and_its_jum
     assert jumps.parentWidget() is page.editor.body() and not bar.jumps_inline()
     group = jumps.findChild(OverflowRow)
     assert group.parentWidget() is jumps and bar.auto_switch.parentWidget() is jumps
-    assert group.geometry().top() >= jumps.findChild(QLabel).geometry().bottom()
-    assert bar.auto_switch.geometry().top() >= group.geometry().bottom()
+    # stacked, the jumps are one to a line (row U66: all three show in 280 px), under the label and above the switch
+    stack = jumps.findChild(QWidget, "TrackEditorJumpStack")
+    assert stack.isVisibleTo(jumps) and not group.isVisibleTo(jumps)
+    assert stack.geometry().top() >= jumps.findChild(QLabel).geometry().bottom()
+    assert bar.auto_switch.geometry().top() >= stack.geometry().bottom()
+    tops = [page.tools.nav.jump_button(k).mapTo(jumps, page.tools.nav.jump_button(k).rect().topLeft()).y()
+            for k in ("no_parent", "no_daughter", "division")]
+    assert tops == sorted(tops) and len(set(tops)) == 3
     assert [page.tools.nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
-        "No parent (1)", "No daughter (2)", "Division (3)"]
+        "No parent · 1", "No daughter · 3", "Division · 2"]
     bar.forward_button.click()
     page.qtbot.waitUntil(lambda: page.editor.shown_timepoint() == TP[1], timeout=10000)
     assert bar.slider.value() == 1 and bar.readout_text() == "frame 2 of 12" and bar.back_button.isEnabled()

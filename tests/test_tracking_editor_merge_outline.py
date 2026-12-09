@@ -61,22 +61,24 @@ def test_every_picked_cell_is_outlined_and_each_neighbour_relative_names_its_own
 
 
 def test_a_merge_waiting_says_what_the_merged_cell_becomes_and_the_words_go_with_the_pick(page):
+    """The merge sentence is said once, in the notice over the middle frame; the middle caption stays one line (row U45)."""
     page.cell(20, 12)
     page.cell(30, 12)
-    assert page.editor._current_caption.text() == (
-        "Editing · 02h00m · Merging 3, 4 into 3, which starts with no parent and no daughter. "
-        "Links dropped: 2 → 3, 2 → 4, 3 → 3, 4 → 4")
+    assert page.editor.message_text() == (
+        "Merging 3, 4 into 3, which starts with no parent and no daughter. "
+        "Links dropped: 2 → 3, 2 → 4, 3 → 3, 4 → 4. Press Confirm or Enter; Esc cancels.")
+    assert page.editor._current_caption.text() == "Editing · 02h00m"
     page.cell(30, 12)                                              # a second click drops cell 4 again
-    assert page.editor._current_caption.text() == "Editing · 02h00m" and page.editor.focus_labels() == [3]
+    assert "Merging" not in page.editor.notice().shown_text() and page.editor.focus_labels() == [3]
     page.cell(30, 12)
     page.key(Qt.Key_Escape)
-    assert page.tools.picked() == [] and page.editor._current_caption.text() == "Editing · 02h00m"
+    assert page.tools.picked() == [] and "Merging" not in page.editor.notice().shown_text()
 
 
 def test_the_first_picked_cell_is_the_survivor_whatever_the_click_order(page):
     page.cell(30, 12)
     page.cell(20, 12)
-    assert page.editor._current_caption.text().startswith("Editing · 02h00m · Merging 4, 3 into 4, which starts with")
+    assert page.editor.message_text().startswith("Merging 4, 3 into 4, which starts with")
     page.qtbot.mouseClick(page.tools.confirm_button(), Qt.LeftButton)
     (op,) = page.mask_ops()
     assert (op["labels"], op["into"]) == ([4, 3], 4)               # what the caption promised is what was written

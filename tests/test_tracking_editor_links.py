@@ -22,7 +22,7 @@ from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk, page  #
 
 pytest.importorskip("tifffile")
 
-ENTER_OR_CLICK = "Click the same cell again or press Enter to confirm; Esc or anything else cancels. Nothing is written until then."
+ENTER_OR_CLICK = "Click it again, or press Confirm or Enter; Esc cancels."
 DROPPED = "Link not made: nothing was written."
 
 
@@ -76,7 +76,7 @@ def test_a_link_over_the_childs_parent_says_what_it_would_cut_writes_nothing_and
     pick_child(page, 4, 20, 12)                                    # cell 3 at index 4, whose parent is 2 at index 3
     pane_click(page, sc.PREVIOUS, 44, 44)                          # cell 9 at index 3, the new parent
     assert page.editor.message_text() == (
-        f"Linking cell 3 at {TP[4]} to cell 9 at {TP[3]} would cut cell 3's existing link to its parent, cell 2 at {TP[3]}. "
+        f"Linking cell 3 at {TP[4]} to cell 9 at {TP[3]} cuts its link to cell 2 at {TP[3]}. "
         + ENTER_OR_CLICK)
     assert page.track_ops() == []                                  # nothing is written until it is confirmed
     pane_click(page, sc.PREVIOUS, 44, 44)
@@ -143,7 +143,7 @@ def test_enter_confirms_an_override_named_from_the_next_pane(page):
     page.cell(8, 14)                                               # cell 1 at index 3: the parent
     pane_click(page, sc.NEXT, 12, 40)                              # cell 7 at index 4, a daughter of 7 at index 3
     assert page.editor.message_text() == (
-        f"Linking cell 7 at {TP[4]} to cell 1 at {TP[3]} would cut cell 7's existing link to its parent, cell 7 at {TP[3]}. "
+        f"Linking cell 7 at {TP[4]} to cell 1 at {TP[3]} cuts its link to cell 7 at {TP[3]}. "
         + ENTER_OR_CLICK)
     assert page.track_ops() == []
     page.key(Qt.Key_Return)
@@ -191,7 +191,7 @@ def test_swap_saves_what_four_manual_cut_and_link_steps_save_and_one_undo_takes_
     assert page.tools.tool == "Swap parents" and page.tools.picked() == [1, 2]
     assert page.editor.message_text() == (
         f"Cell 1 would take cell 2 at {TP[1]} as its parent and cell 2 cell 1 at {TP[1]}. "
-        "Press Swap or Enter to confirm, or click a cell again to drop it.")
+        "Press Confirm or Enter; Esc cancels.")
     assert page.track_ops() == []
     page.qtbot.mouseClick(page.tools.confirm_button(), Qt.LeftButton)
     swapped = page.track_ops()
@@ -423,9 +423,14 @@ def test_a_jump_changes_no_tools_pick_and_goes_when_a_cell_is_clicked_or_another
 
 
 def test_the_jump_buttons_and_the_auto_advance_toggle_are_in_the_toolbar_with_their_keys(page):
+    """Each jump names how many cells of its kind the field holds (row U56), worked from the script: only 9 is born after the
+    first frame (no parent: 1); 7, 8 and 9 end before the last frame without dividing (no daughter: 3); 2 and 3 divide
+    (division: 2). Its key is the hint beside it and the last words of its tooltip, not a number in its text."""
     nav = page.tools.nav
     assert [nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
-        "No parent (1)", "No daughter (2)", "Division (3)"]
+        "No parent \u00b7 1", "No daughter \u00b7 3", "Division \u00b7 2"]
+    assert [nav.jump_button(k).toolTip().endswith(f"Key: {d}.") for k, d in
+            (("no_parent", 1), ("no_daughter", 2), ("division", 3))] == [True, True, True]
     assert nav.auto_advance_button().text() == "Auto-advance after link" and nav.auto_advance_button().isCheckable()
     assert page.tools.button("Swap parents").text() == "Swap parents"
 

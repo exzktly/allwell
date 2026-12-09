@@ -207,15 +207,18 @@ def plan_link(links: pd.DataFrame | None, parent: Cell, child: Cell) -> LinkPlan
     return LinkPlan(cuts, former, tuple(others) if len(others) >= 2 else ())
 
 
+#: How every question waiting in the editor's notice ends: the notice's one button confirms, and so does Enter (row U45).
+CONFIRM_WORDS = "Press Confirm or Enter; Esc cancels."
+
+
 def _name(cell: Cell) -> str:
     return f"cell {cell[2]} at {cell[1]}"
 
 
 def override_prompt(parent: Cell, child: Cell, former: Cell) -> str:
     """What a Link that would break a link says before anything is written, and how to answer it."""
-    return (f"Linking {_name(child)} to {_name(parent)} would cut cell {child[2]}'s existing link to its parent, "
-            f"{_name(former)}. Click the same cell again or press Enter to confirm; Esc or anything else cancels. "
-            "Nothing is written until then.")
+    return (f"Linking {_name(child)} to {_name(parent)} cuts its link to {_name(former)}. Click it again, or "
+            f"{CONFIRM_WORDS[0].lower()}{CONFIRM_WORDS[1:]}")
 
 
 def third_daughter_refusal(parent: Cell, child: Cell, daughters: Sequence[Cell]) -> str:
@@ -268,8 +271,7 @@ def swap_pick_refusal(links: pd.DataFrame | None, picked: Sequence[Cell], new: C
 
 def swap_prompt(a: Cell, b: Cell, parents: tuple[Cell, Cell]) -> str:
     """The sentence shown once two cells are picked, before the swap is confirmed."""
-    return (f"Cell {a[2]} would take {_name(parents[1])} as its parent and cell {b[2]} {_name(parents[0])}. "
-            "Press Swap or Enter to confirm, or click a cell again to drop it.")
+    return f"Cell {a[2]} would take {_name(parents[1])} as its parent and cell {b[2]} {_name(parents[0])}. {CONFIRM_WORDS}"
 
 
 # ── the words ───────────────────────────────────────────────────────────────────────────────────────────────

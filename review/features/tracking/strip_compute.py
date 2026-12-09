@@ -22,6 +22,7 @@ flow writes (:func:`link_cells`); only the order the two cells were named in dif
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -34,10 +35,20 @@ PREVIOUS = "previous"
 NEXT = "next"
 SIDES = (PREVIOUS, NEXT)
 
-#: The labelled blank a pane shows where the field has no frame on that side.
+#: The labelled blank a pane shows where the field has no frame on that side. The caption over it names only the side
+#: (:data:`SIDE_WORDS`), so the words are said once (row U59).
 BLANKS = {PREVIOUS: "No earlier frame", NEXT: "No later frame"}
-#: What a pane shows when its frame has no label image on this machine.
-NO_MASK = "No label image for this frame"
+#: The caption's first word on each side.
+SIDE_WORDS = {PREVIOUS: "Previous", NEXT: "Next"}
+
+
+def no_mask_words(timepoint: str, gap: bool) -> str:
+    """The labelled blank of a frame with no label image, in whichever pane shows it (row U62): a gap the tracking record lists
+    (its segmentation failed or is missing, so no cell of it was tracked) says so with its time, and a frame whose label image
+    is only missing from this machine says that, so neither reads as a picture of a field with no cells in it."""
+    if gap:
+        return f"No segmentation at {timepoint}"
+    return f"No label image for {timepoint} on this machine"
 
 #: A pane's width as a share of the strip, the middle frame's first: the middle frame is the larger.
 STRETCH = {PREVIOUS: 1, "current": 3, NEXT: 1}
@@ -215,9 +226,9 @@ def caption(side: str, timepoint: str | None, shown: Sequence[int], owners: dict
     """The words above a pane: which side, which timepoint and, when a cell is being read, what is outlined in it. With
     several cells read each relative names its cell (*owners*), a swap waiting adds which cell each parent would take
     (*goes_to*), and a Link waiting (*pending*) replaces the relatives' words with its own."""
+    word = SIDE_WORDS[side]
     if timepoint is None:
-        return BLANKS[side]
-    word = "Previous" if side == PREVIOUS else "Next"
+        return word
     text = f"{word} · {timepoint}"
     if pending:
         return f"{text} · {pending}"
@@ -346,7 +357,8 @@ def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int,
 
     The pictures are centred in the strip's height: the middle frame in the whole height, each neighbour on the middle frame's
     centre line. Nothing else shares the strip (the key to the outline colors is the inspector's, row U47), so nothing moves
-    them off that line."""
+    them off that line. The three are centred in the strip's width as well: when the height limits the middle frame, the
+    width left over is shared either side of the three rather than left at the right (row U57)."""
     aspect = aspect if aspect > 0 else 1.0
     room_h = max(height - extra, 1)
     full = room_h * aspect
@@ -363,7 +375,17 @@ def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int,
     middle_h, side_h = int(middle / aspect), int(side / aspect)
     middle_y = max((height - middle_h - extra) // 2, 0)
     side_y = middle_y + (middle_h - side_h) // 2
-    previous = (0, side_y, side_w, side_h + extra)
-    current = (side_w + gap, middle_y, middle_w, middle_h + extra)
-    following = (side_w + gap + middle_w + gap, side_y, side_w, side_h + extra)
+    left = max((width - (2 * side_w + middle_w + 2 * gap)) // 2, 0)
+    previous = (left, side_y, side_w, side_h + extra)
+    current = (left + side_w + gap, middle_y, middle_w, middle_h + extra)
+    following = (left + side_w + gap + middle_w + gap, side_y, side_w, side_h + extra)
     return StripLayout(previous, current, following)
+
+
+def minimum_strip(middle: int, extra: int, gap: int) -> tuple[int, int]:
+    """``(width, height)`` of the smallest strip that still gives a square image a middle frame *middle* pixels on a side, its
+    neighbours at :data:`NEIGHBOUR_MIN` of it and *gap* between the panes, under *extra* pixels of notice and caption (row
+    U57): the editor's minimum size is built from this, so shrinking the window never takes the frame being edited below a size
+    a cell can be drawn on."""
+    side = int(math.ceil(middle * NEIGHBOUR_MIN))
+    return middle + 2 * side + 2 * gap, middle + extra

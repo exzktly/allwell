@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QLabel
 
 from review.features.tracking import editor_layout_view as lv
 from review.features.tracking import strip_compute as sc
+from ui import theme
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 
 pytest.importorskip("tifffile")
@@ -22,21 +23,20 @@ def page(qtbot, tmp_path):
     return page
 
 
-def test_an_empty_inspector_slot_hides_the_column_and_a_widget_in_it_shows_it(page):
+def test_the_inspector_fills_the_reserved_column_at_its_own_width_and_the_column_follows_what_it_holds(page):
     editor = page.editor
     column = editor.findChild(lv.InspectorColumn, lv.INSPECTOR_COLUMN_NAME)
-    assert column is editor.inspector_slot().parent() and not column.isVisibleTo(editor)
-    holder = QLabel("inspector", editor.inspector_slot())
-    editor.inspector_slot().layout().addWidget(holder)
-    assert column.isVisibleTo(editor)
-    assert column.width() == column.minimumWidth() == column.maximumWidth()          # one fixed width, 38 digits wide
-    column.set_wanted(False)                                                         # the header toggle's off state
+    assert column is editor.inspector_slot().parent() and editor.cell_inspector.parent() is editor.inspector_slot()
+    assert column.isVisibleTo(editor) and column.width() == theme.Metrics.cell_inspector_w
+    column.set_wanted(False)
     assert not column.isVisibleTo(editor)
     column.set_wanted(True)
-    assert column.isVisibleTo(editor)
-    editor.inspector_slot().layout().removeWidget(holder)
-    holder.setParent(None)
+    editor.inspector_slot().layout().removeWidget(editor.cell_inspector)
+    editor.cell_inspector.setParent(None)                                        # an empty slot hides the column
     assert not column.isVisibleTo(editor)
+    holder = QLabel("another widget", editor.inspector_slot())
+    editor.inspector_slot().layout().addWidget(holder)
+    assert column.isVisibleTo(editor)
 
 
 def test_the_legend_and_the_hover_readout_sit_together_in_the_panel_under_the_previous_picture(page):

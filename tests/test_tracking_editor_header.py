@@ -95,19 +95,23 @@ def test_the_color_mode_segments_color_the_outlines_and_follow_the_t_key(page):
     assert page.editor.outline_ink_at(6, 14) == theme.Colors.cell_outline.upper()
 
 
-def test_the_inspector_toggle_shows_and_hides_the_reserved_column_when_it_holds_something(page):
-    from PySide6.QtWidgets import QLabel
+def test_the_inspector_toggle_folds_and_opens_the_inspector_and_keeps_the_choice(page):
+    from review.features.tracking import editor_inspector_view as iv
 
     editor = page.editor
     editor.show()
     toggle = editor.header().inspector_toggle()
-    column = editor.inspector_slot().parent()
-    editor.inspector_slot().layout().addWidget(QLabel("inspector", editor.inspector_slot()))
-    assert column.isVisibleTo(editor) and toggle.isChecked()
-    page.qtbot.mouseClick(toggle, Qt.LeftButton)
-    assert not toggle.isChecked() and not column.isVisibleTo(editor)
-    page.qtbot.mouseClick(toggle, Qt.LeftButton)
-    assert column.isVisibleTo(editor)
+    inspector = editor.cell_inspector
+    try:
+        iv.set_inspector_open(True)
+        inspector.set_open(True)
+        assert toggle.isChecked() and inspector.is_open()
+        page.qtbot.mouseClick(toggle, Qt.LeftButton)
+        assert not toggle.isChecked() and not inspector.is_open() and iv.inspector_open() is False   # the inspector's own setting
+        inspector.toggle_button().click()                          # the inspector's own button opens it, and the header follows
+        assert inspector.is_open() and toggle.isChecked() and iv.inspector_open() is True
+    finally:
+        iv.set_inspector_open(True)
 
 
 # ── U28: the tool row and the message row ───────────────────────────────────────────────────────────────────

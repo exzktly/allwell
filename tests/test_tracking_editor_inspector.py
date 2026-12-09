@@ -71,16 +71,12 @@ def a_real_runs_columns(monkeypatch, tmp_path):
 
 
 class Rig(Page):
-    """A :class:`Page` with the inspector attached and hosted in a plain window beside the editor."""
+    """A :class:`Page` with its inspector, which the editor attaches in its reserved right column."""
 
     def __init__(self, qtbot, tmp_path, **kwargs) -> None:
         super().__init__(qtbot, tmp_path, **kwargs)
-        self.inspector = view.attach_inspector(self.editor)
-        self.host = QWidget()
-        QHBoxLayout(self.host).addWidget(self.inspector)
-        qtbot.addWidget(self.host)
-        self.host.resize(self.inspector.width() + 40, 900)
-        self.host.show()
+        self.inspector = self.editor.cell_inspector                   # the editor attaches it in its reserved column
+        self.editor.show()
         self.feed = self.inspector.findChild(view.InspectorFeed)
 
     def ready(self) -> ic.InspectorState:
@@ -445,6 +441,7 @@ def test_the_summary_counts_this_windows_edits_and_says_they_are_saved(rig):
 
 def test_the_legend_lives_in_the_summary_as_a_part_a_layout_can_mount_and_survives_every_redraw(rig):
     inspector = rig.inspector
+    inspector.set_legend_in_summary(True)                             # the editor keeps its own legend under the previous picture
     rig.goto(5)
     assert isinstance(rig.ready(), ic.SummaryState)
     legend = inspector.legend()
@@ -518,9 +515,10 @@ def test_a_pair_names_a_cell_with_no_area_not_measured_and_one_pick_is_one_cell_
 # ── attaching, and the column ───────────────────────────────────────────────────────────────────────────────
 
 
-def test_attach_inspector_returns_an_unplaced_inspector_that_follows_the_editor_and_carries_its_requests_back(rig):
+def test_the_editors_attached_inspector_sits_in_its_reserved_column_follows_the_editor_and_carries_its_requests_back(rig):
     inspector = rig.inspector
     assert inspector is rig.editor.cell_inspector and rig.feed.parent() is inspector
+    assert inspector.parent() is rig.editor.inspector_slot()
     assert isinstance(inspector.state(), ic.SummaryState) and inspector.state().timepoint == TP[0]
     rig.goto(5)
     assert rig.ready().timepoint == TP[5]                             # a step reaches it through the editor's own signal

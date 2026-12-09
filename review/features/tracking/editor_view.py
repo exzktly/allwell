@@ -57,6 +57,7 @@ from review.features.tracking import link_state_compute as states
 from review.features.tracking.editor_layout_view import InspectorColumn, LegendPanel, MiddleFrame, StripBox
 from review.features.tracking.editor_frame_bar_view import FrameBar
 from review.features.tracking.editor_header_view import EditorHeader
+from review.features.tracking.editor_inspector_view import attach_inspector
 from review.features.tracking.editor_legend_view import EditorLegend
 from review.features.tracking.viewer_view import link_ink, popup_channels
 from ui import buttons, text_roles, theme
@@ -453,6 +454,13 @@ class TrackEditor(QDialog):
         self._tools = EditorTools(self)
         for pane in self._panes.values():
             pane.pressed.connect(self._tools.neighbour_press)
+        # The cell inspector takes the reserved right column. The legend stays under the previous picture, where it follows the
+        # color mode and the peek, so the inspector's summary does not carry a second, static one.
+        inspector = attach_inspector(self)
+        inspector.set_legend_in_summary(False)
+        self._inspector.slot.layout().addWidget(inspector)
+        self._header.set_inspector_shown(inspector.is_open())
+        inspector.openChanged.connect(self._header.set_inspector_shown)
         self._rubber = _RubberBand(self)
         self._rubber.setGeometry(self.rect())
         self._rubber.raise_()
@@ -566,7 +574,13 @@ class TrackEditor(QDialog):
         self._note.setVisible(bool(text))
 
     def _on_inspector_toggle(self, shown: bool) -> None:
-        self._inspector.set_wanted(shown)
+        """The header's toggle: the inspector folds or opens (its own persisted choice), or, with no inspector in the column,
+        the column is shown or hidden."""
+        inspector = getattr(self, "cell_inspector", None)
+        if inspector is not None:
+            inspector.set_open(shown)
+        else:
+            self._inspector.set_wanted(shown)
 
     def has_picture(self) -> bool:
         """Whether a raw frame is drawn under the outlines."""

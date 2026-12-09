@@ -21,7 +21,7 @@ from widgets.status_chip import StatusChip
 HEADER_NAME = "TrackEditorHeader"
 COLOR_MODE_NAME = "TrackEditorColorMode"
 UNDO_NAME, REDO_NAME = "TrackEditorUndo", "TrackEditorRedo"
-INSPECTOR_TOGGLE_NAME = "TrackEditorInspectorToggle"
+INSPECTOR_TOGGLE_NAME = "TrackEditorHeaderInspectorToggle"
 INSPECTOR_TIP = "Show or hide the column on the right, where the cell inspector goes."
 
 

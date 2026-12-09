@@ -25,8 +25,6 @@ STRIP_NAME = "TrackEditorStrip"
 LEGEND_PANEL_NAME = "TrackEditorLegendPanel"
 INSPECTOR_COLUMN_NAME = "TrackEditorInspectorColumn"
 INSPECTOR_SLOT_NAME = "TrackEditorInspectorSlot"
-#: The inspector column is this many digits wide (a measured width, ``ui.metrics``: about 280 px in the desk type).
-INSPECTOR_DIGITS = 38
 
 
 class MiddleFrame(QWidget):
@@ -154,7 +152,6 @@ class InspectorColumn(QFrame):
         slot_lay.setContentsMargins(0, 0, 0, 0)
         slot_lay.setSpacing(theme.Spacing.sm)
         lay.addWidget(self.slot)
-        metrics.hold_chars_width(self, INSPECTOR_DIGITS)
         self._wanted = True
         self.slot.changed.connect(self.refresh)
         self.refresh()

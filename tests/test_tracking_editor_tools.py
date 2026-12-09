@@ -40,10 +40,16 @@ def clean_memo():
 
 @pytest.fixture(autouse=True)
 def desk():
+    """The editor is a desk window: desk layout, on a 1440 x 900 screen (its window is 0.95 of the screen, so on Qt's offscreen
+    800 x 800 the neighbouring pictures would be a few dozen pixels wide, which no person has)."""
+    from PySide6.QtCore import QRect
+
     from core import phone_layout
+    from tests._screens import FakeScreen
 
     phone_layout.set_on(False)
-    yield
+    with FakeScreen(QRect(0, 0, 1440, 900)):
+        yield
     phone_layout.set_on(False)
 
 

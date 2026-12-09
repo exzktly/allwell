@@ -31,7 +31,7 @@ def test_on_a_1440_by_900_desk_the_window_fits_the_screen_and_the_pictures_are_l
         page = _on_a_desk(qtbot, tmp_path)
         editor = page.editor
         size = editor.size()
-        assert (size.width(), size.height()) == (1368, 855)           # 0.95 of the available width and height
+        assert (size.width(), size.height()) == (1368, 855)           # 0.95 of the available width and height, the inspector open
         hint = editor.minimumSizeHint()
         assert hint.width() <= 1440 and hint.height() <= 900
         previous, middle, following = (editor.pane(sc.PREVIOUS).view(), page.canvas, editor.pane(sc.NEXT).view())
@@ -48,6 +48,25 @@ def test_on_a_1440_by_900_desk_the_window_fits_the_screen_and_the_pictures_are_l
         # nothing is wider than the window
         strip = editor.strip()
         assert strip.geometry().right() <= editor.width() and strip.geometry().bottom() <= editor.height()
+
+
+def test_with_the_inspector_folded_the_pictures_take_its_room_and_stay_square(qtbot, tmp_path):
+    from tests._screens import FakeScreen
+
+    with FakeScreen(QRect(0, 0, 1440, 900)):
+        page = _on_a_desk(qtbot, tmp_path)
+        editor = page.editor
+        opened = (page.canvas.width(), editor.pane(sc.NEXT).view().width())
+        try:
+            editor.cell_inspector.set_open(False)
+            qtbot.waitUntil(lambda: page.canvas.width() > opened[0], timeout=5000)
+            folded = (page.canvas.width(), editor.pane(sc.NEXT).view().width())
+            assert folded[0] > opened[0] and folded[1] > opened[1] and folded[0] >= 700    # 711 and 286 on this screen
+            for view in (page.canvas, editor.pane(sc.NEXT).view()):
+                assert abs(view.width() - view.height()) <= 4
+            assert editor.size().toTuple() == (1368, 855)
+        finally:
+            editor.cell_inspector.set_open(True)
 
 
 def test_every_control_of_the_window_is_inside_it_and_not_clipped(qtbot, tmp_path):

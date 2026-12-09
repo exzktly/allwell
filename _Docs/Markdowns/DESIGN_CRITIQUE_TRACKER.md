@@ -1,0 +1,116 @@
+# Design critique tracker
+
+A live tracker for the high-confidence findings of an app-wide visual design critique. Where comparable software
+already handles a finding better, the row names it. The tracker follows CLAUDE.md §6.1: one row per finding, each row
+updated in the same commit as its fix, counts derived from the rows, and this file deleted by the pull request that
+closes its last row.
+
+## Where the findings came from
+
+The every-page render harness (`tests/_page_render_case.py`) was run at `230738e` with `ALLWELL_PAGE_SHOTS` set. It
+covered the images, nanowell and tracked datasets at the desk (1640 × 980), and the mini dataset at the desk and on a
+phone held upright (432 × 936). The shots were read against the design language (ARCHITECTURE.md, "The design
+language"), and then against the vendors' documentation for MetaXpress, IN Carta, CellProfiler Analyst, napari,
+QuPath, GraphPad Prism 10, FlowJo 10 and Spotfire. None of those applications was run, and none of their
+screenshots was seen. Where the *Peer* column says "no peer source", the row rests on the screenshot and on
+All-Well's own design language alone.
+
+**High confidence** means two things: the defect was seen in a screenshot, and it is either a measured fact (a
+contrast ratio, a size) or a contradiction of a rule the design language states. Findings that were inferred, or that
+an earlier tracker already decided, are listed under *Considered and not tracked*, each with its reason. Every row is
+a hypothesis about the tree at `230738e`, and is reproduced before it is fixed (§6.1).
+
+To regenerate the evidence, run:
+
+```bash
+env QT_QPA_PLATFORM=offscreen ALLWELL_DESKTOP=1 ALLWELL_PAGE_SHOTS=<dir> PYTHONPATH=$PWD \
+    python -m tests._page_render_case <images|nanowell|tracked|mini> <desk|phone-upright> <dir>/out.json
+```
+
+## States
+
+| State | Meaning |
+|---|---|
+| `open` | not started |
+| `decide` | waiting on a decision from the user, which is written into the row once made |
+| `doing` | in progress |
+| `done` | fixed, with a test that fails without the fix |
+| `declined` | not a defect, with the reason |
+
+The counts are derived from the rows. Run
+`grep -cE '^\| P[0-9]+ .*\| (open|decide|doing|done|declined) \|' _Docs/Markdowns/DESIGN_CRITIQUE_TRACKER.md` once for
+each state.
+
+## Findings
+
+### Figures and image controls
+
+| Row | Finding | Peer | Evidence | State | Resolution |
+|---|---|---|---|---|---|
+| P1 | **On screen, a figure's text runs from about 7 pt to 18 pt in one panel.** In Screen mode the style pass applies the export's sizes: 18 pt for the title, the axis labels and the ticks (`review/core/plot_style.py::DEFAULT_EXPORT_STYLE_PREFS`). Every other text in the figure keeps its `ui/theme.py::PlotType` size, 6–9 pt for notes, "n = …" counts, colour-bar labels and footers. The Nanowells figures use small, uniform type, so the app draws two figure styles. | FlowJo's Layout Editor shows the figure as the page it exports, so its text keeps its exported proportions. Prism does the same (from general knowledge, not from a source). | `images_desk_Plotting-Bar-Plots.png`, `tracked_desk_Tracking-Traces.png`, `tracked_desk_Tracking-Lineage.png`; compare `nanowell_desk_Nanowells-Distribution.png` | decide | Needs the user's choice. (a) **A screen type scale:** in Screen mode the title, axis labels and ticks map onto `PlotType` steps. (b) **A page preview:** Publication mode is drawn at its export size and zoomed to fit the card, and Screen mode gets (a). Done when a Screen-mode bar plot's largest-to-smallest text ratio is within a stated bound, and that test fails on `230738e`. |
+| P2 | Figure titles and axis labels are in Title Case ("Fraction of Cells Above Threshold", "Events above threshold (N)" next to it), against rule 7's sentence case. The sentence-case guard reads widget literals only. | No peer source | `images_desk_Plotting-Bar-Plots.png` | open | Fix the strings, and widen `tests/test_labels_are_sentence_case.py` to cover figure-text calls (`set_title`, `set_xlabel`, `set_ylabel`, `suptitle`, `fig.text`). Prove the widened guard fires on `230738e`. |
+| P3 | **Display ranges are typed into min/max text fields.** Image Table's LUT and Tracking's Detail brightness each give a channel's range as two text fields and an *Auto* button, and other image surfaces hold their own copies (Playground, Cell Browser, Scatter's cell viewer, smFISH, Segmentation's Brightness), to be enumerated when this row starts. The repository has no range slider; `widgets/styled_slider.py` has one handle. | napari's contrast limits are a two-handled slider, with numeric entry on right-click and auto-contrast that runs once or continuously. IN Carta puts a min/max slider beside its heat map. | `images_desk_Image-Browser-Image-Table.png`, `tracked_desk_Tracking-Traces.png` | open | Build one `widgets/range_slider.py` with no app knowledge, replace every display-range pair with it, and keep each site's saved keys. Done when a guard finds no min/max pair outside the widget (proven with `scripts/prove_guard.sh`), and a test drags a handle on the real Image Table page and sees the display range change. |
+| P4 | Image Table uses text characters as icons (⣿ drag handles, ⧉ *Overlay*, ∥ *corr*), against rule 7's "icons from the drawn set, never a text glyph". | No peer source | `images_desk_Image-Browser-Image-Table.png` | open | Replace each with a drawn icon, and extend the retired-glyph check in `tests/test_labels_are_sentence_case.py` to these characters. |
+| P5 | Image Table nests boxes four deep (card ▸ Rows panel ▸ row ▸ *corr* button), against rule 5's "a card has a hairline; nothing else draws a box". | No peer source | `images_desk_Image-Browser-Image-Table.png` | open | Remove the inner frames: rows become list rows divided by hairlines inside the card. Add a page-tour check that counts framed ancestors of a visible control and allows at most one card. |
+| P6 | Image Table's *Table / Movie* is a full-width segmented control, and directly under it sits a *Table ▾* pop-up holding the same word. | No peer source | `images_desk_Image-Browser-Image-Table.png` | open | Reproduce what each control does. Merge them or rename one, so that one word means one thing on the page. |
+
+### Plates and selection
+
+| Row | Finding | Peer | Evidence | State | Resolution |
+|---|---|---|---|---|---|
+| P7 | Statistics and Batch Export each show the rail plate (the selection) beside an in-page plate (group assignment) of the same size and shape, with nothing to say which one drives what. | Spotfire keeps *marking* and *filtering* as two named mechanisms. IN Carta links its chart, table and image viewer through one selection. | `images_desk_Statistics.png`, `images_desk_Batch-Export-Bar-Plots.png` | decide | The user chooses: hide the rail plate on pages whose own plate assigns groups, or keep both and label them ("Selection" and "Assign to group"), drawing the assignment plate in group colours only. The done test builds the page and asserts the decided state. |
+| P8 | **At idle, the Analyze run plate draws all 96 wells dark blue, which matches no legend entry.** The legend has Pending in grey and Processed in blue, so an idle plate reads as nearly processed. | MetaXpress and IN Carta both draw plate states from a stated colour scheme (documented); nothing more specific was found. | `mini_desk_analyze-form.png` | open | Reproduce the colour in pixels. An idle well draws in the colour of the empty well or of *Pending*, whichever the legend states. The test reads a well's pixels against the legend's swatch and fails on `230738e`. |
+
+### The design language's own rules
+
+| Row | Finding | Peer | Evidence | State | Resolution |
+|---|---|---|---|---|---|
+| P9 | "not set" and "not recorded" are drawn in the disabled ink, which is 4.0 : 1 on a card (ARCHITECTURE's grey palette figures). That is below the 4.5 : 1 that 12–13 px text needs, for information the reader must read. Home ▸ Overview is full of it. | No peer source; WCAG 1.4.3 | `images_desk_Home-Overview.png` | open | `NOT_SET` draws in the secondary ink, and the disabled ink stays for disabled controls. Update the rule in ARCHITECTURE and `tests/test_unset_reads_not_set.py`. |
+| P10 | The resting button edge is 2.6 : 1 (ARCHITECTURE's grey figures), below the 3 : 1 non-text minimum, and it is the only thing that marks a secondary button as a button. Quiet text buttons have no edge at all and read as labels (*Reload*, *Clear all*, *Sync from app*, *Copy from a run…*, *Clear completed*). | No peer source; WCAG 1.4.11 | `images_desk_Home-Overview.png`, `images_desk_Batch-Export-Bar-Plots.png`, `mini_desk_datasets-Automation.png` | open | Raise `button_edge` to at least 3 : 1 in both palettes. Give quiet buttons the accent ink. Add both to `tests/test_theme_contrast.py`. |
+| P11 | **The accent has two jobs.** Switches that are on are filled with the same accent as the page's one primary button, so on Image Table *Generate* sits beside three accent switches, and Nanowells has *Rim focus*. Rule 3 makes the accent mean "actionable or selected", and rule 4 depends on it meaning one thing. | No peer source | `images_desk_Image-Browser-Image-Table.png`, `nanowell_desk_Nanowells-Distribution.png` | open | An on switch draws in the selected fill, and accent fill is for the primary button only. Rule 3 is reworded to match. The test renders an on switch and asserts its fill is not the accent. |
+| P12 | Band chips carry their state in their labels (*Statistics: SEM · per well ›*, *ON threshold: 0 ›*, *Timepoints: all 1*, *Features: None ›*). That breaks two of the language's own rules: no button carries its state in its label, and every band control has its label above it. *Timepoints* also has no chevron where the others do. | Ribbons in FlowJo and Prism overflow into menus (an inference, not sourced) | `images_desk_Plotting-Bar-Plots.png`, `images_desk_Multivariate-Correlation.png` | open | Specify a *summary disclosure* in the design language (label above, current value inside, chevron) and build every band chip through it. Extend `tests/test_no_state_in_a_button_label.py` to the "Name: value" pattern. |
+| P13 | Views are drawn as segmented controls, against "views of a page are tabs, never a segmented control": Sample Map's Replicates / Variables / Well Labels, and the title bar's Review / Analyze / Datasets. | No peer source | `images_desk_Home-Sample-Map.png` | decide | Sample Map becomes tabs. For the title bar, the user decides whether to make it tabs or to write it into the stated exceptions with a reason. |
+| P14 | The inspector's view group puts a command (*Share ▾*) among its views (Data · Appearance · Detail). A disabled view (*Detail*) looks the same as an unselected one (*Data*). | Prism's inspector keeps commands out of its tabs (documented tab list) | `images_desk_Plotting-Bar-Plots.png`, `images_desk_Multivariate-Correlation.png` | open | Move *Share* out of the group into the panel's footer, beside *Export…*. Draw a disabled view in the disabled ink with its reason as a tooltip, and test that the two states render differently. |
+| P15 | The page-title role ("one per page, top left") is followed on Home, Batch Export, Analyze and the Datasets tools, and absent from Plotting, Statistics, Review CSV, Saved Plots, Spatial and Multivariate. | No peer source | `images_desk_Statistics.png`, `images_desk_Review-CSV.png` | decide | The user chooses: the plot-page skeleton's tab strip counts as the title (the role's rule then says so), or every page gets a title. The test asserts the decided rule on every desk page of the tour. |
+| P16 | Destructive actions are not red: Segmentation's *Delete cell* and *Delete scope: this frame ›* sit among ordinary buttons. That is against the language's "the destructive one red text and not the default". | No peer source | `images_desk_Image-Browser-Segmentation.png` | open | Give them the destructive kind and set them apart. Extend `tests/test_buttons_have_one_of_four_kinds.py`, or a roster, to flag a "Delete…" label that is not destructive. |
+| P17 | Spatial's Metric reads "— (no metric)", where the language reserves "—" as a value for `NOT_SET`. | No peer source | `images_desk_Spatial.png` | open | Use `NOT_SET`. Check why `tests/test_unset_reads_not_set.py` misses this site and fix the guard first. |
+
+### Page composition
+
+| Row | Finding | Peer | Evidence | State | Resolution |
+|---|---|---|---|---|---|
+| P18 | Statistics: group names are truncated ("Ctrl (1 solo w…") with room to spare, about 250 px is empty between *Comparison groups* and *Full report*, and the reason the test cannot run is plain text in a bordered text box, not a notice. | No peer source | `images_desk_Statistics.png` | open | Let the names take the list's width, let the report take the space, and show a blocking reason as an attention notice (`widgets/notice.py`). |
+| P19 | Sample Map spreads its actions over four places (top right, a middle row, a right-aligned *Make replicates from variables*, a bottom-left *From selection*). Its empty state has to tell the user where they are ("Use 'Add' above or 'From selection' below"). | No peer source | `images_desk_Home-Sample-Map.png` | open | One action row per card, following the form-page skeleton. The empty state names the actions without referring to positions. |
+| P20 | Disabled with no reason given: Review CSV's *Open in Segmentation*, Nanowells' *Channel* combo. The language requires a reason beside a disabled control when it is not obvious. | No peer source | `images_desk_Review-CSV.png`, `nanowell_desk_Nanowells-Distribution.png` | open | Reproduce each, and give each its reason as help text or a tooltip. |
+| P21 | Multivariate with no features chosen draws a large black canvas and leaves *Lasso cells* enabled. | No peer source | `images_desk_Multivariate-Correlation.png` | open | Disable *Lasso cells* (with a reason) while nothing is plotted. Test by pressing it on the empty page. |
+| P22 | Automation: the *Recipes* button duplicates the *Recipes* tab beside it, *Add job* appears twice, and a hairline runs above only part of the tab strip. | No peer source | `mini_desk_datasets-Automation.png` | open | Remove the duplicate button. Keep *Add job* in the empty state only while the queue is empty. Find what draws the partial line and remove it. |
+| P23 | Merge Plates' "+" and "=" glyphs between the folder fields wrap onto rows of their own on a phone, where they mean nothing. | No peer source | `mini_phone-upright_datasets-Merge-Plates.png` | open | Hide the glyphs when the row stacks, or replace them with the field labels' wording. |
+| P24 | The Heat Map inspector's header "Data Layout" wraps onto two lines beside its back chevron. | No peer source | `images_desk_Plotting-Heat-Map.png` | open | Fit or elide the header on one line, and add the inspector header to the page tour's clipped-text check. |
+
+## Considered and not tracked
+
+Each of these was in the critique. A row here records why it is not tracked, so it cannot be mistaken for one that
+was forgotten (§6.1).
+
+| Finding | Why not tracked |
+|---|---|
+| "N settings not offered for this plot" announced rather than hidden (as MetaXpress does) | Decided otherwise: `UX_REVIEW_TRACKER.md` U13 made the line open a list of what is missing and why. |
+| No light palette; Saved Plots shows white figures on the dark canvas (napari and QuPath offer light themes) | Decided otherwise: U24 declined the white thumbnail, because the gallery shows the publication capture that is saved. A light palette is a product choice. |
+| The rail's always-visible scroll bar | Declined in U20: the rail overflows on pages that hold the plate, and an always-on bar would take the width from every page. |
+| An empty tab-strip row on sections with no sub-pages | Declined in U20: it keeps the content from moving between sections. P15 covers the title question. |
+| The type scale (12 / 13 / 15 / 17) is too flat to carry hierarchy | A design judgment, not a measured defect. It belongs to a design-language revision decided with the user, not to a tracker row. |
+| The inspector split by intent (Data / Appearance / Detail) and then by object, where Prism splits by object | It is not known which is better. This needs user testing. |
+| The persistent amber "!" on the log icon | Not reproduced: the test dataset may log a real warning. Check on a clean dataset before tracking. |
+| The Analyze form column and the empty space under the Run card | Inferred from one screen size; the form column width is a stated design choice (`Metrics.form_column_w`). |
+| The *Along x* label sits about 2 px off the other band labels | Under the threshold of a tracked defect; check it when P12 rebuilds the band. |
+
+## Sources
+
+- [FlowJo Layout Editor controls](https://flowjo.com/docs/flowjo10/graphical-reports/le-controls)
+- [napari image layer: contrast limits](https://napari.github.io/dev/howtos/layers/image.html)
+- [IN Carta: view, classify and export results](https://www.moleculardevices.com/sites/default/files/en/assets/user-guide/dd/img/in-carta-software-view-classify-and-export-results.pdf)
+- [MetaXpress: measurements in Review Plate Data](https://www.moleculardevices.com/sites/default/files/en/assets/training-material/dd/img/metaxpress-6-software-viewing-analysis-measurements-in-review-plate-data.pdf)
+- [Spotfire details visualizations](https://docs.tibco.com/pub/spotfire/6.5.0/doc/html/vis/vis_what_is_a_details_visualization.htm)
+- [Prism Graph Inspector](https://graphpad.com/guides/prism/latest/user-guide/graph_inspector.htm)
+- [napari preferences](https://melissawm.github.io/napari.github.io/stable/guides/preferences.html)
+- [QuPath styling](https://qupath.readthedocs.io/en/0.5/docs/reference/styling.html)

@@ -17793,8 +17793,10 @@ its input.
   cannot apply (a malformed one, a label that does not exist, a polygon covering no pixel, a frame whose checksum changed) is
   reported as `not_applicable`, `stale` or `unknown` and changes nothing; there is no partial application.
 - **A label is never reused.** The label of an `add` is chosen when the operation is made and stored in it (`mint_label`, `next_label`): one more than the largest of the original frame's labels, every label any operation of that field-frame names (even an erased, stale or refused one), the mask corrections file's `label_high_water` record for the frame, every cell the well's track corrections file addresses on it, and every label a curation override names there. The record is `{fov: {timepoint: largest label ever written}}`, raised by `append_ops` and by `remove_ops` (for the operations it drops) and never lowered, so withdrawing an `add` (Undo) does not free its label: a saved link, cut, delete or override that named it cannot come to mean the next cell drawn. Redo writes the same operation back with the same label and mints nothing.
-- **A merge keeps the links of `into`.** A track has one parent, so merges are not representable: each cell merged away leaves the
-  tracks as a track `delete` would take it out, its daughters becoming track starts, and the report says so.
+- **A merged cell starts unlinked.** A track has one parent, so merges are not representable: each cell merged away leaves the
+  tracks as a track `delete` would take it out, and the `into` cell keeps its label and its row but loses every link (its parent is
+  cut and its daughters become track starts), so it has no parent and no daughter until the user links it (decision D3). The
+  report says so (`MaskReport.detached`, `orphaned`); the cell is still re-measured like any reshaped cell.
 - **Three deletes, kept apart.** Segmentation's *Delete* excludes a cell by curation (its pixels stay and `Curation_Pass` is 0); the
   track operation `delete`, labelled *Remove from tracks* in the editor, takes a cell out of tracking (its measurements stay); the
   mask `delete`, labelled *Erase cell*, removes its pixels.
@@ -17810,7 +17812,8 @@ its input.
 3. the cell-set change follows from the report: cells **removed** (erased, merged away, emptied) leave the link table the way a track
    `delete` takes a cell out (their daughters become track starts), cells **created** (`add`, `paint` of a new label) get a row with
    no parent and a position (the pixel-mean centroid plus the record's drift for that timepoint; NaN, not zero, where the record
-   has no drift entry), and cells **reshaped** (`redraw`, `paint`, pixels taken by a polygon, the `into` of a merge) keep their links;
+   has no drift entry), cells **reshaped** (`redraw`, `paint`, pixels taken by a polygon) keep their links, and the `into` of a merge
+   is **detached**: its parent link is cut and its daughters become track starts, while its row stays so a track `link` can name it;
 4. the track corrections apply to that table (`apply_edits`). A track operation may therefore name a created cell, and nothing is
    ever relinked automatically: a created, split or merged cell starts unlinked until the user links it.
 
@@ -18076,7 +18079,7 @@ over the pure `editor_tools_compute.py` (`TOOLS`, `SHORTCUTS`, `HINTS`, `snap_ve
 | Draw (D) | A mask `add`. Click vertices; Enter, a double-click or a click on the first vertex closes the polygon; Backspace removes the last vertex; Esc cancels. From the third vertex the polygon and the pixels it would take are previewed, those over other cells in the warn ink, with how many pixels, whose, and which cells would be emptied |
 | Redraw (R) | A mask `redraw` of a picked cell; the label and its links stay |
 | Erase cell (E) | A mask `delete` |
-| Merge (M) | A mask `merge` of two or more picked cells, saved only on the in-window *Merge* button or Enter; the first cell picked is `into` and keeps its links |
+| Merge (M) | A mask `merge` of two or more picked cells, saved only on the in-window *Merge* button or Enter; the first cell picked is `into` and keeps its label but starts with no parent and no daughter |
 | Link (L) | A track `link`: pick the child, step to an earlier frame (the pick survives the step), pick the parent |
 | Cut (C) | A track `cut` of the cell's link to its parent |
 | Remove from tracks (X) | A track `delete`: the cell's pixels stay and its daughters start tracks of their own |

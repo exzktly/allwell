@@ -85,8 +85,9 @@ class MaskReport:
     ``(fov, timepoint, nucleus_id)`` the links table uses. ``created``, ``reshaped`` and ``removed`` are the net
     change the edits made to the frames' cell sets; ``emptied`` is ``(cell, id of the operation that emptied it)``.
     ``unlinked`` is the part of ``removed`` that was a row of the tracks and left them (a removed cell the tracker
-    never linked is not in it), ``orphaned`` the cells whose parent was one of those and which are therefore
-    track starts now, and ``added`` the created cells that were given a row (no parent, position from the mask). ``problem``
+    never linked is not in it), ``orphaned`` the cells whose parent was one of those, or one of ``detached``, and which
+    are therefore track starts now, ``detached`` the merged cells (the ``into`` of a merge) whose links were cut: they
+    keep their row with no parent and no daughter until the user links them, and ``added`` the created cells that were given a row (no parent, position from the mask). ``problem``
     is the sentence for a mask corrections file that could not be used.
     """
 
@@ -100,6 +101,7 @@ class MaskReport:
     removed: frozenset[Cell] = frozenset()
     unlinked: frozenset[Cell] = frozenset()
     orphaned: frozenset[Cell] = frozenset()
+    detached: frozenset[Cell] = frozenset()
     added: frozenset[Cell] = frozenset()
     problem: str | None = None
 
@@ -557,7 +559,8 @@ def _apply_mask_corrections(
     Per field-frame an operation addresses, the archive's label image is read and ``apply_mask_edits`` applied with
     the archive's frame checksum; the cells the edits **removed** then leave the table the way a track ``delete``
     takes them (their daughters become roots), and the cells they **created** join it with no parent and a position
-    from their pixels; **reshaped** cells keep their links. Returns the table, the operations read, the
+    from their pixels; **reshaped** cells keep their links, except the cell a merge made (decision D3), which is
+    **detached**: its parent link is cut and its daughters become roots, its row stays. Returns the table, the operations read, the
     :class:`MaskReport` and the cells whose track the edits changed. An operation naming a stale field is stale; one
     that cannot be judged (no archive, no such frame) is ``not_applicable`` with the reason, never dropped.
     """
@@ -584,6 +587,7 @@ def _apply_mask_corrections(
     created_all: set[Cell] = set()
     reshaped: set[Cell] = set()
     removed: set[Cell] = set()
+    detached: set[Cell] = set()
     emptied: list[tuple[Cell, str]] = []
     position = {op_id: i for i, op_id in reversed(list(enumerate(ids)))}
     for (fov, tp), members in groups.items():
@@ -604,6 +608,7 @@ def _apply_mask_corrections(
         outcome.update({position[op_id]: ("na", reason) for op_id, reason in rep.not_applicable})
         reshaped.update((fov, tp, int(v)) for v in rep.reshaped)
         removed.update((fov, tp, int(v)) for v in rep.removed)
+        detached.update((fov, tp, int(v)) for v in rep.detached)
         emptied.extend(((fov, tp, int(label)), op_id) for label, op_id in rep.emptied)
         drift = (record["fields"][fov].get("drift") or {}).get(tp)
         for label in rep.created:
@@ -619,6 +624,16 @@ def _apply_mask_corrections(
         unlinked = dropped.deleted
         orphaned = _children_of(raw, unlinked) - unlinked if unlinked else frozenset()
         touched |= dropped.touched
+    cut_free: frozenset[Cell] = frozenset()
+    if detached:
+        # a merged cell starts unlinked (D3): cut its own parent link and each daughter's, the row stays so the user can link it
+        kids = _children_of(links, frozenset(detached))
+        cuts = [{"op": "cut", "cell": list(c), "frames": {c[1]: ""}, "id": f"detached-{k}"}
+                for k, c in enumerate(sorted(detached | kids))]
+        links, cut_report = apply_edits(links, cuts, None)
+        cut_free = frozenset(detached)
+        orphaned = frozenset(orphaned | kids - detached)
+        touched |= cut_report.touched
     if created:
         links = pd.concat([links, _created_rows(raw, created)], ignore_index=True)
         touched |= set(created)
@@ -637,6 +652,7 @@ def _apply_mask_corrections(
         removed=frozenset(removed),
         unlinked=frozenset(unlinked),
         orphaned=frozenset(orphaned),
+        detached=cut_free,
         added=frozenset(created),
         problem=problem,
     )

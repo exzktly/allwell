@@ -200,12 +200,19 @@ def test_merge_turns_every_listed_cell_into_the_into_label():
     out, rep = apply_mask_edits(_mask(), [_op("merge", labels=[1, 2], into=2)], CS)
     assert _count(out, 2) == 24 and _count(out, 1) == 0 and _count(out, 3) == 4
     assert rep.removed == {1} and rep.reshaped == {2} and rep.created == frozenset()
-    assert rep.effects[0] == me.OpEffect(A, (), (2,), (1,))
+    assert rep.effects[0] == me.OpEffect(A, (), (2,), (1,), (2,))   # `into` is detached: it starts unlinked (D3)
+    assert rep.detached == {2}
 
 
 def test_a_three_way_merge_removes_two_labels():
     out, rep = apply_mask_edits(_mask(), [_op("merge", labels=[3, 1, 2], into=1)], CS)
-    assert _count(out, 1) == 28 and rep.removed == {2, 3} and rep.reshaped == {1}
+    assert _count(out, 1) == 28 and rep.removed == {2, 3} and rep.reshaped == {1} and rep.detached == {1}
+
+
+def test_a_merged_cell_that_a_later_operation_deletes_is_removed_and_not_detached():
+    ops = [_op("merge", "a", labels=[1, 2], into=2), _op("delete", "b", label=2)]
+    _out, rep = apply_mask_edits(_mask(), ops, CS)
+    assert rep.removed == {1, 2} and rep.detached == frozenset()
 
 
 @pytest.mark.parametrize(

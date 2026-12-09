@@ -98,12 +98,15 @@ class OpEffect:
     ``created``: labels that were not in the frame before it. ``reshaped``: labels that stay but whose
     pixels changed (a redrawn cell, a cell that lost pixels to a polygon, the ``into`` of a merge).
     ``removed``: labels that were in the frame and are not after it (deleted, merged away, emptied).
+    ``detached``: labels that stay and whose links to other cells are to be cut (the ``into`` of a merge: a merged
+    cell starts with no parent and no daughter until the user links it, decision D3).
     """
 
     op_id: str
     created: tuple[int, ...]
     reshaped: tuple[int, ...]
     removed: tuple[int, ...]
+    detached: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -115,7 +118,9 @@ class MaskEditReport:
     :class:`OpEffect` per applied operation, in order. ``emptied`` lists ``(label, id of the operation that
     emptied it)`` for every cell another cell's shape took the last pixel of. ``created``, ``reshaped`` and
     ``removed`` are the net change from the input frame to the effective one, computed by comparing the two
-    images: a label created and erased again by later operations is in neither.
+    images: a label created and erased again by later operations is in neither. ``detached`` is the labels a merge
+    made the ``into`` of that are still in the frame after every operation: their links are cut (the cell starts
+    unlinked).
     """
 
     applied: tuple[str, ...]
@@ -127,6 +132,7 @@ class MaskEditReport:
     created: frozenset[int]
     reshaped: frozenset[int]
     removed: frozenset[int]
+    detached: frozenset[int] = frozenset()
 
 
 # --- shapes -----------------------------------------------------------------------------------------------
@@ -385,7 +391,7 @@ def _merge(frame: _Frame, op: Mapping) -> OpEffect | str:
     into = int(into)
     away = [v for v in distinct if v != into]
     frame.mask[np.isin(frame.mask, away)] = into
-    return OpEffect(str(op.get("id")), (), (into,), tuple(away))
+    return OpEffect(str(op.get("id")), (), (into,), tuple(away), (into,))
 
 
 def _is_stale(op: Mapping, frame_checksum: str | None) -> bool:
@@ -462,5 +468,6 @@ def apply_mask_edits(
         created=frozenset(after - before),
         reshaped=changed,
         removed=frozenset(before - after),
+        detached=frozenset(v for e in effects for v in e.detached) & after,
     )
     return frame.mask, report

@@ -282,7 +282,7 @@ def test_erase_cell_saves_a_mask_delete_and_the_cell_leaves_the_picture(page):
 
 
 @pytest.mark.parametrize("confirm", ["button", "enter"])
-def test_merge_waits_for_its_confirmation_and_the_first_cell_picked_keeps_its_label_and_links(page, confirm):
+def test_merge_waits_for_its_confirmation_and_the_first_cell_picked_keeps_its_label_but_starts_unlinked(page, confirm):
     page.goto(4)                                                   # 02h00m: 3 at (20, 12) and 4 at (30, 12), daughters of 2
     page.tool("Merge")
     page.cell(20, 12)
@@ -302,7 +302,8 @@ def test_merge_waits_for_its_confirmation_and_the_first_cell_picked_keeps_its_la
     assert 3 in labels and 4 not in labels
     assert int((page.effective(4) == 3).sum()) == 50
     page.settle(4)
-    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "linked", timeout=10000)  # `into` keeps its links
+    # D3: the merged cell keeps its label and starts with no parent and no daughter, though cell 3 was a daughter of 2
+    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "no_parent_no_daughter", timeout=10000)
 
 
 def test_clicking_a_picked_cell_again_drops_it_from_a_merge(page):

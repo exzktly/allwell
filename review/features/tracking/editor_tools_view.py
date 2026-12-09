@@ -462,7 +462,7 @@ class EditorTools:
         names = ", ".join(str(v) for v in self.picks)
         if len(self.picks) < 2:
             return f"Cell {names} picked. Click at least one more cell, or click it again to drop it."
-        return f"Cells {names} picked. Merge makes them one cell, {self.picks[0]}, which keeps its links. Press Merge or Enter."
+        return f"Cells {names} picked. Merge makes them one cell, {self.picks[0]}, which starts with no parent and no daughter. Press Merge or Enter."
 
     def _link_pick(self, label: int, tp: str) -> None:
         if self.link_child is None:

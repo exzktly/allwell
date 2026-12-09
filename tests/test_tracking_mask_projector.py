@@ -582,3 +582,19 @@ def test_every_touch_of_the_memo_holds_its_lock(world, monkeypatch):
     mp.forget_other_datasets(world.out_dir)
     mp.forget()
     assert guarded.touches >= 6, "the entry points were not all reached"
+
+
+def test_the_narrow_read_of_a_redrawn_cell_carries_the_re_measured_values_not_the_old_ones(world):
+    """Row G4: a plate-wide page reads one measurement column through ``narrow_rows``. The redrawn cell's overwritten
+    numbers must be in that narrow frame too (an overwrite done only on a full frame would leave 25 and the old mean)."""
+    from review.data.narrow_rows import narrow_rows
+
+    world.write(world.op("redraw", label=2, polygon=INSIDE_NUCLEUS_2))
+    world.reload()
+    world.ctx.state.dataset.cache.clear()
+    narrow = narrow_rows(world.ctx, WELL, {VALUE, "area_px"})
+    assert world.ctx.state.dataset.cache.get(WELL) is None, "a narrow frame never enters the row cache"
+    assert len(narrow.columns) < len(world.rows().columns), "the read was narrow"
+    world.ctx.state.dataset.cache.clear()
+    cell = _cell(narrow, 2)
+    assert cell["area_px"] == 9 and cell[VALUE] == 1000.0         # the 3 x 3 counted by hand, not the 25-pixel square

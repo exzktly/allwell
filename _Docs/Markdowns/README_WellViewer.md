@@ -8279,7 +8279,7 @@ plot is drawn.
 
 Tracking, and the segmentation it follows, are not perfect. The **editor** lets you fix both inside All-Well: draw a cell the
 segmentation missed, redraw or erase one it got wrong, merge two that were split, and link, cut or remove cells in the tracks. It
-is for the desk. Nothing is ever relinked for you: a cell you draw, split or merge starts with no parent until you link it.
+is for the desk. Nothing is ever relinked for you: a cell you draw or split starts with no parent, and a cell you merge starts with no parent and no daughter, until you link it.
 
 **Opening it.** Press **Correct tracks** on the Tracking page's band and choose **Correct** *well* **· field** *field* **in
 All-Well…** (it is for the focused track's field, or, with no track focused, the first tracked field of the first selected well),
@@ -8311,7 +8311,7 @@ so the colour is never the only signal.
 | Draw | D | Add a cell: click vertices around its edge. Enter, a double-click, or a click on the first vertex closes the shape; Backspace removes the last vertex; Esc cancels. From the third vertex the pixels it would take are previewed, and the message line says how many, whose, and which cells would be left empty. A drawn shape **takes the pixels it overlaps** from the cells already there, so splitting a cell is drawing a shape over part of it |
 | Redraw | R | Click a cell, then click around its new edge. The cell keeps its label and its links |
 | Erase cell | E | Remove a cell's pixels from the label image. The raw image is untouched |
-| Merge | M | Click two or more cells, then press the **Merge** button or Enter (**Cancel** drops it). The first cell clicked keeps its label and its links; each other one leaves the tracks and its daughters start tracks of their own, because a track has one parent |
+| Merge | M | Click two or more cells, then press the **Merge** button or Enter (**Cancel** drops it). The first cell clicked keeps its label, and the merged cell starts with no parent and no daughter until you link it; each other one leaves the tracks, and the daughters of every cell merged start tracks of their own, because a track has one parent |
 | Link | L | Click a cell, step to an earlier frame (the choice is kept), then click its parent |
 | Cut | C | Cut a cell's link to its parent |
 | Remove from tracks | X | Take a cell out of the tracks. Its pixels stay and its daughters start tracks of their own |
@@ -8434,7 +8434,7 @@ missing, orphaned, or without a record) and repairs nothing; tracking findings a
   segmentation, the cell dying) is not told apart.
 - It does not run locally, and does not run for nanowell arrays.
 - It does not track a well the run did not process (see above).
-- Nothing is relinked for you after an edit. A cell you draw, split or merge starts with no parent until you link it.
+- Nothing is relinked for you after an edit. A cell you draw or split starts with no parent, and a cell you merge starts with no parent and no daughter, until you link it.
 - A cell can be drawn, redrawn or erased only where the run's raw images are on this computer; without them the link tools still
   work and an earlier outline edit shows blank values, not stale ones. The editor is for the desk layout only.
 - A track has one parent, so two cells you merge become one cell and the others leave the tracks.

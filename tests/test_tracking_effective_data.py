@@ -297,3 +297,37 @@ def test_a_created_cell_of_a_drifting_field_is_placed_with_the_field_s_drift(ds,
     assert tracks.mask_report.added == {("002", LAST, 10)}
     row = _row(tracks.links, "002", LAST, 10)
     assert (row["corrected_row_px"], row["corrected_col_px"]) == (52.5, 49.5)
+
+
+# ── D3: a merged cell starts unlinked ───────────────────────────────────────────────────────────────────────
+
+
+def test_a_merged_cell_keeps_its_row_with_no_parent_and_its_partners_lose_their_links(ds, memo):
+    before = _load(ds)
+    assert _parent(before.links, "001", DIVIDES, 3) == (LAST, 2) and _parent(before.links, "001", DIVIDES, 4) == (LAST, 2)
+    # cell 3 has a later frame, whose row points at (DIVIDES, 3)
+    followers = {(str(r.fov), str(r.timepoint), int(r.nucleus_id)) for r in before.links.itertuples()
+                 if str(r.fov) == "001" and str(r.prev_timepoint) == DIVIDES and r.prev_nucleus_id == 3}
+    assert followers, "the fixture's cell 3 must have a later frame, or this test would measure nothing"
+
+    (mask_id,) = mask_file.append_ops(ds.out_dir, "A01", [_mask_op(ds, "merge", DIVIDES, labels=[3, 4], into=3)])
+    after = _load(ds)
+    report = after.mask_report
+
+    assert report.applied == (mask_id,)
+    assert report.removed == {("001", DIVIDES, 4)} and report.detached == {("001", DIVIDES, 3)}
+    assert report.reshaped == {("001", DIVIDES, 3)}                 # still re-measured (M1/M2)
+    # the merged cell keeps its row (so the user can link it) but has no parent; the merged-away cell has no row
+    assert _parent(after.links, "001", DIVIDES, 3) is None
+    assert after.links[(after.links["fov"] == "001") & (after.links["timepoint"] == DIVIDES) & (after.links["nucleus_id"] == 4)].empty
+    # the cell it was a daughter of has no daughter now, and the cells that followed it have no parent
+    assert not (after.links["fov"].eq("001") & after.links["prev_nucleus_id"].eq(2) & after.links["prev_timepoint"].eq(LAST)).any()
+    for cell in followers:
+        assert _parent(after.links, *cell) is None
+    assert followers <= report.orphaned
+    # a saved track link to the merged cell applies on top, because the cell is in the table
+    append_track_ops(ds.out_dir, "A01", [{
+        "op": "link", "parent": ["001", LAST, 2], "child": ["001", DIVIDES, 3],
+        "frames": _frames(ds, LAST, DIVIDES), "source": "all-well", "batch": "b2"}])
+    linked = _load(ds)
+    assert _parent(linked.links, "001", DIVIDES, 3) == (LAST, 2)

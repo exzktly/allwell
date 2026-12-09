@@ -61,6 +61,7 @@ def preview(
     not_applicable = [(op_id, why) for _i, op_id, why in refused]
     created: set[int] = set()
     reshaped: set[int] = set()
+    detached: set[int] = set()
     removed: set[int] = set()
     for (fov, timepoint), members in groups.items():
         mask = mask_of(fov, timepoint)
@@ -76,6 +77,7 @@ def preview(
         emptied += report.emptied
         created |= report.created
         reshaped |= report.reshaped
+        detached |= report.detached
         removed |= report.removed
 
     def at(op_id: str) -> int:
@@ -91,4 +93,5 @@ def preview(
         created=frozenset(created),
         reshaped=frozenset(reshaped),
         removed=frozenset(removed),
+        detached=frozenset(detached),
     )

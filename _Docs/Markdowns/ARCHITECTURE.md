@@ -5515,7 +5515,9 @@ It builds on `WellPlateSelector` + `apply_plate_geometry(role="editor")`
 directly rather than subclassing `PlateProgress`. That class is a *run
 dashboard* — headline, overall bar, ETA, done/failed/cancelled setters — and it
 gives its plate the `status` role, which is passive selection *and*
-report-only: no corner select-all, no pointing-hand cursor. Home's wells are
+report-only: no corner select-all, no pointing-hand cursor, and an idle well
+painted as a neutral recess rather than the accent-tinted one that says a well
+can be picked (`_paint_well`). Home's wells are
 clickable, so it takes `editor` instead and borrows only the two lines of
 `plate_progress.py`'s own construction that it wants — the lit colouring and
 the shared geometry call. Undoing a read-only base's read-only-ness would be

@@ -107,6 +107,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_nanowell_array_band_layout.py": "the Nanowells band is one row on every view at 1500 px, frozen positions, greyed secondary",
     "test_home_plate_colors.py": "Home's plate paints one shared colour per state",
     "test_home_plate_render.py": "what Home's plate paints, sampled from pixels",
+    "test_a_read_out_plate_leaves_an_idle_well_neutral.py": "an idle well on a report-only plate, sampled from pixels",
     # ── page layout: widths, fit, alignment, placement ─────────────────────
     "test_analyze_banners_are_readable.py": "Analyze's banners have a rule and room",
     "test_analyze_narrow_sidebar_fit.py": "the Analyze form fits the rail width",

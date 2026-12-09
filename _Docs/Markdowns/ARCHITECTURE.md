@@ -18133,12 +18133,13 @@ Merge or Swap at its right, reached by `TrackEditor.message_actions()`); the **b
 (`editor_lineage_view.LineageBand`, below); and the **frame bar**
 (`editor_frame_bar_view.FrameBar`, two rows: the step icons, a `StyledSlider` and the readout *frame N of M*, which so take nearly the window's width; then, under the
 slider so the band and the slider stay side by side, `FrameBar.jump_row` with the *Jump to* group in one `OverflowRow`, the *Auto-advance after link* `ToggleSwitch`,
-which the `Navigator` holds, and at its right end the lineage band's key, put there by `FrameBar.add_trailing`). `StripBox` places previous | middle | next from the Qt-free `strip_compute.strip_geometry`: each picture has the image's own
+which the `Navigator` holds, and at its right end the key to the outline colors while the inspector is folded and the lineage
+band's key, both put there by `FrameBar.add_trailing`). `StripBox` places previous | middle | next from the Qt-free `strip_compute.strip_geometry`: each picture has the image's own
 aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare, or, with `equal`
 (*All equal*), all three take one size, a third of the width or the height's limit if smaller; the pictures are centred in the strip's height,
-the neighbours on the middle frame's centre line, rising only as far as the legend's measured height needs; the free column under the
-previous picture holds the `LegendPanel` (the `EditorLegend`, which follows the colour mode and the peek, and the hover readout), built so it can be mounted elsewhere
-(`TrackEditor.legend_panel()`). The inspector column is `TrackEditor.inspector_slot()`: the editor attaches `editor_inspector_view.attach_inspector` there, the column takes the
+the neighbours on the middle frame's centre line. The strip holds the three panes and nothing else: the key to the outline colors is the
+cell inspector's frame summary while the inspector is open, and while it is folded `editor_legend_view.EditorLegend`, one caption line
+(`TrackEditor.legend()`), shown beside the lineage band's key (below, *The key to the colors*). The inspector column is `TrackEditor.inspector_slot()`: the editor attaches `editor_inspector_view.attach_inspector` there, the column takes the
 inspector's own width (280 px open, a button wide folded) and the header toggle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both
 directions. A caption that grows a line (a pending Link or Merge) asks the box to place again (`StripBox.relayout`). The pictures sit on `Colors.canvas` with a one-pixel
 `Colors.hairline` edge (`editor_items_view.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
@@ -18210,10 +18211,9 @@ holds the one read, `read_frame_rows`, which loads the effective rows of one fie
 re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A value that was
 not measured reads `not measured`, never `0`, with the projector's reason (`unmeasured`, `shortfalls`, `neighbours_unmeasured`) in its tooltip
 and written under the figures. `editor_inspector_view.py::CellInspector` builds the widget from a state (`show_summary`, `show_cell`,
-`show_pair`, or `show_state`) and emits `jump_requested(timepoint, label)`, `problem_requested(kind)`, `summary_requested()` and `undo_requested(edit key)`.
+`show_pair`, or `show_state`) and emits `jump_requested(timepoint, label)`, `summary_requested()` and `undo_requested(edit key)`.
 `attach_inspector(editor)` builds one, keeps it as `editor.cell_inspector`, and feeds it from the editor's signals (`frameShown`,
-`inspectionChanged`, the tools' picks and mode) without placing it: the editor's layout puts the widget where it wants it, and the legend is
-a part (`CellInspector.legend()`, `set_legend_in_summary`) a layout can mount elsewhere. The collapse toggle (`panel-right-open` /
+`inspectionChanged`, `legendChanged`, the tools' picks and mode) without placing it: the editor's layout puts the widget where it wants it. The collapse toggle (`panel-right-open` /
 `panel-right-close`) persists as the app setting `tracking/editor_inspector_open`. The editor carries two lines for it: `inspectionChanged`
 (emitted at the end of every strip update) and `hover_label()`. A hovered cell is a preview headed *Hovering*; a picked cell wins over it.
 **It is the app's right-hand inspector, built of the inspector's own parts, with no style of its own.** The column takes a docked
@@ -18224,16 +18224,39 @@ which folds the column where the inspector's ✕ closes it. Every group of rows 
 Properties panel's rank, holding the grid `widgets.collapsible_section.dock_grid` builds, which the Properties panel's `_SectionGrid`
 builds its sections on as well: a `Metrics.dock_label_w` label column, `Spacing.sm` between the columns and `Spacing.xs` between rows,
 each read-only row as tall as a Properties row holding a field (`widgets.stepper.control_row_height`), labels drawn as the Properties
-panel draws its labels and values in the body text role (`VALUE_ROLE`). A section a person folds stays folded while the page is
-rebuilt for the next cell (`CellInspector._folded`). A link to a relative is the status bar's `widgets.focus_chip.FocusChip`, built with
-`dot=False, clearable=False`, its text button the link; *Copy values* sits in a foot under the scrolling sections, an `OverflowRow`
-at the right as the Properties panel's commands are, shown while a cell is on show. The summary's problem counts are the section
-*Problems ahead* with the reach written under its title, since a section's title is one line in the column. The column stays
+panel draws its labels. Values are in the `number` text role (`VALUE_ROLE`), right-aligned at the card's inner edge (`VALUE_ALIGN`), so
+the digits of a column line up; a pair's *State* row, which is words, keeps the body role at the same edge. A folded section shows what it
+holds on its header, in the help role at the right, as a Properties section's preview does (`inspector_compute.section_summaries`:
+*track 6*, *12 values*, *4 cells*, *none*); open, the preview is hidden. A section a person folds stays folded while the page is
+rebuilt for the next cell (`CellInspector._folded`). A link to a relative is a quiet button (`ui.buttons.QUIET`); because a link names its
+frame (`5 @ 04h00m`) and two of them are wider than the field column, each *Lineage* row's label stands on a line of its own and its
+links flow on one line across the card under it. *Copy values* sits in a foot under the scrolling sections, an `OverflowRow`
+at the right as the Properties panel's commands are, shown while a cell is on show. Every count in the summary is a `number` label at the
+right edge of its card (`CellInspector._count_row`, a row across the card), so the counts of *Cells by link state* and *Problems ahead*
+stand in one column; the problems are plain numbers, labelled in the plural (`inspector_compute.PROBLEM_WORDS`: *Cells with no parent*,
+*Cells with no daughter*, *Divisions*), because the frame bar's *Jump to* is the action that goes to them, and *Problems ahead* has the
+reach written under its title, since a section's title is one line in the column. The cells lost from the previous frame are quiet
+buttons (`cell 7`, `InspectorLost_<label>`) that step to that cell in the previous frame (`SummaryState.lost_timepoint`).
+
+**The key to the colors** has two homes and one decision. `editor_legend_compute.legend_entries(by_track, peeking, ghosts)` (Qt-free)
+names what the picture draws: the four link states, or, with the outlines by track, the one line *Color is the track*; then *Previous
+frame (P held)* while P is held and *Lost from the previous frame* while the frame shows a ghost; `extra_entries` is the same without the
+four states. With the inspector open, its summary is the key: each *Cells by link state* row is that state's entry, a quiet button
+(`InspectorCount_<state>`, which goes to the first such cell) whose icon is `editor_legend_view.swatch`, a square outlined in the state's
+ink read through `viewer_view.link_ink` (the same icon in the disabled mode, so a state with no cell here still shows its ink), with the
+count at the right; by track the rows carry an empty swatch of the same size and `SummaryState.extras` adds the track line under them,
+and the peek line while P is held; the ghost's entry is drawn on the lost cells' buttons (the dashed swatch in the warning ink a ghost
+is outlined in). With the inspector folded, `EditorLegend` shows every entry as one caption line in the help role; the editor mounts it
+in the frame bar's second row just before the lineage band's key and shows it while `CellInspector.is_open()` is false (`openChanged`).
+It takes the room its row has to spare and draws the entries that fit, in order, naming any it leaves off in its tooltip, so it never
+makes the window wider. The editor's `_sync_legend` re-fills the line and emits `legendChanged` (which the inspector's feed redraws on)
+when the color mode, the peek or the ghosts change. `tests/test_tracking_editor_inspector_key.py` holds both homes in pixels and
+positions. The column stays
 `Metrics.cell_inspector_w` (280 px) rather than `Metrics.dock_w` (360): on a 1440 x 900 screen the wider column takes the middle frame
 from 628 to 580 px square, under the 600 px `test_tracking_editor_strip_fits_a_desk` holds it to.
 `tests/test_tracking_editor_inspector_look.py` holds each piece against the thing it reuses (the ground and edge in pixels, the grid
 against a real `ExportStyleSidebar`'s).
-Lineage chips, count buttons and the *Next* button go through `Navigator.go_to(timepoint, label, note)`, the step a jump takes, and *Undo*
+Relatives, lost cells, the link-state entries and the *Next* button go through `Navigator.go_to(timepoint, label, note)`, the step a jump takes, and *Undo*
 beside an edit goes through `History.withdraw` (`EditorTools.undo_entry`), which moves that edit, wherever it is among the saved ones, to the
 undone side.
 

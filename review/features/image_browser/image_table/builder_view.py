@@ -942,6 +942,7 @@ def build_shelf(ctx, parent: QWidget) -> None:
                       _accept_axis, axes_row)
         z.setObjectName("ITBZone")
         z.setProperty("dropActive", "false")
+        z.setProperty("axis", name)
         z.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         z.setMinimumHeight(_Z_MIN_H)
         zl = QVBoxLayout(z)

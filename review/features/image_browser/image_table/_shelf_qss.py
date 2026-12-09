@@ -23,12 +23,20 @@ QLabel#ITBTitle { color: $text_primary; font-weight: 640; font-size: ${fs_title}
 QLabel#ITBShape { color: $text_secondary; font-size: ${fs_caption}px; }
 QLabel#ITBShape b { color: $text_primary; }
 
-QFrame#ITBZone {
-    border: 1px dashed $hairline; border-radius: 9px; background: $card;
+/* The shelf's sections are not boxes. The page is the card; each section
+   (Channels, Rows and Columns, Fixed, LUT) is a stretch of it under a hairline,
+   and Columns has a hairline down its left. Design rule 5: a card has a hairline,
+   nothing else draws a box. The edge stays 1px, transparent, so the dashed drop
+   outline that appears while a drag hovers moves nothing. */
+QFrame#ITBTray, QFrame#ITBZone, QFrame#ITBFixed, QFrame#ITBLut {
+    border: 1px solid transparent; border-top-color: $hairline;
+    border-radius: 0px; background: transparent;
 }
-QFrame#ITBZone[dropActive="true"] { border: 1px dashed $accent; background: $selected; }
-QFrame#ITBFixed { border: 1px solid $hairline; border-radius: 9px; background: $card; }
-QFrame#ITBTray { border: 1px solid $border_subtle; border-radius: 9px; background: $rail; }
+QFrame#ITBZone[axis="cols"] { border-left-color: $hairline; }
+QFrame#ITBTray[dropActive="true"], QFrame#ITBZone[dropActive="true"],
+QFrame#ITBFixed[dropActive="true"] {
+    border: 1px dashed $accent; border-radius: 6px; background: $selected;
+}
 
 QLabel#ITBHead { color: $text_primary; font-weight: 620; font-size: ${fs_small}px; }
 QLabel#ITBSub  { color: $text_secondary; font-size: ${fs_xs}px; }
@@ -43,10 +51,17 @@ QToolButton#ITBRootBtn { color: $text_primary; font-weight: 640; font-size: ${fs
 
 QWidget#ITBNest { border-left: 2px solid $selected; background: transparent; }
 
-QFrame#ITBChan, QFrame#ITBChip {
+QFrame#ITBChip {
     background: $control; border: 1px solid $button_edge; border-radius: 7px;
 }
-QFrame#ITBChan:hover, QFrame#ITBChip:hover { border-color: $accent; }
+QFrame#ITBChip:hover { border-color: $accent; }
+/* A channel nested under a root is a row of a list, not a box: hairlines
+   between rows, and the hover fill says which row a press reaches. */
+QFrame#ITBChan {
+    background: transparent; border: 1px solid transparent; border-bottom-color: $hairline;
+    border-radius: 0px;
+}
+QFrame#ITBChan:hover { background: $hover; }
 /* Reorder cue: the edge a dragged channel would be inserted at. The rule is
    drawn 2px against the pill's 1px resting border, which nudges the pill's
    contents by a pixel while the drag hovers — cheap, and unmistakable about
@@ -86,7 +101,6 @@ QComboBox#ITBCombo:hover { border-color: $text_secondary; }
 QLabel#ITBFixLbl { color: $text_primary; font-size: ${fs_small}px; }
 QLabel#ITBEq { color: $text_secondary; font-size: ${fs_small}px; }
 
-QFrame#ITBLut { border: 1px solid $hairline; border-radius: 9px; background: $card; }
 QFrame#ITBLutRow { background: transparent; border: none; }
 QLabel#ITBLutChan { color: $text_primary; font-size: ${fs_small}px; font-weight: 560; }
 QLabel#ITBLutTag { color: $text_secondary; font-size: ${fs_caption}px; }
@@ -106,7 +120,7 @@ QToolButton#ITBClear {
     border-radius: 6px; padding: 3px 10px; font-size: ${fs_caption}px;
 }
 QToolButton#ITBClear:hover { color: $danger; border-color: $danger; }
-QFrame#ITBSegFrame { border: 1px solid $hairline; border-radius: 7px; }
+QFrame#ITBSegFrame { border: none; }
 """)
 
 

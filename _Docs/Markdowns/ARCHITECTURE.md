@@ -1101,6 +1101,15 @@ step with the Controls sheet.
 
 **The Image Table** authors its grid through the builder shelf and acts on it
 through the action strip, neither of which is a `ControlBand` (its band is empty),
+and the shelf draws no box inside the page's card (`image_table/_shelf_qss.py`):
+Channels, Rows and Columns, Fixed and LUT are stretches of the card under a
+hairline, Columns with a hairline down its left, and a channel nested under a root
+is a list row with a hairline below it. A drop zone shows a dashed accent outline
+only while a drag it would accept hovers over it. The tokens the user drags (a
+tray chip, an axis root) keep a control's edge. `tests/test_image_table_shelf_draws_no_inner_boxes.py`
+measures it in pixels: every frame between a visible control and the shelf is drawn
+with and without its edge colour, and one whose left and right edges both change
+drew a box,
 and at the desk both sit above the grid — a desk's first screen, and on a phone two
 screens of drag-and-drop before the first image. A press of Generate
 scrolls the page so the table's heading is at the top of its view

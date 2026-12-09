@@ -18136,7 +18136,7 @@ previous picture holds the `LegendPanel` (the `EditorLegend`, which follows the 
 (`TrackEditor.legend_panel()`). The inspector column is `TrackEditor.inspector_slot()`: the editor attaches `editor_inspector_view.attach_inspector` there, the column takes the
 inspector's own width (280 px open, a button wide folded) and the header toggle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both
 directions. A caption that grows a line (a pending Link or Merge) asks the box to place again (`StripBox.relayout`). The pictures sit on `Colors.canvas` with a one-pixel
-`Colors.hairline` edge (`editor_overlay_items.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
+`Colors.hairline` edge (`editor_items_view.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
 (`overlay_compute.magnified`), so an outline edge is a hard edge at 1:1 and a thin line survives zooming out. Picked cells are ringed outside their own edge
 (`RingItem`) and every id is a pill at its cell's top right (`IdPill`), both in screen pixels. A Merge waiting for confirmation reads like a Swap: every picked cell is outlined,
 each relative in the side panes names its owner (`parent 2 (of 3, 4)`), and the middle frame's caption says which cell survives (the first picked, starting with no parent and no
@@ -18147,7 +18147,7 @@ what a left press means on release: the pointer moving `drag_threshold()` (the p
 what a drag is) pixels in a straight line (`is_drag`) pans through the scroll bars, which is why a drag is no gesture-only path (the bars do it too) and neighbours
 follow through `viewChanged`; anything shorter is a click and goes to `EditorTools.press` at the point where the button went down, so a Draw vertex lands there. *Ghosts:*
 `lost_cells` (cells of the previous frame no effective link row of this frame names as predecessor) are drawn with a "?" above the cell
-outlines in the middle frame, their edge (`overlay_compute.lost_outline`) dashed in screen pixels by `editor_overlay_items.DashedOutline`; `TrackEditor.ghost_at` answers only where no real cell is, and only `EditorTools.press` with *Link* asks it (`_ghost_press`, the same
+outlines in the middle frame, their edge (`overlay_compute.lost_outline`) dashed in screen pixels by `editor_items_view.DashedOutline`; `TrackEditor.ghost_at` answers only where no real cell is, and only `EditorTools.press` with *Link* asks it (`_ghost_press`, the same
 `link_cells` / `_link_commit` as a click in the previous pane). *Rubber band:* `_RubberBand`, a mouse-transparent layer over the window, draws a line from the picked
 cell to the pointer while *Link* is armed with a child picked on the shown frame; each canvas's `moved` signal feeds `_rubber_pointer`, which outlines the target
 (`NeighbourPane.set_target`, or the ghost) and is cleared by `selection_changed` (Esc, tool change, step) and `_follow_strip` (zoom, pan, resize). *Colour by track:*

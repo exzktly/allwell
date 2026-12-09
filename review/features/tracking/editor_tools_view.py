@@ -46,7 +46,7 @@ from PySide6.QtGui import QColor, QImage, QKeySequence, QPainterPath, QPen, QPix
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem
 
 from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute, strip_compute
-from review.features.tracking import editor_overlay_items as items
+from review.features.tracking import editor_items_view as items
 from review.features.tracking import controller as trc
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking.editor_nav_view import Navigator

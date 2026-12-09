@@ -47,7 +47,7 @@ from domain.image_identity import normalize_fov
 from review.data import frame_load, track_join
 from review.data.cell_crop import normalise
 from review.features.tracking import _viewer_phone, editor_compute, overlay_compute, strip_compute
-from review.features.tracking import editor_overlay_items as items
+from review.features.tracking import editor_items_view as items
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import controller as trc
 from review.features.tracking._roundtrip_controller import pick_target
@@ -1031,7 +1031,7 @@ class TrackEditor(QDialog):
             pane.follow(self._canvas, self._canvas.fitted)
 
     def _write_ids(self, mask: np.ndarray, ink_state: dict[int, str], ink_of) -> None:
-        """Write each cell's id on a pill at the top right of its bounding box (``editor_overlay_items.IdPill``)."""
+        """Write each cell's id on a pill at the top right of its bounding box (``editor_items_view.IdPill``)."""
         font = QFont(self.font())
         self._centres = editor_compute.label_centres(mask)
         boxes = self._boxes = editor_compute.label_boxes(mask)

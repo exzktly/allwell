@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from review.features.tracking import editor_compute, overlay_compute, strip_compute
-from review.features.tracking import editor_overlay_items as items
+from review.features.tracking import editor_items_view as items
 from review.features.tracking.viewer_view import link_ink
 from ui import theme
 

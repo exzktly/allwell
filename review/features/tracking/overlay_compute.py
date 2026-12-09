@@ -11,7 +11,7 @@ parent and the daughters are the brightest things in the pane and not merely the
 **Ghosts (U13).** A cell of the previous frame that no cell of the current frame names as its predecessor has been *lost* by the
 effective links (:func:`lost_cells`). The middle pane draws such a cell at its previous-frame position as a dashed outline with a
 question mark so the person can say where it went. The dashes are drawn by the view as a cosmetic dashed pen, so their length is
-in screen pixels at any zoom (``editor_overlay_items.DashedOutline``); :func:`lost_outline` is the same outline as one solid
+in screen pixels at any zoom (``editor_items_view.DashedOutline``); :func:`lost_outline` is the same outline as one solid
 pixel image, the hit map the editor answers ``ghost_outline_at`` from and the picture of a ghost a click would name. A ghost is
 only a picture: :func:`ghost_at` is the one question the editor asks of it, and only the *Link* tool asks it.
 

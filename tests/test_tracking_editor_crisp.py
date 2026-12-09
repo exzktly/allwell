@@ -46,7 +46,7 @@ def test_a_zoomed_in_outline_has_hard_edges_with_nothing_between_the_picture_and
 
 
 def test_a_zoomed_out_picture_is_still_smooth_so_a_thin_line_survives(page):
-    from review.features.tracking import editor_overlay_items as items
+    from review.features.tracking import editor_items_view as items
 
     _ready(page)
     items.set_sampling(page.editor._sampled, 0.3)
@@ -94,7 +94,7 @@ def test_a_ghost_s_dashes_are_the_same_length_on_screen_at_every_zoom(page):
 def test_the_pen_that_dashes_a_ghost_is_cosmetic_and_dashed():
     from PySide6.QtCore import Qt
 
-    from review.features.tracking.editor_overlay_items import DashedOutline
+    from review.features.tracking.editor_items_view import DashedOutline
 
     item = DashedOutline(WARN, 1.0)
     assert item.pen().isCosmetic() and item.pen().style() == Qt.DashLine and item.pen().color().name().upper() == WARN

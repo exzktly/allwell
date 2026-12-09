@@ -18176,13 +18176,29 @@ holds the one read, `read_frame_rows`, which loads the effective rows of one fie
 re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A value that was
 not measured reads `not measured`, never `0`, with the projector's reason (`unmeasured`, `shortfalls`, `neighbours_unmeasured`) in its tooltip
 and written under the figures. `editor_inspector_view.py::CellInspector` builds the widget from a state (`show_summary`, `show_cell`,
-`show_pair`, or `show_state`) with `FormGrid`, `CollapsibleSection` (per-channel max, min and std are folded), `StatusChip` and
-theme tokens, and emits `jump_requested(timepoint, label)`, `problem_requested(kind)`, `summary_requested()` and `undo_requested(edit key)`.
+`show_pair`, or `show_state`) and emits `jump_requested(timepoint, label)`, `problem_requested(kind)`, `summary_requested()` and `undo_requested(edit key)`.
 `attach_inspector(editor)` builds one, keeps it as `editor.cell_inspector`, and feeds it from the editor's signals (`frameShown`,
 `inspectionChanged`, the tools' picks and mode) without placing it: the editor's layout puts the widget where it wants it, and the legend is
 a part (`CellInspector.legend()`, `set_legend_in_summary`) a layout can mount elsewhere. The collapse toggle (`panel-right-open` /
 `panel-right-close`) persists as the app setting `tracking/editor_inspector_open`. The editor carries two lines for it: `inspectionChanged`
 (emitted at the end of every strip update) and `hover_label()`. A hovered cell is a preview headed *Hovering*; a picked cell wins over it.
+**It is the app's right-hand inspector, built of the inspector's own parts, with no style of its own.** The column takes a docked
+panel's look through `widgets.docked_panel.take_docked_look` (the `dockedPanel` property, which `docked_panel.qss` keys beside
+`#DockedPanel`: the rail's ground, a hairline on the edge facing the strip, and its plain containers transparent on that ground). Its
+header is `widgets.inspector.Inspector`'s: the title in a `role="heading"` label at the left and one flat `IconButton` at the right,
+which folds the column where the inspector's ✕ closes it. Every group of rows is a `CollapsibleSection` at `level=GROUP`, the
+Properties panel's rank, holding the grid `widgets.collapsible_section.dock_grid` builds, which the Properties panel's `_SectionGrid`
+builds its sections on as well: a `Metrics.dock_label_w` label column, `Spacing.sm` between the columns and `Spacing.xs` between rows,
+each read-only row as tall as a Properties row holding a field (`widgets.stepper.control_row_height`), labels drawn as the Properties
+panel draws its labels and values in the body text role (`VALUE_ROLE`). A section a person folds stays folded while the page is
+rebuilt for the next cell (`CellInspector._folded`). A link to a relative is the status bar's `widgets.focus_chip.FocusChip`, built with
+`dot=False, clearable=False`, its text button the link; *Copy values* sits in a foot under the scrolling sections, an `OverflowRow`
+at the right as the Properties panel's commands are, shown while a cell is on show. The summary's problem counts are the section
+*Problems ahead* with the reach written under its title, since a section's title is one line in the column. The column stays
+`Metrics.cell_inspector_w` (280 px) rather than `Metrics.dock_w` (360): on a 1440 x 900 screen the wider column takes the middle frame
+from 628 to 580 px square, under the 600 px `test_tracking_editor_strip_fits_a_desk` holds it to.
+`tests/test_tracking_editor_inspector_look.py` holds each piece against the thing it reuses (the ground and edge in pixels, the grid
+against a real `ExportStyleSidebar`'s).
 Lineage chips, count buttons and the *Next* button go through `Navigator.go_to(timepoint, label, note)`, the step a jump takes, and *Undo*
 beside an edit goes through `History.withdraw` (`EditorTools.undo_entry`), which moves that edit, wherever it is among the saved ones, to the
 undone side.

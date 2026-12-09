@@ -603,8 +603,14 @@ class Metrics:
     # Review pane, so the Properties sidebar and the Playground's controls do
     # not open to different widths and read as two different kinds of panel.
     dock_w       = 360
+    # The label column of a right-dock inspector's section (``widgets.collapsible_section.dock_grid``): the
+    # Properties panel's rows and the track editor's cell inspector's, one width so the two read as one kind of panel.
+    dock_label_w = 96
     # Width of the track editor's cell inspector, the column beside the three-frame strip (the width the Detail tab's
-    # track viewer is designed for: ``_Docs/design/tracking/DESIGN.md`` §4).
+    # track viewer is designed for: ``_Docs/design/tracking/DESIGN.md`` §4). It looks like the docks above but is not
+    # ``dock_w`` wide: on a 1440 x 900 screen (the editor window 1368 x 855) a 360 px column takes the middle frame from
+    # 628 to 580 px square, under the 600 px the strip is held to (``test_tracking_editor_strip_fits_a_desk``), the next
+    # frame from 209 to 193, and three equal frames from 349 to 322.
     cell_inspector_w = 280
     # The navigation rail down the left of a pane: Review's sidebar and the
     # Datasets tool panel both set exactly this width, and the title bar's mode

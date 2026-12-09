@@ -7,9 +7,10 @@ decides what the two signals do.
 
 API
 ---
-* ``FocusChip(parent=None, *, tooltip="")``
+* ``FocusChip(parent=None, *, tooltip="", dot=True, clearable=True)`` — *dot* and *clearable* ``False`` leave the
+  ● and the ✕ out: a chip that only goes to the item it names (a cell's relative in an inspector)
 * ``setItem(text | None)`` — show *text*, or hide for ``None``
-* ``text()``
+* ``text()``, ``button()`` — the flat button that is the text
 * signals ``activated()``, ``cleared()``
 """
 
@@ -25,16 +26,18 @@ class FocusChip(QFrame):
     activated = Signal()
     cleared = Signal()
 
-    def __init__(self, parent: QWidget | None = None, *, tooltip: str = "") -> None:
+    def __init__(self, parent: QWidget | None = None, *, tooltip: str = "", dot: bool = True,
+                 clearable: bool = True) -> None:
         super().__init__(parent)
         self.setObjectName("FocusChip")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(theme.Spacing.sm, 0, theme.Spacing.xs, 0)
+        lay.setContentsMargins(theme.Spacing.sm, 0, theme.Spacing.xs if clearable else theme.Spacing.sm, 0)
         lay.setSpacing(theme.Spacing.xs)
         self._dot = QLabel("●", self)
         self._dot.setObjectName("FocusChipDot")
+        self._dot.setVisible(dot)
         lay.addWidget(self._dot)
         self._button = QPushButton("", self)
         self._button.setObjectName("FocusChipText")
@@ -52,6 +55,7 @@ class FocusChip(QFrame):
         self._close.setFlat(True)
         self._close.setToolTip("Stop focusing this cell")
         self._close.clicked.connect(lambda _=False: self.cleared.emit())
+        self._close.setVisible(clearable)
         lay.addWidget(self._close)
         self.setVisible(False)
 
@@ -61,3 +65,7 @@ class FocusChip(QFrame):
 
     def text(self) -> str:
         return self._button.text()
+
+    def button(self) -> QPushButton:
+        """The flat button that is the chip's text, and what pressing the chip presses."""
+        return self._button

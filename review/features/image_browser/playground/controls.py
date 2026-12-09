@@ -180,6 +180,13 @@ class PlaygroundStore:
             st.source = new_source
             st.lut_min_text, st.lut_max_text = st.lut_by_source.get(new_source, ("auto", "auto"))
 
+    def set_lut(self, low: str, high: str) -> None:
+        """Both limits at once, with one redraw: the range slider's release (design tracker P3)."""
+        st = self.st
+        st.lut_min_text, st.lut_max_text = str(low), str(high)
+        self._remember_lut()
+        ctl.playground_on_change(self.ctx)
+
     def lut_auto(self) -> None:
         st = self.st
         st.lut_min_text = st.lut_max_text = "auto"

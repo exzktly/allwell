@@ -8905,7 +8905,8 @@ exact correction and segmentation code).
     `none` for that half. A correction that could not run never looks like one
     that did.
 - **Display controls** — LUT / colormap / binary + outlines; pan / zoom;
-  per-stage LUT memory; a frame-local binary threshold; a hover pixel-intensity
+  a slider under LUT min/max spanning the frame on screen (drag either end and
+  the frame is redrawn once, when you let go); per-stage LUT memory; a frame-local binary threshold; a hover pixel-intensity
   readout; a QC size-cleanup preview.
 - **What you're looking at** — the read-out at the bottom of the panel. None of
   what it says is visible in the picture, which is why it is written out:
@@ -9031,7 +9032,8 @@ Operates on **one well at a time** (spot detection is per-frame).
   collapses the view to a single well.
 - **Controls** — **Channel / FOV / Timepoint** pick the frame, **Threshold**
   sets the spot-detection cut-off (it writes the CSV's `smFISH_Thresh`), and
-  **LUT Min / LUT Max** set the display brightness. On the right: **Apply Global
+  **LUT Min / LUT Max** set the display brightness, typed or dragged on the
+  slider beneath them, which spans the frame on screen. On the right: **Apply Global
   Threshold** to push one threshold across the whole dataset, **Refresh**,
   **Hide Overlays**, and **This frame CDF**.
 - **Apply to All progress** — the run counts spots in every well, then writes

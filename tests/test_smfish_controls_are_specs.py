@@ -120,3 +120,35 @@ def test_a_missing_pair_is_said_once_on_the_canvas(page):
     assert [t.get_text() for t in ctx.runtime.smfish.ax_img.texts] == [
         "No smFISH/mask pair found for the current well / FOV / timepoint."]
     assert status.text() == "", status.text()
+
+
+def test_the_lut_slider_spans_the_frame_and_letting_go_draws_it_on_the_dragged_range(page, qtbot):
+    """Design tracker P3: under LUT min / max on the Display page, a slider spans the frame on screen; a drag fills the
+    fields as it goes, and letting go writes both limits and draws the frame on them."""
+    import numpy as np
+    from PySide6.QtCore import QPoint, Qt
+
+    from review.features.smfish import tab_view
+
+    rng = np.random.default_rng(3)
+    img = rng.uniform(100.0, 2000.0, size=(32, 32))                     # the frame a load would hand the redraw
+    page.runtime.smfish.current_log_img, page.runtime.smfish.current_labels = img, np.ones((32, 32), dtype=int)
+    page.runtime.smfish.current_sorted_vals = np.sort(img.ravel())
+    slider = page.widgets.get("_smfish_lut_slider")
+    assert not slider.isEnabled() or slider.extent() != (float(img.min()), float(img.max()))
+    tab_view._smfish_redraw(page)
+    finite = np.asarray(img, dtype="float64")[np.isfinite(img)]
+    assert slider.isEnabled() and slider.extent() == (float(finite.min()), float(finite.max()))
+
+    slider.resize(300, slider.height())
+    left, right = slider._track()
+    y = slider.height() // 2
+    qtbot.mousePress(slider, Qt.LeftButton, pos=QPoint(round(right), y))
+    qtbot.mouseMove(slider, QPoint(round(left + 0.5 * (right - left)), y))
+    low, high = slider.values()
+    assert high < finite.max() and page.widgets.get("_smfish_lut_max_edit").text() == f"{high:g}"
+    assert page.state.smfish.lut_max != f"{high:g}"                     # nothing written until release
+    qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round(left + 0.5 * (right - left)), y))
+    assert (page.state.smfish.lut_min, page.state.smfish.lut_max) == (f"{low:g}", f"{high:g}")
+    clim = page.runtime.smfish.ax_img.images[0].get_clim()
+    assert (float(f"{clim[0]:g}"), float(f"{clim[1]:g}")) == (float(f"{low:g}"), float(f"{high:g}"))

@@ -183,3 +183,33 @@ def test_a_frame_that_cannot_load_is_said_on_the_canvas_and_timepoints_read_in_h
     assert label.text() == "No raw image for the selected frame.", label.text()
     # Its colour is the theme's, not an inline sheet that a theme switch would leave behind.
     assert label.property("textRole") == "help" and not label.styleSheet()
+
+
+def test_the_lut_slider_spans_the_frame_drawn_and_a_drag_sets_both_limits_with_one_redraw(dock, qtbot):
+    """Design tracker P3: under LUT min / max, a slider spans the frame on screen once it is drawn (every exit of a
+    redraw goes through ``_set_frame_status``); a drag writes numbers into both fields as it goes, and letting go
+    applies the pair with one redraw, not one per field."""
+    import numpy as np
+    from PySide6.QtCore import QPoint, Qt
+
+    from review.features.image_browser.playground import controller as ctl
+
+    ctx, renders, _frame, _window = dock
+    st = ctx.state.playground
+    slider = _w(ctx, "_playground_lut_slider")
+    assert not slider.isEnabled()                                      # no frame yet: nothing to drag along
+    st.display_arr = np.array([[0.0, 500.0], [1000.0, np.nan]], dtype=np.float32)
+    ctl._set_frame_status(ctx, "drawn")
+    assert slider.isEnabled() and slider.extent() == (0.0, 1000.0) and slider.values() == (0.0, 1000.0)
+
+    renders.clear()
+    slider.resize(300, slider.height())
+    left, right = slider._track()
+    y = slider.height() // 2
+    qtbot.mousePress(slider, Qt.LeftButton, pos=QPoint(round(right), y))
+    qtbot.mouseMove(slider, QPoint(round(left + 0.4 * (right - left)), y))
+    low, high = slider.values()
+    assert high < 1000.0 and _w(ctx, "_playground_lmax_entry").text() == f"{high:g}" and renders == []
+    qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round(left + 0.4 * (right - left)), y))
+    assert (st.lut_min_text, st.lut_max_text) == (f"{low:g}", f"{high:g}") and renders == ["render"]
+    assert st.lut_by_source[st.source] == (f"{low:g}", f"{high:g}")

@@ -273,7 +273,7 @@ def test_a_line_runs_from_the_picked_cell_to_the_pointer_and_the_cell_a_click_wo
     line = page.editor.rubber_line()
     assert line[1] == end
     left = page.canvas.viewport().mapTo(page.editor, page.canvas.mapFromScene(QPointF(10.0, 20.5)))    # cell 3's left edge, 5 px wide at 02h00m
-    assert line[0].x() == left.x() and line[0].x() < start.x()
+    assert abs(line[0].x() - left.x()) <= 1 and line[0].x() < start.x()      # to the pixel the view rounds the edge to
     assert line[0] != start                                        # it leaves the cell at its edge and does not run through its id
     assert end.x() < start.x()                                     # it reaches into the previous pane
     assert page.editor.rubber_target() == ("previous", 2)

@@ -1,4 +1,5 @@
-"""Rows U9 and U11: the editor with its three-frame strip (panes 1 : 3 : 1) fits a 1440 x 900 desk screen, measured in geometry.
+"""Rows U9, U11 and U26: the editor on a 1440 x 900 desk screen takes nearly all of it and its pictures are as large as the room
+allows and the shape of the image, measured in geometry.
 
 A layout test, so it is on the local UI lane (``tests/_lanes.py::UI_LANE_FILES``) and not in CI; what the strip does is held by
 ``tests/test_tracking_editor_strip.py``. The editor is a dialog, not a page, so ``tests/_page_tour.py`` does not reach it.
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QRect
+from PySide6.QtWidgets import QAbstractButton, QWidget
 
 from review.features.tracking import strip_compute as sc
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
@@ -15,21 +17,51 @@ from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa:
 pytest.importorskip("tifffile")
 
 
-def test_on_a_1440_by_900_desk_the_window_fits_the_screen_and_the_panes_are_a_fifth_three_fifths_and_a_fifth(
-        qtbot, tmp_path):
+def _on_a_desk(qtbot, tmp_path):
+    page = Page(qtbot, tmp_path)
+    page.editor.show()
+    qtbot.waitUntil(lambda: page.editor.pane(sc.NEXT).timepoint() == TP[1], timeout=10000)
+    return page
+
+
+def test_on_a_1440_by_900_desk_the_window_fits_the_screen_and_the_pictures_are_large_and_square(qtbot, tmp_path):
     from tests._screens import FakeScreen
 
     with FakeScreen(QRect(0, 0, 1440, 900)):
-        page = Page(qtbot, tmp_path)
+        page = _on_a_desk(qtbot, tmp_path)
         editor = page.editor
-        editor.show()
-        qtbot.waitUntil(lambda: editor.pane(sc.NEXT).timepoint() == TP[1], timeout=10000)
         size = editor.size()
-        assert (size.width(), size.height()) == (1368, 720)
+        assert (size.width(), size.height()) == (1368, 855)           # 0.95 of the available width and height
         hint = editor.minimumSizeHint()
         assert hint.width() <= 1440 and hint.height() <= 900
-        middle, left, right = page.canvas.width(), editor.pane(sc.PREVIOUS).width(), editor.pane(sc.NEXT).width()
-        assert abs(left - right) <= 1
-        assert middle / left == pytest.approx(3.0, rel=0.02)       # 1 : 3 : 1
-        assert left + middle + right <= 1368
-        assert left >= 260 and middle >= 800                       # measured 267 | 802 | 267; 1 : 4 : 1 gave 223 | 891 | 223
+        previous, middle, following = (editor.pane(sc.PREVIOUS).view(), page.canvas, editor.pane(sc.NEXT).view())
+        # the middle frame at least 600 px square, the neighbours at least 200 (the review's budget: 624 and 204)
+        for view, least in ((middle, 600), (previous, 200), (following, 200)):
+            assert view.width() >= least and view.height() >= least, (view.width(), view.height())
+        # no letterbox: a 64 x 64 image in a pane that is the same size within the few pixels fitInView leaves
+        for view in (previous, middle, following):
+            assert abs(view.width() - view.height()) <= 4, (view.width(), view.height())
+        for view in (middle, following):                               # the first frame has no previous: its pane is empty
+            assert abs(64 * view.transform().m11() - view.width()) <= 6, (64 * view.transform().m11(), view.width())
+        # the neighbours take the room the middle frame leaves, between a third and 0.55 of it (strip_compute.NEIGHBOUR_*)
+        assert sc.NEIGHBOUR_MIN - 0.01 <= following.width() / middle.width() <= sc.NEIGHBOUR_MAX + 0.01
+        # nothing is wider than the window
+        strip = editor.strip()
+        assert strip.geometry().right() <= editor.width() and strip.geometry().bottom() <= editor.height()
+
+
+def test_every_control_of_the_window_is_inside_it_and_not_clipped(qtbot, tmp_path):
+    from tests._screens import FakeScreen
+
+    with FakeScreen(QRect(0, 0, 1440, 900)):
+        page = _on_a_desk(qtbot, tmp_path)
+        editor = page.editor
+        window = editor.rect()
+        for button in editor.findChildren(QAbstractButton):
+            if button.isHidden() or not button.isVisibleTo(editor):
+                continue
+            spot = QRect(button.mapTo(editor, button.rect().topLeft()), button.size())
+            assert window.contains(spot), f"{button.text() or button.toolTip()!r} at {spot} is outside the window {window}"
+            assert button.width() >= button.minimumSizeHint().width() and button.height() >= button.minimumSizeHint().height(), \
+                f"{button.text() or button.toolTip()!r} is clipped: {button.size()} < {button.minimumSizeHint()}"
+        assert isinstance(editor, QWidget)

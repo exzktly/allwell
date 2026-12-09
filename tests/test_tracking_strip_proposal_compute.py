@@ -87,12 +87,12 @@ def test_a_blank_pane_marks_nothing_and_the_caption_carries_the_words():
     assert sc.caption(sc.PREVIOUS, "t3", (), pending="parent 2 → 1 (pending)") == "Previous · t3 · parent 2 → 1 (pending)"
 
 
-def test_the_proposal_picture_is_solid_for_the_target_dashed_for_the_cut_and_empty_elsewhere():
+def test_the_proposal_picture_marks_the_edges_of_the_target_and_the_cut_solid_and_is_empty_elsewhere():
     mask = np.zeros((12, 12), dtype=np.uint8)
     mask[1:6, 1:6] = 1
     mask[1:6, 7:12] = 2
     mask[8:11, 1:4] = 3
     rgba = sc.proposal_outline(mask, (1,), (2,), "#00FF00", "#FFAA00")
     assert all(tuple(px) == (0, 255, 0, 255) for px in rgba[1, 1:6])      # the top edge of cell 1, solid
-    assert {tuple(px) for px in rgba[1, 7:12]} == {(0xFF, 0xAA, 0, 255), (0, 0, 0, 0)}     # cell 2's: alternate runs
+    assert all(tuple(px) == (0xFF, 0xAA, 0, 255) for px in rgba[1, 7:12])      # cell 2's: solid too; the pane draws its dashes in screen pixels
     assert rgba[8:11, 1:4].sum() == 0 and rgba[3, 3].sum() == 0           # another cell and an inside are untouched

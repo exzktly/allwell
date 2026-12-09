@@ -109,6 +109,29 @@ def test_the_neighbours_follow_the_zoom_past_the_fit_not_the_scale():
     assert sc.fit_scale(54, 104, 100, 50) == 0.5 and sc.fit_scale(10, 10, 0, 0) == 1.0
 
 
-def test_the_window_is_wider_than_the_one_frame_window_was_and_no_taller():
-    assert sc.window_size(1440, 900) == (1368, 720)                      # 0.95 and 0.8 of the available area
-    assert sc.window_size(1000, 1000) == (950, 800)
+def test_the_window_takes_nearly_the_screen_s_width_and_height():
+    assert sc.window_size(1440, 900) == (1368, 855)                      # 0.95 and 0.95 of the available area
+    assert sc.window_size(1000, 1000) == (950, 950)
+
+
+# Worked by hand: ``int`` of each width, a picture area is the pane less ``extra`` (the caption) above it.
+
+
+def test_a_strip_too_narrow_for_the_height_is_width_bound_with_neighbours_a_third_of_the_middle_frame():
+    layout = sc.strip_geometry(1048, 700, 1.0, 28, 8)
+    # room 672 tall would want a 672 wide middle frame and 1136 px in all; 1048 gives (1048 - 16) * 3 / 5 = 619.2.
+    assert layout.previous == (0, 0, 206, 234) and layout.current == (214, 0, 619, 647) and layout.following == (841, 0, 206, 234)
+    assert layout.legend == (0, 242, 206, 458)                           # the free column under the previous pane
+    assert layout.picture_sizes(28) == ((206, 206), (619, 619), (206, 206))   # square pictures: no letterbox
+
+
+def test_a_strip_with_width_to_spare_keeps_the_middle_frame_height_bound_and_grows_the_neighbours_to_a_share_of_it():
+    layout = sc.strip_geometry(1336, 600, 1.0, 28, 8)
+    # 572 tall: the middle frame 572; the neighbours take (1336 - 572 - 16) / 2 = 374, capped at 0.55 * 572 = 314.6.
+    assert layout.previous == (0, 0, 314, 342) and layout.current == (322, 0, 572, 600) and layout.following == (902, 0, 314, 342)
+
+
+def test_a_wide_image_gets_wide_pictures_of_its_own_shape():
+    layout = sc.strip_geometry(1000, 300, 2.0, 20, 10)
+    assert layout.previous == (0, 0, 210, 125) and layout.current == (220, 0, 560, 300) and layout.following == (790, 0, 210, 125)
+    assert layout.picture_sizes(20) == ((210, 105), (560, 280), (210, 105))   # every one twice as wide as it is tall

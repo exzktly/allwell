@@ -287,12 +287,61 @@ def fit_scale(view_width: int, view_height: int, width: int, height: int) -> flo
     return min(room_w / width, room_h / height)
 
 
-#: The window's share of the screen's available width and height. The middle frame is 3 of the strip's 5 shares, so it is
-#: three fifths of the window's width and each neighbour a fifth, large enough to read a cell's outline in.
-WINDOW_SHARE = (0.95, 0.8)
+#: The window's share of the screen's available width and height: nearly all of both. The strip lays its three frames out as squares
+#: (:func:`strip_geometry`) from what the window gives it, so a window as tall as the screen allows is what makes the middle
+#: frame large.
+WINDOW_SHARE = (0.95, 0.95)
 
 
 def window_size(available_width: int, available_height: int) -> tuple[int, int]:
-    """The editor's size on a screen whose available area is this: nearly the screen's width, so the middle frame and its two
-    neighbours (1 : 3 : 1) each have room."""
+    """The editor's size on a screen whose available area is this: nearly the screen's width and height."""
     return int(available_width * WINDOW_SHARE[0]), int(available_height * WINDOW_SHARE[1])
+
+
+#: How much larger than a third of the middle frame a neighbour may grow when the strip has width to spare (the inspector
+#: hidden, or a wide window): at most this share of the middle frame's width.
+NEIGHBOUR_MAX = 0.55
+#: A neighbour is at least this share of the middle frame's width (the 1 : 3 : 1 of row U11).
+NEIGHBOUR_MIN = 1 / 3
+
+Rect = tuple[int, int, int, int]
+
+
+@dataclass(frozen=True)
+class StripLayout:
+    """Where the strip's four parts go, each ``(x, y, width, height)`` in the strip's own coordinates: the two neighbours, the
+    middle frame, and the free column under the previous pane (the legend's)."""
+
+    previous: Rect
+    current: Rect
+    following: Rect
+    legend: Rect
+
+    def picture_sizes(self, extra: int) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
+        """``(width, height)`` of the picture area (below a caption *extra* pixels tall) of the previous, current and next pane."""
+        return tuple((r[2], r[3] - extra) for r in (self.previous, self.current, self.following))
+
+
+def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int) -> StripLayout:
+    """Lay out previous | current | next in a strip *width* x *height* so each picture area is the shape of the image (*aspect*,
+    its width over its height) and nothing is left over inside it. *extra* is the height above a picture (its caption) and
+    *gap* the space between panes. The middle frame is as large as the height allows, else as the width allows with the
+    neighbours a third of it; with width to spare the neighbours grow to at most :data:`NEIGHBOUR_MAX` of it. The neighbours
+    and the middle frame are top-aligned, and the column under the previous pane is returned for the legend."""
+    aspect = aspect if aspect > 0 else 1.0
+    room_h = max(height - extra, 1)
+    full = room_h * aspect
+    if full * (1 + 2 * NEIGHBOUR_MIN) + 2 * gap <= width:
+        middle = full
+        side = min((width - middle - 2 * gap) / 2, middle * NEIGHBOUR_MAX)
+        side = max(side, middle * NEIGHBOUR_MIN)
+    else:
+        middle = max((width - 2 * gap) / (1 + 2 * NEIGHBOUR_MIN), 1)
+        side = middle * NEIGHBOUR_MIN
+    middle_w, side_w = int(middle), int(side)
+    middle_h, side_h = int(middle / aspect), int(side / aspect)
+    previous = (0, 0, side_w, side_h + extra)
+    current = (side_w + gap, 0, middle_w, middle_h + extra)
+    following = (side_w + gap + middle_w + gap, 0, side_w, side_h + extra)
+    legend = (0, previous[3] + gap, side_w, max(height - previous[3] - gap, 0))
+    return StripLayout(previous, current, following, legend)

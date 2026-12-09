@@ -141,6 +141,6 @@ def test_the_rubber_band_never_starts_inside_the_cell_it_leaves(page):
     start, _end = page.editor.rubber_line()
     top_left = page.canvas.viewport().mapTo(page.editor, page.canvas.mapFromScene(QPointF(10.0, 18.0)))
     bottom_right = page.canvas.viewport().mapTo(page.editor, page.canvas.mapFromScene(QPointF(15.0, 23.0)))
-    on_edge = start.x() in (top_left.x(), bottom_right.x()) or start.y() in (top_left.y(), bottom_right.y())
+    on_edge = min(abs(start.x() - top_left.x()), abs(start.x() - bottom_right.x()), abs(start.y() - top_left.y()), abs(start.y() - bottom_right.y())) <= 1
     assert on_edge and top_left.x() - 1 <= start.x() <= bottom_right.x() + 1 and top_left.y() - 1 <= start.y() <= bottom_right.y() + 1
     assert view is not None

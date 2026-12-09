@@ -54,6 +54,7 @@ from review.features.tracking._roundtrip_controller import pick_target
 from review.features.tracking.editor_strip_view import NeighbourPane
 from review.features.tracking.editor_tools_view import EditorTools
 from review.features.tracking import link_state_compute as states
+from review.features.tracking.editor_layout_view import InspectorColumn, LegendPanel, MiddleFrame, StripBox
 from review.features.tracking.editor_legend_view import EditorLegend
 from review.features.tracking.viewer_view import link_ink, popup_channels
 from ui import buttons, theme
@@ -402,18 +403,21 @@ class TrackEditor(QDialog):
         self._panes = {side: NeighbourPane(side, self) for side in strip_compute.SIDES}
         self._current_caption = QLabel("", self)
         self._current_caption.setProperty("textRole", "help")
-        middle = QWidget(self)
-        mid_lay = QVBoxLayout(middle)
-        mid_lay.setContentsMargins(0, 0, 0, 0)
-        mid_lay.setSpacing(theme.Spacing.xs)
-        mid_lay.addWidget(self._current_caption)
-        mid_lay.addWidget(self._canvas, 1)
-        strip = QHBoxLayout()
-        strip.setSpacing(theme.Spacing.sm)
-        strip.addWidget(self._panes[strip_compute.PREVIOUS], strip_compute.STRETCH[strip_compute.PREVIOUS])
-        strip.addWidget(middle, strip_compute.STRETCH["current"])
-        strip.addWidget(self._panes[strip_compute.NEXT], strip_compute.STRETCH[strip_compute.NEXT])
-        lay.addLayout(strip, 1)
+        self._middle = MiddleFrame(self._current_caption, self._canvas, self)
+        self._readout = QLabel("", self)
+        self._readout.setWordWrap(True)
+        self._readout.setProperty("textRole", "help")
+        self._legend = EditorLegend(self)
+        self._legend_panel = LegendPanel(self._legend, self._readout, self)
+        # previous | current | next, each picture the image's own shape, and the free column under the previous pane (the legend's).
+        self._strip = StripBox(self._panes[strip_compute.PREVIOUS], self._middle, self._panes[strip_compute.NEXT],
+                               self._legend_panel, self)
+        body = QHBoxLayout()
+        body.setSpacing(theme.Spacing.sm)
+        body.addWidget(self._strip, 1)
+        self._inspector = InspectorColumn(self)
+        body.addWidget(self._inspector)
+        lay.addLayout(body, 1)
         self._canvas.viewChanged.connect(self._follow_strip)
         self._canvas.viewChanged.connect(self._sample)
         self._canvas.peek.connect(self.set_peek)
@@ -423,12 +427,6 @@ class TrackEditor(QDialog):
             pane.view().resized.connect(self._follow_strip)
             pane.view().moved.connect(lambda point, where=side, view=pane.view(): self._rubber_pointer(where, view, point))
             pane.zoomRequested.connect(lambda notches: self._canvas.zoom_by(notches, about_centre=True))
-        self._readout = QLabel("", self)
-        self._readout.setWordWrap(True)
-        self._readout.setProperty("textRole", "help")
-        lay.addWidget(self._readout)
-        self._legend = EditorLegend(self)
-        lay.addWidget(self._legend)
         mode = QWidget(self)
         mode_row = QHBoxLayout(mode)
         mode_row.setContentsMargins(0, 0, 0, 0)
@@ -493,6 +491,19 @@ class TrackEditor(QDialog):
 
     def message_text(self) -> str:
         return self._message.text()
+
+    def inspector_slot(self) -> QWidget:
+        """The widget the cell inspector is added to (its ``layout()`` takes any widget). The right-hand column, 280 px wide,
+        is shown while the slot holds something and the header toggle is on; with nothing in it the column is hidden."""
+        return self._inspector.slot
+
+    def legend_panel(self) -> QWidget:
+        """The legend and the hover readout together, in the free column under the previous pane. Built so it can be re-mounted
+        elsewhere (the inspector's summary): take it out of the strip and add it to another layout."""
+        return self._legend_panel
+
+    def strip(self) -> StripBox:
+        return self._strip
 
     def legend(self) -> QWidget:
         """The legend of the outline colours, the viewer's."""
@@ -708,6 +719,7 @@ class TrackEditor(QDialog):
             self._outlines.setPixmap(QPixmap())
             self._scene.setSceneRect(QRectF())
             self._edge.set_frame(0, 0)
+            self._strip.set_aspect(1.0)
             self._readout.setText("")
             self._note.setText(NO_LABELS)
             self._show_neighbours(around or {})
@@ -715,6 +727,7 @@ class TrackEditor(QDialog):
             return
         height, width = mask.shape
         self._scene.setSceneRect(QRectF(0, 0, width, height))
+        self._strip.set_aspect(width / height)
         self._edge.set_frame(width, height)
         if frame.grey is not None and frame.grey.shape == mask.shape:
             grey = np.ascontiguousarray(frame.grey)

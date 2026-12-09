@@ -147,6 +147,14 @@ class NeighbourPane(QWidget):
 
     # ── what tests and the editor read ──────────────────────────────────────────────────────────────────────
 
+    def caption_height_for(self, width: int) -> int:
+        """How tall the caption is at *width* (it wraps), for the strip's layout."""
+        return self._caption.heightForWidth(width)
+
+    def set_caption_height(self, height: int) -> None:
+        """Make the caption this tall, so every picture of the strip starts on one line."""
+        self._caption.setFixedHeight(height)
+
     def view(self) -> NeighbourCanvas:
         return self._view
 

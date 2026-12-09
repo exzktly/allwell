@@ -1,0 +1,65 @@
+"""Row U26: the editor's strip is three square pictures with a free column under the previous one, and a 280 px column on the
+right that a cell inspector is added to. Driven through the real editor (``Page`` builds the dialog the way the app does)."""
+
+from __future__ import annotations
+
+import pytest
+from PySide6.QtCore import QRect
+from PySide6.QtWidgets import QLabel
+
+from review.features.tracking import editor_layout_view as lv
+from review.features.tracking import strip_compute as sc
+from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
+
+pytest.importorskip("tifffile")
+
+
+@pytest.fixture
+def page(qtbot, tmp_path):
+    page = Page(qtbot, tmp_path)
+    page.editor.show()
+    qtbot.waitUntil(lambda: page.editor.pane(sc.NEXT).timepoint() == TP[1], timeout=10000)
+    return page
+
+
+def test_an_empty_inspector_slot_hides_the_column_and_a_widget_in_it_shows_it(page):
+    editor = page.editor
+    column = editor.findChild(lv.InspectorColumn, lv.INSPECTOR_COLUMN_NAME)
+    assert column is editor.inspector_slot().parent() and not column.isVisibleTo(editor)
+    holder = QLabel("inspector", editor.inspector_slot())
+    editor.inspector_slot().layout().addWidget(holder)
+    assert column.isVisibleTo(editor)
+    assert column.width() == column.minimumWidth() == column.maximumWidth()          # one fixed width, 38 digits wide
+    column.set_wanted(False)                                                         # the header toggle's off state
+    assert not column.isVisibleTo(editor)
+    column.set_wanted(True)
+    assert column.isVisibleTo(editor)
+    editor.inspector_slot().layout().removeWidget(holder)
+    holder.setParent(None)
+    assert not column.isVisibleTo(editor)
+
+
+def test_the_legend_and_the_hover_readout_sit_together_in_the_panel_under_the_previous_picture(page):
+    panel = page.editor.legend_panel()
+    assert panel.objectName() == lv.LEGEND_PANEL_NAME
+    assert page.editor.legend().parent() is panel
+    previous = page.editor.pane(sc.PREVIOUS)
+    assert panel.geometry().top() >= previous.geometry().bottom() - 1           # under it, not beside it
+
+
+def test_the_strip_gives_each_picture_the_shape_of_the_image(page):
+    strip = page.editor.strip()
+    strip.set_aspect(2.0)                                                       # a wide image: the panes are wider than tall
+    view = page.canvas
+    assert view.width() > view.height() * 1.8
+    strip.set_aspect(1.0)
+    assert abs(view.width() - view.height()) <= 4
+
+
+def test_the_window_is_nine_tenths_and_more_of_a_desk_screen(qtbot, tmp_path):
+    from tests._screens import FakeScreen
+
+    with FakeScreen(QRect(0, 0, 1440, 900)):
+        page = Page(qtbot, tmp_path)
+        page.editor.show()
+        assert page.editor.height() >= 0.9 * 900 - 1

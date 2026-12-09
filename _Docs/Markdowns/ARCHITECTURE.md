@@ -18214,9 +18214,12 @@ the rest, so the band, the strip and the slider share one left and right edge in
 `StripBox` places previous | middle | next from the Qt-free
 `strip_compute.strip_geometry`: each picture has the image's own
 aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare, or, with `equal`
-(*All equal*), all three take one size, the larger of a row of three (a third of the width, or the height's limit if smaller) and two rows, previous |
-middle over next, which a strip much taller than a third of its width allows (`strip_compute.equal_side`; the next pane then has no notice room above it,
-`StripLayout.stacked`); the pictures are centred in the strip's height,
+(*All equal*), all three take one size, whichever of a row of three (a third of the width, or the height's limit if smaller) and two rows, previous |
+middle over next, draws each frame larger, whatever else the window shows (`strip_compute.equal_side`; the lineage band open or folded only changes the strip's
+height). In two rows (`StripLayout.stacked`) the editor's notice goes in the cell under the middle frame, beside next, which two rows leave empty anyway
+(`StripLayout.notice`, placed by `MiddleFrame.set_notice_room`, which takes it out of the middle frame's own layout and puts it back for a row), so no pane
+keeps notice room over its caption; two rows are a candidate only when the notice fits that cell. On the HeLa frames at a 1440 x 900 screen (strip 1048 x
+629, band open) that is 377 px frames against a row's 344, and 456 px with the band folded; the pictures are centred in the strip's height,
 the neighbours on the middle frame's centre line, and the three are centred in its width, sharing what the height leaves over either side. The strip's minimum
 size (`StripBox.minimumSizeHint`, from `strip_compute.minimum_strip`) holds the middle frame at `theme.Metrics.editor_min_frame` (300 px) with its neighbours
 at a third of it, so shrinking the window never takes the frame being edited below a size a cell can be drawn on. The strip holds the three panes and nothing else: the key to the outline colors is the
@@ -18226,7 +18229,7 @@ inspector's own width (280 px open, none folded) beside its fold handle (`Inspec
 whole column while it is folded), and the handle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both directions. The inspector's
 title starts at the column's top, under the header's own `Spacing.sm` margin, in every state: it is not lowered to the strip's caption line, which on a real
 field left an empty band of about 90 px over it whenever the notice sat over the middle frame. **The notice, the toasts and the captions.** The editor follows the app's two standards for a message. What is *pending* is said in its one notice over the
-middle frame, as wide as it (`widgets.notice.Notice`, `TrackEditor.notice()`): what the armed tool wants next (`EditorTools._prompt`, or the next step a tool sets
+middle frame, as wide as it (`widgets.notice.Notice`, `TrackEditor.notice()`; under it, beside next, when *All equal* stacks the frames in two rows): what the armed tool wants next (`EditorTools._prompt`, or the next step a tool sets
 with `TrackEditor.set_message`), or, when something waits on a confirmation (a Merge, a Swap, a Link that would cut a link), the question in the attention tone
 with the notice's one button, *Confirm* (`EditorTools.confirm_button`, key Enter), and the words *Esc cancels* (`editor_tools_compute.CONFIRM_WORDS`); the merge
 sentence is said there once. With no tool armed and nothing waiting it says, in the information tone, what to do next (`editor_view.IDLE_HINT`, *Hover a

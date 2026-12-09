@@ -107,6 +107,72 @@ def test_all_equal_keeps_one_row_when_that_is_larger():
     assert not sc.strip_geometry(width, height, aspect, extra, gap, equal=True, notice=52).stacked
 
 
+# ── U79: two rows whenever they draw the larger frame, the lineage band open or folded ────────────────────────────
+
+
+def test_with_the_lineage_band_open_the_hela_window_takes_two_rows_because_they_draw_the_larger_frame():
+    """The HeLa window at 1440 x 900 with the lineage band open: a strip 1048 x 629, the 520 x 400 field, 92 pixels over the
+    middle frame's picture of which the notice is 70 (measured themed). A row of three is 344 wide. Two rows with the notice
+    held over the top row were 329, so the row was kept; with the notice in the cell beside next they are 375, and win."""
+    width, height, aspect, extra, gap, notice = 1048, 629, 1.3, 92, 8, 70
+    row = int((width - 2 * gap) / 3)
+    side, stacked = sc.equal_side(width, height, aspect, extra, gap, notice)
+    assert row == 344 and stacked and side == 375, (side, stacked)
+    lay = sc.strip_geometry(width, height, aspect, extra, gap, equal=True, notice=notice)
+    cap = extra - notice
+    assert lay.stacked and [r[2] for r in (lay.previous, lay.current, lay.following)] == [375] * 3
+    assert all(r[3] == int(375 / 1.3) + cap for r in (lay.previous, lay.current, lay.following))   # a caption, no notice room
+    x, y, w, h = lay.notice
+    assert (x, w) == (lay.current[0], lay.current[2]) and y == lay.following[1] and h == notice   # under current, beside next
+    rects = [QRect(*r) for r in (lay.previous, lay.current, lay.following, lay.notice)]
+    for i, r in enumerate(rects):
+        assert QRect(0, 0, width, height).contains(r), r
+        assert all(not r.intersects(o) for o in rects[i + 1:]), rects
+
+
+def test_two_rows_are_not_taken_when_the_notice_does_not_fit_beside_next():
+    """A wide, short strip: two rows would draw each frame 136 wide against the row's 112, but a frame is then 34 tall and
+    the notice's cell 56, under the notice's 70, so the row is kept rather than a notice cut off."""
+    rows = sc._two_rows(1200, 120, 4.0, 92, 8, 70)
+    assert rows.previous[2] == 136 and rows.following[3] == 56
+    side, stacked = sc.equal_side(1200, 120, 4.0, 92, 8, 70)
+    assert not stacked and side == int((120 - 92) * 4.0) == 112
+
+
+def test_in_the_real_editor_two_rows_put_the_notice_beside_the_next_frame_and_one_row_puts_it_back(page, qapp):
+    """Themed, as the app runs. J13's square field with the band folded stacks (a row of three is bound by the width);
+    the notice is then in the strip, under the middle frame and beside next, the same height and shown; back in *Middle
+    large* it is over the middle frame's caption again."""
+    from ui import theme
+
+    before = qapp.styleSheet()
+    qapp.setStyleSheet(theme.qss())
+    try:
+        editor = page.editor
+        editor.resize(1368, 855)
+        editor.show()
+        page.goto(4)
+        editor.lineage_band().set_open(False)
+        editor.set_equal_frames(True)
+        strip, middle = editor.strip(), editor.middle_frame()
+        page.qtbot.waitUntil(strip.is_stacked, timeout=5000)
+        notice, nxt = middle.notice, editor.pane(sc.NEXT)
+        assert middle.notice_floats() and notice.parent() is strip and notice.isVisible()
+        assert notice.geometry().left() == middle.geometry().left() and notice.width() == middle.width()
+        assert notice.geometry().top() == nxt.geometry().top()
+        row = (strip.width() - 2 * theme.Spacing.sm) // 3
+        assert middle.width() == nxt.width() > row, (middle.width(), row)
+        for part in (editor.pane(sc.PREVIOUS), middle, nxt):
+            assert not notice.geometry().intersects(part.geometry()), (notice.geometry(), part.geometry())
+        assert strip.rect().contains(notice.geometry())
+        editor.set_equal_frames(False)
+        page.qtbot.waitUntil(lambda: not strip.is_stacked(), timeout=5000)
+        assert not middle.notice_floats() and notice.parent() is middle and notice.isVisible()
+        assert notice.geometry().bottom() < middle.caption.geometry().top()
+    finally:
+        qapp.setStyleSheet(before)
+
+
 # ── U73: the middle frame's tags ──────────────────────────────────────────────────────────────────────────────
 
 

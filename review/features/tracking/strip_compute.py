@@ -409,8 +409,12 @@ class StripLayout:
     previous: Rect
     current: Rect
     following: Rect
-    #: The three are one size in two rows, previous | current over next (row U72): the next frame's pane has no notice room.
+    #: The three are one size in two rows, previous | current over next (row U72).
     stacked: bool = False
+    #: In two rows, the room the middle frame's notice takes: the cell under the middle frame, beside the next frame, which
+    #: two rows otherwise leave empty (row U79), so no row gives up height to it. ``None`` in a row of three, where the
+    #: notice is over the middle frame's caption.
+    notice: Rect | None = None
 
     def picture_sizes(self, extra: int) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
         """``(width, height)`` of the picture area (below a caption *extra* pixels tall) of the previous, current and next pane."""
@@ -418,25 +422,30 @@ class StripLayout:
 
 
 def _two_rows(width: int, height: int, aspect: float, extra: int, gap: int, notice: int) -> StripLayout:
-    """The three frames one size in two rows: previous | current, and next under previous, in reading order (row U72). The
-    second row's pane has only its caption over it (*extra* less the *notice*), and the whole is centred in the strip."""
-    below = max(extra - notice, 0)
-    side = max(min((width - gap) / 2, aspect * (height - extra - below - gap) / 2), 1)
+    """The three frames one size in two rows: previous | current, and next under previous, in reading order (rows U72, U79).
+    The notice (*notice* of the *extra* pixels above the middle frame's picture) goes in the cell under the middle frame,
+    beside next, which two rows leave empty anyway, so each pane has only its caption over it (*extra* less the *notice*),
+    and the whole is centred in the strip."""
+    cap = max(extra - notice, 0)
+    side = max(min((width - gap) / 2, aspect * (height - 2 * cap - gap) / 2), 1)
     w, h = int(side), int(side / aspect)
-    top = max((height - (extra + h + gap + below + h)) // 2, 0)
+    top = max((height - (2 * (cap + h) + gap)) // 2, 0)
     left = max((width - (2 * w + gap)) // 2, 0)
-    return StripLayout((left, top, w, h + extra), (left + w + gap, top, w, h + extra),
-                       (left, top + h + extra + gap, w, h + below), stacked=True)
+    below = top + h + cap + gap
+    return StripLayout((left, top, w, h + cap), (left + w + gap, top, w, h + cap), (left, below, w, h + cap),
+                       stacked=True, notice=(left + w + gap, below, w, notice))
 
 
 def equal_side(width: int, height: int, aspect: float, extra: int, gap: int, notice: int = 0) -> tuple[int, bool]:
-    """``(width of each frame, in two rows)`` for *All equal* (row U72): the larger of three in a row (a third of the width,
-    or the height's limit) and two rows (previous | current over next), so the frames are as large as both the height and the
-    width allow."""
+    """``(width of each frame, in two rows)`` for *All equal*: whichever of three in a row (a third of the width, or the
+    height's limit) and two rows (previous | current over next, the notice in the cell beside next) draws the larger frame,
+    whatever else the window shows, so the frames are as large as both the height and the width allow (rows U72, U79). Two
+    rows are a candidate only when the notice fits in its cell."""
     aspect = aspect if aspect > 0 else 1.0
     row = int(max(min((width - 2 * gap) / 3, max(height - extra, 1) * aspect), 1))
-    rows = _two_rows(width, height, aspect, extra, gap, notice).previous[2]
-    return (rows, True) if rows > row else (row, False)
+    rows = _two_rows(width, height, aspect, extra, gap, notice)
+    fits = rows.notice is not None and rows.notice[3] <= rows.following[3]
+    return (rows.previous[2], True) if fits and rows.previous[2] > row else (row, False)
 
 
 def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int, equal: bool = False,
@@ -445,7 +454,9 @@ def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int,
     its width over its height) and nothing is left over inside it. *extra* is the height above a picture (its caption) and
     *gap* the space between panes. The middle frame is as large as the height allows, else as the width allows with the
     neighbours a third of it; with width to spare the neighbours grow to at most :data:`NEIGHBOUR_MAX` of it. With *equal*
-    the three are one size instead: each a third of the width, or as large as the height allows when that is smaller.
+    the three are one size instead: each a third of the width, or as large as the height allows when that is smaller, or in
+    two rows with the notice beside the next frame when that draws each frame larger (:func:`equal_side`). *notice* is the
+    part of *extra* the middle frame's notice takes.
 
     The pictures are centred in the strip's height: the middle frame in the whole height, each neighbour on the middle frame's
     centre line. Nothing else shares the strip (the key to the outline colors is the inspector's, row U47), so nothing moves

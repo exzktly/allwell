@@ -16,7 +16,10 @@ height the strip last set), takes the tallest, and places the panes again so eve
 frame's caption is the editor's notice (:class:`MiddleFrame`, rows U45 and U67): what the armed tool wants next, or a question
 waiting for its Confirm, or with nothing armed a quiet hint of what to do next, held to two lines and always shown, so its
 words never move the pictures (row U69); what already happened is a toast, not a line here. The neighbours keep the same room
-empty above their captions, so the three captions and the three pictures still start on one line. The strip is never smaller
+empty above their captions, so the three captions and the three pictures still start on one line. When *All equal* puts the
+frames in two rows (previous | current over next), the notice moves to the cell under the middle frame, beside next, which
+the two rows leave empty anyway, and no pane keeps room above its caption, so the two rows are as tall as the strip allows
+and win whenever they draw each frame larger than a row of three, with the lineage band open or folded (rows U72, U79). The strip is never smaller
 than :func:`strip_compute.minimum_strip` for a middle frame ``Metrics.editor_min_frame`` on a side (row U57), and that is the
 editor window's minimum size through the body.
 
@@ -115,6 +118,28 @@ class MiddleFrame(QWidget):
     def set_top_room(self, height: int) -> None:
         """The middle frame's own notice is the room above its caption (the neighbours leave it empty)."""
 
+    def set_notice_room(self, strip: QWidget, rect: tuple[int, int, int, int] | None) -> None:
+        """Hold the notice over the caption (*rect* ``None``), or place it in *strip* at *rect*, the cell beside the next
+        frame that *All equal*'s two rows leave empty (row U79). It is shown either way: it never hides (row U69)."""
+        lay = self.layout()
+        docked = lay.indexOf(self.notice) >= 0
+        shown = not self.notice.isHidden()
+        if rect is None:
+            if not docked:
+                lay.insertWidget(0, self.notice)
+                self.notice.setVisible(shown)
+            return
+        if docked:
+            lay.removeWidget(self.notice)
+            self.notice.setParent(strip)
+            self.notice.setVisible(shown)
+        x, y, w, h = rect
+        self.notice.setGeometry(x, y, w, max(h - theme.Spacing.xs, 0))
+
+    def notice_floats(self) -> bool:
+        """Whether the notice is in the cell beside the next frame rather than over the caption (row U79)."""
+        return self.layout().indexOf(self.notice) < 0
+
 
 class StripBox(QWidget):
     """previous | current | next, placed from ``strip_compute.strip_geometry`` (see the module docstring)."""
@@ -143,7 +168,8 @@ class StripBox(QWidget):
         return self._equal
 
     def is_stacked(self) -> bool:
-        """Whether *All equal* put the frames in two rows, previous | current over next (row U72)."""
+        """Whether *All equal* put the frames in two rows, previous | current over next, with the notice in the cell beside
+        next (rows U72, U79)."""
         return self._stacked
 
     def set_aspect(self, aspect: float) -> None:
@@ -188,11 +214,14 @@ class StripBox(QWidget):
                                                   gap, self._equal, top)
             rects = (layout.previous, layout.current, layout.following)
             tallest = max([line, *(part.caption_height_for(rect[2]) for part, rect in zip(self._parts, rects))])
-            self._extra = top + tallest + theme.Spacing.xs
-            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, self._extra, gap, self._equal, top)
+            extra = top + tallest + theme.Spacing.xs
+            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, extra, gap, self._equal, top)
             self._stacked = layout.stacked
+            # In two rows the notice is in the cell beside the next frame, so no pane keeps room for it (row U79).
+            self._extra = extra - top if layout.stacked else extra
+            self._parts[1].set_notice_room(self, layout.notice)
             for part, rect in zip(self._parts, (layout.previous, layout.current, layout.following)):
-                part.set_top_room(0 if layout.stacked and part is self._parts[2] else top)
+                part.set_top_room(0 if layout.stacked else top)
                 part.set_caption_height(tallest)
                 part.setGeometry(*rect)
         finally:

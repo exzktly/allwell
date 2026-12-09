@@ -12,8 +12,9 @@ language sets.
 - three surfaces — ``canvas`` (the page), ``card`` (a card on it) and ``control`` (a button's fill);
 - three inks — ``text_primary``, ``text_secondary`` (labels, help, anything quieter, a value that reads
   *not set*) and ``text_disabled`` (a disabled control's label, a placeholder);
-- three edges — ``hairline`` (a card's outline and dividers inside it), ``button_edge`` and ``field_edge``
-  (a field's outline, at least 3 : 1 on a card so a field can be found without reading its label);
+- three edges — ``hairline`` (a card's outline and dividers inside it), ``button_edge`` (a button's outline,
+  at least 3 : 1 on a card and the canvas, since for a secondary button it is the only mark of a button) and
+  ``field_edge`` (a field's outline, at least 3 : 1 on a card so a field can be found without reading its label);
 - ``accent`` (actionable or selected) with ``on_accent``, the label drawn on an accent fill;
 - ``selected`` and ``selected_fg``, the fill and the text of a selected item.
 
@@ -38,7 +39,7 @@ GREY: dict = {
         # ``border_subtle``, a touch darker than the surfaces so a seam is a dark groove rather than a line.
         "border_subtle": "#101214", "border_strong": "#50565E",
         # The three edges: 1.5, 2.6 and 3.7 : 1 on a card.
-        "hairline": "#3F444B", "button_edge": "#60666E", "field_edge": "#787E86",
+        "hairline": "#3F444B", "button_edge": "#6C727A", "field_edge": "#787E86",
         # The three inks: 12.7, 6.2 and 4.0 : 1 on a card.
         "text_primary": "#EAECEE", "text_secondary": "#A1A7AF", "text_disabled": "#7F858D",
         # Pressed is a shade darker, not a third: the dark label read 3.4 : 1 on #1668B8 and reads 4.7 here.

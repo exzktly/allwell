@@ -23649,11 +23649,12 @@ the app itself starts on `grey`.
 
 **Every chrome colour is a role.** Three surfaces — `canvas` (the page, and a
 field's fill), `card` (a card on it) and `control` (a button's fill); three
-inks — `text_primary`, `text_secondary` (labels, help and anything quieter) and
-`text_disabled` (a disabled control's label, a placeholder, a value that reads
-*not set*); three edges — `hairline` (a card's outline, dividers inside one,
+inks — `text_primary`, `text_secondary` (labels, help, anything quieter, and a
+value that reads *not set*) and `text_disabled` (a disabled control's label and
+a placeholder); three edges — `hairline` (a card's outline, dividers inside one,
 painted outlines), `button_edge` (a button's, a menu's and a popover's resting
-edge) and `field_edge` (a field's edge, and a button's edge under the pointer);
+edge, at least 3 : 1 on a card and on the canvas, because for a secondary button
+it is the only mark of a button) and `field_edge` (a field's edge);
 `accent` with `on_accent`, the label drawn on an accent fill (and on its hover
 and pressed fills), and `accent_text`, the accent as the colour of text — the
 accent itself where it reads at 4.5 : 1 on every surface, lighter where it does
@@ -23666,9 +23667,10 @@ two: a reader that wants text quieter than a label takes `text_secondary`, or
 
 **Every button is one of four kinds** (`ui/buttons.py`): *primary* (the accent
 fill and a dark semibold label — the one action that produces the page's
-result), *default* (the control fill and the button edge), *quiet* (no fill or
-edge until the pointer is on it, secondary ink — toolbars and the commands
-beside a primary one) and *destructive* (the default button with a red label).
+result), *default* (the control fill and the button edge, brightening to the
+secondary ink under the pointer), *quiet* (no fill or edge until the pointer is
+on it, so its label is in the accent's text ink, as a link's is — in the
+secondary ink it read as a label; toolbars and the commands beside a primary one) and *destructive* (the default button with a red label).
 The kind is the `variant` property; `buttons.qss` writes the four rules, each
 with its own hover, pressed and disabled states, and `theme.qss()` includes
 them. A disabled primary keeps the accent on its edge, with the control fill and
@@ -24305,7 +24307,7 @@ the application's name, and the dataset's name is the button at the head of the 
 application, and remembered (`ui/palette_setting.py`). Every rule and role is palette-independent, and both palettes
 pass the contrast test. Grey's values: canvas / card / control `#141618` / `#24272C` / `#2D3137`; text primary /
 secondary / disabled `#EAECEE` / `#A1A7AF` / `#7F858D` (12.7 / 6.2 / 4.0 : 1 on a card); hairline / button edge /
-field edge `#3F444B` / `#60666E` / `#787E86` (1.5 / 2.6 / 3.7 : 1); accent `#2D8CEB` with a `#0B0D10` label (5.6 : 1);
+field edge `#3F444B` / `#6C727A` / `#787E86` (1.5 / 3.1 / 3.7 : 1); accent `#2D8CEB` with a `#0B0D10` label (5.6 : 1);
 selected `#22415E` with `#D6E6F8` text (8.3 : 1). Radii 4 for controls, 6 for cards, 10 for overlays; spacing 4, 8,
 12, 16, 24; type sizes 12, 13, 15 and 17 (and a large numeral for Home's stat tiles).
 

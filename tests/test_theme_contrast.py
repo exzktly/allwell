@@ -12,7 +12,9 @@ read the role tokens, compute each pair. The floors are the design language's
 - the label on an accent fill (the primary button) and the text of a selected item at least 4.5 : 1;
 - a destructive button's red label at least 4.5 : 1 on the control fill;
 - a field's edge at least 3.0 : 1 on a card and on the canvas — the WCAG floor for the boundary of a control
-  a person has to find.
+  a person has to find — and a button's resting edge the same, since for a secondary button it is the only
+  mark that it is a button;
+- a quiet button's label, which has no fill or edge to mark it, in the accent's text ink at 4.5 : 1.
 
 A palette that fails is named with every pair it fails, the measured ratio and the floor.
 """
@@ -35,6 +37,8 @@ FLOORS = (
     ("selected item's text", "selected_fg", ("selected",), 4.5),
     ("destructive button's label", "danger", ("control",), 4.5),
     ("field edge", "field_edge", ("card", "canvas"), 3.0),
+    ("button edge", "button_edge", ("card", "canvas"), 3.0),
+    ("quiet button label", "accent_text", SURFACES, 4.5),
 )
 
 
@@ -130,5 +134,30 @@ def test_an_unset_value_is_drawn_in_an_ink_that_meets_the_text_floor(name):
         assert ink.upper() == getattr(c, text_roles.UNSET_INK).upper()
         low = {g: round(contrast(ink, getattr(c, g)), 2) for g in SURFACES if contrast(ink, getattr(c, g)) < 4.5}
         assert not low, f"{name}: not set in {ink} falls under 4.5 : 1 on {low}"
+    finally:
+        theme.apply_theme("blue")
+
+
+@pytest.mark.parametrize("name", theme.available_themes())
+def test_a_secondary_button_s_edge_and_a_quiet_button_s_ink_are_the_measured_tokens(name):
+    """Design tracker P10. The floors above measure tokens; this reads the button rules the sheet really applies, so
+    a rule that went back to a dimmer token, or a quiet button back to the secondary ink, fails here."""
+    import re
+
+    theme.apply_theme(name)
+    try:
+        sheet, c = theme.qss(), theme.Colors
+
+        def rule(kind: str) -> str:
+            return re.search(r'QPushButton\[variant="%s"\], QToolButton\[variant="%s"\]\s*\{[^}]*\}'
+                             % (kind, kind), sheet).group(0)
+
+        edge = re.search(r"border-color:\s*(#[0-9A-Fa-f]{6})", rule("default")).group(1)
+        ink = re.search(r"[^-]color:\s*(#[0-9A-Fa-f]{6})", rule("quiet")).group(1)
+        assert edge.upper() == c.button_edge.upper()
+        assert ink.upper() == c.accent_text.upper()
+        low = {g: round(contrast(edge, getattr(c, g)), 2) for g in ("card", "canvas")
+               if contrast(edge, getattr(c, g)) < 3.0}
+        assert not low, f"{name}: a secondary button's edge {edge} is under 3 : 1 on {low}"
     finally:
         theme.apply_theme("blue")

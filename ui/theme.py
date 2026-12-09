@@ -59,7 +59,7 @@ class Colors:
     # (``tests/test_theme_contrast.py``); a button's is quieter; a hairline
     # outlines a card and divides inside one.
     hairline        = "#2A3343"   # a card's outline, dividers inside a card, painted outlines
-    button_edge     = "#3B475C"   # a button's, a menu's and a popover's resting edge
+    button_edge     = "#5C677A"   # a button's, a menu's and a popover's resting edge, at least 3 : 1 on a card
     field_edge      = "#5E6B82"   # a field's edge; also a button's edge under the pointer
     # Seams between the shell's regions (the top bar's rule, the splitter
     # handle) and the structural dividers that funnel through ``#Separator``.

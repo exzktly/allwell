@@ -4921,7 +4921,12 @@ row, holding five actions:
   plot with a color bar on that figure, and **Auto scale** clears it too. The
   Heat Map has no Color limits row: its range is set under **Display**. Settings persist across
   redraws — and across the **Screen / Publication** switch, which decides
-  colors and nothing else. **Show grid** in particular reaches the files you
+  colors and one thing more: on **Screen** a figure's title, axis labels and
+  tick labels are drawn at about six tenths of their Properties sizes (11 pt at
+  the default 18), so a plot on the page reads at the size of the page's own
+  text. **Publication**, and every figure you save, copy, file in Saved Plots
+  or send through Batch Export, carries the sizes exactly as set. Raising a size
+  in Properties raises it on Screen by the same share. **Show grid** in particular reaches the files you
   export: a figure saved, copied, filed in Saved Plots or sent through Batch
   Export carries the grid exactly as the plot on screen carries it, in the same
   dash and opacity. It did not: every capture flips the figure into the

@@ -14,10 +14,9 @@ Captions come first: each pane's caption is one line, cut short with an ellipsis
 it, measured from the text itself (:func:`caption_height`, never ``QLabel.heightForWidth``, which answers with the fixed
 height the strip last set), takes the tallest, and places the panes again so every picture starts on one line. Over the middle
 frame's caption is the editor's notice (:class:`MiddleFrame`, rows U45 and U67): what the armed tool wants next, or a question
-waiting for its Confirm, held to two lines so its words never move the pictures while it shows. It shows only while a tool is
-armed or something waits, so the pictures give up its height only then; what already happened is a toast, not a line here.
-The neighbours keep the same room empty above their captions, so the three captions and the three pictures still start on
-one line, and the strip places them again when the notice comes or goes. The strip is never smaller
+waiting for its Confirm, or with nothing armed a quiet hint of what to do next, held to two lines and always shown, so its
+words never move the pictures (row U69); what already happened is a toast, not a line here. The neighbours keep the same room
+empty above their captions, so the three captions and the three pictures still start on one line. The strip is never smaller
 than :func:`strip_compute.minimum_strip` for a middle frame ``Metrics.editor_min_frame`` on a side (row U57), and that is the
 editor window's minimum size through the body.
 
@@ -31,7 +30,7 @@ under the size the strip is held to on a 1440 x 900 screen (the numbers are besi
 
 :class:`EditorBody` places the strip, the inspector column, the lineage band and the frame bar in two columns (rows U39, U68),
 from :func:`body_rects`, which is worked out with no widget. The right column is the inspector's, and it runs the body's full
-height, as the app's Properties sidebar does: its *Jump to* line and the auto-advance switch are in the inspector's footer
+height, as the app's Properties sidebar does: its jumps and the auto-advance switch are in the inspector's footer
 (``FrameBar.jump_row``, which the editor mounts there while the inspector is open). The left column is the strip's: the strip,
 the band under it and the frame bar under that, all three one width, so the band's time axis (the slider's) runs to the
 strip's right edge. With the inspector folded the column is its fold handle alone, the strip's column takes the rest of the
@@ -102,11 +101,10 @@ class MiddleFrame(QWidget):
         lay.addWidget(caption)
         lay.addWidget(canvas, 1)
 
-    def notice_height(self, *, shown: bool | None = None) -> int:
-        """The room the notice takes over the caption: its held height (the same whatever it says) and the gap under it while it
-        shows, nothing while it is hidden (row U67). *shown* asks for the room it would take shown or hidden."""
-        shown = not self.notice.isHidden() if shown is None else shown
-        return self.notice.heightForWidth(max(self.width(), 1)) + theme.Spacing.xs if shown else 0
+    def notice_height(self) -> int:
+        """The room the notice takes over the caption: its held height (the same whatever it says, and it always shows, row
+        U69) and the gap under it."""
+        return self.notice.heightForWidth(max(self.width(), 1)) + theme.Spacing.xs
 
     def caption_height_for(self, width: int) -> int:
         return caption_height(self.caption, width)
@@ -167,7 +165,7 @@ class StripBox(QWidget):
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         """The smallest strip whose middle frame is ``Metrics.editor_min_frame`` on a side (row U57)."""
         line = self.fontMetrics().lineSpacing()
-        extra = self._parts[1].notice_height(shown=True) + line + theme.Spacing.xs     # a tool armed keeps the frame at its floor
+        extra = self._parts[1].notice_height() + line + theme.Spacing.xs
         return QSize(*strip_compute.minimum_strip(theme.Metrics.editor_min_frame, extra, theme.Spacing.sm))
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming

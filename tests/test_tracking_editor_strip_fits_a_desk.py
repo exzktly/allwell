@@ -35,12 +35,12 @@ def test_on_a_1440_by_900_desk_the_window_fits_the_screen_and_the_pictures_are_l
         hint = editor.minimumSizeHint()
         assert hint.width() <= 1440 and hint.height() <= 900
         previous, middle, following = (editor.pane(sc.PREVIOUS).view(), page.canvas, editor.pane(sc.NEXT).view())
-        # the middle frame at least 580 px square, the neighbours at least 200 (the review's budget: 624 and 204). It measures 609
-        # here, with no tool armed: the band is 122 px since the user chose 14 px rows and the time axis at the band's foot (the
-        # head line, six rows of 14, the axis); the inspector runs the window's full height with the jumps in its footer, so the
-        # frame bar is one row in the strip's column (row U68); and the notice over the middle frame is shown only while a tool
-        # is armed or something waits on Confirm (row U67), when the frame gives up the notice's height (557 here).
-        for view, least in ((middle, 580), (previous, 200), (following, 200)):
+        # the middle frame at least 560 px square, the neighbours at least 200 (the review's budget: 624 and 204). It measures 560
+        # here: the band is 122 px since the user chose 14 px rows and the time axis at the band's foot (the head line, six rows
+        # of 14, the axis); the inspector runs the window's full height with the jumps in its footer, so the frame bar is one row
+        # in the strip's column (row U68). The floor was 580, with the notice hidden while nothing was armed (610 then).
+        # U69: the notice's slot is kept (the user's choice), so the frame is 560 idle, armed and pending alike.
+        for view, least in ((middle, 560), (previous, 200), (following, 200)):
             assert view.width() >= least and view.height() >= least, (view.width(), view.height())
         # no letterbox: a 64 x 64 image in a pane that is the same size within the few pixels fitInView leaves
         for view in (previous, middle, following):
@@ -79,10 +79,10 @@ def test_with_the_inspector_folded_the_pictures_take_its_room_and_stay_square(qt
             editor.cell_inspector.set_open(False)
             qtbot.waitUntil(lambda: page.canvas.width() > opened[0], timeout=5000)
             folded = (page.canvas.width(), editor.pane(sc.NEXT).view().width())
-            # 728 on this screen with no tool armed: the strip is bound by its height even with the band folded. With the
-            # inspector folded its jumps go inline on the frame bar's one row (row U68), and the notice over the middle frame is
-            # hidden while nothing is armed or waiting (row U67); arming a tool gives the notice's height back (676 here).
-            assert folded[0] > opened[0] and folded[1] > opened[1] and folded[0] >= 700
+            # 682 on this screen: the strip is bound by its height even with the band folded. With the inspector folded its
+            # jumps go inline on the frame bar's one row (row U68). The floor was 700, with the notice hidden while nothing was
+            # armed (732 then). U69: the notice's slot is kept (the user's choice), so the frame is 682 idle and armed alike.
+            assert folded[0] > opened[0] and folded[1] > opened[1] and folded[0] >= 680
             for view in (page.canvas, editor.pane(sc.NEXT).view()):
                 assert abs(view.width() - view.height()) <= 4
             assert editor.size().toTuple() == (1368, 855)

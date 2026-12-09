@@ -18181,8 +18181,13 @@ solves so the band's last half-frame, its end marks and its scroll bar fit past 
 column the `InspectorColumn`, the body's whole height from the strip's top to the frame bar's bottom, as the Properties sidebar runs the window's height. The
 inspector ends with a footer (`CellInspector.footer()`, `FOOTER_NAME`), built as `review/features/export/properties_view.py` builds the Properties footer, which
 holds `FrameBar.jump_row` while the inspector is open: one `widgets.overflow_row.OverflowRow` line (`JUMP_ROW_NAME`) of the *Auto-advance after link*
-`ToggleSwitch` (which the `Navigator` holds) and the *Jump to* label, both kept on the line, then one button per jump; a jump that does not fit goes into the row's
-**⋯** menu, the last first, and its entry presses the same button. Each jump's text is its kind and how many cells of it the field holds (*No parent · 1*,
+`ToggleSwitch` (which the `Navigator` holds), then one button per jump, with no *Jump to* words before them, because each jump's tooltip says what it does
+("Jump to the next cell with no parent, ..."). The jumps are what the line is for, so the switch is added `overflow_first`: when the line is too narrow it is the
+first to leave for the row's **⋯** menu, where its entry is checkable and flips the same switch; only then does a jump leave, the last first, its entry pressing
+the same button. In the 280 px column (264 px inside the footer's margins) the line holds *No parent* and *No daughter* and the ⋯, and *Division* is the ⋯'s
+second entry: with the app's theme the three jumps and the ⋯ need 337 px. When `Navigator.count_jumps` writes the counts into the jumps' texts it calls
+`FrameBar.jumps_relabelled`, which fits the line again and lays it out at once, since a wider label the row has not re-measured is squeezed under its own
+width rather than sent to the ⋯. Each jump's text is its kind and how many cells of it the field holds (*No parent · 1*,
 `editor_nav_view.jump_text`, counted by `Navigator.count_jumps` once per reading of the links), and its tooltip ends with its key; the keys are not drawn beside
 the jumps. `TrackEditor._home_jumps` moves the row on `CellInspector.openChanged`: with the inspector folded it goes back to the right end of the frame bar's one
 row (`FrameBar.set_jumps_inline`), where it costs no height, and returns to the footer when the inspector opens. The rectangles come from the Qt-free
@@ -18204,15 +18209,16 @@ title stands on the middle frame's caption baseline: on every `StripBox.laidOut`
 middle frame, as wide as it (`widgets.notice.Notice`, `TrackEditor.notice()`): what the armed tool wants next (`EditorTools._prompt`, or the next step a tool sets
 with `TrackEditor.set_message`), or, when something waits on a confirmation (a Merge, a Swap, a Link that would cut a link), the question in the attention tone
 with the notice's one button, *Confirm* (`EditorTools.confirm_button`, key Enter), and the words *Esc cancels* (`editor_tools_compute.CONFIRM_WORDS`); the merge
-sentence is said there once. The notice is shown only while a tool is armed or something waits (`TrackEditor.notice_wanted`), so with nothing armed the pictures
-take its height, and `TrackEditor._show_notice` re-places the strip whenever it appears or goes. While shown it is held at two lines whatever it says
-(`Notice.set_line_limit`: a longer sentence is elided, `widgets.notice.elide_lines`, with the whole in its tooltip), so nothing under it moves when a sentence
-grows; the strip's minimum counts it, so an armed tool keeps the middle frame at its floor. What has *already happened* is a toast
+sentence is said there once. With no tool armed and nothing waiting it says, in the information tone, what to do next (`editor_view.IDLE_HINT`, *Hover a
+cell to read it, or pick a tool to edit.*: with no tool armed a click on a picture edits nothing, and hovering reads the cell in the inspector). It always shows,
+and it is held at two lines whatever it says (`Notice.set_line_limit`: a longer sentence is elided, `widgets.notice.elide_lines`, with the whole in its
+tooltip), so the middle frame and its canvas are the same rectangle idle, with a tool armed and with a question waiting, and nothing under the notice moves
+when a sentence grows or a tool is armed (`MiddleFrame.notice_height` is the notice's held height and the gap under it, which `StripBox` leaves above every
+caption). What has *already happened* is a toast
 (`TrackEditor.report`, `widgets.toast.Toast.show_message` on the editor window, `editor_header_compute.REPORT_MS`), one at a time, each replacing the last, in the
 kind that says how it went (`editor_header_compute.DONE` for a saved edit, an undo, a redo; `REFUSED` for a refusal or a click that names no cell, which also
 paints the save-state chip; `FAILED` for a write that failed, `Not saved: <reason>`; `NOTE` for the rest, such as a jump's find or a link left unmade). A test
-reads the last one from `TrackEditor.last_report()` and the toast itself from `TrackEditor.toast()`, and the notice's shown text from `notice_text()`, which is
-`None` while it is hidden. The captions over the three pictures are one line each (`ElidedLabel`, the whole in the tooltip), the middle one *Editing · 02h30m*, and their height is
+reads the last one from `TrackEditor.last_report()` and the toast itself from `TrackEditor.toast()`, and the notice's shown text from `notice_text()`. The captions over the three pictures are one line each (`ElidedLabel`, the whole in the tooltip), the middle one *Editing · 02h30m*, and their height is
 measured from their text (`editor_layout_view.caption_height`, `QFontMetrics.boundingRect`, never `QLabel.heightForWidth`, which answers the fixed height
 already set), so a long caption cannot leave the middle frame smaller after it is gone. The pictures sit on `Colors.canvas` with a one-pixel
 `Colors.hairline` edge (`editor_items_view.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
@@ -18223,9 +18229,9 @@ daughter) and which links are dropped (`strip_compute.merge_words`).
 
 **The lineage band** (`editor_lineage_view.LineageBand`, numbers in the Qt-free `editor_lineage_compute`) spans the strip's column between the strip and the
 frame bar: a head line, six rows (`VISIBLE_ROWS`) of `PITCH` (14 px) and the time axis at its foot, 122 px in all. At 1440 x 900, measured unthemed as
-`tests/test_tracking_editor_strip_fits_a_desk.py` measures it, with nothing armed the middle frame is 610 px square with the band open and 619 with it folded (bound
-by the width then; 732 with the inspector folded too), and an armed tool's notice takes 50 of it (560, 682); with the app's theme and `QT_SCALE_FACTOR=2` it is 609
-with the band open, 557 with a tool armed. The head line is the key, from the gutter's left edge: the count of
+`tests/test_tracking_editor_strip_fits_a_desk.py` measures it, the middle frame is 560 px square with the band open and 682 with the inspector and the band
+folded, the same idle, armed and with a question waiting, because the notice's slot is always kept; with the app's theme and `QT_SCALE_FACTOR=2` it is 557 with
+the inspector and the band open, 619 with the band folded, 554 with the inspector folded and 676 with both folded. The head line is the key, from the gutter's left edge: the count of
 lineages in the body text role, then each end mark the field draws and the edited ring, each with its words, `Spacing.md` apart, in `text_secondary` (`key_places`, `key_end`). The
 time axis is a hairline at the rows' foot, right over the slider, so its times label both: ticks from `time_ticks` (multiples of the smallest of
 `TICK_STEPS` giving at most five), each with its frame's time centred under it, and a small filled triangle under the previous and the next frame on
@@ -18315,7 +18321,7 @@ links flow on one line across the card under it. *Copy values* sits in a foot un
 at the right as the Properties panel's commands are, shown while a cell is on show. Every count in the summary is a `number` label at the
 right edge of its card (`CellInspector._count_row`, a row across the card), so the counts of *Cells by link state* and *Problems ahead*
 stand in one column; the problems are plain numbers, labelled in the plural (`inspector_compute.PROBLEM_WORDS`: *Cells with no parent*,
-*Cells with no daughter*, *Divisions*), because the frame bar's *Jump to* is the action that goes to them, and *Problems ahead* has the
+*Cells with no daughter*, *Divisions*), because the jumps in the inspector's footer are the action that goes to them, and *Problems ahead* has the
 reach written under its title, since a section's title is one line in the column. The cells lost from the previous frame are quiet
 buttons (`cell 7`, `InspectorLost_<label>`) that step to that cell in the previous frame (`SummaryState.lost_timepoint`).
 

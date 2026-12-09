@@ -1,10 +1,10 @@
-"""Rows U67 and U68: the editor's messages follow the app's two standards, and its inspector the side-panel standard.
+"""Rows U67 to U70: the editor's messages follow the app's two standards, and its inspector the side-panel standard.
 
 What waits on the reader (an armed tool's next step, a Merge, a Swap or a Link override waiting for *Confirm*) is the one
-``widgets.notice.Notice`` over the middle frame, shown only while a tool is armed or something waits, so the pictures give up
-its height only then. What already happened (an edit saved, refused or failed) is a ``widgets.toast.Toast`` of the kind the
-toast names for it. The inspector runs the window's height and ends with the *Jump to* row, one ``OverflowRow`` line whose
-jumps that do not fit are entries of its ⋯.
+``widgets.notice.Notice`` over the middle frame; with nothing armed it is a quiet hint of what to do next, and it always shows,
+so the pictures never move (row U69). What already happened (an edit saved, refused or failed) is a ``widgets.toast.Toast``
+of the kind the toast names for it. The inspector runs the window's height and ends with the jump row, one ``OverflowRow``
+line whose auto-advance switch is the first to leave it for the ⋯, then the last jump (row U70).
 
 Everything is driven through the real editor (``Page`` opens it through the page's *Correct tracks* menu) on J13's tracked
 field: at ``02h00m`` (index 4) cells 3 and 4 are the daughters of cell 2, cell 3 sits at pixel ``(20, 12)`` and cell 4 at
@@ -55,24 +55,59 @@ def _ink(kind: str) -> str:
                                          "neutral": "text_secondary"}[kind])).name()
 
 
-# ── U67: the notice shows only while a tool is armed or something waits ──────────────────────────────────────────────────
+# ── U67 and U69: the notice always shows; idle it is a hint, armed the tool's step, pending the question ─────────────────
 
 
-def test_idle_there_is_no_notice_and_the_pictures_take_its_height_an_armed_tool_shows_it_esc_takes_it_away(page):
-    editor, canvas = page.editor, page.canvas
-    assert editor.notice_text() is None and not editor.notice().isVisibleTo(editor)
-    idle = _rect(page, canvas)
+def _middle(page) -> tuple[QRect, QRect]:
+    """The middle frame and its canvas, in the editor's coordinates."""
+    return _rect(page, page.editor.middle_frame()), _rect(page, page.canvas)
+
+
+def test_the_notice_keeps_its_slot_idle_armed_and_pending_so_the_pictures_never_move(page):
+    """Row U69: the middle frame, its canvas and the notice are the same rectangles with nothing armed, with a tool armed and
+    with a Merge waiting on Confirm, and back after Esc."""
+    editor = page.editor
+    notice = editor.notice()
+    assert notice.isVisibleTo(editor)
+    idle, idle_notice = _middle(page), _rect(page, notice)
     page.tool("Draw")
     page.qtbot.wait(50)
     assert editor.notice_text() == "Draw: click around the edge of the new cell."
-    assert editor.notice().severity() == notices.INFORMATION and not editor.tools().confirm_button().isVisibleTo(editor)
-    armed = _rect(page, canvas)
-    room = editor.notice().height() + theme.Spacing.xs                    # the notice and the gap under it
-    assert armed.height() < idle.height() and armed.top() - idle.top() >= room // 2, (idle, armed, room)
-    assert idle.height() - armed.height() <= room, (idle, armed, room)  # the pictures gave up at most its height
+    armed = _middle(page)
+    page.key(Qt.Key_Escape)
+    page.tool("Merge")
+    page.cell(20, 12)
+    page.cell(30, 12)
+    page.qtbot.wait(50)
+    assert editor.notice().severity() == notices.ATTENTION                 # the Merge waits
+    pending, pending_notice = _middle(page), _rect(page, notice)
+    assert idle == armed == pending, (idle, armed, pending)
+    assert idle_notice == pending_notice and notice.height() > 0, (idle_notice, pending_notice)
+    page.key(Qt.Key_Escape)
     page.key(Qt.Key_Escape)
     page.qtbot.wait(50)
-    assert editor.notice_text() is None and _rect(page, canvas) == idle
+    assert _middle(page) == idle
+
+
+def test_idle_the_notice_is_a_quiet_hint_of_what_to_do_next(page):
+    """Row U69: with no tool armed and nothing waiting the notice says what to do next, in the information tone, with no
+    Confirm; Esc after a tool brings the same hint back."""
+    from review.features.tracking.editor_view import IDLE_HINT
+
+    editor = page.editor
+    assert editor.notice_text() == IDLE_HINT == "Hover a cell to read it, or pick a tool to edit."
+    assert editor.notice().severity() == notices.INFORMATION
+    assert not editor.tools().confirm_button().isVisibleTo(editor)
+    page.tool("Cut")
+    page.qtbot.wait(50)
+    assert editor.notice_text() != IDLE_HINT
+    page.key(Qt.Key_Escape)
+    page.qtbot.wait(50)
+    assert editor.tools().tool is None and editor.notice_text() == IDLE_HINT
+    assert editor.notice().severity() == notices.INFORMATION
+    # the hint is true: with no tool armed a click on a picture edits nothing and says nothing
+    page.cell(20, 12)
+    assert page.mask_ops() == [] and page.track_ops() == [] and editor.toast() is None and editor.notice_text() == IDLE_HINT
 
 
 def test_a_pending_merge_is_the_notice_with_confirm_and_the_saved_merge_is_a_success_toast(page):
@@ -139,25 +174,58 @@ def test_a_new_report_replaces_the_toast_on_show(page):
 # ── U68: the inspector's footer ───────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_inspector_footer_is_one_overflow_line_whose_hidden_jumps_are_menu_entries_that_jump(page):
+def _jumps_need(row, jumps) -> int:
+    """The row width the three jumps and the ⋯ take on one line: their widths and the row's gaps."""
+    return sum(b.sizeHint().width() for b in jumps) + row.more.sizeHint().width() + len(jumps) * row._gap
+
+
+def test_the_footer_has_no_jump_to_words_and_auto_advance_is_the_first_to_leave_its_line_for_the_menu(page):
+    """Row U70: no *Jump to* words (each jump's tooltip says what it does); when the line has room for the jumps and the ⋯
+    but not the switch, the three jumps are on it and *Auto-advance after link* is the ⋯'s one entry, which flips the same
+    switch and reads its state."""
+    editor = page.editor
+    bar, nav = editor.frame_bar(), page.tools.nav
+    row = bar.jump_row
+    assert row.parentWidget() is editor.cell_inspector.footer()
+    assert not [w for w in row.findChildren(QLabel) if w.text() == "Jump to"] and row.items()[0] is bar.auto_switch
+    jumps = [nav.jump_button(k) for k in ("no_parent", "no_daughter", "division")]
+    for b, kind in zip(jumps, ("no parent", "no daughter", "divides")):
+        assert b.toolTip().startswith("Jump to the next cell ") and kind in b.toolTip(), b.toolTip()
+    row.setFixedWidth(_jumps_need(row, jumps))                              # room for the jumps, not for the switch too
+    row.fit()
+    assert bar.jump_buttons_shown() == jumps and all(b.isVisibleTo(editor) for b in jumps)
+    assert row.hidden_items() == [bar.auto_switch] and row.more.isVisibleTo(editor)
+    assert len({_rect(page, w).center().y() for w in jumps}) == 1
+    row.menu.aboutToShow.emit()
+    entries = row.menu.actions()
+    assert [a.text() for a in entries] == ["Auto-advance after link"]
+    assert entries[0].isCheckable() and not entries[0].isChecked() and not nav.auto_advance
+    entries[0].trigger()
+    assert bar.auto_switch.isChecked() and nav.auto_advance
+    row.menu.aboutToShow.emit()
+    assert [a.isChecked() for a in row.menu.actions()] == [True]             # the entry reads the switch's state
+    row.menu.actions()[0].trigger()
+    assert not nav.auto_advance
+
+
+def test_in_the_280_px_column_the_switch_leaves_first_then_the_last_jump_and_its_entry_jumps(page):
+    """Row U70, measured: the 280 px column's footer line (264 px inside its margins) holds two of the three jumps and the ⋯;
+    the switch is the first item in the ⋯, then *Division*, whose entry presses the same jump. The three jumps and the ⋯ need
+    more than the line has (``_jumps_need``), which is the part of the row that waits on the user."""
     editor = page.editor
     bar, nav = editor.frame_bar(), page.tools.nav
     row = bar.jump_row
     row.fit()
     footer = editor.cell_inspector.footer()
-    assert row.parentWidget() is footer and _rect(page, footer).width() == 280
-    tops = {_rect(page, w).center().y() for w in [bar.auto_switch, *bar.jump_buttons_shown()]}
-    assert len(tops) == 1 and row.height() == row.sizeHint().height()      # one line
+    assert _rect(page, footer).width() == 280
     jumps = [nav.jump_button(k) for k in ("no_parent", "no_daughter", "division")]
-    hidden = [b for b in jumps if b in row.hidden_items()]
-    assert hidden and hidden == jumps[len(jumps) - len(hidden):]           # the last leave first
-    assert row.more.isVisibleTo(editor)
-    assert _rect(page, row.more).right() <= _rect(page, footer).right()   # nothing runs past the column
+    assert _jumps_need(row, jumps) > row.width()
+    assert bar.jump_buttons_shown() == jumps[:2]
+    for b in (*jumps[:2], row.more):
+        assert _rect(page, footer).contains(_rect(page, b)), (b.text(), _rect(page, b), _rect(page, footer))
     row.menu.aboutToShow.emit()
     entries = {a.text(): a for a in row.menu.actions()}
-    assert set(entries) == {b.text() for b in hidden}
-    division = nav.jump_button("division")
-    assert division in hidden                                              # Division is last: the first to leave the line
-    entries[division.text()].trigger()                                     # the ⋯ entry presses the same jump
+    assert list(entries) == ["Auto-advance after link", jumps[2].text()]   # the switch first, then the last jump
+    entries[jumps[2].text()].trigger()                                       # the ⋯ entry presses the same jump
     page.qtbot.waitUntil(lambda: nav.focus is not None, timeout=10000)
     assert nav.focus == (TP[7], 3)                                         # from 02h00m the next division: 3 divides at 03h30m

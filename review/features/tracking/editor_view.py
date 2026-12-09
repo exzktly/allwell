@@ -28,10 +28,12 @@ interior gaps put back (``editor_compute.field_timepoints``): a frame whose segm
 whichever pane shows it as a labelled blank, ``No segmentation at 03h00m`` (``strip_compute.no_mask_words``), and marked on the
 lineage band, so stepping from 02h30m never lands on 03h30m as if the two were one frame apart.
 
-**The notice** over the middle frame (row U45, ``widgets.notice.Notice`` held to two lines) says what the armed tool wants next,
-why an edit was not saved, and every question waiting for an answer (a Merge, a Swap, a Link that would break a link), with the
-notice's one *Confirm* (Enter) and the words "Esc cancels". It is in the information tone, the attention tone while a question
-waits and the failure tone for a refusal; a sentence longer than its two lines is cut short and given whole as its tooltip.
+**The notice** over the middle frame (rows U45, U67, U69: ``widgets.notice.Notice`` held to two lines) says what the armed tool
+wants next and every question waiting for an answer (a Merge, a Swap, a Link that would break a link), with the notice's one
+*Confirm* (Enter) and the words "Esc cancels"; with nothing armed it says what to do next (:data:`IDLE_HINT`). It always shows,
+so the pictures never move when a tool is armed. It is in the information tone, the attention tone while a question waits; a
+sentence longer than its two lines is cut short and given whole as its tooltip. What already happened (an edit saved, refused or
+failed) is a toast (:meth:`TrackEditor.report`).
 
 **Keys** reach the editor wherever the focus is in its window (``editor_keys_view``, row U55), and Esc never closes it (row U53).
 
@@ -112,6 +114,10 @@ NOTICE_NAME = "TrackEditorNotice"
 MIDDLE_BLANK_NAME = "TrackEditorMiddleBlank"
 #: The notice's lines: always this tall, whatever it says (row U45).
 NOTICE_LINES = 2
+#: What the notice says with no tool armed and nothing waiting (row U69): what the editor offers next. With no tool armed a
+#: click on a picture does nothing and a drag pans it; hovering a cell reads it in the cell inspector, and the toolbar's tools
+#: edit.
+IDLE_HINT = "Hover a cell to read it, or pick a tool to edit."
 ENTRY_KEY = "_tr_viewer_edit_btn"
 ENTRY_TEXT = "Edit in All-Well…"
 ENTRY_TIP = "Open this field in the editor, at this frame"
@@ -443,7 +449,7 @@ class TrackEditor(QDialog):
         self._notice.setObjectName(NOTICE_NAME)
         self._notice.set_line_limit(NOTICE_LINES)
         self._notice.set_action_visible(False)
-        self._notice.hide()                           # shown only while a tool is armed or a question waits (row U67)
+        self._notice.setMessage("", IDLE_HINT)       # it always shows, so the pictures never move (row U69)
         self._note = QLabel("", self)
         self._note.setWordWrap(True)
         self._note.setProperty("textRole", "help")
@@ -524,7 +530,7 @@ class TrackEditor(QDialog):
         self._band.openChanged.connect(self._home_legend)
         self._legend.setVisible(not inspector.is_open())
         inspector.openChanged.connect(lambda shown: self._legend.setVisible(not shown))
-        # The Jump to row: in the inspector's footer while it is open, at the frame bar's end while it is folded (row U68).
+        # The jump row: in the inspector's footer while it is open, at the frame bar's end while it is folded (row U68).
         self._home_jumps(inspector.is_open())
         inspector.openChanged.connect(self._home_jumps)
         self._rubber = _RubberBand(self)
@@ -596,34 +602,28 @@ class TrackEditor(QDialog):
         """The notice over the middle frame (rows U45, U67)."""
         return self._notice
 
-    def notice_text(self) -> str | None:
-        """What the notice says while it shows, else ``None``."""
-        return self._notice.shown_text() if self._notice.isVisibleTo(self) else None
+    def notice_text(self) -> str:
+        """What the notice says: the armed tool's step, the question that waits, or :data:`IDLE_HINT` (row U69)."""
+        return self._notice.shown_text()
 
     def notice_waiting(self, waiting: bool) -> None:
         """A question waits for its *Confirm* (``True``) or none does: the notice offers its button and takes its tone."""
         self._notice.set_action_visible(waiting)
         self._show_notice()
 
-    def notice_wanted(self) -> bool:
-        """Whether the notice shows: while a tool is armed or a question waits (row U67)."""
-        tools = getattr(self, "_tools", None)
-        return tools is not None and (tools.tool is not None or tools.waiting())
-
     def _show_notice(self) -> None:
+        """Put the notice's words and tone (rows U67, U69): a question waiting is the attention tone; an armed tool's step, or
+        with nothing armed the idle hint, the information tone. The notice is always shown and always two lines tall, so its
+        words never move the pictures."""
         tools = getattr(self, "_tools", None)
-        wanted = self.notice_wanted()
-        if wanted:
-            waiting = tools.waiting()
-            severity = notices.ATTENTION if waiting else notices.INFORMATION
-            if self._notice.severity() != severity:
-                self._notice.setSeverity(severity)
-            self._notice.setMessage("", self._prompt or tools._prompt())
-        else:
+        armed = tools is not None and (tools.tool is not None or tools.waiting())
+        waiting = armed and tools.waiting()
+        severity = notices.ATTENTION if waiting else notices.INFORMATION
+        if self._notice.severity() != severity:
+            self._notice.setSeverity(severity)
+        if not armed:
             self._prompt = ""
-        if self._notice.isHidden() == wanted:
-            self._notice.setVisible(wanted)
-            self._strip.relayout()                   # the pictures take the notice's height back, or give it up
+        self._notice.setMessage("", (self._prompt or tools._prompt()) if armed else IDLE_HINT)
 
     def merge_sentence(self) -> str:
         """What a Merge waiting for its confirmation does, from the links as they are: the cells it merges, into which, and
@@ -651,6 +651,10 @@ class TrackEditor(QDialog):
     def strip(self) -> StripBox:
         return self._strip
 
+    def middle_frame(self) -> MiddleFrame:
+        """The frame being edited: the notice, its caption and the canvas, one under another."""
+        return self._middle
+
     def legend(self) -> EditorLegend:
         """The key to the outline colors as one caption line, shown while the cell inspector is folded (row U47)."""
         return self._legend
@@ -666,7 +670,7 @@ class TrackEditor(QDialog):
         self._legend.setVisible(self.legend_wanted())
 
     def _home_jumps(self, inspector_open: bool) -> None:
-        """The *Jump to* row's place (row U68): the inspector's footer while the inspector is open, the frame bar's line while it
+        """The jump row's place (row U68): the inspector's footer while the inspector is open, the frame bar's line while it
         is folded, so the jumps are always on show."""
         inspector, bar = self.cell_inspector, self._frame_bar
         if inspector_open:

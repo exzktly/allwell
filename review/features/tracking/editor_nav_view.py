@@ -97,6 +97,7 @@ class Navigator:
             count = len(psc.problem_cells(kind, links, editor._bounds, timepoints, editor.fov)) if editor.fov else 0
             button.setText(jump_text(kind, count))
             button.setToolTip(f"{JUMP_TIPS[kind]} {count} in this field. Key: {JUMP_DIGITS[kind]}.")
+        editor.frame_bar().jumps_relabelled()
 
     def auto_advance_button(self):
         return self._auto

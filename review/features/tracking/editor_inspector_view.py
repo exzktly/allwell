@@ -44,8 +44,8 @@ handle on its left edge, ``editor_layout_view.InspectorColumn``, not from a butt
 panel's own label / value grid (``widgets.collapsible_section.dock_grid``: a ``Metrics.dock_label_w`` label column, each row as
 tall as a Properties row's field, ``control_row_height``); a link to a relative is a quiet button, each row's label above its
 links, which flow on one line across the card; and *Copy values* sits in a foot under the scrolling sections, at the right, in the ``OverflowRow`` the
-Properties panel's own commands sit in. Under it, the column's last line is its footer, which the editor lends its *Jump to*
-row (the auto-advance switch, the words, the three jumps, one ``OverflowRow`` line, row U68: :meth:`CellInspector.set_footer_row`),
+Properties panel's own commands sit in. Under it, the column's last line is its footer, which the editor lends its jump
+row (the three jumps and the auto-advance switch, one ``OverflowRow`` line, rows U68, U70: :meth:`CellInspector.set_footer_row`),
 so the column runs the window's height and ends with its commands, as the Properties sidebar does. A section a person folds stays folded while the
 page is rebuilt for the next cell.
 
@@ -195,7 +195,7 @@ class CellInspector(QWidget):
         self._copy.setToolTip(COPY_TIP)
         self._foot.add(self._copy, keep=True)
         root.addWidget(self._foot)
-        # The footer line the editor lends its *Jump to* row to while the column is open (row U68): last, at the panel's foot,
+        # The footer line the editor lends its jump row to while the column is open (row U68): last, at the panel's foot,
         # as the Properties sidebar's commands are.
         self._footer = QWidget(self)
         self._footer.setObjectName(FOOTER_NAME)
@@ -238,7 +238,7 @@ class CellInspector(QWidget):
         self._footer.setVisible(self._open and self._footer_row is not None)
 
     def set_footer_row(self, row: QWidget) -> None:
-        """Put *row* (the editor's *Jump to* line) at the column's foot, under *Copy values* (row U68)."""
+        """Put *row* (the editor's jump row) at the column's foot, under *Copy values* (row U68)."""
         if self._footer_row is row:
             return
         self._footer_row = row
@@ -256,7 +256,7 @@ class CellInspector(QWidget):
         return row
 
     def footer(self) -> QWidget:
-        """The line at the column's foot the editor's *Jump to* row is lent to."""
+        """The line at the column's foot the editor's jump row is lent to."""
         return self._footer
 
     def set_title_baseline(self, y: float) -> None:

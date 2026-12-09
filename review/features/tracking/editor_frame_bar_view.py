@@ -12,12 +12,14 @@ scroll bar beyond it, so the field's last frame is drawn whole and never under t
 The step buttons' tooltips name their keys, ← and →, which step the frame wherever the keyboard focus is in the window
 (``editor_keys_view``).
 
-What is not the axis is :attr:`FrameBar.jump_row`: the **Auto-advance after link** switch, the words *Jump to* and the three
-**jump** buttons, on one line, a shared ``widgets.overflow_row.OverflowRow`` (row U68). Each jump is a button naming its kind and
-how many cells of that kind the field holds (``No parent · 3``), with its key (``1``, ``2``, ``3``) at the end of its tooltip,
-never in its label, where ``(1)`` read as a count (row U56); the editor draws no key box beside a button (row U44). The switch
-and the words stay on the line; a jump that does not fit goes into the row's ⋯ menu, last first, the menu entry pressing the
-same button. The row sits in the cell inspector's footer while the inspector is open, as the Properties sidebar keeps its
+What is not the axis is :attr:`FrameBar.jump_row`: the **Auto-advance after link** switch and the three **jump** buttons, on
+one line, a shared ``widgets.overflow_row.OverflowRow`` (rows U68, U70). Each jump is a button naming its kind and how many
+cells of that kind the field holds (``No parent · 3``); its tooltip says what it does ("Jump to the next cell with no parent,
+...") and ends with its key (``1``, ``2``, ``3``), never in its label, where ``(1)`` read as a count (row U56), so the line
+needs no *Jump to* words before the jumps; the editor draws no key box beside a button (row U44). The jumps are what the line
+is for, so when the row has no room for everything the switch is the first to leave it for the ⋯ (``overflow_first``), its
+entry a checkable one that flips the same switch; a jump leaves only if even the jumps alone do not fit, last first, its
+entry pressing the same button. The row sits in the cell inspector's footer while the inspector is open, as the Properties sidebar keeps its
 commands in its footer (the editor's body moves it there, ``editor_layout_view.EditorBody``), and at the right end of this
 row (:meth:`FrameBar.set_jumps_inline`) while the inspector is folded or absent, so the jumps are never out of sight. It is
 one widget moved whole, with one button per jump.
@@ -42,10 +44,8 @@ from widgets.styled_slider import StyledSlider
 from widgets.toggle_switch import ToggleSwitch
 
 FRAME_BAR_NAME = "TrackEditorFrameBar"
-#: The one line of the auto-advance switch, *Jump to* and the jumps (an ``OverflowRow``), placed by the editor's body.
+#: The one line of the auto-advance switch and the jumps (an ``OverflowRow``), placed by the editor's body.
 JUMP_ROW_NAME = "TrackEditorJumpRow"
-#: The words before the jumps.
-JUMP_LABEL_TEXT = "Jump to"
 
 
 def readout_words(index: int, count: int, timepoint: str | None = None) -> str:
@@ -88,10 +88,8 @@ class FrameBar(QWidget):
         self.jump_row = OverflowRow(self)
         self.jump_row.setObjectName(JUMP_ROW_NAME)
         self.auto_switch = ToggleSwitch("Auto-advance after link", self.jump_row)
-        self._jump_label = text_roles.field_label(JUMP_LABEL_TEXT, self.jump_row)
-        # The switch and the words stay on the line; the jumps, added after them, leave it for the ⋯ when it is too narrow.
-        self.jump_row.add(self.auto_switch, keep=True)
-        self.jump_row.add(self._jump_label, keep=True)
+        # The jumps, added after it, keep the line; the switch is the first to leave it for the ⋯ when it is too narrow (U70).
+        self.jump_row.add(self.auto_switch, overflow_first=True)
         self._inline: bool | None = None
         self.set_jumps_inline(True)
 
@@ -168,10 +166,17 @@ class FrameBar(QWidget):
         self.jump_row.add(button)
         return button
 
+    def jumps_relabelled(self) -> None:
+        """The jumps' texts changed (their counts were written): decide again which fit on the line, since a wider label
+        that is not re-measured is squeezed below its own width rather than sent to the ⋯. The line is laid out at once, so
+        no turn of the event loop shows a jump narrower than its text."""
+        self.jump_row.fit()
+        self.jump_row.layout().activate()
+
     def jump_buttons_shown(self) -> list:
         """The jump buttons on the line now, in order (the others are in the row's ⋯)."""
         hidden = self.jump_row.hidden_items()
-        return [w for w in self.jump_row.items() if w not in (self.auto_switch, self._jump_label) and w not in hidden]
+        return [w for w in self.jump_row.items() if w is not self.auto_switch and w not in hidden]
 
     # ── the frame ───────────────────────────────────────────────────────────────────────────────────────────
 

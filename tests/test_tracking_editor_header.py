@@ -161,12 +161,12 @@ def test_the_frame_bar_is_one_row_of_step_buttons_readout_and_slider_and_its_jum
     row = [bar.back_button, bar.forward_button, bar.findChild(QLabel), bar.slider]
     lefts = [w.geometry().left() for w in row]
     assert lefts == sorted(lefts) and len({w.geometry().center().y() // 4 for w in row}) <= 2
-    # the switch, the words and the jumps (``jump_row``) are one OverflowRow line in the open inspector's footer (row U68)
+    # the switch and the jumps (``jump_row``) are one OverflowRow line in the open inspector's footer (rows U68, U70)
     jumps = bar.jump_row
     assert isinstance(jumps, OverflowRow) and not bar.jumps_inline()
     assert jumps.parentWidget() is page.editor.cell_inspector.footer()
-    assert jumps.items()[:2] == [bar.auto_switch, jumps.findChild(QLabel)] and jumps.findChild(QLabel).text() == "Jump to"
-    assert jumps.items()[2:] == [page.tools.nav.jump_button(k) for k in ("no_parent", "no_daughter", "division")]
+    assert jumps.items()[0] is bar.auto_switch and jumps.findChild(QLabel) is None
+    assert jumps.items()[1:] == [page.tools.nav.jump_button(k) for k in ("no_parent", "no_daughter", "division")]
     assert [page.tools.nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
         "No parent · 1", "No daughter · 3", "Division · 2"]
     bar.forward_button.click()

@@ -39,6 +39,14 @@ def _inks(widget) -> set[str]:
     return {QColor(image.pixel(x, y)).name().upper() for x in range(image.width()) for y in range(image.height())}
 
 
+def _swatch_inks(button) -> set[str]:
+    """Every opaque color of *button*'s swatch icon, as ``#RRGGBB``: the icon alone, so the anti-aliased text of a grey
+    label cannot pass for the grey Linked swatch."""
+    image = button.icon().pixmap(button.iconSize()).toImage()
+    return {QColor(image.pixel(x, y)).name().upper() for x in range(image.width()) for y in range(image.height())
+            if QColor.fromRgba(image.pixel(x, y)).alpha() > 0}
+
+
 def _right_edge(widget, host) -> int:
     """Where *widget*'s rectangle ends, in *host*'s coordinates."""
     return widget.mapTo(host, QPoint(widget.width(), 0)).x()
@@ -87,7 +95,7 @@ def test_by_track_the_rows_carry_no_swatch_and_the_track_line_keys_the_picture_a
     rig.key(Qt.Key_T)                                                 # outlines by track
     rig.qtbot.waitUntil(lambda: getattr(rig.inspector.state(), "by_track", False), timeout=10000)
     for state in states.STATES:
-        assert link_ink(state).upper() not in _inks(rig.inspector.button(view.COUNT_PREFIX + state))
+        assert link_ink(state).upper() not in _swatch_inks(rig.inspector.button(view.COUNT_PREFIX + state))
     key = rig.inspector.findChild(QWidget, view.KEY_PREFIX + lc.TRACK)
     assert key is not None, "by track, the summary names no track line"
     assert "Color is the track" in [lab.text() for lab in key.findChildren(QLabel)]
@@ -99,7 +107,7 @@ def test_by_track_the_rows_carry_no_swatch_and_the_track_line_keys_the_picture_a
     rig.qtbot.waitUntil(lambda: not any(e.kind == lc.PEEK for e in rig.inspector.state().extras), timeout=10000)
     rig.key(Qt.Key_T)
     rig.qtbot.waitUntil(lambda: not rig.inspector.state().by_track, timeout=10000)
-    assert link_ink(states.NEITHER).upper() in _inks(rig.inspector.button(view.COUNT_PREFIX + states.NEITHER))
+    assert link_ink(states.NEITHER).upper() in _swatch_inks(rig.inspector.button(view.COUNT_PREFIX + states.NEITHER))
 
 
 def test_a_lost_cell_is_a_quiet_button_drawn_with_the_ghosts_dashed_swatch(rig):

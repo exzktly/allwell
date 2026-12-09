@@ -160,7 +160,7 @@ def _addresses(op: object, fov: str, timepoint: str) -> bool:
     )
 
 
-def _filename_parameters(out_dir: Path, well: str, schema: object, sep: object) -> tuple[object, object]:
+def filename_parameters(out_dir: Path, well: str, schema: object, sep: object) -> tuple[object, object]:
     """*schema* and *sep*, each falling back to the well's record (what its digests were made with)."""
     if schema is not None and sep is not None:
         return schema, sep
@@ -211,7 +211,7 @@ def effective_frame(
     checksum: str | None = None
     archive = archive_path(out_dir, well)
     if archive is not None:
-        schema, sep = _filename_parameters(out_dir, well, schema, sep)
+        schema, sep = filename_parameters(out_dir, well, schema, sep)
         try:
             entry = frame_index(archive, schema=schema, sep=sep).get((normalize_fov(fov), str(timepoint)))
         except tt.TrackError as err:

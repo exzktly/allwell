@@ -67,12 +67,11 @@ def _same_token(a: object, b: object) -> bool:
     return normalize_numeric_token(a) == normalize_numeric_token(b)
 
 
-def remeasure_field_frame(out_dir: Path, in_dir: Path | None, well: str, fov: str, timepoint: str, labels,
-                          wanted) -> rc.RemeasureResult:
-    """Re-measure the labels *wanted* of one field-frame whose effective label image is *labels*.
+def _corrected_frames(out_dir: Path, in_dir: Path | None, well: str, fov: str, timepoint: str):
+    """``(settings, nuclear path, corrected nuclear frame, corrected fluor frames)`` of one field-frame, or a refusal.
 
-    Reads the settings and the raw frames itself and never raises for a state a dataset can legitimately be in: every
-    such state is the result's ``refusal``.
+    Reads the settings and the raw frames of ``in/<WELL>.zip`` and corrects them as the run did; never raises for a
+    state a dataset can legitimately be in: every such state is the :class:`~remeasure_compute.RemeasureResult` returned.
     """
     try:
         settings = rc.settings_from_pipeline_info(read_pipeline_info(out_dir))
@@ -102,9 +101,38 @@ def remeasure_field_frame(out_dir: Path, in_dir: Path | None, well: str, fov: st
                     return rc.refused(f"{path.name} is {image.shape} but the nuclear frame is {nir_raw.shape}")
                 fluor_raws.append(image)
         nir_corr, fluor_tophat = rc.correct_frames(nir_raw, fluor_raws, settings, nuc)
-        return rc.remeasure(labels, wanted, nir_corr=nir_corr, fluor_tophat=fluor_tophat, nuclear_path=nuc,
-                            settings=settings)
+        return settings, nuc, nir_corr, fluor_tophat
     except rc.RemeasureRefused as exc:
         return rc.refused(exc.reason)
     except (OSError, ValueError, KeyError) as exc:
         return rc.refused(f"the raw images of {well} could not be read ({type(exc).__name__}: {exc})")
+
+
+def remeasure_field_frame(out_dir: Path, in_dir: Path | None, well: str, fov: str, timepoint: str, labels,
+                          wanted) -> rc.RemeasureResult:
+    """Re-measure the labels *wanted* of one field-frame whose effective label image is *labels*.
+
+    Reads the settings and the raw frames itself and never raises for a state a dataset can legitimately be in: every
+    such state is the result's ``refusal``.
+    """
+    return remeasure_field_frame_images(out_dir, in_dir, well, fov, timepoint, [(labels, wanted)])[0]
+
+
+def remeasure_field_frame_images(out_dir: Path, in_dir: Path | None, well: str, fov: str, timepoint: str,
+                                 images) -> list[rc.RemeasureResult]:
+    """:func:`remeasure_field_frame` for several ``(label image, wanted labels)`` pairs of the same field-frame, reading and
+    correcting the raw frames once. One result per pair, in order; a refusal is returned for every pair."""
+    frames = _corrected_frames(out_dir, in_dir, well, fov, timepoint)
+    if isinstance(frames, rc.RemeasureResult):
+        return [frames for _ in images]
+    settings, nuc, nir_corr, fluor_tophat = frames
+    out = []
+    for labels, wanted in images:
+        try:
+            out.append(rc.remeasure(labels, wanted, nir_corr=nir_corr, fluor_tophat=fluor_tophat, nuclear_path=nuc,
+                                    settings=settings))
+        except rc.RemeasureRefused as exc:
+            out.append(rc.refused(exc.reason))
+        except (OSError, ValueError, KeyError) as exc:
+            out.append(rc.refused(f"the raw images of {well} could not be read ({type(exc).__name__}: {exc})"))
+    return out

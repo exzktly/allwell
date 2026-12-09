@@ -54,7 +54,8 @@ from review.features.tracking._roundtrip_controller import pick_target
 from review.features.tracking.editor_strip_view import NeighbourPane
 from review.features.tracking.editor_tools_view import EditorTools
 from review.features.tracking import link_state_compute as states
-from review.features.tracking.viewer_view import link_ink, make_legend, popup_channels
+from review.features.tracking.editor_legend_view import EditorLegend
+from review.features.tracking.viewer_view import link_ink, popup_channels
 from ui import buttons, theme
 
 log = logging.getLogger(__name__)
@@ -424,15 +425,15 @@ class TrackEditor(QDialog):
         self._readout.setWordWrap(True)
         self._readout.setProperty("textRole", "help")
         lay.addWidget(self._readout)
-        self._legend = make_legend(self)
+        self._legend = EditorLegend(self)
         lay.addWidget(self._legend)
         mode = QWidget(self)
         mode_row = QHBoxLayout(mode)
         mode_row.setContentsMargins(0, 0, 0, 0)
-        self._colour_button = buttons.mode_tool("Colour by track (T)", mode)
+        self._colour_button = buttons.mode_tool("Color by track (T)", mode)
         self._colour_button.setObjectName(COLOUR_BUTTON_NAME)
-        self._colour_button.setToolTip("Outline every cell in the colour of its track, the same colour in all three frames, "
-                                       "instead of the link-state colours. Key: T. Hold P to see the previous frame's outlines "
+        self._colour_button.setToolTip("Outline every cell in the color of its track, the same color in all three frames, "
+                                       "instead of the link-state colors. Key: T. Hold P to see the previous frame's outlines "
                                        "on this frame.")
         self._colour_button.toggled.connect(self.set_colour_by_track)
         self._mode_label = QLabel("", mode)
@@ -808,6 +809,7 @@ class TrackEditor(QDialog):
             return
         self._by_track = on
         self._sync_mode_label()
+        self._legend.set_mode(self._by_track, self._peek)
         mask, tp = self.mask(), self.shown_timepoint()
         if mask is not None and tp is not None:
             ink_state, ink_of = self._scheme(mask, tp)
@@ -888,13 +890,14 @@ class TrackEditor(QDialog):
     def set_peek(self, on: bool) -> None:
         """Lay the previous frame's outlines over the middle frame while *on* (``PEEK_KEY`` is held)."""
         self._peek = bool(on)
+        self._legend.set_mode(self._by_track, self._peek)
         self._show_onion()
 
     def _show_onion(self) -> None:
         mask, previous = self.mask(), self._previous_mask
         self._onion_rgba = None
         if self._peek and mask is not None and previous is not None:
-            self._onion_rgba = overlay_compute.onion_outline(previous, mask.shape, theme.Colors.accent2)
+            self._onion_rgba = overlay_compute.onion_outline(previous, mask.shape, theme.Colors.peek_outline)
         self._onion_item.setPixmap(QPixmap() if self._onion_rgba is None else _pixmap(self._onion_rgba))
 
     # ── the Link tool's rubber band (row U14) ───────────────────────────────────────────────────────────────

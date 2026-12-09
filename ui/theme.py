@@ -270,6 +270,12 @@ class Colors:
     track_no_parent    = "#00E5FF"
     track_no_daughter  = "#FFE640"
     track_no_parent_no_daughter = "#B040FF"
+    # The editor's hold-to-peek overlay (the previous frame's outlines laid over the frame being edited): white, a neutral
+    # that no link-state ink, the pick accent, the success green or the warning amber is, measured CIEDE2000 >= 14 from
+    # each of them under normal vision, the four red/green simulations and tritanopia, and >= 3:1 against black, the ground
+    # the picture is drawn on (``tests/test_tracking_peek_ink.py``). It was ``accent2``, a violet within a few units of the
+    # "no parent and no daughter" violet.
+    peek_outline      = "#FFFFFF"
     focused_cell      = "#FFE640"
     # The highlighted saved cells on the per-cell Scatter: solid points over a
     # faded cloud. Cyan, apart from the focused yellow and the khaki the same

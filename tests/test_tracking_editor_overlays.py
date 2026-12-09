@@ -27,7 +27,8 @@ from ui import theme
 
 pytest.importorskip("tifffile")
 
-ACCENT2 = theme.Colors.accent2.upper()
+ACCENT2 = theme.Colors.accent2.upper()   # the old peek ink; see PEEK for the one in use
+PEEK = theme.Colors.peek_outline.upper()
 WARN = theme.Colors.warn.upper()
 SUCCESS = theme.Colors.success.upper()
 PALETTE = [c.upper() for c in theme.Colors.trace]
@@ -392,8 +393,8 @@ def test_the_previous_frames_outlines_are_on_the_middle_frame_while_p_is_held_an
     assert editor.onion_outline_at(26, 10) is None and not editor.peeking()
     page.qtbot.keyPress(page.canvas, Qt.Key_P)
     assert editor.peeking()
-    assert editor.onion_outline_at(26, 10) == (ACCENT2, oc.ONION_ALPHA)       # cell 2's bottom-left corner at 01h30m, where 02h00m has no cell
-    assert editor.onion_outline_at(42, 42) == (ACCENT2, oc.ONION_ALPHA)       # and the lost cell 9's
+    assert editor.onion_outline_at(26, 10) == (PEEK, oc.ONION_ALPHA)       # cell 2's bottom-left corner at 01h30m, where 02h00m has no cell
+    assert editor.onion_outline_at(42, 42) == (PEEK, oc.ONION_ALPHA)       # and the lost cell 9's
     assert editor.onion_outline_at(24, 12) is None                            # outlines only
     assert editor.outline_ink_at(26, 10) is None and editor.outline_ink_at(6, 14) == theme.Colors.cell_outline.upper()
     assert not editor._onion_item.pixmap().isNull()
@@ -411,7 +412,7 @@ def test_the_overlay_follows_a_step_made_while_the_key_is_held_and_has_no_effect
     page.key(Qt.Key_Right)
     _shown(page.qtbot, page.editor, TP[5])
     assert page.editor.peeking()
-    assert page.editor.onion_outline_at(18, 10) == (ACCENT2, oc.ONION_ALPHA)  # cell 3 of 02h00m is the previous frame's now
+    assert page.editor.onion_outline_at(18, 10) == (PEEK, oc.ONION_ALPHA)  # cell 3 of 02h00m is the previous frame's now
     assert page.editor.onion_outline_at(26, 10) is None                       # and cell 2 of 01h30m is not
     page.qtbot.keyRelease(page.canvas, Qt.Key_P)
     assert page.editor.onion_outline_at(18, 10) is None

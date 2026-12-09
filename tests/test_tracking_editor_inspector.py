@@ -189,10 +189,10 @@ def test_the_track_chips_go_to_the_first_and_last_cell_of_the_cells_track(rig):
 # ── U30: what is measured ───────────────────────────────────────────────────────────────────────────────────
 
 CELL_3_AT_7 = {                                                      # GFP mean 100 + 10 * 7 + 3 = 173; cell 3 is not on the border
-    "Area (px)": "25", "GFP mean intensity": "173", "GFP total intensity": "4325", "DAPI mean intensity": "50",
-    "Solidity": "0.903", "Shape centroid row": "20", "Shape centroid col": "12", "Shape circularity": "0.785",
-    "Region area (px)": "33", "Touches border": "no", "Edge focus": "1.8", "GFP smFISH count": "13",
-    "GFP max intensity": "183", "GFP min intensity": "163", "GFP std intensity": "2.5",
+    "Area (px)": "25", "GFP mean intensity": "173.0", "GFP total intensity": "4325", "DAPI mean intensity": "50.0",
+    "Solidity": "0.903", "Shape centroid row": "20.0", "Shape centroid col": "12.0", "Shape circularity": "0.785",
+    "Region area (px)": "33", "Touches border": "no", "Edge focus": "1.800", "GFP smFISH count": "13",
+    "GFP max intensity": "183.0", "GFP min intensity": "163.0", "GFP std intensity": "2.5",
 }
 
 
@@ -252,7 +252,7 @@ def test_a_reshaped_cell_shows_its_re_measured_area_not_the_one_in_the_file(rig,
     assert measured["area_px"] == 36.0                               # the new outline's pixels, measured by the pipeline's own code
     assert dict((m.name, m.value) for m in cell.measures)["Area (px)"] == "36"
     assert rig.inspector.value_text("Area (px)") == "36"
-    assert rig.inspector.value_text("GFP mean intensity") == ic.format_number(measured["gfp_mean_intensity"])
+    assert rig.inspector.value_text("GFP mean intensity") == ic.format_number(measured["gfp_mean_intensity"], ic.decimals_for("gfp_mean_intensity"))
     assert cell.status == (ic.RESHAPED,)
     cached = get_rows(rig.ctx, "A01")
     row = cached[(cached["fov"].astype(str).map(normalize_fov) == normalize_fov("001")) & (cached["timepoint"] == TP[5]) & (cached["nucleus_id"] == 8)].iloc[0]

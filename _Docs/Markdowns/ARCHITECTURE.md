@@ -18294,7 +18294,10 @@ whether they are saved), `CellState` (identity, lineage as `Chip`s, the measurem
 cell as `EditLine`s) and `PairState` (Swap: each cell's parent now and after; Merge: both areas and the merged area). `_inspector_reads.py`
 holds the one read, `read_frame_rows`, which loads the effective rows of one field-frame and lays the mask plan's own measurements
 (`MaskPlan.measured`) over them, so a reshaped or created cell shows the area it was re-measured at whether or not the row cache has been
-re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A value that was
+re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A measured value is
+written to the decimals of its column, never of the number (`inspector_compute.decimals_for`, `format_number`): pixel counts,
+summed intensities and spot counts whole, ratios of 0 to 1 and the orientation to three decimals, every other value (a mean, a spread,
+a centroid, a length) to a tenth, so the two centroids of a cell read `11.0` and `430.0` rather than `11` and `430.0`. A value that was
 not measured reads `not measured`, never `0`, with the projector's reason (`unmeasured`, `shortfalls`, `neighbours_unmeasured`) in its tooltip
 and written under the figures. `editor_inspector_view.py::CellInspector` builds the widget from a state (`show_summary`, `show_cell`,
 `show_pair`, or `show_state`) and emits `jump_requested(timepoint, label)`, `summary_requested()` and `undo_requested(edit key)`.

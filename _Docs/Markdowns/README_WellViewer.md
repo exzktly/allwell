@@ -8369,7 +8369,7 @@ its parent and daughters and the start and end of its track as buttons that step
 analysis wrote them for the cell as it is now (a cell you redrew shows the area of its new outline; a value that was not measured says *not
 measured*, with the reason when there is one, and is never shown as 0; per-channel maximum, minimum and standard deviation are under a fold);
 whether the cell is edited, created, reshaped or removed; and the edits you made to it in this window, each with an **Undo** link that withdraws that edit
-alone. **Copy values**, at the foot of the column, puts them on the clipboard. Values are right-aligned so their digits line up, and a section you
+alone. **Copy values**, at the foot of the column, puts them on the clipboard. Values are right-aligned so their digits line up, and each is written to the same decimals on every cell (areas and totals whole, ratios such as circularity to three places, everything else, centroids included, to a tenth), and a section you
 fold says on its header what it holds (*track 6*, *12 values*). With nothing picked it shows the frame, headed *This frame*: how many cells are in each link state, each
 row with its color's square (press the state's name to go to the first of them, **Next** for the others, **Frame summary** to come back); the cells
 lost since the previous frame, under *Lost after 01h30m* (the previous frame's time), each a button (*cell 7*, with the ghost's dashed square) that steps back to that cell; how many cells with no parent,

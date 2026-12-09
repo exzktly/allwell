@@ -242,12 +242,33 @@ def as_number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def format_number(value: float) -> str:
-    """A measurement as shown: a whole number plainly, 100 and over to a tenth, anything smaller to three significant
-    figures (``212``, ``41.2``, ``0.94``)."""
-    if float(value).is_integer():
-        return str(int(value))
-    return f"{value:.1f}" if abs(value) >= 100 else f"{value:.3g}"
+#: Decimals a measurement is shown to, chosen by its column and never by the number (row U76), so every value of one kind
+#: reads alike on every cell: ``11.0`` beside ``430.0`` for a centroid, never ``11`` beside ``430.0``. Pixel counts and
+#: summed intensities are whole numbers; a ratio of 0 to 1 (and an angle in radians) to three decimals; everything else
+#: (a mean, a spread, a coordinate, a length) to a tenth.
+WHOLE, TENTH, THOUSANDTH = 0, 1, 3
+#: Columns that count pixels or spots, or sum a channel over the cell: whole numbers.
+WHOLE_COLUMNS = (AREA, REGION_AREA, "shape_area")
+WHOLE_SUFFIXES = (TOTAL, SMFISH_SUFFIX)
+#: Words in a column's name that make it a ratio or an angle: three decimals.
+RATIO_WORDS = ("solidity", "circularity", "eccentricity", "extent", "orientation", "focus", "ratio", "roundness")
+
+
+def decimals_for(column: str) -> int:
+    """How many decimals *column*'s values are shown to (see :data:`WHOLE`)."""
+    name = str(column).lower()
+    if name in WHOLE_COLUMNS or name.endswith(WHOLE_SUFFIXES):
+        return WHOLE
+    if any(word in name for word in RATIO_WORDS):
+        return THOUSANDTH
+    return TENTH
+
+
+def format_number(value: float, decimals: int = TENTH) -> str:
+    """A measurement as shown: to *decimals* places, the same for every value of its column (:func:`decimals_for`), so a
+    whole number is ``11.0`` in a column shown to a tenth, never ``11`` (``212``, ``41.2``, ``0.940``)."""
+    text = f"{float(value):.{int(decimals)}f}"
+    return "0" if decimals == WHOLE and text == "-0" else text
 
 
 def _words(column: str) -> str:
@@ -265,7 +286,7 @@ def _measure(name: str, column: str, row: Mapping, reasons: Mapping[str, str], *
         return Measure(name, NOT_MEASURED, reasons.get(column) or reasons.get("*", ""))
     if flag:
         return Measure(name, YES if number else NO)
-    return Measure(name, format_number(number))
+    return Measure(name, format_number(number, decimals_for(column)))
 
 
 def measures_of(row: Mapping | None, reasons: Mapping[str, str] | None = None) -> tuple[tuple[Measure, ...], tuple[Measure, ...]]:
@@ -555,14 +576,14 @@ def build_pair(
     for k, label in enumerate(labels):
         row = None if rows is None else rows.rows.get(int(label))
         area = as_number(None if row is None else row.get(AREA))
-        shown = NOT_MEASURED if area is None else format_number(area)
+        shown = NOT_MEASURED if area is None else format_number(area, WHOLE)
         columns.append(PairColumn(
             label=int(label), track_id=tracks.get((str(timepoint), int(label))), link_state=link_states.get(int(label), states.NEITHER),
             area=shown, parent_now=_parent_words(parents[k]),
             parent_after=_parent_words(after[k]) if mode == tc.SWAP else ""))
     merged = ""
     if mode == tc.MERGE:
-        merged = format_number(float(merged_pixels))
+        merged = format_number(float(merged_pixels), WHOLE)
         names = f"{', '.join(str(v) for v in labels[:-1])} and {labels[-1]}"
         sentence = f"Merging makes cells {names} one cell, {labels[0]}, of {merged} px, with no parent and no daughter."
     return PairState(mode, str(timepoint), tuple(columns), merged, sentence)

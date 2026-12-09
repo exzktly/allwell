@@ -22,7 +22,7 @@ from ui import theme
 
 pytest.importorskip("tifffile")
 
-PLUM = theme.Colors.track_division.upper()
+MAGENTA = theme.Colors.track_division.upper()
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def rig(qtbot, tmp_path):
 def _inked(editor, mask: np.ndarray) -> set[int]:
     """The labels whose outline pixels in the middle frame are drawn in the division ink, read off the drawn outline image."""
     rgba = editor._rgba
-    hit = (rgba[..., 3] > 0) & np.all(rgba[..., :3] == np.array([int(PLUM[i:i + 2], 16) for i in (1, 3, 5)]), axis=-1)
+    hit = (rgba[..., 3] > 0) & np.all(rgba[..., :3] == np.array([int(MAGENTA[i:i + 2], 16) for i in (1, 3, 5)]), axis=-1)
     return {int(v) for v in np.unique(mask[hit]) if v}
 
 
@@ -49,14 +49,14 @@ def test_the_mother_where_she_divides_and_her_daughters_where_they_appear_are_dr
     assert _divided(rig.editor) == expected
     assert _inked(rig.editor, mask) == expected
     for label in rig.editor.id_texts():
-        assert (rig.editor.id_ink(label) == PLUM) is (label in expected), label
+        assert (rig.editor.id_ink(label) == MAGENTA) is (label in expected), label
 
 
 def test_the_previous_frame_draws_the_mother_in_the_division_ink(rig):
     rig.goto(4)
     pane_at(rig, sc.PREVIOUS, TP[3])
     pane = rig.editor.pane(sc.PREVIOUS)
-    assert pane.outline_at(22, 10)[0] == PLUM                        # cell 2's top-left outline pixel at 01h30m
+    assert pane.outline_at(22, 10)[0] == MAGENTA                        # cell 2's top-left outline pixel at 01h30m
     rows, cols = np.nonzero(pane.mask() == 1)
     assert pane.outline_at(int(rows.min()), int(cols.min()))[0] == theme.Colors.track_linked.upper()
 

@@ -282,12 +282,14 @@ class Colors:
     track_no_daughter  = "#C40014"
     track_no_parent_no_daughter = "#B040FF"
     # A division (``link_state_compute.DIVISION``): the mother in the frame where she divides and her daughters in the
-    # frame they appear, a plum. The hue space left by the four inks above, the peek white, the ghost's amber, the pick
-    # accent, the success green and the focused yellow (in every theme) is narrow: a search of the RGB cube for the color
-    # furthest from all of them under normal vision, the four red/green simulations and tritanopia found this, CIEDE2000
-    # >= 20.1 from each, chroma 53, and 3.12:1 against black, the weakest of the five inks but over the 3:1 bar
-    # (``tests/test_tracking_link_inks_are_colour_blind_safe.py``).
-    track_division    = "#98347C"
+    # frame they appear, a magenta. It is the lightest magenta that keeps every bar of
+    # ``tests/test_tracking_link_inks_are_colour_blind_safe.py``: 3.44:1 against black, CIEDE2000 >= 18.2 from the four
+    # inks above, the peek white, the ghost's amber, the pick accent, the success green and the focused yellow (in every
+    # theme) under normal vision, the four red/green simulations and tritanopia, and chroma 56. The room is narrow because a
+    # lighter magenta closes on the grey Linked and the grey theme's accent under deuteranopia and on the violet under
+    # protanopia: a search of the RGB cube found no magenta of 3.5:1 or more that stays 18 from all of them, and the best at
+    # 4.5:1 comes within 13.5 of the violet.
+    track_division    = "#A23884"
     # The editor's hold-to-peek overlay (the previous frame's outlines laid over the frame being edited): white, a neutral
     # that no link-state ink, the pick accent, the success green or the warning amber is, measured CIEDE2000 >= 14 from
     # each of them under normal vision, the four red/green simulations and tritanopia, and >= 3:1 against black, the ground

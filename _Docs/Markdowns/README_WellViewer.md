@@ -8338,11 +8338,11 @@ inspector. A linked cell, the usual case, is outlined in a quiet grey, so the th
 | No parent (cyan) | No cell in the timepoint before links to this one, and it is not at the field's first timepoint |
 | No daughter (red) | No cell in the timepoint after links to this one, and it is not at the field's last timepoint |
 | No parent, no daughter (purple) | Both: an isolated cell in the middle of the field |
-| Division (plum) | The cell divides into two cells in the timepoint after it (the mother, in the frame where she divides), or is one of the two cells a division gave (each daughter, in the frame it appears). A mother with no parent, or a daughter with no daughter, is shown in that problem color instead |
+| Division (magenta) | The cell divides into two cells in the timepoint after it (the mother, in the frame where she divides), or is one of the two cells a division gave (each daughter, in the frame it appears). A mother with no parent, or a daughter with no daughter, is shown in that problem color instead |
 
 The first timepoint of a field is never "no parent" and the last is never "no daughter", because there is nothing before or after
 them. The track viewer outlines its cell in the same colours, and the lineage band draws each cell's stretch of its branch in its cell's color. They follow whatever
-the cause: the tracker's own result, a link you cut, a cell you erased or drew; cutting one daughter from her mother leaves no division, so all three lose the plum. The words are on the legend and the cards as well,
+the cause: the tracker's own result, a link you cut, a cell you erased or drew; cutting one daughter from her mother leaves no division, so all three lose the magenta. The words are on the legend and the cards as well,
 so the colour is never the only signal.
 
 **The tools.** One is active at a time; its key arms it, and pressing the key again disarms it. Each tool's tooltip says what to click.

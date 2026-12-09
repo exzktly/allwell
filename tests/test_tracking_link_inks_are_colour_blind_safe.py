@@ -10,8 +10,9 @@ words in the legend and on the cell's card carry the state as well, so this is t
 Linked is the healthy majority of every frame, so it is a quiet neutral and the three problem states are saturated (row U41,
 the user's choice): measured as CIELAB chroma. Linked and no daughter are also held apart from what else the editor draws
 over a frame (the peek white, the ghost's amber, the pick accent, the success green) and from the app's focused-cell yellow,
-which ``track_no_daughter`` used to share, in every theme; so is the division's plum, which has the narrowest room of the
-five (CIEDE2000 20.1 at its worst, 3.12:1 on black).
+which ``track_no_daughter`` used to share, in every theme; so is the division's magenta, which has the narrowest room of the
+five. It is the lightest magenta that keeps every bar here (row U80: CIEDE2000 18.2 at its worst, 3.44:1 on black), so
+:data:`DIVISION_CONTRAST` holds it at that lightness: the plum it replaced was 3.12:1.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ INKS = ("track_linked", "track_no_parent", "track_no_daughter", "track_no_parent
 SATURATED_INKS = INKS[1:]       # the problem states and the division
 MIN_APART = 18.0          # measured worst pair: 22.0 (track_linked against the violet)
 MIN_CONTRAST = 3.0        # measured weakest: track_no_daughter, 3.36
+DIVISION_CONTRAST = 3.4   # row U80: the division's magenta measures 3.44; the plum before it, #98347C, 3.12
 GROUNDS = {"black": "#000000"}      # a crop is windowed to its 1st-99.9th percentile, so its background is dark; no ink can read on every grey
 #: What else is drawn over a frame in the editor, and the app's focused-cell mark.
 STRIP = ("peek_outline", "warn", "accent", "success", "focused_cell")
@@ -60,6 +62,13 @@ def test_every_pair_of_outlines_stays_apart(vision):
 def test_every_outline_reads_on_the_crop_s_ground(ground):
     weak = {n: round(contrast(_hex(n), GROUNDS[ground]), 2) for n in INKS if contrast(_hex(n), GROUNDS[ground]) < MIN_CONTRAST}
     assert not weak, f"under {MIN_CONTRAST}:1 on {ground}: {weak}"
+
+
+def test_the_division_is_the_lighter_magenta():
+    """Row U80: the plum read dark on a dark frame (3.12:1); the division is as light as the bars above allow."""
+    ink = _hex("track_division")
+    assert contrast(ink, GROUNDS["black"]) >= DIVISION_CONTRAST, f"track_division {ink}: {contrast(ink, GROUNDS['black']):.2f}:1"
+    assert contrast("#98347C", GROUNDS["black"]) < DIVISION_CONTRAST
 
 
 def test_linked_is_a_quiet_neutral_and_every_problem_state_is_saturated():

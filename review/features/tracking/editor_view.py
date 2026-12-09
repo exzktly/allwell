@@ -522,8 +522,6 @@ class TrackEditor(QDialog):
         self._inspector.handle.set_open(inspector.is_open())
         self._inspector.handle.toggled.connect(self._on_inspector_toggle)
         inspector.openChanged.connect(self._inspector.handle.set_open)
-        # The inspector's title on the middle frame's caption line (row U49), kept there as the strip lays itself out.
-        self._strip.laidOut.connect(self._align_inspector_title)
         # The key to the outline colors while the inspector is folded: on the band's head line after the band's own key, or in
         # the frame bar's row while the band is folded.
         self._home_legend(self._band.is_open())
@@ -750,21 +748,6 @@ class TrackEditor(QDialog):
     def _set_note(self, text: str) -> None:
         self._note.setText(text)
         self._note.setVisible(bool(text))
-
-    def caption_baseline(self) -> int:
-        """The baseline of the middle frame's caption, in the body's coordinates."""
-        caption = self._current_caption
-        metrics = caption.fontMetrics()
-        top = caption.mapTo(self._body, QPoint(0, 0)).y()
-        return top + max((caption.height() - metrics.height()) // 2, 0) + metrics.ascent()
-
-    def _align_inspector_title(self) -> None:
-        inspector = getattr(self, "cell_inspector", None)
-        slot = self._inspector.slot
-        # only while it sits in the slot: the strip is laid out again while the inspector is being moved out of it
-        if inspector is not None and inspector.parentWidget() is slot:
-            top = slot.mapTo(self._body, QPoint(0, inspector.y())).y()
-            inspector.set_title_baseline(self.caption_baseline() - top)
 
     def _on_inspector_toggle(self, shown: bool) -> None:
         """The inspector's fold handle: the inspector folds or opens (its own persisted choice), or, with no inspector in the column,

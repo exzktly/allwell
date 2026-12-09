@@ -18205,8 +18205,8 @@ cell inspector's frame summary while the inspector is open, and while it is fold
 (`TrackEditor.legend()`), on the lineage band's head line after the band's own key (below, *The key to the colors*). The inspector column is `TrackEditor.inspector_slot()`: the editor attaches `editor_inspector_view.attach_inspector` there, the column takes the
 inspector's own width (280 px open, none folded) beside its fold handle (`InspectorColumn.handle`, a `FoldHandle` `Spacing.sm` wide on the inspector's left edge, standing in the gap between the strip and the inspector so the band keeps its width either way, the
 whole column while it is folded), and the handle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both directions. The inspector's
-title stands on the middle frame's caption baseline: on every `StripBox.laidOut` the editor hands `CellInspector.set_title_baseline` the caption's baseline
-(`TrackEditor.caption_baseline`). **The notice, the toasts and the captions.** The editor follows the app's two standards for a message. What is *pending* is said in its one notice over the
+title starts at the column's top, under the header's own `Spacing.sm` margin, in every state: it is not lowered to the strip's caption line, which on a real
+field left an empty band of about 90 px over it whenever the notice sat over the middle frame. **The notice, the toasts and the captions.** The editor follows the app's two standards for a message. What is *pending* is said in its one notice over the
 middle frame, as wide as it (`widgets.notice.Notice`, `TrackEditor.notice()`): what the armed tool wants next (`EditorTools._prompt`, or the next step a tool sets
 with `TrackEditor.set_message`), or, when something waits on a confirmation (a Merge, a Swap, a Link that would cut a link), the question in the attention tone
 with the notice's one button, *Confirm* (`EditorTools.confirm_button`, key Enter), and the words *Esc cancels* (`editor_tools_compute.CONFIRM_WORDS`); the merge

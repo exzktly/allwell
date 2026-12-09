@@ -29,6 +29,8 @@ from ui import theme
 
 #: The z of an id pill: above the outlines, below the onion skin, the ghosts and the rings.
 Z_ID = 16.0
+#: The z of the picture's edge: above the picture and every outline, below the pills, the onion skin and the rings.
+Z_EDGE = 15.0
 
 
 def set_sampling(items: Iterable[QGraphicsPixmapItem], scale: float) -> None:
@@ -57,6 +59,25 @@ def _cosmetic(ink: str, style: Qt.PenStyle = Qt.SolidLine) -> QPen:
     pen.setWidthF(theme.Spacing.xs / 2)
     pen.setStyle(style)
     return pen
+
+
+class ImageEdge(QGraphicsRectItem):
+    """A one-pixel hairline around the picture (``Colors.hairline``, cosmetic: one screen pixel at any zoom) so the image has an
+    edge of its own against the canvas it is shown on, whatever it holds at its borders."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        pen = QPen(QColor(theme.Colors.hairline))
+        pen.setCosmetic(True)
+        pen.setWidth(theme.Metrics.hairline)
+        self.setPen(pen)
+        self.setBrush(Qt.NoBrush)
+        self.setZValue(Z_EDGE)
+
+    def set_frame(self, width: float, height: float) -> None:
+        """Surround a picture *width* x *height* (``0`` x ``0``: no picture, no edge)."""
+        self.setRect(QRectF(0.0, 0.0, width, height))
+        self.setVisible(width > 0 and height > 0)
 
 
 class IdPill(QGraphicsRectItem):

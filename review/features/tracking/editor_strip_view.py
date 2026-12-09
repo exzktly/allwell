@@ -55,7 +55,7 @@ class NeighbourCanvas(QGraphicsView):
 
     def __init__(self, scene: QGraphicsScene, parent=None) -> None:
         super().__init__(scene, parent)
-        self.setBackgroundBrush(QColor(theme.Colors.control))
+        self.setBackgroundBrush(QColor(theme.Colors.canvas))
         self.setFrameShape(QGraphicsView.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -129,6 +129,8 @@ class NeighbourPane(QWidget):
         for z, item in enumerate((self._picture, self._dim, self._outlines, self._proposal, self._pointed)):
             item.setZValue(z)
             self._scene.addItem(item)
+        self._edge = items.ImageEdge()
+        self._scene.addItem(self._edge)
         self._cut = items.DashedOutline(theme.Colors.warn, 3.5)          # the link a waiting override would cut, dashed on screen
         self._scene.addItem(self._cut)
         self._sampled = (self._picture, self._dim, self._outlines, self._proposal, self._pointed)
@@ -219,6 +221,7 @@ class NeighbourPane(QWidget):
         self._owners, self._goes_to, self._marks, self._proposal_rgba = {}, {}, strip_compute.PaneMarks(), None
         self._proposal.setPixmap(QPixmap())
         self._cut.set_region(None)
+        self._edge.set_frame(0, 0)
         self._picture.setPixmap(QPixmap())
         self._dim.setPixmap(QPixmap())
         self._outlines.setPixmap(QPixmap())
@@ -241,6 +244,7 @@ class NeighbourPane(QWidget):
         self._timepoint, self._mask, self._shown = frame.timepoint, mask, tuple(shown)
         height, width = mask.shape
         self._scene.setSceneRect(QRectF(0, 0, width, height))
+        self._edge.set_frame(width, height)
         if frame.grey is not None and frame.grey.shape == mask.shape:
             grey = np.ascontiguousarray(frame.grey)
             self._picture.setPixmap(QPixmap.fromImage(QImage(grey.data, width, height, width, QImage.Format_Grayscale8).copy()))

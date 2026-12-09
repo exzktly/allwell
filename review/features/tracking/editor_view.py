@@ -147,7 +147,7 @@ class _Canvas(QGraphicsView):
         self._panning = False
         self.setMouseTracking(True)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
-        self.setBackgroundBrush(QColor(theme.Colors.control))
+        self.setBackgroundBrush(QColor(theme.Colors.canvas))     # the ground the picture is shown on, not a button's fill
         self.setFrameShape(QGraphicsView.NoFrame)
         self.setFocusPolicy(Qt.StrongFocus)
         self.fitted = True
@@ -384,6 +384,8 @@ class TrackEditor(QDialog):
         self._outlines = QGraphicsPixmapItem()
         self._scene.addItem(self._picture)
         self._scene.addItem(self._outlines)
+        self._edge = items.ImageEdge()
+        self._scene.addItem(self._edge)
         self._focus_ring = items.RingItem(theme.Colors.accent, _Z_FOCUS)       # the cell the strip is reading, ringed
         self._scene.addItem(self._focus_ring)
         self._onion_item = QGraphicsPixmapItem()
@@ -705,6 +707,7 @@ class TrackEditor(QDialog):
             self._picture.setPixmap(QPixmap())
             self._outlines.setPixmap(QPixmap())
             self._scene.setSceneRect(QRectF())
+            self._edge.set_frame(0, 0)
             self._readout.setText("")
             self._note.setText(NO_LABELS)
             self._show_neighbours(around or {})
@@ -712,6 +715,7 @@ class TrackEditor(QDialog):
             return
         height, width = mask.shape
         self._scene.setSceneRect(QRectF(0, 0, width, height))
+        self._edge.set_frame(width, height)
         if frame.grey is not None and frame.grey.shape == mask.shape:
             grey = np.ascontiguousarray(frame.grey)
             self._picture.setPixmap(QPixmap.fromImage(QImage(grey.data, width, height, width, QImage.Format_Grayscale8).copy()))

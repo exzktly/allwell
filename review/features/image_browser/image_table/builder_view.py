@@ -670,7 +670,10 @@ def _set_fill(sw: ColorMark, fill) -> None:
 
 
 def _grip() -> QLabel:
-    g = QLabel("⣿")
+    """The drag handle: the drawn grip icon, not a braille character standing in for one (design tracker P4)."""
+    g = QLabel()
+    size = max(10, round(g.fontMetrics().height() * 0.9))
+    g.setPixmap(icons.make_pixmap("grip-vertical", theme.Colors.text_secondary, size, g.devicePixelRatioF()))
     g.setObjectName("ITBGrip")
     g.setAttribute(Qt.WA_TransparentForMouseEvents, True)
     return g
@@ -1150,7 +1153,7 @@ def _refresh_shape(ctx, spec) -> None:
             parts.append(_ROOT_LABEL[ax.root])
         if ax.channels:
             names = ",".join(c.channel for c in ax.channels)
-            parts.append(("⧉[" if ax.overlay else "[") + names + "]")
+            parts.append(("overlay [" if ax.overlay else "[") + names + "]")
         return " › ".join(parts)
 
     r, c = axis_txt(spec.rows), axis_txt(spec.cols)
@@ -1273,7 +1276,7 @@ def _overlay_toggle(ctx, ax) -> QWidget:
     sep.setProperty("on", "false" if ax.overlay else "true")
     ovl = buttons.tool_button(seg)
     ovl.setObjectName("ITBSeg")
-    ovl.setText("⧉ Overlay")
+    ovl.setText("Overlay")
     ovl.setCursor(Qt.PointingHandCursor)
     ovl.setProperty("on", "true" if ax.overlay else "false")
     ovl.setProperty("ov", "true")

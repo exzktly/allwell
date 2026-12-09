@@ -224,6 +224,9 @@ _GLYPHS: dict[str, str] = {
                       '<rect x="6" y="4" width="4" height="16" rx="1"/>'),
     # Lucide "menu" — phone layout's navigator button: shows the pane's left
     # panel (sections, well plate, run form) in place of its content.
+    # Lucide "grip-vertical" — the handle on a chip that can be dragged (Image Table's shelf).
+    "grip-vertical": ('<circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/>'
+                      '<circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>'),
     "menu":          ('<line x1="4" y1="6" x2="20" y2="6"/>'
                       '<line x1="4" y1="12" x2="20" y2="12"/>'
                       '<line x1="4" y1="18" x2="20" y2="18"/>'),

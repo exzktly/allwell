@@ -57,7 +57,7 @@ PROPER = {
     # The standalone runner's window ("Well Viewer", review/runtime_app.py ``main``): the product's earlier name.
     "Viewer",
 }
-GLYPHS = set("✎✕▶⇄■⏸＋↻✓✗⚠ℹ")
+GLYPHS = set("✎✕▶⇄■⏸＋↻✓✗⚠ℹ⣿⧉")      # ⣿ a drag grip, ⧉ an overlay: Image Table's, until P4
 
 
 def _page_names() -> tuple[str, ...]:
@@ -208,7 +208,10 @@ def find(_path: str, tree: ast.Module):
         named = [constants[n.id] for n in ast.walk(call.args[at]) if isinstance(n, ast.Name) and n.id in constants]
         for s in strings_in(call.args[at]) + named:
             found = breaches(s.value)
-            if found and not (taker in _TEXT_TAKERS and not any(ch.isalpha() for ch in s.value)):
+            # A lone sign in a label can be text (× between two fields); a character of GLYPHS never is: a QLabel
+            # holding only a drag grip's ⣿ is an icon written as a character (tracker row P4).
+            if found and not (taker in _TEXT_TAKERS and not any(ch.isalpha() for ch in s.value)
+                              and not GLYPHS & set(s.value)):
                 yield s
         # An f-string's words are not known until it runs, but its marks are: "✓ {n} saved" carries a glyph.
         for f in (n for n in ast.walk(call.args[at]) if isinstance(n, ast.JoinedStr)):

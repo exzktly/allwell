@@ -6273,6 +6273,12 @@ DESIGN_GUARD_CASES = {
                                    "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
                                    'def fraction_title(key):\n    return "Fraction of Cells Above Threshold"\n',
                                    'def fraction_title(key):\n    return "Fraction of cells above threshold"\n'),
+    # A label holding nothing but a glyph standing in for an icon: the lone-sign exemption for a "×" between two
+    # fields once let a drag grip's braille ⣿ through (tracker row P4). The clean side is that "×", which is text.
+    "sentence_case_lone_glyph_label": ("tests.test_labels_are_sentence_case",
+                                       "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
+                                       'def grip():\n    return QLabel("⣿")\n',
+                                       'def times():\n    return QLabel("×")\n'),
     "sentence_case_default": ("tests.test_labels_are_sentence_case",
                               "test_labels_are_written_in_sentence_case_without_colons_or_glyphs",
                               'def build(p, text="Start The Run"):\n    return buttons.primary(text, p)\n',

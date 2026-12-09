@@ -163,7 +163,7 @@ def test_the_cell_browser_count_updates_when_the_edit_is_saved(qtbot, world):
 
     ctx = _page(qtbot, world, "Cell Browser")
     st = ctx.runtime.cell_browser.state
-    st.cells = [SimpleNamespace(well=WELL, fov="001", tp_token="00h00m", nucleus_id="2")]
+    st.cells = [SimpleNamespace(well=WELL, fov="001", tp_token="00h00m", timepoint_h=0.0, nucleus_id="2")]
     st.n_matched, st.loaded = 1, 1
     C._update_count(ctx)
     label = ctx.widgets.get("_cell_browser_count_label")

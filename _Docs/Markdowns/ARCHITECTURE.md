@@ -5123,6 +5123,9 @@ with `render=False`), so it never needs a drawn table; Generate's handler
 flushes the pending shelf edit first in both modes. Three modules, split by the
 feature naming scheme:
 
+* `image_table/_outlines.py` — the answer to a saved or withdrawn mask edit (`image_table.refresh_outlines`, and the
+  activation hook that draws a grid left stale while its page was not showing); see *Track corrections, and the one
+  write path*.
 * `image_table/_output_controls.py` — the Output row as specs: a SEGMENTED
   *Output* and four movie settings visible only in Movie (frames per second,
   format, cell size, the time label), bound to `ImageTableState.output` and

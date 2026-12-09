@@ -116,7 +116,7 @@ def test_a_grid_that_is_not_showing_is_drawn_when_its_page_is_activated(qtbot, d
 
 
 def test_an_image_table_never_generated_or_showing_another_well_is_left_alone(qtbot, ds, monkeypatch):
-    from review.features.image_browser.image_table import controller as it
+    from review.features.image_browser.image_table import _outlines as it
 
     ctx = _image_table(qtbot, ds, monkeypatch, showing=True)
     calls: list[int] = []

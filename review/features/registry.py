@@ -228,8 +228,11 @@ def _activate_image_table(ctx) -> None:
         builder_refresh,
     )
     from review.features.image_browser.image_table.controller import (
-        image_table_redraw_if_stale, image_table_refresh_empty_state,
-        image_table_refresh_picker, image_table_repopulate_dropdowns,
+        image_table_refresh_empty_state, image_table_refresh_picker,
+        image_table_repopulate_dropdowns,
+    )
+    from review.features.image_browser.image_table._outlines import (
+        image_table_redraw_if_stale,
     )
     image_table_repopulate_dropdowns(ctx)
     image_table_refresh_picker(ctx)
@@ -641,7 +644,7 @@ def _svc_cell_browser_redraw_outlines():
 
 
 def _svc_image_table_refresh_outlines():
-    from review.features.image_browser.image_table.controller import (
+    from review.features.image_browser.image_table._outlines import (
         image_table_refresh_outlines,
     )
     return image_table_refresh_outlines

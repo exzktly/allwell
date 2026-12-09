@@ -7200,7 +7200,7 @@ def test_the_tracking_strand_scan_names_a_module_only_the_feature_imports_and_cl
     from tests.test_track_feature_removable import stranded_by_the_removal
 
     sources = [
-        ("review/features/tracking/controller.py", parse_text("from review.domain import lonely, shared\n", "c")),
+        ("review/data/track_join.py", parse_text("from review.domain import lonely, shared\n", "c")),
         ("review/domain/lonely.py", parse_text("X = 1\n", "l")),
         ("review/domain/shared.py", parse_text("Y = 2\n", "s")),
         ("review/data/data_loading.py", parse_text("from review.domain import shared\n", "d")),

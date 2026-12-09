@@ -8291,13 +8291,19 @@ is always in the menu.
 **What you see.** The whole field, one frame at a time: step with the slider or the Left and Right keys, zoom with the mouse wheel.
 
 **The three-frame strip.** The window shows the frame before the one you are editing on its left and the frame after it on its right, with the frame you
-edit, larger, in the middle. Zoom (the wheel, over any of the three) and scrolling move all three together, and stepping moves the whole strip. Hover a cell, or
+edit, larger, in the middle (the three are one fifth, three fifths and one fifth of the width). Zoom (the wheel, over any of the three), scrolling and **dragging the middle frame with the mouse** move all three together, and stepping moves the whole strip. A press that moves less than the system's drag distance (about 10 pixels) is still a click, so a tool's click lands where the button went down; a longer one pans. Hover a cell, or
 pick one, and its **parent is outlined in the previous frame** and its **daughter or daughters in the next**, in the blue highlight colour with their numbers;
-every other cell in those frames is dimmed. What is outlined follows your saved corrections: cut a link and the outline goes, restore it and it comes back. At
+every other cell in those frames is darkened in the picture itself, so the relatives are the brightest cells there. What is outlined follows your saved corrections: cut a link and the outline goes, restore it and it comes back. At
 the first or last frame the missing side says *No earlier frame* or *No later frame*. The side frames are for reading: clicking a cell in one with Draw, Redraw,
 Erase cell, Merge, Cut or Remove from tracks does nothing but say so under the toolbar. They are only for **Link**: with Link armed, click a cell in the middle frame,
 then click its parent in the previous frame, or its daughter in the next, to save the link without stepping (stepping to an earlier frame and clicking the parent still
-works). The window is wider than before to hold the strip, and is available only in desk layout.
+works). **Link** also draws a line from the picked cell to the pointer, across into the other frame, and outlines in green the cell a click there would link
+(the line goes on Esc, another tool, stepping, or zooming). A cell of the previous frame that **no cell of this frame continues** is drawn in this frame as a
+**dashed amber outline with a ?** at its old place (a ghost of a lost cell): with Link armed and a cell picked, click the ghost to make that cell the picked
+cell's parent. A ghost is only a picture; no other tool can pick it. **Colour by track** (the button under the legend, or **T**) outlines every cell in the colour
+of its track, the same in all three frames, instead of the link-state colours; the line beside the button says which colouring is on, and the choice lasts until the
+window is closed. **Hold P** to see the previous frame's outlines in violet on the middle frame; let go and they go. The window is wider than before to hold the strip,
+and is available only in desk layout.
 Every cell is outlined and carries its label number, and the outline is coloured by its link state, with a legend and the state
 in words when you hover a cell:
 
@@ -8321,7 +8327,7 @@ so the colour is never the only signal.
 | Redraw | R | Click a cell, then click around its new edge. The cell keeps its label and its links |
 | Erase cell | E | Remove a cell's pixels from the label image. The raw image is untouched |
 | Merge | M | Click two or more cells, then press the **Merge** button or Enter (**Cancel** drops it). The first cell clicked keeps its label, and the merged cell starts with no parent and no daughter until you link it; each other one leaves the tracks, and the daughters of every cell merged start tracks of their own, because a track has one parent |
-| Link | L | Click a cell, step to an earlier frame (the choice is kept), then click its parent |
+| Link | L | Click a cell, then click its parent in the previous frame beside it (or its daughter in the next), or the dashed ghost of a lost cell in the middle frame; or step to an earlier frame (the choice is kept) and click its parent there |
 | Cut | C | Cut a cell's link to its parent |
 | Remove from tracks | X | Take a cell out of the tracks. Its pixels stay and its daughters start tracks of their own |
 

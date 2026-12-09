@@ -18107,16 +18107,16 @@ mask are read together off the GUI thread (`core.worker_bridge.run_off_thread`),
 effective mask. Without the raw frames the outlines are drawn on an empty field and a note says so. The pure half is
 `editor_compute.py` (outline pixels, inks, centres, stepping).
 
-**The strip.** The window shows three frames side by side: the frame before, the frame being edited (the larger, four of the six shares of the width) and
+**The strip.** The window shows three frames side by side: the frame before, the frame being edited (the larger, three of the five shares of the width: `strip_compute.STRETCH` is 1 : 3 : 1) and
 the frame after. The middle frame is the `_Canvas` every tool works on; the other two are `editor_strip_view.py::NeighbourPane`s, each a caption over a
 stack of a read-only `QGraphicsView` and a labelled blank (`strip_compute.BLANKS`: *No earlier frame* / *No later frame*, shown instead of a picture where the
 field has no frame on that side, and `NO_MASK` where a frame has no label image). The window is 0.95 of the screen's available width (`strip_compute.window_size`)
-so the middle frame is wider than the lone frame was; it is desk only like the rest of the editor. The one worker that reads the frame on show
+so each pane has room (at 1440 x 900 the panes measure 267 | 802 | 267 px); it is desk only like the rest of the editor. The one worker that reads the frame on show
 (`_start_load`) reads the neighbours too, reusing frames it already holds (`_frames`, dropped by `refresh`, `set_field` and `dataset_changed`), so stepping
 reads one new frame; a neighbour that cannot be read is a blank pane and a log line, never a lost middle frame. **What is outlined** is decided in the
 Qt-free `strip_compute.py`: for the cell being read (the tools' picked cell on this frame, `EditorTools.selected_label`, else the cell under the pointer) the
 previous pane outlines its parent and the next pane its daughters, in the accent ink with their ids, and every other cell of a neighbour is drawn dimmed
-(`DIM_ALPHA`). The links are the field's **effective** table (`TrackEditor._links`, the saved corrections applied, the table `cell_states` is built from),
+(`DIM_ALPHA`) and its picture darkened by a black veil over its pixels (`overlay_compute.dim_veil`, leaving `DIM_BRIGHTNESS` of the brightness; a z-ordered item between the picture and the outlines). The links are the field's **effective** table (`TrackEditor._links`, the saved corrections applied, the table `cell_states` is built from),
 never the raw one, and a parent or daughter counts only when it lies in the adjacent frame the pane shows. **One zoom and pan:** the middle canvas emits
 `viewChanged` on every zoom, scroll and resize, and `NeighbourPane.follow` fits its own frame and applies the middle frame's zoom relative to its fit
 (`relative_zoom`, `fit_scale`), centred on the same scene point as far as the field's edge allows; a wheel turned over a neighbour zooms the middle frame.
@@ -18124,6 +18124,20 @@ never the raw one, and a parent or daughter counts only when it lies in the adja
 (`strip_compute.refusal`) and writes nothing. With *Link* and a cell picked in the middle frame, a click in the previous pane names that cell's parent and a
 click in the next pane its daughter (`strip_compute.link_cells`); both end in `_link_commit`, the one place a `link` operation is built, so the operation is the
 one the step-back flow writes and goes through the same preview and refusal.
+
+**What is laid over the frames** is decided in the Qt-free `overlay_compute.py` and drawn by `editor_view.py` / `editor_strip_view.py`. *Drag to pan:* `_Canvas` decides
+what a left press means on release: the pointer moving `drag_threshold()` (the platform's `startDragDistance`, so the person's other applications already agree on
+what a drag is) pixels in a straight line (`is_drag`) pans through the scroll bars, which is why a drag is no gesture-only path (the bars do it too) and neighbours
+follow through `viewChanged`; anything shorter is a click and goes to `EditorTools.press` at the point where the button went down, so a Draw vertex lands there. *Ghosts:*
+`lost_cells` (cells of the previous frame no effective link row of this frame names as predecessor) are drawn as a dashed `ghost_outline` with a "?" above the cell
+outlines in the middle frame; `TrackEditor.ghost_at` answers only where no real cell is, and only `EditorTools.press` with *Link* asks it (`_ghost_press`, the same
+`link_cells` / `_link_commit` as a click in the previous pane). *Rubber band:* `_RubberBand`, a mouse-transparent layer over the window, draws a line from the picked
+cell to the pointer while *Link* is armed with a child picked on the shown frame; each canvas's `moved` signal feeds `_rubber_pointer`, which outlines the target
+(`NeighbourPane.set_target`, or the ghost) and is cleared by `selection_changed` (Esc, tool change, step) and `_follow_strip` (zoom, pan, resize). *Colour by track:*
+`PEEK_KEY` P and `COLOUR_KEY` T are handled in `_Canvas.keyPressEvent` ahead of the tools; the mode is per window (`_by_track`, not stored, as no other editor choice
+but the preferred editor is) and `_scheme` supplies every outline, id and pane with `({label: state}, ink function)`, either the link-state inks or
+`overlay_compute.track_ink` over `theme.Colors.trace` indexed by the effective `track_id`. *Peek:* while P is held (`peek` signal; focus loss releases it)
+`onion_outline` of the previous frame's mask is shown in `accent2` above the outlines; it is a picture and takes no part in picking.
 
 The tools are `editor_tools_view.py::EditorTools` (built into the tool row and given the canvas's presses, double-clicks and keys)
 over the pure `editor_tools_compute.py` (`TOOLS`, `SHORTCUTS`, `HINTS`, `snap_vertex`, `cell_at`, `Sketch`, `History`,

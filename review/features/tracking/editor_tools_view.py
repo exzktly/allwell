@@ -271,10 +271,24 @@ class EditorTools:
             return True
         label = tc.cell_at(mask, scene.x(), scene.y())
         if not label:
+            ghost = self._editor.ghost_at(scene.x(), scene.y()) if self.tool == tc.LINK else 0
+            if ghost:
+                self._ghost_press(ghost)
+                return True
             self._say("There is no cell there.")
             return True
         self._picked(label)
         return True
+
+    def _ghost_press(self, ghost: int) -> None:
+        """*Link* clicked a ghost, a cell of the previous frame that nothing continues: with a cell picked in this frame, the
+        ghost's cell becomes its parent (the operation a click in the previous pane writes)."""
+        picked, previous = self.link_child, self._editor.neighbour_timepoints()[0]
+        if picked is None or picked[1] != self._editor.shown_timepoint() or previous is None:
+            self._say("Link: click a cell in this frame first, then the dashed outline of the cell it came from.")
+            return
+        parent, child = strip_compute.link_cells(strip_compute.PREVIOUS, picked, self._cell(previous, ghost))
+        self._link_commit(parent, child)
 
     def double_click(self, scene: QPointF) -> bool:
         """A double-click: closes the polygon in progress (its first click already placed the last vertex)."""

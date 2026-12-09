@@ -11,6 +11,10 @@ on that side (``strip_compute.BLANKS``). The decisions (which cells, which words
 is narrower than the middle frame, so it is the same share of the field at the same relative zoom rather than the same number
 of screen pixels per image pixel.
 
+**Dimmed in the picture.** Every cell that is not part of the lineage being read is darkened in the raw frame itself by a black
+veil (:func:`overlay_compute.dim_veil`) that leaves :data:`overlay_compute.DIM_BRIGHTNESS` of its brightness, as well as being
+outlined in a dimmed ink, so the parent and the daughters are the brightest cells of the pane.
+
 **Read-only.** A press in a pane is reported (:attr:`NeighbourCanvas.pressed`) to the editor's tools, which refuse it for
 every tool but *Link* (``editor_tools_view.EditorTools.neighbour_press``); the wheel zooms the middle frame.
 """
@@ -18,14 +22,14 @@ every tool but *Link* (``editor_tools_view.EditorTools.neighbour_press``); the w
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPixmap, QTransform
 from PySide6.QtWidgets import (
     QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QLabel, QStackedWidget,
     QVBoxLayout, QWidget,
 )
 
-from review.features.tracking import editor_compute, strip_compute
+from review.features.tracking import editor_compute, overlay_compute, strip_compute
 from review.features.tracking.viewer_view import link_ink
 from ui import theme
 
@@ -40,6 +44,7 @@ class NeighbourCanvas(QGraphicsView):
     pressed = Signal(QPointF)                # the scene point (pixel-edge units of the label image)
     zoomRequested = Signal(float)            # wheel notches
     resized = Signal()
+    moved = Signal(QPoint)                   # the pointer moved over the viewport (its position in the viewport)
 
     def __init__(self, scene: QGraphicsScene, parent=None) -> None:
         super().__init__(scene, parent)
@@ -49,6 +54,11 @@ class NeighbourCanvas(QGraphicsView):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setTransformationAnchor(QGraphicsView.NoAnchor)
         self.setFocusPolicy(Qt.NoFocus)
+        self.setMouseTracking(True)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        self.moved.emit(event.position().toPoint())
+        event.accept()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
@@ -81,6 +91,11 @@ class NeighbourPane(QWidget):
         self._mask: np.ndarray | None = None
         self._rgba: np.ndarray | None = None
         self._base: np.ndarray | None = None
+        self._veil: np.ndarray | None = None
+        self._state: dict[int, str] = {}
+        self._ink_of = link_ink
+        self._target: int = 0
+        self._target_rgba: np.ndarray | None = None
         self._centres: dict[int, tuple[float, float]] = {}
         self._texts: dict[int, QGraphicsSimpleTextItem] = {}
         lay = QVBoxLayout(self)
@@ -95,10 +110,14 @@ class NeighbourPane(QWidget):
         lay.addWidget(self._stack, 1)
         self._scene = QGraphicsScene(self)
         self._picture = QGraphicsPixmapItem()
+        self._dim = QGraphicsPixmapItem()
         self._outlines = QGraphicsPixmapItem()
         self._outlines.setTransformationMode(Qt.SmoothTransformation)
-        self._scene.addItem(self._picture)
-        self._scene.addItem(self._outlines)
+        self._pointed = QGraphicsPixmapItem()
+        self._pointed.setTransformationMode(Qt.SmoothTransformation)
+        for z, item in enumerate((self._picture, self._dim, self._outlines, self._pointed)):
+            item.setZValue(z)
+            self._scene.addItem(item)
         self._view = NeighbourCanvas(self._scene, self)
         self._view.pressed.connect(lambda point: self.pressed.emit(self.side, point))
         self._view.zoomRequested.connect(self.zoomRequested)
@@ -135,6 +154,26 @@ class NeighbourPane(QWidget):
     def id_texts(self) -> dict[int, str]:
         return {label: item.text() for label, item in self._texts.items()}
 
+    def veil_at(self, row: int, col: int) -> int:
+        """The opacity (0 to 255) of the black veil over the picture at ``(row, col)``: 0 on the background and on the cells
+        of the lineage, :func:`overlay_compute.veil_alpha` on every other cell."""
+        veil = self._veil
+        if veil is None or not (0 <= row < veil.shape[0] and 0 <= col < veil.shape[1]):
+            return 0
+        return int(veil[row, col, 3])
+
+    def target_outline_at(self, row: int, col: int) -> tuple[str, int] | None:
+        """``(#RRGGBB, alpha)`` of the outline of the target cell at ``(row, col)``, or ``None`` where there is none."""
+        rgba = self._target_rgba
+        if rgba is None or not (0 <= row < rgba.shape[0] and 0 <= col < rgba.shape[1]) or rgba[row, col, 3] == 0:
+            return None
+        r, g, b = (int(v) for v in rgba[row, col, :3])
+        return f"#{r:02X}{g:02X}{b:02X}", int(rgba[row, col, 3])
+
+    def target_label(self) -> int:
+        """The cell outlined as the one a click would make the parent (or daughter) of the picked cell, or ``0``."""
+        return self._target
+
     def outline_at(self, row: int, col: int) -> tuple[str, int] | None:
         """``(#RRGGBB, alpha)`` of the outline pixel at ``(row, col)``, or ``None`` where there is none."""
         rgba = self._rgba
@@ -149,9 +188,12 @@ class NeighbourPane(QWidget):
         for item in self._texts.values():
             self._scene.removeItem(item)
         self._texts = {}
-        self._mask, self._rgba, self._base, self._shown = None, None, None, ()
+        self._mask, self._rgba, self._base, self._veil, self._shown, self._state, self._target = None, None, None, None, (), {}, 0
+        self._target_rgba = None
         self._picture.setPixmap(QPixmap())
+        self._dim.setPixmap(QPixmap())
         self._outlines.setPixmap(QPixmap())
+        self._pointed.setPixmap(QPixmap())
 
     def show_blank(self, text: str, timepoint: str | None = None) -> None:
         """Show *text* where the frame would be."""
@@ -161,9 +203,11 @@ class NeighbourPane(QWidget):
         self._blank.setText(text)
         self._stack.setCurrentWidget(self._blank)
 
-    def show_frame(self, frame, cell_state: dict[int, str], shown: tuple[int, ...]) -> None:
-        """Draw *frame* (an ``EditorFrame`` with a label image) dimmed, with the cells *shown* outlined in the accent."""
+    def show_frame(self, frame, cell_state: dict[int, str], shown: tuple[int, ...], ink_of=link_ink) -> None:
+        """Draw *frame* (an ``EditorFrame`` with a label image) dimmed, with the cells *shown* outlined in the accent. Each
+        cell is outlined in the ink *ink_of* gives its state in *cell_state* (the link-state inks, or the track colours)."""
         self._clear()
+        self._state, self._ink_of = dict(cell_state), ink_of
         mask = frame.mask
         self._timepoint, self._mask, self._shown = frame.timepoint, mask, tuple(shown)
         height, width = mask.shape
@@ -171,11 +215,37 @@ class NeighbourPane(QWidget):
         if frame.grey is not None and frame.grey.shape == mask.shape:
             grey = np.ascontiguousarray(frame.grey)
             self._picture.setPixmap(QPixmap.fromImage(QImage(grey.data, width, height, width, QImage.Format_Grayscale8).copy()))
-        self._base = strip_compute.dimmed_outline(mask, cell_state, link_ink)
+        self._base = strip_compute.dimmed_outline(mask, cell_state, ink_of)
         self._centres = editor_compute.label_centres(mask)
         self.set_shown(shown)
         self._caption.setText(strip_compute.caption(self.side, frame.timepoint, shown))
         self._stack.setCurrentWidget(self._view)
+
+    def set_inks(self, cell_state: dict[int, str], ink_of) -> None:
+        """Outline the cells in the inks *ink_of* gives their states in *cell_state*; the cells shown stay as they are."""
+        if self._mask is None:
+            return
+        self._state, self._ink_of = dict(cell_state), ink_of
+        self._base = strip_compute.dimmed_outline(self._mask, self._state, ink_of)
+        self.set_shown(self._shown)
+
+    def set_target(self, label: int) -> None:
+        """Outline the cell *label* in the success ink, over everything else in the pane (``0``: none)."""
+        label = int(label)
+        if self._mask is None or label == self._target:
+            return
+        self._target = label
+        if not label or not (self._mask == label).any():
+            self._target, self._target_rgba = 0, None
+            self._pointed.setPixmap(QPixmap())
+            return
+        edge = editor_compute.boundary(np.where(self._mask == label, self._mask, 0))
+        rgba = np.zeros((*self._mask.shape, 4), dtype=np.uint8)
+        rgba[edge, :3] = editor_compute._rgb(theme.Colors.success)
+        rgba[edge, 3] = 255
+        self._target_rgba = rgba = np.ascontiguousarray(rgba)
+        height, width = self._mask.shape
+        self._pointed.setPixmap(QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
 
     def set_shown(self, shown) -> None:
         """Outline the cells *shown* in the accent ink (with their ids) and dim every other cell; the picture stays."""
@@ -187,6 +257,8 @@ class NeighbourPane(QWidget):
         self._shown = tuple(int(v) for v in shown)
         height, width = self._mask.shape
         self._rgba = strip_compute.highlighted(self._base, self._mask, self._shown, theme.Colors.accent)
+        self._veil = np.ascontiguousarray(overlay_compute.dim_veil(self._mask, self._shown, theme.Colors.ink_dark))
+        self._dim.setPixmap(QPixmap.fromImage(QImage(self._veil.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
         rgba = np.ascontiguousarray(self._rgba)
         self._outlines.setPixmap(QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
         centres = self._centres
@@ -198,6 +270,7 @@ class NeighbourPane(QWidget):
             item = QGraphicsSimpleTextItem(str(label))
             item.setFont(font)
             item.setBrush(QColor(theme.Colors.accent))
+            item.setZValue(10.0)                          # above the veil and every outline
             item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
             box = item.boundingRect()
             item.setTransform(QTransform.fromTranslate(-box.width() / 2.0, -box.height() / 2.0))

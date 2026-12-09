@@ -35,10 +35,10 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 import shiboken6
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPixmap, QTransform
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
-    QDialog, QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QHBoxLayout, QLabel, QSlider,
+    QApplication, QDialog, QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QHBoxLayout, QLabel, QSlider,
     QVBoxLayout, QWidget,
 )
 
@@ -46,7 +46,8 @@ from core.worker_bridge import run_off_thread
 from domain.image_identity import normalize_fov
 from review.data import frame_load, track_join
 from review.data.cell_crop import normalise
-from review.features.tracking import _viewer_phone, editor_compute, strip_compute
+from review.features.tracking import _viewer_phone, editor_compute, overlay_compute, strip_compute
+from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import controller as trc
 from review.features.tracking._roundtrip_controller import pick_target
 from review.features.tracking.editor_strip_view import NeighbourPane
@@ -56,6 +57,20 @@ from review.features.tracking.viewer_view import link_ink, make_legend, popup_ch
 from ui import buttons, theme
 
 log = logging.getLogger(__name__)
+
+
+def _pixel(rgba: np.ndarray | None, row: int, col: int) -> tuple[str, int] | None:
+    """``(#RRGGBB, alpha)`` of the pixel ``(row, col)`` of an RGBA image, or ``None`` outside it or where it is transparent."""
+    if rgba is None or not (0 <= row < rgba.shape[0] and 0 <= col < rgba.shape[1]) or rgba[row, col, 3] == 0:
+        return None
+    r, g, b = (int(v) for v in rgba[row, col, :3])
+    return f"#{r:02X}{g:02X}{b:02X}", int(rgba[row, col, 3])
+
+
+def _pixmap(rgba: np.ndarray) -> QPixmap:
+    rgba = np.ascontiguousarray(rgba)
+    height, width = rgba.shape[:2]
+    return QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy())
 
 #: The widget names a test or another module finds the editor's parts by.
 WINDOW_KEY = "_tr_editor"
@@ -73,6 +88,16 @@ GREY_PERCENTILES = (1.0, 99.9)
 _Z_FOCUS = 19.0
 #: One wheel notch zooms by this factor.
 ZOOM_STEP = 1.25
+#: The keys of the two display modes (neither is a tool's key, Undo's or Redo's): hold ``PEEK_KEY`` to lay the previous frame's
+#: outlines over the middle frame, press ``COLOUR_KEY`` to colour the outlines by track and back.
+PEEK_KEY, COLOUR_KEY = Qt.Key_P, Qt.Key_T
+#: The z of the onion skin and of the lost cells' ghosts: above the picture and the outlines, below the focus outline.
+_Z_ONION, _Z_GHOST, _Z_GHOST_HIT = 17.0, 18.0, 18.5
+#: Object names of the display-mode controls and the line that names the mode.
+COLOUR_BUTTON_NAME, MODE_NAME, RUBBER_NAME = "TrackEditorColourByTrack", "TrackEditorMode", "TrackEditorRubberBand"
+LINK_INK_WORDS, TRACK_INK_WORDS = "Outlines: by link state", "Outlines: by track (T)"
+MODE_HELP = "Hold P to see the previous frame's outlines on this frame."
+GHOST_MARK = "?"
 
 NO_LABELS = "This frame has no label image on this machine, so there is nothing to outline."
 NO_IMAGES = "The raw images are not on this machine: the cells are outlined on an empty field."
@@ -108,10 +133,16 @@ class _Canvas(QGraphicsView):
 
     hovered = Signal(int, int)               # row, column of the label image under the pointer (-1, -1 outside it)
     viewChanged = Signal()                   # the zoom, the pan or the size changed: the neighbouring panes follow
+    moved = Signal(QPoint)                   # the pointer moved over the viewport (its position in the viewport)
+    peek = Signal(bool)                      # PEEK_KEY went down (True) or up (False)
+    colourToggled = Signal()                 # COLOUR_KEY was pressed
 
     def __init__(self, scene: QGraphicsScene, parent=None) -> None:
         super().__init__(scene, parent)
         self.handler = None                  # the editor's tools (editor_tools_view.EditorTools), which take the clicks and keys
+        self._down: QPoint | None = None     # where the left button went down, until it is released
+        self._last: QPoint | None = None     # the pointer's last position while panning
+        self._panning = False
         self.setMouseTracking(True)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setBackgroundBrush(QColor(theme.Colors.control))
@@ -154,15 +185,45 @@ class _Canvas(QGraphicsView):
             self.zoom_by(notches)
         event.accept()
 
+    def drag_threshold(self) -> int:
+        """How far (pixels, in a straight line) the pointer must travel with the left button down before it is a pan and not
+        a click: the platform's own ``startDragDistance`` (10 px on the common desktops), the distance the person's other
+        applications already use to tell the two apart. A hand's wobble in a click is a few pixels, so a click stays a click
+        (a Draw vertex lands where the button went down), and a deliberate drag is past it within a hand's width."""
+        return QApplication.startDragDistance()
+
+    def panning(self) -> bool:
+        return self._panning
+
+    def _pan(self, delta: QPoint) -> None:
+        """Move the picture with the pointer: the scroll bars go the opposite way by the pointer's travel."""
+        bar_x, bar_y = self.horizontalScrollBar(), self.verticalScrollBar()
+        bar_x.setValue(bar_x.value() - delta.x())
+        bar_y.setValue(bar_y.value() - delta.y())
+
     def mousePressEvent(self, event) -> None:  # noqa: N802 — Qt naming
-        if self.handler is not None and event.button() == Qt.LeftButton:
-            point = event.position().toPoint()
-            if self.handler.press(self.mapToScene(point), point):
-                event.accept()
-                return
+        if event.button() == Qt.LeftButton:
+            # What the press means is decided on release: a drag pans, a click goes to the tools at the point it went down.
+            self._down = self._last = event.position().toPoint()
+            self._panning = False
+            event.accept()
+            return
         super().mousePressEvent(event)
 
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        if event.button() == Qt.LeftButton and self._down is not None:
+            down, panned = self._down, self._panning
+            self._down = self._last = None
+            self._panning = False
+            self.unsetCursor()
+            if not panned and self.handler is not None:
+                self.handler.press(self.mapToScene(down), down)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        self._down = self._last = None
         if self.handler is not None and event.button() == Qt.LeftButton:
             if self.handler.double_click(self.mapToScene(event.position().toPoint())):
                 event.accept()
@@ -170,10 +231,29 @@ class _Canvas(QGraphicsView):
         super().mouseDoubleClickEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        if not event.modifiers() and event.key() in (PEEK_KEY, COLOUR_KEY):
+            if not event.isAutoRepeat():
+                if event.key() == PEEK_KEY:
+                    self.peek.emit(True)
+                else:
+                    self.colourToggled.emit()
+            event.accept()
+            return
         if self.handler is not None and self.handler.key(event):
             event.accept()
             return
         event.ignore()                       # the window steps frames on the arrows and closes on Esc
+
+    def keyReleaseEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        if event.key() == PEEK_KEY and not event.isAutoRepeat():
+            self.peek.emit(False)
+            event.accept()
+            return
+        super().keyReleaseEvent(event)
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        self.peek.emit(False)                # a key held when the window lost focus is never released here
+        super().focusOutEvent(event)
 
     def pixel_at(self, point) -> tuple[int, int]:
         """``(row, column)`` of the scene pixel under the viewport point *point*; ``(-1, -1)`` outside the picture."""
@@ -184,8 +264,54 @@ class _Canvas(QGraphicsView):
         return int(spot.y()), int(spot.x())
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        point = event.position().toPoint()
+        if self._down is not None and event.buttons() & Qt.LeftButton:
+            if not self._panning:
+                moved = point - self._down
+                if overlay_compute.is_drag(moved.x(), moved.y(), self.drag_threshold()):
+                    self._panning = True
+                    self._last = self._down              # the pan counts from where the button went down
+                    self.setCursor(Qt.ClosedHandCursor)
+            if self._panning:
+                self._pan(point - self._last)
+                self._last = point
         super().mouseMoveEvent(event)
-        self.hovered.emit(*self.pixel_at(event.position().toPoint()))
+        self.hovered.emit(*self.pixel_at(point))
+        self.moved.emit(point)
+
+
+class _RubberBand(QWidget):
+    """A transparent layer over the whole strip that draws one line, the *Link* tool's rubber band, from the picked cell to
+    the pointer. It takes no mouse events, so the panes under it behave as if it were not there."""
+
+    def __init__(self, parent) -> None:
+        super().__init__(parent)
+        self.setObjectName(RUBBER_NAME)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self._line: tuple[QPoint, QPoint] | None = None
+
+    def line(self) -> tuple[QPoint, QPoint] | None:
+        return self._line
+
+    def set_line(self, line: tuple[QPoint, QPoint] | None) -> None:
+        self._line = line
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 — Qt naming
+        if self._line is None:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        pen = QPen(QColor(theme.Colors.accent))
+        pen.setWidthF(theme.Spacing.xs / 2)
+        painter.setPen(pen)
+        start, end = self._line
+        painter.drawLine(start, end)
+        painter.setBrush(QColor(theme.Colors.accent))
+        radius = theme.Spacing.xs
+        painter.drawEllipse(end, radius, radius)
+        painter.end()
 
 
 class TrackEditor(QDialog):
@@ -217,6 +343,15 @@ class TrackEditor(QDialog):
         self._links = pd.DataFrame()
         self._frames: dict[str, EditorFrame] = {}
         self._hover_label = 0
+        self._by_track = False                # outlines coloured by track rather than by link state (per window, not stored)
+        self._peek = False                    # PEEK_KEY is held
+        self._previous_mask: np.ndarray | None = None
+        self._centres: dict[int, tuple[float, float]] = {}
+        self._ghosts: list[int] = []
+        self._ghost_rgba: np.ndarray | None = None
+        self._ghost_texts: list[QGraphicsSimpleTextItem] = []
+        self._onion_rgba: np.ndarray | None = None
+        self._rubber_target: tuple[str, int] | None = None
         self._build()
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
@@ -250,6 +385,13 @@ class TrackEditor(QDialog):
         self._focus_item = QGraphicsPixmapItem()
         self._focus_item.setZValue(_Z_FOCUS)
         self._scene.addItem(self._focus_item)
+        self._onion_item = QGraphicsPixmapItem()
+        self._ghost_item = QGraphicsPixmapItem()
+        self._ghost_hit = QGraphicsPixmapItem()
+        for item, z in ((self._onion_item, _Z_ONION), (self._ghost_item, _Z_GHOST), (self._ghost_hit, _Z_GHOST_HIT)):
+            item.setZValue(z)
+            item.setTransformationMode(Qt.SmoothTransformation)
+            self._scene.addItem(item)
         self._canvas = _Canvas(self._scene, self)
         self._canvas.hovered.connect(self._on_hover)
         # The strip: the frame before | the frame being edited (the larger) | the frame after, read-only beside it.
@@ -269,8 +411,12 @@ class TrackEditor(QDialog):
         strip.addWidget(self._panes[strip_compute.NEXT], strip_compute.STRETCH[strip_compute.NEXT])
         lay.addLayout(strip, 1)
         self._canvas.viewChanged.connect(self._follow_strip)
-        for pane in self._panes.values():
+        self._canvas.peek.connect(self.set_peek)
+        self._canvas.colourToggled.connect(lambda: self.set_colour_by_track(not self._by_track))
+        self._canvas.moved.connect(lambda point: self._rubber_pointer("current", self._canvas, point))
+        for side, pane in self._panes.items():
             pane.view().resized.connect(self._follow_strip)
+            pane.view().moved.connect(lambda point, where=side, view=pane.view(): self._rubber_pointer(where, view, point))
             pane.zoomRequested.connect(lambda notches: self._canvas.zoom_by(notches, about_centre=True))
         self._readout = QLabel("", self)
         self._readout.setWordWrap(True)
@@ -278,6 +424,22 @@ class TrackEditor(QDialog):
         lay.addWidget(self._readout)
         self._legend = make_legend(self)
         lay.addWidget(self._legend)
+        mode = QWidget(self)
+        mode_row = QHBoxLayout(mode)
+        mode_row.setContentsMargins(0, 0, 0, 0)
+        self._colour_button = buttons.mode_tool("Colour by track (T)", mode)
+        self._colour_button.setObjectName(COLOUR_BUTTON_NAME)
+        self._colour_button.setToolTip("Outline every cell in the colour of its track, the same colour in all three frames, "
+                                       "instead of the link-state colours. Key: T. Hold P to see the previous frame's outlines "
+                                       "on this frame.")
+        self._colour_button.toggled.connect(self.set_colour_by_track)
+        self._mode_label = QLabel("", mode)
+        self._mode_label.setObjectName(MODE_NAME)
+        self._mode_label.setProperty("textRole", "help")
+        mode_row.addWidget(self._colour_button)
+        mode_row.addWidget(self._mode_label, 1)
+        lay.addWidget(mode)
+        self._sync_mode_label()
         scrub = QWidget(self)
         row = QHBoxLayout(scrub)
         row.setContentsMargins(0, 0, 0, 0)
@@ -300,6 +462,15 @@ class TrackEditor(QDialog):
         self._tools = EditorTools(self)
         for pane in self._panes.values():
             pane.pressed.connect(self._tools.neighbour_press)
+        self._rubber = _RubberBand(self)
+        self._rubber.setGeometry(self.rect())
+        self._rubber.raise_()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().resizeEvent(event)
+        self._rubber.setGeometry(self.rect())
+        self._rubber.raise_()
+        self._rubber_clear()
 
     # ── the interface tools and tests rely on ───────────────────────────────────────────────────────────────
 
@@ -525,7 +696,7 @@ class TrackEditor(QDialog):
         for item in self._texts.values():
             self._scene.removeItem(item)
         self._texts = {}
-        self._rgba, self._cell_state = None, {}
+        self._rgba, self._cell_state, self._centres = None, {}, {}
         mask = frame.mask
         if mask is None:
             self._picture.setPixmap(QPixmap())
@@ -544,10 +715,10 @@ class TrackEditor(QDialog):
         else:
             self._picture.setPixmap(QPixmap())
         self._cell_state = editor_compute.cell_states(mask, self.fov, frame.timepoint, self._link_states, self._bounds)
-        self._rgba = editor_compute.outline_rgba(mask, self._cell_state, link_ink)
-        rgba = np.ascontiguousarray(self._rgba)
-        self._outlines.setPixmap(QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
-        self._write_ids(mask)
+        ink_state, ink_of = self._scheme(mask, frame.timepoint)
+        self._rgba = editor_compute.outline_rgba(mask, ink_state, ink_of)
+        self._set_outlines()
+        self._write_ids(mask, ink_state, ink_of)
         notes = []
         if frame.grey is None:
             notes.append(NO_IMAGES)
@@ -586,9 +757,189 @@ class TrackEditor(QDialog):
             elif frame is None or frame.mask is None:
                 pane.show_blank(strip_compute.NO_MASK, tp)
             else:
-                state = editor_compute.cell_states(frame.mask, self.fov, tp, self._link_states, self._bounds)
-                pane.show_frame(frame, state, ())
+                state, ink_of = self._scheme(frame.mask, tp)
+                pane.show_frame(frame, state, (), ink_of)
+        before = self.neighbour_timepoints()[0]
+        previous = None if before is None else around.get(before)
+        self._previous_mask = None if previous is None else previous.mask
+        self._show_ghosts()
+        self._show_onion()
         self._update_strip()
+
+    # ── how the outlines are coloured (row U15) ─────────────────────────────────────────────────────────────
+
+    def _scheme(self, mask: np.ndarray, timepoint: str):
+        """``({label: state name}, ink function)`` to outline *mask* with: each cell's link state in the link-state inks, or
+        its effective track in the theme's categorical palette (``Colors.trace``) when colouring by track."""
+        if self._by_track:
+            tracks = overlay_compute.track_ids(self._links, self.fov)
+            return (overlay_compute.track_states(mask, timepoint, tracks),
+                    overlay_compute.ink_function(theme.Colors.trace, theme.Colors.cell_outline))
+        return editor_compute.cell_states(mask, self.fov, timepoint, self._link_states, self._bounds), link_ink
+
+    def colour_by_track(self) -> bool:
+        return self._by_track
+
+    def mode_text(self) -> str:
+        """The line beside the legend that says which colouring is on, and how to peek at the previous frame."""
+        return self._mode_label.text()
+
+    def _sync_mode_label(self) -> None:
+        self._mode_label.setText(f"{TRACK_INK_WORDS if self._by_track else LINK_INK_WORDS}. {MODE_HELP}")
+
+    def set_colour_by_track(self, on: bool) -> None:
+        """Outline every cell by its track (``True``) or by its link state (``False``), in all three panes at once."""
+        on = bool(on)
+        if self._colour_button.isChecked() != on:
+            self._colour_button.blockSignals(True)
+            self._colour_button.setChecked(on)
+            self._colour_button.blockSignals(False)
+        if on == self._by_track:
+            return
+        self._by_track = on
+        self._sync_mode_label()
+        mask, tp = self.mask(), self.shown_timepoint()
+        if mask is not None and tp is not None:
+            ink_state, ink_of = self._scheme(mask, tp)
+            self._rgba = editor_compute.outline_rgba(mask, ink_state, ink_of)
+            self._set_outlines()
+            for label, item in self._texts.items():
+                item.setBrush(QColor(ink_of(ink_state.get(label, states.NEITHER))))
+        for pane in self._panes.values():
+            if pane.mask() is not None and pane.timepoint() is not None:
+                state, ink_of = self._scheme(pane.mask(), pane.timepoint())
+                pane.set_inks(state, ink_of)
+
+    def _set_outlines(self) -> None:
+        rgba = np.ascontiguousarray(self._rgba)
+        height, width = rgba.shape[:2]
+        self._outlines.setPixmap(QPixmap.fromImage(QImage(rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
+
+    # ── cells the links lost (row U13) ──────────────────────────────────────────────────────────────────────
+
+    def ghost_labels(self) -> list[int]:
+        """The cells of the previous frame that no cell of this frame names as its predecessor, drawn as dashed ghosts."""
+        return list(self._ghosts)
+
+    def ghost_at(self, x: float, y: float) -> int:
+        """The ghost under the scene point ``(x, y)`` of this frame: ``0`` when there is none or a real cell is there (a
+        ghost never covers a cell, so no tool but *Link* ever meets one)."""
+        mask = self.mask()
+        if mask is None or tc.cell_at(mask, x, y):
+            return 0
+        return overlay_compute.ghost_at(self._previous_mask, self._ghosts, x, y)
+
+    def ghost_outline_at(self, row: int, col: int) -> tuple[str, int] | None:
+        """``(#RRGGBB, alpha)`` of the ghost outline pixel at ``(row, col)``, or ``None`` where there is none."""
+        return _pixel(self._ghost_rgba, row, col)
+
+    def ghost_texts(self) -> dict[int, str]:
+        return {label: item.text() for label, item in zip(self._ghosts, self._ghost_texts)}
+
+    def _show_ghosts(self) -> None:
+        for item in self._ghost_texts:
+            self._scene.removeItem(item)
+        self._ghost_texts, self._ghosts, self._ghost_rgba = [], [], None
+        self._ghost_item.setPixmap(QPixmap())
+        mask, previous, tp = self.mask(), self._previous_mask, self.shown_timepoint()
+        if mask is None or previous is None or previous.shape != mask.shape or tp is None or self.fov is None:
+            return
+        before = self.neighbour_timepoints()[0]
+        self._ghosts = overlay_compute.lost_cells(self._links, self.fov, before, tp, previous)
+        if not self._ghosts:
+            return
+        self._ghost_rgba = overlay_compute.ghost_outline(previous, self._ghosts, theme.Colors.warn)
+        self._ghost_item.setPixmap(_pixmap(self._ghost_rgba))
+        centres, font = editor_compute.label_centres(previous), QFont(self.font())
+        for label in self._ghosts:
+            row, col = centres.get(label, (None, None))
+            if row is None:
+                continue
+            item = QGraphicsSimpleTextItem(GHOST_MARK)
+            item.setFont(font)
+            item.setBrush(QColor(theme.Colors.warn))
+            item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+            box = item.boundingRect()
+            item.setTransform(QTransform.fromTranslate(-box.width() / 2.0, -box.height() / 2.0))
+            item.setPos(QPointF(col + 0.5, row + 0.5))
+            item.setZValue(_Z_GHOST)
+            self._scene.addItem(item)
+            self._ghost_texts.append(item)
+
+    # ── hold to peek (row U16) ──────────────────────────────────────────────────────────────────────────────
+
+    def peeking(self) -> bool:
+        return self._peek
+
+    def onion_outline_at(self, row: int, col: int) -> tuple[str, int] | None:
+        """``(#RRGGBB, alpha)`` of the previous frame's outline laid over this one at ``(row, col)``, or ``None``."""
+        return _pixel(self._onion_rgba, row, col)
+
+    def set_peek(self, on: bool) -> None:
+        """Lay the previous frame's outlines over the middle frame while *on* (``PEEK_KEY`` is held)."""
+        self._peek = bool(on)
+        self._show_onion()
+
+    def _show_onion(self) -> None:
+        mask, previous = self.mask(), self._previous_mask
+        self._onion_rgba = None
+        if self._peek and mask is not None and previous is not None:
+            self._onion_rgba = overlay_compute.onion_outline(previous, mask.shape, theme.Colors.accent2)
+        self._onion_item.setPixmap(QPixmap() if self._onion_rgba is None else _pixmap(self._onion_rgba))
+
+    # ── the Link tool's rubber band (row U14) ───────────────────────────────────────────────────────────────
+
+    def rubber_line(self) -> tuple[QPoint, QPoint] | None:
+        """The rubber band in this window's coordinates (the picked cell's centre, the pointer), or ``None``."""
+        return self._rubber.line()
+
+    def rubber_target(self) -> tuple[str, int] | None:
+        """``(where, label)`` of the cell a click would make the picked cell's parent (``where`` is ``"previous"``,
+        ``"next"`` for its daughter, or ``"ghost"``), or ``None``."""
+        return self._rubber_target
+
+    def _rubber_child(self) -> int:
+        tools = self._tools
+        child = tools.link_child
+        if tools.tool != tc.LINK or child is None or child[1] != self.shown_timepoint():
+            return 0
+        return int(child[2])
+
+    def _rubber_clear(self) -> None:
+        self._rubber.set_line(None)
+        self._rubber_target = None
+        self._ghost_hit.setPixmap(QPixmap())
+        for pane in self._panes.values():
+            pane.set_target(0)
+
+    def _rubber_pointer(self, where: str, view: QGraphicsView, point: QPoint) -> None:
+        """The pointer moved over the viewport of *view* (the middle frame, or the pane *where*): draw the line from the
+        picked cell to it and outline the cell a click there would name."""
+        label, mask = self._rubber_child(), self.mask()
+        centre = self._centres.get(label) if label and mask is not None else None
+        if centre is None:
+            if self._rubber.line() is not None:
+                self._rubber_clear()
+            return
+        start = self._canvas.viewport().mapTo(self, self._canvas.mapFromScene(QPointF(centre[1] + 0.5, centre[0] + 0.5)))
+        self._rubber.set_line((start, view.viewport().mapTo(self, point)))
+        spot = view.mapToScene(point)
+        target = None
+        if where == "current":
+            ghost = self.ghost_at(spot.x(), spot.y())
+            target = ("ghost", ghost) if ghost else None
+        else:
+            other = self._panes[where].mask()
+            found = 0 if other is None else tc.cell_at(other, spot.x(), spot.y())
+            target = (where, found) if found else None
+        self._rubber_target = target
+        for side, pane in self._panes.items():
+            pane.set_target(target[1] if target is not None and target[0] == side else 0)
+        if target is not None and target[0] == "ghost":
+            mine = overlay_compute.ghost_outline(self._previous_mask, [target[1]], theme.Colors.success)
+            self._ghost_hit.setPixmap(_pixmap(mine))
+        else:
+            self._ghost_hit.setPixmap(QPixmap())
 
     def _update_strip(self) -> None:
         """Outline the cell being read in the middle frame and its parent and daughters in the neighbours, from the field's
@@ -612,19 +963,24 @@ class TrackEditor(QDialog):
             self._focus_item.setPixmap(QPixmap())
 
     def selection_changed(self) -> None:
-        """The tools picked or dropped a cell: the strip reads it."""
+        """The tools picked or dropped a cell: the strip reads it, and the rubber band goes if there is no cell to draw it
+        from (Escape, another tool, a step)."""
         self._update_strip()
+        if not self._rubber_child():
+            self._rubber_clear()
 
     def _follow_strip(self) -> None:
+        self._rubber_clear()                      # a zoom, a pan or a resize moves what the band was drawn between
         for pane in self._panes.values():
             pane.follow(self._canvas, self._canvas.fitted)
 
-    def _write_ids(self, mask: np.ndarray) -> None:
+    def _write_ids(self, mask: np.ndarray, ink_state: dict[int, str], ink_of) -> None:
         font = QFont(self.font())
-        for label, (row, col) in list(editor_compute.label_centres(mask).items())[:MAX_ID_LABELS]:
+        self._centres = editor_compute.label_centres(mask)
+        for label, (row, col) in list(self._centres.items())[:MAX_ID_LABELS]:
             item = QGraphicsSimpleTextItem(str(label))
             item.setFont(font)
-            item.setBrush(QColor(link_ink(self._cell_state.get(label, states.NEITHER))))
+            item.setBrush(QColor(ink_of(ink_state.get(label, states.NEITHER))))
             item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
             box = item.boundingRect()
             item.setTransform(QTransform.fromTranslate(-box.width() / 2.0, -box.height() / 2.0))
@@ -640,6 +996,11 @@ class TrackEditor(QDialog):
         if label != self._hover_label:
             self._hover_label = label
             self._update_strip()
+        ghost = 0 if label else self.ghost_at(col + 0.5, row + 0.5)
+        if ghost:
+            self._readout.setText(f"Cell {ghost} of the previous frame has no daughter here (dashed, {GHOST_MARK}). With Link "
+                                  f"armed and a cell picked, click it to make {ghost} that cell's parent.")
+            return
         if label == 0:
             self._readout.setText(f"{len(self._cell_state)} cells in this frame. Hover a cell to read its state.")
             return

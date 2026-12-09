@@ -42,7 +42,7 @@ NO_MASK = "No label image for this frame"
 #: The opacity of a cell that is not outlined as part of the lineage: dimmed, still readable as a cell.
 DIM_ALPHA = 70
 #: A pane's width as a share of the strip, the middle frame's first: the middle frame is the larger.
-STRETCH = {PREVIOUS: 1, "current": 4, NEXT: 1}
+STRETCH = {PREVIOUS: 1, "current": 3, NEXT: 1}
 
 
 @dataclass(frozen=True)
@@ -170,12 +170,12 @@ def fit_scale(view_width: int, view_height: int, width: int, height: int) -> flo
     return min(room_w / width, room_h / height)
 
 
-#: The window's share of the screen's available width and height. The middle frame is 4 of the strip's 6 shares, so at 0.95 of
-#: the width it is wider than the 0.6 of the screen the window gave its one frame before the strip existed.
+#: The window's share of the screen's available width and height. The middle frame is 3 of the strip's 5 shares, so it is
+#: three fifths of the window's width and each neighbour a fifth, large enough to read a cell's outline in.
 WINDOW_SHARE = (0.95, 0.8)
 
 
 def window_size(available_width: int, available_height: int) -> tuple[int, int]:
-    """The editor's size on a screen whose available area is this: wider than the window of one frame was, so the middle
-    frame is not made smaller to make room for the neighbours."""
+    """The editor's size on a screen whose available area is this: nearly the screen's width, so the middle frame and its two
+    neighbours (1 : 3 : 1) each have room."""
     return int(available_width * WINDOW_SHARE[0]), int(available_height * WINDOW_SHARE[1])

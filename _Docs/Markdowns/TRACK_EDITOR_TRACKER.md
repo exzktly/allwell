@@ -496,6 +496,15 @@ one before.
 | V2 | A fresh-eyes review of the pushed diff (`CLAUDE.md` §7.3, *On self-review*), findings fixed or declined here | todo | |
 | V3 | Reconciliation (`CLAUDE.md` §6.1 #6): re-read §2 and §6 against the tree, every decision and every spec line, before opening the PR | todo | |
 | V4 | Open the PR against `main` with the `minor` label; delete this file in the PR that closes its last row and say so | todo | |
+| F1 | (V2 review, High, reproduced) A label freed by Undo is minted again, and a saved link that named it attaches to the new cell, breaking D3 and "a label is never reused": `next_label` counts only the mask file's labels, and a withdrawn `add` frees its label. Mint so that no label any corrections file (mask or track), curation override or the archive has ever named is handed out again; `test_tracking_mask_edits_file.py:285` pins the defect and must be rewritten around the report | todo | the reviewer's sequence (draw → link → undo → draw) gives a new label and the link stays unfitting; break-it recorded |
+| F2 | (V2, High, reproduced) The editor stays open across a dataset change and writes its next edit into the new dataset, judged against a frame it never showed: a dataset load must close (or reset) the editor | todo | load a second dataset with the editor open: no editor, no file written in the second dataset; break-it recorded |
+| F3 | (V2, Medium, reproduced) Deleting `<WELL>_mask_corrections.json` (D5's way back to the original) leaves every page saying cells were edited: `_mask_projector._MEMO` survives a re-read and a dataset load, and `built_plan` trusts it. The notice must come only from a plan whose files still match | todo | delete the file, re-read the well: no notice on the plot, Segmentation, Image Table, Cell Browser; break-it recorded |
+| F4 | (V2, Medium, reproduced) The editor's D11 check and the re-measurer disagree: the editor looks only for `<in_dir>/<WELL>.zip` (so `in/A1.zip` disables the mask tools for a well the re-measurer can read), and never asks `_remeasure_reads.refusal_for`, so with unrecoverable settings the tools stay enabled and every edited cell is NaN. One predicate for both; the tools disabled with that reason. Also the editor tests' J13 fixture is in the refused case, so no editor-driven test re-measures: at least one must | todo | both directions tested through the editor; an editor save re-measures a value asserted by hand; break-it recorded |
+| F5 | (V2, Medium, mechanism reproduced) Cells next to an edit keep values the edit changed: `qc_region_area` reads the union of the label image, so a neighbour's value changes while its pixels do not, and only edited cells are re-measured. Re-measure every cell of an edited field-frame and overwrite the values that changed | todo | an add beside cell 2 changes cell 2's `qc_region_area` on the page from 25.0 to the hand-counted value; break-it recorded |
+| F6 | (V2, Low, inferred) `_mask_projector._MEMO` is written under a per-well lock and iterated by `forget` under the global lock, so a concurrent insert can raise during iteration | todo | writes and iteration under one lock; a stress test or an argument recorded here |
+| F7 | (V2, Low, inferred) After every save the store re-decodes each label frame any mask operation of the well addresses, on the UI thread (`_refresh_after_write` → `apply_tracks_to_cache`); unmeasured | todo | measure on a well with many edited frames; fix or decline with the number |
+| F8 | (V2, Low, inferred) M7 repaints the plots, the Segmentation status and the Cell Browser count, but not the Image Table's or the Cell Browser thumbnails' outlines, which stay stale until those pages render again | todo | an open Image Table redraws its outlines after a save, or the row declined with the reason |
+| F9 | (V2, Low, inferred) `_mask_projector._effective_labels` passes the sidecar's `schema`/`separator` to `frame_index` with no fallback to the record's `filename_schema`/`filename_sep`, which `effective_frame` and the store both have | todo | a sidecar without `schema`: projector and store agree; break-it recorded |
 
 ### M0 design: how a created cell gets a row
 
@@ -540,7 +549,7 @@ one before.
 
 ## 8. Counts
 
-Derived from §7's rows when this file was last edited: 42 rows; 34 `done`,
-0 `doing`, 0 `blocked`, 8 `todo`. Recount from the table whenever you edit a
+Derived from §7's rows when this file was last edited: 51 rows; 34 `done`,
+0 `doing`, 0 `blocked`, 17 `todo`. Recount from the table whenever you edit a
 row; if this line and the table disagree, the table is right and this line is
 the bug.

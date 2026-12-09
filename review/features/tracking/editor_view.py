@@ -38,7 +38,7 @@ import shiboken6
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QHBoxLayout, QLabel, QSlider,
+    QApplication, QDialog, QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QHBoxLayout, QLabel,
     QVBoxLayout, QWidget,
 )
 
@@ -55,9 +55,11 @@ from review.features.tracking.editor_strip_view import NeighbourPane
 from review.features.tracking.editor_tools_view import EditorTools
 from review.features.tracking import link_state_compute as states
 from review.features.tracking.editor_layout_view import InspectorColumn, LegendPanel, MiddleFrame, StripBox
+from review.features.tracking.editor_frame_bar_view import FrameBar
+from review.features.tracking.editor_header_view import EditorHeader
 from review.features.tracking.editor_legend_view import EditorLegend
 from review.features.tracking.viewer_view import link_ink, popup_channels
-from ui import buttons, theme
+from ui import buttons, text_roles, theme
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +81,7 @@ def _pixmap(rgba: np.ndarray) -> QPixmap:
 WINDOW_KEY = "_tr_editor"
 TOOL_ROW_NAME = "TrackEditorToolRow"
 MESSAGE_NAME = "TrackEditorMessage"
+MESSAGE_ROW_NAME = "TrackEditorMessageRow"
 ENTRY_KEY = "_tr_viewer_edit_btn"
 ENTRY_TEXT = "Edit in All-Well…"
 ENTRY_TIP = "Open this field in the editor, at this frame"
@@ -96,10 +99,8 @@ ZOOM_STEP = 1.25
 PEEK_KEY, COLOUR_KEY = Qt.Key_P, Qt.Key_T
 #: The z of the onion skin and of the lost cells' ghosts: above the picture and the outlines, below the focus outline.
 _Z_ONION, _Z_GHOST, _Z_GHOST_HIT = 17.0, 18.0, 18.5
-#: Object names of the display-mode controls and the line that names the mode.
-COLOUR_BUTTON_NAME, MODE_NAME, RUBBER_NAME = "TrackEditorColourByTrack", "TrackEditorMode", "TrackEditorRubberBand"
-LINK_INK_WORDS, TRACK_INK_WORDS = "Outlines: by link state", "Outlines: by track (T)"
-MODE_HELP = "Hold P to see the previous frame's outlines on this frame."
+#: Object name of the rubber band drawn over the window.
+RUBBER_NAME = "TrackEditorRubberBand"
 GHOST_MARK = "?"
 
 NO_LABELS = "This frame has no label image on this machine, so there is nothing to outline."
@@ -368,18 +369,35 @@ class TrackEditor(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm, theme.Spacing.sm)
         lay.setSpacing(theme.Spacing.xs)
-        self._heading = QLabel("", self)
-        lay.addWidget(self._heading)
-        # The tools' buttons (editor_tools_view), and under them the line that says what the active tool wants next.
+        self._header = EditorHeader(self)
+        self._header.colorByTrackChanged.connect(self.set_colour_by_track)
+        self._header.inspectorToggled.connect(self._on_inspector_toggle)
+        lay.addWidget(self._header)
+        # The tools' buttons (editor_tools_view), and under them the line that says what the active tool wants next, with the
+        # Confirm and Cancel of a pending Merge or Swap beside the question they answer.
         self._tool_row = QWidget(self)
         self._tool_row.setObjectName(TOOL_ROW_NAME)
         QHBoxLayout(self._tool_row).setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self._tool_row)
-        self._message = QLabel("", self)
+        self._message_row = QWidget(self)
+        self._message_row.setObjectName(MESSAGE_ROW_NAME)
+        message_lay = QHBoxLayout(self._message_row)
+        message_lay.setContentsMargins(0, 0, 0, 0)
+        message_lay.setSpacing(theme.Spacing.sm)
+        self._message = QLabel("", self._message_row)
         self._message.setObjectName(MESSAGE_NAME)
         self._message.setWordWrap(True)
-        self._message.setProperty("textRole", "help")
-        lay.addWidget(self._message)
+        text_roles.set_role(self._message, "body")
+        message_lay.addWidget(self._message, 1)
+        self._message_actions = QWidget(self._message_row)
+        QHBoxLayout(self._message_actions).setContentsMargins(0, 0, 0, 0)
+        message_lay.addWidget(self._message_actions)
+        lay.addWidget(self._message_row)
+        self._note = QLabel("", self)
+        self._note.setWordWrap(True)
+        self._note.setProperty("textRole", "help")
+        self._note.hide()
+        lay.addWidget(self._note)
         self._scene = QGraphicsScene(self)
         self._picture = QGraphicsPixmapItem()
         self._outlines = QGraphicsPixmapItem()
@@ -427,41 +445,10 @@ class TrackEditor(QDialog):
             pane.view().resized.connect(self._follow_strip)
             pane.view().moved.connect(lambda point, where=side, view=pane.view(): self._rubber_pointer(where, view, point))
             pane.zoomRequested.connect(lambda notches: self._canvas.zoom_by(notches, about_centre=True))
-        mode = QWidget(self)
-        mode_row = QHBoxLayout(mode)
-        mode_row.setContentsMargins(0, 0, 0, 0)
-        self._colour_button = buttons.mode_tool("Color by track (T)", mode)
-        self._colour_button.setObjectName(COLOUR_BUTTON_NAME)
-        self._colour_button.setToolTip("Outline every cell in the color of its track, the same color in all three frames, "
-                                       "instead of the link-state colors. Key: T. Hold P to see the previous frame's outlines "
-                                       "on this frame.")
-        self._colour_button.toggled.connect(self.set_colour_by_track)
-        self._mode_label = QLabel("", mode)
-        self._mode_label.setObjectName(MODE_NAME)
-        self._mode_label.setProperty("textRole", "help")
-        mode_row.addWidget(self._colour_button)
-        mode_row.addWidget(self._mode_label, 1)
-        lay.addWidget(mode)
-        self._sync_mode_label()
-        scrub = QWidget(self)
-        row = QHBoxLayout(scrub)
-        row.setContentsMargins(0, 0, 0, 0)
-        self._back = buttons.icon_button("chevron-left", "Previous frame", scrub, on_click=lambda: self.step(-1))
-        self._fwd = buttons.icon_button("chevron-right", "Next frame", scrub, on_click=lambda: self.step(1))
-        self._slider = QSlider(Qt.Horizontal, scrub)
-        self._slider.setRange(0, 0)
-        self._slider.valueChanged.connect(self.set_position)
-        self._position = QLabel("", scrub)
-        self._position.setProperty("textRole", "help")
-        for widget in (self._back, self._fwd):
-            row.addWidget(widget)
-        row.addWidget(self._slider, 1)
-        row.addWidget(self._position)
-        lay.addWidget(scrub)
-        self._note = QLabel("", self)
-        self._note.setWordWrap(True)
-        self._note.setProperty("textRole", "help")
-        lay.addWidget(self._note)
+        self._frame_bar = FrameBar(self)
+        self._frame_bar.stepRequested.connect(self.step)
+        self._frame_bar.positionChosen.connect(self.set_position)
+        lay.addWidget(self._frame_bar)
         self._tools = EditorTools(self)
         for pane in self._panes.values():
             pane.pressed.connect(self._tools.neighbour_press)
@@ -557,10 +544,28 @@ class TrackEditor(QDialog):
         return self._note.text()
 
     def heading_text(self) -> str:
-        return self._heading.text()
+        return self._header.heading_text()
 
     def position_text(self) -> str:
-        return self._position.text()
+        """The frame bar's readout, ``frame N of M``."""
+        return self._frame_bar.readout_text()
+
+    def header(self) -> EditorHeader:
+        return self._header
+
+    def frame_bar(self) -> FrameBar:
+        return self._frame_bar
+
+    def message_actions(self) -> QWidget:
+        """Where the tools put Confirm and Cancel: beside the question the message asks."""
+        return self._message_actions
+
+    def _set_note(self, text: str) -> None:
+        self._note.setText(text)
+        self._note.setVisible(bool(text))
+
+    def _on_inspector_toggle(self, shown: bool) -> None:
+        self._inspector.set_wanted(shown)
 
     def has_picture(self) -> bool:
         """Whether a raw frame is drawn under the outlines."""
@@ -578,13 +583,11 @@ class TrackEditor(QDialog):
         channels = popup_channels(self.ctx)
         chosen = getattr(self.ctx.state.feature_slice("tracking"), "channel", "") or ""
         self._channel = chosen if chosen in channels else (channels[0] if channels else "")
-        self._heading.setText(f"{well} · field {self.fov}")
+        self._header.set_heading(f"{well} · field {self.fov}")
         self._tools.field_changed()
-        self._slider.blockSignals(True)
-        self._slider.setRange(0, max(len(self._timepoints) - 1, 0))
-        self._slider.blockSignals(False)
+        self._frame_bar.set_position(-1, len(self._timepoints))
         self._frame = None
-        self._note.setText("" if self._timepoints else "The tracking record lists no frames for this field.")
+        self._set_note("" if self._timepoints else "The tracking record lists no frames for this field.")
         start = self._timepoints.index(timepoint) if timepoint in self._timepoints else 0
         self._pos = -1
         self.set_position(start if self._timepoints else -1)
@@ -648,13 +651,8 @@ class TrackEditor(QDialog):
 
     def _update_scrub(self) -> None:
         count = len(self._timepoints)
-        self._slider.blockSignals(True)
-        self._slider.setValue(max(self._pos, 0))
-        self._slider.blockSignals(False)
-        self._back.setEnabled(self._pos > 0)
-        self._fwd.setEnabled(0 <= self._pos < count - 1)
-        tp = self.current_timepoint()
-        self._position.setText("" if tp is None else f"{tp} · frame {self._pos + 1} of {count}")
+        self._frame_bar.set_position(self._pos, count)
+        self._header.set_frame(self.current_timepoint())
 
     def _start_load(self) -> None:
         """Read the wanted frame off the GUI thread, one read at a time: a step made while one is running is read when it
@@ -721,7 +719,7 @@ class TrackEditor(QDialog):
             self._edge.set_frame(0, 0)
             self._strip.set_aspect(1.0)
             self._readout.setText("")
-            self._note.setText(NO_LABELS)
+            self._set_note(NO_LABELS)
             self._show_neighbours(around or {})
             self.frameShown.emit(frame.timepoint)
             return
@@ -746,7 +744,7 @@ class TrackEditor(QDialog):
             notes.append(f"{len(self._cell_state)} cells: only the first {MAX_ID_LABELS} are numbered.")
         if self._tools.mask_reason:
             notes.append(self._tools.mask_reason)
-        self._note.setText(" ".join(notes))
+        self._set_note(" ".join(notes))
         self._readout.setText(f"{len(self._cell_state)} cells in this frame. Hover a cell to read its state.")
         self._show_neighbours(around or {})
         if self._canvas.fitted:
@@ -808,24 +806,13 @@ class TrackEditor(QDialog):
     def colour_by_track(self) -> bool:
         return self._by_track
 
-    def mode_text(self) -> str:
-        """The line beside the legend that says which colouring is on, and how to peek at the previous frame."""
-        return self._mode_label.text()
-
-    def _sync_mode_label(self) -> None:
-        self._mode_label.setText(f"{TRACK_INK_WORDS if self._by_track else LINK_INK_WORDS}. {MODE_HELP}")
-
     def set_colour_by_track(self, on: bool) -> None:
         """Outline every cell by its track (``True``) or by its link state (``False``), in all three panes at once."""
         on = bool(on)
-        if self._colour_button.isChecked() != on:
-            self._colour_button.blockSignals(True)
-            self._colour_button.setChecked(on)
-            self._colour_button.blockSignals(False)
+        self._header.set_colour_by_track(on)
         if on == self._by_track:
             return
         self._by_track = on
-        self._sync_mode_label()
         self._legend.set_mode(self._by_track, self._peek)
         mask, tp = self.mask(), self.shown_timepoint()
         if mask is not None and tp is not None:

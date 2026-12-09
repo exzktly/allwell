@@ -1,0 +1,176 @@
+"""Rows U27 to U29: the editor's header, tool row, message row and frame bar, driven through the real editor.
+
+What is asserted is what a person sees and presses: the chips' words, the segmented control's effect on the outlines, the icon
+buttons' keys in their tooltips, the armed tool drawn as a filled button, Confirm and Cancel beside the question, and the frame
+bar's own controls. ``Page`` builds the dialog the way the app does.
+"""
+
+from __future__ import annotations
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QAbstractButton
+
+from review.features.tracking import editor_header_compute as hc
+from tests.test_tracking_editor_overlays import PALETTE, _ready
+from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
+from ui import theme
+from widgets.overflow_row import OverflowRow
+from widgets.styled_slider import StyledSlider
+from widgets.toggle_switch import ToggleSwitch
+
+pytest.importorskip("tifffile")
+
+
+@pytest.fixture
+def page(qtbot, tmp_path):
+    return Page(qtbot, tmp_path)
+
+
+# ── the words, with no window ───────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_save_chip_counts_edits_and_names_a_refusal():
+    assert hc.save_state(0, False) == ("No edits yet", "neutral")
+    assert hc.save_state(1, False) == ("1 edit saved", "done")
+    assert hc.save_state(3, False) == ("3 edits saved", "done")
+    assert hc.save_state(3, True) == ("Last edit not saved", "failure")
+    assert hc.is_refusal("Not saved: x.") and not hc.is_refusal("Link: click a cell")
+    assert hc.frame_chip(None) == "No frame" and hc.frame_chip("02h00m") == "02h00m"
+
+
+# ── U27: the header ─────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_header_names_the_field_and_the_frame_and_counts_the_saved_edits(page):
+    header = page.editor.header()
+    assert header.heading_text() == "A01 · field 001" and header.frame_text() == TP[0]
+    assert (header.save_text(), header.save_tone()) == ("No edits yet", "neutral")
+    page.goto(4)
+    assert header.frame_text() == TP[4]
+    page.tool("Cut")
+    page.cell(20, 12)                                              # cut cell 3 from its parent: one edit saved
+    assert len(page.track_ops()) == 1
+    assert (header.save_text(), header.save_tone()) == ("1 edit saved", "done")
+    page.qtbot.mouseClick(header.undo_button, Qt.LeftButton)
+    assert header.save_text() == "No edits yet" and page.track_ops() == []
+
+
+def test_a_refused_edit_turns_the_save_chip_to_failure_until_an_edit_is_saved(page):
+    header = page.editor.header()
+    page.goto(4)
+    page.tool("Erase cell")
+    page.cell(2, 2)                                                # no cell there: not a write at all
+    assert header.save_text() == "No edits yet"
+    page.tools._say("Not saved: the disk is full.")
+    assert (header.save_text(), header.save_tone()) == ("Last edit not saved", "failure")
+    page.tool("Cut")
+    page.cell(20, 12)
+    assert (header.save_text(), header.save_tone()) == ("1 edit saved", "done")
+
+
+def test_undo_and_redo_are_icon_buttons_with_their_keys_in_the_tooltip_and_enabled_as_the_history_allows(page):
+    header = page.editor.header()
+    for button, key in ((header.undo_button, "Ctrl+Z"), (header.redo_button, "Ctrl+Y")):
+        assert button.text() == "" and not button.icon().isNull() and key in button.toolTip()
+    assert not header.undo_button.isEnabled() and not header.redo_button.isEnabled()
+    page.goto(4)
+    page.tool("Cut")
+    page.cell(20, 12)
+    assert header.undo_button.isEnabled() and not header.redo_button.isEnabled()
+    page.key(Qt.Key_Z, Qt.ControlModifier)                         # the key does what the button does
+    assert not header.undo_button.isEnabled() and header.redo_button.isEnabled() and page.track_ops() == []
+    page.qtbot.mouseClick(header.redo_button, Qt.LeftButton)
+    assert len(page.track_ops()) == 1
+
+
+def test_the_color_mode_segments_color_the_outlines_and_follow_the_t_key(page):
+    _ready(page)
+    mode = page.editor.header().color_mode()
+    assert [mode.segmentText(i) for i in range(mode.count())] == ["Link state", "Track"]
+    mode.findChildren(QAbstractButton)[1].click()
+    assert page.editor.colour_by_track() and page.editor.outline_ink_at(6, 14) == PALETTE[1]
+    page.key(Qt.Key_T)
+    assert not page.editor.colour_by_track() and mode.currentIndex() == 0
+    assert page.editor.outline_ink_at(6, 14) == theme.Colors.cell_outline.upper()
+
+
+def test_the_inspector_toggle_shows_and_hides_the_reserved_column_when_it_holds_something(page):
+    from PySide6.QtWidgets import QLabel
+
+    editor = page.editor
+    editor.show()
+    toggle = editor.header().inspector_toggle()
+    column = editor.inspector_slot().parent()
+    editor.inspector_slot().layout().addWidget(QLabel("inspector", editor.inspector_slot()))
+    assert column.isVisibleTo(editor) and toggle.isChecked()
+    page.qtbot.mouseClick(toggle, Qt.LeftButton)
+    assert not toggle.isChecked() and not column.isVisibleTo(editor)
+    page.qtbot.mouseClick(toggle, Qt.LeftButton)
+    assert column.isVisibleTo(editor)
+
+
+# ── U28: the tool row and the message row ───────────────────────────────────────────────────────────────────
+
+
+def test_the_tools_sit_in_a_mask_group_and_a_links_group_in_the_order_of_the_toolbar(page):
+    row = page.editor.tool_row
+    order = [b.accessibleName() for b in row.findChildren(QAbstractButton) if b.accessibleName()]
+    assert order == ["Draw", "Redraw", "Erase cell", "Merge", "Link", "Cut", "Remove from tracks", "Swap parents"]
+    groups = [w.text() for w in row.findChildren(type(page.editor.header()._heading)) if w.text() in ("MASK", "LINKS")]
+    assert groups == ["MASK", "LINKS"]
+
+
+def test_an_armed_tool_is_a_filled_accent_button_and_an_unarmed_one_is_not(page, qapp):
+    qapp.setStyleSheet(theme.qss())                                # the theme draws the armed fill; the bare test app has none
+    page.editor.show()
+    button = page.tools.button("Link")
+    page.qtbot.mouseClick(button, Qt.LeftButton)
+    image = button.grab().toImage()
+    inside = image.pixelColor(image.width() // 2, 3)               # above the label, in the fill
+    assert inside.name().upper() == theme.Colors.accent.upper()
+    page.qtbot.mouseClick(button, Qt.LeftButton)
+    assert button.grab().toImage().pixelColor(image.width() // 2, 3).name().upper() != theme.Colors.accent.upper()
+    qapp.setStyleSheet("")
+
+
+def test_confirm_and_cancel_are_in_the_message_row_beside_the_question_they_answer(page):
+    page.goto(4)
+    page.tool("Merge")
+    page.cell(20, 12)
+    page.cell(30, 12)
+    confirm, cancel = page.tools.confirm_button(), page.tools.cancel_button()
+    row = page.editor.findChild(type(page.editor.message_actions().parent()), "TrackEditorMessageRow")
+    assert confirm.parent() is cancel.parent() is page.editor.message_actions() and page.editor.message_actions().parent() is row
+    assert row.findChild(type(page.editor._message), "TrackEditorMessage") is page.editor._message
+    assert confirm.isVisibleTo(page.editor) and cancel.isVisibleTo(page.editor)
+    assert confirm.text() == "Merge" and cancel.text() == "Cancel"
+    page.qtbot.mouseClick(cancel, Qt.LeftButton)
+    assert page.mask_ops() == [] and not confirm.isVisibleTo(page.editor)
+
+
+# ── U29: the frame bar ──────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_the_frame_bar_holds_the_step_buttons_the_styled_slider_the_readout_the_jumps_and_the_switch(page):
+    bar = page.editor.frame_bar()
+    assert isinstance(bar.slider, StyledSlider) and isinstance(bar.auto_switch, ToggleSwitch)
+    assert bar.back_button.text() == "" and bar.forward_button.text() == "" and not bar.back_button.isEnabled()
+    assert bar.readout_text() == "frame 1 of 12" and bar.slider.maximum() == 11
+    page.editor.show()
+    assert isinstance(bar.findChild(OverflowRow), OverflowRow)
+    assert [page.tools.nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
+        "No parent (1)", "No daughter (2)", "Division (3)"]
+    bar.forward_button.click()
+    page.qtbot.waitUntil(lambda: page.editor.shown_timepoint() == TP[1], timeout=10000)
+    assert bar.slider.value() == 1 and bar.readout_text() == "frame 2 of 12" and bar.back_button.isEnabled()
+    bar.slider.setValue(5)
+    page.qtbot.waitUntil(lambda: page.editor.shown_timepoint() == TP[5], timeout=10000)
+    assert page.editor.position() == 5
+
+
+def test_the_auto_advance_switch_is_the_navigators_and_is_off_when_the_window_opens(page):
+    bar = page.editor.frame_bar()
+    assert page.tools.nav.auto_advance_button() is bar.auto_switch and not page.tools.nav.auto_advance
+    bar.auto_switch.setChecked(True)
+    assert page.tools.nav.auto_advance

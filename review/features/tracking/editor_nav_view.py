@@ -1,7 +1,8 @@
-"""Getting to the cells that need a person's eye, and walking a field forward: the editor's second toolbar row (rows U19, U20).
+"""Getting to the cells that need a person's eye, and walking a field forward: the controls in the editor's frame bar (rows U19, U20).
 
-:class:`Navigator` is attached to an :class:`~review.features.tracking.editor_tools_view.EditorTools`. It puts a row under the
-tool row with three **jump** buttons and the **auto-advance** toggle, and answers the jump keys the tools hand it. The search
+:class:`Navigator` is attached to an :class:`~review.features.tracking.editor_tools_view.EditorTools`. It gives the
+frame bar (:mod:`.editor_frame_bar_view`) its three **jump** buttons, takes hold of its **auto-advance** switch, and answers
+the jump keys the tools hand it. The search
 itself is :mod:`.problem_search_compute`; this module is the Qt around it.
 
 **Jump** (keys ``1``, ``2``, ``3``, and the buttons, which are the only way a pointer reaches them): from the frame on show
@@ -27,12 +28,9 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from review.features.tracking import problem_search_compute as psc
-from ui import buttons
 
-ROW_NAME = "TrackEditorNavRow"
 JUMP_PREFIX = "TrackEditorJump_"
 AUTO_ADVANCE_NAME = "TrackEditorAutoAdvance"
 
@@ -62,25 +60,15 @@ class Navigator:
         self._build()
 
     def _build(self) -> None:
-        editor = self._editor
-        self._row = QWidget(editor)
-        self._row.setObjectName(ROW_NAME)
-        lay = QHBoxLayout(self._row)
-        lay.setContentsMargins(0, 0, 0, 0)
+        bar = self._editor.frame_bar()
         for kind in psc.KINDS:
-            button = buttons.default(f"{JUMP_LABELS[kind]} ({JUMP_DIGITS[kind]})", self._row)
-            button.setObjectName(JUMP_PREFIX + kind)
-            button.setToolTip(f"{JUMP_TIPS[kind]} Key: {JUMP_DIGITS[kind]}.")
+            button = bar.add_jump(f"{JUMP_LABELS[kind]} ({JUMP_DIGITS[kind]})", JUMP_PREFIX + kind,
+                                  f"{JUMP_TIPS[kind]} Key: {JUMP_DIGITS[kind]}.")
             button.clicked.connect(lambda _c=False, k=kind: self.jump(k))
-            lay.addWidget(button)
             self._jumps[kind] = button
-        self._auto = buttons.mode_tool("Auto-advance after Link", self._row)
+        self._auto = bar.auto_switch
         self._auto.setObjectName(AUTO_ADVANCE_NAME)
         self._auto.setToolTip(AUTO_ADVANCE_TIP)
-        lay.addWidget(self._auto)
-        lay.addStretch(1)
-        box = editor.layout()
-        box.insertWidget(box.indexOf(editor.tool_row) + 1, self._row)
 
     # ── what tests and the tools read ───────────────────────────────────────────────────────────────────────
 

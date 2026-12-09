@@ -52,13 +52,14 @@ from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking.editor_nav_view import Navigator
 from review.persistence.mask_edits import mint_label
 from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable, read_edits
-from ui import buttons, theme
+from review.features.tracking import editor_header_compute as hc
+from ui import buttons, text_roles, theme
+from widgets.kbd_hint import KbdHint
 
 log = logging.getLogger(__name__)
 
 #: Object names a test or another module finds the parts by.
 TOOL_BUTTON_PREFIX = "TrackEditorTool_"
-UNDO_NAME, REDO_NAME = "TrackEditorUndo", "TrackEditorRedo"
 CONFIRM_NAME, CANCEL_NAME = "TrackEditorConfirm", "TrackEditorCancel"
 
 #: The opacity of the preview of the pixels a polygon would take (the colours are the theme's).
@@ -105,6 +106,7 @@ class EditorTools:
         self._pending: _Pending | None = None
         self.history = tc.History()
         self.mask_reason: str | None = None
+        self._refused = False                                    # the last attempt to save was refused
         self._data_dir: Path | None = None
         self._frame_tp: str | None = None
         self._covered: np.ndarray | None = None
@@ -118,30 +120,33 @@ class EditorTools:
     def _build(self) -> None:
         editor = self._editor
         row = editor.tool_row.layout()
-        for tool in tc.TOOLS:
-            button = buttons.mode_tool(tc.tool_text(tool), editor.tool_row)
-            button.setObjectName(TOOL_BUTTON_PREFIX + tool)
-            button.setAccessibleName(tool)
-            button.setToolTip(f"{tc.HINTS[tool]} Key: {tc.SHORTCUTS[tool]}.")
-            button.toggled.connect(lambda on, t=tool: self._toggled(t, on))
-            row.addWidget(button)
-            self._buttons[tool] = button
-        self._undo = buttons.default("Undo", editor.tool_row)
-        self._undo.setObjectName(UNDO_NAME)
-        self._undo.setToolTip("Withdraw the last edit saved in this window. Key: Ctrl+Z.")
+        row.setSpacing(theme.Spacing.sm)
+        for group, tools_of_group in (("Mask", tc.MASK_TOOLS), ("Links", tc.LINK_TOOLS)):
+            if row.count():
+                row.addSpacing(theme.Spacing.lg)
+            row.addWidget(text_roles.eyebrow(group, editor.tool_row))
+            for tool in tools_of_group:
+                button = buttons.mode_tool(tool, editor.tool_row)
+                button.setObjectName(TOOL_BUTTON_PREFIX + tool)
+                button.setAccessibleName(tool)
+                button.setProperty("armedFill", True)           # armed is a filled button, not an outlined one
+                button.setToolTip(f"{tc.HINTS[tool]} Key: {tc.SHORTCUTS[tool]}.")
+                button.toggled.connect(lambda on, t=tool: self._toggled(t, on))
+                row.addWidget(KbdHint.attach(button, tc.SHORTCUTS[tool]))
+                self._buttons[tool] = button
+        self._undo, self._redo = editor.header().undo_button, editor.header().redo_button
         self._undo.clicked.connect(lambda _c=False: self.undo())
-        self._redo = buttons.default("Redo", editor.tool_row)
-        self._redo.setObjectName(REDO_NAME)
-        self._redo.setToolTip("Write back the edit that was just undone. Key: Ctrl+Shift+Z or Ctrl+Y.")
         self._redo.clicked.connect(lambda _c=False: self.redo())
-        self._confirm = buttons.primary("Merge", editor.tool_row)
+        actions = editor.message_actions().layout()
+        actions.setSpacing(theme.Spacing.sm)
+        self._confirm = buttons.primary("Merge", editor.message_actions())
         self._confirm.setObjectName(CONFIRM_NAME)
         self._confirm.clicked.connect(lambda _c=False: self._swap() if self.tool == tc.SWAP else self._merge())
-        self._cancel = buttons.quiet("Cancel", editor.tool_row)
+        self._cancel = buttons.quiet("Cancel", editor.message_actions())
         self._cancel.setObjectName(CANCEL_NAME)
         self._cancel.clicked.connect(lambda _c=False: self.cancel())
-        for widget in (self._undo, self._redo, self._confirm, self._cancel):
-            row.addWidget(widget)
+        for widget in (self._confirm, self._cancel):
+            actions.addWidget(widget)
         row.addStretch(1)
         self._confirm.hide()
         self._cancel.hide()
@@ -172,6 +177,9 @@ class EditorTools:
     def confirm_button(self):
         return self._confirm
 
+    def cancel_button(self):
+        return self._cancel
+
     def vertices(self) -> list[list[int]]:
         return [list(v) for v in self.sketch.vertices]
 
@@ -187,6 +195,7 @@ class EditorTools:
     def field_changed(self) -> None:
         """A field was opened: forget the edits of the last one and re-read whether the raw images are here."""
         self.history.forget()
+        self._refused = False
         self.cancel()
         self.nav.reset()
         self._data_dir = self._current_dir()
@@ -196,6 +205,7 @@ class EditorTools:
         """The dataset under the editor was replaced: drop a half-drawn shape and the undo history, which name the old
         dataset's cells and files, and forget which dataset the edits were for."""
         self.history.forget()
+        self._refused = False
         self.cancel()
         self.nav.reset()
         self._data_dir = None
@@ -234,6 +244,7 @@ class EditorTools:
             button.setToolTip(blocked or f"{tc.HINTS[tool]} Key: {tc.SHORTCUTS[tool]}.")
         self._undo.setEnabled(self.history.can_undo())
         self._redo.setEnabled(self.history.can_redo())
+        self._editor.header().set_save_state(len(self.history.done), self._refused)
 
     # ── choosing a tool ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -279,6 +290,9 @@ class EditorTools:
         }.get(self.tool or "", "")
 
     def _say(self, text: str) -> None:
+        if hc.is_refusal(text):
+            self._refused = True
+            self._sync_buttons()
         self._editor.set_message(text)
 
     # ── the canvas's events ─────────────────────────────────────────────────────────────────────────────────
@@ -802,6 +816,7 @@ class EditorTools:
             self._say(f"Not saved: {err}.")
             return False
         self.history.saved(tc.Entry(kind, tuple(ops), words))
+        self._refused = False
         self._finished(words + (tc.removed_words(report) if kind == tc.MASK else ""))
         return True
 

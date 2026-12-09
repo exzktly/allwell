@@ -63,7 +63,7 @@ def test_the_correct_in_all_well_action_opens_the_editor_on_the_first_frame_of_t
     _shown(qtbot, editor, "00h00m")
     assert (editor.well, editor.fov, editor.heading_text()) == ("A01", "001", "A01 · field 001")
     assert editor.timepoints() == EDITOR_TIMEPOINTS and editor.position() == 0
-    assert editor.position_text() == "00h00m · frame 1 of 12"
+    assert editor.position_text() == "frame 1 of 12" and editor.header().frame_text() == "00h00m"
     assert editor.mask().shape == (64, 64) and sorted(editor.cell_states()) == [1, 2, 7, 8]
     assert editor.has_picture()                                    # the raw frame is under the outlines
     assert editor.id_texts() == {1: "1", 2: "2", 7: "7", 8: "8"}
@@ -115,11 +115,11 @@ def test_stepping_moves_one_frame_and_stops_at_the_ends(qtbot, tmp_path):
     assert editor.position() == 0                                 # nothing before the first
     editor.step(1)
     _shown(qtbot, editor, "00h30m")
-    assert editor.position_text() == "00h30m · frame 2 of 12"
+    assert editor.position_text() == "frame 2 of 12" and editor.header().frame_text() == "00h30m"
     editor.set_position(11)
     _shown(qtbot, editor, "05h30m")
     editor.step(1)
-    assert editor.position() == 11 and not editor._fwd.isEnabled() and editor._back.isEnabled()
+    assert editor.position() == 11 and not editor.frame_bar().forward_button.isEnabled() and editor.frame_bar().back_button.isEnabled()
 
 
 def test_a_cell_with_no_row_in_the_links_is_outlined_as_having_no_parent_and_no_daughter(qtbot, tmp_path):

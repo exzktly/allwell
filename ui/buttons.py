@@ -167,6 +167,9 @@ def qss(c, t) -> str:
 QToolButton[modeTool="true"]:checked {{
     background-color: {c.selected}; border-color: {c.accent}; color: {c.selected_fg};
 }}
+QToolButton[modeTool="true"][armedFill="true"]:checked {{
+    background-color: {c.accent}; border-color: {c.accent}; color: {c.on_accent}; font-weight: {t.medium};
+}}
 {state(x, "disabled")} {{
     background-color: {c.control}; border-color: {c.hairline}; color: {c.text_disabled};
 }}

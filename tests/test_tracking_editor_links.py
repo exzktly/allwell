@@ -426,8 +426,8 @@ def test_the_jump_buttons_and_the_auto_advance_toggle_are_in_the_toolbar_with_th
     nav = page.tools.nav
     assert [nav.jump_button(k).text() for k in ("no_parent", "no_daughter", "division")] == [
         "No parent (1)", "No daughter (2)", "Division (3)"]
-    assert nav.auto_advance_button().text() == "Auto-advance after Link" and nav.auto_advance_button().isCheckable()
-    assert page.tools.button("Swap parents").text() == "Swap parents (S)"
+    assert nav.auto_advance_button().text() == "Auto-advance after link" and nav.auto_advance_button().isCheckable()
+    assert page.tools.button("Swap parents").text() == "Swap parents"
 
 
 # ── stepping forward past lost cells ────────────────────────────────────────────────────────────────────────

@@ -40,6 +40,7 @@ SWAP = "Swap parents"
 
 TOOLS = (DRAW, REDRAW, ERASE, MERGE, LINK, CUT, REMOVE, SWAP)
 MASK_TOOLS = (DRAW, REDRAW, ERASE, MERGE)
+LINK_TOOLS = (LINK, CUT, REMOVE, SWAP)
 
 #: The key that arms each tool, shown in the toolbar beside its name.
 SHORTCUTS = {DRAW: "D", REDRAW: "R", ERASE: "E", MERGE: "M", LINK: "L", CUT: "C", REMOVE: "X", SWAP: "S"}
@@ -57,11 +58,6 @@ HINTS = {
     REMOVE: "Click a cell to take it out of the tracks. Its pixels stay and its daughters start tracks of their own.",
     SWAP: "Click two cells of this frame that have different parents, then confirm: each takes the other's parent.",
 }
-
-
-def tool_text(tool: str) -> str:
-    """The toolbar button's label: the name and its key."""
-    return f"{tool} ({SHORTCUTS[tool]})"
 
 
 def mask_tools_reason(refusal: str) -> str | None:

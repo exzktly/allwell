@@ -8301,7 +8301,7 @@ works). **Link** also draws a line from the picked cell to the pointer, across i
 (the line goes on Esc, another tool, stepping, or zooming). A cell of the previous frame that **no cell of this frame continues** is drawn in this frame as a
 **dashed amber outline with a ?** at its old place (a ghost of a lost cell): with Link armed and a cell picked, click the ghost to make that cell the picked
 cell's parent. A ghost is only a picture; no other tool can pick it. The header's **Link state / Track** choice (or **T**) outlines every cell in the color
-of its track, the same in all three frames, instead of the link-state colors; the legend under the previous frame lists the colors in use, and the choice lasts until the
+of its track, the same in all three frames, instead of the link-state colors; the key to the colors (below) follows it, and the choice lasts until the
 window is closed. **Hold P** to see the previous frame's outlines in white on the middle frame; let go and they go. Outlines stay sharp when you zoom in, and a picked cell
 is ringed just outside its edge. The header's **Middle large / All equal** choice (or **V**) shows the three frames the same size instead of the frame being
 edited large; the editor opens the way you last left it. The editor is available only in desk layout.
@@ -8317,8 +8317,11 @@ to) has its lineage tinted and its branch ringed, scrolled into view. **Click a 
 only navigates, even with Link armed. Hover a branch to read the cell, track and time. Scroll the wheel over the band to see more lineages. Every correction you
 save redraws it at once. The header's band button (beside the inspector's) folds it and gives its height back to the pictures; the editor opens with it the way you
 left it.
-Every cell is outlined and carries its label number, and the outline is coloured by its link state, with a legend and the state
-in words when you hover a cell:
+Every cell is outlined and carries its label number, and the outline is colored by its link state. The key to the colors is the cell
+inspector's **Cells by link state** rows, each with a small square in its state's color; with the inspector folded it is one line beside the
+lineage band's key at the bottom right, which also names the ghosts of lost cells while the frame shows one and the previous frame's
+outlines while **P** is held (an entry that does not fit the line is named in its tooltip). Hover a cell to read its state in words in the
+inspector:
 
 | Outline | Meaning |
 |---|---|
@@ -8350,13 +8353,16 @@ of time axis), and under them **No parent (1)**, **No daughter (2)** and **Divis
 
 The **cell inspector** is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (its arrow button folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked, or
 the pointer resting on one (headed *Hovering*), it shows the cell's number, track, timepoint and link state in words and in the outline's own color;
-its parent and daughters and the start and end of its track as chips that step to that frame and select the cell; its measurements as the
+its parent and daughters and the start and end of its track as buttons that step to that frame and select the cell; its measurements as the
 analysis wrote them for the cell as it is now (a cell you redrew shows the area of its new outline; a value that was not measured says *not
 measured*, with the reason when there is one, and is never shown as 0; per-channel maximum, minimum and standard deviation are under a fold);
 whether the cell is edited, created, reshaped or removed; and the edits you made to it in this window, each with an **Undo** link that withdraws that edit
-alone. **Copy values**, at the foot of the column, puts them on the clipboard. With nothing picked it shows the frame: how many cells are in each link state (press a count to go to
-the first of them, **Next** for the others, **Frame summary** to come back), the cells with no parent, no daughter and divisions from here to the end of the field
-(press one to jump), the cells lost since the previous frame, how many edits you have made and that they are saved, and the legend of the outline colors. With two cells
+alone. **Copy values**, at the foot of the column, puts them on the clipboard. Values are right-aligned so their digits line up, and a section you
+fold says on its header what it holds (*track 6*, *12 values*). With nothing picked it shows the frame: how many cells are in each link state, each
+row with its color's square (press the state's name to go to the first of them, **Next** for the others, **Frame summary** to come back); the cells
+lost since the previous frame, each a button (*cell 7*, with the ghost's dashed square) that steps back to that cell; how many cells with no parent,
+cells with no daughter and divisions lie from here to the end of the field (the frame bar's **Jump to** goes to them); and how many edits you have
+made and that they are saved. Every count stands at the right edge of the column. With two cells
 picked for **Swap parents** it shows each cell's parent now and after the swap; for **Merge**, both areas and the area of the merged cell.
 
 **Undo** (Ctrl+Z, or the header's arrow) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) walk back and forward through what you saved in this window, one edit at a

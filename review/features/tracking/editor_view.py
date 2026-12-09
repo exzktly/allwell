@@ -14,13 +14,13 @@ vertices are full-frame pixel coordinates, ``review.domain.mask_edits``) and pic
 gives that for free (``mapToScene`` is the pixel under the pointer at any zoom) and keeps the picture, the outlines and the
 ids as separate scene items, so a tool can later add a rubber-band polygon above them without repainting a ``QImage``. What
 is shared with the viewer is what must agree with it, not the painting: the inks (``viewer_view.link_ink`` through
-``LINK_INKS``), the legend (:func:`viewer_view.make_legend`), the words for each state (``link_state_compute``).
+``LINK_INKS``), the words for each state (``link_state_compute``).
 
 **What it draws.** The raw frame in grey (the channel the page has chosen, else the first the dataset has; the frame is
 read in the same worker as the mask, never on the GUI thread), over it one image of outline pixels (``editor_compute``),
 and each cell's label as text at its centre in the cell's own ink, so a colour is never the only signal. A cell with no row
 in the links is outlined as a cell with no parent and no daughter (``editor_compute.unlinked_state``). Hovering a cell reads
-its label and state in words under the picture. Where the raw frames are not on this machine the outlines are drawn on an
+it in the cell inspector beside the strip, whose frame summary is also the key to the colors (row U47). Where the raw frames are not on this machine the outlines are drawn on an
 empty field and a note says so.
 
 **Where the masks come from.** One call, ``controller.frame_mask``: the original label image with the frame's saved mask
@@ -56,7 +56,6 @@ from review.features.tracking.editor_tools_view import EditorTools
 from review.features.tracking import link_state_compute as states
 from review.features.tracking.editor_layout_view import (
     InspectorColumn,
-    LegendPanel,
     MiddleFrame,
     StripBox,
     equal_frames_chosen,
@@ -336,6 +335,7 @@ class TrackEditor(QDialog):
 
     frameShown = Signal(str)                  # the timepoint now on show, once its frame has been drawn
     inspectionChanged = Signal()              # the cell being read changed (picked, hovered, focused) or the frame was drawn
+    legendChanged = Signal()                  # what the key to the colors names changed (color mode, peek, ghosts)
 
     def __init__(self, parent, ctx) -> None:
         super().__init__(parent)
@@ -437,14 +437,10 @@ class TrackEditor(QDialog):
         self._current_caption = QLabel("", self)
         self._current_caption.setProperty("textRole", "help")
         self._middle = MiddleFrame(self._current_caption, self._canvas, self)
-        self._readout = QLabel("", self)
-        self._readout.setWordWrap(True)
-        self._readout.setProperty("textRole", "help")
+        # The key to the colors while the inspector is folded: one caption line beside the lineage band's key (row U47).
         self._legend = EditorLegend(self)
-        self._legend_panel = LegendPanel(self._legend, self._readout, self)
-        # previous | current | next, each picture the image's own shape, and the free column under the previous pane (the legend's).
-        self._strip = StripBox(self._panes[strip_compute.PREVIOUS], self._middle, self._panes[strip_compute.NEXT],
-                               self._legend_panel, self)
+        # previous | current | next, each picture the image's own shape, centred in the strip's height.
+        self._strip = StripBox(self._panes[strip_compute.PREVIOUS], self._middle, self._panes[strip_compute.NEXT], self)
         body = QHBoxLayout()
         body.setSpacing(theme.Spacing.sm)
         body.addWidget(self._strip, 1)
@@ -474,17 +470,19 @@ class TrackEditor(QDialog):
         self._frame_bar.positionChosen.connect(self.set_position)
         lay.addWidget(self._frame_bar)
         self._band.follow_slider(self._frame_bar.slider)
+        self._frame_bar.add_trailing(self._legend)
         self._frame_bar.add_trailing(self._band.key)
         self._tools = EditorTools(self)
         for pane in self._panes.values():
             pane.pressed.connect(self._tools.neighbour_press)
-        # The cell inspector takes the reserved right column. The legend stays under the previous picture, where it follows the
-        # color mode and the peek, so the inspector's summary does not carry a second, static one.
+        # The cell inspector takes the reserved right column. Open, its frame summary is the key to the colors; folded, the
+        # caption line beside the band's key is.
         inspector = attach_inspector(self)
-        inspector.set_legend_in_summary(False)
         self._inspector.slot.layout().addWidget(inspector)
         self._header.set_inspector_shown(inspector.is_open())
         inspector.openChanged.connect(self._header.set_inspector_shown)
+        self._legend.setVisible(not inspector.is_open())
+        inspector.openChanged.connect(lambda shown: self._legend.setVisible(not shown))
         self._rubber = _RubberBand(self)
         self._rubber.setGeometry(self.rect())
         self._rubber.raise_()
@@ -517,17 +515,22 @@ class TrackEditor(QDialog):
         is shown while the slot holds something and the header toggle is on; with nothing in it the column is hidden."""
         return self._inspector.slot
 
-    def legend_panel(self) -> QWidget:
-        """The legend and the hover readout together, in the free column under the previous pane. Built so it can be re-mounted
-        elsewhere (the inspector's summary): take it out of the strip and add it to another layout."""
-        return self._legend_panel
-
     def strip(self) -> StripBox:
         return self._strip
 
-    def legend(self) -> QWidget:
-        """The legend of the outline colours, the viewer's."""
+    def legend(self) -> EditorLegend:
+        """The key to the outline colors as one caption line, shown while the cell inspector is folded (row U47)."""
         return self._legend
+
+    def legend_wanted(self) -> bool:
+        """Whether the caption-line key is meant to show: while the cell inspector is folded (its summary keys the colors)."""
+        inspector = getattr(self, "cell_inspector", None)
+        return inspector is None or not inspector.is_open()
+
+    def _sync_legend(self) -> None:
+        """The color mode, the peek or the ghosts changed: the caption line and the inspector's key follow."""
+        self._legend.set_mode(self._by_track, self._peek, bool(self._ghosts))
+        self.legendChanged.emit()
 
     def canvas(self) -> QGraphicsView:
         return self._canvas
@@ -569,9 +572,6 @@ class TrackEditor(QDialog):
         """The ``#RRGGBB`` its id is written in."""
         item = self._texts.get(label)
         return None if item is None else item.ink()
-
-    def readout_text(self) -> str:
-        return self._readout.text()
 
     def note_text(self) -> str:
         return self._note.text()
@@ -772,7 +772,6 @@ class TrackEditor(QDialog):
             self._scene.setSceneRect(QRectF())
             self._edge.set_frame(0, 0)
             self._strip.set_aspect(1.0)
-            self._readout.setText("")
             self._set_note(NO_LABELS)
             self._show_neighbours(around or {})
             self.frameShown.emit(frame.timepoint)
@@ -799,7 +798,6 @@ class TrackEditor(QDialog):
         if self._tools.mask_reason:
             notes.append(self._tools.mask_reason)
         self._set_note(" ".join(notes))
-        self._readout.setText(f"{len(self._cell_state)} cells in this frame. Hover a cell to read its state.")
         self._show_neighbours(around or {})
         if self._canvas.fitted:
             self._canvas.fit()
@@ -848,6 +846,7 @@ class TrackEditor(QDialog):
         self._previous_mask = None if previous is None else previous.mask
         self._show_ghosts()
         self._show_onion()
+        self._sync_legend()
         self._update_strip()
 
     # ── how the outlines are coloured (row U15) ─────────────────────────────────────────────────────────────
@@ -883,7 +882,7 @@ class TrackEditor(QDialog):
             return
         self._by_track = on
         self._band.set_colour_by_track(on)
-        self._legend.set_mode(self._by_track, self._peek)
+        self._sync_legend()
         mask, tp = self.mask(), self.shown_timepoint()
         if mask is not None and tp is not None:
             ink_state, ink_of = self._scheme(mask, tp)
@@ -964,7 +963,7 @@ class TrackEditor(QDialog):
     def set_peek(self, on: bool) -> None:
         """Lay the previous frame's outlines over the middle frame while *on* (``PEEK_KEY`` is held)."""
         self._peek = bool(on)
-        self._legend.set_mode(self._by_track, self._peek)
+        self._sync_legend()
         self._show_onion()
 
     def _show_onion(self) -> None:
@@ -1112,16 +1111,6 @@ class TrackEditor(QDialog):
         if label != self._hover_label:
             self._hover_label = label
             self._update_strip()
-        ghost = 0 if label else self.ghost_at(col + 0.5, row + 0.5)
-        if ghost:
-            self._readout.setText(f"Cell {ghost} of the previous frame has no daughter here (dashed, {GHOST_MARK}). With Link "
-                                  f"armed and a cell picked, click it to make {ghost} that cell's parent.")
-            return
-        if label == 0:
-            self._readout.setText(f"{len(self._cell_state)} cells in this frame. Hover a cell to read its state.")
-            return
-        state = self._cell_state.get(label, states.NEITHER)
-        self._readout.setText(f"Cell {label} · {states.WORDS[state]}. {states.MEANINGS[state]}")
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt naming
         if self._tools.key(event):

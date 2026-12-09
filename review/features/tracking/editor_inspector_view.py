@@ -3,13 +3,15 @@
 :class:`CellInspector` is a plain widget. Hand it a state from :mod:`.inspector_compute` (:meth:`~CellInspector.show_cell`,
 :meth:`~CellInspector.show_summary`, :meth:`~CellInspector.show_pair`, or :meth:`~CellInspector.show_state` for any of them) and it
 draws it; it reads no data and knows no editor. What it asks of the world it says in signals: :attr:`~CellInspector.jump_requested`
-(a lineage chip or a count was pressed: go to this frame and focus this cell), :attr:`~CellInspector.problem_requested` (a
-problem count: the editor's jump of that kind) and :attr:`~CellInspector.undo_requested` (an *Undo* link: withdraw that edit).
+(a relative, a lost cell or a link state's entry was pressed: go to this frame and focus this cell),
+:attr:`~CellInspector.summary_requested` (let the focus go) and :attr:`~CellInspector.undo_requested` (an *Undo* link: withdraw
+that edit).
 
 :func:`attach_inspector` is the other half. It builds an inspector for a :class:`~.editor_view.TrackEditor`, and feeds it: when
 the editor says the cell it is reading changed (``inspectionChanged``) or a frame was drawn (``frameShown``) the feed works out
-which of the three states is true now and shows it, and it carries the three signals back to the editor's own navigator and
-tools (``Navigator.go_to`` / ``Navigator.jump`` / ``EditorTools.undo_entry``). It does not place the widget: the caller adds
+which of the three states is true now and shows it, and it carries the signals back to the editor's own navigator and tools
+(``Navigator.go_to`` / ``Navigator.clear_focus`` / ``EditorTools.undo_entry``). It also redraws when the editor's key to the
+colors changes (``legendChanged``: the color mode, the peek). It does not place the widget: the caller adds
 :attr:`attach_inspector`'s result to the editor's layout, and the editor's layout is not this module's.
 
 **Which state.** Two cells picked for Swap or Merge: the pair. Otherwise the cell the tools picked (a *Link*'s child, the first
@@ -21,19 +23,28 @@ none of these the frame's summary.
 (the links table was read again, or the window's saved edits changed). While the read is out the inspector says so and shows
 what it already knows (identity, lineage, status); a hover costs a dictionary lookup, never a read.
 
-**The summary's legend.** The legend of the outline colors (:func:`.viewer_view.make_legend`) lives in the summary, where a
-person with nothing picked looks for it; :meth:`CellInspector.legend` is that widget, so a layout that puts the legend
-somewhere else can take it with ``layout.addWidget(inspector.legend())``, call ``show()`` on it and call
-:meth:`CellInspector.set_legend_in_summary` with ``False`` (the inspector then leaves it where it was put).
+**The summary is the key to the colors (row U47).** Each *Cells by link state* row is that state's entry: its swatch (the
+square outlined in the state's ink, :func:`.editor_legend_view.swatch`, the inks read through ``link_ink``) and its word, a
+quiet button that goes to the first such cell, with the count at the right. Under them the key's other entries
+(:attr:`.inspector_compute.SummaryState.extras`): the track line when the outlines are by track (the link-state rows then
+carry no swatch, since they key no outline) and the previous frame while ``P`` is held. The ghost's entry is on the lost
+cells themselves: each is a quiet button with the dashed swatch that steps to that cell in the previous frame. With the
+inspector folded, the editor shows the same entries as one caption line beside the lineage band's key
+(:class:`.editor_legend_view.EditorLegend`).
+
+**Counts and values (row U48).** Every count is a plain number in the ``number`` role at the right edge of its card, so the
+counts of every section stand in one column; the problems ahead are counts, not buttons (the frame bar's *Jump to* is that
+action). A measurement's value is in the ``number`` role too, right-aligned, so decimals line up. A folded section shows a
+summary of what it holds on its header, as the Properties panel's sections do (:func:`.inspector_compute.section_summaries`).
 
 **The look is the app's right-hand inspector's (row U35).** Nothing here is styled of its own: the column takes a docked
 panel's look (``widgets.docked_panel.take_docked_look``: the rail's ground, a hairline on the edge facing the strip); the header
 is the app inspector's (``widgets.inspector.Inspector``: the title in its ``role="heading"`` label, and a flat ``IconButton``
 where the inspector has its ✕); every group of rows is a ``CollapsibleSection`` at ``level=GROUP`` holding the Properties
 panel's own label / value grid (``widgets.collapsible_section.dock_grid``: a ``Metrics.dock_label_w`` label column, each row as
-tall as a Properties row's field, ``control_row_height``); a link to a relative is the status bar's chip that goes to a cell
-(``widgets.focus_chip.FocusChip``, without its dot and ✕); and *Copy values* sits in a foot under the scrolling sections, at the
-right, in the ``OverflowRow`` the Properties panel's own commands sit in. A section a person folds stays folded while the
+tall as a Properties row's field, ``control_row_height``); a link to a relative is a quiet button, each row's label above its
+links, which flow on one line across the card; and *Copy values* sits in a foot under the scrolling sections, at the right, in the ``OverflowRow`` the
+Properties panel's own commands sit in. A section a person folds stays folded while the
 page is rebuilt for the next cell.
 
 **Collapsing.** The header's panel button folds the column to the button and back; the choice is the app setting
@@ -47,23 +58,24 @@ import logging
 import numpy as np
 import shiboken6
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from core import app_settings as settings
 from core.worker_bridge import run_off_thread
 from review.features.tracking import _inspector_reads as reads
+from review.features.tracking import editor_legend_compute as lc
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import inspector_compute as ic
 from review.features.tracking import link_state_compute as states
 from review.features.tracking import overlay_compute
 from review.features.tracking import problem_search_compute as psc
-from review.features.tracking.viewer_view import link_ink, make_legend
-from ui import buttons, theme
+from review.features.tracking.editor_legend_view import entry_swatches, swatch
+from review.features.tracking.viewer_view import link_ink
+from ui import buttons, text_roles, theme
 from widgets.collapsible_section import GROUP, CollapsibleSection, dock_grid
 from widgets.docked_panel import take_docked_look
 from widgets.flow_layout import FlowLayout
-from widgets.focus_chip import FocusChip
 from widgets.icon_button import IconButton
 from widgets.overflow_row import OverflowRow
 from widgets.settling_scroll_area import SettlingScrollArea
@@ -76,16 +88,20 @@ log = logging.getLogger(__name__)
 OPEN_KEY = "tracking/editor_inspector_open"
 INSPECTOR_NAME, CHIP_NAME = "TrackEditorInspector", "TrackEditorInspectorLink"
 NEXT_NAME, SUMMARY_NAME = "InspectorNext", "InspectorSummary"
-COPY_NAME, MORE_NAME, LEGEND_HOST_NAME = "TrackEditorInspectorCopy", "TrackEditorInspectorMore", "TrackEditorInspectorLegend"
-COUNT_PREFIX, PROBLEM_PREFIX, UNDO_PREFIX, CHIP_PREFIX = "InspectorCount_", "InspectorProblem_", "InspectorUndo_", "InspectorChip_"
+COPY_NAME, MORE_NAME = "TrackEditorInspectorCopy", "TrackEditorInspectorMore"
+COUNT_PREFIX, UNDO_PREFIX, CHIP_PREFIX, LOST_PREFIX = "InspectorCount_", "InspectorUndo_", "InspectorChip_", "InspectorLost_"
+#: The object name of a folded section's summary on its header, and of an entry of the key under the link-state rows.
+SUMMARY_VALUE_NAME, KEY_PREFIX = "InspectorSectionSummary", "InspectorKey_"
 
 HOVERING = "Hovering"
 NOTHING_PICKED = "Nothing is picked. Hover a cell to read it, or click one with a tool armed."
 OPEN_TIP, CLOSE_TIP = "Show the cell inspector", "Hide the cell inspector"
 COPY_TEXT, COPY_TIP = "Copy values", "Copy this cell's identity and measurements to the clipboard."
-MORE_TITLE = "Per-channel statistics"
-#: The text role a value is drawn in: the size a Properties row's field shows its value at.
-VALUE_ROLE = "body"
+MORE_TITLE = ic.MORE_TITLE
+#: The text role a value or a count is drawn in, right-aligned so the digits of a column line up.
+VALUE_ROLE = text_roles.NUMBER
+#: Where a value sits in its cell: at the card's inner right edge.
+VALUE_ALIGN = Qt.AlignRight | Qt.AlignVCenter
 
 
 def inspector_open() -> bool:
@@ -124,7 +140,6 @@ class CellInspector(QWidget):
     """The inspector column (see the module docstring)."""
 
     jump_requested = Signal(str, int)         # timepoint, label: go to that frame and focus that cell
-    problem_requested = Signal(str)           # a problem_search_compute kind: jump to the next such cell
     undo_requested = Signal(str)              # an edit's key (EditLine.key): withdraw it
     summary_requested = Signal()              # the "Frame summary" button: drop the focus a jump or a count set
     openChanged = Signal(bool)
@@ -140,10 +155,10 @@ class CellInspector(QWidget):
         self._more_open = False
         #: The titles of the sections a person folded: the page is rebuilt on every hover, and a section keeps its fold.
         self._folded: set[str] = set()
-        self._legend_in_summary = True
         self._buttons: dict[str, QWidget] = {}
         self._values: dict[str, QLabel] = {}
         self._sections: dict[str, CollapsibleSection] = {}
+        self._summaries: dict[str, str] = {}
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
@@ -176,9 +191,6 @@ class CellInspector(QWidget):
         self._copy.setToolTip(COPY_TIP)
         self._foot.add(self._copy, keep=True)
         root.addWidget(self._foot)
-        self._legend = make_legend(self)
-        self._legend.setObjectName(LEGEND_HOST_NAME)
-        self._legend.hide()
         self._page: QWidget | None = None
         self._apply_open()
 
@@ -220,18 +232,6 @@ class CellInspector(QWidget):
     def toggle_button(self) -> QWidget:
         return self._toggle
 
-    def legend(self) -> QWidget:
-        """The legend of the outline colors, the summary's: a layout that places it elsewhere adds this widget there."""
-        return self._legend
-
-    def set_legend_in_summary(self, on: bool) -> None:
-        if self._legend_in_summary and not on:
-            self._legend.setParent(self)         # out of the summary page, which is about to be rebuilt without it
-            self._legend.hide()
-        self._legend_in_summary = bool(on)
-        if isinstance(self._state, ic.SummaryState):
-            self._render()
-
     # ── what a test or a layout reads ───────────────────────────────────────────────────────────────────────
 
     def state(self) -> ic.InspectorState | None:
@@ -257,8 +257,9 @@ class CellInspector(QWidget):
         return {name: label.text() for name, label in self._values.items()}
 
     def button(self, name: str) -> QWidget:
-        """A pressable part by object name: a count (``InspectorCount_<state>``), a problem (``InspectorProblem_<kind>``), an
-        edit's *Undo* (``InspectorUndo_<key>``), a lineage chip's link (``InspectorChip_<text>``), or the copy button."""
+        """A pressable part by object name: a link state's entry (``InspectorCount_<state>``), a lost cell
+        (``InspectorLost_<label>``), an edit's *Undo* (``InspectorUndo_<key>``), a relative (``InspectorChip_<text>``), or the
+        copy button."""
         if name == COPY_NAME and isinstance(self._state, ic.CellState):
             return self._copy
         return self._buttons[name]
@@ -313,10 +314,8 @@ class CellInspector(QWidget):
         state = self._state
         if state is None:
             return
-        if self._legend_in_summary:
-            self._legend.setParent(self)         # out of the old page before it is deleted
-            self._legend.hide()
         self._buttons, self._values, self._sections = {}, {}, {}
+        self._summaries = ic.section_summaries(state)
         page = QWidget()
         lay = QVBoxLayout(page)
         # The app inspector's page padding (its header above already pads the top), and the Properties panel's gap
@@ -346,11 +345,19 @@ class CellInspector(QWidget):
     def _section(self, lay: QVBoxLayout, title: str, *, name: str = "") -> QGridLayout:
         """A section of the Properties panel's kind (a fold on a card, ranked below the header), and its label / value grid,
         the Properties panel's own (``dock_grid``). It keeps the fold a person gave it across a redraw; the per-channel
-        statistics start folded."""
+        statistics start folded. Folded, its header shows what it holds in the help role, at the right, as a Properties
+        section's preview does (:func:`.inspector_compute.section_summaries`)."""
         expanded = self._more_open if title == MORE_TITLE else title not in self._folded
         section = CollapsibleSection(title, expanded=expanded, animated=False, level=GROUP)
         if name:
             section.setObjectName(name)
+        words = self._summaries.get(title, "")
+        if words:
+            preview = self._label(words, text_roles.HELP)
+            preview.setObjectName(SUMMARY_VALUE_NAME)
+            section.setValueWidget(preview)
+            preview.setVisible(not expanded)
+            section.toggled.connect(lambda on, p=preview: p.setVisible(not on))
         section.toggled.connect(lambda on, t=title: self._remember_fold(t, on))
         self._sections[title] = section
         lay.addWidget(section)
@@ -374,10 +381,35 @@ class CellInspector(QWidget):
         grid.setRowMinimumHeight(r, control_row_height())
 
     def _row(self, grid: QGridLayout, label: str, value: QWidget) -> None:
-        """A label / value row at the foot of *grid*: the value in the field column."""
+        """A label / value row at the foot of *grid*: the value fills the field column (a value label draws itself at the
+        right of it)."""
         r = grid.rowCount() if grid.count() else 0
         self._caption(grid, r, label)
-        grid.addWidget(value, r, 1, Qt.AlignVCenter)
+        grid.addWidget(value, r, 1)
+
+    def _stacked(self, grid: QGridLayout, label: str, value: QWidget) -> None:
+        """*label* on a line of its own across the card, and *value* across the card under it."""
+        caption = QLabel(label)
+        self._full(grid, caption)
+        self._full(grid, value)
+
+    def _count_row(self, grid: QGridLayout, lead: QWidget, name: str, count: int) -> QLabel:
+        """A row across the card: *lead* at the left (a word, or a link state's entry) and the count *count* at the right
+        edge, where every count of every section stands, in the number role. The count is kept as value *name*."""
+        host = QWidget()
+        row = QHBoxLayout(host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(theme.Spacing.sm)
+        row.addWidget(lead)
+        row.addStretch(1)
+        number = self._label(str(count), VALUE_ROLE)
+        number.setAlignment(VALUE_ALIGN)
+        row.addWidget(number)
+        self._values[name] = number
+        r = grid.rowCount() if grid.count() else 0
+        grid.addWidget(host, r, 0, 1, 2)
+        grid.setRowMinimumHeight(r, control_row_height())
+        return number
 
     @staticmethod
     def _full(grid: QGridLayout, widget: QWidget) -> None:
@@ -401,21 +433,20 @@ class CellInspector(QWidget):
         return host
 
     def _chips(self, chips: tuple[ic.Chip, ...]) -> QWidget:
-        """Links to relatives as the app's chip that goes to a cell (``widgets.focus_chip.FocusChip``, the status bar's): a
-        pill whose text is the link, without the status bar's dot and ✕."""
+        """Links to relatives as quiet buttons, the app's button for a command that sits beside others, flowing on one line
+        and onto the next only when the column is too narrow for them."""
         host = QWidget()
         flow = FlowLayout(host, 0, theme.Spacing.xs, theme.Spacing.xs)
         for chip in chips:
-            pill = FocusChip(host, tooltip=f"Go to cell {chip.label} at {chip.timepoint}", dot=False, clearable=False)
-            pill.setItem(chip.text)
-            pill.activated.connect(lambda c=chip: self.jump_requested.emit(c.timepoint, c.label))
-            # Found by its key, not renamed: the chip's look is keyed on its text button's own name (``#FocusChipText``).
-            self._buttons[CHIP_PREFIX + chip.text] = pill.button()
-            flow.addWidget(pill)
+            button = self._button(chip.text, CHIP_PREFIX + chip.text,
+                                  lambda c=chip: self.jump_requested.emit(c.timepoint, c.label), kind=buttons.QUIET)
+            button.setToolTip(f"Go to cell {chip.label} at {chip.timepoint}")
+            flow.addWidget(button)
         return host
 
     def _value(self, name: str, text: str, tip: str = "") -> QLabel:
         label = self._label(text, VALUE_ROLE, wrap=True)
+        label.setAlignment(VALUE_ALIGN)
         if text == ic.NOT_MEASURED:
             _quiet(label)
         if tip:
@@ -437,11 +468,14 @@ class CellInspector(QWidget):
         if cell.focused:
             lay.addWidget(self._cell_actions(cell))
 
+        # A relative's link names its frame (``5 @ 04h00m``): two of them are wider than the field column of a 280 px column,
+        # so each row's label stands above its links, which flow on one line across the card (a field's label may stand
+        # above it or beside it, ``ui.text_roles``).
         grid = self._section(lay, "Lineage")
-        self._row(grid, "Parent", self._chips((cell.parent,)) if cell.parent else self._none())
-        self._row(grid, "Daughters", self._chips(cell.daughters) if cell.daughters else self._none())
+        self._stacked(grid, "Parent", self._chips((cell.parent,)) if cell.parent else self._none())
+        self._stacked(grid, "Daughters", self._chips(cell.daughters) if cell.daughters else self._none())
         ends = tuple(c for c in (cell.track_start, cell.track_end) if c is not None)
-        self._row(grid, "Track", self._chips(ends) if ends else self._none())
+        self._stacked(grid, "Track", self._chips(ends) if ends else self._none())
 
         grid = self._section(lay, "Measurements")
         for m in cell.measures:
@@ -490,7 +524,9 @@ class CellInspector(QWidget):
         return host
 
     def _none(self) -> QLabel:
-        return _quiet(self._label("none", VALUE_ROLE))
+        label = _quiet(self._label("none", VALUE_ROLE))
+        label.setAlignment(VALUE_ALIGN)
+        return label
 
     def copy_values(self) -> None:
         """Put the cell shown on the clipboard as text (:meth:`.inspector_compute.CellState.copy_text`)."""
@@ -506,29 +542,70 @@ class CellInspector(QWidget):
             return
         lay.addWidget(self._label(f"{s.timepoint} · {s.cells} cell{'s' if s.cells != 1 else ''}", "body"))
         lay.addWidget(self._label(NOTHING_PICKED, "help", wrap=True))
+        side = self.fontMetrics().height() * 3 // 4
+        dpr = self.devicePixelRatioF()
         grid = self._section(lay, "Cells by link state")
         for line in s.counts:
-            button = self._button(str(line.count), COUNT_PREFIX + line.state,
-                                  lambda ln=line: self.jump_requested.emit(s.timepoint, ln.labels[0]))
-            button.setEnabled(line.count > 0)
-            button.setToolTip(states.MEANINGS[line.state] + (" Press to go to the first one." if line.count else ""))
-            self._row(grid, line.word, self._left(button))
+            entry = self._button(line.word, COUNT_PREFIX + line.state,
+                                 lambda ln=line: self.jump_requested.emit(s.timepoint, ln.labels[0]), kind=buttons.QUIET)
+            # The row is the state's entry in the key: its swatch, unless the outlines are by track and key no state.
+            mark = swatch(None if s.by_track else link_ink(line.state), side, dpr=dpr)
+            icon = QIcon()
+            for mode in (QIcon.Normal, QIcon.Disabled):         # a state with no cell here still shows its ink
+                icon.addPixmap(mark, mode)
+            entry.setIcon(icon)
+            entry.setIconSize(mark.deviceIndependentSize().toSize())
+            entry.setEnabled(line.count > 0)
+            entry.setToolTip(states.MEANINGS[line.state] + (" Press to go to the first one." if line.count else ""))
+            self._count_row(grid, entry, f"count:{line.state}", line.count)
+        for extra in s.extras:
+            if extra.kind != lc.GHOST:                           # the ghost's entry is on the lost cells below
+                self._full(grid, self._key_entry(extra, side, dpr))
         grid = self._section(lay, "Lost from the previous frame")
-        lost = ", ".join(str(v) for v in s.lost)
-        self._full(grid, self._label(lost, VALUE_ROLE, wrap=True) if s.lost else self._label("none", "help"))
-        # A section's title is one line in a 280 px column, so the reach of the count is said under it.
+        if s.lost:
+            self._full(grid, self._lost(s, side, dpr))
+        else:
+            self._full(grid, self._label("none", "help"))
+        # A section's title is one line in a 280 px column, so the reach of the count is said under it. The counts are
+        # numbers, not buttons: the frame bar's Jump to is the action that goes to them.
         grid = self._section(lay, "Problems ahead")
         self._full(grid, self._label("From this frame to the end of the field.", "help", wrap=True))
         for problem in s.problems:
-            button = self._button(str(problem.count), PROBLEM_PREFIX + problem.kind,
-                                  lambda k=problem.kind: self.problem_requested.emit(k))
-            button.setEnabled(problem.count > 0)
-            self._row(grid, problem.word, self._left(button))
+            self._count_row(grid, self._label(problem.word, "label"), f"problem:{problem.kind}", problem.count)
         grid = self._section(lay, "Edits")
         self._full(grid, self._label(s.saved, "help", wrap=True))
-        if self._legend_in_summary:
-            self._full(self._section(lay, "Outline colors"), self._legend)
-            self._legend.show()
+
+    def _key_entry(self, entry: lc.Entry, side: int, dpr: float) -> QWidget:
+        """One of the key's entries besides the link states: its swatches and its words, the meaning in the tooltip."""
+        host = QWidget()
+        host.setObjectName(KEY_PREFIX + entry.kind)
+        row = QHBoxLayout(host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(theme.Spacing.xs)
+        for pm in entry_swatches(entry, side, dpr):
+            mark = QLabel(host)
+            mark.setPixmap(pm)
+            row.addWidget(mark)
+        row.addWidget(self._label(entry.word, "help"), 1)
+        host.setToolTip(entry.meaning)
+        return host
+
+    def _lost(self, s: ic.SummaryState, side: int, dpr: float) -> QWidget:
+        """The lost cells as quiet buttons, each with the dashed swatch a ghost is drawn with, stepping to that cell in the
+        previous frame."""
+        host = QWidget()
+        flow = FlowLayout(host, 0, theme.Spacing.xs, theme.Spacing.xs)
+        mark = entry_swatches(lc.Entry(lc.GHOST, "ghost", lc.GHOST_WORD, lc.GHOST_MEANING), side, dpr)[0]
+        before = s.lost_timepoint
+        for label in s.lost:
+            button = self._button(f"cell {label}", LOST_PREFIX + str(label),
+                                  lambda n=label: self.jump_requested.emit(before, n), kind=buttons.QUIET)
+            button.setIcon(QIcon(mark))
+            button.setIconSize(mark.deviceIndependentSize().toSize())
+            button.setEnabled(before is not None)
+            button.setToolTip(f"Cell {label} of {before}: {lc.GHOST_MEANING} Press to go to it.")
+            flow.addWidget(button)
+        return host
 
     # ── two cells ───────────────────────────────────────────────────────────────────────────────────────────
 
@@ -546,16 +623,20 @@ class CellInspector(QWidget):
             rows.append(("Parent after", lambda c: c.parent_after))
         for k, column in enumerate(pair.columns, start=1):
             grid.setColumnStretch(k, 1)
-            grid.addWidget(self._label(f"Cell {column.label}", "label"), 0, k)
+            head = self._label(f"Cell {column.label}", "label")
+            head.setAlignment(VALUE_ALIGN)
+            grid.addWidget(head, 0, k)
         for r, (name, getter) in enumerate(rows, start=1):
             self._caption(grid, r, name)
             for k, column in enumerate(pair.columns, start=1):
                 text = getter(column)
-                value = self._label(text, VALUE_ROLE, wrap=True)
+                # A state is words, not a number: it keeps the body role, at the same right edge.
+                value = self._label(text, text_roles.BODY if name == "State" else VALUE_ROLE, wrap=True)
+                value.setAlignment(VALUE_ALIGN)
                 if text == ic.NOT_MEASURED:
                     _quiet(value)
                 self._values[f"{name}:{column.label}"] = value
-                grid.addWidget(value, r, k, Qt.AlignVCenter)
+                grid.addWidget(value, r, k)
         if not swap:
             grid = self._section(lay, "Merged cell")
             self._row(grid, "Area (px)", self._value("Merged area (px)", pair.merged_area))
@@ -582,8 +663,8 @@ class InspectorFeed(QObject):
         self._tracks: dict[tuple[str, int], int] | None = None
         editor.inspectionChanged.connect(self.refresh)
         editor.frameShown.connect(lambda _tp: self.refresh())
+        editor.legendChanged.connect(self.refresh)
         inspector.jump_requested.connect(self._jump)
-        inspector.problem_requested.connect(self._problem)
         inspector.undo_requested.connect(self._undo)
         inspector.summary_requested.connect(self._summary)
 
@@ -592,10 +673,6 @@ class InspectorFeed(QObject):
     def _jump(self, timepoint: str, label: int) -> None:
         if shiboken6.isValid(self._editor):
             self._editor.tools().nav.go_to(timepoint, label, f"Cell {label} at {timepoint}.")
-
-    def _problem(self, kind: str) -> None:
-        if shiboken6.isValid(self._editor):
-            self._editor.tools().nav.jump(kind)
 
     def _summary(self) -> None:
         if shiboken6.isValid(self._editor):
@@ -694,7 +771,8 @@ class InspectorFeed(QObject):
         if self._problems is None:
             self._problems = {kind: psc.problem_cells(kind, links, editor._bounds, timepoints, fov) for kind in psc.KINDS} if fov else {}
         self._inspector.show_state(ic.build_summary(
-            tp, timepoints, cell_states, editor.ghost_labels(), self._problems, len(tools.history.done), reading=self._busy))
+            tp, timepoints, cell_states, editor.ghost_labels(), self._problems, len(tools.history.done), reading=self._busy,
+            by_track=editor.colour_by_track(), peeking=editor.peeking()))
 
 
 def attach_inspector(editor, parent: QWidget | None = None) -> CellInspector:

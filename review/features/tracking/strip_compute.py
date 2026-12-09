@@ -343,13 +343,17 @@ class StripLayout:
         return tuple((r[2], r[3] - extra) for r in (self.previous, self.current, self.following))
 
 
-def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int, equal: bool = False) -> StripLayout:
+def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int, equal: bool = False,
+                   legend_height: int = 0) -> StripLayout:
     """Lay out previous | current | next in a strip *width* x *height* so each picture area is the shape of the image (*aspect*,
     its width over its height) and nothing is left over inside it. *extra* is the height above a picture (its caption) and
     *gap* the space between panes. The middle frame is as large as the height allows, else as the width allows with the
     neighbours a third of it; with width to spare the neighbours grow to at most :data:`NEIGHBOUR_MAX` of it. With *equal*
-    the three are one size instead: each a third of the width, or as large as the height allows when that is smaller. The
-    neighbours and the middle frame are top-aligned, and the column under the previous pane is returned for the legend."""
+    the three are one size instead: each a third of the width, or as large as the height allows when that is smaller.
+
+    The pictures are centred in the strip's height: the middle frame in the whole height, each neighbour on the middle frame's
+    centre line. The free column under the previous pane is the legend's; *legend_height* is what the legend needs there, and
+    the panes rise from the centre (never above the top) as far as it takes to leave it that much room."""
     aspect = aspect if aspect > 0 else 1.0
     room_h = max(height - extra, 1)
     full = room_h * aspect
@@ -364,8 +368,16 @@ def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int,
         side = middle * NEIGHBOUR_MIN
     middle_w, side_w = int(middle), int(side)
     middle_h, side_h = int(middle / aspect), int(side / aspect)
-    previous = (0, 0, side_w, side_h + extra)
-    current = (side_w + gap, 0, middle_w, middle_h + extra)
-    following = (side_w + gap + middle_w + gap, 0, side_w, side_h + extra)
-    legend = (0, previous[3] + gap, side_w, max(height - previous[3] - gap, 0))
+    middle_y = max((height - middle_h - extra) // 2, 0)
+    side_y = middle_y + (middle_h - side_h) // 2
+    under = height - (side_y + side_h + extra) - gap               # the legend's room under the previous pane
+    if legend_height > 0 and under < legend_height:
+        rise = min(legend_height - under, side_y)
+        side_y -= rise
+        middle_y = max(middle_y - rise, 0)
+    previous = (0, side_y, side_w, side_h + extra)
+    current = (side_w + gap, middle_y, middle_w, middle_h + extra)
+    following = (side_w + gap + middle_w + gap, side_y, side_w, side_h + extra)
+    legend_y = previous[1] + previous[3] + gap
+    legend = (0, legend_y, side_w, max(height - legend_y, 0))
     return StripLayout(previous, current, following, legend)

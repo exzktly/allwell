@@ -18133,7 +18133,8 @@ Merge or Swap at its right, reached by `TrackEditor.message_actions()`); the **b
 (`editor_frame_bar_view.FrameBar`: step icons, a `StyledSlider`, the readout *frame N of M*, the *Jump to* group in one `OverflowRow`, and the *Auto-advance after link*
 `ToggleSwitch`, which the `Navigator` holds). `StripBox` places previous | middle | next from the Qt-free `strip_compute.strip_geometry`: each picture has the image's own
 aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare, or, with `equal`
-(*All equal*), all three take one size, a third of the width or the height's limit if smaller; the free column under the
+(*All equal*), all three take one size, a third of the width or the height's limit if smaller; the pictures are centred in the strip's height,
+the neighbours on the middle frame's centre line, rising only as far as the legend's measured height needs; the free column under the
 previous picture holds the `LegendPanel` (the `EditorLegend`, which follows the colour mode and the peek, and the hover readout), built so it can be mounted elsewhere
 (`TrackEditor.legend_panel()`). The inspector column is `TrackEditor.inspector_slot()`: the editor attaches `editor_inspector_view.attach_inspector` there, the column takes the
 inspector's own width (280 px open, a button wide folded) and the header toggle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both

@@ -120,28 +120,31 @@ def test_the_window_takes_nearly_the_screen_s_width_and_height():
 def test_a_strip_too_narrow_for_the_height_is_width_bound_with_neighbours_a_third_of_the_middle_frame():
     layout = sc.strip_geometry(1048, 700, 1.0, 28, 8)
     # room 672 tall would want a 672 wide middle frame and 1136 px in all; 1048 gives (1048 - 16) * 3 / 5 = 619.2.
-    assert layout.previous == (0, 0, 206, 234) and layout.current == (214, 0, 619, 647) and layout.following == (841, 0, 206, 234)
-    assert layout.legend == (0, 242, 206, 458)                           # the free column under the previous pane
+    # Centred: the middle frame (647 tall) at (700 - 647) // 2 = 26, each neighbour on its centre line, 26 + (619 - 206) // 2 = 232.
+    assert layout.previous == (0, 232, 206, 234) and layout.current == (214, 26, 619, 647) and layout.following == (841, 232, 206, 234)
+    assert layout.legend == (0, 474, 206, 226)                           # the free column under the previous pane
     assert layout.picture_sizes(28) == ((206, 206), (619, 619), (206, 206))   # square pictures: no letterbox
 
 
 def test_a_strip_with_width_to_spare_keeps_the_middle_frame_height_bound_and_grows_the_neighbours_to_a_share_of_it():
     layout = sc.strip_geometry(1336, 600, 1.0, 28, 8)
     # 572 tall: the middle frame 572; the neighbours take (1336 - 572 - 16) / 2 = 374, capped at 0.55 * 572 = 314.6.
-    assert layout.previous == (0, 0, 314, 342) and layout.current == (322, 0, 572, 600) and layout.following == (902, 0, 314, 342)
+    # The middle frame fills the height (y 0); the neighbours sit on its centre line, (572 - 314) // 2 = 129.
+    assert layout.previous == (0, 129, 314, 342) and layout.current == (322, 0, 572, 600) and layout.following == (902, 129, 314, 342)
 
 
 def test_a_wide_image_gets_wide_pictures_of_its_own_shape():
     layout = sc.strip_geometry(1000, 300, 2.0, 20, 10)
-    assert layout.previous == (0, 0, 210, 125) and layout.current == (220, 0, 560, 300) and layout.following == (790, 0, 210, 125)
+    assert layout.previous == (0, 87, 210, 125) and layout.current == (220, 0, 560, 300) and layout.following == (790, 87, 210, 125)
     assert layout.picture_sizes(20) == ((210, 105), (560, 280), (210, 105))   # every one twice as wide as it is tall
 
 
 def test_all_equal_lays_the_three_frames_out_one_size_bound_by_the_width():
     layout = sc.strip_geometry(1048, 700, 1.0, 28, 8, equal=True)
     # (1048 - 16) / 3 = 344, smaller than the 672 the height would allow: every pane 344 wide, its picture 344 square.
-    assert layout.previous == (0, 0, 344, 372) and layout.current == (352, 0, 344, 372) and layout.following == (704, 0, 344, 372)
-    assert layout.legend == (0, 380, 344, 320)
+    # Centred in the 700 px height: (700 - 372) // 2 = 164.
+    assert layout.previous == (0, 164, 344, 372) and layout.current == (352, 164, 344, 372) and layout.following == (704, 164, 344, 372)
+    assert layout.legend == (0, 544, 344, 156)
     assert layout.picture_sizes(28) == ((344, 344), (344, 344), (344, 344))
 
 
@@ -149,3 +152,14 @@ def test_all_equal_in_a_short_strip_is_bound_by_the_height_and_still_one_size():
     layout = sc.strip_geometry(1336, 300, 1.0, 28, 8, equal=True)
     # 272 tall is smaller than (1336 - 16) / 3 = 440: three 272 squares, left-aligned.
     assert layout.previous == (0, 0, 272, 300) and layout.current == (280, 0, 272, 300) and layout.following == (560, 0, 272, 300)
+
+
+def test_the_pictures_rise_from_the_centre_only_as_far_as_the_legend_needs():
+    equal = sc.strip_geometry(1048, 700, 1.0, 28, 8, equal=True, legend_height=300)
+    # Centred, 156 px would be left under the previous pane; 300 are wanted, so all three rise 144 from 164 to 20.
+    assert equal.previous[1] == equal.current[1] == equal.following[1] == 20 and equal.legend == (0, 400, 344, 300)
+    large = sc.strip_geometry(1048, 700, 1.0, 28, 8, legend_height=400)
+    # The neighbours rise 174 from 232 to 58; the middle frame cannot rise past the top and stays at 0.
+    assert large.previous == (0, 58, 206, 234) and large.current == (214, 0, 619, 647) and large.legend == (0, 300, 206, 400)
+    tall = sc.strip_geometry(1048, 700, 1.0, 28, 8, equal=True, legend_height=5000)
+    assert tall.previous[1] == tall.current[1] == 0                      # never above the top

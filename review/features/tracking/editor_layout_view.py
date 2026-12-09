@@ -3,8 +3,8 @@
 A box layout cannot give a picture the shape of its image: a view stretches to the room it is given and the picture is
 fitted inside it, which left a gutter of the canvas color either side of every frame. :class:`StripBox` places its four
 children itself from :func:`strip_compute.strip_geometry`, which is worked out with no widget: the middle frame as large as the
-height allows (else the width), the two neighbours beside it, top-aligned, and the free column under the previous pane for the
-legend. The picture area of each pane is then the image's own shape, within the few pixels ``fitInView`` leaves free. The
+height allows (else the width), the two neighbours beside it, all centred in the strip's height (rising only as far as the
+legend needs), and the free column under the previous pane for the legend. The picture area of each pane is then the image's own shape, within the few pixels ``fitInView`` leaves free. The
 header's layout control (key ``V``) switches the strip to three frames of one size and back; the choice is a preference,
 ``tracking/editor_equal_frames`` (``core.app_settings``), so the editor opens the way it was last left.
 
@@ -145,7 +145,11 @@ class StripBox(QWidget):
             rects = (layout.previous, layout.current, layout.following)
             tallest = max([line, *(part.caption_height_for(rect[2]) for part, rect in zip(self._parts, rects))])
             self._extra = tallest + theme.Spacing.xs
-            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, self._extra, gap, self._equal)
+            legend_w = layout.previous[2]
+            legend_h = (self._legend.heightForWidth(legend_w) if self._legend.hasHeightForWidth()
+                        else self._legend.sizeHint().height())
+            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, self._extra, gap, self._equal,
+                                                  max(legend_h, 0))
             for part, rect in zip(self._parts, (layout.previous, layout.current, layout.following)):
                 part.set_caption_height(tallest)
                 part.setGeometry(*rect)

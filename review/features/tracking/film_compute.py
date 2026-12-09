@@ -157,6 +157,64 @@ def track_window(crops, valids, lo: float = 1.0, hi: float = 99.9) -> tuple[floa
     return float(low), float(high)
 
 
+#: The largest side a frame is drawn at before its outline is put on it (:func:`draw_size`), so a frame shown on a very
+#: large, dense screen costs a bounded picture; the screen smooths it up from there.
+MAX_DRAW_SIDE = 2048
+#: How far the dark halo under a link-state outline reaches past the outline on each side, in the pixels the picture is
+#: drawn at (:func:`outline_and_halo`); the picture is drawn at the size it is shown, so this is one display pixel.
+HALO_REACH = 1
+
+
+def draw_size(side: int, display_px: float) -> int:
+    """The side, in pixels, to draw a *side*-pixel window at when it is shown *display_px* device pixels across: that
+    size, so the picture reaches the screen one pixel to one pixel and the screen's smoothing never spreads a one-pixel
+    line over two; never smaller than the window, and at most :data:`MAX_DRAW_SIDE`."""
+    side = max(int(side), 1)
+    return max(side, min(MAX_DRAW_SIDE, int(round(float(display_px)))))
+
+
+def _axis(n: int, size: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """For each of the *size* output positions of one axis of *n* source pixels: the source pixel below, the one above,
+    and the weight of the one above, with pixel centres aligned (output centre ``(i + 0.5) * n / size - 0.5``)."""
+    pos = np.clip((np.arange(size) + 0.5) * n / size - 0.5, 0.0, n - 1)
+    lo = np.floor(pos).astype(np.intp)
+    return lo, np.minimum(lo + 1, n - 1), (pos - lo).astype(np.float32)
+
+
+def enlarge(values, size: int) -> np.ndarray:
+    """*values* (2-D, square) resampled to *size* by *size* by bilinear interpolation, as the screen smooths an enlarged
+    picture; the array itself (as float32) when it is that size already."""
+    a = np.asarray(values, dtype=np.float32)
+    if a.ndim != 2 or not a.size or a.shape == (size, size):
+        return a
+    r0, r1, fr = _axis(a.shape[0], size)
+    rows = a[r0] * (1.0 - fr)[:, None] + a[r1] * fr[:, None]
+    c0, c1, fc = _axis(a.shape[1], size)
+    return rows[:, c0] * (1.0 - fc)[None, :] + rows[:, c1] * fc[None, :]
+
+
+def outline_and_halo(edge, size: int, halo: int = HALO_REACH) -> tuple[np.ndarray, np.ndarray]:
+    """``(outline, halo)`` at *size* by *size*: the one-window-pixel boundary *edge* (bool, square) enlarged as solid
+    blocks (each output pixel takes the window pixel it lies in), and the pixels within *halo* pixels of it in any of
+    the eight directions that are not on it: a ring *halo* wide on both sides of the outline, inside the cell and outside
+    it, which the viewer fills with a dark ink beneath the outline so a grey outline reads on a bright cell."""
+    line = np.asarray(edge, dtype=bool)
+    if line.ndim == 2 and line.size and line.shape != (size, size):
+        rows = np.minimum((np.arange(size) * line.shape[0]) // size, line.shape[0] - 1)
+        cols = np.minimum((np.arange(size) * line.shape[1]) // size, line.shape[1] - 1)
+        line = line[rows][:, cols]
+    reach = max(0, int(halo))
+    if not reach or not line.any():
+        return line, np.zeros_like(line)
+    padded = np.pad(line, reach)
+    grown = np.zeros_like(line)
+    h, w = line.shape
+    for dr in range(2 * reach + 1):
+        for dc in range(2 * reach + 1):
+            grown |= padded[dr:dr + h, dc:dc + w]
+    return line, grown & ~line
+
+
 def load_order(n: int, start: int, skip=()) -> list[int]:
     """The order frames are read in: *start*, then alternately later and earlier, ``start, start + 1, start - 1,
     start + 2, ...``, leaving out indices outside ``0..n-1`` and those in *skip* (a gap has nothing to read)."""

@@ -17856,6 +17856,17 @@ the legend the viewer and the editor share (`viewer_view.make_legend`) names eac
 tooltips say it in words. A cell with no row in the links is drawn as no parent and no daughter under the same exemption
 (`editor_compute.unlinked_state`).
 
+In the track viewer every link-state outline (the frame on show, the filmstrip and the relatives' cards) lies on a dark halo:
+`viewer_view._paint` fills the pixels within one picture pixel of the outline, inside and outside it, with `theme.Colors.ink_dark`
+before drawing the outline over them (`film_compute.outline_and_halo`, `HALO_REACH`). The grey Linked ink measures about 2.7:1
+against a bright cell's own grey, and the halo puts a ring around it at over 6:1 (`tests/test_tracking_viewer_outline_halo.py`).
+So that the halo is one *display* pixel, the viewer draws each picture at the size it is shown rather than at the window's size
+(`film_compute.draw_size`: the frame label's side times the screen's pixel ratio, `_FrameLabel.display_px`, or a thumbnail's or
+card's icon size; at most `MAX_DRAW_SIDE`): the grey crop is enlarged bilinearly (`film_compute.enlarge`), as the screen would
+smooth it, and the outline is enlarged as solid blocks, so it reaches the screen crisp, one picture pixel to one device pixel, in
+a box placed on whole pixels (`_FrameLabel.picture_box`). The frame is drawn again when its label is resized to another size. The
+editor does not share this drawing (it outlines every cell of the field in a `QGraphicsView`, `editor_compute`), and has no halo.
+
 **Review: the store and the projector.** `review/data/track_store.py::load_well_tracks(out_dir, well, *, schema, sep)` does the
 work once per well: it reads the files, checks each field's digest against the archive, drops the rows of a `stale` field, applies
 the corrections (the mask corrections first, then `review/domain/track_edits.py::apply_edits`; *Effective data*, above), re-derives the columns (`derive_track_columns`) and the per-track

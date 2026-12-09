@@ -215,8 +215,9 @@ def test_two_picked_cells_outline_both_cells_parents_and_daughters_each_tied_to_
     assert after.id_texts() == {5: "5 (of 5)", 4: "4 (of 4)"}
     assert said(after) == f"Next · {TP[9]} · daughters 5 (of 5), 4 (of 4)"
     linked = theme.Colors.track_linked.upper()
+    own = {3: theme.Colors.track_division.upper(), 4: linked}                      # 3 still divides (into 6 and 4), 4 does not
     for label in (3, 4):
-        assert before.outline_at(*corner(page, 7, label)) == (linked, 255)           # both parents keep their own ink
+        assert before.outline_at(*corner(page, 7, label)) == (own[label], 255)      # both parents keep their own ink
         assert pane_ring_colour(page, sc.PREVIOUS, label) == ACCENT                  # and are ringed in the accent
     for label in (5, 4):
         assert after.outline_at(*corner(page, 9, label)) == (linked, 255)

@@ -100,7 +100,7 @@ def test_one_undo_withdraws_the_cut_and_the_link_of_a_confirmed_override_togethe
     assert page.track_ops() == []                                  # both operations, by one Undo
     assert not page.tools.button("Undo").isEnabled() and page.tools.button("Redo").isEnabled()
     page.settle(4)
-    wait_state(page, 3, "linked")                                  # the pipeline's own link to 2 is back
+    wait_state(page, 3, "division")                                # the pipeline's own link to 2 is back: 2's daughter again
     page.qtbot.mouseClick(page.tools.button("Redo"), Qt.LeftButton)
     again = page.track_ops()                                       # the same two, with the same ids, in the same order
     assert [(op["id"], bare(op)) for op in again] == [(op["id"], bare(op)) for op in first]

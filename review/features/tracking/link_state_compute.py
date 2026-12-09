@@ -6,8 +6,13 @@ trust a colour alone.
 
 **What the words mean.** A cell's link points at its predecessor one timepoint of its own field earlier (``prev_timepoint``,
 ``prev_nucleus_id``). A cell has a *parent* when it has such a link, and a *daughter* when some cell of the same field
-links back to it. A division is two cells linking to one predecessor, so it gives that predecessor two daughters and is
-never reported here; a cell that merely continues is its predecessor's one daughter.
+links back to it. A cell that merely continues is its predecessor's one daughter.
+
+**A division has a state of its own** (:data:`DIVISION`, row U78). A division is two or more cells linking to one
+predecessor: the predecessor (the mother, in the frame where she divides) and each of those cells (the daughters, in the
+frame they appear) are in the division state, so a reader sees every division of a frame as readily as every problem. The
+problem states win: a mother with no parent, or a daughter with no daughter of her own, is drawn in that problem state, since
+what needs fixing is what a reader looks for first; the division is still read off the lineage and the inspector.
 
 **The ends of the field are exempt, and they are the field's, not the screen's.** A cell of a field's first timepoint cannot
 have a parent and a cell of its last cannot have a daughter, so neither is a defect. "First" and "last" are the first and
@@ -25,15 +30,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+import numpy as np
 import pandas as pd
 
 NEITHER = "linked"
 NO_PARENT = "no_parent"
 NO_DAUGHTER = "no_daughter"
 BOTH = "no_parent_no_daughter"
+DIVISION = "division"
 
 #: Every state, in the order a legend lists them.
-STATES = (NEITHER, NO_PARENT, NO_DAUGHTER, BOTH)
+STATES = (NEITHER, NO_PARENT, NO_DAUGHTER, BOTH, DIVISION)
 
 #: What each state is called, for a legend, a tooltip and a cell card.
 WORDS = {
@@ -41,6 +48,7 @@ WORDS = {
     NO_PARENT: "No parent",
     NO_DAUGHTER: "No daughter",
     BOTH: "No parent, no daughter",
+    DIVISION: "Division",
 }
 
 #: What each state means, for a tooltip, with the exemption said.
@@ -50,6 +58,8 @@ MEANINGS = {
     NO_PARENT: "No cell in the timepoint before links to this one, and it is not at the field's first timepoint.",
     NO_DAUGHTER: "No cell in the timepoint after links to this one, and it is not at the field's last timepoint.",
     BOTH: "This cell is linked to nothing before it and nothing after it, and is at neither end of the field.",
+    DIVISION: "This cell divides into two cells in the timepoint after it, or is one of the two cells a division gave. A "
+              "cell with no parent or no daughter is shown in that state instead.",
 }
 
 
@@ -94,9 +104,16 @@ def link_states(links: pd.DataFrame, bounds: Mapping[str, tuple[str, str]]) -> p
         fov[linked], links.loc[linked, "prev_timepoint"].astype(str), links.loc[linked, "prev_nucleus_id"].astype("int64")])
     own = pd.MultiIndex.from_arrays([fov, tp, links["nucleus_id"].astype("int64")])
     has_daughter = own.isin(named)
+    # A mother is named by two or more rows; a daughter is a row whose predecessor is a mother.
+    counts = pd.Series(1, index=named).groupby(level=[0, 1, 2]).size() if len(named) else pd.Series([], dtype="int64")
+    mothers = counts.index[counts.to_numpy() >= 2] if len(counts) else named[:0]
+    is_mother = own.isin(mothers)
+    is_daughter = np.zeros(len(links), dtype=bool)
+    is_daughter[np.flatnonzero(linked.to_numpy())] = named.isin(mothers)
     no_parent = ~linked.to_numpy() & ~(tp == first).to_numpy()
     no_daughter = ~has_daughter & ~(tp == last).to_numpy()
     state = pd.Series(NEITHER, index=links.index, dtype="object")
+    state[(is_mother | is_daughter) & ~no_parent & ~no_daughter] = DIVISION         # the problem states win
     state[no_parent & ~no_daughter] = NO_PARENT
     state[~no_parent & no_daughter] = NO_DAUGHTER
     state[no_parent & no_daughter] = BOTH

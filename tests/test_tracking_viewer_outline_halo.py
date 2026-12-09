@@ -151,5 +151,6 @@ def test_the_viewer_draws_the_frame_on_show_at_the_size_it_is_shown(qtbot, tmp_p
     loaded = viewer._loaded[viewer.position()]
     line, halo = film_compute.outline_and_halo(outline(loaded.mask_crop, loaded.frame.nucleus_id), w)
     assert line.sum() > 50 and halo.sum() > 50, (line.sum(), halo.sum())
-    assert np.all(pixels[line] == viewer_view._rgb(theme.Colors.track_linked))
+    ink = viewer_view.link_ink(viewer.state_of(loaded.frame) or "linked")          # the frame's own link state's ink
+    assert np.all(pixels[line] == viewer_view._rgb(ink))
     assert np.all(pixels[halo] == viewer_view._rgb(theme.Colors.ink_dark)), np.unique(pixels[halo], axis=0)[:8]

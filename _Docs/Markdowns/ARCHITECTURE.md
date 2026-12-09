@@ -17844,10 +17844,19 @@ original.
 the *effective* link table, which cells have no parent and which have no daughter, whatever the cause: the tracker's own output, a
 track correction or a mask correction. A cell of a field's **first** timepoint is never "no parent" and one of its **last** never
 "no daughter", where first and last are the timepoints the tracks record lists for that field (never the first and last on
-screen); a cell can be both. The four states are drawn by the viewer, the editor and the cards in four inks of the theme
-(`track_linked` for a cell linked both ways, `track_no_parent`, `track_no_daughter`, `track_no_parent_no_daughter`; `viewer_view.LINK_INKS`). Linked, the
+screen); a cell can be both. A fifth state, **division** (`DIVISION`), is the mother in the frame where she divides (two or more
+rows of the effective table name her as their predecessor) and each daughter in the frame she appears; the problem states win over it,
+so a mother with no parent is *no parent* and a daughter with no daughter of her own *no daughter*. Because it is read from the
+effective table, a Cut that leaves a mother one daughter takes the state from all three cells and a Link that gives her a second
+puts it back. The five states are drawn by the viewer, the editor (the middle and side frames' outlines and ids, and the lineage
+band's segments, `editor_lineage_compute._loose`) and the cards in five inks of the theme (`track_linked` for a cell linked both
+ways, `track_no_parent`, `track_no_daughter`, `track_no_parent_no_daughter`, `track_division`; `viewer_view.LINK_INKS`), and
+every key that lists the states (the inspector's *Cells by link state* rows with their jump, the folded key, the viewer's legend)
+takes them from `STATES`. Linked, the
 healthy majority of a frame, is a quiet neutral grey and the three problem states are saturated cyan, red and violet, so a problem stands
-out against the field rather than the field against it. Linked has its own token rather than recolouring `cell_outline`, the app-wide
+out against the field rather than the field against it; the division is a plum (`#98347C`), the color a search of the RGB cube found
+furthest from the other four inks and the editor's other inks in every theme (CIEDE2000 >= 20.1 under every simulation, 3.12:1 on
+black). Linked has its own token rather than recolouring `cell_outline`, the app-wide
 boundary ink that stays red in Scatter's cell popup and Segmentation; no daughter is a red of its own, not `focused_cell`'s yellow, which
 Review's tracking pages draw the focused track in. The inks are held apart under every colour-vision simulation, from the editor's other
 inks (peek, ghost amber, pick accent, success) and from the focused yellow in every theme, with Linked a neutral and each problem ink
@@ -18349,9 +18358,9 @@ reach written under its title, since a section's title is one line in the column
 buttons (`cell 7`, `InspectorLost_<label>`) that step to that cell in the previous frame (`SummaryState.lost_timepoint`).
 
 **The key to the colors** has two homes and one decision. `editor_legend_compute.legend_entries(by_track, peeking, ghosts)` (Qt-free)
-names what the picture draws: the four link states, or, with the outlines by track, the one line *Color is the track*; then *Previous
+names what the picture draws: the five link states (`link_state_compute.STATES`), or, with the outlines by track, the one line *Color is the track*; then *Previous
 frame (P held)* while P is held and *Lost from the previous frame* while the frame shows a ghost; `extra_entries` is the same without the
-four states. With the inspector open, its summary is the key: each *Cells by link state* row is that state's entry, a quiet button
+link states. With the inspector open, its summary is the key: each *Cells by link state* row is that state's entry, a quiet button
 (`InspectorCount_<state>`, which goes to the first such cell) whose icon is `editor_legend_view.swatch`, a square outlined in the state's
 ink read through `viewer_view.link_ink` (the same icon in the disabled mode, so a state with no cell here still shows its ink), with the
 count at the right; by track the rows carry an empty swatch of the same size and `SummaryState.extras` adds the track line under them,
@@ -18360,7 +18369,7 @@ is outlined in). With the inspector folded, `EditorLegend` shows every entry as 
 on the lineage band's head line, in `LineageBand.head_widget_rect` (from `Spacing.lg` past the band's own key, `key_end`, to the band's
 right border; `LineageBand.mount_in_head`), and while the band is folded in the frame bar's row right of the slider
 (`FrameBar.set_trailing`); `TrackEditor._home_legend` moves it on `LineageBand.openChanged`. It shows while `CellInspector.is_open()`
-is false (`openChanged`). At 1368 px in Inter, the app's font, all five entries (the four states and the ghost) fit: 638 px needed, 643 given.
+is false (`openChanged`). At 1368 px in Inter, the app's font, all six entries (the five states and the ghost) fit.
 It takes the room its row has to spare and draws the entries that fit, in order, naming any it leaves off in its tooltip, so it never
 makes the window wider. The editor's `_sync_legend` re-fills the line and emits `legendChanged` (which the inspector's feed redraws on)
 when the color mode, the peek or the ghosts change. `tests/test_tracking_editor_inspector_key.py` holds both homes in pixels and

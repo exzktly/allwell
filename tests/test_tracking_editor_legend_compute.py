@@ -11,8 +11,8 @@ def words(by_track: bool, peeking: bool) -> list[str]:
     return [e.word for e in lc.legend_entries(by_track, peeking)]
 
 
-def test_by_link_state_the_legend_names_the_four_states_in_the_viewer_s_words_and_nothing_else():
-    assert words(False, False) == ["Linked", "No parent", "No daughter", "No parent, no daughter"]
+def test_by_link_state_the_legend_names_the_five_states_in_the_viewer_s_words_and_nothing_else():
+    assert words(False, False) == ["Linked", "No parent", "No daughter", "No parent, no daughter", "Division"]
     assert [e.key for e in lc.legend_entries(False, False)] == list(states.STATES)
     assert all(e.kind == lc.STATE and e.meaning for e in lc.legend_entries(False, False))
 

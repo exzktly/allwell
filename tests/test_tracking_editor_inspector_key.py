@@ -65,9 +65,9 @@ def _ink_right(label, host) -> int:
 # ── U47: what the key names, with no widget ─────────────────────────────────────────────────────────────────
 
 
-def test_a_frame_with_ghosts_adds_the_lost_entry_and_extras_are_everything_but_the_four_states():
+def test_a_frame_with_ghosts_adds_the_lost_entry_and_extras_are_everything_but_the_five_states():
     assert [e.word for e in lc.legend_entries(False, False, ghosts=True)] == [
-        "Linked", "No parent", "No daughter", "No parent, no daughter", "Lost from the previous frame"]
+        "Linked", "No parent", "No daughter", "No parent, no daughter", "Division", "Lost from the previous frame"]
     assert lc.legend_entries(False, False, ghosts=True)[-1].kind == lc.GHOST
     assert [e.word for e in lc.extra_entries(False, False)] == []
     assert [e.word for e in lc.extra_entries(True, True, True)] == [
@@ -132,19 +132,17 @@ def test_with_the_inspector_folded_the_key_is_a_caption_line_on_the_band_s_head_
     # on the band's head line, from Spacing.lg past the band's own key to the band's right edge (rows U38, U47)
     assert legend.parent() is band and legend.geometry() == band.head_widget_rect()
     assert legend.x() >= band.key_end() + theme.Spacing.lg and legend.geometry().bottom() < band.head_height()
-    assert legend.shown_entries() == legend.entries() and len(legend.entries()) == 4
+    assert [e.word for e in legend.shown_entries()] == [e.word for e in legend.entries()] == [states.WORDS[s] for s in states.STATES]
     rig.goto(6)                                                       # a frame with a ghost: the line keys it too
     rig.ready()
     assert [e.kind for e in legend.entries()][-1] == lc.GHOST
-    assert len(legend.entries()) == 5
+    assert len(legend.entries()) == 6
     words = [lab for lab in legend.findChildren(QLabel) if lab.text()]
+    left_off = [e for e in legend.entries() if e not in legend.shown_entries()]
+    assert all(e.word in legend.toolTip() for e in left_off)                # what does not fit is named in the tooltip, never lost
     if QFontInfo(words[0].font()).family() == "Inter":
-        # In the app's own font (Inter, bundled) all five fit at 1368: 638 px needed, 643 given (measured)
+        # In the app's own font (Inter, bundled) all six (the five states and the ghost) fit at 1368
         assert legend.shown_entries() == legend.entries()
-    else:
-        # Another machine's fallback font (DejaVu Sans on CI) is wider: what does not fit is named in the tooltip, never lost
-        left_off = [e for e in legend.entries() if e not in legend.shown_entries()]
-        assert all(e.word in legend.toolTip() for e in left_off)
     labels = [lab for lab in legend.findChildren(QLabel) if lab.text() and lab.isVisibleTo(legend)]
     assert labels
     assert len({lab.mapTo(legend, QPoint(0, lab.height() // 2)).y() for lab in labels}) == 1   # one line

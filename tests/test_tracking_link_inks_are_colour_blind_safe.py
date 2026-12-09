@@ -1,7 +1,8 @@
 """The four outlines of the track viewer and editor stay apart under colour-vision deficiency, and read on the crop's ground.
 
-A cell is outlined in ``track_linked`` (linked both ways), ``track_no_parent``, ``track_no_daughter`` or
-``track_no_parent_no_daughter``. Measured as the run plate's guard measures (``tests/test_run_plate_is_colour_blind_safe.py``):
+A cell is outlined in ``track_linked`` (linked both ways), ``track_no_parent``, ``track_no_daughter``,
+``track_no_parent_no_daughter`` or ``track_division`` (a mother where she divides and her daughters where they appear, row
+U78). Measured as the run plate's guard measures (``tests/test_run_plate_is_colour_blind_safe.py``):
 CIEDE2000 between every pair under normal vision, the four red/green simulations and tritanopia. The outline is one pixel
 wide over a grey crop, so each ink is also held to WCAG's 3:1 for graphical objects against black, the crop's background. The
 words in the legend and on the cell's card carry the state as well, so this is the second signal, not the only one.
@@ -9,7 +10,8 @@ words in the legend and on the cell's card carry the state as well, so this is t
 Linked is the healthy majority of every frame, so it is a quiet neutral and the three problem states are saturated (row U41,
 the user's choice): measured as CIELAB chroma. Linked and no daughter are also held apart from what else the editor draws
 over a frame (the peek white, the ghost's amber, the pick accent, the success green) and from the app's focused-cell yellow,
-which ``track_no_daughter`` used to share, in every theme.
+which ``track_no_daughter`` used to share, in every theme; so is the division's plum, which has the narrowest room of the
+five (CIEDE2000 20.1 at its worst, 3.12:1 on black).
 """
 
 from __future__ import annotations
@@ -22,8 +24,8 @@ import pytest
 from tests._ciede import VISIONS, contrast, de2000, lab, rgb, seen
 from ui import theme
 
-INKS = ("track_linked", "track_no_parent", "track_no_daughter", "track_no_parent_no_daughter")
-PROBLEMS = INKS[1:]
+INKS = ("track_linked", "track_no_parent", "track_no_daughter", "track_no_parent_no_daughter", "track_division")
+SATURATED_INKS = INKS[1:]       # the problem states and the division
 MIN_APART = 18.0          # measured worst pair: 22.0 (track_linked against the violet)
 MIN_CONTRAST = 3.0        # measured weakest: track_no_daughter, 3.36
 GROUNDS = {"black": "#000000"}      # a crop is windowed to its 1st-99.9th percentile, so its background is dark; no ink can read on every grey
@@ -62,12 +64,12 @@ def test_every_outline_reads_on_the_crop_s_ground(ground):
 
 def test_linked_is_a_quiet_neutral_and_every_problem_state_is_saturated():
     assert _chroma(_hex("track_linked")) <= QUIET, f"track_linked {_hex('track_linked')} is chroma {_chroma(_hex('track_linked')):.1f}"
-    dull = {n: round(_chroma(_hex(n)), 1) for n in PROBLEMS if _chroma(_hex(n)) < SATURATED}
+    dull = {n: round(_chroma(_hex(n)), 1) for n in SATURATED_INKS if _chroma(_hex(n)) < SATURATED}
     assert not dull, f"problem inks under chroma {SATURATED}: {dull}"
 
 
 @pytest.mark.parametrize("name", theme.available_themes())
-@pytest.mark.parametrize("ink", ("track_linked", "track_no_daughter"))
+@pytest.mark.parametrize("ink", ("track_linked", "track_no_daughter", "track_division"))
 def test_linked_and_no_daughter_stand_apart_from_the_editor_s_other_inks_and_the_focused_cell(name, ink):
     theme.apply_theme(name)
     try:

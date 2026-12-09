@@ -37,8 +37,8 @@ def _row(page, label: int, before: int = 12, after: int = 30) -> list[str]:
 def test_a_zoomed_in_outline_has_hard_edges_with_nothing_between_the_picture_and_the_ink(page):
     _ready(page)
     assert page.canvas.transform().m11() >= 4              # the whole 64 px frame in a view several times larger
-    ink = theme.Colors.track_linked.upper()
-    row = _row(page, 4)                                     # cell 4: no parent... linked, outlined in the link ink
+    ink = theme.Colors.track_division.upper()
+    row = _row(page, 4)                                     # cell 4, a daughter where she appears: the division ink
     assert ink in row
     known = {row[0], ink, "#FFFFFF", "#000000"}             # the dark ground, the ink, the cell's own bright inside
     between = [colour for colour in row if colour not in known]
@@ -122,7 +122,7 @@ def test_an_id_is_a_pill_beside_its_cell_edged_in_the_cell_s_ink(page):
     # beside the cell, not over it (row U73): its top-left a screen pixel right of the box's right edge, level with its top
     assert pill.pos().x() == pytest.approx(15.0 + items.PILL_GAP / scale) and pill.pos().y() == pytest.approx(18.0)
     assert pill.isVisible() and pill.rect().left() == 0 and pill.rect().top() == 0
-    assert pill.text() == "3" and editor.id_ink(3) == theme.Colors.track_linked.upper()
+    assert pill.text() == "3" and editor.id_ink(3) == theme.Colors.track_division.upper()     # a daughter, where she appears
     assert pill.brush().color().name().upper() == theme.Colors.ink_dark.upper()
     (text,) = pill.childItems()
     assert text.brush().color().name().upper() == theme.Colors.text_primary.upper()

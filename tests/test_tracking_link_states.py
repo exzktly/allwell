@@ -60,17 +60,33 @@ def test_a_track_that_stops_before_the_last_timepoint_ends_in_a_cell_with_no_dau
     assert states[("001", TP(4), 7)] == ls.NEITHER          # a cell in the middle of a track is linked both ways
 
 
-def test_a_division_is_not_a_missing_link_for_either_side(tracks):
+def test_a_division_is_its_own_state_for_the_mother_where_she_divides_and_both_daughters_where_they_appear(tracks):
+    """Row U78: never a missing link for either side, and drawn in its own ink; every other cell keeps the state it had."""
     states, _ = _states(tracks)
-    assert states[("001", TP(3), 2)] == ls.NEITHER          # two daughters
-    assert states[("001", TP(4), 3)] == ls.NEITHER          # a daughter has a parent
-    assert states[("001", TP(4), 4)] == ls.NEITHER
+    assert states[("001", TP(3), 2)] == ls.DIVISION         # the mother, with two daughters
+    assert states[("001", TP(4), 3)] == ls.DIVISION         # both daughters, where they appear
+    assert states[("001", TP(4), 4)] == ls.DIVISION
+    assert states[("001", TP(2), 2)] == ls.NEITHER          # the mother before the frame she divides in
+    assert states[("001", TP(5), 4)] == ls.NEITHER          # a daughter after the frame she appears in
+    divisions = {k for k, v in states.items() if v == ls.DIVISION}
+    assert {(t, n) for _f, t, n in divisions} == {(TP(3), 2), (TP(4), 3), (TP(4), 4), (TP(7), 3), (TP(8), 5), (TP(8), 6)}
+
+
+def test_a_problem_state_wins_over_the_division():
+    """A mother with no parent is drawn *no parent*, and a daughter with no daughter of her own *no daughter*: what needs fixing
+    is what a reader looks for first."""
+    links = pd.DataFrame({
+        "fov": ["001"] * 4, "timepoint": ["t1", "t2", "t2", "t3"], "nucleus_id": [1, 2, 3, 2],
+        "prev_timepoint": [pd.NA, "t1", "t1", "t2"], "prev_nucleus_id": pd.array([pd.NA, 1, 1, 2], dtype="Int64")})
+    bounds = {"001": ("t0", "t3")}
+    got = dict(zip(links["nucleus_id"].astype(str) + "@" + links["timepoint"], ls.link_states(links, bounds)))
+    assert got == {"1@t1": ls.NO_PARENT, "2@t2": ls.DIVISION, "3@t2": ls.NO_DAUGHTER, "2@t3": ls.NEITHER}
 
 
 def test_every_cell_of_the_table_has_exactly_one_state(tracks):
     states, _ = _states(tracks)
     assert len(states) == len(tracks.links)
-    assert set(states.values()) == {ls.NEITHER, ls.NO_DAUGHTER, ls.BOTH}
+    assert set(states.values()) == {ls.NEITHER, ls.NO_DAUGHTER, ls.BOTH, ls.DIVISION}
 
 
 def test_the_ends_are_the_fields_and_never_the_frames_on_screen():

@@ -376,7 +376,7 @@ def test_link_picks_a_child_then_a_parent_on_an_earlier_frame_and_restores_the_l
     assert set(link["frames"]) == {TP[7], TP[8]}
     page.settle(7)
     page.goto(8)
-    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(5) == "linked", timeout=10000)
+    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(5) == "division", timeout=10000)   # 3's daughter again (U78)
 
 
 def test_remove_from_tracks_saves_a_track_delete_and_leaves_the_pixels(page):

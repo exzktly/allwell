@@ -190,7 +190,7 @@ def _cell(label, tp, rows=None, entries=(), **kw):
 
 def test_a_cell_says_its_identity_its_parent_and_daughters_as_chips_and_its_track():
     cell = _cell(2, "t1")
-    assert (cell.title, cell.subtitle, cell.state_word) == ("Cell 2", "track 2 · t1 (frame 2 of 4)", "Linked")
+    assert (cell.title, cell.subtitle, cell.state_word) == ("Cell 2", "track 2 · t1 (frame 2 of 4)", "Division")
     assert cell.parent == ic.Chip("2 @ t0", "t0", 2)
     assert cell.daughters == (ic.Chip("3 @ t2", "t2", 3), ic.Chip("4 @ t2", "t2", 4))
     assert (cell.track_start, cell.track_end) == (ic.Chip("Starts t0", "t0", 2), ic.Chip("Ends t1", "t1", 2))
@@ -243,7 +243,7 @@ def test_a_created_cell_is_created_not_reshaped_and_a_track_edit_marks_its_track
 def test_the_copy_text_is_the_header_then_one_line_per_measurement_including_the_folded_ones():
     rows = ic.FrameRows(FOV, "t2", rows={3: {"area_px": 36.0, "gfp_mean_intensity": 41.2, "gfp_max_intensity": 90.0}})
     assert _cell(3, "t2", rows=rows).copy_text() == (
-        "Cell 3 · track 3 · t2 (frame 3 of 4) · Linked\nArea (px)\t36\nGFP mean intensity\t41.2\nGFP max intensity\t90.0")
+        "Cell 3 · track 3 · t2 (frame 3 of 4) · Division\nArea (px)\t36\nGFP mean intensity\t41.2\nGFP max intensity\t90.0")
 
 
 # ── the frame ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -253,7 +253,7 @@ def test_the_summary_counts_the_cells_by_link_state_in_the_legends_order_with_th
     cell_states = {1: states.NEITHER, 2: states.NO_DAUGHTER, 3: states.NO_PARENT, 4: states.NEITHER, 5: states.NO_DAUGHTER}
     summary = ic.build_summary("t1", TPS, cell_states, [7, 6], {}, 0)
     assert [(c.word, c.count, c.labels) for c in summary.counts] == [
-        ("Linked", 2, (1, 4)), ("No parent", 1, (3,)), ("No daughter", 2, (2, 5)), ("No parent, no daughter", 0, ())]
+        ("Linked", 2, (1, 4)), ("No parent", 1, (3,)), ("No daughter", 2, (2, 5)), ("No parent, no daughter", 0, ()), ("Division", 0, ())]
     assert (summary.frame, summary.frames, summary.cells, summary.lost) == (2, 4, 5, (6, 7))
     assert sum(c.count for c in summary.counts) == summary.cells
 

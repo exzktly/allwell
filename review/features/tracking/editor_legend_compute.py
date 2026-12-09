@@ -1,7 +1,7 @@
 """What the editor's key to its outline colors names, worked out with no widget (rows U24 and U47).
 
-The key describes the picture that is there. With the outlines by link state it names the four states; with them by track it
-says that the color is the track (naming the four link states there would key a picture that does not use them); while the
+The key describes the picture that is there. With the outlines by link state it names the link states; with them by track it
+says that the color is the track (naming the link states there would key a picture that does not use them); while the
 previous frame's outlines are laid over the frame (``P`` held) it adds one entry for that overlay; and while the frame shows
 the dashed ghosts of cells lost from the previous frame it adds one entry for those.
 
@@ -40,7 +40,7 @@ class Entry:
 
 
 def extra_entries(by_track: bool, peeking: bool, ghosts: bool = False) -> tuple[Entry, ...]:
-    """The entries besides the four link states: the track line when outlines are by track, the peek line while the previous
+    """The entries besides the link states: the track line when outlines are by track, the peek line while the previous
     frame is laid over this one, and the ghost line while the frame shows a lost cell."""
     out = [Entry(TRACK, "track", TRACK_WORD, TRACK_MEANING)] if by_track else []
     if peeking:
@@ -51,6 +51,6 @@ def extra_entries(by_track: bool, peeking: bool, ghosts: bool = False) -> tuple[
 
 
 def legend_entries(by_track: bool, peeking: bool, ghosts: bool = False) -> tuple[Entry, ...]:
-    """Every entry to show, in order: the four link states (or none, when outlines are by track), then :func:`extra_entries`."""
+    """Every entry to show, in order: the link states (or none, when outlines are by track), then :func:`extra_entries`."""
     out = [] if by_track else [Entry(STATE, state, states.WORDS[state], states.MEANINGS[state]) for state in states.STATES]
     return (*out, *extra_entries(by_track, peeking, ghosts))

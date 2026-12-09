@@ -77,7 +77,8 @@ def test_hovering_a_cell_rings_its_parent_before_and_its_continuation_after_in_t
     assert (shown(page, sc.PREVIOUS), shown(page, sc.NEXT)) == ((2,), (3,))
     assert before.id_texts() == {} and after.id_texts() == {}     # a relative read alone: its id is in the caption, no pill
     linked = theme.Colors.track_linked.upper()
-    assert before.outline_at(22, 10) == (linked, 255)              # cell 2's corner at 01h30m: its own ink, full hue
+    division = theme.Colors.track_division.upper()
+    assert before.outline_at(22, 10) == (division, 255)            # cell 2's corner at 01h30m, where it divides: its own ink
     assert before.outline_at(6, 12) == (linked, 255)               # cell 1 there: its own ink, full hue too (the veil dims it)
     assert after.outline_at(18, 10) == (linked, 255)               # cell 3's corner at 02h30m
     assert pane_ring_colour(page, sc.PREVIOUS, 2) == ACCENT        # ringed outside its edge, as the middle frame rings a pick
@@ -166,7 +167,7 @@ def test_the_outline_follows_the_effective_links_so_a_saved_cut_takes_the_parent
     page.cell(20, 12)
     pane_click(page, sc.PREVIOUS, 24, 12)
     page.settle(4)
-    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "linked", timeout=10000)
+    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "division", timeout=10000)   # 2's daughter again
     hover(page, 0, 0)
     hover(page, 20, 12)
     assert shown(page, sc.PREVIOUS) == (2,)
@@ -196,7 +197,7 @@ def test_clicking_the_parent_in_the_previous_pane_saves_the_link_the_step_back_f
     assert page.editor.message_text() == f"Linked cell 2 at {TP[3]} to its daughter 3 at {TP[4]}."
     assert page.tools.link_child is None
     page.settle(4)
-    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "linked", timeout=10000)
+    page.qtbot.waitUntil(lambda: page.editor.cell_states().get(3) == "division", timeout=10000)   # 2's daughter again
     # the same two cells by the step-back flow: undo, then pick 3, step back, click 2
     assert page.tools.undo()
     page.settle(4)

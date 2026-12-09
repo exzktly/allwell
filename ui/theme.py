@@ -281,6 +281,13 @@ class Colors:
     track_no_parent    = "#00E5FF"
     track_no_daughter  = "#C40014"
     track_no_parent_no_daughter = "#B040FF"
+    # A division (``link_state_compute.DIVISION``): the mother in the frame where she divides and her daughters in the
+    # frame they appear, a plum. The hue space left by the four inks above, the peek white, the ghost's amber, the pick
+    # accent, the success green and the focused yellow (in every theme) is narrow: a search of the RGB cube for the color
+    # furthest from all of them under normal vision, the four red/green simulations and tritanopia found this, CIEDE2000
+    # >= 20.1 from each, chroma 53, and 3.12:1 against black, the weakest of the five inks but over the 3:1 bar
+    # (``tests/test_tracking_link_inks_are_colour_blind_safe.py``).
+    track_division    = "#98347C"
     # The editor's hold-to-peek overlay (the previous frame's outlines laid over the frame being edited): white, a neutral
     # that no link-state ink, the pick accent, the success green or the warning amber is, measured CIEDE2000 >= 14 from
     # each of them under normal vision, the four red/green simulations and tritanopia, and >= 3:1 against black, the ground

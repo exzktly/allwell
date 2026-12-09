@@ -84,7 +84,10 @@ def test_a_fate_the_loaded_track_table_gives_wins_over_the_links_alone():
 
 
 def test_the_loose_cells_are_those_not_linked_both_ways_and_the_field_s_ends_are_exempt(layout):
-    assert layout.loose == {12: {4: states.NO_DAUGHTER}, 20: {1: states.NO_PARENT, 2: states.NO_DAUGHTER}}
+    """And the division's cells, which are inked as the pictures ink them (row U78): mother 10 where she divides, at 2,
+    and her daughters 11 and 12 where they appear, at 3."""
+    assert layout.loose == {10: {2: states.DIVISION}, 11: {3: states.DIVISION},
+                            12: {3: states.DIVISION, 4: states.NO_DAUGHTER}, 20: {1: states.NO_PARENT, 2: states.NO_DAUGHTER}}
 
 
 def test_a_track_a_correction_touched_is_marked_edited():

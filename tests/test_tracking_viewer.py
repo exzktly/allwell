@@ -1353,7 +1353,7 @@ def test_a_card_shows_the_frame_it_opens_a_parents_last_and_a_daughters_first(qt
     assert centre(parent) < centre(first)                                        # frame 3 of the script is dimmer than frame 8
     from review.features.tracking import link_state_compute as ls
 
-    assert viewer.relative_cards()[0].toolTip() == f"Open track #2 at 01h30m\n{ls.WORDS[ls.NEITHER]}. {ls.MEANINGS[ls.NEITHER]}"
+    assert viewer.relative_cards()[0].toolTip() == f"Open track #2 at 01h30m\n{ls.WORDS[ls.DIVISION]}. {ls.MEANINGS[ls.DIVISION]}"   # 2 divides there
 
 
 def test_a_card_whose_frame_has_no_image_says_so_in_its_tile_and_tooltip(qtbot, tmp_path, worker, monkeypatch):
@@ -1373,8 +1373,8 @@ def test_a_card_whose_frame_has_no_image_says_so_in_its_tile_and_tooltip(qtbot, 
     assert _picture(first) == hatched and _picture(second) == hatched and _picture(parent) != hatched
     assert first.toolTip().splitlines() == ["Open track #8 at 04h00m",
                                             "No image was found for A01, field 001, 04h00m (gfp)."]
-    assert parent.toolTip().splitlines()[:2] == ["Open track #2 at 01h30m", "Linked. " + __import__(
-        "review.features.tracking.link_state_compute", fromlist=["x"]).MEANINGS["linked"]]
+    assert parent.toolTip().splitlines()[:2] == ["Open track #2 at 01h30m", "Division. " + __import__(
+        "review.features.tracking.link_state_compute", fromlist=["x"]).MEANINGS["division"]]
 
 
 def test_a_card_whose_read_failed_says_so_and_does_not_look_like_loading(qtbot, tmp_path, worker):

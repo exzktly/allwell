@@ -20,6 +20,8 @@ from tests import _surface_guards as scan
 WIDGET_ACTIONS: dict[tuple[str, str], str] = {
     ('ui/phone_shell.py', 'PhoneShell._menu_caption'):
         "kept: a caption label over a group of the phone menu's entries — text, not a control, and QMenu has no caption of its own that the phone's touch styling can size",
+    ('review/features/tracking/editor_header_view.py', 'EditorHeader._section'):
+        "kept: the title of a group of the track editor's View menu (Layout, Color) — a disabled label, not a control; QMenu.addSection draws only a separator in the app's style, which left the two groups unnamed",
 }
 
 

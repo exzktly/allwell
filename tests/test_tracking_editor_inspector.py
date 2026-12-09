@@ -154,8 +154,8 @@ def test_the_chip_names_the_state_the_editor_draws_and_its_dot_is_that_states_in
     assert cell.link_state == rig.editor.cell_states()[label] == state
     chip = rig.inspector.link_chip()
     assert chip.text() == word and chip.ink() == link_ink(state)
-    dot = chip._dot
-    pixel = dot.grab().toImage().pixelColor(dot.width() // 2, dot.height() // 2).name().upper()
+    centre = chip._dot.geometry().center()                          # the chip paints its dot where its dot widget sits
+    pixel = chip.grab().toImage().pixelColor(centre).name().upper()
     assert pixel == link_ink(state).upper()                          # what is drawn, not what was asked for
 
 

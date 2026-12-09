@@ -63,8 +63,8 @@ import logging
 
 import numpy as np
 import shiboken6
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtCore import QObject, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter
 from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from core import app_settings as settings
@@ -85,7 +85,7 @@ from widgets.docked_panel import take_docked_look
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
 from widgets.settling_scroll_area import SettlingScrollArea
-from widgets.status_chip import DOT, StatusChip
+from widgets.status_chip import StatusChip
 from widgets.stepper import control_row_height
 
 log = logging.getLogger(__name__)
@@ -125,12 +125,24 @@ class LinkStateChip(StatusChip):
     def __init__(self, state: str, parent: QWidget | None = None) -> None:
         super().__init__("", parent)
         self._ink = ""
+        # The chip's own dot keeps its place in the row but not its tone's fill: the state's ink is no tone of the
+        # theme's, so the chip paints the dot itself (no style sheet is set on a widget outside the theme).
+        self._dot.setProperty("statusDot", False)
         self.set_state(state)
 
     def set_state(self, state: str) -> None:
         self._ink = link_ink(state)
         self.setText(states.WORDS[state])
-        self._dot.setStyleSheet(f"background-color: {self._ink}; border-radius: {DOT // 2}px;")
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(self._ink))
+        painter.drawEllipse(QRectF(self._dot.geometry()))
+        painter.end()
 
     def ink(self) -> str:
         return self._ink

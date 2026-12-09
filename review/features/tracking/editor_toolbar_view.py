@@ -49,6 +49,12 @@ def fit_control(widget: QWidget) -> QWidget:
     return widget
 
 
+#: A cluster's two edges, top and bottom, each holding a :func:`_frame_pad`.
+_EDGES = 2
+#: The gap between the segments of one cluster: half the tightest gutter, so they read as one joined control.
+_SEGMENT_GAP = theme.Spacing.xs // 2
+
+
 def _frame_pad() -> int:
     """The room between a cluster's edge and its segments: its hairline and the track's own padding."""
     return theme.Metrics.hairline + theme.Spacing.xs // 2
@@ -88,7 +94,7 @@ class ToolSegment(QToolButton):
         self._key = key
         self._key_shown = True
         self._font, self._key_font = _painter_fonts(self.font())
-        self.setFixedHeight(theme.Metrics.control_h - 2 * _frame_pad())
+        self.setFixedHeight(theme.Metrics.control_h - _EDGES * _frame_pad())
 
     def key(self) -> str:
         return self._key
@@ -167,7 +173,7 @@ class ToolCluster(QFrame):
         self._lay = QHBoxLayout(self)
         pad = _frame_pad()
         self._lay.setContentsMargins(pad, pad, pad, pad)
-        self._lay.setSpacing(theme.Spacing.xs // 2)
+        self._lay.setSpacing(_SEGMENT_GAP)
         self.setFixedHeight(theme.Metrics.control_h)
         self._segments: list[ToolSegment] = []
 

@@ -41,9 +41,16 @@ from review.features.tracking.editor_toolbar_view import fit_control
 from ui import buttons, text_roles, theme
 from widgets.overflow_row import OverflowRow
 from widgets.styled_slider import StyledSlider
-from widgets.toggle_switch import ToggleSwitch
+from ui.controls import spec as control_spec
+from ui.controls.binding import Binder, MappingStore
+from ui.controls.build import build_control
 
 FRAME_BAR_NAME = "TrackEditorFrameBar"
+#: The auto-advance switch, a control spec like every other on/off setting the app hand-builds no widget for; its value
+#: lives in the bar's own store and is read by the ``Navigator`` through the switch itself.
+AUTO_ADVANCE = control_spec.ControlSpec(id="track_editor_auto_advance", kind=control_spec.SWITCH,
+                                        label="Auto-advance after link", place=control_spec.Placement(control_spec.DETAIL),
+                                        bind="auto_advance")
 #: The one line of the auto-advance switch and the jumps (an ``OverflowRow``), placed by the editor's body.
 JUMP_ROW_NAME = "TrackEditorJumpRow"
 
@@ -88,7 +95,11 @@ class FrameBar(QWidget):
         # The tightest gutter: the three short jumps and the ⋯ fit the 280 px inspector footer only with it (U70).
         self.jump_row = OverflowRow(self, spacing=theme.Spacing.xs)
         self.jump_row.setObjectName(JUMP_ROW_NAME)
-        self.auto_switch = ToggleSwitch("Auto-advance after link", self.jump_row)
+        self._store = MappingStore({"auto_advance": False})
+        self._binder = Binder(self._store)
+        self.auto_switch, adapter = build_control(AUTO_ADVANCE, self.jump_row, store=self._store)
+        self._binder.attach(AUTO_ADVANCE, self.auto_switch, adapter)
+        self._binder.refresh()
         # The jumps, added after it, keep the line; the switch is the first to leave it for the ⋯ when it is too narrow (U70).
         self.jump_row.add(self.auto_switch, overflow_first=True)
         self._inline: bool | None = None

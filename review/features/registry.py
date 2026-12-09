@@ -629,6 +629,11 @@ def _svc_cell_browser_browse():
     return browse
 
 
+def _svc_cell_browser_refresh_count():
+    from review.features.image_browser.cell_browser.controller import _update_count
+    return _update_count
+
+
 def _svc_cell_gating_show():
     def show(ctx) -> bool:
         from review.features.home.controller import show_home_subtab
@@ -1516,7 +1521,8 @@ def _features() -> list[FeatureDescriptor]:
                           on_selection_changed=_sel_cell_browser,
                           per_well_selection=True,
                           # Saved Cells' *View in Cell Browser*.
-                          services={"cell_browser.browse": _svc_cell_browser_browse}),
+                          services={"cell_browser.browse": _svc_cell_browser_browse,
+                                    "cell_browser.refresh_count": _svc_cell_browser_refresh_count}),
         FeatureDescriptor(name="Playground", parent="Image Browser",
                           build=_build_playground_subtab,
                           rail_sections=_MAIN,

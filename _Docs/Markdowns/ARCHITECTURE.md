@@ -17903,7 +17903,7 @@ reads the plans the projector already built (`_mask_projector.built_plan`, which
 stays cheap) for every well of the dataset and says how many cells were removed, reshaped and created and in which wells; when
 `shortfall_notes` has reasons (`in/<WELL>.zip` absent, a setting the run did not record) it adds that the edited cells are `NaN`, not
 zero, with each reason. With `wells=None` (a plot) it names the dataset's edited wells, not the wells one figure draws, because a figure does not say
-which it holds. Refreshing a well (`refresh_well`) drops its plan, so withdrawing the edits clears the notice at the next redraw. The
+which it holds. Refreshing a well (`refresh_well`) drops its plan, and a plan built ahead (`prepare`) is dropped when no edit applies any more, so withdrawing the edits clears the notice at the next redraw. The
 image pages that draw the edited outlines (*Edited outlines on the image pages*, below; `mask_source.edit_frame_mask`) know which wells they show, so each passes them
 (`mask_source.edit_notice_line(ctx, wells)`, the same sentence joined onto one line) and counts and names only those: Segmentation
 appends it to its status line for the selected well (`review_image/renderer._edit_notice_suffix`), the Image Table to its Generate
@@ -17924,10 +17924,13 @@ edited", like an absent verdict). The Parquet cache and the well summaries descr
 cache, and `well_summary.summarize_frame` leaves created rows out (`n_rows` is the CSV's, so `cells_upper_bound` undercounts an
 unheld well by its created cells). A frame already carrying `mask_edited` is not projected again, because the values a re-projection
 would restore were overwritten; **`refresh_well(ctx, well)`** is the one way to re-project a held well immediately after its edits change
-(written, withdrawn or the file replaced), and nothing in the app calls it yet: the store forgets the well, the plan is dropped,
+(written, withdrawn or the file replaced), and the mask writers call it (below): the store forgets the well, the plan is dropped,
 the held frame is dropped and read again, and `rows_version` is bumped (a registered projector never bumps it, since it writes onto a frame that has just been built
 and cannot have a memoised aggregate). The re-measurement is the slow part and holds no Qt state: `plan_for` builds the plan, and a cold call does that work where it is
-called (the projector's first read of an edited well), so a caller that must stay responsive calls it on a worker. Other tools that read the CSV
+called (the projector's first read of an edited well), so a caller that must stay responsive calls it on a worker. `refresh_well(..., keep_plan=True)`
+leaves the store and the plan alone, for the caller that built the plan itself a moment before (`prepare`, which is `plan_for` plus dropping the
+memo entry when no edit applies any more): the plan is judged against the files it was built from, so it cannot be stale, and dropping it would
+re-measure on the thread that called `refresh_well`. Other tools that read the CSV
 directly (smFISH apply-global) never see created cells.
 
 **Edited outlines on the image pages.** The outline a page draws and the numbers beside it describe the same cell, so every Review
@@ -18006,10 +18009,20 @@ columns and call `tr_refresh_well`, which redraws every view and the viewer. The
 checksum an operation is made on. `mask_preview_compute.preview` is the pure half: it groups operations by field-frame, joins the
 reports in the list's order, declines an operation the writer's `op_problem` would refuse with its sentence, and declines every
 operation on a frame with no label image. After a write of either file, `_refresh_after_write` drops the well from the store's memo, merges the track columns onto the
-held frame again (`apply_tracks_to_cache`), refreshes the Tracking page by `tr_refresh_well` and redraws an open editor. It does
-**not** call `_mask_projector.refresh_well`, so a held frame keeps the mask-projector values it had until the well is read again
-(the dataset is loaded, or the row cache evicts it); the Tracking page, the viewer and the editor read the effective data through
-the store and are current at once. The in-app editor is
+held frame again (`apply_tracks_to_cache`), refreshes the Tracking page by `tr_refresh_well` and redraws an open editor; the Tracking page, the viewer and the
+editor read the effective data through the store and are current at once. The two mask writers then do one more thing, `_reach_every_page`, so that a saved or
+withdrawn mask edit reaches every other page at once (decision D10) without the re-measurement running on the window's thread. It takes the next number
+of `TrackingState.mask_request` for the well and builds the plan on a worker (`core.worker_bridge.run_off_thread` running `_mask_projector.prepare`,
+which re-measures the reshaped and created cells). The result arrives as the bridge's queued signal on the window's thread, and `_land` then runs in this
+order: `refresh_well(..., keep_plan=True)` re-projects the held frame with the plan just built; `tr_refresh_well` collects the Tracking page again from
+that frame; then `plot_orchestrator.redraw_every_scope` repaints every plot (their edit notice is drawn by that repaint), and the services
+`review_image.refresh` (Segmentation's status line) and `cell_browser.refresh_count` (the Cell Browser's count label) redraw the image pages. The
+Image Table's Generate status is a message of a grid already generated and is not recomputed; it says so at the next Generate. A landing is dropped
+when a newer request exists for the same well (two saves in quick succession build once more and refresh once, with both edits), when the dataset was
+changed (`TrackingState.adopt` forgets the newest request of every well) and does nothing after the window is gone; it holds no editor, which it
+finds through the registry as `_refresh_after_write` does, so closing the editor mid-build changes nothing. With no Qt application the same steps run
+inline. A failed build is logged and the landing still runs, so that the held frame is not left with values the file no longer describes (the re-projection then
+builds the plan where it runs). Track corrections do not take this path: they change no measurement. The in-app editor is
 one more caller of these functions, as is *Apply* on a Motile Tracker return. The *Correct tracks* menu's *Discard corrections* item
 withdraws a field's **track** corrections only; a mask correction is withdrawn by the editor's *Undo*.
 

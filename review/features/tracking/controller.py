@@ -30,7 +30,7 @@ from review.persistence.track_edits import append_ops, op_problem, remove_ops
 from review.features.tracking import (
     caption_compute, collect, divisions_compute, pick_compute, renderer, table_compute, table_view, traces_compute,
 )
-from review.features.tracking import _frame_masks, _viewer_phone, mask_preview_compute
+from review.features.tracking import _frame_masks, _mask_projector, _viewer_phone, mask_preview_compute
 from review.features.tracking._lineage_page import plan_lineage
 from review.features.tracking import _units_page as units_page
 from review.features.tracking._table_page import plan_table
@@ -987,6 +987,86 @@ def _refresh_after_write(ctx, well: str) -> None:
         editor.refresh()
 
 
+def _refresh_after_mask_write(ctx, well: str) -> None:
+    """What both mask writers end with: :func:`_refresh_after_write` now, and every other page when the plan is built.
+
+    The first half is cheap and the editor needs only it: the effective masks are read from the file just written. The
+    second half is :func:`_reach_every_page`.
+    """
+    _refresh_after_write(ctx, well)
+    _reach_every_page(ctx, well)
+
+
+def _reach_every_page(ctx, well: str) -> None:
+    """Make a saved or withdrawn mask edit of *well* change the values and the notices of every page (decision D10).
+
+    The re-measurement (``_mask_projector.prepare``, which reads the raw frames and runs the pipeline's quantification)
+    is built on a worker through ``core.worker_bridge.run_off_thread``; its landing is a queued signal, on the window's
+    thread, and is where :func:`_land` re-projects the well and repaints. Each call takes the next request number for the
+    well, and a landing under a number that is no longer the well's newest is dropped: the newer request builds its plan
+    from the file as it then stands, so two saves made in quick succession cost one refresh, and it shows both. A landing
+    after the dataset changed or the window closed does nothing. With no Qt application there is no window's thread to
+    keep free, and the same steps run inline.
+    """
+    from PySide6.QtCore import QCoreApplication
+
+    from core.worker_bridge import run_off_thread
+
+    st = _state(ctx)
+    if st is None or QCoreApplication.instance() is None:
+        _mask_projector.prepare(ctx, well)
+        _land(ctx, well)
+        return
+    st.mask_request += 1
+    request = st.mask_request
+    st.mask_latest[well] = request
+    holder: list = []
+
+    def finish() -> None:
+        if holder and holder[0] in st.mask_bridges:
+            st.mask_bridges.remove(holder[0])
+        if st.mask_latest.get(well) == request:
+            del st.mask_latest[well]
+            _land(ctx, well)
+
+    def failed(message: str) -> None:
+        # the plan could not be built, so the re-projection will try it where it runs, and a page is told what that finds
+        log.error("Tracking: the edits of %s could not be re-measured: %s", well, message)
+        finish()
+
+    bridge = run_off_thread(lambda: _mask_projector.prepare(ctx, well), on_done=lambda _plan: finish(), on_failed=failed)
+    holder.append(bridge)
+    st.mask_bridges.append(bridge)
+
+
+def _land(ctx, well: str) -> None:
+    """The window's thread, after the plan of *well* is built: re-project the well, then repaint what shows it.
+
+    Order: the held frame is read again with the plan (so every page's values are the new ones), the Tracking page
+    collects again from that frame, and only then are the plots, the image pages' status text and the Cell Browser's count
+    drawn, so none reads the frame before it is replaced. A step that fails is logged and the rest still run.
+    """
+    from core.safe import swallow
+
+    window = ctx.window
+    if window is not None and not shiboken6.isValid(window):
+        return
+    with swallow(f"re-projecting the mask edits of {well}", level=logging.WARNING):
+        _mask_projector.refresh_well(ctx, well, keep_plan=True)
+    with swallow(f"refreshing the Tracking page after the mask edits of {well}", level=logging.WARNING):
+        tr_refresh_well(ctx, well)
+    if window is None:
+        return
+    from review.core.plot_orchestrator import redraw_every_scope
+
+    with swallow(f"redrawing the plots after the mask edits of {well}", level=logging.WARNING):
+        redraw_every_scope(ctx)
+    with swallow(f"refreshing Segmentation's status after the mask edits of {well}", level=logging.WARNING):
+        ctx.features.call("review_image.refresh", ctx)
+    with swallow(f"refreshing the Cell Browser's count after the mask edits of {well}", level=logging.WARNING):
+        ctx.features.call("cell_browser.refresh_count", ctx)
+
+
 def apply_track_ops(ctx, well: str, ops: list[dict]) -> EditReport:
     """Save the operations that apply to *well*, and refresh everything that shows its tracks.
 
@@ -1110,7 +1190,7 @@ def apply_mask_ops(ctx, well: str, ops: list[dict], *, cache: dict | None = None
     keep = [op for i, op in enumerate(ops) if mask_preview_compute.own_id(op, i) in applied]
     if keep:
         mask_file.append_ops(_out_dir(ctx), well, keep)
-        _refresh_after_write(ctx, well)
+        _refresh_after_mask_write(ctx, well)
     return report
 
 
@@ -1120,5 +1200,5 @@ def withdraw_mask_ops(ctx, well: str, ids: Iterable[str]) -> int:
     ``EditsFormatTooNew``, ``EditsUnreadable`` or ``OSError``, and then removes nothing."""
     removed = mask_file.remove_ops(_out_dir(ctx), well, ids)
     if removed:
-        _refresh_after_write(ctx, well)
+        _refresh_after_mask_write(ctx, well)
     return removed

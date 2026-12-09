@@ -174,6 +174,16 @@ def plan_for(ctx, well: str) -> MaskPlan | None:
         return plan
 
 
+def prepare(ctx, well: str) -> MaskPlan | None:
+    """:func:`plan_for` for the caller that goes on to :func:`refresh_well` with ``keep_plan=True``: builds the plan (call it
+    on a worker) and, when no edit of *well* applies any more, drops the memo entry, so a plan built for edits that have
+    since been withdrawn is not left for a page to describe."""
+    plan = plan_for(ctx, well)
+    if plan is None:
+        forget(_fields(ctx)[0], well)
+    return plan
+
+
 def forget(out_dir: Path | str | None = None, well: str | None = None) -> None:
     """Drop the memoised plans: all of them, those of one dataset folder, or one well's. For tests and a dataset change."""
     with _LOCK:
@@ -253,7 +263,7 @@ def mask_edit_input_columns(ctx, label: str) -> tuple[str, ...]:
     return (MASK_PASS,)
 
 
-def refresh_well(ctx, well: str) -> Any:
+def refresh_well(ctx, well: str, *, keep_plan: bool = False) -> Any:
     """Re-project *well* after its mask edits changed (written, withdrawn or the file replaced): the editor's last step.
 
     The store forgets the well, the plan is dropped, and a held frame is dropped from the row cache and read again, so
@@ -261,13 +271,18 @@ def refresh_well(ctx, well: str) -> Any:
     also how an undone edit returns the cell's original numbers, decision D5). ``rows_version`` is bumped, since what a
     held frame holds changed. Returns the reloaded frame, or ``None`` when the well was not held. Needs no widget; the
     caller refreshes its pages.
+
+    With *keep_plan* the store and the plan are left as they are: the caller has just built the plan on a worker
+    (:func:`plan_for`, which is judged against the files it was built from, so it cannot be stale), and dropping it here
+    would re-measure on the thread that called this, which is the window's. Only the held frame is dropped and read again.
     """
     from review.data.data_loading import load_and_project
 
     dataset = ctx.state.dataset
     out_dir = Path(dataset.data_dir)
-    track_store.invalidate(out_dir, well)
-    forget(out_dir, well)
+    if not keep_plan:
+        track_store.invalidate(out_dir, well)
+        forget(out_dir, well)
     frame = None
     if well in dataset.cache:
         del dataset.cache[well]

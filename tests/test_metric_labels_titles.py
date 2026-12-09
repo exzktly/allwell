@@ -23,7 +23,7 @@ def test_titles_are_generic_above_threshold_for_every_metric(metric_key):
     # smFISH counts must read the same as intensities — no "thresholds
     # ignored" / "detected spots" wording anymore.
     assert threshold_qualifier(metric_key) == " (above threshold)"
-    assert fraction_title(metric_key) == "Fraction of Cells Above Threshold"
+    assert fraction_title(metric_key) == "Fraction of cells above threshold"
     assert events_total_title(metric_key) == "Events above threshold (N)"
     assert events_per_fov_title(metric_key, "SD") == "Mean events above threshold per FOV ± SD"
 

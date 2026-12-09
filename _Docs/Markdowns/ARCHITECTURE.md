@@ -24319,7 +24319,7 @@ divider.
 | `tests/test_buttons_have_one_of_four_kinds.py` | No `variant` outside the four; no button in a pane that bypasses `ui/buttons.py` |
 | `tests/test_no_style_sheet_outside_the_theme.py` | `setStyleSheet(` only in the theme and a reasoned roster |
 | `tests/test_spacing_comes_from_tokens.py` | No integer other than 0 in `setSpacing` or `setContentsMargins` |
-| `tests/test_labels_are_sentence_case.py` | Button, checkbox, heading, label and window-title literals: no Title Case, no trailing colon, no "..." for "…", none of the retired glyphs |
+| `tests/test_labels_are_sentence_case.py` | Button, checkbox, heading, label and window-title literals, a figure's title and axis labels (`set_title`, `set_xlabel`, `set_ylabel`, `suptitle`) and the strings a `*_title` / `*_xlabel` / `*_ylabel` helper returns: no Title Case, no trailing colon, no "..." for "…", none of the retired glyphs |
 | `tests/test_no_state_in_a_button_label.py` | No ": Off" / ": On" in a button's text; no checkable push button |
 | `tests/test_unset_reads_not_set.py` | "(not set)", "none" as a placeholder and "—" as a value appear only through `NOT_SET` |
 

@@ -594,7 +594,7 @@ def _smfish_update_cdf_plot(ctx) -> None:
     ax.set_title("CDF of LoG values inside labels", color=txt_pri,
                  fontsize=theme.PlotType.emph, fontweight="bold")
     ax.set_xlabel("LoG value", color=txt_pri, fontsize=theme.PlotType.body)
-    ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=theme.PlotType.body)
+    ax.set_ylabel("Cumulative probability", color=txt_pri, fontsize=theme.PlotType.body)
     ax.grid(True, alpha=0.2, color=txt_mut)
     ax.tick_params(axis="x", colors=txt_mut, labelsize=theme.PlotType.small)
     ax.tick_params(axis="y", colors=txt_mut, labelsize=theme.PlotType.small)

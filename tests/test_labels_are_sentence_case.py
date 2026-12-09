@@ -30,7 +30,14 @@ TEXT_ARG = {
     "page_title": 0, "section_heading": 0, "field_label": 0, "add_scope": 0, "add_row": 0, "LabelledField": 0,
     # A window's title bar (a dialog's own name for itself).
     "setWindowTitle": 0,
+    # A figure's own words: its title and axis labels are read beside the page's, so they follow the same rule
+    # (tracker row P2, ``_Docs/Markdowns/DESIGN_CRITIQUE_TRACKER.md``).
+    "set_title": 0, "set_xlabel": 0, "set_ylabel": 0, "suptitle": 0, "supxlabel": 0, "supylabel": 0,
 }
+
+#: A function whose name says it returns a figure's title or axis label (``metric_labels.fraction_title``): the
+#: strings it returns are read as labels, since the call that draws them only sees a name.
+TITLE_HELPER = re.compile(r"_(title|xlabel|ylabel)$")
 
 #: ``QMessageBox.<name>(parent, title, text, …)``: the title is the second argument. Read by receiver, not by
 #: name alone, because ``logger.warning(fmt, arg)`` shares the names and is not text a user reads.
@@ -183,6 +190,11 @@ def find(_path: str, tree: ast.Module):
     for d in _defaults(tree):
         if breaches(d.value):
             yield d
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.FunctionDef) and TITLE_HELPER.search(fn.name):
+            for ret in ast.walk(fn):
+                if isinstance(ret, ast.Return) and ret.value is not None:
+                    yield from (s for s in strings_in(ret.value) if breaches(s.value))
     for call in ast.walk(tree):
         if not isinstance(call, ast.Call):
             continue

@@ -5574,7 +5574,7 @@ per-cell distribution, or a **histogram** of it.
   phase (brightfield) image lists that channel last: its "mean intensity" is the
   brightness of a brightfield image, not a fluorescence measurement.
 - **An ON threshold nobody set** on the segmentation channel cuts nothing (it
-  starts at 0), so *Fraction of Cells Above Threshold* would be 1.0 and *Events
+  starts at 0), so *Fraction of cells above threshold* would be 1.0 and *Events
   above threshold* the cell count for every well. Those two panels then say
   "ON threshold not set — every cell counts as above it" instead of drawing bars
   (Line Graphs does the same). Set a threshold — even 0, on purpose — and they draw.

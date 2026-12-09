@@ -50,9 +50,9 @@ def write_recoverable_settings(out_dir) -> None:
     """Record in ``pipeline_info.json`` how the run measured (nothing corrected: no top-hat, background ``none``, no focus
     metric), as the pipeline does, so that the re-measurer can recover the settings and the editor's mask tools are enabled
     (decision D11). The fixture's own sidecar has no ``execution_options``, which is the refused case."""
-    import process_microscopy as pm
+    from pipeline.cli_args import build_parser
 
-    args = pm.build_parser().parse_args([
+    args = build_parser().parse_args([
         "--input_dir", "x", "--output_dir", "y", "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
         "--no_tophat_nir", "--no_tophat_fluor", "--background", "none", "--no_focus_metric"])
     path = Path(out_dir) / "pipeline_info.json"

@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 
 import process_microscopy as pm
+from pipeline.input_layout import find_well_zips
 from pipeline.io import load_2d_gray_with_ceiling
 from pipeline.zip_members import ZipMemberReader
 from review.data.image_resolver import normalize_numeric_token
@@ -41,7 +42,7 @@ def well_archive(in_dir: Path | None, well: str) -> Path | None:
     if in_dir is None or not Path(in_dir).is_dir():
         return None
     want = canonical_well_label(well)
-    for label, path in pm.find_well_zips(Path(in_dir)):
+    for label, path in find_well_zips(Path(in_dir)):
         if want is not None and label == want:
             return path
     return None

@@ -102,12 +102,12 @@ def _build(tmp_path: Path) -> World:
     from review.features.registry import attach_feature_state, build_feature_registry
     from review.viewer_context import ViewerContext
 
-    import process_microscopy as pm
+    from pipeline.cli_args import build_parser
 
     ds = build_tracked_dataset(tmp_path / "ds", wells=(WELL,), fovs=("001",), n_timepoints=4, gap_fov=None,
                                with_images=True)
     # the sidecar says how the run measured: nothing corrected, so a cell's numbers are its pixels' own
-    args = pm.build_parser().parse_args([
+    args = build_parser().parse_args([
         "--input_dir", "x", "--output_dir", "y", "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
         "--no_tophat_nir", "--no_tophat_fluor", "--background", "none", "--no_focus_metric"])
     info_path = ds.out_dir / "pipeline_info.json"

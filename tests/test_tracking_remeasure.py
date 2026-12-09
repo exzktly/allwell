@@ -24,6 +24,8 @@ pytest.importorskip("tifffile")
 import tifffile  # noqa: E402
 
 import process_microscopy as pm  # noqa: E402
+from pipeline.cli_args import build_parser  # noqa: E402
+from util.channel_roles import quantified_channel_tokens  # noqa: E402
 from pipeline.field_quality import FOCUS_COLUMN  # noqa: E402
 from pipeline.zip_members import ZipMemberReader  # noqa: E402
 from review.features.tracking import _remeasure_reads as reads  # noqa: E402
@@ -60,9 +62,9 @@ def _make_plate(tmp_path: Path, *extra: str, in_dir_name: str = "in"):
             zf.write(path, name)
         zf.writestr(".DS_Store", b"junk")             # real archives carry this (CLAUDE.md 7.1 #4)
         zf.writestr("__MACOSX/._exp_DAPI_A01_1_0.tif", b"junk")
-    args = pm.build_parser().parse_args(_argv(in_dir, out_dir, *extra))
+    args = build_parser().parse_args(_argv(in_dir, out_dir, *extra))
     schema = parse_schema(args.filename_schema)
-    tokens = pm.quantified_channel_tokens(args.fluor_tokens, nuclear_token=args.nuclear_token,
+    tokens = quantified_channel_tokens(args.fluor_tokens, nuclear_token=args.nuclear_token,
                                           segmentation_method=args.segmentation_method,
                                           cytoplasm_token=args.cytoplasm_token)
     n = len(tokens)

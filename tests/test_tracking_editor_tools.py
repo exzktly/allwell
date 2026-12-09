@@ -120,9 +120,9 @@ def _draw(page, corners):
 # ── the toolbar ──────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_the_toolbar_names_the_seven_tools_with_their_keys_and_arms_one_at_a_time(page):
-    names = ["Draw", "Redraw", "Erase cell", "Merge", "Link", "Cut", "Remove from tracks"]
-    keys = ["D", "R", "E", "M", "L", "C", "X"]
+def test_the_toolbar_names_the_eight_tools_with_their_keys_and_arms_one_at_a_time(page):
+    names = ["Draw", "Redraw", "Erase cell", "Merge", "Link", "Cut", "Remove from tracks", "Swap parents"]
+    keys = ["D", "R", "E", "M", "L", "C", "X", "S"]
     for name, key in zip(names, keys):
         button = page.tools.button(name)
         assert button.accessibleName() == name and button.text() == f"{name} ({key})" and button.isEnabled()

@@ -22,8 +22,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
+import pandas as pd
 
 from review.domain.mask_edits import rasterise_polygon
+from review.features.tracking import strip_compute
 
 # ── the tools ───────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -34,12 +36,13 @@ MERGE = "Merge"
 LINK = "Link"
 CUT = "Cut"
 REMOVE = "Remove from tracks"
+SWAP = "Swap parents"
 
-TOOLS = (DRAW, REDRAW, ERASE, MERGE, LINK, CUT, REMOVE)
+TOOLS = (DRAW, REDRAW, ERASE, MERGE, LINK, CUT, REMOVE, SWAP)
 MASK_TOOLS = (DRAW, REDRAW, ERASE, MERGE)
 
 #: The key that arms each tool, shown in the toolbar beside its name.
-SHORTCUTS = {DRAW: "D", REDRAW: "R", ERASE: "E", MERGE: "M", LINK: "L", CUT: "C", REMOVE: "X"}
+SHORTCUTS = {DRAW: "D", REDRAW: "R", ERASE: "E", MERGE: "M", LINK: "L", CUT: "C", REMOVE: "X", SWAP: "S"}
 
 #: What each tool does, as its tooltip says it.
 HINTS = {
@@ -48,9 +51,11 @@ HINTS = {
     REDRAW: "Click a cell, then click around its new edge. The cell keeps its label and its links.",
     ERASE: "Click a cell to erase its pixels from the label image. The raw image is untouched.",
     MERGE: "Click two or more cells, then confirm. The first one clicked keeps its label and its links.",
-    LINK: "Click a cell, step to an earlier frame, then click its parent.",
+    LINK: "Click a cell, then click its parent in the previous frame (or its daughter in the next), or step to an earlier "
+          "frame and click its parent. A link that would cut another link asks first.",
     CUT: "Click a cell to cut its link to its parent.",
     REMOVE: "Click a cell to take it out of the tracks. Its pixels stay and its daughters start tracks of their own.",
+    SWAP: "Click two cells of this frame that have different parents, then confirm: each takes the other's parent.",
 }
 
 
@@ -174,6 +179,101 @@ def track_op(kind: str, frames: Mapping[str, str], batch: str, **cells: object) 
     """One track operation (``cut``, ``link`` or ``delete``); *cells* are ``cell`` or ``parent`` and ``child``, each
     ``[fov, timepoint, label]``."""
     return {"id": new_id(), "op": kind, "frames": dict(frames), "source": SOURCE, "batch": batch, **cells}
+
+
+# ── linking over an existing link, and swapping parents ─────────────────────────────────────────────────────────
+
+Cell = tuple[str, str, int]
+
+
+@dataclass(frozen=True)
+class LinkPlan:
+    """What a *Link* of ``child`` to ``parent`` would do to the field's effective links.
+
+    ``cuts`` are the cells whose existing link to a parent the link would break: the child's, when it already has a
+    different parent (the track-edit engine would silently re-point it, so the editor makes the break explicit as a ``cut``
+    saved with the ``link``, and asks first). ``third`` is, when the parent already has two daughters besides the child, those
+    two: the link would give it a third, which a track cannot have, so it is refused and never confirmable.
+    """
+
+    cuts: tuple[Cell, ...] = ()
+    former: Cell | None = None
+    third: tuple[Cell, ...] = ()
+
+
+def plan_link(links: pd.DataFrame | None, parent: Cell, child: Cell) -> LinkPlan:
+    """The :class:`LinkPlan` of linking *child* to *parent*, from the effective link table *links*."""
+    fov = child[0]
+    found = strip_compute.parent_of(links, fov, child[1], child[2])
+    former = None if found is None else (fov, found[0], found[1])
+    cuts = (child,) if former is not None and former != parent else ()
+    others = [(fov, t, n) for t, n in strip_compute.daughters_of(links, parent[0], parent[1], parent[2]) if (fov, t, n) != child]
+    return LinkPlan(cuts, former, tuple(others) if len(others) >= 2 else ())
+
+
+def _name(cell: Cell) -> str:
+    return f"cell {cell[2]} at {cell[1]}"
+
+
+def override_prompt(parent: Cell, child: Cell, former: Cell) -> str:
+    """What a Link that would break a link says before anything is written, and how to answer it."""
+    return (f"Linking {_name(child)} to {_name(parent)} would cut cell {child[2]}'s existing link to its parent, "
+            f"{_name(former)}. Click the same cell again or press Enter to confirm; Esc or anything else cancels. "
+            "Nothing is written until then.")
+
+
+def third_daughter_refusal(parent: Cell, child: Cell, daughters: Sequence[Cell]) -> str:
+    """Why a Link that would give *parent* a third daughter is refused, naming the daughters it has and the third."""
+    names = " and ".join(str(d[2]) for d in daughters)
+    return (f"Not saved: Cell {parent[2]} at {parent[1]} already has two daughters, {names}; linking {_name(child)} would "
+            "make a third, and a cell divides into two at most.")
+
+
+def link_words(parent: Cell, child: Cell, former: Cell | None) -> str:
+    """The sentence for a saved link; one that replaced a link says which."""
+    text = f"Linked cell {parent[2]} at {parent[1]} to its daughter {child[2]} at {child[1]}"
+    return text + (f", replacing its link to {_name(former)}." if former is not None else ".")
+
+
+@dataclass(frozen=True)
+class SwapPlan:
+    """Whether two cells' parents can be swapped, and if not why. ``parents`` are ``(parent of a, parent of b)``."""
+
+    refusal: str | None
+    parents: tuple[Cell, Cell] | None = None
+
+
+def plan_swap(links: pd.DataFrame | None, a: Cell, b: Cell) -> SwapPlan:
+    """Swap the parents of *a* and *b* (cells of one frame) by the effective links; refused, with the reason, when either
+    has no parent or when both have the same one (nothing would change)."""
+    found = [strip_compute.parent_of(links, c[0], c[1], c[2]) for c in (a, b)]
+    lacking = [c for c, p in zip((a, b), found) if p is None]
+    if lacking:
+        names = " and ".join(str(c[2]) for c in lacking)
+        many = len(lacking) > 1
+        return SwapPlan(f"Not swapped: cell{'s' if many else ''} {names} {'have' if many else 'has'} no parent, "
+                        "so there is no parent to exchange.")
+    parents = ((a[0], found[0][0], found[0][1]), (b[0], found[1][0], found[1][1]))
+    if parents[0] == parents[1]:
+        return SwapPlan(f"Not swapped: cells {a[2]} and {b[2]} are both daughters of {_name(parents[0])}, so swapping "
+                        "would change nothing.")
+    return SwapPlan(None, parents)
+
+
+def swap_pick_refusal(links: pd.DataFrame | None, picked: Sequence[Cell], new: Cell) -> str | None:
+    """Why *new* cannot be the next cell picked for a swap, or ``None``: with nothing picked yet it must have a parent, and
+    with one picked the two must pass :func:`plan_swap`."""
+    if picked:
+        return plan_swap(links, picked[0], new).refusal
+    if strip_compute.parent_of(links, new[0], new[1], new[2]) is None:
+        return f"Not swapped: cell {new[2]} has no parent, so there is no parent to exchange."
+    return None
+
+
+def swap_prompt(a: Cell, b: Cell, parents: tuple[Cell, Cell]) -> str:
+    """The sentence shown once two cells are picked, before the swap is confirmed."""
+    return (f"Cell {a[2]} would take {_name(parents[1])} as its parent and cell {b[2]} {_name(parents[0])}. "
+            "Press Swap or Enter to confirm, or click a cell again to drop it.")
 
 
 # ── the words ───────────────────────────────────────────────────────────────────────────────────────────────

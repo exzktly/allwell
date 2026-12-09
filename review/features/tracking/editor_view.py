@@ -1,6 +1,6 @@
 """The in-app editor's window: one field, one frame at a time, every cell outlined in the ink of its link state.
 
-**The tools** (Draw, Redraw, Erase cell, Merge, Link, Cut, Remove from tracks, Undo, Redo) are
+**The tools** (Draw, Redraw, Erase cell, Merge, Link, Cut, Remove from tracks, Swap parents, Undo, Redo) are
 :class:`~review.features.tracking.editor_tools_view.EditorTools`, built in the tool row and given the canvas's clicks and keys; this
 module is the picture, the stepping and the frame reads. It is opened by *Correct tracks in All-Well…* (:func:`open_editor`, which
 ``tab_view`` hands to ``RoundTrip`` as its ``editor_opener``) and by the entry :func:`add_entry` puts in the track viewer's action
@@ -568,6 +568,10 @@ class TrackEditor(QDialog):
     def pane(self, side: str) -> NeighbourPane:
         """The neighbouring pane on *side* (``strip_compute.PREVIOUS`` or ``NEXT``)."""
         return self._panes[side]
+
+    def frame_known(self, timepoint: str) -> EditorFrame | None:
+        """A frame already read for this field (the one on show and its neighbours), or ``None``."""
+        return self._frames.get(timepoint)
 
     def neighbour_timepoints(self) -> tuple[str | None, str | None]:
         """The timepoints of the previous and next panes, from the middle frame's position (``None``: no such frame)."""

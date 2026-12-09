@@ -733,7 +733,7 @@ count line of §8 agrees with the table (51 rows: 44 `done`, 7 `todo`). Run for 
 
 ## 8. Counts
 
-Derived from §7's rows when this file was last edited: 80 rows; 75 `done`,
+Derived from §7's rows when this file was last edited: 81 rows; 76 `done`,
 0 `doing`, 0 `blocked`, 5 `todo`. Recount from the table whenever you edit a
 row; if this line and the table disagree, the table is right and this line is
 the bug.

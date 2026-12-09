@@ -4,7 +4,7 @@ toggle for the inspector's column.
 One row above the tools. The heading is the section-heading text role; the frame chip names the frame on show and the save
 chip says how many edits this window has saved (``editor_header_compute``); the first segmented control is the strip's layout
 (key ``V``: the middle frame large, or all three one size), the second the colour mode (key ``T``); Undo and Redo are icon buttons (keys Ctrl+Z, Ctrl+Y) whose tooltips carry the key; the last button shows or hides the
-right-hand column the cell inspector is added to. The editor owns the behaviour; the header is the surface and emits.
+right-hand column the cell inspector is added to, the one before it folds or opens the lineage band along the bottom. The editor owns the behaviour; the header is the surface and emits.
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ LAYOUT_MODE_NAME = "TrackEditorLayoutMode"
 UNDO_NAME, REDO_NAME = "TrackEditorUndo", "TrackEditorRedo"
 INSPECTOR_TOGGLE_NAME = "TrackEditorHeaderInspectorToggle"
 INSPECTOR_TIP = "Show or hide the column on the right, where the cell inspector goes."
+BAND_TOGGLE_NAME = "TrackEditorHeaderLineageToggle"
+BAND_TIP = "Show or hide the lineages along the bottom of the window."
 
 
 class EditorHeader(QWidget):
@@ -32,6 +34,7 @@ class EditorHeader(QWidget):
     colorByTrackChanged = Signal(bool)
     equalFramesChanged = Signal(bool)
     inspectorToggled = Signal(bool)
+    bandToggled = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -70,7 +73,12 @@ class EditorHeader(QWidget):
         self._toggle.setCheckable(True)
         self._toggle.setChecked(True)
         self._toggle.toggled.connect(self._on_toggle)
-        for widget in (self.undo_button, self.redo_button, self._toggle):
+        self._band_toggle = buttons.icon_button("panel-bottom-close", BAND_TIP, self)
+        self._band_toggle.setObjectName(BAND_TOGGLE_NAME)
+        self._band_toggle.setCheckable(True)
+        self._band_toggle.setChecked(True)
+        self._band_toggle.toggled.connect(self._on_band_toggle)
+        for widget in (self.undo_button, self.redo_button, self._band_toggle, self._toggle):
             lay.addWidget(widget)
         self.set_frame(None)
         self.set_save_state(0, False)
@@ -106,6 +114,13 @@ class EditorHeader(QWidget):
         self._toggle.blockSignals(False)
         self._sync_icon()
 
+    def set_band_shown(self, shown: bool) -> None:
+        """Show the lineage band's toggle in the state the band is in (without emitting)."""
+        self._band_toggle.blockSignals(True)
+        self._band_toggle.setChecked(bool(shown))
+        self._band_toggle.blockSignals(False)
+        self._sync_icon()
+
     # ── what tests read ─────────────────────────────────────────────────────────────────────────────────────
 
     def heading_text(self) -> str:
@@ -129,11 +144,19 @@ class EditorHeader(QWidget):
     def inspector_toggle(self):
         return self._toggle
 
+    def band_toggle(self):
+        return self._band_toggle
+
     # ── the toggle ──────────────────────────────────────────────────────────────────────────────────────────
 
     def _on_toggle(self, on: bool) -> None:
         self._sync_icon()
         self.inspectorToggled.emit(bool(on))
 
+    def _on_band_toggle(self, on: bool) -> None:
+        self._sync_icon()
+        self.bandToggled.emit(bool(on))
+
     def _sync_icon(self) -> None:
         buttons.set_icon(self._toggle, "panel-right-close" if self._toggle.isChecked() else "panel-right-open")
+        buttons.set_icon(self._band_toggle, "panel-bottom-close" if self._band_toggle.isChecked() else "panel-bottom-open")

@@ -18127,9 +18127,10 @@ one the step-back flow writes and goes through the same preview and refusal.
 **The layout.** `TrackEditor._build` stacks, top to bottom: the **header** (`editor_header_view.EditorHeader`: the heading in the section-heading text role, a frame chip, a
 save-state chip whose words are `editor_header_compute.save_state`, the layout `SegmentedControl` *Middle large* / *All equal* (key `V`, kept in the preference
 `tracking/editor_equal_frames` by `editor_layout_view.equal_frames_chosen`), the colour-mode `SegmentedControl` *Link state* / *Track* (key `T`), icon *Undo* and *Redo*
-(`rotate-ccw`, `rotate-cw`) and the inspector toggle); the **tool row** (`EditorTools`: two groups, *Mask* and *Links*, each tool a `mode_tool` button with its key in a `KbdHint`,
+(`rotate-ccw`, `rotate-cw`), the lineage band's toggle (`panel-bottom-close` / `-open`) and the inspector toggle); the **tool row** (`EditorTools`: two groups, *Mask* and *Links*, each tool a `mode_tool` button with its key in a `KbdHint`,
 armed drawn filled through `armedFill` in `ui/buttons.py`); the **message row** (the line saying what the active tool wants next, with *Confirm* and *Cancel* of a pending
-Merge or Swap at its right, reached by `TrackEditor.message_actions()`); the **body**, a `StripBox` and the right-hand `InspectorColumn`; and the **frame bar**
+Merge or Swap at its right, reached by `TrackEditor.message_actions()`); the **body**, a `StripBox` and the right-hand `InspectorColumn`; the **lineage band**
+(`editor_lineage_view.LineageBand`, below); and the **frame bar**
 (`editor_frame_bar_view.FrameBar`: step icons, a `StyledSlider`, the readout *frame N of M*, the *Jump to* group in one `OverflowRow`, and the *Auto-advance after link*
 `ToggleSwitch`, which the `Navigator` holds). `StripBox` places previous | middle | next from the Qt-free `strip_compute.strip_geometry`: each picture has the image's own
 aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare, or, with `equal`
@@ -18144,6 +18145,28 @@ directions. A caption that grows a line (a pending Link or Merge) asks the box t
 (`RingItem`) and every id is a pill at its cell's top right (`IdPill`), both in screen pixels. A Merge waiting for confirmation reads like a Swap: every picked cell is outlined,
 each relative in the side panes names its owner (`parent 2 (of 3, 4)`), and the middle frame's caption says which cell survives (the first picked, starting with no parent and no
 daughter) and which links are dropped (`strip_compute.merge_words`).
+
+**The lineage band** (`editor_lineage_view.LineageBand`, numbers in the Qt-free `editor_lineage_compute`) runs the full width of the window between the body and the
+frame bar, seven rows (`VISIBLE_ROWS`) of `Spacing.md` high; the strip gives up that height (at 1440 x 900 the middle frame is 600 px square with the band open, 628
+with it folded). Its time axis *is* the slider's: the x of field position `p` is `StyledSlider.value_x(p)` (the handle's centre, the same function the slider paints
+and the slider's press reads) mapped from the slider into the band, recomputed on every paint, and the band repaints when the slider moves or resizes (an event filter),
+so the two agree at every window width and with the inspector folded or open. It draws every lineage of the field from the editor's own effective links, laid out
+again in `TrackEditor._read_links` (field open and every `refresh`, so every saved edit and undo): `track_rows` derives the per-track table (`first_index` /
+`last_index` as *field positions*, the slider's values) from the links, `place_lineage` places each lineage by `lineage_compute.layout_lineage`'s rule (leaves on
+consecutive rows in a depth-first walk, a fork at its daughters' mean row) on plain dicts, because `layout_lineage` itself reads its table through pandas at about a
+millisecond a lineage (the test file holds the two to the same rows and connectors), and the lineages are stacked by the frame their root starts at. A cell spans
+`p ± 0.5`, so a daughter starts where her mother ends. A branch's end is marked by its fate in the Lineage view's glyphs (`renderer.END_MARKS`: present at end,
+left the field, lost, before a gap); `fate` comes from `WellTracks.table`, which `track_store` derives in the same load from the same corrected links and the record
+(`fates_of`), because *left the field* needs the frame's shape and drift and *before a gap* the record's gaps; a track that table does not name falls back to
+`links_fate` (divided, present at end or lost). A branch is inked as the pictures outline its cells: `link_ink` of each cell's link state (so loose ends show in the
+no-parent and no-daughter inks), or `overlay_compute.track_ink` in *Track* mode (`TrackEditor.set_colour_by_track` tells the band). Over the branches: the three
+frames on show shaded (`window_span`), an accent line at the frame being edited, the picked cell's lineage tinted in `Colors.selected` and its branch ringed in the
+accent and scrolled into view (`scroll_to_show`; the pick is `EditorTools.selected_label()`, read in `_update_strip`), and an `accent2` dot at the start of every
+track a correction touched (`track_edited`). Right of the axis the band counts the lineages and keys its glyphs. A click on a branch emits `cellChosen`; the editor
+hands it to `Navigator.go_to`, so the frame steps and the cell becomes the focus as a jump makes one (the strip and the inspector follow `inspectionChanged`); no
+tool acts on it, *Link* armed included. Hover reads `hover_words` (cell, track, time, and the fate at a track's last cell). The wheel scrolls; the band and its
+scroll bar take no keyboard focus, so the arrow keys keep stepping. The header toggle folds it, kept as `tracking/editor_lineage_open`
+(`editor_lineage_view.band_open`). On a synthetic field of 300 tracks over 100 frames (100 lineages) a layout takes about 25 ms and a paint about 2 ms.
 
 **What is laid over the frames** is decided in the Qt-free `overlay_compute.py` and drawn by `editor_view.py` / `editor_strip_view.py`. *Drag to pan:* `_Canvas` decides
 what a left press means on release: the pointer moving `drag_threshold()` (the platform's `startDragDistance`, so the person's other applications already agree on

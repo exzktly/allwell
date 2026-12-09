@@ -79,12 +79,16 @@ class StyledSlider(QSlider):
         hi = max(m + 1.0, self.width() - m)
         return lo, hi
 
-    def _fraction(self) -> float:
+    def value_x(self, value: float) -> float:
+        """The x, in the slider's own coordinates, of the handle's centre at *value*: where the handle is painted and where a
+        press picks *value*. Linear in *value* and not clamped to the range, so a widget lining a time axis up with the slider
+        can ask for the edges half a step outside it."""
+        lo, hi = self._track_bounds()
         span = (self.maximum() - self.minimum()) or 1
-        frac = (self.value() - self.minimum()) / span
+        frac = (value - self.minimum()) / span
         if self.invertedAppearance():
             frac = 1.0 - frac
-        return min(1.0, max(0.0, frac))
+        return lo + frac * (hi - lo)
 
     def _value_from_x(self, x: float) -> int:
         lo, hi = self._track_bounds()
@@ -130,7 +134,7 @@ class StyledSlider(QSlider):
         hd = self._handle_d()
         lo, hi = self._track_bounds()
         cy = self.height() / 2.0
-        handle_cx = lo + self._fraction() * (hi - lo)
+        handle_cx = self.value_x(min(max(self.value(), self.minimum()), self.maximum()))
 
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing, True)

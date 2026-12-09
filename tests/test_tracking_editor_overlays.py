@@ -114,8 +114,17 @@ def test_the_background_of_a_neighbour_is_left_as_it_is_and_the_next_pane_dims_t
 
 def test_the_strip_is_laid_out_one_to_three_to_one(page):
     _ready(page)
-    left, middle, right = page.editor.pane(sc.PREVIOUS).width(), page.canvas.width(), page.editor.pane(sc.NEXT).width()
-    assert middle / left == pytest.approx(3.0, rel=0.02) and middle / right == pytest.approx(3.0, rel=0.02)
+    # 1 : 3 : 1 is the strip's layout when its width binds; with the lineage band open this screen's strip is bound by its height
+    # and the neighbours grow toward NEIGHBOUR_MAX (``test_tracking_editor_strip_fits_a_desk.py``), so the band is folded here.
+    band = page.editor.lineage_band()
+    try:
+        band.set_open(False)
+        page.qtbot.waitUntil(lambda: not band.isVisible(), timeout=5000)
+        page.qtbot.wait(50)
+        left, middle, right = page.editor.pane(sc.PREVIOUS).width(), page.canvas.width(), page.editor.pane(sc.NEXT).width()
+        assert middle / left == pytest.approx(3.0, rel=0.02) and middle / right == pytest.approx(3.0, rel=0.02)
+    finally:
+        band.set_open(True)
 
 
 # ── U12: drag to pan ────────────────────────────────────────────────────────────────────────────────────────

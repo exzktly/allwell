@@ -8305,6 +8305,16 @@ of its track, the same in all three frames, instead of the link-state colors; th
 window is closed. **Hold P** to see the previous frame's outlines in white on the middle frame; let go and they go. Outlines stay sharp when you zoom in, and a picked cell
 is ringed just outside its edge. The header's **Middle large / All equal** choice (or **V**) shows the three frames the same size instead of the frame being
 edited large; the editor opens the way you last left it. The editor is available only in desk layout.
+
+**The lineages along the bottom.** Between the pictures and the frame slider, a band shows every lineage of the field, one row per branch, on the slider's own
+time axis: a frame's place in the band is straight above the slider's handle for that frame. The three frames on show are shaded and a blue line marks the frame
+you are editing. A branch is drawn in the colors the pictures outline its cells in, so a track that starts with no parent or ends with no daughter shows a cyan or
+yellow end, and in **Track** color mode each branch takes its track's color. A branch that does not divide ends in a mark that says why: ▶ present at the end,
+□ left the field, × lost, | before a gap (the Lineage view's marks); a dot at a branch's start means a correction touched that track. The cell you have picked (or jumped
+to) has its lineage tinted and its branch ringed, scrolled into view. **Click a branch** to go to that frame with that cell picked, as a jump does; this
+only navigates, even with Link armed. Hover a branch to read the cell, track and time. Scroll the wheel over the band to see more lineages. Every correction you
+save redraws it at once. The header's band button (beside the inspector's) folds it and gives its height back to the pictures; the editor opens with it the way you
+left it.
 Every cell is outlined and carries its label number, and the outline is coloured by its link state, with a legend and the state
 in words when you hover a cell:
 

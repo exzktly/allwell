@@ -12,7 +12,10 @@ Captions come first: a long caption wraps, so the strip asks each pane how tall 
 it, takes the tallest, and places the panes again so every picture starts on one line.
 
 :class:`InspectorColumn` is the 280 px right-hand column the cell inspector is mounted in (:meth:`TrackEditor.inspector_slot`).
-It is hidden while its slot is empty, so a window with no inspector shows no empty panel.
+It is hidden while its slot is empty, so a window with no inspector shows no empty panel. The column draws nothing of its own:
+the inspector in it takes the look of the app's right-hand dock (``editor_inspector_view``, row U35). It stays
+``Metrics.cell_inspector_w`` wide rather than the docks' ``Metrics.dock_w``, because the wider column would take the middle frame
+under the size the strip is held to on a 1440 x 900 screen (the numbers are beside the metric in ``ui.theme``).
 """
 
 from __future__ import annotations

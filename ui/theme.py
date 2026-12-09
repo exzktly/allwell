@@ -786,8 +786,62 @@ QPushButton#{object_name}:pressed {{
 QPushButton#{object_name}:disabled {{
     color: {c.text_disabled};
 }}
+QPushButton#{object_name}:focus {{
+    border-color: {c.accent};
+}}
 """
 
+
+
+#: The named buttons the focus ring reaches (:func:`_focus_ring_named`): each the full selector of the button's own
+#: rule, so the ring's rule has the same specificity and, written later, wins. Buttons that carry a widget-level
+#: sheet of their own are ringed there (``widgets.empty_state``, and :func:`link_row_qss`).
+FOCUS_RING_NAMED = (
+    "#ChipGroup QToolButton#Chip",
+    "SegmentedControl QToolButton#Segment",
+    "QToolButton#IconButton",
+    "QToolButton#DatasetButton",
+    "QToolButton#InspectorBack",
+    "QToolButton#LutReset",
+    "QToolButton#LutReverse",
+    "QPushButton#LutTrigger",
+    "QToolButton#PhoneMenuButton",
+    "QToolButton#PhonePageButton",
+    "QToolButton#PhoneOptionsButton",
+    "QToolButton#PhoneControlsButton",
+    "QToolButton#PhoneWellsButton",
+    "QPushButton#PlotCardStatsChip",
+    "QPushButton#HomeThumbTile",
+    "QToolButton#RailToggle",
+    "QToolButton#RepBtn",
+    "QToolButton#RowChip",
+    "QPushButton#VariableValueChip",
+    "QPushButton#VariablesLink",
+    "QToolButton#TrackRelativeCard",
+)
+
+#: Of :data:`FOCUS_RING_NAMED`, the states whose edge is already the accent: ringed in ``selected_fg`` instead.
+FOCUS_RING_ON_ACCENT = (
+    "#ChipGroup QToolButton#Chip:checked",
+    "QToolButton#IconButton:checked",
+    'QToolButton#TrackRelativeCard[lit="true"]',
+)
+
+
+#: Named buttons in a state drawn on the accent fill: ringed in the label's ink on that fill, ``on_accent``.
+FOCUS_RING_ON_ACCENT_FILL = (
+    "QToolButton#PhoneTextSizeButton:checked",
+    "QToolButton#PhoneMenuButton:checked",
+)
+
+
+def _focus_ring_named(c) -> str:
+    """The focus-ring rules for :data:`FOCUS_RING_NAMED`, :data:`FOCUS_RING_ON_ACCENT` and
+    :data:`FOCUS_RING_ON_ACCENT_FILL`, in colours *c*."""
+    rules = ((FOCUS_RING_NAMED, c.accent), (FOCUS_RING_ON_ACCENT, c.selected_fg),
+             (FOCUS_RING_ON_ACCENT_FILL, c.on_accent))
+    return "\n".join(",\n".join(f"{sel}:focus" for sel in sels) + f" {{\n    border-color: {ink};\n}}"
+                     for sels, ink in rules)
 
 
 def apply_app_stylesheet(app, sheet: str) -> bool:
@@ -1239,6 +1293,16 @@ QToolButton {{
 QPushButton:hover, QToolButton:hover {{
     background-color: {c.hover};
     border-color: {c.field_edge};
+}}
+/* The focus ring. Keyboard focus on a button changed no pixel at all before this rule: the shared rules above style
+   no ``:focus`` state and a styled button gets no native focus rectangle. The ring recolours the button's own 1 px edge
+   in the accent, so it costs no geometry: a focused button is exactly the size it was. It comes after the hover rule,
+   so a focused button stays ringed under the pointer. Qt has no keyboard-only focus state, so a push button that takes
+   focus by a click (``Qt.StrongFocus``, the push button's default) shows the ring after a click too; a tool button
+   takes focus only by Tab (``Qt.TabFocus``) unless its owner says otherwise. A button with an object-name rule that
+   sets its own border outranks this one and draws no ring (ARCHITECTURE.md §8, *Focus*). */
+QPushButton:focus, QToolButton:focus {{
+    border-color: {c.accent};
 }}
 QPushButton:pressed, QToolButton:pressed,
 QPushButton:checked, QToolButton:checked {{
@@ -1937,6 +2001,16 @@ QLabel#PlateWellDetail {{
 {_chips}
 {_components}
 {_roles}
+/* ── The focus ring on named buttons ─────────────────────────────────── */
+/* A button with an object-name rule that sets its edge outranks the shared ``QPushButton:focus`` rule, so each one
+   that takes focus is ringed here, last, so the ring also wins over its own hover rule. Each recolours an edge the
+   button already has, so none moves. One whose resting or checked edge is already the accent is ringed in the
+   selected item's text instead, and one drawn on the accent fill in ``on_accent``. Left out on purpose: buttons drawn
+   with no edge (``border: none``: the row-remove crosses, the Home well chip, the row ghost, the variable-row delete,
+   the stepper's arrows, whose frame shows its own focus), where a ring would add an edge and move the label; and
+   ``WellButton``, whose rules no widget in the application carries any more (the plate is painted by
+   ``widgets.well_plate_selector``). ``tests/test_a_focused_button_shows_a_ring.py`` holds the roster. */
+{_focus_ring_named(c)}
 """ + (_touch_qss(_TOUCH_UNIT[0]) if _TOUCH_UNIT[0] else "")
 
 

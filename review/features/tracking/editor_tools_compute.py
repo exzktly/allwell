@@ -367,3 +367,16 @@ class History:
     def forget(self) -> None:
         self.done.clear()
         self.undone.clear()
+
+    def entry(self, key: str) -> Entry | None:
+        """The saved edit whose first operation has id *key* (the key the inspector names an edit by), or ``None``."""
+        return next((e for e in self.done if e.ops and e.ops[0]["id"] == key), None)
+
+    def withdraw(self, entry: Entry) -> bool:
+        """Move *entry*, wherever it is among the saved edits, to the undone side (the side Redo writes from). ``False`` when
+        it is not among them. :meth:`undo` is this for the newest."""
+        if entry not in self.done:
+            return False
+        self.done.remove(entry)
+        self.undone.append(entry)
+        return True

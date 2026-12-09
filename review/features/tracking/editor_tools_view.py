@@ -810,9 +810,17 @@ class EditorTools:
         if not self.history.can_undo():
             self._say("There is nothing to undo.")
             return False
+        return self.undo_entry(self.history.done[-1])
+
+    def undo_entry(self, entry: tc.Entry) -> bool:
+        """Withdraw one saved *entry*'s operations by id: the newest is Undo, an older one is the inspector's *Undo* link
+        beside an edit to a cell. A later edit that rested on this one is judged by the store as it reads the file, and
+        what it declines is said by its own preview, never silently."""
+        if entry not in self.history.done:
+            self._say("That edit is not among this window's saved edits.")
+            return False
         if self._dataset_moved():
             return False
-        entry = self.history.done[-1]
         editor = self._editor
         try:
             if entry.kind == tc.MASK:
@@ -824,7 +832,7 @@ class EditorTools:
         except (EditsFormatTooNew, EditsUnreadable, OSError) as err:
             self._say(f"Not undone: {err}.")
             return False
-        self.history.undo()
+        self.history.withdraw(entry)
         self._sync_buttons()
         self._say(f"Undone: {entry.words[:1].lower()}{entry.words[1:]}" if count else
                   "Those operations are no longer saved, so there was nothing to withdraw.")

@@ -47,6 +47,7 @@ from domain.image_identity import normalize_fov
 from review.data import frame_load, track_join
 from review.data.cell_crop import normalise
 from review.features.tracking import _viewer_phone, editor_compute, overlay_compute, strip_compute
+from review.features.tracking import editor_overlay_items as items
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking import controller as trc
 from review.features.tracking._roundtrip_controller import pick_target
@@ -347,6 +348,7 @@ class TrackEditor(QDialog):
         self._peek = False                    # PEEK_KEY is held
         self._previous_mask: np.ndarray | None = None
         self._centres: dict[int, tuple[float, float]] = {}
+        self._boxes: dict[int, tuple[int, int, int, int]] = {}
         self._ghosts: list[int] = []
         self._ghost_rgba: np.ndarray | None = None
         self._ghost_texts: list[QGraphicsSimpleTextItem] = []
@@ -379,19 +381,18 @@ class TrackEditor(QDialog):
         self._scene = QGraphicsScene(self)
         self._picture = QGraphicsPixmapItem()
         self._outlines = QGraphicsPixmapItem()
-        self._outlines.setTransformationMode(Qt.SmoothTransformation)   # a thin line survives being zoomed out
         self._scene.addItem(self._picture)
         self._scene.addItem(self._outlines)
-        self._focus_item = QGraphicsPixmapItem()
-        self._focus_item.setZValue(_Z_FOCUS)
-        self._scene.addItem(self._focus_item)
+        self._focus_ring = items.RingItem(theme.Colors.accent, _Z_FOCUS)       # the cell the strip is reading, ringed
+        self._scene.addItem(self._focus_ring)
         self._onion_item = QGraphicsPixmapItem()
-        self._ghost_item = QGraphicsPixmapItem()
+        self._ghost_item = items.DashedOutline(theme.Colors.warn, _Z_GHOST)    # a lost cell, dashed in screen pixels
         self._ghost_hit = QGraphicsPixmapItem()
-        for item, z in ((self._onion_item, _Z_ONION), (self._ghost_item, _Z_GHOST), (self._ghost_hit, _Z_GHOST_HIT)):
+        for item, z in ((self._onion_item, _Z_ONION), (self._ghost_hit, _Z_GHOST_HIT)):
             item.setZValue(z)
-            item.setTransformationMode(Qt.SmoothTransformation)
             self._scene.addItem(item)
+        self._scene.addItem(self._ghost_item)
+        self._sampled = (self._picture, self._outlines, self._onion_item, self._ghost_hit)   # drawn crisp or smooth by the zoom
         self._canvas = _Canvas(self._scene, self)
         self._canvas.hovered.connect(self._on_hover)
         # The strip: the frame before | the frame being edited (the larger) | the frame after, read-only beside it.
@@ -411,6 +412,7 @@ class TrackEditor(QDialog):
         strip.addWidget(self._panes[strip_compute.NEXT], strip_compute.STRETCH[strip_compute.NEXT])
         lay.addLayout(strip, 1)
         self._canvas.viewChanged.connect(self._follow_strip)
+        self._canvas.viewChanged.connect(self._sample)
         self._canvas.peek.connect(self.set_peek)
         self._canvas.colourToggled.connect(lambda: self.set_colour_by_track(not self._by_track))
         self._canvas.moved.connect(lambda point: self._rubber_pointer("current", self._canvas, point))
@@ -532,7 +534,7 @@ class TrackEditor(QDialog):
     def id_ink(self, label: int) -> str | None:
         """The ``#RRGGBB`` its id is written in."""
         item = self._texts.get(label)
-        return None if item is None else item.brush().color().name().upper()
+        return None if item is None else item.ink()
 
     def readout_text(self) -> str:
         return self._readout.text()
@@ -696,7 +698,7 @@ class TrackEditor(QDialog):
         for item in self._texts.values():
             self._scene.removeItem(item)
         self._texts = {}
-        self._rgba, self._cell_state, self._centres = None, {}, {}
+        self._rgba, self._cell_state, self._centres, self._boxes = None, {}, {}, {}
         mask = frame.mask
         if mask is None:
             self._picture.setPixmap(QPixmap())
@@ -812,7 +814,7 @@ class TrackEditor(QDialog):
             self._rgba = editor_compute.outline_rgba(mask, ink_state, ink_of)
             self._set_outlines()
             for label, item in self._texts.items():
-                item.setBrush(QColor(ink_of(ink_state.get(label, states.NEITHER))))
+                item.set_ink(ink_of(ink_state.get(label, states.NEITHER)))
         for pane in self._panes.values():
             if pane.mask() is not None and pane.timepoint() is not None:
                 state, ink_of = self._scheme(pane.mask(), pane.timepoint())
@@ -848,7 +850,7 @@ class TrackEditor(QDialog):
         for item in self._ghost_texts:
             self._scene.removeItem(item)
         self._ghost_texts, self._ghosts, self._ghost_rgba = [], [], None
-        self._ghost_item.setPixmap(QPixmap())
+        self._ghost_item.set_region(None)
         mask, previous, tp = self.mask(), self._previous_mask, self.shown_timepoint()
         if mask is None or previous is None or previous.shape != mask.shape or tp is None or self.fov is None:
             return
@@ -856,8 +858,8 @@ class TrackEditor(QDialog):
         self._ghosts = overlay_compute.lost_cells(self._links, self.fov, before, tp, previous)
         if not self._ghosts:
             return
-        self._ghost_rgba = overlay_compute.ghost_outline(previous, self._ghosts, theme.Colors.warn)
-        self._ghost_item.setPixmap(_pixmap(self._ghost_rgba))
+        self._ghost_rgba = overlay_compute.lost_outline(previous, self._ghosts, theme.Colors.warn)
+        self._ghost_item.set_region(items.region_path(previous, self._ghosts))
         centres, font = editor_compute.label_centres(previous), QFont(self.font())
         for label in self._ghosts:
             row, col = centres.get(label, (None, None))
@@ -929,8 +931,9 @@ class TrackEditor(QDialog):
             if self._rubber.line() is not None:
                 self._rubber_clear()
             return
+        end = view.viewport().mapTo(self, point)
         start = self._canvas.viewport().mapTo(self, self._canvas.mapFromScene(QPointF(centre[1] + 0.5, centre[0] + 0.5)))
-        self._rubber.set_line((start, view.viewport().mapTo(self, point)))
+        self._rubber.set_line((self._leave_cell(label, start, end), end))
         spot = view.mapToScene(point)
         target = None
         if where == "current":
@@ -944,10 +947,21 @@ class TrackEditor(QDialog):
         for side, pane in self._panes.items():
             pane.set_target(target[1] if target is not None and target[0] == side else 0)
         if target is not None and target[0] == "ghost":
-            mine = overlay_compute.ghost_outline(self._previous_mask, [target[1]], theme.Colors.success)
+            mine = overlay_compute.lost_outline(self._previous_mask, [target[1]], theme.Colors.success)
             self._ghost_hit.setPixmap(_pixmap(mine))
         else:
             self._ghost_hit.setPixmap(QPixmap())
+
+    def _leave_cell(self, label: int, centre: QPoint, toward: QPoint) -> QPoint:
+        """Where the line from the picked cell's centre toward *toward* leaves the cell's box, in this window's coordinates, so
+        the band starts at the cell's edge and does not run through its id."""
+        box = self._boxes.get(label)
+        if box is None:
+            return centre
+        top, left, bottom, right = box
+        corner = self._canvas.mapFromScene(QPointF(right, bottom)) - self._canvas.mapFromScene(QPointF(left, top))
+        x, y = strip_compute.edge_point((centre.x(), centre.y()), (toward.x(), toward.y()), corner.x() / 2.0, corner.y() / 2.0)
+        return QPoint(round(x), round(y))
 
     def _update_strip(self) -> None:
         """Outline the cell being read in the middle frame and its parent and daughters in the neighbours, from the field's
@@ -967,14 +981,9 @@ class TrackEditor(QDialog):
             pane.set_shown(found.labels(side), found.owners(side), goes if side == strip_compute.PREVIOUS else {},
                            marks.get(side))
         if mask is not None and labels and np.isin(mask, labels).any():
-            edge = editor_compute.boundary(np.where(np.isin(mask, labels), mask, 0))
-            out = np.zeros((*mask.shape, 4), dtype=np.uint8)
-            out[edge, :3] = editor_compute._rgb(theme.Colors.accent)
-            out[edge, 3] = 255
-            self._focus_item.setPixmap(QPixmap.fromImage(
-                QImage(np.ascontiguousarray(out).data, mask.shape[1], mask.shape[0], 4 * mask.shape[1], QImage.Format_RGBA8888).copy()))
+            self._focus_ring.set_region(items.region_path(mask, labels), self._canvas.transform().m11())
         else:
-            self._focus_item.setPixmap(QPixmap())
+            self._focus_ring.set_region(None, 1.0)
 
     def selection_changed(self) -> None:
         """The tools picked or dropped a cell: the strip reads it, and the rubber band goes if there is no cell to draw it
@@ -989,18 +998,26 @@ class TrackEditor(QDialog):
             pane.follow(self._canvas, self._canvas.fitted)
 
     def _write_ids(self, mask: np.ndarray, ink_state: dict[int, str], ink_of) -> None:
+        """Write each cell's id on a pill at the top right of its bounding box (``editor_overlay_items.IdPill``)."""
         font = QFont(self.font())
         self._centres = editor_compute.label_centres(mask)
-        for label, (row, col) in list(self._centres.items())[:MAX_ID_LABELS]:
-            item = QGraphicsSimpleTextItem(str(label))
-            item.setFont(font)
-            item.setBrush(QColor(ink_of(ink_state.get(label, states.NEITHER))))
-            item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-            box = item.boundingRect()
-            item.setTransform(QTransform.fromTranslate(-box.width() / 2.0, -box.height() / 2.0))
-            item.setPos(QPointF(col + 0.5, row + 0.5))
-            self._scene.addItem(item)
-            self._texts[label] = item
+        boxes = self._boxes = editor_compute.label_boxes(mask)
+        for label in list(self._centres)[:MAX_ID_LABELS]:
+            top, _left, _bottom, right = boxes[label]
+            pill = items.IdPill(str(label), ink_of(ink_state.get(label, states.NEITHER)), font)
+            pill.place(right, top)
+            self._scene.addItem(pill)
+            self._texts[label] = pill
+
+    def _sample(self) -> None:
+        """The view's zoom changed: crisp nearest-neighbour pictures when it magnifies them, smooth when it reduces them, and the
+        rings kept a fixed distance outside their cells."""
+        scale = self._canvas.transform().m11()
+        items.set_sampling(self._sampled, scale)
+        self._focus_ring.set_scale(scale)
+        tools = getattr(self, "_tools", None)
+        if tools is not None:
+            tools.rescale(scale)
 
     def _on_hover(self, row: int, col: int) -> None:
         mask = self.mask()

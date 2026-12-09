@@ -87,6 +87,27 @@ class Page:
     def tool(self, name: str) -> None:
         self.qtbot.mouseClick(self.tools.button(name), Qt.LeftButton)
 
+    # what is on screen
+    def rendered(self, view=None):
+        """The viewport of *view* (the middle frame by default) as drawn, an image."""
+        return (view or self.canvas).viewport().grab().toImage()
+
+    def screen_edge(self, label: int, index: int | None = None, view=None) -> tuple[int, int, int]:
+        """``(x, y_middle, y_top)`` in viewport pixels of the left edge of cell *label* of frame *index* (the one on show by
+        default) in *view*: where a ring or an outline is drawn on the screen, found from the label image the test reads."""
+        mask = self.effective(self.editor.position() if index is None else index)
+        rows, cols = np.nonzero(mask == label)
+        view = view or self.canvas
+        top = view.mapFromScene(QPointF(float(cols.min()), float(rows.min())))
+        middle = view.mapFromScene(QPointF(float(cols.min()), float(rows.mean()) + 0.5))
+        return top.x(), middle.y(), top.y()
+
+    def ring_colour(self, label: int, outside: int = 2) -> str:
+        """The ``#RRGGBB`` drawn *outside* screen pixels left of cell *label*'s left edge at mid-height: the pick or focus ring
+        when there is one, else whatever is under it."""
+        x, y, _top = self.screen_edge(label)
+        return self.rendered().pixelColor(x - outside, y).name().upper()
+
     # what was saved
     def mask_ops(self) -> list[dict]:
         path = self.ds.out_dir / "tracks" / "A01_mask_corrections.json"

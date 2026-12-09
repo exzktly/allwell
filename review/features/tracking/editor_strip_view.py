@@ -29,13 +29,14 @@ from __future__ import annotations
 
 import numpy as np
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPixmap, QTransform
+from PySide6.QtGui import QColor, QFont, QImage, QPixmap
 from PySide6.QtWidgets import (
-    QGraphicsItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QLabel, QStackedWidget,
+    QGraphicsPixmapItem, QGraphicsScene, QGraphicsView, QLabel, QStackedWidget,
     QVBoxLayout, QWidget,
 )
 
 from review.features.tracking import editor_compute, overlay_compute, strip_compute
+from review.features.tracking import editor_overlay_items as items
 from review.features.tracking.viewer_view import link_ink
 from ui import theme
 
@@ -107,7 +108,8 @@ class NeighbourPane(QWidget):
         self._marks = strip_compute.PaneMarks()
         self._proposal_rgba: np.ndarray | None = None
         self._centres: dict[int, tuple[float, float]] = {}
-        self._texts: dict[int, QGraphicsSimpleTextItem] = {}
+        self._boxes: dict[int, tuple[int, int, int, int]] = {}
+        self._texts: dict[int, items.IdPill] = {}
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.xs)
@@ -122,14 +124,14 @@ class NeighbourPane(QWidget):
         self._picture = QGraphicsPixmapItem()
         self._dim = QGraphicsPixmapItem()
         self._outlines = QGraphicsPixmapItem()
-        self._outlines.setTransformationMode(Qt.SmoothTransformation)
         self._pointed = QGraphicsPixmapItem()
-        self._pointed.setTransformationMode(Qt.SmoothTransformation)
         self._proposal = QGraphicsPixmapItem()
-        self._proposal.setTransformationMode(Qt.SmoothTransformation)
         for z, item in enumerate((self._picture, self._dim, self._outlines, self._proposal, self._pointed)):
             item.setZValue(z)
             self._scene.addItem(item)
+        self._cut = items.DashedOutline(theme.Colors.warn, 3.5)          # the link a waiting override would cut, dashed on screen
+        self._scene.addItem(self._cut)
+        self._sampled = (self._picture, self._dim, self._outlines, self._proposal, self._pointed)
         self._view = NeighbourCanvas(self._scene, self)
         self._view.pressed.connect(lambda point: self.pressed.emit(self.side, point))
         self._view.zoomRequested.connect(self.zoomRequested)
@@ -216,6 +218,7 @@ class NeighbourPane(QWidget):
         self._target_rgba = None
         self._owners, self._goes_to, self._marks, self._proposal_rgba = {}, {}, strip_compute.PaneMarks(), None
         self._proposal.setPixmap(QPixmap())
+        self._cut.set_region(None)
         self._picture.setPixmap(QPixmap())
         self._dim.setPixmap(QPixmap())
         self._outlines.setPixmap(QPixmap())
@@ -243,6 +246,7 @@ class NeighbourPane(QWidget):
             self._picture.setPixmap(QPixmap.fromImage(QImage(grey.data, width, height, width, QImage.Format_Grayscale8).copy()))
         self._base = strip_compute.dimmed_outline(mask, cell_state, ink_of)
         self._centres = editor_compute.label_centres(mask)
+        self._boxes = editor_compute.label_boxes(mask)
         self.set_shown(shown)
         self._caption.setText(strip_compute.caption(self.side, frame.timepoint, shown))
         self._stack.setCurrentWidget(self._view)
@@ -298,11 +302,15 @@ class NeighbourPane(QWidget):
         if marked:
             self._proposal_rgba = np.ascontiguousarray(strip_compute.proposal_outline(
                 self._mask, self._marks.target, self._marks.cut, theme.Colors.success, theme.Colors.warn))
+            shown_target = np.ascontiguousarray(strip_compute.proposal_outline(
+                self._mask, self._marks.target, (), theme.Colors.success, theme.Colors.warn))
             self._proposal.setPixmap(QPixmap.fromImage(
-                QImage(self._proposal_rgba.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
+                QImage(shown_target.data, width, height, 4 * width, QImage.Format_RGBA8888).copy()))
+            self._cut.set_region(items.region_path(self._mask, self._marks.cut) if self._marks.cut else None)
         else:
             self._proposal_rgba = None
             self._proposal.setPixmap(QPixmap())
+            self._cut.set_region(None)
         for label in self._shown:
             self._write_id(label, strip_compute.relative_text(label, self._owners.get(label), self._goes_to.get(label)),
                            theme.Colors.accent)
@@ -314,25 +322,16 @@ class NeighbourPane(QWidget):
                                                     self._marks.words))
 
     def _write_id(self, label: int, text: str, ink: str) -> None:
-        """Write *text* at the centre of the cell *label*, above the veil and every outline, in *ink*."""
-        if label not in self._centres:
+        """Write *text* on a pill edged in *ink*, above the veil and every outline: at the top right of the cell *label*, or, for
+        a long id (``3 (of 5) → 4``), beside the cell's right edge."""
+        if label not in self._boxes:
             return
-        row, col = self._centres[label]
-        item = QGraphicsSimpleTextItem(text)
-        item.setFont(QFont(self.font()))
-        item.setBrush(QColor(ink))
-        item.setZValue(10.0)
-        item.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-        box = item.boundingRect()
-        if text == str(label):
-            item.setTransform(QTransform.fromTranslate(-box.width() / 2.0, -box.height() / 2.0))
-            item.setPos(QPointF(col + 0.5, row + 0.5))
-        else:                                              # a long id ("3 (of 5) → 4") sits beside its cell, not over it
-            right = int(np.nonzero((self._mask == label).any(axis=0))[0].max()) + 1
-            item.setTransform(QTransform.fromTranslate(theme.Spacing.xs, -box.height() / 2.0))
-            item.setPos(QPointF(right, row + 0.5))
-        self._scene.addItem(item)
-        self._texts[label] = item
+        top, _left, _bottom, right = self._boxes[label]
+        long = text != str(label)
+        pill = items.IdPill(text, ink, QFont(self.font()), beside=long)
+        pill.place(right, self._centres[label][0] + 0.5 if long else top)
+        self._scene.addItem(pill)
+        self._texts[label] = pill
 
     # ── zoom and pan ────────────────────────────────────────────────────────────────────────────────────────
 
@@ -341,11 +340,15 @@ class NeighbourPane(QWidget):
         if self._scene.sceneRect().isEmpty() or self._stack.currentWidget() is not self._view:
             return
         self._view.fitInView(self._scene.sceneRect(), Qt.KeepAspectRatio)
-        if fitted:
-            return
-        size, rect = current.viewport().size(), current.sceneRect()
-        current_fit = strip_compute.fit_scale(size.width(), size.height(), int(rect.width()), int(rect.height()))
-        zoom = strip_compute.relative_zoom(current.transform().m11(), current_fit)
-        self._view.scale(zoom, zoom)
-        self._view.centerOn(current.mapToScene(current.viewport().rect().center()))
+        if not fitted:
+            size, rect = current.viewport().size(), current.sceneRect()
+            current_fit = strip_compute.fit_scale(size.width(), size.height(), int(rect.width()), int(rect.height()))
+            zoom = strip_compute.relative_zoom(current.transform().m11(), current_fit)
+            self._view.scale(zoom, zoom)
+            self._view.centerOn(current.mapToScene(current.viewport().rect().center()))
+        self._sample()
+
+    def _sample(self) -> None:
+        """Pictures drawn nearest-neighbour when the pane magnifies them and smooth when it reduces them."""
+        items.set_sampling(self._sampled, self._view.transform().m11())
 

@@ -181,8 +181,8 @@ def test_a_cell_of_the_previous_frame_with_no_daughter_here_is_a_dashed_question
     _ready(page)
     assert page.editor.ghost_labels() == [9]
     assert page.editor.ghost_texts() == {9: "?"}
-    assert page.editor.ghost_outline_at(42, 42) == (WARN, 255)     # cell 9's corner at 01h30m: (42 + 42) // 2 is even, a dash
-    assert page.editor.ghost_outline_at(42, 44) is None            # (42 + 44) // 2 is odd, the gap
+    assert page.editor.ghost_outline_at(42, 42) == (WARN, 255)     # cell 9's corner at 01h30m
+    assert page.editor.ghost_outline_at(42, 44) == (WARN, 255)     # its edge is whole here: the dashes are the view's, in screen pixels (test_tracking_editor_crisp.py)
     assert page.editor.ghost_outline_at(44, 44) is None            # the inside is not outlined
     assert page.editor.outline_ink_at(42, 42) is None              # it is no cell of this frame
     assert 9 not in page.editor.cell_states() and page.editor.mask()[44, 44] == 0
@@ -269,7 +269,11 @@ def test_a_line_runs_from_the_picked_cell_to_the_pointer_and_the_cell_a_click_wo
     pane_move(page, sc.PREVIOUS, 24, 12)                           # over cell 2 of 01h30m
     view = page.editor.pane(sc.PREVIOUS).view()
     end = view.viewport().mapTo(page.editor, view.mapFromScene(QPointF(12.5, 24.5)))
-    assert page.editor.rubber_line() == (start, end)
+    line = page.editor.rubber_line()
+    assert line[1] == end
+    left = page.canvas.viewport().mapTo(page.editor, page.canvas.mapFromScene(QPointF(10.0, 20.5)))    # cell 3's left edge, 5 px wide at 02h00m
+    assert line[0].x() == left.x() and line[0].x() < start.x()
+    assert line[0] != start                                        # it leaves the cell at its edge and does not run through its id
     assert end.x() < start.x()                                     # it reaches into the previous pane
     assert page.editor.rubber_target() == ("previous", 2)
     before = page.editor.pane(sc.PREVIOUS)

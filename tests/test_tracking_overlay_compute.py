@@ -49,15 +49,14 @@ def test_nothing_is_lost_without_a_previous_frame_a_picture_or_a_table():
     assert oc.lost_cells(LINKS.iloc[0:0], "001", "t3", "t4", PREVIOUS) == []
 
 
-def test_a_ghost_is_drawn_dashed_in_its_ink_on_the_lost_cells_only():
-    out = oc.ghost_outline(PREVIOUS, [9], "#112233")
+def test_a_lost_cell_s_edge_is_one_solid_outline_in_its_ink_on_the_lost_cells_only():
+    out = oc.lost_outline(PREVIOUS, [9], "#112233")
     assert out.shape == (12, 12, 4)
-    # A pixel is in a dash when (row + column) // 2 is even. Along the top edge, columns 7, 8, 9 of row 7 give 7, 7, 8:
-    # gap, gap, dash; down the left edge, rows 7, 8, 9 of column 7 give 7, 7, 8: gap, gap, dash; the bottom-left corner
-    # (9, 7) gives 8: a dash, and (9, 9) gives 9: a gap.
-    assert [int(out[7, c, 3]) for c in (7, 8, 9)] == [0, 0, 255]
-    assert [int(out[r, 7, 3]) for r in (7, 8, 9)] == [0, 0, 255]
-    assert out[9, 7].tolist() == [0x11, 0x22, 0x33, 255] and int(out[9, 9, 3]) == 0
+    # Cell 9 is the 3 x 3 block at rows and columns 7 to 9: every pixel of its edge is in the ink and opaque (the view draws
+    # the dashes, in screen pixels, so none is left out here), and the pixel in the middle is not on the edge.
+    assert [int(out[7, c, 3]) for c in (7, 8, 9)] == [255, 255, 255]
+    assert [int(out[r, 7, 3]) for r in (7, 8, 9)] == [255, 255, 255]
+    assert out[9, 7].tolist() == [0x11, 0x22, 0x33, 255] and out[9, 9].tolist() == [0x11, 0x22, 0x33, 255]
     assert int(out[8, 8, 3]) == 0                                  # the cell's interior is not outlined
     assert int((out[1:4, 1:4, 3] > 0).sum()) == 0 and int((out[1:4, 7:10, 3] > 0).sum()) == 0     # 2 and 7 are not lost
 
@@ -114,3 +113,17 @@ def test_a_movement_is_a_drag_from_the_threshold_on_in_a_straight_line():
 
 def test_the_neighbouring_panes_are_a_fifth_each_and_the_middle_frame_three_fifths():
     assert sc.STRETCH == {sc.PREVIOUS: 1, "current": 3, sc.NEXT: 1}
+
+
+def test_an_outline_image_is_drawn_crisp_from_one_to_one_up_and_smooth_below_it():
+    assert [oc.magnified(s) for s in (0.25, 0.99, 1.0, 1.01, 9.4)] == [False, False, True, True, True]
+
+
+def test_the_rubber_band_leaves_a_cell_at_its_edge_toward_the_pointer():
+    # A cell centred on (100, 50) that is 40 wide and 20 tall (half sizes 20 and 10).
+    assert sc.edge_point((100, 50), (200, 50), 20, 10) == (120.0, 50.0)                # straight right: the right edge
+    assert sc.edge_point((100, 50), (100, 0), 20, 10) == (100.0, 40.0)                 # straight up: the top edge
+    assert sc.edge_point((100, 50), (140, 70), 20, 10) == (120.0, 60.0)                # the corner, on the diagonal
+    assert sc.edge_point((100, 50), (200, 100), 20, 10) == (120.0, 60.0)               # the same slope: 1/5 of the way, the corner
+    assert sc.edge_point((100, 50), (110, 55), 20, 10) == (100, 50)                    # pointer inside the cell: nothing to leave
+    assert sc.edge_point((100, 50), (100, 50), 20, 10) == (100, 50)

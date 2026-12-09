@@ -239,15 +239,30 @@ def highlighted(base: np.ndarray, mask: np.ndarray, shown: Sequence[int], accent
 
 
 def proposal_outline(mask: np.ndarray, target: Sequence[int], cut: Sequence[int], target_ink: str, cut_ink: str) -> np.ndarray:
-    """The picture of a Link waiting for confirmation: the *target* cells outlined solid in *target_ink* and the *cut* cell
-    dashed in *cut_ink* (the dashes a ghost has), the target over the cut where they touch."""
+    """The edges of a Link waiting for confirmation as one pixel image: the *target* cells in *target_ink* and the *cut* cell in
+    *cut_ink*, the target over the cut where they touch. The pane draws the target from this and the cut as a dashed line of
+    its own (the dashes a ghost has, in screen pixels); the image is where each edge is."""
     m = np.asarray(mask)
-    out = overlay_compute.ghost_outline(m, list(cut), cut_ink) if len(cut) else np.zeros((*m.shape, 4), dtype=np.uint8)
+    out = overlay_compute.lost_outline(m, list(cut), cut_ink) if len(cut) else np.zeros((*m.shape, 4), dtype=np.uint8)
     if len(target):
         edge = editor_compute.boundary(np.where(np.isin(m, list(target)), m, 0))
         out[edge, :3] = editor_compute._rgb(target_ink)
         out[edge, 3] = 255
     return out
+
+
+# ── where the rubber band leaves a cell ─────────────────────────────────────────────────────────────────────
+
+
+def edge_point(centre: tuple[float, float], target: tuple[float, float], half_width: float, half_height: float) -> tuple[float, float]:
+    """The point where the straight line from *centre* toward *target* leaves the box that is *half_width* x *half_height* around
+    *centre*: the *Link* tool's rubber band starts on the picked cell's edge and never crosses the cell. When *target* is inside
+    the box (or is the centre) there is nothing to leave, and the answer is *centre*."""
+    dx, dy = target[0] - centre[0], target[1] - centre[1]
+    if abs(dx) <= half_width and abs(dy) <= half_height:
+        return centre
+    along = min(half_width / abs(dx) if dx else float("inf"), half_height / abs(dy) if dy else float("inf"))
+    return centre[0] + dx * along, centre[1] + dy * along
 
 
 # ── zoom and pan ────────────────────────────────────────────────────────────────────────────────────────────

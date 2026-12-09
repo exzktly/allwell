@@ -10,8 +10,14 @@ parent and the daughters are the brightest things in the pane and not merely the
 
 **Ghosts (U13).** A cell of the previous frame that no cell of the current frame names as its predecessor has been *lost* by the
 effective links (:func:`lost_cells`). The middle pane draws such a cell at its previous-frame position as a dashed outline with a
-question mark (:func:`ghost_outline`) so the person can say where it went. A ghost is only a picture: :func:`ghost_at` is the one
-question the editor asks of it, and only the *Link* tool asks it.
+question mark so the person can say where it went. The dashes are drawn by the view as a cosmetic dashed pen, so their length is
+in screen pixels at any zoom (``editor_overlay_items.DashedOutline``); :func:`lost_outline` is the same outline as one solid
+pixel image, the hit map the editor answers ``ghost_outline_at`` from and the picture of a ghost a click would name. A ghost is
+only a picture: :func:`ghost_at` is the one question the editor asks of it, and only the *Link* tool asks it.
+
+**Magnified or reduced (U23).** An outline image has the label image's own resolution. Scaled up (the view past 1:1 on screen)
+it is drawn nearest-neighbour, so every outline pixel is a hard-edged block; smooth scaling there smears each pixel into a
+glow. Scaled down it is drawn smooth, so a thin line survives. :func:`magnified` is that decision.
 
 **Colour by track (U15).** :func:`track_states` names each cell of a frame by its effective track id and :func:`track_ink` turns
 the name into a colour of the theme's categorical palette, the same colour wherever the track is drawn.
@@ -53,10 +59,16 @@ def dim_veil(mask: np.ndarray, shown: Sequence[int], ink: str) -> np.ndarray:
     return out
 
 
-# ── lost cells and their ghosts ─────────────────────────────────────────────────────────────────────────────
+# ── crisp or smooth ─────────────────────────────────────────────────────────────────────────────────────────
 
-#: The length, in pixels along an edge, of one dash (and of one gap) of a ghost's outline.
-DASH = 2
+
+def magnified(scale: float) -> bool:
+    """Whether a view at *scale* screen pixels per image pixel shows each image pixel as one or more whole screen pixels, so
+    the picture must be drawn nearest-neighbour (hard edges) and not smoothed (a bloom)."""
+    return scale >= 1.0
+
+
+# ── lost cells and their ghosts ─────────────────────────────────────────────────────────────────────────────
 
 
 def lost_cells(links: pd.DataFrame | None, fov: str, previous: str | None, current: str, previous_mask: np.ndarray | None) -> list[int]:
@@ -72,16 +84,14 @@ def lost_cells(links: pd.DataFrame | None, fov: str, previous: str | None, curre
     return sorted(present - parents)
 
 
-def ghost_outline(previous_mask: np.ndarray, lost: Sequence[int], ink: str) -> np.ndarray:
-    """The dashed outline of the *lost* cells of *previous_mask*: an ``(H, W, 4)`` uint8 image whose boundary pixels are in
-    *ink* in runs of :data:`DASH` pixels with a gap of the same length, so the line reads as dashed along any edge."""
+def lost_outline(previous_mask: np.ndarray, lost: Sequence[int], ink: str) -> np.ndarray:
+    """The solid outline of the *lost* cells of *previous_mask*: an ``(H, W, 4)`` uint8 image whose boundary pixels are in *ink*,
+    opaque. The view draws the dashes itself, in screen pixels; this is where a lost cell's edge is."""
     m = np.asarray(previous_mask)
     edge = editor_compute.boundary(np.where(np.isin(m, list(lost)), m, 0))
-    rows, cols = np.indices(m.shape)
-    dashed = edge & (((rows + cols) // DASH) % 2 == 0)
     out = np.zeros((*m.shape, 4), dtype=np.uint8)
-    out[dashed, :3] = editor_compute._rgb(ink)
-    out[dashed, 3] = 255
+    out[edge, :3] = editor_compute._rgb(ink)
+    out[edge, 3] = 255
     return out
 
 

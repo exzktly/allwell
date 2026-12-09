@@ -46,6 +46,7 @@ from PySide6.QtGui import QColor, QImage, QKeySequence, QPainterPath, QPen, QPix
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem
 
 from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute, strip_compute
+from review.features.tracking import editor_overlay_items as items
 from review.features.tracking import controller as trc
 from review.features.tracking import editor_tools_compute as tc
 from review.features.tracking.editor_nav_view import Navigator
@@ -147,13 +148,14 @@ class EditorTools:
         editor.tool_row.show()
         scene = editor._scene
         self._take_item = QGraphicsPixmapItem()
-        self._pick_item = QGraphicsPixmapItem()
+        self._pick_ring = items.RingItem(theme.Colors.accent, _Z_PICK)     # picked cells, ringed outside their own edge
+        scene.addItem(self._pick_ring)
         self._path_item = QGraphicsPathItem()
         pen = QPen(QColor(theme.Colors.accent))
         pen.setCosmetic(True)
         self._path_item.setPen(pen)
         self._dots: list[QGraphicsEllipseItem] = []
-        for item, z in ((self._take_item, _Z_PREVIEW), (self._pick_item, _Z_PICK), (self._path_item, _Z_SKETCH)):
+        for item, z in ((self._take_item, _Z_PREVIEW), (self._path_item, _Z_SKETCH)):
             item.setZValue(z)
             scene.addItem(item)
         self.nav = Navigator(self)
@@ -519,14 +521,20 @@ class EditorTools:
         labels = list(self.picks)
         if self.link_child is not None and self.link_child[1] == shown:
             labels.append(self.link_child[2])
+        scale = self._editor.canvas().transform().m11()
         if mask is None or not labels:
-            self._pick_item.setPixmap(QPixmap())
-            self._editor.selection_changed()
-            return
-        picked = np.isin(mask, labels)
-        edge = editor_compute.boundary(np.where(picked, mask, 0))
-        self._pick_item.setPixmap(_pixmap(_rgba(edge, theme.Colors.accent, 255)))
+            self._pick_ring.set_region(None, scale)
+        else:
+            self._pick_ring.set_region(items.region_path(mask, labels), scale)
         self._editor.selection_changed()
+
+    def rescale(self, scale: float) -> None:
+        """The view's zoom changed: the pick ring stays the same distance outside its cells on screen."""
+        self._pick_ring.set_scale(scale)
+
+    def picked_ring_is_empty(self) -> bool:
+        """Whether no cell is ringed as picked (a test reads what the person would see)."""
+        return self._pick_ring.is_empty()
 
     # ── picking ─────────────────────────────────────────────────────────────────────────────────────────────
 

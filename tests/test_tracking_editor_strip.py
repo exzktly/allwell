@@ -70,14 +70,14 @@ def test_hovering_a_cell_outlines_its_parent_before_and_its_continuation_after_i
     assert before.caption_text() == f"Previous · {TP[3]}"
 
 
-def test_the_cell_being_read_is_outlined_in_the_accent_in_the_middle_frame_too(page):
+def test_the_cell_being_read_is_ringed_in_the_accent_in_the_middle_frame_too(page):
     page.goto(4)
     hover(page, 20, 12)
-    image = page.editor._focus_item.pixmap().toImage()
-    assert image.pixelColor(10, 18).name().upper() == ACCENT and image.pixelColor(10, 18).alpha() == 255   # cell 3's corner
-    assert image.pixelColor(10, 6).alpha() == 0                                                          # cell 1's is not
+    assert page.editor.focus_labels() == [3]
+    assert page.ring_colour(3) == ACCENT                           # two screen pixels outside cell 3's left edge, as drawn
+    assert page.ring_colour(1) != ACCENT                           # cell 1 is not read
     hover(page, 0, 0)
-    assert page.editor._focus_item.pixmap().isNull()
+    assert page.editor.focus_labels() == [] and page.ring_colour(3) != ACCENT
 
 
 def test_a_picked_cell_outlines_its_daughters_and_keeps_doing_so_while_the_pointer_moves_over_other_cells(page):

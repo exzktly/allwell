@@ -1,0 +1,148 @@
+"""The scene items the editor draws over a frame, each measured in screen pixels where its look depends on the zoom (row U23).
+
+A label image is drawn at its own resolution and the view scales it, so anything that must keep one screen size at any zoom
+cannot be a pixel of the image. Four small items do that:
+
+* :class:`IdPill` writes a cell's id in the text ink on a dark pill whose edge is the cell's outline ink, at the top right of
+  the cell, at a fixed screen size. The id is the signal; the pill's edge is the colour, so a colour is never the only one.
+* :class:`RingItem` marks a picked cell with a ring a couple of screen pixels outside its edge, leaving the cell's own pixels
+  untouched, so the cell that was picked is still seen.
+* :class:`DashedOutline` draws a lost cell's ghost, or the link a waiting override would cut, with a dashed cosmetic pen: a
+  dash is as long on screen at 1:1 as at 12:1 (a dash measured in label pixels was a 26 px blob when zoomed in).
+* :func:`set_sampling` draws the outline images nearest-neighbour when the view magnifies them and smooth when it reduces
+  them (``overlay_compute.magnified``).
+
+The decisions about *which* cells are Qt-free elsewhere (``overlay_compute``, ``strip_compute``); this module only draws.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+import numpy as np
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainterPath, QPainterPathStroker, QPen
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsSimpleTextItem
+
+from review.features.tracking import overlay_compute
+from ui import theme
+
+#: The z of an id pill: above the outlines, below the onion skin, the ghosts and the rings.
+Z_ID = 16.0
+
+
+def set_sampling(items: Iterable[QGraphicsPixmapItem], scale: float) -> None:
+    """Draw each pixmap item nearest-neighbour when a view at *scale* magnifies it, smooth when it reduces it."""
+    mode = Qt.FastTransformation if overlay_compute.magnified(scale) else Qt.SmoothTransformation
+    for item in items:
+        item.setTransformationMode(mode)
+
+
+def region_path(mask: np.ndarray, labels: Iterable[int]) -> QPainterPath:
+    """The outline of the cells *labels* of *mask* as one path, in image-pixel coordinates (a pixel's corner is its integer
+    coordinate): each row's runs of those cells joined into the polygon of the region."""
+    selected = np.isin(np.asarray(mask), list(labels))
+    path = QPainterPath()
+    for row in np.nonzero(selected.any(axis=1))[0]:
+        padded = np.concatenate(([0], selected[row].astype(np.int8), [0]))
+        change = np.diff(padded)
+        for start, end in zip(np.nonzero(change == 1)[0], np.nonzero(change == -1)[0]):
+            path.addRect(QRectF(float(start), float(row), float(end - start), 1.0))
+    return path.simplified()
+
+
+def _cosmetic(ink: str, style: Qt.PenStyle = Qt.SolidLine) -> QPen:
+    pen = QPen(QColor(ink))
+    pen.setCosmetic(True)
+    pen.setWidthF(theme.Spacing.xs / 2)
+    pen.setStyle(style)
+    return pen
+
+
+class IdPill(QGraphicsRectItem):
+    """A cell's id: the text ink on a dark pill edged in *ink*, a fixed size on screen, at the top right of the cell."""
+
+    def __init__(self, text: str, ink: str, font: QFont, *, beside: bool = False) -> None:
+        super().__init__()
+        self._text, self._ink, self._beside = text, ink, beside
+        face = QFont(font)
+        face.setPixelSize(theme.Typography.caption_size)
+        self._label = QGraphicsSimpleTextItem(text, self)
+        self._label.setFont(face)
+        self._label.setBrush(QColor(theme.Colors.text_primary))
+        box = self._label.boundingRect()
+        pad = theme.Spacing.xs / 2
+        width, height = box.width() + 2 * pad, box.height() + 2 * pad
+        # ``pos`` is the cell's top-right corner; the pill hangs inside it from there (or, for a long id, sits beside the cell).
+        self.setRect(QRectF(theme.Spacing.xs, -height / 2, width, height) if beside else QRectF(-width, 0, width, height))
+        self._label.setPos(self.rect().left() + pad, self.rect().top() + pad)
+        self.setBrush(QColor(theme.Colors.ink_dark))
+        self.set_ink(ink)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+        self.setZValue(Z_ID)
+
+    def text(self) -> str:
+        """The id as written."""
+        return self._text
+
+    def ink(self) -> str:
+        """The ``#RRGGBB`` the pill's edge is drawn in: the colour of the cell's outline."""
+        return QColor(self._ink).name().upper()
+
+    def set_ink(self, ink: str) -> None:
+        self._ink = ink
+        self.setPen(_cosmetic(ink))
+
+    def place(self, x: float, y: float) -> None:
+        """Put the pill's anchor (the cell's top-right corner, or the right edge's middle for a long id) at the image point."""
+        self.setPos(QPointF(x, y))
+
+
+class RingItem(QGraphicsPathItem):
+    """A ring around a region, :data:`standoff` screen pixels outside its edge, in *ink*: the region's own pixels stay visible."""
+
+    def __init__(self, ink: str, z: float) -> None:
+        super().__init__()
+        self.setPen(_cosmetic(ink))
+        self.setBrush(Qt.NoBrush)
+        self.setZValue(z)
+        self._region = QPainterPath()
+        self._scale = 1.0
+        self.standoff = theme.Spacing.xs / 2
+
+    def set_region(self, region: QPainterPath | None, scale: float) -> None:
+        """Ring *region* (an image-space path; ``None`` clears it) for a view at *scale*."""
+        self._region = QPainterPath() if region is None else region
+        self.set_scale(scale)
+
+    def set_scale(self, scale: float) -> None:
+        self._scale = scale if scale > 0 else 1.0
+        if self._region.isEmpty():
+            self.setPath(QPainterPath())
+            return
+        stroker = QPainterPathStroker()
+        stroker.setWidth(2 * self.standoff / self._scale)
+        self.setPath(self._region.united(stroker.createStroke(self._region)))
+
+    def is_empty(self) -> bool:
+        return self._region.isEmpty()
+
+
+class DashedOutline(QGraphicsPathItem):
+    """A region's outline in *ink* with a dashed cosmetic pen: dashes and gaps are the same length on screen at every zoom."""
+
+    def __init__(self, ink: str, z: float) -> None:
+        super().__init__()
+        self.setPen(_cosmetic(ink, Qt.DashLine))
+        self.setBrush(Qt.NoBrush)
+        self.setZValue(z)
+
+    def set_region(self, region: QPainterPath | None) -> None:
+        self.setPath(QPainterPath() if region is None else region)
+
+    def dash_pattern(self) -> list[float]:
+        """The pen's dash and gap lengths, in multiples of its width (what Qt draws: a dash and a gap that is half of it)."""
+        return list(self.pen().dashPattern())
+
+    def pen_width(self) -> float:
+        return self.pen().widthF()

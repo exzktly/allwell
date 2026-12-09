@@ -65,6 +65,21 @@ def label_centres(mask: np.ndarray) -> dict[int, tuple[float, float]]:
     return {int(v): (float(sum_r[v] / count[v]), float(sum_c[v] / count[v])) for v in np.nonzero(count)[0] if v}
 
 
+def label_boxes(mask: np.ndarray) -> dict[int, tuple[int, int, int, int]]:
+    """``{label: (top, left, bottom, right)}``: the bounding box of every cell, ``bottom`` and ``right`` one past the last pixel
+    (so ``right`` is the x of the box's right edge in image coordinates)."""
+    m = np.asarray(mask)
+    rows, cols = np.nonzero(m)
+    if not len(rows):
+        return {}
+    order = np.argsort(m[rows, cols], kind="stable")
+    labels, rows, cols = m[rows, cols][order], rows[order], cols[order]
+    found, start = np.unique(labels, return_index=True)
+    top, bottom = np.minimum.reduceat(rows, start), np.maximum.reduceat(rows, start) + 1
+    left, right = np.minimum.reduceat(cols, start), np.maximum.reduceat(cols, start) + 1
+    return {int(k): (int(t), int(le), int(b), int(r)) for k, t, le, b, r in zip(found, top, left, bottom, right)}
+
+
 def unlinked_state(timepoint: str, bounds: tuple[str, str] | None) -> str:
     """The state of a cell with no row in the links at *timepoint*, in a field whose first and last timepoints are
     *bounds* (``None``: not known, so no exemption at either end)."""

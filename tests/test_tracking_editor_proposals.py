@@ -74,7 +74,7 @@ def test_a_waiting_override_outlines_the_chosen_parent_as_target_and_the_parent_
     assert shown(page, sc.PREVIOUS) == () and before.id_texts() == {1: "1", 2: "2"}      # 2 is no longer outlined as the parent
     r1, c1 = corner(page, 3, 1)
     assert before.proposal_outline_at(r1, c1) == (SUCCESS, 255) and proposal_colours(before, 1) == {(SUCCESS, 255)}
-    assert proposal_colours(before, 2) == {(WARN, 255), None}          # dashed: runs of ink and gaps, in the warning ink
+    assert proposal_colours(before, 2) == {(WARN, 255)}                # the cut cell's edge, in the warning ink (drawn dashed in screen pixels: test_tracking_editor_crisp.py)
     r2, c2 = corner(page, 3, 2)
     assert before.outline_at(r2, c2) != (ACCENT, 255)                  # not the accent of a relative
     assert before.veil_at(*centre(page, 3, 1)) == 0 and before.veil_at(*centre(page, 3, 2)) == 0     # neither is dimmed
@@ -160,7 +160,7 @@ def test_a_waiting_override_named_by_a_ghost_marks_the_ghost_s_cell_in_the_previ
     assert page.tools.pending_link() is not None
     assert before.marks() == sc.PaneMarks((9,), (2,), "parent 2 → 9 (pending)")
     assert before.caption_text() == f"Previous · {TP[3]} · parent 2 → 9 (pending)"
-    assert proposal_colours(before, 9) == {(SUCCESS, 255)} and proposal_colours(before, 2) == {(WARN, 255), None}
+    assert proposal_colours(before, 9) == {(SUCCESS, 255)} and proposal_colours(before, 2) == {(WARN, 255)}
     page.key(Qt.Key_Escape)
     assert before.marks() == sc.PaneMarks()
 
@@ -218,10 +218,9 @@ def test_two_picked_cells_outline_both_cells_parents_and_daughters_each_tied_to_
         assert after.outline_at(*corner(page, 9, label)) == (ACCENT, 255)
     assert before.veil_at(*centre(page, 7, 3)) == 0 and before.veil_at(*centre(page, 7, 4)) == 0
     assert before.veil_at(*centre(page, 7, 1)) > 0                                  # cell 1 is neither
-    focus = page.editor._focus_item.pixmap().toImage()                              # both picked cells in the middle frame
-    for label in (5, 4):
-        row, col = corner(page, 8, label)
-        assert focus.pixelColor(col, row).name().upper() == ACCENT and focus.pixelColor(col, row).alpha() == 255
+    for label in (5, 4):                                                            # both picked cells in the middle frame are ringed
+        assert page.ring_colour(label) == ACCENT
+    assert page.ring_colour(1) != ACCENT                                            # and cell 1 is not
     assert page.track_ops() == []
 
 

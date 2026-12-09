@@ -156,7 +156,9 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     tools_row.add(flow_group(tools_row, zoom_out_btn, zoom_lbl, zoom_in_btn, zoom_fit_btn), keep=True)
     reg.register("_review_image_tools_row", tools_row)
 
-    # A tool: pressed in while the next click or drag deletes (``ui.buttons.mode_tool``).
+    # A tool: pressed in while the next click or drag deletes (``ui.buttons.mode_tool``). Not the destructive kind:
+    # pressing it destroys nothing — it enters a mode, every cell it drops comes back with Reset, and the destructive
+    # red is for a command that destroys when pressed (design tracker P16, declined).
     delete_btn = buttons.mode_tool("Delete cell", ctrl)
     rt.delete_btn = delete_btn
     reg.register("_review_image_delete_btn", delete_btn)

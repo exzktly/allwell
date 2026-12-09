@@ -21,6 +21,7 @@ from review.features.tracking.editor_lineage_view import PITCH
 from review.features.tracking.viewer_view import link_ink
 from tests.test_tracking_editor_tools import TP, Page, clean_memo, desk  # noqa: F401 — fixtures
 from ui import theme
+from widgets.styled_slider import handle_color
 
 pytest.importorskip("tifffile")
 
@@ -42,7 +43,7 @@ def _handle_x(page) -> float:
     """The x, in the editor's coordinates, of the centre of the slider's handle as the slider paints it (the handle's fill)."""
     slider = page.editor.frame_bar().slider
     image = slider.grab().toImage()
-    found = _columns(image, image.height() // 2, theme.Colors.control, tolerance=6)
+    found = _columns(image, image.height() // 2, handle_color(), tolerance=6)
     assert found, "no handle fill found in the slider's rendering"
     return slider.mapTo(page.editor, slider.rect().topLeft()).x() + (min(found) + max(found) + 1) / 2.0
 

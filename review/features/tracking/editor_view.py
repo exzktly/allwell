@@ -352,6 +352,19 @@ class TrackEditor(QDialog):
         self._pos = -1
         self.set_position(start if self._timepoints else -1)
 
+    def dataset_changed(self) -> None:
+        """The dataset under the window was replaced: close it, and drop the field, the half-drawn shape, the undo history
+        and any frame still being read, none of which belong to the new dataset. It opens again from the new dataset's page."""
+        self._request += 1
+        self._tools.discard()
+        self.well = self.fov = None
+        self._cache = {}
+        self._frame = None
+        self._timepoints = []
+        self._pos = -1
+        self._wanted = None
+        self.hide()
+
     def _read_links(self, well: str, fov: str) -> None:
         """The field's raw token, its timepoints and the link state of every tracked cell, from the well's effective
         links (the viewer's rule: bounds from the record, never from the frames on screen)."""

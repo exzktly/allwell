@@ -8333,8 +8333,10 @@ this computer, Draw, Redraw, Erase cell and Merge are greyed out, with the reaso
 link tools (Link, Cut, Remove from tracks) still work. An outline edit saved earlier whose images have since gone is not shown with
 stale numbers: that cell's measured columns are blank (NaN), never zero and never the old values, and the plots say why (see *Edited cells are stated on every plot*, above). A
 run that cannot be measured again at all, such as a nanowell run or one made with a blank-well flat-field or background model, gives
-the same blanks with the reason. Drawing and redrawing also need the run's recorded settings (`pipeline_info.json`), and name the
-missing one when it cannot go on.
+the same blanks with the reason. Drawing and redrawing also need the run's recorded settings (`pipeline_info.json`): when they cannot be recovered the same four
+tools are greyed out with the reason, so a cell is never drawn only to come back blank. The archive may be spelled `A1.zip` or
+`A01.zip`. Loading another dataset closes the editor window, so an edit can never be saved into a dataset other than the one it
+was opened on.
 
 **On a phone layout.** The editor is for the desk only. In a phone layout **Correct … in All-Well…** and **Edit in All-Well…** are
 greyed out with the reason *Editing needs the desk layout*, which is also written in the Tracking page's status line, and they come

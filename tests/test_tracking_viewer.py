@@ -11,6 +11,9 @@ the centre of a frame names the timepoint it was cut from. Track 1 is nucleus 1,
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -43,7 +46,23 @@ def _write_ops(ds, ops, well="A01"):
         for op in ops])
 
 
-def _open(qtbot, tmp_path, *, wells=("A01",), shown=None, in_dir=True, ops=None, **kwargs):
+def write_recoverable_settings(out_dir) -> None:
+    """Record in ``pipeline_info.json`` how the run measured (nothing corrected: no top-hat, background ``none``, no focus
+    metric), as the pipeline does, so that the re-measurer can recover the settings and the editor's mask tools are enabled
+    (decision D11). The fixture's own sidecar has no ``execution_options``, which is the refused case."""
+    import process_microscopy as pm
+
+    args = pm.build_parser().parse_args([
+        "--input_dir", "x", "--output_dir", "y", "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
+        "--no_tophat_nir", "--no_tophat_fluor", "--background", "none", "--no_focus_metric"])
+    path = Path(out_dir) / "pipeline_info.json"
+    info = json.loads(path.read_text())
+    info["fluor_tokens"] = ["GFP"]
+    info["execution_options"] = json.loads(json.dumps(vars(args), default=str))
+    path.write_text(json.dumps(info))
+
+
+def _open(qtbot, tmp_path, *, wells=("A01",), shown=None, in_dir=True, ops=None, settings=True, **kwargs):
     """``(ctx, state, dataset)``: the page built on a dataset with images, GFP chosen, *shown* (else the first well) selected
     and collected."""
     from review.data.metric_labels import METRIC_KEY_TO_LABEL
@@ -55,6 +74,8 @@ def _open(qtbot, tmp_path, *, wells=("A01",), shown=None, in_dir=True, ops=None,
     ds = build_tracked_dataset(tmp_path / "ds", wells=wells, with_images=True, **kwargs)
     if ops:
         _write_ops(ds, ops)
+    if settings:
+        write_recoverable_settings(ds.out_dir)
     ctx = build_page(qtbot, "Tracking", ds.out_dir)[0]
     ctx.window.show()
     qtbot.waitExposed(ctx.window)

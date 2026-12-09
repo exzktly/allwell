@@ -35,7 +35,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QKeySequence, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsPixmapItem
 
-from review.features.tracking import _frame_masks, editor_compute
+from review.features.tracking import _frame_masks, _remeasure_reads, editor_compute
 from review.features.tracking import controller as trc
 from review.features.tracking import editor_tools_compute as tc
 from review.persistence.mask_edits import mint_label
@@ -79,6 +79,7 @@ class EditorTools:
         self.link_child: tuple[str, str, int] | None = None
         self.history = tc.History()
         self.mask_reason: str | None = None
+        self._data_dir: Path | None = None
         self._frame_tp: str | None = None
         self._covered: np.ndarray | None = None
         self._building = True
@@ -159,12 +160,38 @@ class EditorTools:
         """A field was opened: forget the edits of the last one and re-read whether the raw images are here."""
         self.history.forget()
         self.cancel()
+        self._data_dir = self._current_dir()
         self.refresh_availability()
+
+    def discard(self) -> None:
+        """The dataset under the editor was replaced: drop a half-drawn shape and the undo history, which name the old
+        dataset's cells and files, and forget which dataset the edits were for."""
+        self.history.forget()
+        self.cancel()
+        self._data_dir = None
+        self._sync_buttons()
+
+    def _current_dir(self) -> Path | None:
+        data_dir = self._editor.ctx.state.dataset.data_dir
+        return Path(data_dir) if data_dir else None
+
+    def _dataset_moved(self) -> bool:
+        """Whether the dataset now loaded is not the one this field was opened on. Said in the message line; nothing is
+        written. The window is closed by the dataset load itself, so this is the second line of defence."""
+        if self._current_dir() == self._data_dir:
+            return False
+        self._say("Not saved: the dataset changed since this field was opened. Open the field again.")
+        return True
 
     def refresh_availability(self) -> None:
         editor = self._editor
-        in_dir = getattr(editor.ctx.state.dataset, "in_dir", None)
-        self.mask_reason = tc.raw_frames_reason(in_dir, editor.well) if editor.well else None
+        dataset = editor.ctx.state.dataset
+        out_dir = getattr(dataset, "data_dir", None)
+        if editor.well and out_dir:
+            refusal = _remeasure_reads.refusal_for(Path(out_dir), getattr(dataset, "in_dir", None), editor.well)
+        else:
+            refusal = "" if not editor.well else "this dataset has no output folder"
+        self.mask_reason = tc.mask_tools_reason(refusal)
         self._sync_buttons()
         if self.mask_reason and self.tool in tc.MASK_TOOLS:
             self._buttons[self.tool].setChecked(False)
@@ -511,6 +538,8 @@ class EditorTools:
     def _commit(self, kind: str, ops: list[dict], words: str) -> bool:
         """Preview *ops*, and save them only when the preview applies every one (row U5). A refusal is shown with its reason
         and nothing is written. Returns whether they were saved."""
+        if self._dataset_moved():
+            return False
         report = self._preview(kind, ops)
         refused = tc.refusal_text(report, [op["id"] for op in ops])
         if refused is not None:
@@ -539,6 +568,8 @@ class EditorTools:
         if not self.history.can_undo():
             self._say("There is nothing to undo.")
             return False
+        if self._dataset_moved():
+            return False
         entry = self.history.done[-1]
         editor = self._editor
         try:
@@ -561,6 +592,8 @@ class EditorTools:
         """Write the operations of the edit just undone, as they were."""
         if not self.history.can_redo():
             self._say("There is nothing to redo.")
+            return False
+        if self._dataset_moved():
             return False
         entry = self.history.undone[-1]
         ops = list(entry.ops)

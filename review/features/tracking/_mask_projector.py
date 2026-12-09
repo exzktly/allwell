@@ -44,6 +44,7 @@ from domain.image_identity import normalize_fov
 from review.data import effective_mask, track_store
 from review.domain.viewer_state import resolve_pipeline_info_path
 from review.features.tracking import _remeasure_reads as reads
+from review.features.tracking import _smfish_overlay as smfish_overlay
 from review.features.tracking.mask_projection_compute import (
     MASK_PASS,
     REGION_AREA_COLUMN,
@@ -101,8 +102,11 @@ def _files(ctx, well: str) -> tuple:
 
 
 def _signature(ctx, well: str, report) -> tuple:
-    """What a well's plan was built from: the cell sets and the files they are measured against."""
-    return (report.removed, report.reshaped, report.created, *_files(ctx, well))
+    """What a well's plan was built from: the cell sets, the files they are measured against and the smFISH threshold the
+    edited cells are counted at (the sidecar's own size and time change with it, but the threshold is named here so the
+    count cannot be kept past a change of it, whatever the file's stat says)."""
+    return (report.removed, report.reshaped, report.created, *_files(ctx, well),
+            smfish_overlay.settings_key(_fields(ctx)[0]))
 
 
 def _labels(ctx, well: str, fov: str, timepoint: str):
@@ -165,6 +169,9 @@ def _build_plan(ctx, well: str, report) -> MaskPlan:
     shortfalls: dict = {}
     neighbours: dict = {}
     neighbours_unmeasured: dict = {}
+    # the smFISH counts of the edited cells (tracker row M9), at the threshold the last apply-global used; ``None`` when
+    # none was applied, and then the column is left as before (blank on an edited cell)
+    overlay = smfish_overlay.Overlay.load(out_dir, effective_mask.archive_path(out_dir, well))
     for (fov, tp), labels in groups.items():
         frame = (normalize_fov(fov), tp)
         mine = {(frame[0], tp, label) for label in labels}
@@ -181,11 +188,16 @@ def _build_plan(ctx, well: str, report) -> MaskPlan:
             neighbours_unmeasured[frame] = why
             continue
         shortfalls.update(result.shortfalls)
+        spots: dict = {}
+        if overlay is not None:
+            spots, spot_reasons = overlay.count(fov, tp, mask)
+            for column, reason in spot_reasons.items():
+                shortfalls.setdefault(column, reason)
         before_by_id = {int(r["nucleus_id"]): r for r in before.rows}
         for record in result.rows:
             cell = (frame[0], tp, int(record["nucleus_id"]))
             if cell in mine:
-                measured[cell] = record
+                measured[cell] = {**record, **{c: by_label[cell[2]] for c, by_label in spots.items() if cell[2] in by_label}}
             elif cell not in touched and int(record["nucleus_id"]) in before_by_id:
                 changed = _changed_columns(before_by_id[cell[2]], record)
                 if changed:

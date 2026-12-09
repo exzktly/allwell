@@ -46,7 +46,8 @@ from review.features.smfish.controller import (
     scan_well_zip,
 )
 from review.features.smfish.worker import apply_global_threshold_async
-from review.domain.viewer_state import make_schema_extractor, extract_well_token, parse_rc
+from review.data.smfish_frames import fov_tp_extractor
+from review.domain.viewer_state import extract_well_token, parse_rc
 from review.core.channel_state_controller import recalculate_threshold
 from review.data.data_loading import load_and_project
 from core.safe import swallowed
@@ -351,33 +352,7 @@ def smfish_sync_from_app(ctx) -> None:
         ]
         ctx.state.smfish.separator = str(info.get("separator", "_"))
         ctx.runtime.smfish.classifier = make_classifier(ctx.state.smfish.separator)
-        fov_idx = int(info.get("fov_index", -1))
-        tp_idx = int(info.get("tp_index", -1))
-        if tp_idx >= 0 and fov_idx >= 0:
-            ctx.runtime.smfish.fov_tp_extractor = make_schema_extractor(
-                ctx.state.smfish.separator, fov_idx, tp_idx
-            )
-        elif tp_idx >= 0:
-            # Single-FOV pipeline (schema has `timepoint` but no `fov`).
-            # Without this branch the smFISH tab silently falls back to
-            # a legacy "last two parts of the stem" regex — that pulls
-            # in the channel suffix (DAPI for the mask vs GFP for the
-            # smFISH image), so the (fov, tp) keys for the two image
-            # kinds never intersect and the tab reports "No smFISH/mask
-            # pair found". Mirror the single-FOV extractor in
-            # viewer_state.read_pipeline_info: synthesise a constant FOV
-            # ("1") and read the timepoint from the schema index.
-            _sep = ctx.state.smfish.separator
-            _tp_idx = tp_idx
-
-            def _single_fov_extractor(stem: str):
-                parts = stem.split(_sep)
-                tp = parts[_tp_idx] if 0 <= _tp_idx < len(parts) else "unknown"
-                return "1", tp
-
-            ctx.runtime.smfish.fov_tp_extractor = _single_fov_extractor
-        else:
-            ctx.runtime.smfish.fov_tp_extractor = None
+        ctx.runtime.smfish.fov_tp_extractor = fov_tp_extractor(info, ctx.state.smfish.separator)
     except Exception as exc:
         logger.warning("Could not parse %s: %s", info_path, exc)
         ctx.runtime.smfish.out_dir = out_dir
@@ -959,20 +934,24 @@ def _smfish_apply_to_all(ctx) -> None:
                 logging.getLogger("review").exception(
                     "smFISH threshold persistence failed"
                 )
-        _smfish_refresh_app_cache(ctx)
-        if shortfall:
-            # The modal is the loudest thing the user sees, so it must not be
-            # the one artifact that still says the run finished cleanly. The
-            # status line carries the counts; this says which kind of outcome
-            # it was and where to look.
-            QMessageBox.warning(
-                frame, "smFISH",
-                f"Apply global threshold did not finish: {shortfall} well(s) were not "
-                "written and still hold their previous counts. The log names "
-                "which wells and why.",
-            )
-            return
-        QMessageBox.information(frame, "smFISH", "Apply global threshold finished.")
+
+        def _finish() -> None:
+            _smfish_refresh_app_cache(ctx)
+            if shortfall:
+                # The modal is the loudest thing the user sees, so it must not be
+                # the one artifact that still says the run finished cleanly. The
+                # status line carries the counts; this says which kind of outcome
+                # it was and where to look.
+                QMessageBox.warning(
+                    frame, "smFISH",
+                    f"Apply global threshold did not finish: {shortfall} well(s) were not "
+                    "written and still hold their previous counts. The log names "
+                    "which wells and why.",
+                )
+                return
+            QMessageBox.information(frame, "smFISH", "Apply global threshold finished.")
+
+        _count_edited_cells_then(ctx, _finish)
 
     # Cancel event used by load_controller / app shutdown to abort
     # the in-flight smFISH run before it overwrites CSVs from a
@@ -1022,6 +1001,50 @@ def _smfish_apply_to_all(ctx) -> None:
         expected_data_dir=ctx.runtime.smfish.out_dir,
         well_to_csv=dict(ctx.state.dataset.well_paths),
     )
+
+
+def _count_edited_cells_then(ctx, then) -> None:
+    """Run *then* once the spot counts of the cells a Track editor edited follow the threshold just saved.
+
+    The counts of a reshaped or drawn cell are not in the run's CSV (an edit never rewrites it); the Tracking feature
+    counts them in the effective outline at the saved threshold and holds them beside the corrections. That work reads
+    images, so it is done on a worker (``mask_source.prepare_edits``) and *then* runs on the window's thread, ahead of the
+    cache refresh that would otherwise do it where it is called. A dataset with no saved correction, or a build without
+    the Tracking feature, has no such well: *then* runs at once, as it always did. A failed preparation is logged and
+    *then* still runs (the refresh counts them where it runs)."""
+    from PySide6.QtCore import QCoreApplication
+
+    from core.worker_bridge import run_off_thread
+    from review.data import mask_source
+
+    wells = mask_source.edited_wells(ctx, list(ctx.state.dataset.well_paths))
+    if not wells:
+        then()
+        return
+    if QCoreApplication.instance() is None:
+        mask_source.prepare_edits(ctx, wells)
+        then()
+        return
+    held: list = ctx.runtime.smfish.prepare_bridges
+    if held is None:
+        held = []
+        ctx.runtime.smfish.prepare_bridges = held
+    holder: list = []
+
+    def _land() -> None:
+        if holder and holder[0] in held:
+            held.remove(holder[0])
+        then()
+
+    def _failed(message: str) -> None:
+        logging.getLogger("review").error(
+            "smFISH: the spot counts of the edited cells could not be made for the new threshold: %s", message)
+        _land()
+
+    bridge = run_off_thread(lambda: mask_source.prepare_edits(ctx, wells), on_done=lambda _n: _land(),
+                            on_failed=_failed)
+    holder.append(bridge)
+    held.append(bridge)
 
 
 def _smfish_refresh_app_cache(ctx) -> None:

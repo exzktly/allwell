@@ -8350,6 +8350,14 @@ well's numbers picks the edit up as soon as the edit is saved or undone: the new
 cuts the edited cell. Plots that draw the edited cells say so at their foot; the three image pages' own captions are described
 under those pages.
 
+**smFISH counts of edited cells.** On a dataset with smFISH, a cell you redrew or drew shows a spot count on every page, counted
+inside its new outline with the threshold the last **Apply global threshold** used (the run's own files are not changed, and
+**Discard corrections** brings the original counts back). The cells around an edit keep the counts the run wrote, since a cell's spots
+depend only on its own pixels. Until **Apply global threshold** has been used there is no threshold to count with, so an edited cell's
+count stays blank; the same happens, with the reason in the plots' note, when a field has no smFISH image in the well's archive or the
+cell could not be re-measured. Apply global threshold counts the edited cells again at the new threshold, in the background, before
+the plots refresh.
+
 **Cells beside an edit.** The `qc_region_area` column of a cell is read from the whole label image of its frame, so drawing, redrawing or
 erasing one cell changes that column for the other cells in the same field and timepoint even though their own pixels did not move. After
 a saved edit those cells have their `qc_region_area` calculated again, and the new value is simply shown: unlike a cell you edited, they
@@ -9148,6 +9156,10 @@ Operates on **one well at a time** (spot detection is per-frame).
   not be read, gets an empty count rather than a zero, so it drops out of the
   fraction above threshold instead of counting as negative. The closing message
   says how many cells were left blank, and the log names the wells.
+- **Cells you edited in the track editor.** Apply to All counts the cells of the
+  run's own masks and writes those counts into the CSVs, and never changes them
+  for an edit. A cell you redrew or drew is counted inside its new outline, at the
+  threshold you applied, wherever its count is shown (see *Cell tracking*).
 - **Optimal use** — sweep the threshold on one representative well, confirm the
   spot overlay, then Apply to All.
 

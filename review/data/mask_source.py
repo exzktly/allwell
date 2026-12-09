@@ -27,11 +27,14 @@ __all__ = [
     "MaskSource",
     "clear_mask_source",
     "edit_frame_mask",
+    "edited_wells",
     "edit_notice",
     "edit_notice_line",
     "has_mask_source",
     "mask_signature",
+    "prepare_edits",
     "register_edit_notice",
+    "register_edit_prepare",
     "register_mask_source",
 ]
 
@@ -48,6 +51,7 @@ class MaskSource:
 
 _SOURCE: MaskSource | None = None
 _NOTICE: Callable | None = None
+_PREPARE: Callable | None = None
 
 
 def register_mask_source(edit: Callable, signature: Callable) -> None:
@@ -58,9 +62,10 @@ def register_mask_source(edit: Callable, signature: Callable) -> None:
 
 def clear_mask_source() -> None:
     """Drop the registered source and notice: every page then draws the run's own masks and says nothing of edits."""
-    global _SOURCE, _NOTICE
+    global _SOURCE, _NOTICE, _PREPARE
     _SOURCE = None
     _NOTICE = None
+    _PREPARE = None
 
 
 def register_edit_notice(notice: Callable) -> None:
@@ -70,6 +75,37 @@ def register_edit_notice(notice: Callable) -> None:
     it."""
     global _NOTICE
     _NOTICE = notice
+
+
+def register_edit_prepare(prepare: Callable) -> None:
+    """Install the one preparer: *prepare* maps ``(ctx, well)`` to nothing, and does the heavy part of showing the well's
+    edited cells (re-measuring them, counting their smFISH spots) so that the next read of the well finds it done."""
+    global _PREPARE
+    _PREPARE = prepare
+
+
+def edited_wells(ctx, wells) -> list[str]:
+    """The wells among *wells* that carry saved mask corrections (a ``stat`` each, no read); ``[]`` with no source.
+
+    Cheap, so a caller on the window's thread asks it to decide whether :func:`prepare_edits` is worth a worker."""
+    if _SOURCE is None or ctx is None:
+        return []
+    return [well for well in wells if _SOURCE.signature(ctx, well) is not None]
+
+
+def prepare_edits(ctx, wells) -> int:
+    """Do the heavy part of showing the edited cells of each of *wells* (see :func:`register_edit_prepare`); returns how
+    many wells were prepared. **Call it on a worker**: it reads raw frames and runs the pipeline's measurement. The one
+    caller that changes what the edited cells are measured with, other than the editor itself, is the smFISH tab's
+    *Apply global threshold*, whose threshold the edited cells' spot counts follow."""
+    prepare = _PREPARE
+    if prepare is None or ctx is None:
+        return 0
+    done = 0
+    for well in wells:
+        prepare(ctx, well)
+        done += 1
+    return done
 
 
 def edit_notice(ctx, wells=None) -> str:

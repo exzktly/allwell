@@ -16,9 +16,12 @@ no Qt; the plan is built, and the projector registered, by ``_mask_projector``.
   already carries is kept and zeroed rather than replaced.
 * A **reshaped** cell (redrawn, painted, pixels taken, the ``into`` of a merge) has every measurement column of its row
   overwritten with the re-measured value, and ``mask_edited`` is 1 on its row. A measurement column the re-measurement
-  does not produce (an smFISH spot count, which was counted inside the previous outline) is ``NaN`` on that row, never
-  the old value: a number kept from the old shape beside numbers from the new one is the stale-value-that-looks-current
-  failure CLAUDE.md §7 describes. When no re-measurement is possible (the raw frames are not on this machine, a setting
+  does not produce is ``NaN`` on that row, never the old value: a number kept from the old shape beside numbers from the
+  new one is the stale-value-that-looks-current failure CLAUDE.md §7 describes. The smFISH spot count is such a column
+  (the run's count was made inside the previous outline) **unless the plan carries a count for the cell**: the plan
+  builder counts it inside the effective outline at the threshold the last *Apply global threshold* saved
+  (``_smfish_overlay``, tracker row M9), and then that count is the cell's, like any re-measured value. With no saved
+  threshold, or no smFISH image for the frame, the column stays ``NaN`` and the plan's ``shortfalls`` says why. When no re-measurement is possible (the raw frames are not on this machine, a setting
   cannot be recovered) every measurement column of the cell is ``NaN``; the plan carries the reason per cell.
 * A **created** cell (``add``, or ``paint`` of a new label) is appended to the frame **in place** (the frame object
   is the one held by the row cache and returned by ``load_and_project`` and ``narrow_rows``, so a copy would be lost),

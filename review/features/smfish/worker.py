@@ -24,6 +24,7 @@ from domain.image_identity import (
 from review.persistence._io import atomic_write_text
 from util.csv_gz import glob_csvs
 from review.features.preview.controller import read_member_bytes
+from review.data.smfish_frames import spot_counts
 from review.features.smfish.controller import (
     scan_well_zip,
 )
@@ -64,20 +65,14 @@ def _process_well(
         if sm_raw is None or mk_raw is None:
             continue
         log_img = imread(io.BytesIO(sm_raw)).astype(np.float32)
-        # Deliberately NOT routed through ``review.data.mask_source.edit_frame_mask`` (tracker row E4, decided
-        # against until the user answers): this function's counts are written into the run's own per-well CSV by
-        # ``_write_counts_to_csvs``, and the Track editor's mask corrections are an overlay that must leave the run's
-        # files untouched (tracker D5: deleting the corrections file returns the original). Counting inside an
-        # edited outline would put the edited cell's spots into the CSV row of the original cell, and a created
-        # cell has no CSV row to receive a count at all. The pages meanwhile show NaN for the smFISH count of a
-        # reshaped cell (``mask_projection_compute``: counted inside the previous outline), so what this worker
-        # writes to the CSV never reaches a plot for an edited cell. This worker also has no ``ctx``, which
-        # ``edit_frame_mask`` needs to find the well's corrections.
+        # Deliberately NOT routed through ``review.data.mask_source.edit_frame_mask``: these counts are written into the
+        # run's own per-well CSV by ``_write_counts_to_csvs``, and an edit is an overlay that must leave the run's files
+        # untouched (tracker D5: deleting the corrections file returns the original). An edited cell's count is made
+        # elsewhere, in its edited outline, and held beside the corrections: the Tracking feature's mask-edit projector
+        # counts with the same ``spot_counts`` and the same threshold this run saves (tracker row M9).
         labels = imread(io.BytesIO(mk_raw))
-        hits = labels[(labels > 0) & (log_img > threshold)].astype(np.int64, copy=False)
-        present = np.unique(labels[labels > 0]).astype(np.int64, copy=False)
-        if present.size:
-            hit_counts = np.bincount(hits, minlength=int(present.max()) + 1)
+        by_label = spot_counts(log_img, labels, threshold)
+        if by_label:
             # Build the counts dict's keys via CellKey so the producer
             # side matches the consumer side (CSV lookup) byte-for-byte:
             # same well/fov/tp/nid normalisation, no possibility of drift.
@@ -87,14 +82,14 @@ def _process_well(
             # go through identical normalisation, no possibility of drift.
             fov_n = normalize_fov(key[0])
             tp_n = normalize_tp(key[1])
-            for nid in present:
+            for nid, n_spots in by_label.items():
                 k = CellKey(
                     well=normalize_well(well),
                     fov=fov_n,
                     tp=tp_n,
-                    nid=normalize_nucleus_id(int(nid)),
+                    nid=normalize_nucleus_id(nid),
                 )
-                counts[k.as_tuple()] = int(hit_counts[nid])
+                counts[k.as_tuple()] = n_spots
     return counts
 
 

@@ -7240,7 +7240,7 @@ Every "save state into the dataset folder" path lives under
 | File on disk | Module | What it holds |
 |--------------|--------|---------------|
 | `pipeline_info.json::cell_gating` | `cell_gating.py` | Cell-area + per-channel `fluor_gates` + `thresh_frac_on` + `thresh_count_on`, plus the scatter-gate inclusion state (`use_scatter_gates` + `scatter_gates`, each gate carrying its `x_col`/`y_col`) written only when that mode is on, and `fov_selection` — the sorted FOV labels every calculation is restricted to (`CellGatingState.fov_selection`, the `FOV_Pass` layer), written only while a selection is set; no key means every field. Only values that differ from their default are written, and the ThreshFracOn default is per-channel: `domain/gating_state.default_thresh_frac_on` returns 50.0 for a readout channel and 0.0 for the dataset's nuclear/segmentation channel (`pipeline_info.json::nuclear_token`, held on `ChannelState.seg_channel_token` and reached through `channel_state_controller.seg_channel_token_of`). That channel is what nuclei are *found* with, so an ON/OFF brightness cut on it has no meaning and the readout default only hid nuclei from the Image Table's "≥ ON threshold" view; the pipeline's own auto-threshold pass writes it `0` for the same reason. The block builder has to know which channel it is, or a nuclear cutoff the user deliberately raised to 50 would diff as "at default" and be dropped. `thresh_count_on` is the same shape for the *count* metrics — a separate row because a spot tally and a brightness are different scales — and needs no such channel knowledge: `default_thresh_count_on` answers -1.0 for every channel. A sidecar written without the key is not migrated; the accessor's default applies, which is the value that lets a count plot draw at all. Three call sites build this block — `persistence/cell_gating.py`, the saved-plot capture (`features/saved_plots/collect.py`) and the auto-threshold pass (`data/auto_threshold.py`) — and the latter two reconstruct it from named keys rather than editing in place, so a key neither reads is deleted on write. |
-| `pipeline_info.json::smfish_thresholds` | `smfish.py` | Per-channel smFISH spot-detection threshold (`{channel: float}`). Saved only on a successful Apply Global Threshold so the value the spinbox shows matches the spot counts baked into the per-well CSVs. Restored on dataset open and on channel-combo switch. |
+| `pipeline_info.json::smfish_thresholds` | `smfish.py` | Per-channel smFISH spot-detection threshold (`{channel: float}`). Saved only on a successful Apply Global Threshold so the value the spinbox shows matches the spot counts baked into the per-well CSVs; it is also the threshold at which the Tracking feature counts an edited cell's spots (`data/smfish_frames.saved_thresholds` is the one reader). Restored on dataset open and on channel-combo switch. |
 | `pipeline_info.json::sample_definitions` | `sample_definitions.py` (top level) | Saved selections + replicate sets / groups + well labels + notes. **Auto-saves** on edit via the registry (`autosave_to_pipeline_info`, a silent variant — no dialogs/toast, no-op without a data dir) in addition to the explicit Save button; well-label cells and the Notes box commit on `editingFinished` / focus-out (not per keystroke), discrete rep-set/group edits via `rebuild_all`. **The block written back carries the labels of wells this load cannot see.** `load_from_pipeline_info` hydrates a label only for a token in `dataset.well_paths`, which is right — a label for a well that is not here has nothing to attach to — but rebuilding the block from that pruned map alone meant opening one plate's `out/` folder, or any other load that sees a subset of the wells, and touching a single label erased every other well's label from the only place it existed. `_labels_to_write(ds, keep_absent=True)` merges the on-disk map back in: a token this dataset **holds** takes the live value including its absence, so clearing a label still deletes it, and a token it does not hold keeps whatever the file says. The file is the stash here — unlike `view_state`'s `absent_wells`, there is no session state to leak across a dataset swap. One caller passes `keep_absent=False`, through `autosave_forgetting_absent_labels`: the "Sample definitions" reset scope, which is the user asking for every label to go and would otherwise read them all back out of the file it is about to overwrite. |
 | `persistence.json::crop_region` | `crop_region.py` | The crop rectangle drawn on the Segmentation tab (`DatasetState.crop_region`, source-mask pixel tuple) **and the frames it is scoped to** (`DatasetState.crop_scope_*`, `null` per field meaning every value). Written as `{"region": [...], "scope": {...}}`; a bare four-element list is the older shape and reads as an unscoped crop. The scope is persisted because it is part of what a saved crop *means* — reloading the region without it would widen a two-well crop to the whole plate and move every number downstream, where the drag-delete's scope is deliberately transient by the opposite argument (it arms a gesture, not a stored verdict). A malformed scope resolves to un-armed rather than to a guess: an unreadable scope must widen to the documented default, never narrow to a set nobody chose. Feeds the `Crop_Pass` inclusion layer; an absent / cleared crop removes the section. |
 | `persistence.json::ratios` | `ratios.py` | User-defined ratio channels. |
@@ -17905,9 +17905,10 @@ each falling back to the well's record (`effective_mask.filename_parameters`), a
   zeroed, never replaced or dropped.
 - **Reshaped** cells (redrawn, painted, pixels taken, the `into` of a merge) have every measurement column (numeric, and not an
   identity, verdict or projected column) overwritten with the re-measured value and `mask_edited` 1. A measurement column the
-  re-measurement does not produce (an smFISH spot count, which was counted inside the previous outline) is `NaN` on that row, never
-  the old value, and when no re-measurement is possible (the raw frames are not on this machine, a setting cannot be recovered) every
-  measurement column of the cell is `NaN`; `shortfall_notes` says why, per reason, for the pages that show edited cells.
+  re-measurement does not produce is `NaN` on that row, never the old value, and when no re-measurement is possible (the raw frames
+  are not on this machine, a setting cannot be recovered) every measurement column of the cell is `NaN`; `shortfall_notes` says why,
+  per reason, for the pages that show edited cells. **The smFISH spot count is the one such column the plan fills itself** (next
+  paragraph): the run's count was made inside the previous outline, so it is never kept, and it is counted again in the new one.
 - **Created** cells (`add`, `paint` of a new label) are appended as the frame's last rows, labelled `n, n + 1, ...` for a CSV of `n`
   rows, in field, timepoint, label order, so a reload (full or narrow) gives the same row labels the scatter pools store. A row
   has `mask_edited` and `mask_created` 1, `Included` 1, the field, timepoint and file of its field-frame, every re-measured
@@ -17953,7 +17954,37 @@ called (the projector's first read of an edited well), so a caller that must sta
 leaves the store and the plan alone, for the caller that built the plan itself a moment before (`prepare`, which is `plan_for` plus dropping the
 memo entry when no edit applies any more): the plan is judged against the files it was built from, so it cannot be stale, and dropping it would
 re-measure on the thread that called `refresh_well`. Other tools that read the CSV
-directly (smFISH apply-global) never see created cells.
+directly never see created cells.
+
+**smFISH counts inside edited outlines (an overlay, like every other re-measured value).** The smFISH tab's *Apply global threshold*
+counts, inside each nucleus label of the run's own label archive, the pixels of the smFISH image above one threshold, writes the
+counts into the run's per-well CSV and records the threshold per channel in the sidecar (`pipeline_info.json::smfish_thresholds`). An
+edit never rewrites that CSV (decision D5), so the count of a reshaped or created cell is made in the **effective** outline, at the
+saved threshold, by the plan builder (`_mask_projector._build_plan`, through `_smfish_overlay.Overlay`, in the Tracking feature) and
+sits in the cell's measured record beside the other re-measured values, so `project_mask_edits` writes it with no special case: a
+redrawn cell shows the count inside its new outline, a drawn cell shows its count, and the CSV on disk keeps the run's. The pieces the
+two features share live in `review/data/smfish_frames.py` (Qt-free, in every build, imports no feature): `scan_well_zip` and
+`make_classifier` (finding a frame's smFISH image and label image in `<WELL>_out.zip`), `fov_tp_extractor` (reading the field and
+timepoint out of a member name from the sidecar), `saved_thresholds` (the one reader of the sidecar block, which
+`persistence/smfish.py` also uses) and `spot_counts`, the counting rule, which the apply-global worker calls too, so the CSV and the
+overlay count the same way. A cell's count reads only the pixels that carry its label and the smFISH image, which the pipeline writes
+from the raw frame and the top-hat alone and never from the masks; so a cell no edit touched has the same count in the edited label
+image as in the original, and the neighbours of an edit are left as the CSV counts them (only reshaped and created cells are counted;
+`tests/test_tracking_mask_smfish_overlay.py` compares both label images). The counted columns are the channels the sidecar holds a
+threshold for. With none, the column is left exactly as the run wrote it for every untouched cell and is `NaN` for edited ones (no
+threshold is guessed). A frame whose smFISH image is not in the archive, cannot be read or has another size than the label image
+gives `NaN` for that column on its edited cells, and the plan's `shortfalls` names it (`shortfall_notes` reads *The
+`<channel>_smfish_count` of A01's edited cells is not measured: the label archive holds no ... smFISH image for field 001, timepoint
+...*). A cell that could not be re-measured at all (no raw frames, an unrecoverable setting) is `NaN` in every measurement column, the
+count included: the count itself needs only the archive, but one number in an otherwise blank row would say more than the run's
+record of that cell can support. **The memo key.** The plan's signature includes `_smfish_overlay.settings_key`: the thresholds and
+how member names are read, taken from the sidecar's content, so a changed threshold counts again even when the sidecar's size and time
+did not move (the sidecar's own stat is in the key as well, since the measurement settings are in the same file).
+After *Apply global threshold* saves the threshold, its `_after_csv` calls `_count_edited_cells_then`: the wells with corrections
+(`mask_source.edited_wells`, a `stat` each) are prepared on a worker (`mask_source.prepare_edits`, which calls the registered
+`_mask_projector.prepare`; a build without Tracking registers nothing and the callback runs at once, as it always did), and only then
+does the cache refresh run on the window's thread and find the plans built. Deleting the corrections file removes the overlay with
+everything else the edits projected: the frame is the CSV's again, counts included.
 
 **Edited outlines on the image pages.** The outline a page draws and the numbers beside it describe the same cell, so every Review
 reader of a label image that draws or measures it for a page goes through `review/data/mask_source.py` (two readers do not, on purpose, named below), which stays in every build and is Qt-free:
@@ -17972,10 +18003,10 @@ track viewer. Each calls `edit_frame_mask` on the array it decoded, so a test's 
 are left alone on purpose, each with its reason written at its site: the Playground (`playground/controller.py`), whose stored mask is the
 reference its live segmentation is compared against and which the pipeline would regenerate from the raw frame, never from edits; and the
 smFISH *Apply global threshold* worker (`smfish/worker.py::_process_well`), which counts spots inside each label of the run's own archive
-and writes the counts into the run's per-well CSV. Counting inside edited outlines would put an edited cell's spots into the original
+and writes the counts into the run's per-well CSV. Routing it through the seam would write an edited cell's spots into the original
 cell's CSV row, which the rule that corrections never rewrite the run's files forbids, and a created cell has no CSV row to receive a
-count; meanwhile the projector shows the smFISH count of a reshaped cell as NaN (counted inside the previous outline), so what the worker
-writes never reaches a page for an edited cell. Outside Review, the pipeline's own end-of-run threshold pass reads the run's masks and
+count. The count of an edited cell is made where the other re-measured values are (*smFISH counts inside edited outlines*, above), so
+every page still shows it. Outside Review, the pipeline's own end-of-run threshold pass reads the run's masks and
 knows nothing of corrections. Which cell is under
 the cursor follows the edited mask everywhere, and the value read for it comes from the well's row cache, which the mask projector
 keeps in step (*Mask corrections on every page*, above).

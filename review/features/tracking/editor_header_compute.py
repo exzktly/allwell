@@ -9,6 +9,11 @@ from __future__ import annotations
 
 NOT_SAVED_PREFIX = "Not saved"
 
+#: The strip's two layouts, the header's second segmented control (key ``V``): the middle frame large with the neighbours beside
+#: it, or the three frames one size.
+LAYOUT_MODES = ("Middle large", "All equal")
+LAYOUT_TIP = ("Show the frame being edited large with the previous and next frames small beside it, or all three frames the "
+              "same size. Key: V.")
 #: The two ways the outlines are colored, in the order of the header's segmented control, with the words on each segment.
 COLOR_MODES = ("Link state", "Track")
 COLOR_TIP = ("Color the outlines by their link state (the colors in the legend) or by track: every cell of a track in the "

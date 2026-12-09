@@ -178,3 +178,44 @@ def test_the_auto_advance_switch_is_the_navigators_and_is_off_when_the_window_op
     assert page.tools.nav.auto_advance_button() is bar.auto_switch and not page.tools.nav.auto_advance
     bar.auto_switch.setChecked(True)
     assert page.tools.nav.auto_advance
+
+
+# ── the strip's layout: the middle frame large, or all three one size ─────────────────────────────────────────
+
+
+def _pane_widths(editor) -> list[int]:
+    return [part.width() for part in editor.strip()._parts]
+
+
+def test_the_layout_segments_make_the_three_frames_one_size_follow_the_v_key_and_keep_the_choice(page):
+    from review.features.tracking import editor_layout_view as lv
+
+    editor = page.editor
+    editor.resize(1368, 855)
+    editor.show()
+    page.qtbot.waitExposed(editor)
+    mode = editor.header().layout_mode()
+    try:
+        assert [mode.segmentText(i) for i in range(mode.count())] == ["Middle large", "All equal"]
+        previous, current, following = _pane_widths(editor)
+        assert current > 2 * previous and previous == following          # the middle frame large
+        mode.findChildren(QAbstractButton)[1].click()
+        assert editor.equal_frames() and lv.equal_frames_chosen() is True
+        previous, current, following = _pane_widths(editor)
+        assert previous == current == following > 0                      # all three one size
+        page.key(Qt.Key_V)
+        assert not editor.equal_frames() and mode.currentIndex() == 0 and lv.equal_frames_chosen() is False
+        assert _pane_widths(editor)[1] > 2 * _pane_widths(editor)[0]
+    finally:
+        lv.set_equal_frames_chosen(False)
+
+
+def test_an_editor_opens_in_the_layout_it_was_last_left_in(qtbot, tmp_path):
+    from review.features.tracking import editor_layout_view as lv
+
+    lv.set_equal_frames_chosen(True)
+    try:
+        page = Page(qtbot, tmp_path)
+        assert page.editor.equal_frames() and page.editor.header().layout_mode().currentIndex() == 1
+    finally:
+        lv.set_equal_frames_chosen(False)

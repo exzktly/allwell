@@ -18125,13 +18125,15 @@ click in the next pane its daughter (`strip_compute.link_cells`); both end in `_
 one the step-back flow writes and goes through the same preview and refusal.
 
 **The layout.** `TrackEditor._build` stacks, top to bottom: the **header** (`editor_header_view.EditorHeader`: the heading in the section-heading text role, a frame chip, a
-save-state chip whose words are `editor_header_compute.save_state`, the colour-mode `SegmentedControl` *Link state* / *Track* (key `T`), icon *Undo* and *Redo*
+save-state chip whose words are `editor_header_compute.save_state`, the layout `SegmentedControl` *Middle large* / *All equal* (key `V`, kept in the preference
+`tracking/editor_equal_frames` by `editor_layout_view.equal_frames_chosen`), the colour-mode `SegmentedControl` *Link state* / *Track* (key `T`), icon *Undo* and *Redo*
 (`rotate-ccw`, `rotate-cw`) and the inspector toggle); the **tool row** (`EditorTools`: two groups, *Mask* and *Links*, each tool a `mode_tool` button with its key in a `KbdHint`,
 armed drawn filled through `armedFill` in `ui/buttons.py`); the **message row** (the line saying what the active tool wants next, with *Confirm* and *Cancel* of a pending
 Merge or Swap at its right, reached by `TrackEditor.message_actions()`); the **body**, a `StripBox` and the right-hand `InspectorColumn`; and the **frame bar**
 (`editor_frame_bar_view.FrameBar`: step icons, a `StyledSlider`, the readout *frame N of M*, the *Jump to* group in one `OverflowRow`, and the *Auto-advance after link*
 `ToggleSwitch`, which the `Navigator` holds). `StripBox` places previous | middle | next from the Qt-free `strip_compute.strip_geometry`: each picture has the image's own
-aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare; the free column under the
+aspect so none is letterboxed, the three keep at least 1 : 3 : 1 and the neighbours grow toward `NEIGHBOUR_MAX` of the middle when width is spare, or, with `equal`
+(*All equal*), all three take one size, a third of the width or the height's limit if smaller; the free column under the
 previous picture holds the `LegendPanel` (the `EditorLegend`, which follows the colour mode and the peek, and the hover readout), built so it can be mounted elsewhere
 (`TrackEditor.legend_panel()`). The inspector column is `TrackEditor.inspector_slot()`: the editor attaches `editor_inspector_view.attach_inspector` there, the column takes the
 inspector's own width (280 px open, a button wide folded) and the header toggle drives the inspector's persisted open state (`tracking/editor_inspector_open`) in both

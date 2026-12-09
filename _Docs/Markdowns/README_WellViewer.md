@@ -8303,7 +8303,8 @@ works). **Link** also draws a line from the picked cell to the pointer, across i
 cell's parent. A ghost is only a picture; no other tool can pick it. The header's **Link state / Track** choice (or **T**) outlines every cell in the color
 of its track, the same in all three frames, instead of the link-state colors; the legend under the previous frame lists the colors in use, and the choice lasts until the
 window is closed. **Hold P** to see the previous frame's outlines in white on the middle frame; let go and they go. Outlines stay sharp when you zoom in, and a picked cell
-is ringed just outside its edge. The editor is available only in desk layout.
+is ringed just outside its edge. The header's **Middle large / All equal** choice (or **V**) shows the three frames the same size instead of the frame being
+edited large; the editor opens the way you last left it. The editor is available only in desk layout.
 Every cell is outlined and carries its label number, and the outline is coloured by its link state, with a legend and the state
 in words when you hover a cell:
 

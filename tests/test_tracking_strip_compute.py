@@ -135,3 +135,17 @@ def test_a_wide_image_gets_wide_pictures_of_its_own_shape():
     layout = sc.strip_geometry(1000, 300, 2.0, 20, 10)
     assert layout.previous == (0, 0, 210, 125) and layout.current == (220, 0, 560, 300) and layout.following == (790, 0, 210, 125)
     assert layout.picture_sizes(20) == ((210, 105), (560, 280), (210, 105))   # every one twice as wide as it is tall
+
+
+def test_all_equal_lays_the_three_frames_out_one_size_bound_by_the_width():
+    layout = sc.strip_geometry(1048, 700, 1.0, 28, 8, equal=True)
+    # (1048 - 16) / 3 = 344, smaller than the 672 the height would allow: every pane 344 wide, its picture 344 square.
+    assert layout.previous == (0, 0, 344, 372) and layout.current == (352, 0, 344, 372) and layout.following == (704, 0, 344, 372)
+    assert layout.legend == (0, 380, 344, 320)
+    assert layout.picture_sizes(28) == ((344, 344), (344, 344), (344, 344))
+
+
+def test_all_equal_in_a_short_strip_is_bound_by_the_height_and_still_one_size():
+    layout = sc.strip_geometry(1336, 300, 1.0, 28, 8, equal=True)
+    # 272 tall is smaller than (1336 - 16) / 3 = 440: three 272 squares, left-aligned.
+    assert layout.previous == (0, 0, 272, 300) and layout.current == (280, 0, 272, 300) and layout.following == (560, 0, 272, 300)

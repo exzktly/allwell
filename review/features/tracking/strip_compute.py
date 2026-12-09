@@ -343,16 +343,19 @@ class StripLayout:
         return tuple((r[2], r[3] - extra) for r in (self.previous, self.current, self.following))
 
 
-def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int) -> StripLayout:
+def strip_geometry(width: int, height: int, aspect: float, extra: int, gap: int, equal: bool = False) -> StripLayout:
     """Lay out previous | current | next in a strip *width* x *height* so each picture area is the shape of the image (*aspect*,
     its width over its height) and nothing is left over inside it. *extra* is the height above a picture (its caption) and
     *gap* the space between panes. The middle frame is as large as the height allows, else as the width allows with the
-    neighbours a third of it; with width to spare the neighbours grow to at most :data:`NEIGHBOUR_MAX` of it. The neighbours
-    and the middle frame are top-aligned, and the column under the previous pane is returned for the legend."""
+    neighbours a third of it; with width to spare the neighbours grow to at most :data:`NEIGHBOUR_MAX` of it. With *equal*
+    the three are one size instead: each a third of the width, or as large as the height allows when that is smaller. The
+    neighbours and the middle frame are top-aligned, and the column under the previous pane is returned for the legend."""
     aspect = aspect if aspect > 0 else 1.0
     room_h = max(height - extra, 1)
     full = room_h * aspect
-    if full * (1 + 2 * NEIGHBOUR_MIN) + 2 * gap <= width:
+    if equal:
+        middle = side = max(min((width - 2 * gap) / 3, full), 1)
+    elif full * (1 + 2 * NEIGHBOUR_MIN) + 2 * gap <= width:
         middle = full
         side = min((width - middle - 2 * gap) / 2, middle * NEIGHBOUR_MAX)
         side = max(side, middle * NEIGHBOUR_MIN)

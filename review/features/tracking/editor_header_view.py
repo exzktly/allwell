@@ -2,8 +2,8 @@
 toggle for the inspector's column.
 
 One row above the tools. The heading is the section-heading text role; the frame chip names the frame on show and the save
-chip says how many edits this window has saved (``editor_header_compute``); the segmented control is the colour mode (key
-``T``); Undo and Redo are icon buttons (keys Ctrl+Z, Ctrl+Y) whose tooltips carry the key; the last button shows or hides the
+chip says how many edits this window has saved (``editor_header_compute``); the first segmented control is the strip's layout
+(key ``V``: the middle frame large, or all three one size), the second the colour mode (key ``T``); Undo and Redo are icon buttons (keys Ctrl+Z, Ctrl+Y) whose tooltips carry the key; the last button shows or hides the
 right-hand column the cell inspector is added to. The editor owns the behaviour; the header is the surface and emits.
 """
 
@@ -20,6 +20,7 @@ from widgets.status_chip import StatusChip
 
 HEADER_NAME = "TrackEditorHeader"
 COLOR_MODE_NAME = "TrackEditorColorMode"
+LAYOUT_MODE_NAME = "TrackEditorLayoutMode"
 UNDO_NAME, REDO_NAME = "TrackEditorUndo", "TrackEditorRedo"
 INSPECTOR_TOGGLE_NAME = "TrackEditorHeaderInspectorToggle"
 INSPECTOR_TIP = "Show or hide the column on the right, where the cell inspector goes."
@@ -29,6 +30,7 @@ class EditorHeader(QWidget):
     """See the module docstring."""
 
     colorByTrackChanged = Signal(bool)
+    equalFramesChanged = Signal(bool)
     inspectorToggled = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -44,6 +46,13 @@ class EditorHeader(QWidget):
         lay.addWidget(self._frame)
         lay.addWidget(self._save)
         lay.addStretch(1)
+        self._layout_mode = SegmentedControl(self)
+        self._layout_mode.setObjectName(LAYOUT_MODE_NAME)
+        for words in hc.LAYOUT_MODES:
+            self._layout_mode.addSegment(words)
+        self._layout_mode.setToolTip(hc.LAYOUT_TIP)
+        self._layout_mode.currentChanged.connect(lambda index: self.equalFramesChanged.emit(index == 1))
+        lay.addWidget(KbdHint.attach(self._layout_mode, "V"))
         self._mode = SegmentedControl(self)
         self._mode.setObjectName(COLOR_MODE_NAME)
         for words in hc.COLOR_MODES:
@@ -84,6 +93,12 @@ class EditorHeader(QWidget):
         self._mode.setCurrentIndex(1 if on else 0)
         self._mode.blockSignals(False)
 
+    def set_equal_frames(self, on: bool) -> None:
+        """Show the layout control in the state the strip is in (without emitting)."""
+        self._layout_mode.blockSignals(True)
+        self._layout_mode.setCurrentIndex(1 if on else 0)
+        self._layout_mode.blockSignals(False)
+
     def set_inspector_shown(self, shown: bool) -> None:
         """Show the toggle in the state the column is in (without emitting)."""
         self._toggle.blockSignals(True)
@@ -104,6 +119,9 @@ class EditorHeader(QWidget):
 
     def save_tone(self) -> str:
         return self._save.tone()
+
+    def layout_mode(self) -> SegmentedControl:
+        return self._layout_mode
 
     def color_mode(self) -> SegmentedControl:
         return self._mode

@@ -4,7 +4,9 @@ A box layout cannot give a picture the shape of its image: a view stretches to t
 fitted inside it, which left a gutter of the canvas color either side of every frame. :class:`StripBox` places its four
 children itself from :func:`strip_compute.strip_geometry`, which is worked out with no widget: the middle frame as large as the
 height allows (else the width), the two neighbours beside it, top-aligned, and the free column under the previous pane for the
-legend. The picture area of each pane is then the image's own shape, within the few pixels ``fitInView`` leaves free.
+legend. The picture area of each pane is then the image's own shape, within the few pixels ``fitInView`` leaves free. The
+header's layout control (key ``V``) switches the strip to three frames of one size and back; the choice is a preference,
+``tracking/editor_equal_frames`` (``core.app_settings``), so the editor opens the way it was last left.
 
 Captions come first: a long caption wraps, so the strip asks each pane how tall its caption is at the width the first pass gave
 it, takes the tallest, and places the panes again so every picture starts on one line.
@@ -18,6 +20,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import QFrame, QLabel, QVBoxLayout, QWidget
 
+from core import app_settings as settings
 from review.features.tracking import strip_compute
 from ui import metrics, theme
 
@@ -25,6 +28,17 @@ STRIP_NAME = "TrackEditorStrip"
 LEGEND_PANEL_NAME = "TrackEditorLegendPanel"
 INSPECTOR_COLUMN_NAME = "TrackEditorInspectorColumn"
 INSPECTOR_SLOT_NAME = "TrackEditorInspectorSlot"
+#: The preference that keeps the strip's layout: ``True`` for three frames of one size.
+EQUAL_FRAMES_KEY = "tracking/editor_equal_frames"
+
+
+def equal_frames_chosen() -> bool:
+    """Whether the strip was last left with its three frames one size (the default is the middle frame large)."""
+    return str(settings.app_settings().value(EQUAL_FRAMES_KEY, False)).lower() in ("true", "1")
+
+
+def set_equal_frames_chosen(on: bool) -> None:
+    settings.app_settings().setValue(EQUAL_FRAMES_KEY, bool(on))
 
 
 class MiddleFrame(QWidget):
@@ -80,7 +94,17 @@ class StripBox(QWidget):
             part.setParent(self)
         self._aspect = 1.0
         self._extra = 0
+        self._equal = False
         self._placing = False
+
+    def set_equal(self, on: bool) -> None:
+        """Lay the three frames out one size (``True``) or the middle frame large (``False``)."""
+        if bool(on) != self._equal:
+            self._equal = bool(on)
+            self._place()
+
+    def is_equal(self) -> bool:
+        return self._equal
 
     def set_aspect(self, aspect: float) -> None:
         """The image's width over its height (``1.0`` with no image): the pictures take this shape."""
@@ -116,11 +140,12 @@ class StripBox(QWidget):
         self._placing = True
         try:
             gap, line = theme.Spacing.sm, self.fontMetrics().lineSpacing()
-            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, line + theme.Spacing.xs, gap)
+            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, line + theme.Spacing.xs, gap,
+                                                  self._equal)
             rects = (layout.previous, layout.current, layout.following)
             tallest = max([line, *(part.caption_height_for(rect[2]) for part, rect in zip(self._parts, rects))])
             self._extra = tallest + theme.Spacing.xs
-            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, self._extra, gap)
+            layout = strip_compute.strip_geometry(self.width(), self.height(), self._aspect, self._extra, gap, self._equal)
             for part, rect in zip(self._parts, (layout.previous, layout.current, layout.following)):
                 part.set_caption_height(tallest)
                 part.setGeometry(*rect)

@@ -54,7 +54,14 @@ from review.features.tracking._roundtrip_controller import pick_target
 from review.features.tracking.editor_strip_view import NeighbourPane
 from review.features.tracking.editor_tools_view import EditorTools
 from review.features.tracking import link_state_compute as states
-from review.features.tracking.editor_layout_view import InspectorColumn, LegendPanel, MiddleFrame, StripBox
+from review.features.tracking.editor_layout_view import (
+    InspectorColumn,
+    LegendPanel,
+    MiddleFrame,
+    StripBox,
+    equal_frames_chosen,
+    set_equal_frames_chosen,
+)
 from review.features.tracking.editor_frame_bar_view import FrameBar
 from review.features.tracking.editor_header_view import EditorHeader
 from review.features.tracking.editor_inspector_view import attach_inspector
@@ -95,9 +102,10 @@ GREY_PERCENTILES = (1.0, 99.9)
 _Z_FOCUS = 19.0
 #: One wheel notch zooms by this factor.
 ZOOM_STEP = 1.25
-#: The keys of the two display modes (neither is a tool's key, Undo's or Redo's): hold ``PEEK_KEY`` to lay the previous frame's
-#: outlines over the middle frame, press ``COLOUR_KEY`` to colour the outlines by track and back.
-PEEK_KEY, COLOUR_KEY = Qt.Key_P, Qt.Key_T
+#: The keys of the display modes (none is a tool's key, Undo's or Redo's): hold ``PEEK_KEY`` to lay the previous frame's
+#: outlines over the middle frame, press ``COLOUR_KEY`` to colour the outlines by track and back, press ``LAYOUT_KEY`` to show the
+#: three frames one size and back.
+PEEK_KEY, COLOUR_KEY, LAYOUT_KEY = Qt.Key_P, Qt.Key_T, Qt.Key_V
 #: The z of the onion skin and of the lost cells' ghosts: above the picture and the outlines, below the focus outline.
 _Z_ONION, _Z_GHOST, _Z_GHOST_HIT = 17.0, 18.0, 18.5
 #: Object name of the rubber band drawn over the window.
@@ -141,6 +149,7 @@ class _Canvas(QGraphicsView):
     moved = Signal(QPoint)                   # the pointer moved over the viewport (its position in the viewport)
     peek = Signal(bool)                      # PEEK_KEY went down (True) or up (False)
     colourToggled = Signal()                 # COLOUR_KEY was pressed
+    layoutToggled = Signal()                 # LAYOUT_KEY was pressed
 
     def __init__(self, scene: QGraphicsScene, parent=None) -> None:
         super().__init__(scene, parent)
@@ -236,10 +245,12 @@ class _Canvas(QGraphicsView):
         super().mouseDoubleClickEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 — Qt naming
-        if not event.modifiers() and event.key() in (PEEK_KEY, COLOUR_KEY):
+        if not event.modifiers() and event.key() in (PEEK_KEY, COLOUR_KEY, LAYOUT_KEY):
             if not event.isAutoRepeat():
                 if event.key() == PEEK_KEY:
                     self.peek.emit(True)
+                elif event.key() == LAYOUT_KEY:
+                    self.layoutToggled.emit()
                 else:
                     self.colourToggled.emit()
             event.accept()
@@ -373,6 +384,7 @@ class TrackEditor(QDialog):
         lay.setSpacing(theme.Spacing.xs)
         self._header = EditorHeader(self)
         self._header.colorByTrackChanged.connect(self.set_colour_by_track)
+        self._header.equalFramesChanged.connect(self.set_equal_frames)
         self._header.inspectorToggled.connect(self._on_inspector_toggle)
         lay.addWidget(self._header)
         # The tools' buttons (editor_tools_view), and under them the line that says what the active tool wants next, with the
@@ -435,6 +447,7 @@ class TrackEditor(QDialog):
         body = QHBoxLayout()
         body.setSpacing(theme.Spacing.sm)
         body.addWidget(self._strip, 1)
+        self.set_equal_frames(equal_frames_chosen())
         self._inspector = InspectorColumn(self)
         body.addWidget(self._inspector)
         lay.addLayout(body, 1)
@@ -442,6 +455,7 @@ class TrackEditor(QDialog):
         self._canvas.viewChanged.connect(self._sample)
         self._canvas.peek.connect(self.set_peek)
         self._canvas.colourToggled.connect(lambda: self.set_colour_by_track(not self._by_track))
+        self._canvas.layoutToggled.connect(lambda: self.set_equal_frames(not self._strip.is_equal()))
         self._canvas.moved.connect(lambda point: self._rubber_pointer("current", self._canvas, point))
         for side, pane in self._panes.items():
             pane.view().resized.connect(self._follow_strip)
@@ -821,6 +835,17 @@ class TrackEditor(QDialog):
             return (overlay_compute.track_states(mask, timepoint, tracks),
                     overlay_compute.ink_function(theme.Colors.trace, theme.Colors.cell_outline))
         return editor_compute.cell_states(mask, self.fov, timepoint, self._link_states, self._bounds), link_ink
+
+    def equal_frames(self) -> bool:
+        return self._strip.is_equal()
+
+    def set_equal_frames(self, on: bool) -> None:
+        """Show the three frames one size (``True``) or the middle frame large (``False``); the choice is kept for the next
+        time the editor opens."""
+        on = bool(on)
+        self._header.set_equal_frames(on)
+        self._strip.set_equal(on)
+        set_equal_frames_chosen(on)
 
     def colour_by_track(self) -> bool:
         return self._by_track

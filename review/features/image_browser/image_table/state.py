@@ -405,7 +405,7 @@ class TableSpec:
     # ``spec_to_state_fields`` overrides the axes with the virtual well_row/well_col
     # dims regardless of what roots/channels sit in the zones.
     plate: bool = False
-    # Plate mode turned on its side (Table ▾ → Transpose): plate columns (1–12) down
+    # Plate mode turned on its side (Layout ▾ → Transpose): plate columns (1–12) down
     # the rows and plate rows (A–H) across. Only read in Plate mode.
     plate_transposed: bool = False
     filters: dict[str, set] = field(default_factory=dict)

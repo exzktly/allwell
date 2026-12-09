@@ -8653,7 +8653,7 @@ channel for every well).
   sentence in all five places, beside the one about a scale bar that would not
   fit, and the two always appear together: a line naming one and staying quiet
   about the other would read as a full account of what is wrong with the file.
-- **Action strip** — **Generate** · **Table ▾** (*Reset table layout*, back to
+- **Action strip** — **Generate** · **Layout ▾** (*Reset table layout*, back to
   defaults; *Clear rendered images*, which keeps the layout so Generate re-renders
   in one click; *Transpose rows and columns*, which swaps what runs down the rows
   with what runs across — each axis moves whole, with its channels and its

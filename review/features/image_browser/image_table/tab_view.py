@@ -344,7 +344,9 @@ def build_image_table_tab(ctx, parent: QWidget) -> None:
     # "Reset table" returns the builder to defaults (no roots/channels, 2×3) but
     # leaves the rendered images. "Clear images" wipes only the rendered grid,
     # keeping the layout so a re-Generate is one click away.
-    table_btn = _menu_button(action_row, "Table",
+    # Named "Layout", not "Table": the Output switch directly above already
+    # offers "Table" as a choice, and one word on a page means one thing.
+    table_btn = _menu_button(action_row, "Layout",
                              tooltip="Reset the layout, clear the images, or transpose the table")
     tmenu = table_btn.menu()
     owned_action(tmenu, "Reset table layout").triggered.connect(

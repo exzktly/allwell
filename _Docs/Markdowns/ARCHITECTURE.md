@@ -3161,7 +3161,7 @@ than on the page.
 builder shelf and an action strip directly above the images, because the strip's
 crop and ON-threshold controls act on the images below them and belong beside
 them. The strip is consolidated *in place* to one row — `Reset table`,
-`Clear images` and *Transpose rows and columns* are one `Table ▾` menu (the
+`Clear images` and *Transpose rows and columns* are one `Layout ▾` menu (the
 transpose is `builder_view.builder_transpose` over the Qt-free
 `state.transpose_spec`, which swaps the builder spec's two `Axis` objects whole,
 or in Plate mode flips `TableSpec.plate_transposed` so the plate's columns run

@@ -157,6 +157,21 @@ def track_window(crops, valids, lo: float = 1.0, hi: float = 99.9) -> tuple[floa
     return float(low), float(high)
 
 
+def track_extent(crops, valids) -> tuple[float, float] | None:
+    """The least and greatest valid pixel of every loaded frame together, or ``None`` when nothing is loaded: what the
+    brightness slider's track spans (design tracker P3)."""
+    lows, highs = [], []
+    for crop, valid in zip(crops, valids):
+        if crop is None or valid is None:
+            continue
+        pixels = np.asarray(crop, dtype="float64")[np.asarray(valid, dtype=bool)]
+        pixels = pixels[np.isfinite(pixels)]
+        if pixels.size:
+            lows.append(float(pixels.min()))
+            highs.append(float(pixels.max()))
+    return (min(lows), max(highs)) if lows else None
+
+
 def load_order(n: int, start: int, skip=()) -> list[int]:
     """The order frames are read in: *start*, then alternately later and earlier, ``start, start + 1, start - 1,
     start + 2, ...``, leaving out indices outside ``0..n-1`` and those in *skip* (a gap has nothing to read)."""

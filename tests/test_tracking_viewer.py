@@ -592,6 +592,33 @@ def test_a_typed_range_replaces_the_track_s_and_auto_returns_to_it(qtbot, tmp_pa
     assert viewer.display_range() == auto and viewer._lo_edit.text() == f"{auto[0]:.0f}"
 
 
+def test_dragging_the_brightness_slider_redraws_the_track_with_the_dragged_range(qtbot, tmp_path, composed):
+    """Design tracker P3: the range is two handles along the track's own pixels, and a drag redraws every frame with
+    it as the handle moves, filling the fields below."""
+    from PySide6.QtCore import QPoint, Qt
+
+    from review.features.tracking import film_compute
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    loaded = [v for v in viewer._loaded.values() if v.crop is not None]
+    extent = film_compute.track_extent([v.crop for v in loaded], [v.valid for v in loaded])
+    slider = viewer._range
+    assert slider.isEnabled() and slider.extent() == extent and slider.values() == viewer.display_range()
+
+    left, right = slider._track()
+    composed.clear()
+    qtbot.mousePress(slider, Qt.LeftButton, pos=QPoint(round(right), slider.height() // 2))
+    qtbot.mouseMove(slider, QPoint(round((left + right) / 2), slider.height() // 2))
+    window = viewer.display_range()
+    assert window[1] == slider.values()[1] < extent[1]                  # the high limit moved to the middle
+    drawn = composed.of(viewer)
+    last = drawn[-len(loaded):]                                         # the press redrew once, the move again
+    assert len(drawn) >= 2 * len(loaded) and all(c[2] == window for c in last)   # every frame redrawn with it, live
+    assert viewer._hi_edit.text() == f"{window[1]:.0f}"
+    qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round((left + right) / 2), slider.height() // 2))
+
+
 # ── the refresh after an edit ───────────────────────────────────────────────────────────────────────────────
 
 

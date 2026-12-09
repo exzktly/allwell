@@ -8252,7 +8252,8 @@ The viewer is in the inspector's **Detail** tab. It answers one question: *is th
 track's own images, cut to one square window centred on the cell, with the nucleus outlined; the window is the same size at
 every timepoint (so the cell does not seem to grow or shrink), and the display range is one pair of numbers for the whole
 track (so a cell that gets brighter looks brighter). **Channel** and **Source** (*Raw*, or *Corrected*, the pipeline's
-top-hat output) choose the picture, **min** and **max** type a display range and **Auto** returns to the track's own. A
+top-hat output) choose the picture. The brightness slider spans the track's own pixels: drag either end and every frame
+is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. A
 scrubber with step-back, play and step-forward buttons moves through the track, and a filmstrip shows every frame of it;
 a timepoint in which the track has no cell is a named placeholder, never a black square. Under the filmstrip, a track that
 has a parent or daughters shows a card for each (`Parent #<id>`, `Daughter #<id>`); pressing a card focuses that track, and the

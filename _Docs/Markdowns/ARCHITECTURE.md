@@ -17807,7 +17807,7 @@ the viewer on it; the focus is held across a refresh as a cell address and never
 well-wide in field order and a cut in one field renumbers the next.
 
 **The track viewer** (`viewer_view.py`, in the inspector's Detail tab) shows a track's own images over time: a scrubber, a
-filmstrip, one square window centred on the cell's centroid, one display range for the whole track, the parent and daughters as
+filmstrip, one square window centred on the cell's centroid, one display range for the whole track (set by a `RangeSlider` over the loaded frames' pixels, `film_compute.track_extent`, or typed), the parent and daughters as
 cards, and gap placeholders. Frames are read through `review.data.frame_load` off the GUI thread into a bounded cache, with a
 request counter so that a second click abandons the first load. *Open in Segmentation* goes through the `image_browser.show_cell`
 service and is built only when that service exists; Scatter's cell viewer shows a *Show track* button through

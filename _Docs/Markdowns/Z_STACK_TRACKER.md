@@ -1391,6 +1391,10 @@ review (§6.11). All were put to the user on 2026-12-10, each with its alternati
 
 - *Each plane separately*, and plane as a plot variable (the `deferred` rows of §7, with the decisions of §8a
   made for them).
+- A depth profile in *Whole volume*: each cell keeps its one row, and its per-plane values are written to a
+  separate table. Raised and deferred by the user on 2026-12-10. One thing was decided before the deferral: a
+  switch on the Z stack card, on by default. What is measured per plane, and what Review offers from it, were
+  not decided.
 - Z handling per channel.
 - Z as an Image Table row or column dimension, and a movie through Z.
 - A plane choice on cell tiles.

@@ -56,6 +56,33 @@ def test_phone_unit_is_the_short_side_over_390(w, h, expected):
     assert phone_layout.phone_unit(w, h) == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("w,h,expected", [
+    (1280, 720, 1.0),            # a 16:9 tablet at 150 %: a point is a logical pixel, not 720 / 390 = 1.85 of them
+    (720, 1280, 1.0),            # upright, the same
+    (1280, 800, 800 / 768),      # 16:10
+    (1920, 1080, 1080 / 768),    # 16:9 at 100 %: an iPad's 768 pt across
+    (1500, 1000, 1000 / 768),    # 3:2, a Surface's shape
+    (2532, 1170, 1170 / 390),    # a 19.5:9 phone sideways still takes 390
+    (1080, 2160, 1080 / 390),    # an 18:9 phone, the squarest phone shape still made
+    (1080, 2000, 1080 / 390),    # a phone less a viewer's toolbar strip
+])
+def test_a_screen_of_no_phone_s_shape_is_sized_as_a_tablet(w, h, expected):
+    """Wrong implementation: a phone's 390 pt for every screen that is not a foldable's, which drew a 1280 × 720
+    tablet's touch targets 101 px tall and laid Analyze ▸ Progress's counts and plate over its colour key."""
+    assert phone_layout.phone_unit(w, h) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("w,h", [(1280, 720), (1280, 800), (1920, 1080), (1500, 1000), (2340, 1080)])
+def test_the_sideways_controls_sheet_leaves_the_plot_most_of_the_screen(w, h):
+    """The sideways Controls / Detail sheet is ``LANDSCAPE_SHEET_PT`` phone points wide. Sized as a phone, a 1280 ×
+    720 tablet's sheet was 720 px, more than half the screen, and hid two of Distribution's three plots. Wrong
+    implementation: any unit that makes a tablet's point bigger than
+    a phone's share of it — the phone unit did, at 1.85 px."""
+    from ui.phone_shell import LANDSCAPE_SHEET_PT
+    sheet = round(LANDSCAPE_SHEET_PT * phone_layout.phone_unit(w, h))
+    assert sheet <= 0.5 * w, f"{w}×{h}: the sheet is {sheet} px of {w}"
+
+
 def test_type_scale_puts_body_text_at_15_points_times_the_size():
     u = 1080 / 390
     assert phone_layout.type_scale(u, "M", 13) * 13 == pytest.approx(15 * u)
@@ -2564,6 +2591,43 @@ def test_a_page_s_status_row_joins_the_strip_while_its_page_shows_and_goes_home_
         assert row.parentWidget() is shell._strip
         shell._adapt_strip(row, False)                # leaving phone layout
         assert row.parentWidget() is page and page_lay.indexOf(row) == 1
+    finally:
+        phone_layout.set_on(False)
+
+
+def test_a_strip_row_its_page_has_taken_back_is_not_taken_again(qapp, app_sheet):
+    """Leaving phone layout, Analyze's phone view puts its run row back in the desk form before the shell gives its
+    lent strip row back. Wrong implementation: a give-back that moves the row to where it was lent from whatever its
+    parent is now, which took the run controls out of the desk form and left them at the foot of the pane."""
+    from PySide6.QtWidgets import QPushButton
+
+    from core import phone_layout
+    from widgets import form_registry
+
+    win = _window()
+    QVBoxLayout(win)
+    shell = _shell(win)
+    page = QWidget(win)
+    page_lay = QVBoxLayout(page)
+    page_lay.addWidget(QLabel("form", page))
+    row = QWidget(page)
+    QVBoxLayout(row).addWidget(QPushButton("Run pipeline", row))
+    form_registry.declare(row, "strip")
+    page_lay.addWidget(row)
+    desk_home = QWidget(win)
+    desk_lay = QVBoxLayout(desk_home)
+    win.layout().addWidget(page)
+    win.layout().addWidget(desk_home)
+    _pump(qapp)
+    phone_layout.set_on(True)
+    try:
+        shell._place_page_controls(landscape=False)
+        shell._lend_strip_row(True)
+        assert row.parentWidget() is shell._strip
+        desk_lay.addWidget(row)                       # its page takes it home first
+        shell._adapt_strip(row, False)                # then the shell leaves phone layout
+        assert row.parentWidget() is desk_home, "the give-back took the row out of the place its page put it"
+        assert shell._strip_row is None
     finally:
         phone_layout.set_on(False)
 

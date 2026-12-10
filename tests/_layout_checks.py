@@ -33,6 +33,7 @@ fires at the desk is a false alarm or a desk defect, and either way gets looked 
 
 from __future__ import annotations
 
+import html
 import re
 from typing import NamedTuple
 
@@ -40,7 +41,7 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
     QAbstractButton, QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QComboBox, QHeaderView, QLabel,
-    QLineEdit, QScrollArea, QSlider, QStyle, QStyleOptionComboBox, QStyleOptionFrame, QWidget,
+    QLineEdit, QScrollArea, QSizePolicy, QSlider, QStyle, QStyleOptionComboBox, QStyleOptionFrame, QWidget,
 )
 
 from review.core.tick_fit import neighbours_apart, run_together
@@ -68,6 +69,22 @@ def _plain(text: str) -> str:
     """The text as drawn: markup removed and ``&&`` read as ``&``, a single ``&`` dropped."""
     text = re.sub(r"<[^>]+>", "", text or "")
     return text.replace("&&", "\0").replace("&", "").replace("\0", "&")
+
+
+def _rich_plain(text: str) -> str:
+    """A rich-text label's text as drawn: line breaks kept, other markup removed and entities read as the characters
+    they stand for. A message written through ``html.escape`` (a notice's) carries ``&#x27;`` for each apostrophe, and
+    measured as six characters each the Statistics notice read a line longer than it draws."""
+    text = re.sub(r"<br\s*/?>", "\n", text or "", flags=re.I)
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+def _label_text(label: QLabel) -> str:
+    """The text a label to be measured draws: rich text as :func:`_rich_plain` reads it, plain text as :func:`_plain`."""
+    fmt = label.textFormat()
+    if fmt == Qt.RichText or (fmt == Qt.AutoText and re.search(r"<[A-Za-z/][^>]*>", label.text() or "")):
+        return _rich_plain(label.text())
+    return _plain(label.text())
 
 
 def _drawn(label: QLabel) -> str:
@@ -126,7 +143,7 @@ def clipped_text(window: QWidget) -> list[Finding]:
             if _elides_on_purpose(w):
                 continue
             if isinstance(w, QLabel) and w.text() and not w.pixmap():
-                text = _plain(w.text())
+                text = _label_text(w)
                 if not text.strip():
                     continue
                 fm, room = QFontMetrics(w.font()), w.contentsRect()
@@ -957,6 +974,88 @@ def squeezed_chrome(window: QWidget) -> list[Finding]:
     return found
 
 
+#: Pixels a widget may fall under its least size before :func:`laid_out_under_least` counts it: layout rounding.
+UNDER_LEAST_SLACK_PX = 4
+
+
+def _least_size(w: QWidget) -> tuple[int, int]:
+    """The least width and height a layout promises *w*: its explicit minimum where set, else its minimum size hint
+    (none along an axis whose policy is ``Ignored``), and never more than its maximum, which a page sets to cap a
+    widget on purpose (Progress caps its plate)."""
+    pol = w.sizePolicy()
+    hint = w.minimumSizeHint()
+    mw = w.minimumWidth() or (0 if pol.horizontalPolicy() == QSizePolicy.Ignored else hint.width())
+    mh = w.minimumHeight() or (0 if pol.verticalPolicy() == QSizePolicy.Ignored else hint.height())
+    return min(mw, w.maximumWidth()), min(mh, w.maximumHeight())
+
+
+def _under_least(w: QWidget) -> tuple[int, int]:
+    mw, mh = _least_size(w)
+    return mw - w.width(), mh - w.height()
+
+
+def laid_out_under_least(window: QWidget) -> list[Finding]:
+    """A widget its parent's layout gave less room than its least size: what does not fit is drawn on top of what
+    lies beside it, or cut. Qt does this whenever a page's least size is more than the window has — a layout never
+    scrolls — and nothing else here sees it: the text is not past an edge, no scroll area is involved, and every
+    widget is "visible". Found on a 16:9 tablet in phone layout, where Analyze ▸ Progress drew its counts and plate
+    under its colour key with every other check silent.
+
+    One finding per squeezed branch, at its outermost widget, naming the deepest squeezed widgets inside it — usually
+    what holds the branch's minimum up. Widgets placed by a splitter or a scroll area, not a layout, are not judged
+    themselves; what their layouts place inside them is."""
+    found: list[Finding] = []
+
+    def squeezed(c: QWidget) -> bool:
+        dw, dh = _under_least(c)
+        return dw > UNDER_LEAST_SLACK_PX or dh > UNDER_LEAST_SLACK_PX
+
+    def managed(c: QWidget) -> bool:
+        p = c.parentWidget()
+        lay = p.layout() if p is not None else None
+        return lay is not None and lay.indexOf(c) >= 0
+
+    def shown(c) -> bool:
+        return (isinstance(c, QWidget) and not c.isWindow() and c.isVisibleTo(window)
+                and c.width() > 0 and c.height() > 0)
+
+    def deepest(top: QWidget) -> list[QWidget]:
+        out = []
+
+        def walk(w: QWidget) -> bool:
+            any_inside = False
+            for c in w.children():
+                if shown(c) and walk(c):
+                    any_inside = True
+            if any_inside:
+                return True
+            if w is not top and managed(w) and squeezed(w):
+                out.append(w)
+                return True
+            return False
+
+        walk(top)
+        return out
+
+    def walk(w: QWidget) -> None:
+        for c in w.children():
+            if not shown(c):
+                continue
+            if managed(c) and squeezed(c):
+                mw, mh = _least_size(c)
+                inner = deepest(c)
+                detail = f"{c.width()}×{c.height()} px of the {mw}×{mh} its content needs"
+                if inner:
+                    detail += "; inside: " + ", ".join(
+                        f"{_name(i)} {i.height()} of {_least_size(i)[1]} px tall" for i in inner[:3])
+                found.append(Finding("under least", _name(c), detail))
+                continue                    # its own descendants are this one finding
+            walk(c)
+
+    walk(window)
+    return found
+
+
 #: Pressable controls a thumb must be able to hit: each is measured, at the size it is drawn, against the touch floor.
 _PRESSABLE = (QAbstractButton, QComboBox, QAbstractSpinBox, QSlider, QLineEdit)
 
@@ -1031,7 +1130,8 @@ def _pressed_by_its_row(w: QWidget) -> bool:
 
 CHECKS = (clipped_text, clipped_fields, clipped_scroll_content, cut_off_controls, off_window, figure_text_outside, figure_text_overlap,
           figure_tick_overlap, figure_missing_glyphs, figure_layout_collapsed, figure_axes_squeezed, scroll_slivers, wide_tables, double_carets,
-          one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, squeezed_chrome, *SPEC_CHECKS)
+          one_primary, labels_outside_controls, no_empty_band, wrapped_buttons, squeezed_chrome, laid_out_under_least,
+          *SPEC_CHECKS)
 
 #: The design language's checks: a finding of one of these is held by ``DESIGN_PENDING`` in
 #: ``tests/test_every_page_renders.py`` until its tracker row converts the page.

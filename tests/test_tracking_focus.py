@@ -425,7 +425,7 @@ def test_restoring_the_table_view_shows_the_table_not_the_figure(qtbot, tmp_path
     ctx, st = _show(qtbot, tmp_path, "A01")
     apply_tracking(ctx, TrackingState(view="table").to_config())
     qtbot.waitUntil(lambda: st.bridge is None and st.data is not None, timeout=10000)
-    assert ctx.widgets.get("_tr_card").parentWidget().currentWidget() is ctx.widgets.get("_tr_table")
+    assert ctx.widgets.get("_tr_card_scroll").parentWidget().currentWidget() is ctx.widgets.get("_tr_table")
 
 
 def test_a_restored_focus_that_names_no_track_is_cleared_when_the_collection_lands_and_the_user_is_told(

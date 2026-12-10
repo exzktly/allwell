@@ -75,3 +75,27 @@ def test_the_site_detail_rows_say_what_was_subtracted(modes, brightness, signal)
     fig = Figure()
     renderer.render_site_detail(fig, [(("A1", 0, 0), frame)], channel="GFP", backgrounds=modes)
     assert [ax.get_ylabel() for ax in fig.axes] == ["Cell count", "Confluence", brightness, signal]
+
+
+def test_a_site_detail_label_wrapped_in_a_narrow_column_stays_on_the_figure():
+    """In the desk's 344 px site detail the fourth row's label wrapped to four lines and started 6 px left of the
+    figure. ``figure_fit.keep_labels_on_figure`` widened the figure's left margin each draw, and the grid, given a
+    ``left`` of its own, ignored it. Wrong implementation: a grid that places
+    its rows by its own margins."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from review.core.figure_fit import keep_ticks_apart
+
+    frame = pd.DataFrame({"timepoint": ["T0", "T1"], "time_h": [0.0, 5.0], "state": ["measured", "measured"],
+                          "n": [2, 4], "c": [0.2, 0.4], "brightness_GFP": [11.0, 11.0],
+                          "signal_GFP": [200.0, 400.0]})
+    fig = Figure(figsize=(3.18, 3.17), dpi=100)
+    canvas = FigureCanvasAgg(fig)
+    keep_ticks_apart(canvas)
+    renderer.render_site_detail(fig, [(("A01", 1, 0), frame)], channel="GFP", backgrounds=[bc.NONE])
+    for _ in range(6):
+        canvas.draw()
+    r = canvas.get_renderer()
+    lefts = {ax.get_ylabel(): ax.yaxis.label.get_window_extent(r).x0 for ax in fig.axes}
+    assert all(x >= 0 for x in lefts.values()), lefts

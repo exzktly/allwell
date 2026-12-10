@@ -41,7 +41,7 @@ from analyze.form_controls import RUN_PIPELINE, RUN_QUEUE, RUN_STOP, RUN_SUSPEND
 from ui import buttons, theme
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions
-from widgets import touch_glyph
+from widgets import form_registry, touch_glyph
 
 
 class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
@@ -214,6 +214,9 @@ class AnalyzeRunMixin(AnalyzeJobEditMixin, AnalyzeRunProblemsMixin):
         for button in (self._queue_btn, self._suspend_btn, self._stop_btn, self._run_btn):
             layout.addWidget(button)
         self._show_run_buttons(running=False)
+        # In phone layout the row joins the bottom strip, beside the view button (``ui/phone_shell._lend_strip_row``):
+        # as a bar of its own above the strip it held two buttons at its right end over a strip holding one.
+        form_registry.declare(row, "strip")
         return row
 
     @property

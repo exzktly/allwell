@@ -12,7 +12,7 @@ own them; this module builds the places they go.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QSizePolicy, QStackedWidget, QTabBar, QVBoxLayout, QWidget
 
 from review.features.export.service import export_cell_data_from
 from review.features.tracking._narrow_watch import NarrowWatch
@@ -82,7 +82,8 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     from review.core.band_fixed_actions import finish_band
     from review.core.inspector_panels import make_popover_button
     from review.core.ui_helpers import (
-        apply_plot_card_decorators, build_plot_save_menu, make_plot_area, make_style_button, wrap_with_empty_state,
+        apply_plot_card_decorators, build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area,
+        make_style_button, wrap_with_empty_state,
     )
     from widgets.plot_card import PlotCard
 
@@ -144,10 +145,19 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     table = table_view.build_table(main, lambda well, track_id: _pick_row(ctx, well, track_id))
     reg.register("_tr_table", table)
 
+    # The card in a scroll area, as every other plot page's is: a view's figure pins the card to its panels' height
+    # (Motility's six stacked panels are 2,289 px on a phone), and a card laid straight into the page made that the
+    # window's least height, which every screen laid out under it.
+    card_scroll = reg.register("_tr_card_scroll", QScrollArea(main))
+    card_scroll.setWidgetResizable(True)
+    card_scroll.setFrameShape(QFrame.NoFrame)
+    card_scroll.setWidget(card)
+    install_canvas_wheel_scroll(card.canvas, card_scroll)
+
     stack = QStackedWidget(main)
-    stack.addWidget(card)
+    stack.addWidget(card_scroll)
     stack.addWidget(table)
-    stack.setCurrentWidget(table if st.view == "table" else card)
+    stack.setCurrentWidget(table if st.view == "table" else card_scroll)
     figures = wrap_with_empty_state(ctx.window, stack, icon="move", reason=trc.tracking_empty_reason)
     layout.addWidget(figures, 1)
 

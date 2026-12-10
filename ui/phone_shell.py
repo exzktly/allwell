@@ -1761,10 +1761,13 @@ class PhoneShell(QObject):
             self._give_strip_row_back()
 
     def _lend_strip_row(self, review: bool) -> None:
-        """Put the status row of the Review page on screen (``form_registry`` kind ``strip``) at the end of the bottom
-        strip, after Share, and give back one whose page has gone. On its own line under the figure it had left
-        Details alone above the strip, the rest of the line empty; in the strip it takes the room the slots leave,
-        and what does not fit is in its own ⋯ (``widgets.overflow_row``, *may_empty*)."""
+        """Put the strip row of the page on screen (``form_registry`` kind ``strip``) at the end of the bottom strip,
+        after the slots, and give back one whose page has gone. *review* is whether the mode on screen lends one:
+        Review (a page's status row) or Analyze (its run controls). On its own line under the figure the Nanowells
+        status row had left Details alone above the strip, the rest of the line empty; Analyze's run bar was a second
+        bar above the strip, holding two buttons at its right end. In the strip
+        each takes the room the slots leave, and a status row's buttons that do not fit are in its own ⋯
+        (``widgets.overflow_row``, *may_empty*)."""
         lent = self._strip_row
         if lent is not None:
             try:
@@ -1808,7 +1811,10 @@ class PhoneShell(QObject):
         w, (_home, lay, at) = self._strip_row, self._strip_row_home
         self._strip_row, self._strip_row_home = None, (None, None, -1)
         try:
-            if w is not None and lay is not None:
+            # Only from the strip: its page may already have taken it elsewhere. Leaving phone layout, Analyze's phone
+            # view puts its run row back in the desk form before the shell gets here, and giving it "back" to the
+            # pane's foot would have taken it out of the form again.
+            if w is not None and lay is not None and w.parentWidget() is self._strip:
                 self._strip.layout().removeWidget(w)
                 for b in w.findChildren(QAbstractButton):
                     b.setMinimumHeight(0)
@@ -2158,7 +2164,11 @@ class PhoneShell(QObject):
         if self._h.analyze_rule is not None:
             self._h.analyze_rule.setVisible(not two)
         for d in self._h.dashboards():
-            d.setMaximumWidth(self.pt(LANDSCAPE_SUMMARY_PT) if two else _QWIDGETSIZE_MAX)
+            cap = self.pt(LANDSCAPE_SUMMARY_PT) if two else None
+            # Recorded as well as applied: the cap leaves the log the rest of the row, so Analyze's Progress view lifts
+            # it while the log is closed (``phone_layout.SIDEWAYS_SUMMARY_CAP``).
+            d.setProperty(phone_layout.SIDEWAYS_SUMMARY_CAP, cap)
+            d.setMaximumWidth(cap if cap is not None else _QWIDGETSIZE_MAX)
             # Sideways the column is short, so the stage rail sits beside the
             # plate; the plate's size is then fitted to what the column leaves
             # (analyze/phone_view.py), by width and height together.
@@ -2893,7 +2903,7 @@ class PhoneShell(QObject):
         self._sync_wells_label()
         self._strip.setVisible((review or tools or views)
                                and any(b.isVisibleTo(self._strip) for b in self.strip_buttons()))
-        self._lend_strip_row(review)
+        self._lend_strip_row(review or views)
         self._hold_slots_whole()
         if not review:
             self.close_sheets()

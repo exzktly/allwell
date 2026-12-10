@@ -68,6 +68,10 @@ _P_WRAPPED = "_awPhoneWrapped"
 _P_COMBO = "_awPhoneCombo"
 
 
+#: Qt's QWIDGETSIZE_MAX: a widget with no maximum width of its own.
+_QWIDGETSIZE_MAX = 16_777_215
+
+
 def _own_phone_form(content: QWidget, width: int) -> bool:
     """Give an overflowing widget that has a phone form of its own that form.
 
@@ -98,7 +102,46 @@ def _room(w: QWidget, content: QWidget, width: int) -> int:
     """The width *w* can have inside *content* laid out at *width*: the content
     width less *w*'s left offset and an equal right margin."""
     x = w.mapTo(content, w.rect().topLeft()).x() if w is not content else 0
-    return max(0, width - 2 * max(0, x))
+    room = width - 2 * max(0, x)
+    column = _column_room(w, content)
+    return max(0, room if column is None else min(room, column))
+
+
+def _column_room(w: QWidget, content: QWidget) -> int | None:
+    """The room an ancestor held narrower than the content leaves *w* (a Datasets tool page's column,
+    ``Metrics.tool_page_w``), or ``None`` when no ancestor is capped.
+
+    Measured against the content alone, a converter's dashboard 759 px wide in a 720 px column was judged to fit a
+    1280 px page, and the column laid it out under its least."""
+    room = None
+    parent = w.parentWidget() if w is not content else None
+    while parent is not None and parent is not content:
+        cap = parent.maximumWidth()
+        if cap < _QWIDGETSIZE_MAX:
+            inner = w.mapTo(parent, w.rect().topLeft()).x()
+            here = cap - 2 * max(0, inner)
+            room = here if room is None else min(room, here)
+        parent = parent.parentWidget()
+    return room
+
+
+def _own_phone_form_in_columns(content: QWidget) -> bool:
+    """Give its phone form to a widget wider than the capped column it is in, while the content as a whole fits.
+
+    :func:`fit_content` acts only on content wider than the page, and a column held narrower than the page keeps the
+    content's least width inside the page however wide what is in the column is."""
+    done = False
+    for w in content.findChildren(QWidget):
+        stack = getattr(w, "setStacked", None)
+        if not (callable(stack) and w.isVisibleTo(content) and not w.property(_P_OWN_FORM)
+                and not getattr(w, "_stacked", False)):
+            continue
+        column = _column_room(w, content)
+        if column is not None and _min_width(w) > column:
+            stack(True)
+            w.setProperty(_P_OWN_FORM, True)
+            done = True
+    return done
 
 
 def _in_one_line_row(w: QWidget, content: QWidget) -> bool:
@@ -115,15 +158,22 @@ def _in_one_line_row(w: QWidget, content: QWidget) -> bool:
     return False
 
 
-def _overflowing_rows(content: QWidget, width: int) -> list[QWidget]:
-    """Horizontal rows wider than their room, outermost first."""
+def _overflowing_rows(content: QWidget, width: int, *, column_only: bool = False) -> list[QWidget]:
+    """Horizontal rows wider than their room, outermost first; with *column_only*, only those wider than a capped
+    column they sit in (:func:`_column_room`)."""
     rows = []
     for w in [content, *content.findChildren(QWidget)]:
         lay = w.layout()
         if (isinstance(lay, QBoxLayout) and lay.direction() == QBoxLayout.LeftToRight
                 and w.isVisibleTo(content) and lay.count() > 1 and not w.property(_ONE_LINE)
-                and not _in_one_line_row(w, content) and _min_width(w) > _room(w, content, width)):
-            rows.append(w)
+                and not _in_one_line_row(w, content)):
+            if column_only:
+                column = _column_room(w, content)
+                over = column is not None and _min_width(w) > column
+            else:
+                over = _min_width(w) > _room(w, content, width)
+            if over:
+                rows.append(w)
     # Outermost first: a row inside another overflowing row may fit once its
     # parent is stacked, and then needs no change of its own.
     return [r for r in rows if not any(o is not r and o.isAncestorOf(r) for o in rows)]
@@ -327,10 +377,24 @@ def fit_content(content: QWidget, width: int, *, max_passes: int = 40) -> bool:
     if width <= 0:
         return False
     _show_pending(content)
+    _activate(content)
+    if _own_phone_form_in_columns(content):
+        _activate(content)
     for _ in range(max_passes):
         _activate(content)
         if _min_width(content) <= width:
-            return True
+            # Fitting the page is not enough while a row overflows the capped column it sits in (a Datasets tool
+            # page's 720 px column on the Duo held sideways, 1335 px wide): OME-TIFF's Sweep row was laid out 19 px
+            # under its least with the page judged to fit. Only those rows: against the page, :func:`_room`'s equal
+            # right margin is an estimate, and stacking every row it flags in a page that fits put Test Detection's
+            # flow one control per line and laid Sample Map's colour buttons over their labels.
+            rows = _overflowing_rows(content, width, column_only=True)
+            if not rows:
+                return True
+            for row in rows:
+                row.layout().setDirection(QBoxLayout.TopToBottom)
+                row.setProperty(_P_STACKED, True)
+            continue
         if _own_phone_form(content, width):
             continue
         rows = _overflowing_rows(content, width)

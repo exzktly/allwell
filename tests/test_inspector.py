@@ -264,6 +264,38 @@ def test_a_filled_tab_widget_gets_exactly_the_tab_s_height_even_when_it_wraps(in
     assert not slot.widget().findChildren(_FillBox), "an empty box was left in the tab for every loan"
 
 
+def test_a_filled_tab_scrolls_when_its_widget_s_least_height_grows_past_the_tab(insp, qtbot):
+    """A filled widget whose least height grows after it is lent — a figure pinning its rows once drawn — gets that
+    height and the tab scrolls. The box held the least height it had when lent, so the slot laid the widget out
+    under its own: Nanowells' site detail drew 902 px of figures in 146 on a 1280 × 720 tablet, its crops controls
+    under the crops card. Wrong implementation: the box that never passes its
+    widget's layout request up, which leaves the panel the viewport's height."""
+    from PySide6.QtWidgets import QApplication
+
+    from tests._layout_checks import laid_out_under_least
+
+    panel = QWidget()
+    qtbot.addWidget(panel)
+    lay = QVBoxLayout(panel)
+    lay.addWidget(QLabel("Selected nanowell", panel))
+    figure = QWidget(panel)
+    lay.addWidget(figure, 1)
+    insp.resize(320, 500)
+    insp.show()
+    qtbot.waitExposed(insp)
+    insp.setTabWidget("style", panel, fill=True)
+    insp.showTab("style")
+    slot = insp.slotOf(panel)
+    qtbot.waitUntil(lambda: panel.height() > 100)
+    figure.setMinimumHeight(1400)                     # the figure pins its rows once it has drawn
+    for _ in range(4):
+        QApplication.processEvents()
+    qtbot.waitUntil(lambda: slot.verticalScrollBar().maximum() > 0, timeout=2000)
+    assert figure.height() >= 1400
+    assert panel.height() >= panel.minimumSizeHint().height()
+    assert laid_out_under_least(insp) == []
+
+
 def test_a_key_pushed_again_with_a_rebuilt_widget_replaces_its_page(insp, qtbot):
     """An owner that rebuilds its page (the Image Table rebuilds a channel's
     chips on every edit) pushes the same key with a new widget: the old page
@@ -397,3 +429,32 @@ def test_an_owned_page_is_deleted_when_it_leaves_and_a_lent_one_goes_home(insp, 
     assert not shiboken6.isValid(owned_root)
     insp.setTabWidget("data", None)
     assert labels["a"].parentWidget() is home and _order(lay) == ["a", "b", "c", "d"], "the lent one went home"
+
+
+def test_a_short_page_holds_the_inspector_to_its_own_least_height_not_the_scroll_bar_s(qtbot):
+    """On a phone held upright the Controls sheet stands as tall as its page when that fits. Two things held the
+    inspector's least height above that: each slot's scroll area counted its touch-sized vertical bar (107 px) in its
+    least height, though content that fits is never scrolled, and the stack of slots took the largest least height
+    among all its pages, shown or not. The sheet stood at 164 px while the inspector claimed 188 (the every-page render
+    test's ``under least`` on three Plotting sheet pages). Wrong implementations: either half left as it was."""
+    from PySide6.QtWidgets import QApplication
+
+    insp = Inspector()
+    qtbot.addWidget(insp)
+    insp.setTabs([("data", "Data"), ("appearance", "Appearance")])
+    short, tall = QWidget(), QWidget()
+    short.setMinimumHeight(30)
+    tall.setMinimumHeight(400)
+    insp.setTabWidget("data", short)
+    insp.setTabWidget("appearance", tall)
+    for key in ("data", "appearance"):
+        insp.tabSlot(key).verticalScrollBar().setMinimumHeight(107)     # phone layout's touch-sized bar
+    insp.showTab("data")
+    insp.resize(400, 600)
+    insp.show()
+    QApplication.processEvents()
+    slot = insp.tabSlot("data")
+    content = slot.widget().minimumSizeHint().height()
+    assert content < 107, "the setup is not a page shorter than the scroll bar's least"
+    assert slot.minimumSizeHint().height() == content
+    assert insp._stack.minimumSizeHint().height() == content

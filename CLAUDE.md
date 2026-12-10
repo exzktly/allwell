@@ -149,9 +149,9 @@ the container**:
   touch the UI. A test that drives a control and asserts what reached a spec,
   argv, state or file is *behaviour* and must not join the roster, or CI stops
   running it.
-- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, ~33
+- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, ~50
   minutes with two workers, slow lane): four datasets × desk / phone upright / phone sideways /
-  iPhone Duo unfolded upright / unfolded sideways / folded, each
+  iPhone Duo unfolded upright / unfolded sideways / folded / a 16:9 tablet sideways (1280×720), each
   case in a subprocess, on a patched screen of the real size (Qt's offscreen 800×800
   is no screen a person has), every page's ⚙ Controls sheet opened on a phone. It
   cannot see what appears only once a control is pressed — §7.10. Run it with `scripts/test.sh
@@ -440,7 +440,7 @@ a subagent:
 1. **Arm a `send_later` check-in in the same turn.** Set it for about one and
    a half times the run's expected duration, using §2's timing table: about 15
    minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
-   and for the every-page render test its 33 minutes plus margin. The
+   and for the every-page render test its 50 minutes plus margin. The
    check-in's message names the task id, its log path and the PIDs to check, so
    it still makes sense after a compaction. This is pre-authorized (§6).
 2. **At the check-in, look for evidence, not only the absence of an exit

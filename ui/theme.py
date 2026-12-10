@@ -1961,6 +1961,12 @@ QWidget#PhoneRunBar {{
     background-color: {c.rail};
     border-top: 1px solid {c.border_subtle};
 }}
+/* Lent to the bottom strip (ui/phone_shell._lend_strip_row), the run bar is part
+   of the strip's one row: the strip draws the background and the edge. */
+QWidget#PhoneStrip QWidget#PhoneRunBar {{
+    background-color: transparent;
+    border-top: none;
+}}
 /* Analyze's run footer at the desk, pinned under the scrolling form
    (analyze/run_footer.py). A step lighter than the form, with the default
    control border as its top edge: the subtle hairline is near-invisible on the

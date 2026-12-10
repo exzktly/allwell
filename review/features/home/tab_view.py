@@ -25,13 +25,14 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QTabWidget, QVBoxLayout, QWidget,
+    QFrame, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
 from ui import theme
 from review.core.app_shell_view import mirror_tab_widget
 from review.core.ui_helpers import notes_schedule_save
 from widgets.empty_state import entry_row_text
+from widgets.page_stack import LeastOfCurrentPageTabs
 
 from . import collect as hc
 from ._phone import SIDE_BY_SIDE, HomeScroll, watch_layout
@@ -132,7 +133,8 @@ def build_home_tab(ctx, parent: QWidget) -> None:
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(0)
 
-    sub_tabs = QTabWidget(parent)
+    # Its least size is the open page's, as the Image Browser's is.
+    sub_tabs = LeastOfCurrentPageTabs(parent)
     # One ui/theme.py rule names every nested sub-tab bar in the pane — this one,
     # Plotting's and the Image Browser's — so the three cannot drift apart.
     sub_tabs.setObjectName("HomeSubTabs")

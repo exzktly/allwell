@@ -263,8 +263,8 @@ def wrap_with_empty_state(
     icon: str = "line-chart",
     reason: Callable[[Any], EmptyReason | None] | None = None,
 ) -> QStackedWidget:
-    """Wrap *host* (a plot canvas / scroll area / card) in a ``QStackedWidget``
-    so an :class:`EmptyState` placeholder can render in its place whenever the
+    """Wrap *host* (a plot canvas / scroll area / card) in a stack whose least size
+    is its shown page's (``LeastOfCurrentPageStack``) so an :class:`EmptyState` placeholder can render in its place whenever the
     tab has nothing to show.
 
     Page 0 is the EmptyState; page 1 is *host*. The stack starts on page 0
@@ -287,7 +287,10 @@ def wrap_with_empty_state(
     the swap identical across tabs.
     """
     from widgets.empty_state import EmptyState  # local — widget module is heavy
-    stack = QStackedWidget()
+    from widgets.page_stack import LeastOfCurrentPageStack
+    # A plain stack asks for the larger least size of its two pages, shown or not, so the hidden placeholder — a
+    # wrapped title and hint, 206 px tall in DejaVu Sans — held a plot page shorter than it under its least.
+    stack = LeastOfCurrentPageStack()
     stack.setObjectName("PlotEmptyStateStack")
     placeholder = EmptyState(text=text, icon=icon, hint=hint)
     stack.addWidget(placeholder)  # index 0

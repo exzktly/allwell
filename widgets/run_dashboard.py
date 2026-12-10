@@ -220,7 +220,7 @@ class RunDashboard(PlateProgress):
         self._plate.setEnabledWells(None)
         self._build_rail(); self._build_legend()
         self._headline.setText("Preparing…")
-        self._eta.setText(""); self._status.setText("")
+        self.set_eta(""); self._status.setText("")
 
     def set_transfer(self, pct: float | None, direction: str = _XFER_UP) -> None:
         """Show (or clear) the plate-wide transfer percentage on the status line.

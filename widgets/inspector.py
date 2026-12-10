@@ -57,12 +57,13 @@ import shiboken6
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QBoxLayout, QHBoxLayout, QLabel, QLayout, QScrollArea, QSizePolicy,
-    QStackedWidget, QToolButton, QVBoxLayout, QWidget,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 from ui import theme
 from widgets import form_registry, touch_glyph
 from widgets.segmented_control import SegmentedControl
+from widgets.page_stack import LeastOfCurrentPageStack
 
 #: Qt's QWIDGETSIZE_MAX — what lifts a width pin.
 _QWIDGETSIZE_MAX = 16_777_215
@@ -129,6 +130,24 @@ def _place_in(home: QWidget | None, widget: QWidget) -> tuple[QLayout | None, in
     return top, -1
 
 
+class _Slot(QScrollArea):
+    """A tab's or page's scroll area, whose least height is never more than its content's.
+
+    A scroll area counts its vertical scroll bar in its least height, and phone layout's touch-sized bar asks for 107
+    px. A Controls sheet stands as tall as its content when that fits, so a page of 35 px held the sheet's least at
+    188 px while the sheet stood at 164, and the bar that asked for the room could not show there: content that fits
+    is never scrolled. Below the bar's least the content's own least is the slot's."""
+
+    def minimumSizeHint(self) -> QSize:  # Qt naming
+        least = super().minimumSizeHint()
+        content = self.widget()
+        if content is None:
+            return least
+        m = self.contentsMargins()
+        need = content.minimumSizeHint().height() + m.top() + m.bottom()
+        return QSize(least.width(), min(least.height(), max(0, need)))
+
+
 class _FillBox(QWidget):
     """Holds one lent widget at exactly the box's own size.
 
@@ -156,6 +175,16 @@ class _FillBox(QWidget):
 
     def minimumSizeHint(self) -> QSize:  # Qt override
         return self._need()
+
+    def event(self, event) -> bool:  # Qt naming
+        # The widget is a child, not a layout item, so a change of its least size (a figure pinning its rows once it
+        # is drawn) reaches the box as a LayoutRequest and went no further: the slot kept the box at the least size
+        # it had when lent, laid the widget out under its own, and Nanowells' site detail drew 902 px of figures in
+        # 146. Passed up, the slot's layout reads the new least size and the
+        # tab scrolls.
+        if event.type() == QEvent.LayoutRequest:
+            self.updateGeometry()
+        return super().event(event)
 
     def resizeEvent(self, event) -> None:  # Qt naming
         super().resizeEvent(event)
@@ -283,7 +312,7 @@ class Inspector(QWidget):
         self._tab_bar: SegmentedControl | None = None
         outer.addWidget(self._tab_row)
 
-        self._stack = QStackedWidget(self)
+        self._stack = LeastOfCurrentPageStack(self)
         self._empty = QWidget(self._stack)
         self._stack.addWidget(self._empty)
         outer.addWidget(self._stack, 1)
@@ -567,7 +596,7 @@ class Inspector(QWidget):
     # ── internals ────────────────────────────────────────────────────────
     def _new_slot(self) -> QWidget:
         """A scrolling holder for one lent widget, which sits at its top."""
-        scroll = QScrollArea(self._stack)
+        scroll = _Slot(self._stack)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)

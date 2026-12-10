@@ -164,10 +164,12 @@ def test_the_page_is_built_by_the_registry_and_registers_what_the_row_names(qtbo
     assert w.get("_tr_notice").isHidden()
     assert w.get("_tr_status").property("textRole") == "help"
     assert w.get("_tr_page_visible")() is True
-    # the figure and the table share one stack, which is what the empty-state wrapper wraps
-    stack = w.get("_tr_card").parentWidget()
+    # the figure, in its scroll area, and the table share one stack, which is what the empty-state wrapper wraps
+    scroll = w.get("_tr_card_scroll")
+    assert scroll.widget() is w.get("_tr_card")
+    stack = scroll.parentWidget()
     assert isinstance(stack, QStackedWidget) and w.get("_tr_table").parentWidget() is stack
-    assert stack.currentWidget() is w.get("_tr_card")
+    assert stack.currentWidget() is scroll
     from review.features.tracking.state import TrackingState
 
     assert type(ctx.state.feature_slice("tracking")) is TrackingState
@@ -180,11 +182,11 @@ def test_choosing_a_view_tab_writes_the_view_and_shows_the_table_or_the_card(qtb
     ds = _build(tmp_path)
     ctx, _window, _frame, _bands = build_page(qtbot, "Tracking", ds.out_dir)
     bar, st = ctx.widgets.get("_tr_view_bar"), ctx.state.feature_slice("tracking")
-    stack = ctx.widgets.get("_tr_card").parentWidget()
+    stack = ctx.widgets.get("_tr_card_scroll").parentWidget()
     bar.setCurrentIndex(4)
     assert st.view == "table" and stack.currentWidget() is ctx.widgets.get("_tr_table")
     bar.setCurrentIndex(1)
-    assert st.view == "lineage" and stack.currentWidget() is ctx.widgets.get("_tr_card")
+    assert st.view == "lineage" and stack.currentWidget() is ctx.widgets.get("_tr_card_scroll")
     # a state change made elsewhere moves the tab, through the band's refresh, without writing the view back
     st.view = "motility"
     ctx.widgets.get("_tr_refresh_controls")()
@@ -709,3 +711,34 @@ def test_the_page_draws_track_one_as_a_line_of_its_twelve_values(qtbot, tmp_path
     lines = {ln.get_gid(): ln for ax in ctx.widgets.get("_tr_fig").axes for ln in ax.get_lines()}
     assert "track:A01:1" in lines, sorted(g for g in lines if g)
     assert lines["track:A01:1"].get_ydata().tolist() == [101 + 10 * i for i in range(12)]
+
+
+def test_a_tall_figure_scrolls_inside_the_page_rather_than_holding_the_window_to_it(qtbot, tmp_path, clean_memo):
+    """A view's figure pins the card to its panels' height (Motility's six stacked panels are 2,289 px on a phone).
+    Laid straight into the page, that pin was the page's least height and so the window's, and every screen, the
+    desk's 980 px included, laid the page out under it (the every-page render test's ``under least`` on Traces,
+    Lineage, Divisions and Motility). Wrong implementation: the card anywhere but in a scroll area of its own."""
+    from PySide6.QtWidgets import QApplication
+
+    from review.data.metric_labels import METRIC_KEY_TO_LABEL
+    from review.features.tracking import controller
+    from tests._layout_checks import _least_size
+
+    ds = _build(tmp_path)
+    ctx = build_page(qtbot, "Tracking", ds.out_dir)[0]
+    ctx.window.show()
+    qtbot.waitExposed(ctx.window)
+    st = ctx.state.feature_slice("tracking")
+    st.channel, st.metric, st.min_steps = "GFP", METRIC_KEY_TO_LABEL["mean_intensity"], 0
+    ctx.state.selection.selected_wells = {"A01"}
+    controller.tr_on_selection_changed(ctx)
+    qtbot.waitUntil(lambda: st.bridge is None and st.data is not None and "A01" in st.data, timeout=10000)
+    card = ctx.widgets.get("_tr_card")
+    card.setMinimumHeight(2400)
+    for _ in range(3):
+        QApplication.processEvents()
+    assert card.isVisible(), "the setup is not the figure on screen"
+    # The stack the figure and the table share is what the page lays out; in the full app its least height reached
+    # the window (here the minimal shell's frame does not carry it further, so the stack is where it is measured).
+    stack = ctx.widgets.get("_tr_table").parentWidget()
+    assert _least_size(stack)[1] < 1000, f"the figure's stack's least height is {_least_size(stack)[1]} px"

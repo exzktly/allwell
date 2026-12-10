@@ -16,9 +16,67 @@ find it.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Signal
-from PySide6.QtWidgets import QStackedWidget, QWidget
+from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QTabWidget, QWidget
 
-class NamedPageStack(QStackedWidget):
+
+def least_size(page: QWidget) -> QSize:
+    """The least size a layout gives *page*: its explicit minimum where set, else its minimum size hint (none along
+    an axis whose policy is ``Ignored``), capped by its maximum — what Qt's own layouts use."""
+    hint, floor, cap = page.minimumSizeHint(), page.minimumSize(), page.maximumSize()
+    pol = page.sizePolicy()
+    w = floor.width() or (0 if pol.horizontalPolicy() == QSizePolicy.Ignored else hint.width())
+    h = floor.height() or (0 if pol.verticalPolicy() == QSizePolicy.Ignored else hint.height())
+    return QSize(max(0, min(w, cap.width())), max(0, min(h, cap.height())))
+
+
+class LeastOfCurrentPageStack(QStackedWidget):
+    """A ``QStackedWidget`` whose least size is its current page's, not its largest page's.
+
+    A plain stack asks for the largest minimum among all its pages, shown or not, so one page with a tall floor —
+    Spatial's plot card, pinned to two plot rows — held every other page, and the window above them, to that
+    height. On a screen shorter than it (a 1280 × 720 tablet) every page was then laid out under its least size,
+    its rows drawn over one another, until the app was restarted. The preferred
+    size stays the plain stack's, so a page change does not resize anything that has room."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        super().currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def minimumSizeHint(self) -> QSize:  # Qt naming
+        page = self.currentWidget()
+        if page is None:
+            return QSize(0, 0)
+        m = self.contentsMargins()
+        least = least_size(page)
+        return QSize(least.width() + m.left() + m.right(), least.height() + m.top() + m.bottom())
+
+
+class LeastOfCurrentPageTabs(QTabWidget):
+    """A ``QTabWidget`` whose least size is its current page's, not its largest page's.
+
+    A tab widget lays its pages in a stack of its own, which asks for the largest minimum among them, shown or not, as
+    :class:`LeastOfCurrentPageStack` does not. Once the Image Browser's Segmentation page was built (533 px of least
+    width), the Image Table page, which needs 107, held a 432 px phone held upright to 537 px, and the window was laid
+    out under it. The tab widget's own share — its bar, its frame — is kept: the
+    stack's least size is taken out of Qt's answer and the current page's put in its place."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def minimumSizeHint(self) -> QSize:  # Qt naming
+        whole = super().minimumSizeHint()
+        stack = self.findChild(QStackedWidget, "qt_tabwidget_stackedwidget")
+        page = self.currentWidget()
+        if stack is None:
+            return whole
+        held = stack.minimumSizeHint()
+        own = least_size(page) if page is not None else QSize(0, 0)
+        return QSize(max(0, whole.width() - max(0, held.width()) + own.width()),
+                     max(0, whole.height() - max(0, held.height()) + own.height()))
+
+
+class NamedPageStack(LeastOfCurrentPageStack):
     """``QStackedWidget`` with name-keyed page lookup.
 
     Phase 15 replacement for the legacy ``_notebook`` / ``_plotting_notebook``

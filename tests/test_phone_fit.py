@@ -191,6 +191,73 @@ def test_a_widget_with_its_own_phone_form_takes_it(qtbot):
     assert not dash._stacked
 
 
+def test_a_dashboard_in_a_column_narrower_than_the_page_takes_its_phone_form(qtbot):
+    """A Datasets tool page is a column held to ``Metrics.tool_page_w`` inside a page that may be much wider: a 1280 px
+    tablet on its side. Wrong implementation: a room measured against the page alone, which judged a converter's
+    dashboard 759 px wide to fit the 1280 px page while its 720 px column laid it out under its least."""
+    from widgets.run_dashboard import RunDashboard
+
+    area = QScrollArea()
+    qtbot.addWidget(area)
+    area.setWidgetResizable(True)
+    page = QWidget()
+    lay = QVBoxLayout(page)
+    column = QWidget(page)
+    col_lay = QVBoxLayout(column)
+    col_lay.setContentsMargins(0, 0, 0, 0)
+    dash = RunDashboard(column)
+    col_lay.addWidget(dash)
+    lay.addWidget(column, 0, Qt.AlignLeft)
+    area.setWidget(page)
+    cap = _min_width(dash) - 40
+    column.setMaximumWidth(cap)
+    area.resize(cap * 2, 800)
+    area.show()
+    qtbot.waitExposed(area)
+    assert _min_width(dash) > cap and _min_width(dash) < area.viewport().width(), \
+        "the dashboard must fit the page and not its column, or this measures nothing"
+
+    assert phone_fit.fit(area)
+    assert dash._stacked, "the dashboard's column was not counted as its room"
+    phone_fit.unfit(area)
+    assert not dash._stacked
+
+
+def test_a_row_wider_than_its_capped_column_is_stacked_while_the_page_fits(qtbot):
+    """The same column as above, holding a plain row of controls rather than a dashboard. Wrong implementation: a fit
+    that stops as soon as the content fits the page, which left Convert OME-TIFF's Sweep row 19 px under its least in
+    its 720 px column on the Duo held sideways, 1335 px wide."""
+    area = QScrollArea()
+    qtbot.addWidget(area)
+    area.setWidgetResizable(True)
+    page = QWidget()
+    lay = QVBoxLayout(page)
+    column = QWidget(page)
+    col_lay = QVBoxLayout(column)
+    col_lay.setContentsMargins(0, 0, 0, 0)
+    row = QWidget(column)
+    rh = QHBoxLayout(row)
+    rh.setContentsMargins(0, 0, 0, 0)
+    for text in ("Sweep", "By row, then column", "Snake (alternate lines run backwards)"):
+        rh.addWidget(QPushButton(text))
+    col_lay.addWidget(row)
+    lay.addWidget(column, 0, Qt.AlignLeft)
+    area.setWidget(page)
+    cap = _min_width(row) - 40
+    column.setMaximumWidth(cap)
+    area.resize(cap * 2, 600)
+    area.show()
+    qtbot.waitExposed(area)
+    assert cap < _min_width(row) < area.viewport().width(), \
+        "the row must fit the page and not its column, or this measures nothing"
+
+    assert phone_fit.fit(area)
+    assert row.layout().direction() == QBoxLayout.TopToBottom, "the row wider than its column was left on one line"
+    assert _min_width(row) <= cap
+    phone_fit.unfit(area)
+    assert row.layout().direction() == QBoxLayout.LeftToRight
+
+
 # ── every Datasets tool, at a phone's width and touch size ─────────────────
 
 @pytest.fixture(scope="module")

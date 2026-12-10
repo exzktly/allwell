@@ -44,8 +44,8 @@ pane).
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, QTimer
-from PySide6.QtWidgets import QSizePolicy, QSplitter, QWidget
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSize, Qt, QTimer
+from PySide6.QtWidgets import QFrame, QScrollArea, QSizePolicy, QSplitter, QWidget
 
 from core import phone_layout
 from core.panes import PANEL_IS_PAGE
@@ -110,6 +110,62 @@ class _RunStartWatcher(QObject):
         return False
 
 
+class _ColumnBox(QWidget):
+    """Holds the run column in its scroll area at the viewport's size, or the column's least size when that is more.
+
+    Set straight into a resizing scroll area the column is not laid out at the viewport's height: its layout has a
+    height for its width (the colour key wraps), and a scroll area gives such a widget its *preferred* height for
+    the width — 595 px in a 457 px viewport, measured — so the page scrolled though it fitted. The box has no layout
+    and asks only for the column's least size, as ``widgets.inspector._FillBox`` does for a lent page."""
+
+    def __init__(self, column: QWidget, on_change, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._column = column
+        self._on_change = on_change
+        self._told = QSize()
+        column.setParent(self)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def _need(self) -> QSize:
+        c = self._column
+        if c.parentWidget() is not self or c.isHidden():
+            return QSize(0, 0)
+        least = c.minimumSizeHint()
+        return QSize(max(least.width(), c.minimumWidth()), max(least.height(), c.minimumHeight()))
+
+    def sizeHint(self) -> QSize:  # Qt naming
+        return self._need()
+
+    def minimumSizeHint(self) -> QSize:  # Qt naming
+        return self._need()
+
+    def event(self, ev) -> bool:  # Qt naming
+        # The column is a child, not a layout item: a change of its least size reaches the box and goes no further
+        # unless passed up — to the scroll area, which may now need to scroll, and to the fit, which in the splitter
+        # heard of it as the column's resize and re-laid the column; here the column's size need not change, and the
+        # card stayed at the height it had before the plate's floor moved.
+        # Only a real change: the fit's own re-layout posts a request too, and answering every one refitted the page
+        # on every event-loop pass (``tests/test_analyze_phone_progress_settles.py``).
+        if ev.type() == QEvent.LayoutRequest:
+            need = self._need()
+            if need != self._told:
+                self._told = need
+                self.updateGeometry()
+                self._on_change()
+        return super().event(ev)
+
+    def resizeEvent(self, ev) -> None:  # Qt naming
+        super().resizeEvent(ev)
+        if self._column.parentWidget() is self:
+            self._column.setGeometry(self.rect())
+
+    def release(self) -> QWidget:
+        """Hand the column back, parentless."""
+        column = self._column
+        column.setParent(None)
+        return column
+
+
 class AnalyzePhoneView:
     """Analyze's phone form; see the module docstring."""
 
@@ -123,7 +179,14 @@ class AnalyzePhoneView:
         self._watched: QWidget | None = None
         self._log_min: int | None = None
         self._strip_hidden = False
+        #: The run column's scroll area while phone layout is on (:meth:`_wrap_column`), and the column it holds.
+        self._scroll: QScrollArea | None = None
+        self._right: QWidget | None = None
         tab.installEventFilter(_RefitOnPaneShape(tab, self))
+        log_toggle = getattr(tab, "_raw_log_cb", None)
+        if log_toggle is not None:
+            # Opening or closing the log changes what the dashboard's width is for (:meth:`_fit_dashboard_width`).
+            log_toggle.toggled.connect(lambda _on: self.schedule_fit())
         stop = getattr(tab, "_stop_btn", None)
         if stop is not None:
             stop.installEventFilter(_RunStartWatcher(stop, self))
@@ -166,8 +229,11 @@ class AnalyzePhoneView:
         splitter = form.parentWidget()
         if not isinstance(splitter, QSplitter):
             return None
-        right = next((splitter.widget(i) for i in range(splitter.count())
-                      if splitter.widget(i) is not form), None)
+        if self._scroll is not None and self._right is not None:
+            right = self._right
+        else:
+            right = next((splitter.widget(i) for i in range(splitter.count())
+                          if splitter.widget(i) is not form), None)
         run_row = tab._run_btn.parentWidget()
         return form, splitter, right, run_row
 
@@ -211,7 +277,7 @@ class AnalyzePhoneView:
             form.setMinimumWidth(0)
             form.setMaximumWidth(_QWIDGETSIZE_MAX)
             splitter.setOrientation(Qt.Vertical)
-            splitter.insertWidget(0, right)
+            self._wrap_column(splitter, right)
             splitter.setHandleWidth(0)
             splitter.setChildrenCollapsible(False)
             run_row.setObjectName("PhoneRunBar")
@@ -224,6 +290,7 @@ class AnalyzePhoneView:
             return
         home, self._home = self._home, None
         self._on = False
+        self._unwrap_column(splitter, right)
         right.setMaximumHeight(_QWIDGETSIZE_MAX)
         right.setVisible(True)
         self._strip_hidden = False
@@ -268,18 +335,91 @@ class AnalyzePhoneView:
             if right.layout() is not None:
                 right.layout().activate()
             self._strip_hidden = self.sideways()
-            right.setVisible(not self._strip_hidden)
             strip = right.sizeHint().height()
-            right.setMaximumHeight(strip)
+            for w in self._column_and_holder(right):
+                w.setVisible(not self._strip_hidden)
+                w.setMaximumHeight(strip)
+            self._hold_strip()
             splitter.setSizes([strip, _QWIDGETSIZE_MAX])
         else:
             self._strip_hidden = False
-            right.setVisible(True)
-            right.setMaximumHeight(_QWIDGETSIZE_MAX)
+            for w in self._column_and_holder(right):
+                w.setVisible(True)
+                w.setMaximumHeight(_QWIDGETSIZE_MAX)
+            if self._scroll is not None:
+                self._scroll.setMinimumHeight(0)
             tab._on_toggle_raw_log(tab._raw_log_cb.isChecked())
             if not getattr(tab, "_running", False):
                 tab._refresh_last_run_summary()
             self._fit_progress()
+
+    # ── the run column's scroll area ───────────────────────────────────────
+    def _wrap_column(self, splitter: QSplitter, right: QWidget) -> None:
+        """Put the run column first in the splitter, inside a scroll area.
+
+        :meth:`_fit_progress` shrinks the plate until the column fits, down to the plate's floor. A page shorter than
+        the column at that floor — a phone held sideways, 432 px — has no further room to give, and the column's
+        layout then laid the stage rail and the plate out under their least heights, over the colour key. In a scroll
+        area the column keeps its least height and scrolls instead.
+        The fit measures the area's viewport, so wherever the column can fit it does, and the bar never shows. The
+        column sits in a :class:`_ColumnBox`, which lays it out at the viewport's height."""
+        scroll = QScrollArea()
+        scroll.setObjectName("PhoneRunColumn")
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        splitter.insertWidget(0, scroll)
+        scroll.setWidget(_ColumnBox(right, self._column_changed))
+        right.show()
+        self._scroll, self._right = scroll, right
+
+    def _column_changed(self) -> None:
+        """The run column's least size moved: hold the Settings strip at it, or refit Progress."""
+        if self._view == SETTINGS:
+            self._hold_strip()
+        else:
+            self.schedule_fit()
+
+    def _hold_strip(self) -> None:
+        """In Settings, pin the run strip's scroll area to the strip's own least height.
+
+        The strip is a summary that is never meant to scroll. A scroll area's least height is a few pixels, so with
+        only a cap the splitter gave the strip a 54 px viewport over its 151 px of content — a sliver, with the
+        status line scrolled out of sight — and the cap itself was measured before the dashboard went compact, at
+        529 px. Pinned to the column's least height, measured again whenever it changes, the strip is its own height.
+        """
+        if self._scroll is None or self._view != SETTINGS or self._strip_hidden:
+            return
+        box = self._scroll.widget()
+        need = box.minimumSizeHint().height() if box is not None else 0
+        if need > 0:
+            self._scroll.setFixedHeight(need)
+            self._right.setMaximumHeight(need)
+
+    def _unwrap_column(self, splitter: QSplitter, right: QWidget) -> None:
+        """Take the run column back out of its scroll area, into the scroll area's place in the splitter."""
+        scroll, self._scroll, self._right = self._scroll, None, None
+        if scroll is None:
+            return
+        index = splitter.indexOf(scroll)
+        box = scroll.takeWidget()
+        if isinstance(box, _ColumnBox):
+            box.release()
+            box.deleteLater()
+        splitter.insertWidget(max(0, index), right)
+        right.show()
+        scroll.hide()
+        scroll.setParent(None)
+        scroll.deleteLater()
+
+    def _column_and_holder(self, right: QWidget) -> tuple[QWidget, ...]:
+        """The run column, and the scroll area holding it while phone layout is on."""
+        return (right,) if self._scroll is None else (right, self._scroll)
+
+    def _column_room(self, right: QWidget) -> int:
+        """The height the page gives the run column: its scroll area's viewport, since the column itself is never
+        laid out shorter than its least height there."""
+        return self._scroll.viewport().height() if self._scroll is not None else right.height()
 
     # ── fitting Progress to the page ───────────────────────────────────────
     def _fitting_progress(self) -> bool:
@@ -339,6 +479,7 @@ class AnalyzePhoneView:
         log = self._tab._log
         self._fitting = True
         try:
+            self._fit_dashboard_width()
             if self._log_min is None:
                 self._log_min = log.minimumHeight()
             log.setMinimumHeight(self._log_reserve())
@@ -347,7 +488,7 @@ class AnalyzePhoneView:
             floor = plate.heightForWidth(self._narrowest(plate))
             for _ in range(3):
                 self._relayout(plate, right)
-                spare = right.height() - right.minimumSizeHint().height()
+                spare = self._column_room(right) - right.minimumSizeHint().height()
                 # Sideways the stage rail sits beside the plate, and when it is
                 # the taller of the two it sets the row's minimum height: the
                 # plate can grow to the rail's height without the column
@@ -363,6 +504,14 @@ class AnalyzePhoneView:
                 plate.setMaximumSize(width, height)
                 plate.setMinimumHeight(min(plate.minimumHeight(), height))
             self._relayout(plate, right)
+            # The plate's row may give it less width than the cap (it shares the row with the counts, centred at
+            # its preferred width), and a height capped for a wider plate then stretched it past its aspect: with
+            # the run controls in the bottom strip the page had the height for a 503 px plate in a 458 px place, and
+            # the wells were drawn 30 px taller than wide. The height is for the width the plate was given.
+            given = plate.width()
+            if 0 < given < plate.maximumWidth():
+                plate.setMaximumSize(given, plate.heightForWidth(given))
+                self._relayout(plate, right)
             # `_relayout` invalidates the column's layout, which posts the column a LayoutRequest that is delivered
             # after `_fitting` is down. The layout has just been activated, so the request asks for nothing, but
             # `_RefitOnLayout` read it as a re-layout and scheduled the next fit, which posted the next request: the
@@ -370,6 +519,21 @@ class AnalyzePhoneView:
             QCoreApplication.removePostedEvents(right, QEvent.LayoutRequest)
         finally:
             self._fitting = False
+
+    def _fit_dashboard_width(self) -> None:
+        """Hold the dashboard to the shell's sideways cap only while the log is open beside it.
+
+        Sideways the shell caps the dashboard so the log has the rest of the row
+        (``phone_layout.SIDEWAYS_SUMMARY_CAP``). With the log closed nothing is
+        beside it, and the capped dashboard sat in a third of a 1280 px card
+        with its colour key wrapped onto a second line, a line a short page
+        could not spare."""
+        dash = self._tab._dashboard
+        cap = dash.property(phone_layout.SIDEWAYS_SUMMARY_CAP)
+        if cap is None:
+            return
+        log_open = bool(self._tab._raw_log_cb.isChecked())
+        dash.setMaximumWidth(int(cap) if log_open else _QWIDGETSIZE_MAX)
 
     @staticmethod
     def _relayout(plate: QWidget, column: QWidget) -> None:
@@ -383,19 +547,26 @@ class AnalyzePhoneView:
             if w is column:
                 break
             w = w.parentWidget()
-        for w in reversed(chain):
-            lay = w.layout()
-            if lay is not None:
-                lay.invalidate()
-                lay.activate()
+        # Every layout in the chain invalidated before any is activated: a layout reads its children's least sizes
+        # from their layouts' caches, so the column activated while the card's cache still held the plate's old
+        # floor laid the card out under its new least height.
+        layouts = [w.layout() for w in reversed(chain) if w.layout() is not None]
+        for lay in layouts:
+            lay.invalidate()
+        for lay in layouts:
+            lay.activate()
 
     @staticmethod
     def _narrowest(plate: QWidget) -> int:
         """The narrowest the fit makes the plate: its 12 columns at
-        :data:`PLATE_MIN_CELL_LINES` of a label line each, plus the row labels.
-        Below that a well is a speck, and the page scrolls nothing anyway."""
+        :data:`PLATE_MIN_CELL_LINES` of a label line each, plus the row labels,
+        and never narrower than the plate's own least width — its grid's 12 px
+        wells and labels (``WellPlateSelector``). Fitted narrower, the grid was
+        laid out under its least size, its wells specks and its column numbers
+        run together ("123456789101112"); a page with no room for the plate at
+        that size scrolls instead (:meth:`_wrap_column`)."""
         line = plate.fontMetrics().height()
-        return round(line * (1 + 12 * PLATE_MIN_CELL_LINES))
+        return max(round(line * (1 + 12 * PLATE_MIN_CELL_LINES)), plate.minimumSizeHint().width())
 
     @staticmethod
     def _width_for_height(plate: QWidget, height: int, full_w: int) -> int:

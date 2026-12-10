@@ -1144,7 +1144,8 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | P8 | Best focus that lands on the first or last plane of a stack is flagged per field, counted in the run summary, and reaches QC Triage's Problem column | `pipeline/field_quality.py`, `pipeline/run_report.py`, `review/features/home/triage/` | P3 | open |
 | P9 | A re-run that changes the Z handling says that saved thresholds, gates, the focus cut and LUTs were set on a different intensity scale; what is keyed on the handling, and what is only warned about, is decided per item and written down | `review/persistence/`, `review/features/home/`, `pipeline/auto_threshold_pass.py`, `analyze/preflight.py` | P3 | open |
 | P10 | The per-cell focus column says what it was measured on when the frame is a projection, or is not offered for a projection; decided with the measurement in hand | `pipeline/field_quality.py`, `analyze/qc_controls.py`, `review/data/focus_gate.py` | P2 | open |
-| P11 | With an smFISH channel and a projection chosen, the Z stack card and the smFISH tab's Details say that spots at different depths merge in a projection, so dense cells are undercounted. True of every plate projected at import until now. (Added by the assistant from the smFISH review, not asked for; decline it if unwanted) | `analyze/z_stack_section.py`, `review/features/smfish/` | P5 | open |
+| P11 | With an smFISH channel and a projection chosen, the Z stack card and the smFISH tab's Details say that spots at different depths merge in a projection, so dense cells are undercounted. True of every plate projected at import until now. (Added by the assistant from the smFISH review, not asked for; decline it if unwanted). *Declined by the user on 2026-12-10 (§8a Q48): nothing is built.* | `analyze/z_stack_section.py`, `review/features/smfish/` | P5 | declined |
+| P12 | An incremental run whose settings key differs from the one its output was measured with is refused, for **any** setting, not only the Z ones: today such a run writes a CSV that mixes old and new rows, the old rows winning the merge (`pipeline/io.py` about 858–970), and the remote path has no guard because the host never sees `--incremental`. The refusal names what differs and points at *Redo it*; it is enforced in the pipeline and on the client before a remote run is staged. P1's and P6's Z-only refusals become cases of this one (§8a Q49) | `pipeline/io.py`, `process_microscopy.py`, `services/remote_run_state.py`, `services/pipeline_runner.py`, `analyze/preflight.py` | — | open |
 
 ### R — Review
 
@@ -1386,7 +1387,7 @@ these is surveyed (reproduced against the tree, CLAUDE.md §6.1) before its spec
 
 None. Q12 and Q13 were raised by the answers of §8; Q14–Q31 by the surveys of §3.6 and the second design
 review (§6.11); Q32–Q36 by the user's questions about 3-D watershed and smFISH; Q37–Q39 by the audit made after *Each plane
-separately* was deferred. Q40–Q45 by the specification of row P9. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
+separately* was deferred. Q40–Q49 by the specification of section P. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
 
 | ID | Question | Answer | What it changes |
 |---|---|---|---|
@@ -1426,6 +1427,10 @@ separately* was deferred. Q40–Q45 by the specification of row P9. All were put
 | Q43 | Colour ranges saved with heat-map layouts | **Nothing is said**: they are display settings and no number changes | P9 |
 | Q44 | Where the warning appears | **In Analyze's pre-flight before the run, and as a notice on Home after it**. The handling is stamped beside the user's saved gates and thresholds when they are saved | P9 |
 | Q45 | The pre-flight sentence | **Accepted**: "This output was measured on Max projection. Thresholds you set and gates were set on those intensities; check them after this run. Automatic thresholds are estimated again and the focus cut is reset." The handling's name follows the earlier run's display name | P9 |
+| Q46 | Under *Best-focus plane*, an empty-well blank (used to build the background and flat-field models) has no nuclei to choose a sharpest plane on | **The middle considered plane**, a single real plane like the measured fields | P2 |
+| Q47 | The per-cell focus column on a projection, never measured | **Measure first, then ask**: P10's first task is the synthetic measurement (and the public CHO stack if readable); its numbers go into §4 and the choice is put to the user then | P10 |
+| Q48 | The smFISH-and-projection note the assistant added unasked (P11) | **Declined** | P11 |
+| Q49 | A defect outside Z found while specifying P1: any incremental run whose settings changed writes a mixed CSV, and the remote path has no guard | **A new stage-1 row, P12**, refusing it for every setting; P1's Z-only refusal folds into it | P12, P1, P6 |
 
 ## 9. Later work, not in this tracker
 

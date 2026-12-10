@@ -133,3 +133,65 @@ def test_upright_there_is_no_pin_and_a_pin_waits_for_sideways(qapp, app_sheet, s
         finally:
             shell.set_on(False)
             _pump(qapp)
+
+
+#: A small phone held sideways (an iPhone SE, 667 × 375 pt).
+_SMALL_SIDEWAYS = QRect(0, 0, 667, 375)
+
+
+def test_a_phone_too_narrow_for_the_column_offers_no_pin(qapp, app_sheet, settings):
+    """Design review D6: pinned on a 667 pt phone the column would be 307 pt, narrower than the 390 pt the sideways
+    panel was widened to because controls overflowed at 360. There it offers no Pin, and a pin saved on a wider phone
+    leaves the panel over the page. Wrong implementation: a column squeezed to whatever is left."""
+    from tests._screens import FakeScreen
+    from ui.phone_shell import LANDSCAPE_SHEET_PT, PIN_MIN_ACROSS_PT
+    from widgets.drawer import Drawer
+
+    assert PIN_MIN_ACROSS_PT == LANDSCAPE_SHEET_PT + 360 and 667 < PIN_MIN_ACROSS_PT <= 844
+    settings.setValue("ui/phone_inspector_pinned", True)
+    with FakeScreen(_SMALL_SIDEWAYS):
+        win, shell, split, page, band = _docked_window(qapp)
+        _with_store(shell, settings)
+        shell.set_on(True, restyle=False)
+        try:
+            _pump(qapp)
+            assert shell.is_landscape() and not shell.pin_offered() and not shell.is_docked()
+            shell.open_controls()
+            _pump(qapp)
+            assert isinstance(shell._sheet, Drawer) and split.count() == 1
+            assert not shell._wired_inspector.isPinOffered()
+        finally:
+            shell.set_on(False)
+            _pump(qapp)
+
+
+def test_controls_reads_pressed_exactly_while_the_pinned_column_shows(qapp, app_sheet, settings):
+    """Design review D7: ✕ on a pinned column hides it and leaves it pinned, which can read as Unpin. ⚙ Controls is
+    pressed exactly while the column shows, and ✕ says it keeps the pin. Wrong implementations: Controls left pressed
+    after ✕, or ✕ still named a bare Close while pinned."""
+    from tests._screens import FakeScreen
+    from widgets.inspector import CLOSE_NAME, HIDE_PINNED_NAME
+
+    settings.setValue("ui/phone_inspector_pinned", True)
+    with FakeScreen(_SIDEWAYS):
+        win, shell, split, page, band = _docked_window(qapp)
+        _with_store(shell, settings)
+        shell.set_on(True, restyle=False)
+        try:
+            shell.refresh()
+            _pump(qapp)
+            insp = shell._wired_inspector
+            assert shell._sheet.isOpen() and shell.controls_button.isChecked()
+            assert insp.close_button.accessibleName() == HIDE_PINNED_NAME == insp.close_button.toolTip()
+            insp.close_button.click()
+            _pump(qapp)
+            assert not shell._sheet.isOpen() and not shell.controls_button.isChecked() and insp.isPinned()
+            shell.controls_button.click()
+            _pump(qapp)
+            assert shell._sheet.isOpen() and shell.controls_button.isChecked()
+            insp.pin_button.click()                                     # unpinned, ✕ is a plain Close again
+            _pump(qapp)
+            assert insp.close_button.accessibleName() == CLOSE_NAME
+        finally:
+            shell.set_on(False)
+            _pump(qapp)

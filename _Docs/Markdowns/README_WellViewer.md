@@ -12151,11 +12151,14 @@ narrower panel, and **Wells** and **⚙ Controls** open as a panel on the right.
 **Pin** (the pin beside the panel's ✕) keeps that panel beside the page instead of over it: the page moves left to
 make room, so the plot stays in view while you change its controls or read its **Detail** tab, and the panel stays
 open as you move from page to page. Pressing ✕ closes it until **⚙ Controls** opens it again; press the pin again to
-unpin it. The choice is remembered, and comes back whenever you turn the phone sideways. Upright the panel rises from
-the bottom over the plot, and has no pin.
+unpin it (while pinned, ✕ reads *Hide (stays pinned)*, and **⚙ Controls** looks pressed exactly while the panel
+shows). The choice is remembered, and comes back whenever you turn the phone sideways. Upright the panel rises from
+the bottom over the plot, and has no pin; nor does a phone too narrow on its side to keep the panel at full width
+beside the page (under 750 points across, such as an iPhone SE), where the panel stays over the page.
 On a page with a row of its own under the figure — Nanowells' **Subset**,
 **Excluded** and **Details** — that row joins the bottom bar after **Share**, in
-any orientation; what does not fit is in its **⋯** (upright, usually all of it). Plots keep a
+any orientation; what does not fit is in its **⋯** (upright, usually all but the Subset, which shortens to
+**Subset ›** first). Plots keep a
 readable height and the page scrolls, rather than squashing several plots into
 the screen's height.
 

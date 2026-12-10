@@ -83,6 +83,8 @@ CLOSE_NAME = "Close"
 #: What Pin is called while the inspector is not pinned, and while it is.
 PIN_NAME = "Pin beside the page"
 UNPIN_NAME = "Unpin"
+#: ✕ while pinned: it hides the column and leaves the pin in, which a bare "Close" read as Unpin (design review D7).
+HIDE_PINNED_NAME = "Hide (stays pinned)"
 
 
 @dataclass
@@ -484,6 +486,9 @@ class Inspector(QWidget):
             self.pin_button.blockSignals(was)
         self.pin_button.setToolTip(UNPIN_NAME if pinned else PIN_NAME)
         self.pin_button.setAccessibleName(UNPIN_NAME if pinned else PIN_NAME)
+        close = HIDE_PINNED_NAME if pinned else CLOSE_NAME
+        self.close_button.setToolTip(close)
+        self.close_button.setAccessibleName(close)
 
     def isPinned(self) -> bool:
         return self.pin_button.isChecked()

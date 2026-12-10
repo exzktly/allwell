@@ -941,7 +941,10 @@ any sheet (`_on_geometry_changed`), and the next refresh finds the screen is no
 longer the inner one. **On a phone held sideways the same column is the inspector pinned.** The
 inspector offers **Pin** in its header (`Inspector.setPinOffered` / `setPinned` / `pinToggled`; a checkable
 `IconButton` left of Close, hidden unless a host offers it) when `PhoneShell.pin_offered()`: phone layout, a
-`centre_split`, sideways, and not an unfolded foldable, which docks already. Pressed, `PhoneShell.set_pinned` saves
+`centre_split`, sideways, not an unfolded foldable, which docks already, and at least `PIN_MIN_ACROSS_PT` across
+(`LANDSCAPE_SHEET_PT` + `DOCKED_PAGE_MIN_PT`, 750 pt): on a narrower phone on its side (an iPhone SE, 667 pt) the
+column would be narrower than the sideways panel, which was widened to 390 pt because controls overflowed at 360, so
+there the panel stays over the page and a saved pin waits. Pressed, `PhoneShell.set_pinned` saves
 the choice (`phone_layout.KEY_INSPECTOR_PINNED`, read in `_load_settings`), and `is_docked()` — now
 `_unfolded_dock() or is_pinned_dock()` — answers yes, the column docked at the **right** of the page (`_dock_side`,
 `DockedPanel(side="right")`), `LANDSCAPE_SHEET_PT` wide less what keeps the page at `DOCKED_PAGE_MIN_PT`. The open
@@ -949,7 +952,8 @@ panel is moved into the column rather than closed and opened again (`_move_sheet
 first), because closing calls `giveBackAll` and the Detail tab would come back empty. A sheet's `_aw_form` is
 `"dock-left"` / `"dock-right"` for a column (`_is_dock`), `False` / `True` for the bottom sheet and the right-hand
 panel. A pinned column follows the page as the foldable's does (`_sync_dock`), and its ✕ sets `_dock_wanted` false,
-so it stays closed until ⚙ Controls rather than until the next page change. Upright there is no Pin; a pin saved
+so it stays closed until ⚙ Controls rather than until the next page change; while pinned the ✕ is named
+`HIDE_PINNED_NAME` (*Hide (stays pinned)*), and ⚙ Controls is checked exactly while the column shows. Upright there is no Pin; a pin saved
 sideways waits there and docks the next time the phone is turned. Tests: `test_phone_inspector_pin.py`. A page whose controls are not a `ControlBand`
 declares the block that holds them as `"controls"` (`widgets.form_registry`) and
 gives it a `setStacked`; `_current_band` takes a band with controls first and a

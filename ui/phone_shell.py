@@ -1131,6 +1131,10 @@ SHORT_SCREEN_PT = 500
 #: change and Display — needed 353 px of its 330 and scrolled sideways.
 DOCKED_SHEET_PT = 300
 DOCKED_PAGE_MIN_PT = 360
+#: The narrowest screen, across, that offers **Pin**: room for the column at the sideways panel's own width beside the
+#: page at its least. Narrower (an iPhone SE on its side, 667 pt) the column would be 307 pt, under the 390 the panel was
+#: widened to because controls overflowed at 360, so the panel stays over the page (design review D6).
+PIN_MIN_ACROSS_PT = LANDSCAPE_SHEET_PT + DOCKED_PAGE_MIN_PT
 #: How often the side rail's status line follows the status bar while out,
 #: and the Wells button its count while the Wells sheet is open.
 _RAIL_STATUS_MS = 400
@@ -1309,9 +1313,10 @@ class PhoneShell(QObject):
     def pin_offered(self) -> bool:
         """Whether the inspector offers **Pin**: phone layout on a phone held sideways — the shape whose Controls
         sheet is a panel over the right of the page, and has the width for a column beside it — with a page to dock
-        beside. Upright the sheet rises from the foot over half the plot, and an unfolded foldable docks already."""
+        beside. Upright the sheet rises from the foot over half the plot, and an unfolded foldable docks already. A
+        phone too narrow for the column at the panel's own width beside the page (``PIN_MIN_ACROSS_PT``) offers none."""
         return (phone_layout.is_on() and self._h.centre_split is not None and self.is_landscape()
-                and not self._unfolded_dock())
+                and not self._unfolded_dock() and self.screen_points()[0] >= PIN_MIN_ACROSS_PT)
 
     def is_pinned_dock(self) -> bool:
         """Pinned, on a screen that offers Pin: the inspector is a column docked right of the page."""

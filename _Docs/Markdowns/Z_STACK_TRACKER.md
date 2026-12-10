@@ -1386,7 +1386,7 @@ these is surveyed (reproduced against the tree, CLAUDE.md §6.1) before its spec
 
 None. Q12 and Q13 were raised by the answers of §8; Q14–Q31 by the surveys of §3.6 and the second design
 review (§6.11); Q32–Q36 by the user's questions about 3-D watershed and smFISH; Q37–Q39 by the audit made after *Each plane
-separately* was deferred. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
+separately* was deferred. Q40–Q45 by the specification of row P9. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
 
 | ID | Question | Answer | What it changes |
 |---|---|---|---|
@@ -1420,6 +1420,12 @@ separately* was deferred. All were put to the user on 2026-12-10, each with its 
 | Q37 | Where tracking and nanowell mode with *Whole volume* are built, now that one every-plane mode remains | **In stage 2, with Whole volume**; there is no stage 3 | §5 has two stages. The stage waits on M6, M7 and M10 before it can close |
 | Q38 | The Z bar on the Nanowells page and its registered views (N9, G3), which need only stage-1 rows | **Stage 1** | §5 |
 | Q39 | Only Cellpose in 3-D waits on the GPU measurement M2; the shared volume path sits in V1b | **Kept** | V1, V1b, V2, V3, V10 |
+| Q40 | Automatic ON thresholds a run wrote itself, after a re-run under another Z handling. Today the pass never replaces a stored value (`pipeline/auto_threshold_pass.py:70`), so the old estimate, made on other pixels, keeps gating and the new one is discarded | **Re-estimate**: the run replaces an automatic value it wrote itself, and records which handling it was estimated on. A value the user typed or edited is never touched. Under the same handling the value is kept, so it does not drift from run to run | P9 |
+| Q41 | Thresholds the user typed, and gates, after a re-run under another Z handling | **Kept, and a warning says so** | P9 |
+| Q42 | The focus cut (`focus_min`) after a re-run under another Z handling | **Dropped, with a note**: the override is removed and the default applies | P9, P10 |
+| Q43 | Colour ranges saved with heat-map layouts | **Nothing is said**: they are display settings and no number changes | P9 |
+| Q44 | Where the warning appears | **In Analyze's pre-flight before the run, and as a notice on Home after it**. The handling is stamped beside the user's saved gates and thresholds when they are saved | P9 |
+| Q45 | The pre-flight sentence | **Accepted**: "This output was measured on Max projection. Thresholds you set and gates were set on those intensities; check them after this run. Automatic thresholds are estimated again and the focus cut is reset." The handling's name follows the earlier run's display name | P9 |
 
 ## 9. Later work, not in this tracker
 

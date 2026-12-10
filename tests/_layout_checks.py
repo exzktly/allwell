@@ -33,6 +33,7 @@ fires at the desk is a false alarm or a desk defect, and either way gets looked 
 
 from __future__ import annotations
 
+import html
 import re
 from typing import NamedTuple
 
@@ -68,6 +69,22 @@ def _plain(text: str) -> str:
     """The text as drawn: markup removed and ``&&`` read as ``&``, a single ``&`` dropped."""
     text = re.sub(r"<[^>]+>", "", text or "")
     return text.replace("&&", "\0").replace("&", "").replace("\0", "&")
+
+
+def _rich_plain(text: str) -> str:
+    """A rich-text label's text as drawn: line breaks kept, other markup removed and entities read as the characters
+    they stand for. A message written through ``html.escape`` (a notice's) carries ``&#x27;`` for each apostrophe, and
+    measured as six characters each the Statistics notice read a line longer than it draws."""
+    text = re.sub(r"<br\s*/?>", "\n", text or "", flags=re.I)
+    return html.unescape(re.sub(r"<[^>]+>", "", text))
+
+
+def _label_text(label: QLabel) -> str:
+    """The text a label to be measured draws: rich text as :func:`_rich_plain` reads it, plain text as :func:`_plain`."""
+    fmt = label.textFormat()
+    if fmt == Qt.RichText or (fmt == Qt.AutoText and re.search(r"<[A-Za-z/][^>]*>", label.text() or "")):
+        return _rich_plain(label.text())
+    return _plain(label.text())
 
 
 def _drawn(label: QLabel) -> str:
@@ -126,7 +143,7 @@ def clipped_text(window: QWidget) -> list[Finding]:
             if _elides_on_purpose(w):
                 continue
             if isinstance(w, QLabel) and w.text() and not w.pixmap():
-                text = _plain(w.text())
+                text = _label_text(w)
                 if not text.strip():
                     continue
                 fm, room = QFontMetrics(w.font()), w.contentsRect()

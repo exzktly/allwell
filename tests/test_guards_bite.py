@@ -6765,6 +6765,37 @@ def test_clipped_text_flags_a_wrapped_label_whose_widest_word_is_wider_than_the_
     assert lc.clipped_text(win) == []
 
 
+def test_clipped_text_reads_a_rich_text_label_s_entities_as_the_characters_it_draws(qtbot):
+    """A notice writes its sentence through ``html.escape``, so each apostrophe reaches the label as ``&#x27;``. The
+    check read those as six characters each and flagged the Statistics notice's 84 px of text as needing 105 on every
+    phone upright, where Qt's own measure, and the label's height, were 84. A rich-text label exactly as tall as Qt
+    lays its text out is clean; the same label two lines short is still flagged."""
+    import html as _html
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+
+    from tests import _layout_checks as lc
+
+    sentence = ("Group 'Ctrl' has 1 value and group 'Treated' has 1 value; a test needs at least 2 in 'every' group, "
+                "so pick 'more' wells or a 'metric' measured in more of them.")
+    win = QWidget()
+    qtbot.addWidget(win)
+    label = QLabel(f"<b>The test did not run.</b> {_html.escape(sentence)}", win)
+    label.setTextFormat(Qt.RichText)
+    label.setWordWrap(True)
+    QVBoxLayout(win).addWidget(label)
+    label.setFixedSize(220, label.heightForWidth(220))
+    win.show()
+    for _ in range(3):
+        QApplication.processEvents()
+    assert lc.clipped_text(win) == []
+    label.setFixedHeight(label.height() - 2 * label.fontMetrics().lineSpacing())
+    for _ in range(3):
+        QApplication.processEvents()
+    assert [f.check for f in lc.clipped_text(win)] == ["text"]
+
+
 def test_wide_tables_check_flags_a_table_that_scrolls_sideways_unless_it_does_so_on_purpose(qtbot):
     """A table with more columns than its window is wide needs sideways scroll to show them and is a finding; the
     same table marked ``SCROLLS_SIDEWAYS`` (the Tracking table, fourteen columns by design) is not. The mark is the

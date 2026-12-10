@@ -64,6 +64,10 @@ def test_phone_layout_makes_the_form_the_page_with_run_at_the_foot(tab):
     lay = tab.layout()
     assert lay.indexOf(run_row) == lay.count() - 1, "Run is not at the foot of the pane"
     assert run_row.objectName() == "PhoneRunBar"
+    # The shell lends a row of this kind to the bottom strip (``ui/phone_shell._lend_strip_row``), so phone layout has
+    # one bar at the foot rather than the run bar above the strip.
+    from widgets import form_registry
+    assert form_registry.kind_of(run_row) == "strip"
 
     phone_layout.set_on(False)
     _pump()

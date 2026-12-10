@@ -427,7 +427,7 @@ side, the Duo unfolded either way, and the Duo folded on its side — › sits b
 `LANDSCAPE_BAR_BUTTON_PT` on a short screen and the touch floor otherwise. The desk's ‹ › are hidden in phone
 layout (`desk_only`). The page's own controls are in a
 52 pt strip (`PhoneStrip`) at the **foot** of the window — added last to the
-band's parent layout, so in Analyze it sits under the run bar — because the foot
+band's parent layout, so it is under every pane — because the foot
 is what a thumb reaches without shifting its grip, and it is the edge the two
 sheets rise from. It holds four permanent buttons — the page menu, **Wells**, **⚙ Controls** and **Share** — each disabled, never removed, on a page that cannot use it. Sideways
 the strip's three buttons join the bar (`_place_page_controls`), vertically
@@ -1469,7 +1469,15 @@ layout is on or the screen is phone-shaped.
 and rearranges the pane's own widgets — nothing is rebuilt. The splitter turns
 vertical with the run side above the form, the form loses its fixed rail width,
 and the run row (Run, Suspend, + Queue, Stop) moves from the foot of the form to
-the bottom of the pane as `QWidget#PhoneRunBar`, in reach in both views. The page
+the bottom of the pane as `QWidget#PhoneRunBar`, in reach in both views. The row is
+declared a strip row (`form_registry` kind `strip`, in `_build_run_row`), so the
+shell then lends it to the bottom strip after the page button
+(`PhoneShell._lend_strip_row`), as it lends a Review page's status row: one bar at
+the foot, the view button at its left and the run buttons at its right, where a bar
+of its own above the strip had held two buttons and the strip one. The shell gives
+it back to the pane's foot when another mode is shown, and leaving phone layout
+the view puts it back in the form before the shell's give-back runs, which moves a
+row only out of the strip. The page
 button lists two views (`PhoneHandles.page_views` / `page_view` /
 `show_page_view`; ☰ is hidden in Analyze): **Settings** shows the form under the
 dashboard reduced to its headline and overall bar (`PlateProgress.setCompact`,
@@ -9266,7 +9274,7 @@ footer's own paint, and the footer is laid out correctly and invisible.
 reads the drawn pixels for that reason. `_show_run_buttons(running=…)` is the one place the run row changes:
 it sets the enabled state the run's start and end always set, and shows Run at
 idle and Suspend / Stop while a run is going. Phone layout still lends the run
-row to its bar at the foot of the pane (`analyze/phone_view.py`); it reads the
+row to the foot of the pane and from there to the bottom strip (`analyze/phone_view.py`); it reads the
 row as `_run_btn.parentWidget()` and puts it back where it found it, which is
 now the footer.
 

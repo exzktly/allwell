@@ -12010,8 +12010,9 @@ in phone layout; switch back to the desktop layout to use them.
   at its full width; with the log hidden, the progress takes the whole width
   and the color key fits on one line.
 
-**Run Pipeline**, **Suspend**, **Add to queue** and **Stop** sit in a bar just above
-the bottom bar in both views, so they are always in reach. Starting a run —
+**Run Pipeline**, **Suspend**, **Add to queue** and **Stop** sit in the bottom bar,
+to the right of the **Settings ▾** / **Progress ▾** button, in both views, so they
+are always in reach. Starting a run —
 from **Run Pipeline**, the queue, or a resumed job — switches to **Progress**.
 Closing the window while a run is in progress asks first in phone layout, because
 closing stops the run.

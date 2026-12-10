@@ -478,6 +478,14 @@ class AnalyzePhoneView:
                 plate.setMaximumSize(width, height)
                 plate.setMinimumHeight(min(plate.minimumHeight(), height))
             self._relayout(plate, right)
+            # The plate's row may give it less width than the cap (it shares the row with the counts, centred at
+            # its preferred width), and a height capped for a wider plate then stretched it past its aspect: with
+            # the run controls in the bottom strip the page had the height for a 503 px plate in a 458 px place, and
+            # the wells were drawn 30 px taller than wide. The height is for the width the plate was given.
+            given = plate.width()
+            if 0 < given < plate.maximumWidth():
+                plate.setMaximumSize(given, plate.heightForWidth(given))
+                self._relayout(plate, right)
             # `_relayout` invalidates the column's layout, which posts the column a LayoutRequest that is delivered
             # after `_fitting` is down. The layout has just been activated, so the request asks for nothing, but
             # `_RefitOnLayout` read it as a re-layout and scheduled the next fit, which posted the next request: the

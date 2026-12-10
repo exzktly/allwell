@@ -166,8 +166,8 @@ def test_phone_layout_round_trip_through_the_real_controls(qapp, win):
     assert band.parentWidget() is not shell._sheet._aw_holder
     assert not _visible(band)                      # hidden in its page again
 
-    # Analyze: the form is the page, under a compact run strip, with Run at
-    # the foot of the screen; the page button switches to the run's progress
+    # Analyze: the form is the page, under a compact run strip, with Run in
+    # the bottom strip beside the page button, which switches to the run's progress
     # (analyze/phone_view.py). ☰ has no panel to slide out here.
     from analyze.phone_view import PROGRESS, SETTINGS
     win._mode_seg.setCurrentIndex(1)
@@ -183,8 +183,9 @@ def test_phone_layout_round_trip_through_the_real_controls(qapp, win):
     assert form.width() == analyze.width(), "the form is not the page's width"
     assert not _visible(analyze._log)
     assert run_bar.objectName() == "PhoneRunBar" and _visible(analyze._run_btn)
-    top = analyze.mapFromGlobal(run_bar.mapToGlobal(run_bar.rect().topLeft())).y()
-    assert top + run_bar.height() == analyze.height(), "Run is not at the foot of the pane"
+    # Run is in the bottom strip, beside the view button: one bar at the foot, not a run bar above the strip.
+    assert run_bar.parentWidget() is shell._strip, "the run controls are a bar of their own above the strip"
+    assert shell._strip.layout().indexOf(run_bar) > shell._strip.layout().indexOf(shell.page_button)
     assert dash.height() < form.height(), "the run strip is not a strip"
     shell._fill_page_menu()
     assert [a.text() for a in shell._page_menu.actions()] == [SETTINGS, PROGRESS]

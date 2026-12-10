@@ -2596,6 +2596,43 @@ def test_a_page_s_status_row_joins_the_strip_while_its_page_shows_and_goes_home_
         phone_layout.set_on(False)
 
 
+def test_a_strip_row_its_page_has_taken_back_is_not_taken_again(qapp, app_sheet):
+    """Leaving phone layout, Analyze's phone view puts its run row back in the desk form before the shell gives its
+    lent strip row back. Wrong implementation: a give-back that moves the row to where it was lent from whatever its
+    parent is now, which took the run controls out of the desk form and left them at the foot of the pane."""
+    from PySide6.QtWidgets import QPushButton
+
+    from core import phone_layout
+    from widgets import form_registry
+
+    win = _window()
+    QVBoxLayout(win)
+    shell = _shell(win)
+    page = QWidget(win)
+    page_lay = QVBoxLayout(page)
+    page_lay.addWidget(QLabel("form", page))
+    row = QWidget(page)
+    QVBoxLayout(row).addWidget(QPushButton("Run pipeline", row))
+    form_registry.declare(row, "strip")
+    page_lay.addWidget(row)
+    desk_home = QWidget(win)
+    desk_lay = QVBoxLayout(desk_home)
+    win.layout().addWidget(page)
+    win.layout().addWidget(desk_home)
+    _pump(qapp)
+    phone_layout.set_on(True)
+    try:
+        shell._place_page_controls(landscape=False)
+        shell._lend_strip_row(True)
+        assert row.parentWidget() is shell._strip
+        desk_lay.addWidget(row)                       # its page takes it home first
+        shell._adapt_strip(row, False)                # then the shell leaves phone layout
+        assert row.parentWidget() is desk_home, "the give-back took the row out of the place its page put it"
+        assert shell._strip_row is None
+    finally:
+        phone_layout.set_on(False)
+
+
 def test_a_lent_status_row_gives_up_its_own_width_before_the_slots(qapp, app_sheet):
     """Upright, a status row lent to the strip shows only its ⋯ (``may_empty``); a strip short of room then took width
     equally from every item that could give some, and Controls and Share, whose touch floor is an explicit minimum

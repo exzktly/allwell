@@ -13,9 +13,10 @@ working.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from review.features.image_browser import controller as ctl
+from widgets.page_stack import LeastOfCurrentPageTabs
 
 #: Sub-tab order (Image Table first — the primary image-review surface). Leaf
 #: names must match the dispatch branches in ``core.tab_controller.on_tab_change``.
@@ -52,7 +53,9 @@ def build_image_browser_tab(ctx, parent: QWidget) -> None:
         parent.setLayout(layout)
     layout.setContentsMargins(0, 0, 0, 0)
 
-    sub_tabs = QTabWidget(parent)
+    # Its least size is the open page's: a tab widget's own takes the largest page's, and Segmentation's held the Image
+    # Table to 537 px on a 432 px phone (``SMALL_SCREEN_FIT_TRACKER.md`` F27).
+    sub_tabs = LeastOfCurrentPageTabs(parent)
     # Every nested sub-tab bar in the pane — this one, Plotting's and Home's —
     # is named in one theme.qss rule, so the three cannot drift
     # apart. The name is this bar's own; it used to borrow another page's,

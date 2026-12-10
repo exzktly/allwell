@@ -16,7 +16,7 @@ find it.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Signal
-from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QWidget
+from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QTabWidget, QWidget
 
 
 def least_size(page: QWidget) -> QSize:
@@ -49,6 +49,31 @@ class LeastOfCurrentPageStack(QStackedWidget):
         m = self.contentsMargins()
         least = least_size(page)
         return QSize(least.width() + m.left() + m.right(), least.height() + m.top() + m.bottom())
+
+
+class LeastOfCurrentPageTabs(QTabWidget):
+    """A ``QTabWidget`` whose least size is its current page's, not its largest page's.
+
+    A tab widget lays its pages in a stack of its own, which asks for the largest minimum among them, shown or not, as
+    :class:`LeastOfCurrentPageStack` does not. Once the Image Browser's Segmentation page was built (533 px of least
+    width), the Image Table page, which needs 107, held a 432 px phone held upright to 537 px, and the window was laid
+    out under it (``SMALL_SCREEN_FIT_TRACKER.md`` F27). The tab widget's own share — its bar, its frame — is kept: the
+    stack's least size is taken out of Qt's answer and the current page's put in its place."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def minimumSizeHint(self) -> QSize:  # Qt naming
+        whole = super().minimumSizeHint()
+        stack = self.findChild(QStackedWidget, "qt_tabwidget_stackedwidget")
+        page = self.currentWidget()
+        if stack is None:
+            return whole
+        held = stack.minimumSizeHint()
+        own = least_size(page) if page is not None else QSize(0, 0)
+        return QSize(max(0, whole.width() - max(0, held.width()) + own.width()),
+                     max(0, whole.height() - max(0, held.height()) + own.height()))
 
 
 class NamedPageStack(LeastOfCurrentPageStack):

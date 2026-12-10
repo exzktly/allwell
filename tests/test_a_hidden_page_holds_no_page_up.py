@@ -75,3 +75,43 @@ def test_the_shell_s_pane_stack_is_one():
 
     src = inspect.getsource(app_shell_view)
     assert "win._central_pane_stack = LeastOfCurrentPageStack()" in src
+
+
+def test_a_tab_widget_asks_for_its_current_page_s_least_width(qtbot):
+    """A tab widget lays its pages in a stack of its own, which asked for the widest least width among them: the
+    Image Browser's Segmentation page (533 px) held the Image Table page, which needs 107, to 537 px on a 432 px phone
+    held upright. Wrong implementations: a plain ``QTabWidget``, or one that drops its own bar and frame from the
+    answer."""
+    from PySide6.QtWidgets import QTabWidget
+
+    from widgets.page_stack import LeastOfCurrentPageTabs
+
+    sizes = {}
+    for cls in (QTabWidget, LeastOfCurrentPageTabs):
+        tabs = cls()
+        qtbot.addWidget(tabs)
+        narrow, wide = QWidget(), QWidget()
+        narrow.setMinimumSize(100, 50)
+        wide.setMinimumSize(533, 50)
+        tabs.addTab(narrow, "Image Table")
+        tabs.addTab(wide, "Segmentation")
+        tabs.setCurrentIndex(0)
+        sizes[cls] = tabs.minimumSizeHint()
+        if cls is LeastOfCurrentPageTabs:
+            plain = sizes[QTabWidget]
+            # The bar and frame stay in: what the plain widget adds to its stack's 533 is added to the current 100.
+            assert sizes[cls].width() == plain.width() - 533 + 100
+            assert sizes[cls].height() == plain.height()
+            tabs.setCurrentIndex(1)
+            assert tabs.minimumSizeHint().width() == plain.width()
+
+
+def test_the_image_browser_s_and_home_s_sub_tabs_are_one():
+    """Read from the builders' source, since building either page is a full app."""
+    import inspect
+
+    from review.features.home import tab_view as home
+    from review.features.image_browser import tab_view as image_browser
+
+    for module in (image_browser, home):
+        assert "sub_tabs = LeastOfCurrentPageTabs(parent)" in inspect.getsource(module), module.__name__

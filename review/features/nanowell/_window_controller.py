@@ -20,6 +20,7 @@ from dataclasses import replace
 
 from review.features.nanowell import array_hover_compute as ahc
 from review.features.nanowell import composite_compute as cc
+from review.features.nanowell import gate_compute as gc
 from review.features.nanowell import size_class_compute as scc
 from review.features.nanowell import controller as _controller
 from review.features.nanowell import subset_compute as ss
@@ -325,8 +326,6 @@ def remove_window_gate(ctx) -> None:
     """**Remove from subset**: take the window condition out of the Subset and draw its box again as it was drawn,
     when the box was kept (``NanowellState.gate_windows``) — the undo of *Use as subset*. The Subset's other
     conditions stay."""
-    from review.features.nanowell import gate_compute as gc
-
     st = _state(ctx)
     condition = gc.window_condition(st.subset) if st is not None else None
     if condition is None:

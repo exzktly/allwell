@@ -30,7 +30,7 @@ from review.features.nanowell.anchor_queue_view import (
 )
 from review.features.nanowell.resolve_view import build_resolve_guide, refresh_resolve_guide
 from review.features.nanowell.exclude_view import build_exclude_controls
-from review.features.nanowell.gate_view import build_gate_page
+from review.features.nanowell.gate_view import GATE_TITLE, build_gate_page
 from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import _section_controls
 from review.features.nanowell._section_controls import (  # noqa: E402,F401 — the texts, where the specs are
@@ -574,7 +574,6 @@ def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
     ``gate_view``), without opening the inspector; else it is emptied. Registers ``_nw_reveal_gate``, which shows
     that page and opens the inspector on it — *Use as subset* calls it."""
     from review.core import inspector_service
-    from review.features.nanowell.gate_view import GATE_TITLE
 
     opened_for: list = [None]
 

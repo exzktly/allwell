@@ -17,6 +17,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
 
+from review.features.nanowell import _window_controller as wnc
+from review.features.nanowell import controller as nwc
 from review.features.nanowell import gate_compute as gc
 from ui import buttons
 from ui import theme
@@ -32,9 +34,6 @@ def build_gate_page(ctx, pages_holder: QWidget) -> QWidget:
     """The page, built hidden in *pages_holder* and in no layout, for the inspector's Detail tab. Registers
     ``_nw_gate_page``, ``_nw_gate_heading``, ``_nw_gate_text``, ``_nw_gate_remove_btn``, ``_nw_gate_list`` and
     ``_nw_gate_refresh`` (which returns whether the page has a window condition to show)."""
-    from review.features.nanowell import _window_controller as wnc
-    from review.features.nanowell import controller as nwc
-
     page = QWidget(pages_holder)
     lay = QVBoxLayout(page)
     lay.setContentsMargins(0, 0, 0, 0)

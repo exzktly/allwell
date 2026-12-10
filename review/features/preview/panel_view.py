@@ -269,6 +269,10 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # Property, ThreshCountOn for a spot count.
     status = reg.register("_review_image_status", QLabel("", inner))
     status.setProperty("textRole", "help")
+    # Wrapped: one line of it ("Showing channel GFP with included cell boundaries.") is 543 px in phone layout's type,
+    # and unwrapped it held the page wider than the 540 px the Duo upright leaves beside its Controls
+    # (``SMALL_SCREEN_FIT_TRACKER.md`` F28).
+    status.setWordWrap(True)
     # The band above pads its row by the page inset; the status line under it starts where the band's text does.
     status.setContentsMargins(theme.Metrics.page_inset, 0, theme.Metrics.page_inset, 0)
     il.addWidget(status)

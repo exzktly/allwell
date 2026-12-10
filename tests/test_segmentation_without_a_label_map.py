@@ -86,3 +86,13 @@ def test_without_the_nanowells_feature_it_says_the_overlays_are_not_in_this_buil
     status, rgb = _draw(seg_ctx)
     assert status == rr.NO_LABEL_MAP_NANOWELL.format(overlays=rr.OVERLAYS_NOT_IN_BUILD)
     assert rgb is not None
+
+
+def test_the_status_line_wraps_rather_than_widening_the_page(seg_ctx):
+    """The status line under the image read "Showing channel GFP with included cell boundaries." on one line, 543 px in
+    phone layout's type, and its least width held the Segmentation page wider than the 540 px the Duo upright leaves
+    beside its Controls (the every-page render test's ``under least``). Wrong implementation: a line that does not
+    wrap, whose least width is its text's."""
+    status = seg_ctx.widgets.get("_review_image_status")
+    status.setText("Showing channel GFP with included cell boundaries.  ·  highlighted nucleus 1234 " * 3)
+    assert status.minimumSizeHint().width() < status.fontMetrics().horizontalAdvance(status.text()) // 2

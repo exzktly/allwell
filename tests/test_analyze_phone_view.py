@@ -156,9 +156,12 @@ def _bottom_of(tab, w) -> int:
 def test_progress_on_a_short_screen_fits_the_page_without_scrolling(tab, hosted):
     """Reported: in phone layout the log box and the page's scroll bar were
     clipped by the run controls, and the outer scroll bar read as part of the
-    log. Progress used to put the dashboard and log in a scroll area; now the
-    page fits: the plate shrinks, at its own aspect, so the dashboard, a
-    readable log and the run bar are all on screen at once."""
+    log. The page fits: the plate shrinks, at its own aspect, so the dashboard,
+    a readable log and the run bar are all on screen at once, and no scroll bar
+    is shown. (The column sits in a scroll area that scrolls only when even the
+    plate's floor does not fit — ``test_progress_shorter_than_its_floor_scrolls``.
+    This test used to require no scroll area at all, which was stricter than the
+    report and forbade that fallback.)"""
     # The log waits behind "Show log" until a run starts (the Run card); open it, as a user would, so the
     # layout below is measured with it on screen.
     tab._raw_log_cb.click()
@@ -168,15 +171,16 @@ def test_progress_on_a_short_screen_fits_the_page_without_scrolling(tab, hosted)
     dash, log, plate = tab._dashboard, tab._log, tab._dashboard._plate
     run_bar = tab._run_btn.parentWidget()
     # Short enough that the full-width plate (258 px here, ~540 in the real
-    # window) does not fit, tall enough that the plate's floor does.
-    hosted(390, 480)
+    # window) does not fit, tall enough that the plate's floor does: the column
+    # needs 485 px with the plate at its floor (its own least width, 178 px).
+    hosted(390, 520)
     view.show_view(PROGRESS)
     _pump()
 
     column = view._parts()[2]
-    assert not any(isinstance(a, QScrollArea) and a.isAncestorOf(dash)
+    assert not any(isinstance(a, QScrollArea) and a.isAncestorOf(dash) and a.verticalScrollBar().isVisible()
                    for a in tab.findChildren(QScrollArea)), \
-        "the Progress page is inside a scroll area again"
+        "the Progress page shows a scroll bar though it fits"
     plate_top, plate_bottom = _y_in(tab, plate)
     log_top, log_bottom = _y_in(tab, log)
     bar_top = _y_in(tab, run_bar)[0]
@@ -192,6 +196,33 @@ def test_progress_on_a_short_screen_fits_the_page_without_scrolling(tab, hosted)
     assert plate.height() == plate.heightForWidth(plate.width())
     natural = plate.heightForWidth(dash.plate_room_width())
     assert plate.maximumHeight() < natural, "the plate did not give way"
+
+
+def test_progress_shorter_than_its_floor_scrolls_rather_than_overlapping(tab, hosted):
+    """A page shorter than the column with its plate at its floor — a phone held sideways, 432 px, less the bars —
+    has nothing left to give. The column's layout laid the stage rail and the plate out under their least heights,
+    on top of the colour key (``SMALL_SCREEN_FIT_TRACKER.md`` F5). It keeps its least height in a scroll area and
+    scrolls. Wrong implementations: the column laid straight into the splitter (laid out under its least), or a
+    scroll area measured by the column's own height (the fit then never shrinks the plate at all)."""
+    from PySide6.QtWidgets import QApplication
+
+    from tests._layout_checks import laid_out_under_least
+
+    view = tab._phone_view
+    plate = tab._dashboard._plate
+    hosted(780, 220)
+    view.show_view(PROGRESS)
+    _pump()
+    column = view._parts()[2]
+    assert laid_out_under_least(tab) == []
+    assert column.height() >= column.minimumSizeHint().height()
+    assert view._scroll.verticalScrollBar().maximum() > 0, "the column does not scroll"
+    # The fit still took what it could: the plate is at its floor, not at its full width.
+    assert plate.maximumHeight() < plate.heightForWidth(tab._dashboard.plate_room_width())
+    hosted(780, 900)
+    QApplication.processEvents()
+    _pump()
+    assert view._scroll.verticalScrollBar().maximum() == 0, "with room, the column still scrolls"
 
 
 def test_progress_on_a_tall_screen_keeps_the_full_width_plate(tab, hosted):
@@ -253,8 +284,9 @@ def test_settings_keeps_the_strip_and_desk_gets_the_column_back(tab):
     view.show_view(SETTINGS)
     _pump()
     right = view._parts()[2]
-    assert splitter.widget(0) is right
+    assert splitter.widget(0) is view._scroll and view._scroll.isAncestorOf(right)
     assert right.maximumHeight() < 1000, "the Settings strip is not capped at its height"
+    assert view._scroll.maximumHeight() < 1000, "the Settings strip's scroll area is not capped at its height"
     view.show_view(PROGRESS)
     _pump()
     phone_layout.set_on(False)

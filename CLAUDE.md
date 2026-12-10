@@ -47,6 +47,11 @@ python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-feature
                                                # this branch reaches, and why (exit 0 = run, 3 = nothing reached,
                                                # anything else = could not decide: callers run it whole)
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
+python scripts/lane_status.py [--lane fast]    # how the newest run is doing: RUNNING / HUNG / KILLED BY RESTART /
+                                               # DIED / DONE, failures named (every run is recorded as it goes)
+python scripts/lane_status.py --watch --lane fast [--lane remote …]   # follow runs until they end — under the
+                                               # Monitor tool, in a cloud session, so the session stays active
+ALLWELL_RESUME=1 scripts/test.sh [--lane]      # finish a run that did not: only what no run at this commit settled
 ALLWELL_FULL_LANE=1 scripts/test.sh            # the whole fast lane, whatever the change
 scripts/test.sh --ui                           # only the GUI layout / appearance tests
 scripts/test.sh --no-ui                        # the fast lane as CI runs it (UI tests left out)
@@ -387,29 +392,27 @@ even internally consistent. Either hold off starting the lane until the last
 commit is in, or re-run what the later commits can reach (next paragraph); and
 when reporting, say which commit the number belongs to.
 
-**A lane that got through most of its tests is not run again whole.** When a
-run of the whole lane finished nearly every test — it failed a few, or it was
-stopped at its time limit near the end — and the fixes since touch a handful
-of files, running all ~17,000 tests again spends most of an hour re-proving
-what has not changed. Re-run only what the earlier run did not settle:
+**Every run is recorded; never re-run what a record already settled.** `scripts/test.sh` records each run as it
+goes (`tests/_results_log.py`): a line per test the moment it lands, a memory sample every 30 s, in
+`${TMPDIR:-/tmp}/allwell-test-reports/<lane>-<commit>-<time>.results` / `.collected` / `.mem`, never overwritten,
+kept through a killed run and a restarted container. Nothing has to be remembered to get this — no `-v`, no memory
+loop, no saved report — which is the point: those were rules here, and they were broken exactly when they mattered,
+at the moment of starting a run. Two commands read the record:
 
-1. **The tests that failed**, and the files they are in.
-2. **The tests it never reported.** Run with `-v` so each result is printed as
-   it lands and survives a run that is killed; then compare the node ids it
-   reported against `--collect-only -q` of the same lane. A parametrised id can
-   hold spaces, so compare whole lines, not the first word.
-3. **The test files the fixes since that run can reach**:
-   `git diff --name-only <the commit it ran on> HEAD`, the tests of the changed
-   modules (`scripts/lane_needed.py fast` answers this against `origin/main`;
-   against the earlier commit, name them from the diff), and the guard family
-   (§2's list), which reads the whole tree and so is reached by any change.
+- **`python scripts/lane_status.py [--lane <name>]`** — the newest run: its commit, how far it got, its failures
+  by name, how long since its last result, whether its pid is alive, the container's uptime, its last memory
+  sample, what every run at that commit settled between them, and one verdict: `RUNNING`, `HUNG`, `KILLED BY
+  RESTART`, `DIED`, `DONE (passed)` or `DONE (failed)`.
+- **`ALLWELL_RESUME=1 scripts/test.sh [--lane]`** — runs only what no run of that lane at this commit settled (a
+  failure, or a test no run reached), plus, when the last run was at an earlier commit, the files the changes since
+  can reach (`lane_needed.py --base`). `scripts/lane_status.py --lane <name> --unsettled` lists them. A run with
+  uncommitted changes settles nothing, so commit before a run you mean to resume from.
 
-State in the report that the whole lane ran on commit X and these files on
-commit Y, rather than quoting X's total as Y's. The whole lane is run again
-only when the fixes touch the harness (`conftest.py`, `scripts/test.sh`, the
-pytest configuration, `requirements-dev.txt`), when they are broad enough that
-the reach cannot be named, or before opening the PR if the selected re-run is
-the only evidence for the final commit and the change is shared code.
+So a run that failed a few tests, ran out of time near the end, or was killed by a restart is finished with
+`ALLWELL_RESUME=1`, never started over. Report the pieces against one commit, as `lane_status.py` prints them:
+"17,240 settled across two runs at `39111c5`, the first killed by a container restart at 43%". The whole lane runs
+again only when the fixes touch the harness (`conftest.py`, `scripts/test.sh`, the pytest configuration,
+`requirements-dev.txt`) — which resume does on its own, since `lane_needed.py` answers ALL for them.
 
 **A run that hits its time limit gets a longer limit only once something else
 is ruled out.** A run that stops at the limit having reported nearly every test
@@ -437,56 +440,48 @@ xdist worker died (`gw1 node down: Not properly terminated`). Nothing reported
 it until someone asked for a status. So whenever you start a background run or
 a subagent:
 
-1. **Arm a `send_later` check-in in the same turn.** Set it for about one and
+0. **In a cloud session, stay active for as long as the run goes.** A cloud
+   session's container is reclaimed after a period of inactivity, and a
+   background run dies with it — nothing inside the container can stop that.
+   Three runs in one afternoon were killed that way, each a few minutes after
+   the session's turn ended, with 7–12 GB of memory free; `lane_status.py`
+   read each as `KILLED BY RESTART`. So in the turn that starts a long run,
+   start the Monitor tool on `python scripts/lane_status.py --watch --lane
+   <name> [--lane …]` (one `--lane` per lane the run goes through, timeout at
+   its 30-minute maximum, re-armed when it expires). Its lines are activity,
+   it names each failure as it lands, and it exits on the verdict that needs
+   action. Every run prints this reminder on stderr as it starts when
+   `CLAUDE_CODE_REMOTE` is set. A run killed anyway is finished with
+   `ALLWELL_RESUME=1`, never started over.
+1. **Arm a `send_later` check-in in the same turn** as the backstop for a
+   watch that stops or a notification that is lost. Set it for about one and
    a half times the run's expected duration, using §2's timing table: about 15
    minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
    and for the every-page render test its 50 minutes plus margin. The
-   check-in's message names the task id, its log path and the PIDs to check, so
-   it still makes sense after a compaction. This is pre-authorized (§6).
-2. **At the check-in, look for evidence, not only the absence of an exit
-   notice.**
-   - If it finished: read the result and report it.
-   - If it is still running: check that the log grew since the last check-in
-     and that its processes are alive. Check by PID, never with `pgrep -f`
-     (below). Grep the log for `node down`, `INTERNALERROR`, `Killed`,
-     `MemoryError` and `Timeout`.
+   check-in's message says to run `python scripts/lane_status.py --lane <name>`
+   and names the lane and commit, so it still makes sense after a compaction.
+   This is pre-authorized (§6).
+2. **At the check-in, run `scripts/lane_status.py` and act on its verdict —
+   never on a reading of the log.** A log's last line says how far a run had
+   got when it last wrote, not whether it is still going: one run here was
+   reported as "41%, healthy" twenty minutes after a container restart had
+   killed it. The verdict compares the record's age with the clock, the pid
+   with the container's boot time, and is the whole answer:
+   - `RUNNING`: re-arm silently for about 10 minutes.
+   - `DONE (passed)` / `DONE (failed)`: report it, failures by name.
+   - `HUNG`: stop it by the pid it prints (`kill -INT`, so pytest writes its
+     JUnit report naming what each worker was running) and say so. A crashed or
+     hung worker is a finding to report, not noise to re-run past: reproduce the
+     hang alone before explaining it (*Measure before attributing a cause*,
+     below).
+   - `KILLED BY RESTART` or `DIED`: read its memory line first. A run whose
+     workers had reached most of the container is a cause, not a victim — two
+     restarts in one afternoon, both during a three-worker fast lane whose
+     workers had reached 4–5 GB each on a 16 GB container, were that — so lower
+     `ALLWELL_TEST_WORKERS` before going on. Then finish it with
+     `ALLWELL_RESUME=1 scripts/test.sh`.
    - For a subagent: read its output file's tail, or use `TaskGet`.
-3. **Two check-ins with no growth means it is hung.** Kill it by PID, say so,
-   and re-run it once. A crashed worker is a finding to report with its
-   output, not noise to re-run past: name the test that was running on it.
-   `scripts/test.sh` writes a JUnit report on every run
-   (`${TMPDIR:-/tmp}/allwell-test-reports/<lane>-last.xml`, path printed on
-   stderr), which names it even when the summary never printed; stopping a
-   hung run with `kill -INT <pytest PID>` lets pytest write that report.
-   Check `dmesg` for the out-of-memory killer before blaming the named test.
-   Reproduce the hang alone before explaining it (*Measure before attributing
-   a cause*, below).
-4. **A container restart is not a reason to re-run what already passed.**
-   A restart (`uptime` reads a few minutes; the log simply stops) kills the
-   run outright and pytest writes no report, but every test that passed
-   before it still passed against that commit. Re-running the whole lane
-   repeats all of them for nothing. Instead:
-   - **Re-run only what the killed run never finished.** List the lane's tests
-     (`ALLWELL_TEST_WORKERS=0 scripts/test.sh … --collect-only -q`) and take
-     away the ones a report on the same commit already holds. Run the files
-     left over, whole (`--dist loadfile` runs a file on one worker, so a file
-     the run was partway through goes again in full), plus any file changed
-     since. If no report survived at all, the log's progress dots do not name
-     tests, so run the lane once more with the memory log below and keep its
-     report.
-   - **Report the pieces together, against one commit:** "17,240 passed across
-     two runs at `39111c5`, the first cut short by a container restart at
-     43%", not two separate results.
-   - **Ask first whether the run caused the restart.** `dmesg` does not survive
-     one, so a lane that might be the cause records its own memory: run
-     `scripts/test.sh` beside a loop that appends `free -m` and each pytest
-     worker's RSS to a file in the scratchpad every 30 s, bounded by the pytest
-     PID. Two restarts in one afternoon, both during a three-worker fast lane
-     whose workers had reached 4–5 GB each on a 16 GB container, is a
-     pattern to measure, not bad luck: lower `ALLWELL_TEST_WORKERS` if the
-     log shows the container running out.
-5. **Re-arm until the work is done, then delete the trigger.** A check-in that
-   finds healthy progress re-arms silently for about 10 minutes. When the run
+3. **Re-arm until the work is done, then delete the trigger.** When the run
    ends, `delete_trigger` any check-in still pending for it.
 
 **Never match processes by command-line string.** `pgrep -f PATTERN` /

@@ -1,7 +1,7 @@
 """The label image of a frame as it stands once the well's saved mask edits are applied (the effective mask).
 
-Described in ``_Docs/Markdowns/ARCHITECTURE.md`` §6.2m and ``_Docs/Markdowns/TRACK_EDITOR_TRACKER.md`` §6.2. The
-mask edits file (``review/persistence/mask_edits.py``) holds operations on cells; :func:`effective_frame` applies
+Described in ``_Docs/Markdowns/ARCHITECTURE.md`` §6.2m. The mask edits file
+(``review/persistence/mask_edits.py``) holds operations on cells; :func:`effective_frame` applies
 the ones that address one field-frame to the label image the pipeline wrote (``review.domain.mask_edits``) and is
 the one function every reader of an edited label image calls: the track viewer through
 :func:`load_effective_mask`, the track store through :func:`frame_index` and :func:`read_label_frame` (it applies

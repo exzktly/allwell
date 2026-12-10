@@ -1,7 +1,6 @@
 """What a well's saved mask edits do to its per-cell frame: the pure half of the mask-edit projector.
 
-Described in ``_Docs/Markdowns/ARCHITECTURE.md`` §6.2m (*Mask edits on every page*) and
-``_Docs/Markdowns/TRACK_EDITOR_TRACKER.md`` §6.3 and the *M0 design*. A well's mask edits change which cells exist and
+Described in ``_Docs/Markdowns/ARCHITECTURE.md`` §6.2m (*Mask edits on every page*). A well's mask edits change which cells exist and
 what they look like; every Review page reads the per-cell frame (``data_loading.get_rows`` and ``narrow_rows``), so the
 change reaches the pages by being written onto that frame, not by each page asking the editor. This module is the part
 that writes: given a frame and a :class:`MaskPlan` (which cells were removed, reshaped and created, and what the

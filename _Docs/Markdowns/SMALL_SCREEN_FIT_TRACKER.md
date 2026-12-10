@@ -1,0 +1,44 @@
+# Small-screen fit tracker
+
+A live tracker for the layout defects found on a small landscape tablet in phone layout. It follows CLAUDE.md §6.1:
+one row per finding, the row updated in the same commit as its fix, counts derived from the rows, and this file
+deleted by the pull request that closes its last row.
+
+## Where the findings came from
+
+A user photographed Analyze ▸ Progress on a Windows tablet in phone layout: the run dashboard's counts and plate were
+drawn underneath its colour key. The photo was reproduced in the page-render harness at 1280 × 720 (and 1280 × 660),
+where `tests/_layout_checks.check_window` reported nothing. A new check — a widget laid out smaller than the minimum
+its layout promised it — was then run over every page of the page tour, for the `mini`, `nanowell` and `images`
+datasets, in phone layout at 1280 × 720, and over Nanowells ▸ Distribution with a nanowell selected, in phone layout
+and at the desk. Measured on `main` at `e9f39f1`.
+
+Every finding is a hypothesis about the tree at `e9f39f1`. Each row is reproduced before it is fixed, and a row that
+turns out not to be a defect is `declined` with the reason written here and at the site.
+
+## States
+
+`open` (not started), `doing`, `done` (fixed, with a test that fails without the fix), `declined` (not a defect, with
+the reason). The counts are derived from the rows: run
+`grep -cE '^\| F[0-9]+ .*\| (open|doing|done|declined) \|' _Docs/Markdowns/SMALL_SCREEN_FIT_TRACKER.md` per state.
+
+## Findings
+
+| Row | Finding | Measured | State | Resolution |
+|---|---|---|---|---|
+| F1 | A 16:9 tablet is sized as a phone: `phone_layout.phone_unit` takes every screen's short side as 390 pt, so a 720 px short side makes a point 1.85 px, a touch target 101 px and a plot row 406 px | 1280 × 720: Analyze needs 634 px of height, has 543 | open | |
+| F2 | A hidden page's minimum height holds every page: the centre `NamedPageStack` (and the panes' stacks above it) take the largest minimum of all their pages, so once Spatial is built (a plot card pinned to 711 px) the window needs 888 px everywhere | 1280 × 720: `AppRoot` least height 590 before Spatial, 888 after, on 60+ stops | open | |
+| F3 | Spatial's plot card is not in a scroll area, so its canvas's phone-layout floor (2 rows) reaches the page's minimum instead of scrolling | canvas 812 px, card pinned 711 px | open | |
+| F4 | The inspector's `_FillBox` gives a lent widget the box's height even when that is below the widget's minimum, so Nanowells' site detail (series figure 1,624 px, crops figure 406 px) is drawn into 506 px: the series shows its title only and the crops controls lie under the crops card | `_FillBox` 674 × 506 against a least 462 × 2,423 | open | |
+| F5 | Analyze ▸ Progress overlaps when the page is shorter than its least: the fit stops at the plate's floor and Qt then lays the rest out below their minimums | 1280 × 720: column 442 px against 533 | open | |
+| F6 | Progress's colour key wraps to two lines although the card has the width for one: the stacked dashboard is capped at 812 px | key 68 px tall | open | |
+| F7 | Progress's header row (Run, Clear, Show log) is a touch row tall although its links are text | 101 px | open | |
+| F8 | The sideways Controls / Detail sheet is as wide as an upright phone (720 px of 1280), covering most of the plot | 720 px | open | |
+| F9 | The phone strip's row is laid out under its least height | `OverflowRow` 82 px against 104 | open | |
+| F10 | An icon button in every Controls sheet is under the touch floor | 78 px against 81 | open | |
+| F11 | Home ▸ Cell Gating: two fields clipped at 1280 × 720 in phone layout | `field` × 2 | open | |
+| F12 | Desk layout at 1280 × 720: the nanowell site detail's crops caption overlaps its "no crop" labels, and the series figure's y labels are clipped | Distribution, A01 · 1,0 selected | open | |
+| F13 | Desk layout needs 1,426 px of width, more than a 1280 px screen has (inferred: offscreen Qt does not enforce a window's minimum) | `AppRoot` least width 1,426 | open | |
+| F14 | No check measures a widget laid out under its least size, so none of the above was ever reported | `check_window` empty at 1280 × 660 | open | |
+| F15 | The every-page render test has no landscape tablet screen | `tests/_screens.SCREENS` | open | |
+| F16 | No fast test holds that building one page leaves another page's least size alone | — | open | |

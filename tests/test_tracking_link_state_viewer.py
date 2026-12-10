@@ -99,3 +99,33 @@ def test_the_picture_the_viewer_shows_and_its_thumbnail_carry_the_state_s_ink(qt
     assert any(r - max(g, b) >= 0x30 for r, g, b in rgb), sorted(rgb, key=lambda c: max(c[1], c[2]) - c[0])[:8]
     viewer.set_position(2)                                     # linked both ways: the ordinary outline
     assert theme.Colors.track_linked.upper() in _colours(viewer._frame._image)
+
+
+def test_a_mother_where_she_divides_is_outlined_in_the_division_ink_and_the_legend_names_it(qtbot, tmp_path):
+    """Row U78 in Review's track viewer (V3 finding W1): nucleus 2 is track 2's cell at indices 0 to 3 and divides into 3
+    and 4, which appear at index 4, so at index 3 the mother is in the division state. The picture the viewer shows there
+    carries ``track_division``; at index 2, before she divides, it does not and the Linked grey is there; and the legend's Division
+    entry has its swatch in that ink. The editor's half is ``tests/test_tracking_editor_division_ink.py``."""
+    from PySide6.QtWidgets import QLabel
+
+    from ui import theme
+
+    ctx, st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", _track_of(st, 2), frames=4)
+    division, linked = theme.Colors.track_division.upper(), theme.Colors.track_linked.upper()
+    viewer.set_position(3)
+    assert viewer.current_state() == ls.DIVISION
+    assert viewer._frame._caption.endswith(" · Division"), viewer._frame._caption
+    shown = _colours(viewer._frame._image)
+    assert division in shown                                    # a neighbour in the crop may be linked, so its grey may be there too
+    viewer.set_position(2)                                      # before the division: linked both ways
+    shown = _colours(viewer._frame._image)
+    assert linked in shown and division not in shown
+    entries = {}
+    for entry in viewer.legend().children():
+        labels = [c for c in entry.children() if isinstance(c, QLabel)] if hasattr(entry, "children") else []
+        words = [lbl.text() for lbl in labels if lbl.pixmap().isNull()]
+        swatches = [lbl.pixmap().toImage() for lbl in labels if not lbl.pixmap().isNull()]
+        if words and swatches:
+            entries[words[0]] = _hex(swatches[0], 1, 1)
+    assert entries.get("Division") == division, entries

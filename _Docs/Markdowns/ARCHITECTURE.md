@@ -18133,7 +18133,7 @@ image. What it shares with the viewer is what must agree with it: the inks, the 
 stepped with the frame bar's slider and step buttons and the Left and Right keys. **Keys** work wherever the keyboard focus is in the window:
 `editor_keys_view.EditorKeys`, an application event filter, answers a key pressed on any widget of the editor the way the canvas does (← →, the tools' letters,
 the digits that jump, Enter, `T`, `V`, `P` held), before a focused button takes the arrows to move the focus, and leaves a widget that takes typed text its keys.
-**Esc never closes the window:** it cancels what is pending or half drawn, else disarms the armed tool, else does nothing, and it is always taken
+**Esc never closes the window:** it cancels what is pending or half drawn, else disarms the armed tool, else lets a pinned cell go (row U77), else does nothing, and it is always taken
 (`EditorTools.key`), so `QDialog`'s own Esc never runs; the window closes with its title bar or the page. Tab walks the window as it is laid out
 (`editor_keys_view.tab_order`: the header and tool row, the middle frame, the inspector column, then the band, the frame bar and the jumps), set again whenever
 the inspector rebuilds. The raw frame (the channel the page chose, else the first the dataset has) and the

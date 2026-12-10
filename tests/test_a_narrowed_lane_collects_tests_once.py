@@ -46,6 +46,8 @@ def test_the_script_hands_a_selection_over_as_one_lane_file_and_never_as_argumen
     assert not re.search(r'set -- "\$\{SELECTED\[@\]\}"', text), (
         "scripts/test.sh passes a selection as arguments again; pytest re-collects tests/ once per argument")
     calls = re.findall(r"^\s*narrow_to_selected\s*$", text, re.M)
-    assert len(calls) == 2, f"the fast lane and the gated lanes should each narrow through the lane file: {calls}"
+    # The fast lane, the gated lanes, and a resumed run (ALLWELL_RESUME, scripts/lane_status.py --unsettled).
+    assert len(calls) == 3, ("the fast lane, the gated lanes and a resumed run should each narrow through the lane "
+                             f"file: {calls}")
     assert 'LANE_ARGS=(-p tests._lane_files "--lane-files=$LANE_FILES")' in text, "the option must be one word, or pytest reads the path as a test"
     assert '"${LANE_ARGS[@]+"${LANE_ARGS[@]}"}"' in text

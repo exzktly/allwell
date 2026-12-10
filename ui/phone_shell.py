@@ -1765,7 +1765,7 @@ class PhoneShell(QObject):
         after the slots, and give back one whose page has gone. *review* is whether the mode on screen lends one:
         Review (a page's status row) or Analyze (its run controls). On its own line under the figure the Nanowells
         status row had left Details alone above the strip, the rest of the line empty; Analyze's run bar was a second
-        bar above the strip, holding two buttons at its right end (``SMALL_SCREEN_FIT_TRACKER.md`` F17). In the strip
+        bar above the strip, holding two buttons at its right end. In the strip
         each takes the room the slots leave, and a status row's buttons that do not fit are in its own ⋯
         (``widgets.overflow_row``, *may_empty*)."""
         lent = self._strip_row

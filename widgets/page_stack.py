@@ -35,7 +35,7 @@ class LeastOfCurrentPageStack(QStackedWidget):
     A plain stack asks for the largest minimum among all its pages, shown or not, so one page with a tall floor —
     Spatial's plot card, pinned to two plot rows — held every other page, and the window above them, to that
     height. On a screen shorter than it (a 1280 × 720 tablet) every page was then laid out under its least size,
-    its rows drawn over one another, until the app was restarted (``SMALL_SCREEN_FIT_TRACKER.md`` F2). The preferred
+    its rows drawn over one another, until the app was restarted. The preferred
     size stays the plain stack's, so a page change does not resize anything that has room."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -57,7 +57,7 @@ class LeastOfCurrentPageTabs(QTabWidget):
     A tab widget lays its pages in a stack of its own, which asks for the largest minimum among them, shown or not, as
     :class:`LeastOfCurrentPageStack` does not. Once the Image Browser's Segmentation page was built (533 px of least
     width), the Image Table page, which needs 107, held a 432 px phone held upright to 537 px, and the window was laid
-    out under it (``SMALL_SCREEN_FIT_TRACKER.md`` F27). The tab widget's own share — its bar, its frame — is kept: the
+    out under it. The tab widget's own share — its bar, its frame — is kept: the
     stack's least size is taken out of Qt's answer and the current page's put in its place."""
 
     def __init__(self, parent: QWidget | None = None) -> None:

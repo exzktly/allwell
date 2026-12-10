@@ -133,7 +133,7 @@ def build_home_tab(ctx, parent: QWidget) -> None:
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(0)
 
-    # Its least size is the open page's, as the Image Browser's is (``SMALL_SCREEN_FIT_TRACKER.md`` F27).
+    # Its least size is the open page's, as the Image Browser's is.
     sub_tabs = LeastOfCurrentPageTabs(parent)
     # One ui/theme.py rule names every nested sub-tab bar in the pane — this one,
     # Plotting's and the Image Browser's — so the three cannot drift apart.

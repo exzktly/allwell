@@ -339,7 +339,7 @@ class Stepper(QFrame):
                      min(text_w, fm.horizontalAdvance("0" * 11)))
         # The edit's own padding and frame: Qt's least width for a line edit is its font's widest glyph plus those, so
         # what is left of it is the padding. A fixed 16 was the desk's; phone layout's touch padding is wider, and a
-        # stepper pinned to that width laid its edit out 7 px under its least (``SMALL_SCREEN_FIT_TRACKER.md`` F18).
+        # stepper pinned to that width laid its edit out 7 px under its least.
         least = self._edit.minimumSizeHint().width()
         pad = max(16, least - fm.maxWidth())
         # The buttons' own least widths, not a width they were last laid out at nor a fixed 26: a larger font or a

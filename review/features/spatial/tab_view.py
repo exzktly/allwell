@@ -147,7 +147,7 @@ def build_spatial_tab(ctx, parent: QWidget) -> None:
     card.plotThemeChanged.connect(lambda _m: sp_ctrl.sp_recompute(ctx))
     # In a scroll area, as every other plot page's card is: the rows' pinned height is the card's least height, and a
     # card laid straight into the page made that the page's least height, which a shorter window could only lay out
-    # under it — and which held every other page of the window to it (``SMALL_SCREEN_FIT_TRACKER.md`` F3).
+    # under it — and which held every other page of the window to it.
     scroll = reg.register("_sp_scroll_canvas", QScrollArea(parent))
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.NoFrame)

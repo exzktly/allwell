@@ -541,8 +541,8 @@ def test_the_stage_rail_paints_no_state_colour(qapp):
 
 def test_an_idle_phone_dashboard_spends_no_row_on_an_empty_header(qtbot):
     """On a phone (stacked) the dashboard's title and status are hidden, and an empty ETA label was all that kept the
-    header row: a line of nothing above the headline, 35 px of a 432 px page that could not hold the plate
-    (``SMALL_SCREEN_FIT_TRACKER.md`` F7). The headline is the first thing drawn while idle, and an ETA shows once a
+    header row: a line of nothing above the headline, 35 px of a 432 px page that could not hold the plate. The
+    headline is the first thing drawn while idle, and an ETA shows once a
     run has one. Wrong implementations: the ETA always shown (the row stays), or never (a run's ETA is lost)."""
     from widgets.run_dashboard import RunDashboard
 

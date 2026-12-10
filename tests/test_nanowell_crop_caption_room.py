@@ -1,8 +1,8 @@
 """The crop strip's panels start above its caption as matplotlib wraps it.
 
 The strip left its caption the bottom 36 % of the figure. In the site detail at a 1280 × 800 desk, a 344 px column
-about 125 px tall, the caption wrapped to three lines and was drawn across the row of crops
-(``SMALL_SCREEN_FIT_TRACKER.md`` F12). Wrong implementation: any fixed share, which a narrow enough figure outgrows.
+about 125 px tall, the caption wrapped to three lines and was drawn across the row of crops. Wrong implementation:
+any fixed share, which a narrow enough figure outgrows.
 """
 
 from __future__ import annotations

@@ -194,8 +194,7 @@ def test_a_widget_with_its_own_phone_form_takes_it(qtbot):
 def test_a_dashboard_in_a_column_narrower_than_the_page_takes_its_phone_form(qtbot):
     """A Datasets tool page is a column held to ``Metrics.tool_page_w`` inside a page that may be much wider: a 1280 px
     tablet on its side. Wrong implementation: a room measured against the page alone, which judged a converter's
-    dashboard 759 px wide to fit the 1280 px page while its 720 px column laid it out under its least
-    (``SMALL_SCREEN_FIT_TRACKER.md`` F19)."""
+    dashboard 759 px wide to fit the 1280 px page while its 720 px column laid it out under its least."""
     from widgets.run_dashboard import RunDashboard
 
     area = QScrollArea()
@@ -227,7 +226,7 @@ def test_a_dashboard_in_a_column_narrower_than_the_page_takes_its_phone_form(qtb
 def test_a_row_wider_than_its_capped_column_is_stacked_while_the_page_fits(qtbot):
     """The same column as above, holding a plain row of controls rather than a dashboard. Wrong implementation: a fit
     that stops as soon as the content fits the page, which left Convert OME-TIFF's Sweep row 19 px under its least in
-    its 720 px column on the Duo held sideways, 1335 px wide (``SMALL_SCREEN_FIT_TRACKER.md`` F29)."""
+    its 720 px column on the Duo held sideways, 1335 px wide."""
     area = QScrollArea()
     qtbot.addWidget(area)
     area.setWidgetResizable(True)

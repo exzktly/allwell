@@ -68,16 +68,15 @@ def test_phone_unit_is_the_short_side_over_390(w, h, expected):
 ])
 def test_a_screen_of_no_phone_s_shape_is_sized_as_a_tablet(w, h, expected):
     """Wrong implementation: a phone's 390 pt for every screen that is not a foldable's, which drew a 1280 × 720
-    tablet's touch targets 101 px tall and laid Analyze ▸ Progress's counts and plate over its colour key
-    (``SMALL_SCREEN_FIT_TRACKER.md`` F1)."""
+    tablet's touch targets 101 px tall and laid Analyze ▸ Progress's counts and plate over its colour key."""
     assert phone_layout.phone_unit(w, h) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("w,h", [(1280, 720), (1280, 800), (1920, 1080), (1500, 1000), (2340, 1080)])
 def test_the_sideways_controls_sheet_leaves_the_plot_most_of_the_screen(w, h):
     """The sideways Controls / Detail sheet is ``LANDSCAPE_SHEET_PT`` phone points wide. Sized as a phone, a 1280 ×
-    720 tablet's sheet was 720 px, more than half the screen, and hid two of Distribution's three plots
-    (``SMALL_SCREEN_FIT_TRACKER.md`` F8). Wrong implementation: any unit that makes a tablet's point bigger than
+    720 tablet's sheet was 720 px, more than half the screen, and hid two of Distribution's three plots. Wrong
+    implementation: any unit that makes a tablet's point bigger than
     a phone's share of it — the phone unit did, at 1.85 px."""
     from ui.phone_shell import LANDSCAPE_SHEET_PT
     sheet = round(LANDSCAPE_SHEET_PT * phone_layout.phone_unit(w, h))

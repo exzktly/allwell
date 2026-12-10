@@ -112,7 +112,7 @@ def _column_room(w: QWidget, content: QWidget) -> int | None:
     ``Metrics.tool_page_w``), or ``None`` when no ancestor is capped.
 
     Measured against the content alone, a converter's dashboard 759 px wide in a 720 px column was judged to fit a
-    1280 px page, and the column laid it out under its least (``SMALL_SCREEN_FIT_TRACKER.md`` F19)."""
+    1280 px page, and the column laid it out under its least."""
     room = None
     parent = w.parentWidget() if w is not content else None
     while parent is not None and parent is not content:
@@ -377,7 +377,7 @@ def fit_content(content: QWidget, width: int, *, max_passes: int = 40) -> bool:
         _activate(content)
         # Fitting the page is not enough while a row overflows the capped column it sits in (a Datasets tool page's
         # 720 px column on the Duo held sideways, 1335 px wide): OME-TIFF's Sweep row was laid out 19 px under its least
-        # with the page judged to fit (``SMALL_SCREEN_FIT_TRACKER.md`` F29). :func:`_room` measures a row against its
+        # with the page judged to fit. :func:`_room` measures a row against its
         # column, so the rows below are the ones that overflow either.
         if _min_width(content) <= width and not _overflowing_rows(content, width):
             return True

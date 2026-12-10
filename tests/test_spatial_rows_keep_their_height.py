@@ -74,7 +74,7 @@ def test_four_wells_pin_the_card_to_the_rows_they_are_drawn_in(shell, qtbot):
 def test_a_window_shorter_than_the_rows_scrolls_them_and_lays_nothing_out_under_its_least(shell, qtbot):
     """The pinned rows are the card's least height, not the page's: the card sits in a scroll area, as every other
     plot page's does. Laid straight into the page, a 1280 × 720 tablet laid the page out under its least height, and
-    the page's floor held every other page of the window to it (``SMALL_SCREEN_FIT_TRACKER.md`` F3). Wrong
+    the page's floor held every other page of the window to it. Wrong
     implementations: the card laid into the page (the page's least height is the rows'), or a scroll area that does
     not resize its widget (the card is not laid out at all)."""
     from PySide6.QtWidgets import QScrollArea

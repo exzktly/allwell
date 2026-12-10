@@ -2,7 +2,7 @@
 
 ``Stepper._full_width`` once added a fixed 16 px of padding to the widest value and a fixed 26 px for the arrow
 column. Phone layout's touch padding is wider, so in the Image Table's Controls sheet on a 1280 × 720 tablet the
-stepper's edit was laid out at 53 px of the 60 it needs (``SMALL_SCREEN_FIT_TRACKER.md`` F18); and under the app's own
+stepper's edit was laid out at 53 px of the 60 it needs; and under the app's own
 stylesheet the arrows are 29 px and the frame has a border, so even at the desk the edit came out 74 px of 79. Wrong
 implementations: any width that reads the desk's padding, a fixed arrow column, or a width a button was last laid out
 at, instead of what the edit and buttons need now.

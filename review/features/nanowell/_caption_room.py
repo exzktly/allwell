@@ -2,8 +2,8 @@
 
 A figure that leaves its caption a fixed share of its height — the crop strip's bottom 36 % — draws the caption over
 its panels when the figure is narrow enough for the caption to wrap to more lines than that share holds: the site
-detail at a 1280 × 800 desk, a 344 px column, laid three lines of caption across its row of crops
-(``SMALL_SCREEN_FIT_TRACKER.md`` F12). This measures the wrapped caption the way matplotlib wraps it, so the panels
+detail at a 1280 × 800 desk, a 344 px column, laid three lines of caption across its row of crops. This measures the
+wrapped caption the way matplotlib wraps it, so the panels
 can start above it.
 """
 

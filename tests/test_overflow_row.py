@@ -480,7 +480,7 @@ def test_the_group_comes_back_in_its_place_when_a_leading_widget_comes_back_too(
 def test_a_row_whose_buttons_are_pinned_asks_for_no_more_height_than_they_may_take(qtbot):
     """Phone layout's bottom strip pins a lent row's buttons to its slots' touch height. Wrong implementation: a height
     read from each button's hint alone, which held Nanowells' status row at a least height of 59 px in a 44 px strip, so
-    the strip laid it out under its least (``SMALL_SCREEN_FIT_TRACKER.md`` F9)."""
+    the strip laid it out under its least."""
     from PySide6.QtWidgets import QAbstractButton
 
     row = OverflowRow(may_empty=True)

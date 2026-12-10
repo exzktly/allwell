@@ -54,7 +54,7 @@ def build_image_browser_tab(ctx, parent: QWidget) -> None:
     layout.setContentsMargins(0, 0, 0, 0)
 
     # Its least size is the open page's: a tab widget's own takes the largest page's, and Segmentation's held the Image
-    # Table to 537 px on a 432 px phone (``SMALL_SCREEN_FIT_TRACKER.md`` F27).
+    # Table to 537 px on a 432 px phone.
     sub_tabs = LeastOfCurrentPageTabs(parent)
     # Every nested sub-tab bar in the pane — this one, Plotting's and Home's —
     # is named in one theme.qss rule, so the three cannot drift

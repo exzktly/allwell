@@ -359,8 +359,8 @@ class AnalyzePhoneView:
 
         :meth:`_fit_progress` shrinks the plate until the column fits, down to the plate's floor. A page shorter than
         the column at that floor — a phone held sideways, 432 px — has no further room to give, and the column's
-        layout then laid the stage rail and the plate out under their least heights, over the colour key
-        (``SMALL_SCREEN_FIT_TRACKER.md`` F5). In a scroll area the column keeps its least height and scrolls instead.
+        layout then laid the stage rail and the plate out under their least heights, over the colour key. In a scroll
+        area the column keeps its least height and scrolls instead.
         The fit measures the area's viewport, so wherever the column can fit it does, and the bar never shows. The
         column sits in a :class:`_ColumnBox`, which lays it out at the viewport's height."""
         scroll = QScrollArea()
@@ -527,7 +527,7 @@ class AnalyzePhoneView:
         (``phone_layout.SIDEWAYS_SUMMARY_CAP``). With the log closed nothing is
         beside it, and the capped dashboard sat in a third of a 1280 px card
         with its colour key wrapped onto a second line, a line a short page
-        could not spare (``SMALL_SCREEN_FIT_TRACKER.md`` F6)."""
+        could not spare."""
         dash = self._tab._dashboard
         cap = dash.property(phone_layout.SIDEWAYS_SUMMARY_CAP)
         if cap is None:

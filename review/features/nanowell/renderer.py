@@ -1005,7 +1005,7 @@ def render_site_detail(fig, series: list, *, channel: str | None = None, time_so
     # The margins are the figure's, not the grid's own: ``figure_fit.keep_labels_on_figure`` widens the figure's left
     # margin when a y label starts left of the figure, and a grid given a ``left`` of its own ignores it. In the desk's
     # 344 px site detail the fourth row's label, wrapped to four lines, was cut 6 px at the figure's edge while the
-    # margin pass raised a margin nothing read (``SMALL_SCREEN_FIT_TRACKER.md`` F20).
+    # margin pass raised a margin nothing read.
     fig.subplots_adjust(left=0.24, right=0.96, top=0.96 - header, bottom=0.1, hspace=0.18)
     grid = fig.add_gridspec(len(rows), 1)
     axes = [fig.add_subplot(grid[0, 0])]

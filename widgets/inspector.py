@@ -180,7 +180,7 @@ class _FillBox(QWidget):
         # The widget is a child, not a layout item, so a change of its least size (a figure pinning its rows once it
         # is drawn) reaches the box as a LayoutRequest and went no further: the slot kept the box at the least size
         # it had when lent, laid the widget out under its own, and Nanowells' site detail drew 902 px of figures in
-        # 146 (``SMALL_SCREEN_FIT_TRACKER.md`` F4). Passed up, the slot's layout reads the new least size and the
+        # 146. Passed up, the slot's layout reads the new least size and the
         # tab scrolls.
         if event.type() == QEvent.LayoutRequest:
             self.updateGeometry()

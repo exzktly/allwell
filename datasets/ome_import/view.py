@@ -310,7 +310,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         ol.setContentsMargins(0, 0, 0, 0)
         ol.setSpacing(theme.Spacing.md)
         # Two parts, as the row above: a column too narrow for the row stacks the parts and keeps "Sweep" beside its
-        # choice (``SMALL_SCREEN_FIT_TRACKER.md`` F29).
+        # choice.
         sweep_part = QWidget(order_row)
         sl = QHBoxLayout(sweep_part)
         sl.setContentsMargins(0, 0, 0, 0)

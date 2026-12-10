@@ -40,8 +40,8 @@ PHONE_REFERENCE_WIDTH_PT = 390
 #: A 1280 × 720 tablet, which is offered phone layout for being smaller than the
 #: desk window, then draws a touch target 44 px tall; taken as a phone 390 pt
 #: across it drew one 101 px tall, and Analyze ▸ Progress needed 634 px of the
-#: 543 the window had, laying its counts and plate over its colour key
-#: (``SMALL_SCREEN_FIT_TRACKER.md`` F1). The cost is a 16:9 phone (the iPhone SE)
+#: 543 the window had, laying its counts and plate over its colour key.
+#: The cost is a 16:9 phone (the iPhone SE)
 #: reached over RealVNC, which reads as a tablet and draws its targets at half a
 #: thumb; every iPhone since 2017 and every current Android phone is 19.5:9 or
 #: longer.

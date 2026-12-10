@@ -205,7 +205,7 @@ def test_progress_on_a_short_screen_fits_the_page_without_scrolling(tab, hosted)
 def test_progress_shorter_than_its_floor_scrolls_rather_than_overlapping(tab, hosted):
     """A page shorter than the column with its plate at its floor — a phone held sideways, 432 px, less the bars —
     has nothing left to give. The column's layout laid the stage rail and the plate out under their least heights,
-    on top of the colour key (``SMALL_SCREEN_FIT_TRACKER.md`` F5). It keeps its least height in a scroll area and
+    on top of the colour key. It keeps its least height in a scroll area and
     scrolls. Wrong implementations: the column laid straight into the splitter (laid out under its least), or a
     scroll area measured by the column's own height (the fit then never shrinks the plate at all)."""
     from PySide6.QtWidgets import QApplication
@@ -446,7 +446,7 @@ def test_sideways_the_dashboard_is_capped_only_while_the_log_is_beside_it(tab, h
     """The shell caps the sideways dashboard so the log has the rest of the row
     (``phone_layout.SIDEWAYS_SUMMARY_CAP``). With the log closed nothing is
     beside it: the capped dashboard sat in a third of a 1280 px card and wrapped
-    its colour key onto a second line (``SMALL_SCREEN_FIT_TRACKER.md`` F6)."""
+    its colour key onto a second line."""
     dash = tab._dashboard
     cap = 300
     # What ``PhoneShell._apply_analyze_columns`` does to a dashboard sideways.

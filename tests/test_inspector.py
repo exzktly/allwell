@@ -268,7 +268,7 @@ def test_a_filled_tab_scrolls_when_its_widget_s_least_height_grows_past_the_tab(
     """A filled widget whose least height grows after it is lent — a figure pinning its rows once drawn — gets that
     height and the tab scrolls. The box held the least height it had when lent, so the slot laid the widget out
     under its own: Nanowells' site detail drew 902 px of figures in 146 on a 1280 × 720 tablet, its crops controls
-    under the crops card (``SMALL_SCREEN_FIT_TRACKER.md`` F4). Wrong implementation: the box that never passes its
+    under the crops card. Wrong implementation: the box that never passes its
     widget's layout request up, which leaves the panel the viewport's height."""
     from PySide6.QtWidgets import QApplication
 

@@ -3,7 +3,7 @@
 A ``QStackedWidget`` asks for the largest least size among its pages, shown or not. Spatial's plot card is pinned to
 two plot rows, so once Spatial had been opened the Review centre, the pane stack above it and so the whole window
 needed 888 px of height on every page — Analyze's included — and a 1280 × 720 tablet laid every page out under its
-least size, rows drawn over one another, until the app restarted (``SMALL_SCREEN_FIT_TRACKER.md`` F2, F16).
+least size, rows drawn over one another, until the app restarted.
 
 The stacks that hold pages — Review's centre and Plotting stacks, the Datasets tools, the shell's pane stack — are
 ``widgets.page_stack.LeastOfCurrentPageStack``s, whose least size is the current page's.

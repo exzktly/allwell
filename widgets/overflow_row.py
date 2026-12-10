@@ -233,7 +233,7 @@ class OverflowRow(QWidget):
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         # Each at the height it may take: a host that pins the row's buttons (phone layout's bottom strip pins them to
         # its slots' touch height) caps them below their hint, and the hint alone held the strip's row at 59 px in
-        # 44 (``SMALL_SCREEN_FIT_TRACKER.md`` F9).
+        # 44.
         # The ⋯ only while it shows: hidden, its 64 px hint held a phone's 61 px row of buttons 3 px taller than it is.
         more = [] if self.more.isHidden() else [_capped_height(self.more)]
         height = max([_capped_height(it.widget) for it in self._items] + more or [0])

@@ -80,7 +80,7 @@ def test_the_site_detail_rows_say_what_was_subtracted(modes, brightness, signal)
 def test_a_site_detail_label_wrapped_in_a_narrow_column_stays_on_the_figure():
     """In the desk's 344 px site detail the fourth row's label wrapped to four lines and started 6 px left of the
     figure. ``figure_fit.keep_labels_on_figure`` widened the figure's left margin each draw, and the grid, given a
-    ``left`` of its own, ignored it (``SMALL_SCREEN_FIT_TRACKER.md`` F20). Wrong implementation: a grid that places
+    ``left`` of its own, ignored it. Wrong implementation: a grid that places
     its rows by its own margins."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure

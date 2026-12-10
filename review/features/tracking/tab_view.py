@@ -147,7 +147,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
 
     # The card in a scroll area, as every other plot page's is: a view's figure pins the card to its panels' height
     # (Motility's six stacked panels are 2,289 px on a phone), and a card laid straight into the page made that the
-    # window's least height, which every screen laid out under it (``SMALL_SCREEN_FIT_TRACKER.md`` F26).
+    # window's least height, which every screen laid out under it.
     card_scroll = reg.register("_tr_card_scroll", QScrollArea(main))
     card_scroll.setWidgetResizable(True)
     card_scroll.setFrameShape(QFrame.NoFrame)

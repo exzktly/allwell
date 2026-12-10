@@ -228,7 +228,7 @@ class PlateProgress(QWidget):
         self._eta = QLabel("", self); self._eta.setProperty("textRole", "help")
         # Shown only while it says something (:meth:`set_eta`): on a phone, where the title and status are hidden,
         # an empty ETA was all that kept the header row — a line of nothing above the headline, 35 px of a 432 px
-        # page that could not hold the plate (``SMALL_SCREEN_FIT_TRACKER.md`` F7).
+        # page that could not hold the plate.
         self._eta.setVisible(False)
         hdr.addWidget(self._eta)
         root.addLayout(hdr)

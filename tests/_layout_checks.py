@@ -999,7 +999,7 @@ def laid_out_under_least(window: QWidget) -> list[Finding]:
     lies beside it, or cut. Qt does this whenever a page's least size is more than the window has — a layout never
     scrolls — and nothing else here sees it: the text is not past an edge, no scroll area is involved, and every
     widget is "visible". Found on a 16:9 tablet in phone layout, where Analyze ▸ Progress drew its counts and plate
-    under its colour key with every other check silent (``SMALL_SCREEN_FIT_TRACKER.md`` F14).
+    under its colour key with every other check silent.
 
     One finding per squeezed branch, at its outermost widget, naming the deepest squeezed widgets inside it — usually
     what holds the branch's minimum up. Widgets placed by a splitter or a scroll area, not a layout, are not judged

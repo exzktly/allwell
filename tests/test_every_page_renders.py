@@ -7,8 +7,8 @@ Controls are docked beside it, and folded (699×1017), and a 16:9 tablet held si
 (``tests/_page_tour.py``) and measures each for the defects a person finds by looking
 (``tests/_layout_checks.py``). Four datasets, seven screens: twenty-eight app constructions, each in a
 process of its own (a full app's widgets are never reclaimed in-process, and nine in one process
-slowed from seconds per page to minutes per page), a few at a time, about thirty-three minutes in all
-with two workers (97 tests), so it is a slow-lane file run on its own::
+slowed from seconds per page to minutes per page), a few at a time: about 6,000 s of work in all (113 tests),
+which is thirty-four minutes three at a time and about fifty with two workers, so it is a slow-lane file run on its own::
 
     scripts/test.sh tests/test_every_page_renders.py -m ""
 

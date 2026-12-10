@@ -130,8 +130,8 @@ def test_a_failed_redraw_can_find_every_plot_it_must_mark(viewer_app):
 
 def test_a_long_status_message_does_not_widen_the_window(viewer_app):
     """The status line's least width was its whole text: Image Table's "generated 4 of 4 cell(s). Show scale bar is
-    on…" (1,034 px) held the desk window at 1,328 px, wider than a 1280 px screen (``SMALL_SCREEN_FIT_TRACKER.md``
-    F21). Wrong implementation: a plain ``QLabel``, or any label whose least width follows its text."""
+    on…" (1,034 px) held the desk window at 1,328 px, wider than a 1280 px screen. Wrong implementation: a plain
+    ``QLabel``, or any label whose least width follows its text."""
     from PySide6.QtWidgets import QApplication
 
     label = viewer_app._status_lbl

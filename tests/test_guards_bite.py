@@ -7030,6 +7030,76 @@ def test_squeezed_chrome_check_leaves_a_control_fixed_narrower_on_purpose(qtbot)
     assert lc.squeezed_chrome(win) == []
 
 
+def _column_of_buttons(qtbot, n: int):
+    """A window holding a host whose height the test fixes, and in it a column (no floor of its own) of *n* buttons
+    40 px tall at least."""
+    from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+
+    win = QWidget()
+    qtbot.addWidget(win)
+    QVBoxLayout(win)
+    host = QWidget(win)
+    host.setObjectName("Host")
+    QVBoxLayout(host).setContentsMargins(0, 0, 0, 0)
+    column = QWidget(host)
+    column.setObjectName("Column")
+    col = QVBoxLayout(column)
+    col.setContentsMargins(0, 0, 0, 0)
+    buttons_ = [QPushButton(f"Button {i}", column) for i in range(n)]
+    for b in buttons_:
+        b.setMinimumHeight(40)
+        col.addWidget(b)
+    host.layout().addWidget(column)
+    win.layout().addWidget(host)
+    win.show()
+    return win, host, column, buttons_
+
+
+def _settle():
+    from PySide6.QtWidgets import QApplication
+
+    for _ in range(3):
+        QApplication.processEvents()
+
+
+def test_under_least_check_catches_a_column_given_less_than_its_buttons_need(qtbot):
+    """The Progress shape: a column of five 40 px buttons in a host held to 100 px. The column is laid out 100 px
+    tall against the 200 its buttons need, so they are cut off at its foot (or, in a layout that shares the
+    shortfall out, drawn over one another): one finding, at the column. With room for them, none."""
+    from tests import _layout_checks as lc
+
+    win, host, column, buttons_ = _column_of_buttons(qtbot, 5)
+    host.setFixedHeight(100)
+    _settle()
+    assert column.height() == 100 < column.minimumSizeHint().height()
+    found = lc.laid_out_under_least(win)
+    assert [(f.check, f.widget) for f in found] == [("under least", "QWidget#Column")]
+    assert f"×100 px of the {column.minimumSizeHint().width()}×{column.minimumSizeHint().height()}" in found[0].detail
+    host.setFixedHeight(column.minimumSizeHint().height())
+    _settle()
+    assert lc.laid_out_under_least(win) == []
+
+
+def test_under_least_check_leaves_a_widget_capped_on_purpose_and_one_that_ignores_its_hint(qtbot):
+    """A widget whose maximum is under its hint was capped on purpose (Progress caps its plate at the size that
+    fits), and one whose policy is Ignored asks for nothing: neither is a finding however short."""
+    from PySide6.QtWidgets import QSizePolicy
+
+    from tests import _layout_checks as lc
+
+    win, host, column, buttons_ = _column_of_buttons(qtbot, 2)
+    capped, ignoring = buttons_
+    capped.setMinimumHeight(0)
+    capped.setMaximumHeight(8)
+    ignoring.setMinimumHeight(0)
+    ignoring.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
+    column.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
+    host.setFixedHeight(16)
+    _settle()
+    assert ignoring.height() < ignoring.minimumSizeHint().height()
+    assert lc.laid_out_under_least(win) == []
+
+
 # ── a row of buttons is one shared row ─────────────────────────────────────
 
 ROW_OF_BUTTONS_VIOLATIONS = {

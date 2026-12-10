@@ -56,6 +56,23 @@ def test_phone_unit_is_the_short_side_over_390(w, h, expected):
     assert phone_layout.phone_unit(w, h) == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("w,h,expected", [
+    (1280, 720, 1.0),            # a 16:9 tablet at 150 %: a point is a logical pixel, not 720 / 390 = 1.85 of them
+    (720, 1280, 1.0),            # upright, the same
+    (1280, 800, 800 / 768),      # 16:10
+    (1920, 1080, 1080 / 768),    # 16:9 at 100 %: an iPad's 768 pt across
+    (1500, 1000, 1000 / 768),    # 3:2, a Surface's shape
+    (2532, 1170, 1170 / 390),    # a 19.5:9 phone sideways still takes 390
+    (1080, 2160, 1080 / 390),    # an 18:9 phone, the squarest phone shape still made
+    (1080, 2000, 1080 / 390),    # a phone less a viewer's toolbar strip
+])
+def test_a_screen_of_no_phone_s_shape_is_sized_as_a_tablet(w, h, expected):
+    """Wrong implementation: a phone's 390 pt for every screen that is not a foldable's, which drew a 1280 × 720
+    tablet's touch targets 101 px tall and laid Analyze ▸ Progress's counts and plate over its colour key
+    (``SMALL_SCREEN_FIT_TRACKER.md`` F1)."""
+    assert phone_layout.phone_unit(w, h) == pytest.approx(expected)
+
+
 def test_type_scale_puts_body_text_at_15_points_times_the_size():
     u = 1080 / 390
     assert phone_layout.type_scale(u, "M", 13) * 13 == pytest.approx(15 * u)

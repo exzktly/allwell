@@ -29,10 +29,15 @@ PHONE_SIDEWAYS = QRect(0, 0, 936, 432)
 DUO_UPRIGHT = QRect(0, 0, 939, 1335)
 DUO_SIDEWAYS = QRect(0, 0, 1335, 939)
 DUO_FOLDED = QRect(0, 0, 699, 1017)
+#: A 16:9 Windows tablet held sideways, in phone layout, at the size its display scaling leaves (1920 × 1080 at
+#: 150 %): a screen whose short side is a phone's at RealVNC's resolution but whose shape is no phone's. The app
+#: offers it phone layout (it is smaller than the desk window's minimum), and sized it as a phone 390 pt across,
+#: which made a touch target 101 px and overlapped Analyze ▸ Progress (``SMALL_SCREEN_FIT_TRACKER.md``).
+TABLET_SIDEWAYS = QRect(0, 0, 1280, 720)
 
 SCREENS: dict[str, QRect] = {"desk": DESK, "phone-upright": PHONE_UPRIGHT, "phone-sideways": PHONE_SIDEWAYS,
                              "phone-duo-upright": DUO_UPRIGHT, "phone-duo-sideways": DUO_SIDEWAYS,
-                             "phone-duo-folded": DUO_FOLDED}
+                             "phone-duo-folded": DUO_FOLDED, "phone-tablet-sideways": TABLET_SIDEWAYS}
 
 
 def is_phone(screen: str) -> bool:

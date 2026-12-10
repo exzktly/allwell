@@ -31,6 +31,26 @@ from ui.theme import Metrics, Spacing
 #: unit: a button is the same size on the phone in either orientation.
 PHONE_REFERENCE_WIDTH_PT = 390
 
+#: A screen of neither a phone's shape nor a foldable's — 16:9, 16:10 or 3:2, a
+#: tablet's or a small monitor's — is not a phone seen through RealVNC, whose
+#: desktop takes the phone's own shape (18:9 and longer, ``PHONE_SHAPE_MIN_ASPECT``).
+#: It is a screen in front of the user, whose system's display scaling has
+#: already made a logical pixel about a point, so its short side is taken as an
+#: iPad's: 768 pt (the iPad mini to the 11-inch iPad Pro are 744–834 pt across).
+#: A 1280 × 720 tablet, which is offered phone layout for being smaller than the
+#: desk window, then draws a touch target 44 px tall; taken as a phone 390 pt
+#: across it drew one 101 px tall, and Analyze ▸ Progress needed 634 px of the
+#: 543 the window had, laying its counts and plate over its colour key
+#: (``SMALL_SCREEN_FIT_TRACKER.md`` F1). The cost is a 16:9 phone (the iPhone SE)
+#: reached over RealVNC, which reads as a tablet and draws its targets at half a
+#: thumb; every iPhone since 2017 and every current Android phone is 19.5:9 or
+#: longer.
+TABLET_REFERENCE_WIDTH_PT = 768
+#: The squarest screen sized as a phone: between 16:9 (1.78), the shape of
+#: tablets and monitors, and 18:9 (2.0), the squarest phone made since 2017,
+#: with room for a viewer's toolbar taking a strip off a phone's length.
+PHONE_SHAPE_MIN_ASPECT = 1.85
+
 #: The iPhone Duo, Apple's foldable, has two screens and both are near-square
 #: — unlike every other phone, which is 16:9 (1.78) or longer, most 19.5:9
 #: (2.17). Apple's published figures:
@@ -339,9 +359,17 @@ def is_unfolded(width: int, height: int) -> bool:
 
 def reference_width_pt(width: int, height: int) -> int:
     """How many phone points the short side of a screen of this size is taken
-    to be: the Duo's inner or outer screen's, otherwise a phone's 390."""
-    return {"inner": DUO_INNER_PT, "outer": DUO_OUTER_PT}.get(
-        duo_screen(width, height), PHONE_REFERENCE_WIDTH_PT)
+    to be: the Duo's inner or outer screen's; a phone's 390 for a screen of a
+    phone's shape (``PHONE_SHAPE_MIN_ASPECT`` or longer); otherwise — 16:9, 16:10,
+    3:2, the shapes of tablets and monitors — a tablet's
+    ``TABLET_REFERENCE_WIDTH_PT``."""
+    duo = duo_screen(width, height)
+    if duo is not None:
+        return {"inner": DUO_INNER_PT, "outer": DUO_OUTER_PT}[duo]
+    short, long = sorted((width, height))
+    if short > 0 and long / short >= PHONE_SHAPE_MIN_ASPECT:
+        return PHONE_REFERENCE_WIDTH_PT
+    return TABLET_REFERENCE_WIDTH_PT
 
 
 def phone_unit(width: int, height: int) -> float:

@@ -746,6 +746,33 @@ def _is_multi_select_button(w) -> bool:
     return isinstance(w, MultiSelectButton)
 
 
+def _summary_label_problem(w, want: str, window: QWidget) -> str | None:
+    """For a button that summarises its setting (``widgets.summary_button``): ``None`` when it is no such button,
+    ``""`` when its label is shown whole, else what is wrong. Its caption is drawn by its host — above it on the band
+    (``widgets.control_band.SummaryGroup``), in a column of its own on a list row or in the phone's sheet — and its
+    text is its name only when it has no value."""
+    from widgets.control_band import SummaryGroup
+    from widgets.summary_button import has_summary, summary_of
+
+    face = w.faceButton() if callable(getattr(w, "faceButton", None)) else w
+    if not isinstance(face, QAbstractButton) or not has_summary(face):
+        return None
+    caption, value = summary_of(face)
+    if " ".join(want.split()) != " ".join(caption.split()):
+        return f"its summary's caption {caption!r} is not its label {want!r}"
+    if not value or face.property("listRow") or face.property("sheetValue"):
+        return ""          # its name is its text, or its host draws the caption in a column of its own
+    group = w.parentWidget()
+    if not isinstance(group, SummaryGroup):
+        return ""          # not on a band: its host draws the summary (a list row on an inspector page)
+    label = group.caption()
+    if not label.isVisibleTo(window) or _drawn(label) != caption:
+        return f"no caption {caption!r} is shown above {_plain(face.text())!r}"
+    if _widest_line(label.fontMetrics(), _drawn(label)) > label.contentsRect().width() + TEXT_SLACK_PX:
+        return f"its caption {caption!r} is cut short"
+    return ""
+
+
 def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
     """Every spec-rendered control's label is on screen and whole: a checkbox's and a switch's in its own text, a
     button's and a page row's as its text, every other kind's in a label beside or above it — unless the spec writes
@@ -758,6 +785,11 @@ def spec_labels_clipped(window: QWidget, binder=None) -> list[Finding]:
         want = bound.label_text()
         # A button names itself in its face; so does a multi-select button, a widget round one ("Timepoints: 2 of 5").
         if isinstance(w, QAbstractButton) or _is_multi_select_button(w):
+            problem = _summary_label_problem(w, want, window)
+            if problem is not None:
+                if problem:
+                    found.append(Finding("spec label", _name(w), problem))
+                continue
             text = _plain(w.text())
             # A command on a captioned row (``extra["row_caption"]``: *Order*, then *Reset*) reads its label across the
             # row: the caption must be shown, and whole, beside a button reading its own short text.

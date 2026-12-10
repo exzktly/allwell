@@ -53,7 +53,7 @@ def build_sample_map_subtab(ctx, frame: QWidget) -> None:
     """Build the tab body into *frame*. Registered lazily, like every sub-tab."""
     import importlib
 
-    from widgets.segmented_control import SegmentedControl
+    from widgets.view_tabs import ViewTabs
 
     reg = ctx.widgets
     outer = frame.layout() or QVBoxLayout(frame)
@@ -62,9 +62,11 @@ def build_sample_map_subtab(ctx, frame: QWidget) -> None:
     outer.setContentsMargins(0, 0, 0, 0)
     outer.setSpacing(theme.Spacing.sm)
 
-    switch = reg.register(SWITCH_KEY, SegmentedControl(frame))
+    # The layers are views of this page, so they are tabs — never a segmented control, which the design language keeps
+    # for a value that changes what a page computes (design tracker P13).
+    switch = reg.register(SWITCH_KEY, ViewTabs(frame))
     for layer in LAYERS:
-        switch.addSegment(layer, data=layer)
+        switch.addView(layer, layer)
     # Import (groups from a JSON file) beside the switch, quiet: the one command Home's band held, and the groups
     # it brings in are this tab's (``home.import_view``).
     head_host = reg.register(HEAD_KEY, QWidget(frame))

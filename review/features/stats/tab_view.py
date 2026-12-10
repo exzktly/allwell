@@ -13,6 +13,7 @@ from review.core.ui_helpers import btn_secondary
 from review.features.stats import controls
 from ui.controls.build import render_band
 from widgets.canvas import make_canvas
+from widgets.notice import ATTENTION, Notice
 from widgets.page_body import build_page_body
 from review.features.stats.controller import stats_active_group
 from review.features.stats.controller import stats_apply_drag
@@ -361,6 +362,12 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     # sees the controls + result text only, no empty canvas.
     fig_frame.setVisible(False)
 
+    # Why the last press of Run test did not run, as an attention notice above the results (design tracker P18).
+
+    refusal = reg.register("_stats_refusal_notice", Notice(parent=page, severity=ATTENTION))
+    refusal.setVisible(False)
+    layout.addWidget(refusal)
+
     res_frame = reg.register("_stats_res_frame", QWidget(page))
     rl = QVBoxLayout(res_frame)
     rl.setContentsMargins(0, theme.Spacing.xs, 0, theme.Spacing.xs)
@@ -384,6 +391,10 @@ def build_stats_results_panel(ctx, parent: QWidget) -> None:
     )
     report.addWidget(result_text)
     rl.addWidget(report)
+    # The results pack at the top and the page's spare height goes below them, so no empty band of page sits
+    # between the groups and the report (design tracker P18): the section's own policy is Maximum, so without
+    # this stretch the layout spreads the spare height between the rows.
+    rl.addStretch(1)
     # Not selection-gated: this tab compares groups, and a group is built from
     # wells rather than being the plate selection. But its empty state was a
     # sentence in a QTextEdit placeholder, top-left of a large empty box, while

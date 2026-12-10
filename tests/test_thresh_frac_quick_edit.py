@@ -16,6 +16,8 @@ offscreen ``ReviewApp``.
 """
 from __future__ import annotations
 
+from tests._summary_text import as_read  # noqa: E402
+
 
 
 from review.core.channel_state_controller import (
@@ -387,7 +389,7 @@ def test_ctxbar_on_cutoff_row_exists(loaded_app):
     assert hasattr(loaded_app, "_plotting_thresh_frac_grp")
     row = loaded_app._ctx.widgets.get("_plotting_thresh_frac_btn")
     # Default before any edit, on the row and in the box its page holds.
-    assert row.text() == f"ON threshold: 50 {inspector_panels.CHEVRON}"
+    assert as_read(row) == f"ON threshold: 50 {inspector_panels.CHEVRON}" and row.text() == f"50 {inspector_panels.CHEVRON}"
     assert _open_on_cutoff(loaded_app).value() == 50.0
 
 

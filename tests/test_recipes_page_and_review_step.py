@@ -190,7 +190,7 @@ def test_rename_duplicate_export_import_from_the_page(tab, tmp_path, monkeypatch
     recipes.page.button("rename").click()
     assert [r.name for r in queue.recipes.recipes] == ["Overnight"]
     assert any(a.text() == "Apply “Overnight”…"
-               for a in queue.page.build_recipes_menu().actions())
+               for a in queue.page.recipe_actions(queue.page.build_add_menu()))
     recipes.page.button("duplicate").click()
     assert [r.name for r in queue.recipes.recipes] == ["Overnight", "Overnight copy"]
     target = tmp_path / "shared.json"

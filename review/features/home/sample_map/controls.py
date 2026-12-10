@@ -3,7 +3,8 @@ Well Labels.
 
 The layer is typed state (``HomeState.sample_map_layer``) and :func:`controller.set_layer` is the one writer, so the spec
 binds the switch to them: a press calls ``set_layer`` with the layer the control moved *to*, and the page's other code
-(a restore, a test) that calls it moves the switch. The switch is the page's own ``SegmentedControl``, bound with
+(a restore, a test) that calls it moves the switch. The layers are views of one page, so the switch is a row of tabs
+(``widgets.view_tabs.ViewTabs``, kind ``TABS``), never a segmented control, built by the page and bound with
 ``ui.controls.build.adopt``.
 
 The layer pages themselves are built by their own packages, and their controls are specs there, not copies of this
@@ -47,7 +48,7 @@ class SampleMapStore:
         set_layer(self.ctx, value)
 
 
-SPEC = ControlSpec(id="layer", kind=k.SEGMENTED, label="Layer", place=k.band(), bind=PATH,
-                   label_hidden="a view switch: its three segments name the layers it shows",
+SPEC = ControlSpec(id="layer", kind=k.TABS, label="Layer", place=k.band(), bind=PATH,
+                   label_hidden="a row of view tabs: its three tabs name the layers they show",
                    options=tuple(Option(layer, layer) for layer in LAYERS))
 SPECS: tuple[ControlSpec, ...] = (SPEC,)

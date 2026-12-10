@@ -60,6 +60,7 @@ from ui.controls import spec as control
 from ui.controls.build import build_control
 from widgets.flow_layout import FlowLayout
 from widgets.overflow_row import OverflowRow
+from widgets.range_slider import RangeSlider
 
 log = logging.getLogger(__name__)
 
@@ -562,6 +563,12 @@ class TrackViewer(QWidget):
         self._brightness.setWordWrap(True)
         self._brightness.setProperty("textRole", "help")
         bvl.addWidget(self._brightness)
+        # The range as two handles along the track's own pixels: a drag redraws the thumbnails as it goes; the fields
+        # below take an exact number (design tracker P3).
+        self._range = RangeSlider(bright)
+        self._range.setToolTip("Drag either end to set the brightness range for the whole track")
+        self._range.rangeChanged.connect(self._on_dragged)
+        bvl.addWidget(self._range)
         # The two limits and Auto are a flow, as Channel and Source are: the row that did not fit the unfolded Duo's
         # 374 px sheet moves Auto to a second line instead of scrolling the whole sheet sideways.
         brow_host = QWidget(bright)
@@ -1228,12 +1235,22 @@ class TrackViewer(QWidget):
             self._fill_edits(self._window())          # what was typed is no range: the fields show the one in force
         self._paint_loaded(everything=True)
 
+    def _on_dragged(self, lo: float, hi: float) -> None:
+        if hi > lo:
+            self._override = (lo, hi)
+            self._paint_loaded(everything=True)
+
     def _auto_range(self) -> None:
         self._override = None
         self._paint_loaded(everything=True)
 
     def _brightness_text(self) -> None:
         window = self._window()
+        loaded = [v for v in self._loaded.values() if v.crop is not None]
+        self._range.setExtent(*(film_compute.track_extent([v.crop for v in loaded], [v.valid for v in loaded])
+                                or (None, None)))
+        if window is not None:
+            self._range.setValues(*window)
         if window is None:
             if self._missing or self._complete():
                 self._brightness.setText("Brightness: no frames to read.")

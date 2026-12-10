@@ -19,6 +19,8 @@ page's Display panel, which is exactly where every one of them used to be.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import pytest
 from PySide6.QtWidgets import QApplication, QToolButton, QWidget
 
@@ -132,7 +134,7 @@ def test_the_statistics_row_reads_the_toggles_it_holds(qtbot, mini_dataset):
     assert len(rows) == 1
     row = rows[0]
     before = bool(ctx.state.plot.use_sem)
-    assert row.text().startswith(f"Statistics: {'SEM' if before else 'SD'} · ")
+    assert as_read(row).startswith(f"Statistics: {'SEM' if before else 'SD'} · ")
     assert panels.press(row)
     QApplication.processEvents()
     insp = svc.inspector(ctx)
@@ -141,7 +143,7 @@ def test_the_statistics_row_reads_the_toggles_it_holds(qtbot, mini_dataset):
     _spec_widget(ctx, "stat_spread").setCurrentByData(not before)
     QApplication.processEvents()
     assert bool(ctx.state.plot.use_sem) is not before
-    assert row.text().startswith(f"Statistics: {'SD' if before else 'SEM'} · "), row.text()
+    assert as_read(row).startswith(f"Statistics: {'SD' if before else 'SEM'} · "), as_read(row)
     svc.close(ctx)
 
 
@@ -183,7 +185,7 @@ def test_choosing_sd_on_one_page_is_shown_by_every_other_pages_statistics_page(q
     _spec_widget(ctx, "stat_spread").setCurrentByData(False)           # SD, pressed on Line Graphs
     QApplication.processEvents()
     assert ctx.state.plot.use_sem is False
-    assert bar_row.text().startswith("Statistics: SD · per well"), bar_row.text()
+    assert as_read(bar_row).startswith("Statistics: SD · per well"), as_read(bar_row)
 
     svc.pop(ctx)
     assert panels.press(bar_row)
@@ -191,7 +193,7 @@ def test_choosing_sd_on_one_page_is_shown_by_every_other_pages_statistics_page(q
     _spec_widget(ctx, "stat_fov").click()                               # per FOV, pressed on Bar Plots
     QApplication.processEvents()
     assert ctx.state.plot.use_fov_replicates is True
-    assert line_row.text().startswith("Statistics: SD · per FOV"), line_row.text()
+    assert as_read(line_row).startswith("Statistics: SD · per FOV"), as_read(line_row)
 
     svc.pop(ctx)
     assert panels.press(line_row)

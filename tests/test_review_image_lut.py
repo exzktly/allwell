@@ -118,3 +118,32 @@ def test_segmentation_brightness_reset_returns_to_the_range_it_opened_with(loade
     page.low_edit.setText("5")
     page.reset_button.click()
     assert (page.low_edit.text(), page.high_edit.text()) == ("100", "900") and calls == [(100.0, 900.0)]
+
+
+def test_segmentation_brightness_slider_spans_the_image_and_letting_go_sets_the_range(loaded_app, monkeypatch, qtbot):
+    """Design tracker P3: Segmentation's Brightness page has a range slider over the image on screen, and letting go
+    of a handle applies the dragged range through the same call a typed one does."""
+    from PySide6.QtCore import QPoint, Qt
+
+    from review.features.image_browser.controller import show_image_browser_subtab
+    from review.features.preview import controls
+    from widgets.range_page import RangePage
+
+    ctx = loaded_app._ctx
+    assert show_image_browser_subtab(ctx, "Segmentation")
+    ctx.state.review_image.last_fluor_arr = np.array([[10.0, 20.0], [400.0, np.nan]], dtype=np.float32)
+    calls = []
+    monkeypatch.setattr(controls, "review_image_set_lut", lambda c, lo, hi: calls.append((lo, hi)))
+    _open(ctx)
+    page = loaded_app.findChild(RangePage, "ReviewImageRange")
+    slider = page.slider
+    assert not slider.isHidden() and slider.extent() == (10.0, 400.0)
+    slider.resize(300, slider.height())
+    left, right = slider._track()
+    y = slider.height() // 2
+    qtbot.mousePress(slider, Qt.LeftButton, pos=QPoint(round(right), y))
+    qtbot.mouseMove(slider, QPoint(round((left + right) / 2), y))
+    low, high = slider.values()                       # read before release: the stubbed setter stores nothing back
+    assert high < 400.0 and page.high_edit.text() == f"{high:g}" and calls == []
+    qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round((left + right) / 2), y))
+    assert calls == [(low, high)]

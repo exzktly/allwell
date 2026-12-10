@@ -246,6 +246,37 @@ def _make_segmented(items, parent=None, *, current=None) -> SegmentedControl | N
     return sc
 
 
+#: Attribute an axes carries when the app's style pass sized its title, axis labels and ticks for each theme:
+#: ``{"screen": (title, axis label, tick), "publication": (title, axis label, tick)}``, in points. A theme switch
+#: (:func:`follow_theme_type`) reads it, because a capture flips the card to publication and saves without redrawing.
+MODE_TYPE_ATTR = "_aw_type_by_mode"
+
+
+def follow_theme_type(ax, old: str, new: str) -> None:
+    """Resize *ax*'s title, axis labels and ticks from the sizes the style pass recorded for theme *old* to those it
+    recorded for *new* (:data:`MODE_TYPE_ATTR`). Nothing for an axes the style pass never sized.
+
+    Screen draws a figure's type smaller than Publication, and a capture (Copy, Save figure, the gallery) switches
+    the card to publication and saves with no redraw in between, so without this the export would carry the
+    screen's sizes. A text drawn smaller than *old*'s size was shrunk to fit its room; it keeps that size when it is
+    smaller than *new*'s, since the room has not changed."""
+    sizes = getattr(ax, MODE_TYPE_ATTR, None)
+    if not isinstance(sizes, dict) or old not in sizes or new not in sizes or old == new:
+        return
+    (old_title, old_label, old_tick), (new_title, new_label, new_tick) = sizes[old], sizes[new]
+
+    def resize(text, was: float, now: float) -> None:
+        current = float(text.get_fontsize())
+        text.set_fontsize(min(now, current) if current < was - 1e-6 else now)
+
+    resize(ax.title, old_title, new_title)
+    for label in (ax.xaxis.label, ax.yaxis.label):
+        resize(label, old_label, new_label)
+    ax.tick_params(labelsize=new_tick)
+    for tick in (*ax.get_xticklabels(), *ax.get_yticklabels()):
+        resize(tick, old_tick, new_tick)
+
+
 def apply_axes_style(ax, mode: str = "screen", *, sizes: bool = True) -> None:
     """Apply the screen token look (``"screen"``) or the publication look
     (``"publication"`` — white bg, ``theme.CPub`` ink) to a matplotlib Axes.
@@ -927,12 +958,13 @@ if _HAVE_MPL:
             mode = "publication" if str(mode).lower().startswith("pub") else "screen"
             if mode == self._plot_theme:
                 return
-            self._plot_theme = mode
+            previous, self._plot_theme = self._plot_theme, mode
             self._apply_rcparams()
             bg = _plot_tokens(mode)[0]
             self.figure.set_facecolor(bg)
             for ax in self.figure.axes:
                 apply_axes_style(ax, mode, sizes=False)     # ink only: the sizes are the user's
+                follow_theme_type(ax, previous, mode)       # and the theme's share of them
                 # Don't recolour lines by their iteration order — the
                 # controllers assign rank-based colours (so "well A01"
                 # → palette[0] *everywhere*); recolouring by enumeration

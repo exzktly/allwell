@@ -211,8 +211,13 @@ def refresh(ctx) -> None:
             continue
         group.setCurrent(current if band is serving else None)
         if band is serving:
-            for key, _title in TABS:
-                group.setTabEnabled(key, _available(ctx, key) or key == current)
+            for key, title in TABS:
+                on = _available(ctx, key) or key == current
+                group.setTabEnabled(key, on)
+                # A greyed tab says why (a disabled widget still shows its tooltip).
+                group.segment(key).setToolTip(
+                    f"Open the inspector on its {title} tab; press again to close it." if on
+                    else f"This page has no {title} settings.")
 
 
 def is_group(widget: QWidget) -> bool:

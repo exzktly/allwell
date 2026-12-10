@@ -6,9 +6,9 @@ per-tab Timepoint control across Review, both the plain-combo kind
 (``widgets.labeled_combo.LabeledComboBox``, painting its own "Timepoint: …"
 prefix — Heat Map included, unified from a ``StyledSlider`` to a combo like
 every sibling tab) and the checkbox-menu multi-select kind (Bar Plots /
-Scatter Cells / Scatter Agg, whose picker button now carries its own
-"Timepoints: … selected" readout via ``core.ui_helpers.multiselect_button_text``
-instead of sitting beside a separate count label).
+Scatter Cells / Scatter Agg, whose picker is a summary: its caption
+"Timepoints", drawn above it by the band, and its value inside it, worded by
+``core.ui_helpers.multiselect_button_text`` — never a separate count label).
 
 Regression: before this, every one of these paired a plain ``QLabel``
 ("Timepoint" / "Timepoints") with its combo, slider, or button through
@@ -27,6 +27,9 @@ times (no prefix and no caption) — which is the defect the fold was for.
 """
 
 from __future__ import annotations
+
+from widgets.control_band import SummaryGroup  # noqa: E402
+from widgets.summary_button import summary_of  # noqa: E402
 
 
 
@@ -150,7 +153,12 @@ def test_multiselect_timepoint_buttons_have_no_sibling_label(viewer_app, qtbot):
         builder(app._ctx, parent)
         btn = app._ctx.widgets.get_or_none(btn_attr)
         assert btn is not None, f"{btn_attr} was not registered"
-        assert btn.text().startswith("Timepoints:"), btn.text()
+        # The word once: as the summary's caption, which the band draws above the button, never in the button's
+        # text as well (design tracker P12), and never as a stranded label beside it.
+        face = btn.faceButton() if callable(getattr(btn, "faceButton", None)) else btn
+        assert summary_of(face)[0] == "Timepoints" and "Timepoints" not in btn.text(), btn.text()
         # The old count label is gone entirely, not just hidden.
         assert app._ctx.widgets.get_or_none(label_attr) is None
-        _no_sibling_label(parent, {"Timepoints"})
+        stranded = [lbl for lbl in parent.findChildren(QLabel)
+                    if lbl.text() == "Timepoints" and not isinstance(lbl.parentWidget(), SummaryGroup)]
+        assert not stranded, "a 'Timepoints' label beside the picker as well as its caption"

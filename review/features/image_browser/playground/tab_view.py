@@ -12,6 +12,7 @@ controller via ``functools.partial`` — no new ``runtime_app`` proxies.
 
 from __future__ import annotations
 
+from review.features.image_browser.playground._lut_slider import build_lut_slider
 from functools import partial
 
 from PySide6.QtCore import QEvent, QObject, Qt
@@ -412,6 +413,13 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # Display options
     _section("Display")
     _form("lut_min", "lut_max", "lut_auto")
+    # The range as two handles along the frame on screen (design tracker P3): the fields hold "auto" or a number, the
+    # slider sets both at once, on release, through the store as two typed values would.
+    def _apply_dragged(lo: float, hi: float) -> None:
+        store.set_lut(f"{lo:g}", f"{hi:g}")
+        binder.refresh()
+
+    cl.addWidget(build_lut_slider(ctx, controls_panel, _apply_dragged))
 
     cmap_row = _row(controls_panel, "Colormap")
     from widgets.lut_selector import LutSelector

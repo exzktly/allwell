@@ -435,8 +435,8 @@ def test_avi_streams_motion_jpeg_into_ffmpeg(tmp_path, monkeypatch):
 # ── the Output row and Generate, through the page's real builder ─────────────
 
 def _segment(ctx, text):
-    """A segment of the Output switch itself — not any button with that text: the
-    action strip's **Table** menu button has the same label."""
+    """A segment of the Output switch itself, read from the switch rather than
+    from every button on the page."""
     from PySide6.QtWidgets import QToolButton
 
     switch = ctx.widgets.get("_image_table_output")
@@ -613,3 +613,21 @@ def test_a_timepoint_on_an_axis_is_refused_with_the_shelf_fix(sources):
 
     ctx = _ctx([[_cell("A01", tp="0h"), _cell("A01", tp="24h")]])
     assert "drag Timepoint back to Fixed" in movie_refusal(ctx)
+
+
+def test_table_names_only_the_output_choice(qtbot, monkeypatch):
+    """One word, one meaning: "Table" is the Output switch's choice, so the
+    action strip's menu of layout commands may not carry it too (design
+    tracker P6). Read from every button the built tab shows."""
+    from PySide6.QtWidgets import QAbstractButton
+
+    ctx, host, _calls = _built_tab(qtbot, monkeypatch)
+    switch = ctx.widgets.get("_image_table_output")
+    named = [b for b in host.findChildren(QAbstractButton)
+             if b.text().replace("▾", "").strip() == "Table"]
+    assert named and all(switch.isAncestorOf(b) for b in named), \
+        [b.parent().objectName() or type(b.parent()).__name__ for b in named]
+    layout = [b for b in host.findChildren(QAbstractButton) if b.text().startswith("Layout")]
+    assert len(layout) == 1
+    texts = [a.text() for a in layout[0].menu().actions() if a.text()]
+    assert texts == ["Reset table layout", "Clear rendered images", "Transpose rows and columns"]

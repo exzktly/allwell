@@ -297,7 +297,8 @@ class MultiSelectButton(QWidget):
         self.setCheckedData(keys)
 
     def setFaceFormatter(self, face) -> None:
-        """Word the button through ``face(checked_data, all_data) -> str``."""
+        """Word the button through ``face(checked_data, all_data)``, which returns the face's text, or a
+        ``(caption, value)`` pair to keep the two apart (``widgets.summary_button``)."""
         self._face = face
         self._refresh_summary()
 
@@ -349,7 +350,16 @@ class MultiSelectButton(QWidget):
     def _set_all(self, value: bool) -> None:
         self._apply([bool(value)] * len(self._checked))
 
-    def _set_face(self, text: str) -> None:
+    def _set_face(self, text) -> None:
+        """Word the face: *text* as it is, or a ``(caption, value)`` pair kept as the face's summary
+        (``widgets.summary_button``), so a host draws the caption apart from the value. A page opens from either, so
+        either ends in ›, a plain face included."""
+        if isinstance(text, tuple):
+            from widgets.summary_button import set_summary
+
+            caption, value = text
+            set_summary(self._button, caption, value)
+            return
         self._button.setText(text if self._plain else f"{text} {CHEVRON}")
 
     def click(self) -> None:

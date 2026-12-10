@@ -142,9 +142,9 @@ def _cell_gating_plot_cdf(ctx) -> None:
         drawn_counts.append(n_areas)
         axes[0].plot(areas, cdf, linewidth=2, color=accent, alpha=0.8)
         axes[0].fill_between(areas, cdf, alpha=0.2, color=accent)
-        axes[0].set_xlabel("Cell Area (pixels)", color=txt_pri, fontsize=theme.PlotType.body)
-        axes[0].set_ylabel("Cumulative Probability", color=txt_pri, fontsize=theme.PlotType.body)
-        axes[0].set_title("Cell Area Distribution", color=txt_pri,
+        axes[0].set_xlabel("Cell area (pixels)", color=txt_pri, fontsize=theme.PlotType.body)
+        axes[0].set_ylabel("Cumulative probability", color=txt_pri, fontsize=theme.PlotType.body)
+        axes[0].set_title("Cell area distribution", color=txt_pri,
                           fontsize=theme.PlotType.emph, fontweight="bold")
         axes[0].grid(True, alpha=0.2, color=txt_mut)
         axes[0].tick_params(colors=txt_mut, labelsize=theme.PlotType.small)
@@ -177,7 +177,7 @@ def _cell_gating_plot_cdf(ctx) -> None:
         ax.plot(vals, cdf, linewidth=2, color=color, alpha=0.8)
         ax.fill_between(vals, cdf, alpha=0.2, color=color)
         ax.set_xlabel(f"{channel.upper()} Intensity", color=txt_pri, fontsize=theme.PlotType.body)
-        ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=theme.PlotType.body)
+        ax.set_ylabel("Cumulative probability", color=txt_pri, fontsize=theme.PlotType.body)
         ax.set_title(f"{channel.upper()} Distribution", color=txt_pri,
                      fontsize=theme.PlotType.emph, fontweight="bold")
         ax.grid(True, alpha=0.2, color=txt_mut)
@@ -218,7 +218,7 @@ def _cell_gating_plot_cdf(ctx) -> None:
         ax.plot(vals, cdf, linewidth=2, color=color, alpha=0.8)
         ax.fill_between(vals, cdf, alpha=0.2, color=color)
         ax.set_xlabel(f"{ratio_label} ratio", color=txt_pri, fontsize=theme.PlotType.body)
-        ax.set_ylabel("Cumulative Probability", color=txt_pri, fontsize=theme.PlotType.body)
+        ax.set_ylabel("Cumulative probability", color=txt_pri, fontsize=theme.PlotType.body)
         ax.set_title(f"{ratio_label} Distribution", color=txt_pri,
                      fontsize=theme.PlotType.emph, fontweight="bold")
         ax.grid(True, alpha=0.2, color=txt_mut)
@@ -240,7 +240,7 @@ def _cell_gating_plot_cdf(ctx) -> None:
     # draw, so a canvas that changes width after this — the page narrowed by
     # phone layout's Controls docking beside it on an unfolded iPhone Duo — is
     # laid out at the width it is drawn at. Laid out once at the page's full
-    # width, each left-hand "Cumulative Probability" hung 12 px off the figure
+    # width, each left-hand "Cumulative probability" hung 12 px off the figure
     # once the column took 450 px of it.
     fig.set_layout_engine("tight", pad=1.3)
     _note_thinned(fig, drawn_counts)

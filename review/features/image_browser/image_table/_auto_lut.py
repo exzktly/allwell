@@ -38,7 +38,9 @@ def _compute_auto_luts(ctx, cells, cache, crop_tool) -> None:
 
     st = ctx.state.image_table
     st.auto_lut_by_channel = {}
+    st.data_range_by_channel = {}
     pooled: dict[str, list] = {}  # base_chan_lower -> [min, max]
+    extents: dict[str, list] = {}  # base_chan_lower -> [min, max] over every LUT-bearing cell, Auto or not
     for r, row in enumerate(cells):
         for cell in row:
             chan = cell["chan"]
@@ -50,13 +52,13 @@ def _compute_auto_luts(ctx, cells, cache, crop_tool) -> None:
             use_tophat, _bnd, binary_mode = _row_display_opts(ctx, r, chan)
             if binary_mode in ("mask", "threshold"):
                 continue
-            # Only pool channels actually on Auto (no explicit / shared window). The
-            # map is empty here, so _parse_lut gives the pre-pooling answer.
-            if _parse_lut(ctx, r, chan) != (None, None):
-                continue
-            # "per cell" on the channel's LUT row: each cell keeps its own auto-fit.
-            if (_channel_opts_for(ctx, chan) or {}).get("auto_per_cell"):
-                continue
+            # Only pool channels actually on Auto (no explicit / shared window) and not
+            # "per cell" on their LUT row, where each cell keeps its own auto-fit. The
+            # map is empty here, so _parse_lut gives the pre-pooling answer. A channel
+            # that is not pooled is still read for its extent: the LUT row's range
+            # slider spans it whatever the window (design tracker P3).
+            pool = (_parse_lut(ctx, r, chan) == (None, None)
+                    and not (_channel_opts_for(ctx, chan) or {}).get("auto_per_cell"))
             # Per cell, so one unreadable frame costs the pooling that cell's
             # contribution and nothing more — pooling the rest still beats
             # dropping every channel back to per-cell auto-fit.
@@ -88,9 +90,13 @@ def _compute_auto_luts(ctx, cells, cache, crop_tool) -> None:
             if a.size == 0:
                 continue
             lo, hi = float(a.min()), float(a.max())
+            base = _binary_base(chan).strip().lower()
+            ext = extents.setdefault(base, [lo, hi])
+            ext[0], ext[1] = min(ext[0], lo), max(ext[1], hi)
+            if not pool:
+                continue
             positive = a[a > 0]
             low_pos = float(positive.min()) if positive.size else None
-            base = _binary_base(chan).strip().lower()
             cur = pooled.get(base)
             if cur is None:
                 pooled[base] = [lo, hi, low_pos, chan]
@@ -102,3 +108,4 @@ def _compute_auto_luts(ctx, cells, cache, crop_tool) -> None:
     st.auto_lut_by_channel = {
         k: centred_window(ctx, v, bool((_channel_opts_for(ctx, v[3]) or {}).get("centre_on_change")))
         for k, v in pooled.items()}
+    st.data_range_by_channel = {k: (v[0], v[1]) for k, v in extents.items()}

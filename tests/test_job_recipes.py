@@ -221,8 +221,7 @@ def test_save_and_apply_from_the_job_queue_page(tab, tmp_path, monkeypatch):
     assert notes[-1][0] == "success", notes
     assert [r.name for r in load_recipes(tmp_path / "state")] == ["Nightly"]
 
-    menu = controller.page.build_recipes_menu()
-    apply = next(a for a in menu.actions() if a.text() == "Apply “Nightly”…")
+    apply = next(a for a in controller.page.recipe_actions(controller.page.build_add_menu()) if a.text() == "Apply “Nightly”…")
     run8 = tmp_path / "run8"
     monkeypatch.setattr(controller.recipes, "_ask_input", lambda recipe: str(run8))
     apply.trigger()
@@ -240,7 +239,7 @@ def test_save_and_apply_from_the_job_queue_page(tab, tmp_path, monkeypatch):
 
 def test_the_recipes_menu_explains_itself_when_empty(tab):
     controller = tab._controllers["job_queue"]
-    actions = [a for a in controller.page.build_recipes_menu().actions() if a.text()]
+    actions = [a for a in controller.page.recipe_actions(controller.page.build_add_menu()) if a.text()]
     assert [a.isEnabled() for a in actions] == [False, True]
     assert "Save chain as recipe" in actions[0].text()
     assert actions[1].text() == "Manage recipes…"
@@ -248,7 +247,7 @@ def test_the_recipes_menu_explains_itself_when_empty(tab):
 
 def test_manage_recipes_opens_the_recipes_tab(tab):
     controller = tab._controllers["job_queue"]
-    manage = next(a for a in controller.page.build_recipes_menu().actions()
+    manage = next(a for a in controller.page.recipe_actions(controller.page.build_add_menu())
                   if a.text() == "Manage recipes…")
     manage.trigger()
     assert tab._pages.currentWidget() is tab._automation
@@ -268,7 +267,7 @@ def test_deleting_a_recipe_asks_first(tab, tmp_path, monkeypatch):
     page.deleteRequested.emit("Old")
     assert load_recipes(tmp_path / "state") == []
     # Gone from the queue's menu as well: both read the one store.
-    assert not any("Old" in a.text() for a in controller.page.build_recipes_menu().actions())
+    assert not any("Old" in a.text() for a in controller.page.recipe_actions(controller.page.build_add_menu()))
 
 
 def test_a_converter_row_offers_only_watch_jobs_as_its_input(tab, tmp_path):

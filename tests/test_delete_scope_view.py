@@ -8,6 +8,8 @@ wrong expensively, so what the button says has to match what the state holds.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 
 import pytest
 
@@ -54,7 +56,7 @@ def test_starts_unarmed_and_says_so(built):
         None, None, None,
     )
     assert describe_delete_scope(ctx) == "Delete scope: this frame"
-    assert btn.text().startswith("Delete scope: this frame")
+    assert as_read(btn).startswith("Delete scope: this frame")
 
 
 def test_opening_the_popover_arms_nothing(built):
@@ -66,7 +68,7 @@ def test_opening_the_popover_arms_nothing(built):
     assert ri.delete_scope_wells is None
     assert ri.delete_scope_fovs is None
     assert ri.delete_scope_tps is None
-    assert btn.text().startswith("Delete scope: this frame")
+    assert as_read(btn).startswith("Delete scope: this frame")
 
 
 def test_readout_names_counts_and_all(built):
@@ -97,7 +99,7 @@ def test_reset_disarms_and_relabels(built, qtbot):
                  if b.text() == "Reset to this frame")
     reset.click()
     assert ri.delete_scope_wells is None
-    assert btn.text().startswith("Delete scope: this frame")
+    assert as_read(btn).startswith("Delete scope: this frame")
 
 
 def test_use_plate_selection_arms_selected_wells_without_writing_them(qtbot):

@@ -3488,7 +3488,7 @@ does not come here: it takes you to the tab that plot came from.
 The rest of Home's tabs are where you *declare* things, rather than read them:
 which cells count, which wells are replicates of each other, what you varied
 across the plate, what to call them, and what ratios to derive. **Import…**, on
-Sample Map beside its layer switch, brings in groups from a JSON file —
+Sample Map beside its layer tabs, brings in groups from a JSON file —
 one saved with a group's **Export**, a `pipeline_info.json`, or an older
 group-definitions file. When the dataset already has groups it asks whether to
 **Add to current groups** (a name already in use gets a suffix) or **Replace
@@ -3543,7 +3543,9 @@ hand.
 **Saved cells.** Below *Cell inclusion*, the **Saved cells** list holds every
 set saved with **Lasso cells** — on a Spatial map or a Multivariate projection,
 press Lasso cells and draw round the cells you want; they are saved as
-"Cells 1", "Cells 2", …. Each entry says how many cells it holds and where it
+"Cells 1", "Cells 2", …. Lasso cells is greyed while the plot draws no
+individual cells (before you choose features, or on a correlation matrix), and
+says so when you point at it. Each entry says how many cells it holds and where it
 was drawn; one drawn on a UMAP or t-SNE sample says so ("drawn on 2,500
 sampled cells of 61,000"), because cells the sample did not draw cannot be in
 it. Select a set to rename it in the box below the list, or **Delete** it.
@@ -4061,12 +4063,16 @@ put in it.
 Name a set of wells as replicates; every plot, the Statistics tab, and Batch
 Export can then treat them as one condition. A group **is** exactly one
 condition — its wells are its replicate set (no mixed sub-sets or solo wells
-inside a group). Build one with **Add** (a graphical plate picker —
+inside a group). Build one with **Add group** (a graphical plate picker —
 rubber-band select, row/column headers), or let **Quick Replicates** chunk the
 current selection into groups of a chosen size via the **Replicates per group**
 spinbox (default 2), walking the wells along the Rows / Columns direction. On
 the Replicates plate every well is tinted by its **group's** color, so all wells in
 a group read as one condition and match the group's row swatch.
+
+Every action on the groups sits in one row directly above the group list:
+**Add group**, **Make replicates from variables** and **Clear all groups**.
+While there are no groups the list names them.
 
 **On a plotting tab, the plate shows your groups once you have any.** A click
 on a well in a group shows or hides that whole group on every plot. A click on
@@ -4075,7 +4081,7 @@ groups and labelled with its own name; click it again to take it off. Both
 reach Bar Plots, Line Graphs, Scatter and Distribution alike.
 
 **Make replicates from variables.** If you have already recorded what you did
-to each well on the **Variables** tab, the button under Quick Replicates turns
+to each well on the **Variables** tab, the button above the group list turns
 that into replicate groups: press **Make replicates from variables**, and wells
 whose values are identical for every variable become replicates of one group,
 named by those values (`HeLa · 10 µM`). Two wells with the same dose but
@@ -4093,10 +4099,10 @@ groups* to plot the new groups.
 
 **Once you have filled in Variables, new groups are named after them.** A group
 whose wells all hold `HeLa` and `10 µM` is created as `HeLa · 10 µM`, whether it
-came from **Quick Replicates** or from **Add**, instead of the placeholder
+came from **Quick Replicates** or from **Add group**, instead of the placeholder
 each of those used to give it — `A01/A02` from Quick Replicates, `Rep 3` from
-**Add**. In the
-**Add** dialog the name box fills in as you pick the wells, and stops doing so
+**Add group**. In the
+**Add group** dialog the name box fills in as you pick the wells, and stops doing so
 the moment you type a name of your own. Two groups that would end up with the
 same name — four replicates of one dose split into two groups, say — each carry
 their wells after it (`1 µM (A01/A02)`), so you can tell them apart.
@@ -4497,7 +4503,8 @@ offered yet.
   drive is what every tab plots (see below).
 - **Controls band** — the row directly above the plot canvas: what is shown on
   the left (channel, property, timepoint, threshold, and buttons such as
-  `Fold change: vs DMSO ›` that read a choice and open its options), and on the
+  *Fold change* that read a choice and open its options), each with its name
+  above it, and on the
   right the same group on every page: **Data | Appearance | Detail | Share**.
 - **Inspector** — the column that opens at the right of the page when you press
   **Data**, **Appearance** or **Detail**, or one of the band's `›` buttons. Everything that
@@ -4686,7 +4693,10 @@ the next.
   own page** rather than in the sidebar: a click there does not select a well,
   it paints one into a comparison group, and a sidebar that showed that plate
   only while the Statistics pane had the focus would leave you adding empty
-  groups beside a picker that was quietly doing something else. Each
+  groups beside a picker that was quietly doing something else. On
+  **Statistics** and **Batch Export** the sidebar shows no well picker at all:
+  each page's own plate decides which wells go into which group, and nothing on
+  either page reads the sidebar's selection. Each
   pane keeps its own row of page tabs at its top, so a page's sub-tabs stay
   where its content is and either side can be switched without focusing it
   first. It needs a second tab to show something; a tab can't be split against
@@ -4719,8 +4729,8 @@ room for them.
 Every tab in the Review pane states its controls the same way, in one row above
 the content: **what is shown** on the left — channel, property, timepoint,
 threshold, and whatever else scopes the data — and **what to do with it** on the
-right, flush to the edge: one connected button, **Data | Appearance | Detail |
-Share ▾**, the same on every page. Its first three parts are the Inspector's tabs:
+right, flush to the edge: one connected button, **Data | Appearance | Detail**,
+and beside it **Share ▾**, the same on every page. The three parts are the Inspector's tabs:
 press one to open the Inspector on it, another to switch, and the lit one to close
 the Inspector. A tab the page has nothing for is greyed out rather than missing, so
 the group always has the same shape; **Share ▾** is a menu and never lights. While
@@ -4756,8 +4766,9 @@ edge to make it wider or narrower; the width is remembered. Its tabs are the sam
   layout this is the controls band itself, above the plot, and its `›` rows
   open here; in phone layout the band is a list in the panel.
 
-A band button that ends in **›** reads its current choice — `Fold change: vs
-DMSO ›`, `Color & split: Dose · none ›` — and opens that choice's options as a
+A band button that ends in **›** reads its current choice under the setting's
+name — *Fold change* over `vs DMSO ›`, *Color & split* over `Dose · none ›` —
+and opens that choice's options as a
 page of the inspector. Press it again, or **‹**, to leave the page. Picking
 several of a list (timepoints, series, fields of view, gates) is always the same
 page: each item a row with its name on the left and a small tick box on the
@@ -4773,7 +4784,7 @@ its own reads its name, its current value and **›**; press anywhere on the row
 the group again. A tab the page has nothing for is greyed out, never missing.
 Nothing in the inspector opens another panel on top of it.
 
-**Share ▾**, the group's last part, is a menu of commands — save the figure, copy
+**Share ▾**, beside the group, is a menu of commands — save the figure, copy
 it, save its data, send it to Saved Plots.
 
 The Image Table is the one deliberate exception. Its crop and ON-threshold
@@ -4929,7 +4940,12 @@ row, holding five actions:
   plot with a color bar on that figure, and **Auto scale** clears it too. The
   Heat Map has no Color limits row: its range is set under **Display**. Settings persist across
   redraws — and across the **Screen / Publication** switch, which decides
-  colors and nothing else. **Show grid** in particular reaches the files you
+  colors and one thing more: on **Screen** a figure's title, axis labels and
+  tick labels are drawn at about six tenths of their Properties sizes (11 pt at
+  the default 18), so a plot on the page reads at the size of the page's own
+  text. **Publication**, and every figure you save, copy, file in Saved Plots
+  or send through Batch Export, carries the sizes exactly as set. Raising a size
+  in Properties raises it on Screen by the same share. **Show grid** in particular reaches the files you
   export: a figure saved, copied, filed in Saved Plots or sent through Batch
   Export carries the grid exactly as the plot on screen carries it, in the same
   dash and opacity. It did not: every capture flips the figure into the
@@ -5577,7 +5593,7 @@ per-cell distribution, or a **histogram** of it.
   phase (brightfield) image lists that channel last: its "mean intensity" is the
   brightness of a brightfield image, not a fluorescence measurement.
 - **An ON threshold nobody set** on the segmentation channel cuts nothing (it
-  starts at 0), so *Fraction of Cells Above Threshold* would be 1.0 and *Events
+  starts at 0), so *Fraction of cells above threshold* would be 1.0 and *Events
   above threshold* the cell count for every well. Those two panels then say
   "ON threshold not set — every cell counts as above it" instead of drawing bars
   (Line Graphs does the same). Set a threshold — even 0, on purpose — and they draw.
@@ -5588,8 +5604,8 @@ per-cell distribution, or a **histogram** of it.
     **beeswarm** / **violin** / **histogram** it pools every cell across the set
     into a single distribution. Enabled once ≥1 replicate set is active.
   - **Error Band** (SEM / SD) and **Spread** (FOV) — the same app-wide toggles
-    as on Line Graphs; the row reads what is in force, e.g.
-    `Statistics: SEM · per well ›`.
+    as on Line Graphs; the row, captioned *Statistics*, reads what is in force,
+    e.g. `SEM · per well ›`.
 - **Controls** (the **Display** menu gathers the view options):
   - **Grouping** — how bars are grouped (default *Well*; a replicate set groups
     its members).
@@ -6229,8 +6245,9 @@ cells it kept.
   field, timepoint and nucleus number in the title, and **Source** to switch
   between the raw and the corrected image. Its brightness is the same as in the
   [Cell Browser](#cell-browser) and the Image Table — typing a **Brightness
-  min / max** sets that channel's brightness in all three, and **Auto** goes
-  back to stretching each cell to itself; the line under the image says which
+  min / max**, or dragging the slider between them and letting go, sets that
+  channel's brightness in all three (while you drag, only this cell is redrawn),
+  and **Auto** goes back to stretching each cell to itself; the line under the image says which
   one you are looking at. A cell that cannot be shown says why where the image
   would be (no segmentation mask for the field, the nucleus is not in it, or
   the plot is out of date and needs redrawing).
@@ -6551,15 +6568,23 @@ scatter gates — the cells inside the thresholding gate.
   and the results get the height back. It is on the page rather than in the
   sidebar so that defining groups never depends on which pane has the focus —
   see [Saved selections and Split View](#saved-selections-and-split-view).
-  Outside Split View the sidebar keeps its usual well picker, which selects
-  wells to plot as it does everywhere else; the map on this page is the one
-  that paints groups. Everything else is on the
+  The sidebar shows no well picker on this page: the map here is the one
+  that decides which wells go into which group, and nothing on the page reads
+  the sidebar's selection. Everything else is on the
   same one-row controls band every tab uses — **Channel**, **Property**,
   **Statistic**, **Timepoint** and **Test**, then an FOV-replicate indicator
   that mirrors the plot tabs' FOV mode, with **Run test** at the right. Three
   more pickers appear only when the chosen test needs them: **Control** for
   Dunnett, **Pair by** for the paired tests, and **Factor** / **and** for the
   two-way ANOVA.
+- **When a test cannot run, the page says why above the results.** Pressing
+  **Run test** with fewer than two groups that hold wells, with a group of one
+  solo well while FOV mode is off, or with the KS test and more than two
+  groups, shows an attention notice — *The test did not run.* — with the
+  reason and what to change. The next press of **Run test** clears it. The
+  reason is also written into the **Full report**, which stays the whole record
+  of the last press. The tables and the report sit directly under the groups,
+  with any spare height below them.
 - **Every run reports the size of the difference, not only its p-value.** Under
   each pairwise result you get Hedges' *g* and a 95% confidence interval on the
   difference of means, in the data's own units. With three replicate wells a
@@ -7822,7 +7847,8 @@ of that channel, or whose archive is not beside the dataset, says so in its plac
 Controls sheet's Appearance tab) — sets the display range the pictures of the page's image channel are drawn with — a *min* and *max* in the image's own intensity units,
 as in Review Image, the Image Table and the Cell Browser — or **Auto**, which leaves each picture stretched from
 the 1st to the 99th percentile of its own pixels. The row names the range in force (*Display range: auto ›*,
-*Display range: 200–4000 ›*) and opens the *min* / *max* / **Auto** page. It holds for every picture of that channel — the strip,
+*Display range: 200–4000 ›*) and opens the *min* / *max* / **Auto** page, which also has a slider spanning the pixels of
+the crops read so far: drag either end, and the pictures are redrawn on the new range when you let go. It holds for every picture of that channel — the strip,
 the pop-out, the Extremes montage and the Array view's *Full resolution* image — through every redraw, view switch
 and selection, until you change it again here; each caption names it. Each channel keeps its own range, so
 switching the channel and back brings yours back. It is the Nanowells page's own and is saved with the page's
@@ -8259,7 +8285,8 @@ The viewer is in the inspector's **Detail** tab. It answers one question: *is th
 track's own images, cut to one square window centred on the cell, with the nucleus outlined; the window is the same size at
 every timepoint (so the cell does not seem to grow or shrink), and the display range is one pair of numbers for the whole
 track (so a cell that gets brighter looks brighter). **Channel** and **Source** (*Raw*, or *Corrected*, the pipeline's
-top-hat output) choose the picture, **min** and **max** type a display range and **Auto** returns to the track's own. A
+top-hat output) choose the picture. The brightness slider spans the track's own pixels: drag either end and every frame
+is redrawn as you go; **min** and **max** type an exact range, and **Auto** returns to the track's own. A
 scrubber with step-back, play and step-forward buttons moves through the track, and a filmstrip shows every frame of it;
 a timepoint in which the track has no cell is a named placeholder, never a black square. Under the filmstrip, a track that
 has a parent or daughters shows a card for each (`Parent #<id>`, `Daughter #<id>`); pressing a card focuses that track, and the
@@ -8831,7 +8858,7 @@ channel for every well).
   sentence in all five places, beside the one about a scale bar that would not
   fit, and the two always appear together: a line naming one and staying quiet
   about the other would read as a full account of what is wrong with the file.
-- **Action strip** — **Generate** · **Table ▾** (*Reset table layout*, back to
+- **Action strip** — **Generate** · **Layout ▾** (*Reset table layout*, back to
   defaults; *Clear rendered images*, which keeps the layout so Generate re-renders
   in one click; *Transpose rows and columns*, which swaps what runs down the rows
   with what runs across — each axis moves whole, with its channels and its
@@ -8880,6 +8907,10 @@ channel for every well).
   a Well Label, or the variables it holds), with the same
   which-cell / in-image-corner / color / background-box controls as the scale bar —
   handy for a single-panel figure where the axis strips don't apply.
+- **Dragging a display range** — between each LUT row's **min** and **max** sits a slider whose track spans
+  that channel's data in the last Generate. Drag either end and the numbers follow; let go and the table is
+  marked *edited — press Generate*, the same as typing a number. Type into a field for an exact value. Before the
+  first Generate the slider is greyed out, since there is no data yet to drag along.
 - **Matched brightness** — a channel left on **Auto** LUT now shares **one** intensity
   window across every cell of that channel (pooled over the grid), so the same channel
   is directly comparable cell-to-cell; set an explicit LUT min/max on the channel to
@@ -9027,7 +9058,9 @@ actually looks like at the single-cell level.
   timepoint / FOV pickers; centre-row **channel toggles**, **Image** (*Raw* or
   *Corrected* — which image each crop is cut from), a **page size**, and
   **Load next** (the gallery fills incrementally). **Display** holds how the
-  crops are drawn: **Brightness**, **Boundaries** and **Spot counts**.
+  crops are drawn: **Brightness**, **Boundaries** and **Spot counts**. Each
+  channel's **Brightness** page has a slider under its *min* and *max* spanning
+  that channel's pixels in the cells on the page, once a page has been drawn.
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a
@@ -9077,7 +9110,8 @@ exact correction and segmentation code).
     `none` for that half. A correction that could not run never looks like one
     that did.
 - **Display controls** — LUT / colormap / binary + outlines; pan / zoom;
-  per-stage LUT memory; a frame-local binary threshold; a hover pixel-intensity
+  a slider under LUT min/max spanning the frame on screen (drag either end and
+  the frame is redrawn once, when you let go); per-stage LUT memory; a frame-local binary threshold; a hover pixel-intensity
   readout; a QC size-cleanup preview.
 - **What you're looking at** — the read-out at the bottom of the panel. None of
   what it says is visible in the picture, which is why it is written out:
@@ -9203,7 +9237,8 @@ Operates on **one well at a time** (spot detection is per-frame).
   collapses the view to a single well.
 - **Controls** — **Channel / FOV / Timepoint** pick the frame, **Threshold**
   sets the spot-detection cut-off (it writes the CSV's `smFISH_Thresh`), and
-  **LUT Min / LUT Max** set the display brightness. On the right: **Apply Global
+  **LUT Min / LUT Max** set the display brightness, typed or dragged on the
+  slider beneath them, which spans the frame on screen. On the right: **Apply Global
   Threshold** to push one threshold across the whole dataset, **Refresh**,
   **Hide Overlays**, and **This frame CDF**.
 - **Apply to All progress** — the run counts spots in every well, then writes
@@ -11602,7 +11637,10 @@ instead of babysitting each one.
 
 **Adding a job** — three routes, all equivalent:
 
-- **Add job** on the Job Queue page lists Analyze and every Datasets tool. Pick one and
+- **Add job** on the Job Queue page lists Analyze and every Datasets tool, and
+  your saved recipes under **From a recipe**. While the queue is empty it is
+  the button in the middle of the page; once a job is queued it moves to the
+  row at the top. Pick a tool and
   All-Well takes you to that tool's page with a strip across the top saying
   you are setting up a queued job; fill the page in as usual and press **Add
   to queue**. Picking **Analyze** switches to the Analyze pane, where every
@@ -11711,12 +11749,12 @@ that writes into the folder being watched waits for the watch to finish.
 chain is set up the way you want it — Watch Folder → Convert → Analyze, say —
 open any of its jobs' **⋯** menu and choose **Save chain as recipe…**, and
 give it a name. The recipe keeps every job in the chain, how they are linked,
-and their settings. To use it, press **Recipes** at the top of the Job Queue
-and choose **Apply “*name*”…**, then choose the folder (or, for a chain that
+and their settings. To use it, press **Add job** on the Job Queue and, under
+**From a recipe**, choose **Apply “*name*”…**, then choose the folder (or, for a chain that
 starts with Convert ND2 or Convert OME-TIFF, the file) to run it on. The whole
 chain is queued, linked as before. Everything else about recipes — their
 steps, renaming, copying, sharing, deleting, and every run's log — is on the
-[Recipes](#recipes) tab (**Recipes ▸ Manage recipes…**).
+[Recipes](#recipes) tab (**Add job**, then **Manage recipes…** under *From a recipe*).
 
 Paths in the recipe follow the input you apply it to. The original input, a
 path inside it, and a path beside it **named after it** are rewritten for the
@@ -11752,7 +11790,7 @@ holds the jobs a plan becomes, and the Runs tab what each use of one did.
   1"). Paths that follow the input are written as ‹input›, ‹input's folder› and
   ‹input name›; a fixed path is shown as it is.
 - **Apply to…** queues the recipe on a folder or file you choose, as the
-  queue's own Recipes menu does, and takes you to the Queue tab.
+  queue's **Add job** menu does under *From a recipe*, and takes you to the Queue tab.
 - **Rename…**, **Duplicate** (a copy to change), **Export…** (a file to send
   to a colleague or another computer), **Delete…** (jobs already queued from it
   are not affected). **Import…** adds an exported recipe; one with the same
@@ -12055,21 +12093,22 @@ In Datasets the bottom bar holds **‹tool› ▾** — the tool on screen (Conv
 Merge Plates, Job Queue, …); tap it to pick another, as you would from **☰**.
 Every tool's page fits the phone's width: fields that sit side by side at the
 desk are stacked, and long option labels wrap, so nothing needs a sideways
-scroll.
+scroll. On Merge Plates and Concatenate the two datasets and the destination
+stack without the **+** and **=** that sit between them at the desk.
 
 **Home** reads top to bottom in phone layout: the dataset's name and path,
 the next step, the plate, its legend, your notes, the counts, Health, Run
 parameters, your work, saved plots and recent datasets, one under another, with
 nothing to scroll sideways for. Long folder paths and dataset names wrap.
 
-**Sample Map** keeps its **Replicates · Variables · Well Labels** switch at the
+**Sample Map** keeps its **Replicates · Variables · Well Labels** tabs at the
 top and scrolls everything under it, one column at the phone's width:
 
-- **Replicates** — the plate as wide as the screen, then **Clear all groups** and
-  **Add**, then Quick Replicates as a short form (*Group along*, *Replicates
-  per group*, *Order*, one under another) with **Apply quick replicates** across
-  the full width, then the active group and the group list, which shows four
-  groups before it scrolls inside its own box.
+- **Replicates** — the plate as wide as the screen, then Quick Replicates as a
+  short form (*Group along*, *Replicates per group*, *Order*, one under another)
+  with **Apply quick replicates** across the full width, then the row of group
+  actions (what does not fit is under **⋯**), the active group and the group
+  list, which shows five groups before it scrolls inside its own box.
 - **Variables** — the plate first (or, before you have defined a variable, the
   **Add variable** prompt in its place), then what to set the selected wells to,
   the fill, and the group roll-up, and under all of that the list of variables

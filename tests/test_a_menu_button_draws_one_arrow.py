@@ -16,6 +16,8 @@ apart in both directions.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import pytest
 from PySide6.QtWidgets import QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget
 
@@ -134,7 +136,7 @@ def test_a_button_that_opens_an_inspector_page_draws_no_menu_arrow(host):
     value, _c, _l = make_popover_button("Fold change ▾", host, tab="data", summary=lambda: "vs DMSO")
     bare, _c, _l = make_popover_button("Fit", host, tab="data")
     root, _c, _l = make_popover_button("Display ▾", host, root=True)
-    assert value.text() == "Fold change: vs DMSO ›"
+    assert as_read(value) == "Fold change: vs DMSO ›"
     assert bare.text() == "Fit ›"
     assert root.text() == "Display"
     for button in (value, bare, root):

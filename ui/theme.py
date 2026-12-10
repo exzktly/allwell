@@ -59,7 +59,7 @@ class Colors:
     # (``tests/test_theme_contrast.py``); a button's is quieter; a hairline
     # outlines a card and divides inside one.
     hairline        = "#2A3343"   # a card's outline, dividers inside a card, painted outlines
-    button_edge     = "#3B475C"   # a button's, a menu's and a popover's resting edge
+    button_edge     = "#5C677A"   # a button's, a menu's and a popover's resting edge, at least 3 : 1 on a card
     field_edge      = "#5E6B82"   # a field's edge; also a button's edge under the pointer
     # Seams between the shell's regions (the top bar's rule, the splitter
     # handle) and the structural dividers that funnel through ``#Separator``.
@@ -67,9 +67,9 @@ class Colors:
     border_strong   = "#3B475C"   # an input's hover / focus-adjacent edge
 
     # ── Text ─────────────────────────────────────────────────────────────
-    # Three inks: primary for text and values, secondary for labels, help and
-    # anything quieter, disabled for a disabled control's label, a placeholder
-    # and a value that reads *not set*.
+    # Three inks: primary for text and values, secondary for labels, help,
+    # anything quieter and a value that reads *not set*, disabled for a disabled
+    # control's label and a placeholder.
     text_primary    = "#E6E9EF"
     text_secondary  = "#98A2B3"
     text_disabled   = "#717D90"
@@ -1420,7 +1420,8 @@ QToolButton[popupMode="1"]::menu-arrow {{
 QTabBar#HomeSubTabs::tab,
 QTabBar#ImageBrowserSubTabs::tab,
 QTabBar#PlottingSubTabs::tab,
-QTabBar#AutomationSubTabs::tab {{
+QTabBar#AutomationSubTabs::tab,
+QTabBar#ViewTabs::tab {{
     padding: {s.xs}px {s.md}px;
     min-width: 72px;
     color: {c.text_secondary};
@@ -1428,7 +1429,8 @@ QTabBar#AutomationSubTabs::tab {{
 QTabBar#HomeSubTabs::tab:selected,
 QTabBar#ImageBrowserSubTabs::tab:selected,
 QTabBar#PlottingSubTabs::tab:selected,
-QTabBar#AutomationSubTabs::tab:selected {{
+QTabBar#AutomationSubTabs::tab:selected,
+QTabBar#ViewTabs::tab:selected {{
     color: {c.text_primary};
     border-bottom: 2px solid {c.accent};
 }}

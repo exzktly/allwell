@@ -70,6 +70,37 @@ def plot_font_stack() -> list[str]:
     return [first] if first == PLOT_FALLBACK_FAMILY else [first, PLOT_FALLBACK_FAMILY]
 
 
+#: The share of the Properties sizes a figure's title, axis labels and ticks are drawn at on screen (Screen mode).
+#: The Properties defaults, 18 pt, are sized for the exported figure; drawn on a card at 100 dpi they were 25 px,
+#: twice the page's own type, beside notes and counts at 7 pt in the same figure. 0.62 is the share the Nanowells
+#: page's single plot already draws at (``nanowell.renderer.SINGLE_TYPE_SCALE``), so every page's figures read in one
+#: style: about 11 pt at the defaults. Publication mode, and so every export, keeps the Properties sizes, and a
+#: size raised in Properties is raised on screen by the same share. A panel that asks a smaller share of its own
+#: (``_aw_type_scale``) keeps it.
+SCREEN_TYPE_SHARE = 0.62
+
+
+def plot_mode(ax) -> str:
+    """``"screen"`` or ``"publication"``: the theme *ax*'s card is drawn in (see :func:`tokens_for`)."""
+    fig = getattr(ax, "figure", None)
+    if fig is None:
+        return "publication"
+    card = getattr(fig, "_plot_card", None)
+    if card is not None:
+        try:
+            return "publication" if str(card.plotTheme()).startswith("pub") else "screen"
+        except Exception:
+            swallowed()
+    # Infer from the figure facecolor (set by PlotCard.setPlotTheme before
+    # plotThemeChanged fires, so it tracks the user's most recent toggle).
+    try:
+        brightness = sum(float(c) for c in fig.get_facecolor()[:3])
+    except Exception:
+        swallowed()
+        return "publication"
+    return "publication" if brightness > 1.5 else "screen"
+
+
 def tokens_for(ax) -> tuple:
     """Return ``(bg, title_fg, muted_fg, grid, spine)`` for *ax*'s figure.
 
@@ -85,22 +116,7 @@ def tokens_for(ax) -> tuple:
     if fig is None:
         return theme.CPub.bg, theme.Colors.text_primary, theme.CPub.text, theme.CPub.grid, theme.CPub.spine
 
-    mode = None
-    card = getattr(fig, "_plot_card", None)
-    if card is not None:
-        try:
-            mode = card.plotTheme()
-        except Exception:
-            mode = None
-    if mode is None:
-        # Infer from the figure facecolor (set by PlotCard.setPlotTheme before
-        # plotThemeChanged fires, so it tracks the user's most recent toggle).
-        try:
-            rgba = fig.get_facecolor()
-            brightness = sum(float(c) for c in rgba[:3])
-            mode = "publication" if brightness > 1.5 else "screen"
-        except Exception:
-            mode = "publication"
+    mode = plot_mode(ax)
     try:
         from widgets.plot_card import plot_tokens
         return plot_tokens(mode)
@@ -115,7 +131,7 @@ DEFAULT_LINE_WIDTH = 1.8
 # import. ``follows_theme`` lives in ``widgets`` because the repaint that honours
 # it is ``PlotCard.setPlotTheme``'s, and ``widgets`` carries no app coupling.
 # The module's one declared re-export (``tests/test_plotting_facades_are_frozen.py``).
-from widgets.plot_card import follows_theme  # noqa: E402, F401
+from widgets.plot_card import MODE_TYPE_ATTR, follows_theme  # noqa: E402, F401
 
 
 # Internal alias (was the original name).
@@ -1551,10 +1567,15 @@ def _style_axis_typography(ax, idx: int, axis_prefs: _AxisPrefs) -> str:
     # card, and a panel of a small-multiples figure (the Nanowells page's grid of wells, its colour bar, its crop
     # captions) drew its 18 pt ticks larger than the panel's own title and ran them into each other. Scaling
     # rather than replacing keeps the Properties sizes working there: raising one raises every panel with it.
+    # On screen the sizes are drawn at :data:`SCREEN_TYPE_SHARE` of themselves, or the panel's own share if smaller;
+    # both sets are recorded so a switch of theme with no redraw (a capture) moves between them.
     scale = _type_scale(ax)
-    tick_sz = axis_prefs.font_size(idx, "tick_label_size", 10) * scale
-    label_sz = axis_prefs.font_size(idx, "axis_label_size", 12) * scale
-    title_sz = axis_prefs.font_size(idx, "title_size", 14) * scale
+    chosen = (axis_prefs.font_size(idx, "title_size", 14), axis_prefs.font_size(idx, "axis_label_size", 12),
+              axis_prefs.font_size(idx, "tick_label_size", 10))
+    by_mode = {"publication": tuple(size * scale for size in chosen),
+               "screen": tuple(size * min(scale, SCREEN_TYPE_SHARE) for size in chosen)}
+    setattr(ax, MODE_TYPE_ATTR, by_mode)
+    title_sz, label_sz, tick_sz = by_mode[plot_mode(ax)]
     # Theme-aware chrome: this function used to hardcode "black" everywhere
     # (publication-ink), which was correct on export but overrode the
     # PlotCard's screen-theme styling whenever it was called from a redraw.

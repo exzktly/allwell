@@ -13,6 +13,8 @@ the button says has to match what the state holds.
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 from types import SimpleNamespace
 
 import pytest
@@ -80,7 +82,7 @@ def test_starts_unarmed_and_says_all_frames(built):
         None, None, None,
     )
     assert describe_crop_scope(ctx) == "Crop scope: all frames"
-    assert btn.text().startswith("Crop scope: all frames")
+    assert as_read(btn).startswith("Crop scope: all frames")
 
 
 def test_unarmed_popover_seeds_every_option_not_the_displayed_frame(built):
@@ -108,7 +110,7 @@ def test_ticking_one_dropdown_arms_only_that_field(built):
     assert ds.crop_scope_wells == {"A01", "B02"}
     assert ds.crop_scope_fovs is None
     assert ds.crop_scope_tps is None
-    assert btn.text().startswith("Crop scope: 2 wells · all FOVs · all TPs")
+    assert as_read(btn).startswith("Crop scope: 2 wells · all FOVs · all TPs")
 
 
 def test_arming_reprojects_crop_pass_once_the_burst_settles(built):
@@ -136,7 +138,7 @@ def test_reset_widens_back_to_every_frame(built):
     assert (ds.crop_scope_wells, ds.crop_scope_fovs, ds.crop_scope_tps) == (
         None, None, None,
     )
-    assert btn.text().startswith("Crop scope: all frames")
+    assert as_read(btn).startswith("Crop scope: all frames")
     assert list(ds.cache["A01"]["Crop_Pass"]) == [1, 0]
 
 
@@ -184,7 +186,7 @@ def test_each_tick_writes_state_but_only_one_recompute_runs(built, monkeypatch):
     for picked in (["A01"], ["A01", "B02"], ["A01", "B02", "C03"]):
         wells_dd.setCheckedData(picked)
     assert ctx.state.dataset.crop_scope_wells == {"A01", "B02", "C03"}
-    assert btn.text().startswith("Crop scope: all wells")   # 3 of 3
+    assert as_read(btn).startswith("Crop scope: all wells")   # 3 of 3
     assert calls == []                                      # still settling
     panels.hide(btn)                           # closing flushes it
     assert calls == [1]

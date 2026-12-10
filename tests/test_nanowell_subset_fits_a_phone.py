@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from review.core import inspector_service as svc
+from tests._summary_text import as_read
 from tests.test_nanowell_page import _loaded, _page, _write_nanowell_dataset
 
 UPRIGHT = (432, 818)                                     # the Controls sheet of a 432 x 936 phone, held upright
@@ -212,7 +213,8 @@ def test_the_row_reads_how_many_conditions_the_subset_has(qtbot, page):
     button = page.widgets.get("_nw_subset_edit_btn")
     assert button.text() == "Conditions ›"
     nwc.set_subset(page, ss.Subset((ss.Condition("n0", "ge", 1), ss.Condition("n0", "le", 2))))
-    assert button.text() == "Conditions: 2 ›"
+    assert as_read(button) == "Conditions: 2 ›"
+    assert button.text() == "2 ›", "the caption is drawn beside the button, not inside it"
 
 
 def test_a_redraw_with_the_editor_open_leaves_it_open(qtbot, page, monkeypatch):

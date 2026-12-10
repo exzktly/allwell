@@ -174,7 +174,10 @@ def test_the_scatter_title_naming_a_long_set_stays_inside_the_figure(ctx):
     push the title's end — the set's name — off the figure."""
     from review.core.cell_sets import add_set, set_highlighted
 
-    s = add_set(ctx, SET_CELLS, source="test", name="Rounded mitotic cells from the 24 h lasso")
+    # Long enough to need a second line at the screen's type size (``SCREEN_TYPE_SHARE`` of the Properties 18 pt), so
+    # the fit is exercised: a shorter name fits on one line there and measures nothing about breaking.
+    s = add_set(ctx, SET_CELLS, source="test",
+                name="Rounded mitotic cells from the 24 h lasso, drawn again around the plate's left edge after the wash")
     set_highlighted(ctx, s.name)
     # The width the Scatter has at the desk beside the rail (Qt's offscreen
     # default of 800 px is no desk): the title is fitted at the user's size,
@@ -188,3 +191,6 @@ def test_the_scatter_title_naming_a_long_set_stays_inside_the_figure(ctx):
     assert 0 <= box.x0 and box.x1 <= fig.bbox.width, (box, fig.bbox.width, ax.get_title())
     assert ax.get_title().count("\n") == 1
     assert ax.get_title().replace("\n", " ").endswith("· highlighting " + s.name)
+    from review.core.plot_style import DEFAULT_EXPORT_STYLE_PREFS, SCREEN_TYPE_SHARE
+    assert ax.title.get_fontsize() == pytest.approx(DEFAULT_EXPORT_STYLE_PREFS["title_size"] * SCREEN_TYPE_SHARE), \
+        "broken onto two lines, never shrunk"

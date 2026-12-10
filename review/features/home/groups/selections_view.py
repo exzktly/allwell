@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from PySide6.QtCore import QTimer
 from core.safe import swallowed
-from review.features.home.groups.controller import rep_add
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -43,7 +42,6 @@ def wire_selections_list(ctx, lst) -> None:
     lst.wellsChanged.connect(lambda sid, _w: _grp_on_composition(ctx, sid))
     # A group is one condition (its wells are its implicit replicate set), so
     # there is no separate replicate-partition edit to wire.
-    lst.addFromSelectionRequested.connect(lambda *_a: rep_add(ctx))
 
 
 def rep_panel_refresh(ctx) -> None:

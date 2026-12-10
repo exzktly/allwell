@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 from ui import theme as _theme
-from ui.text_roles import NOT_RECORDED
+from ui.text_roles import NOT_RECORDED, UNSET_INK
 
 #: The Parameter column never takes less than this, however narrow the page.
 _PARAM_COLUMN_MIN_W = 120
@@ -95,11 +95,11 @@ def _fmt(value) -> str:
 
 
 def _value_row(parent, name: str, value) -> QTreeWidgetItem:
-    """A parameter's row: its value, or :data:`NOT_RECORDED` in the disabled ink an unrecorded value takes."""
+    """A parameter's row: its value, or :data:`NOT_RECORDED` in the ink an unrecorded value takes."""
     text = _fmt(value)
     item = QTreeWidgetItem(parent, [name, text])
     if text == NOT_RECORDED:
-        item.setForeground(1, QColor(_theme.Colors.text_disabled))
+        item.setForeground(1, QColor(getattr(_theme.Colors, UNSET_INK)))
     return item
 
 

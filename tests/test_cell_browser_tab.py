@@ -197,3 +197,26 @@ def test_compose_loads_channels_before_mask(monkeypatch):
                           centroid_row=None, centroid_col=None)
     out = w.compose_cell_rgb(SimpleNamespace(), desc, ["gfp"], False, {})
     assert out is not None and out.shape[2] == 3
+
+
+def test_compose_widens_the_page_s_extent_to_each_channel_s_crop(monkeypatch):
+    """Design tracker P3: the Brightness page's slider spans each channel's pixels over the cells on the page, so
+    composing a cell widens that channel's extent to its own crop, and only its crop."""
+    import numpy as np
+    from types import SimpleNamespace
+
+    import review.features.image_browser.cell_browser.worker as w
+    from review.features.image_browser.cell_browser.collect import CellDescriptor
+
+    frame = np.full((10, 10), 1000.0, dtype=np.float32)    # far outside the crop: must not reach the extent
+    frame[3:6, 3:6] = [[5, 6, 7], [8, 9, 10], [11, 12, 40]]
+    mask = np.zeros((10, 10), dtype=np.int32)
+    mask[3:6, 3:6] = 7
+    monkeypatch.setattr(w, "_CROP_PAD_PX", 0)
+    monkeypatch.setattr(w, "load_frame_array", lambda *_a, **_k: frame)
+    monkeypatch.setattr(w, "load_mask_array", lambda *_a, **_k: mask)
+    desc = CellDescriptor(well="A1", fov="1", tp_token="1", timepoint_h=0.0, filename="f", nucleus_id="7",
+                          row_idx=0, centroid_row=None, centroid_col=None)
+    extents = {"gfp": (2.0, 30.0)}
+    w.compose_cell_rgb(SimpleNamespace(), desc, ["GFP"], False, {}, extents=extents)
+    assert extents == {"gfp": (2.0, 40.0)}

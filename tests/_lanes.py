@@ -49,6 +49,7 @@ from __future__ import annotations
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
+    "test_a_band_summary_stands_level.py": "a picker's summary button the same height and level as a panel's on the band, measured in geometry under the theme",
     "test_tracking_fits_a_phone.py": "the Tracking page's Controls sheet, track viewer, notices, return surfaces and figures at a phone's size, measured in geometry, upright and sideways",
     "test_tracking_editor_strip_fits_a_desk.py": "the editor window with its three-frame strip on a 1440 x 900 desk: the window fits the screen and the middle frame is wider than the lone frame was, measured in geometry",
     "test_a_narrow_field_says_its_text_is_cut.py": "a narrow combo drawn with an ellipsis and a header held at its label, measured in pixels and geometry",
@@ -108,6 +109,14 @@ UI_LANE_FILES: dict[str, str] = {
     "test_nanowell_array_band_layout.py": "the Nanowells band is one row on every view at 1500 px, frozen positions, greyed secondary",
     "test_home_plate_colors.py": "Home's plate paints one shared colour per state",
     "test_home_plate_render.py": "what Home's plate paints, sampled from pixels",
+    "test_a_read_out_plate_leaves_an_idle_well_neutral.py": "an idle well on a report-only plate, sampled from pixels",
+    "test_stats_results_pack_under_the_groups.py": "Statistics' report packed under its groups and a group's count drawn whole, measured in geometry",
+    "test_automation_tabs_draw_no_base_line.py": "no white document-mode base line over Automation's tab strip, from pixels",
+    "test_equation_row_drops_its_glyphs_on_a_phone.py": "Merge Plates' and Concatenate's + and = hidden when a phone stacks the row, from layout and visibility",
+    "test_inspector_crumb_reads_apart_from_its_title.py": "the inspector header's crumb in the help role's size and ink, apart from its title",
+    "test_page_tabs_set_share_apart.py": "Share a gap after the inspector's views; a disabled view's ink, from pixels",
+    "test_an_on_switch_is_selected_not_the_action.py": "an on switch's track fill, sampled from pixels",
+    "test_image_table_shelf_draws_no_inner_boxes.py": "Image Table's shelf draws no box inside the card, measured in pixels",
     # ── page layout: widths, fit, alignment, placement ─────────────────────
     "test_analyze_banners_are_readable.py": "Analyze's banners have a rule and room",
     "test_analyze_narrow_sidebar_fit.py": "the Analyze form fits the rail width",

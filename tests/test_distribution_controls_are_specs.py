@@ -8,6 +8,8 @@ state *and* the figure, and that a state set elsewhere (a restored view) reaches
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -78,9 +80,9 @@ def test_the_pool_switch_is_greyed_without_a_set_and_says_why(page):
 
 def test_the_replicates_row_reads_what_the_switch_says(page):
     row = page.widgets.get("_distribution_replicates_btn")
-    assert row.text().startswith("Replicates: Pooled")
+    assert as_read(row).startswith("Replicates: Pooled")
     _open_replicates(page).setChecked(False)
-    assert row.text().startswith("Replicates: Each well")
+    assert as_read(row).startswith("Replicates: Each well")
 
 
 def test_the_replicates_panel_is_built_for_the_inspector_and_deleted_when_it_leaves(page):

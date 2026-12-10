@@ -46,6 +46,7 @@ from review.data.data_loading import get_rows
 from ui import theme
 from ui import buttons
 from widgets.overflow_row import OverflowRow
+from widgets.range_slider import RangeSlider
 
 _logger = logging.getLogger(__name__)
 
@@ -183,6 +184,14 @@ class ScatterCellViewer(QWidget):
         self._lut_min_edit.setFixedWidth(theme.Metrics.num_field_w)
         self._lut_min_edit.editingFinished.connect(self._on_lut_typed)
         lut.addWidget(self._lut_min_edit)
+        # The window as two handles along this cell's own pixels: a drag previews it, letting go makes it the channel's
+        # shared window, as typing does (design tracker P3).
+        self._lut_slider = RangeSlider(self)
+        self._lut_slider.setToolTip("Drag either end to set this channel's brightness; letting go shares it")
+        self._lut_slider.rangeChanged.connect(self._on_lut_dragged)
+        self._lut_slider.rangeCommitted.connect(self._on_lut_dropped)
+        self._preview_window = None
+        lut.addWidget(self._lut_slider, 1)
         lut.addWidget(QLabel("max"))
         self._lut_max_edit = QLineEdit("")
         self._lut_max_edit.setFixedWidth(theme.Metrics.num_field_w)
@@ -193,7 +202,6 @@ class ScatterCellViewer(QWidget):
                                   "to its own 1st–99th percentile")
         self._auto_btn.clicked.connect(self._auto_lut)
         lut.addWidget(self._auto_btn)
-        lut.addStretch(1)
         layout.addLayout(lut)
 
         jump = OverflowRow(self)
@@ -338,8 +346,14 @@ class ScatterCellViewer(QWidget):
             return
         crop = crops.crops[channel]
         window, rule = display_window(crop, self._shared_window(channel))
+        if self._preview_window is not None:          # a handle is being dragged: show what letting go would share
+            window = self._preview_window
         self._lut_min_edit.setText(f"{window[0]:.1f}")
         self._lut_max_edit.setText(f"{window[1]:.1f}")
+        finite = np.asarray(crop, dtype="float64")
+        finite = finite[np.isfinite(finite)]
+        self._lut_slider.setExtent(*((float(finite.min()), float(finite.max())) if finite.size else (None, None)))
+        self._lut_slider.setValues(*window)
         note = ("Brightness: automatic for this cell (1st–99th percentile)"
                 if rule == AUTO_WINDOW else
                 f"Brightness: the shared {channel} window, as in the Cell Browser and Image Table")
@@ -368,6 +382,19 @@ class ScatterCellViewer(QWidget):
             self._display_current_image()
             return
         self.ctx.state.image_view.set_lut(channel, lo, hi)
+        self._display_current_image()
+
+    def _on_lut_dragged(self, lo: float, hi: float) -> None:
+        if hi > lo:
+            self._preview_window = (lo, hi)
+            self._display_current_image()
+
+    def _on_lut_dropped(self, lo: float, hi: float) -> None:
+        """Letting go of a handle shares the window, exactly as typing it does."""
+        self._preview_window = None
+        channel = self._channel_dropdown.currentText()
+        if channel and hi > lo:
+            self.ctx.state.image_view.set_lut(channel, lo, hi)
         self._display_current_image()
 
     def _auto_lut(self) -> None:

@@ -1,6 +1,6 @@
 """An ON cutoff nobody set, which cuts nothing, is said rather than drawn (ARCHITECTURE §6.2l).
 
-The segmentation channel's default ThreshFracOn is 0.0, so "Fraction of Cells Above Threshold" is 1.0 and
+The segmentation channel's default ThreshFracOn is 0.0, so "Fraction of cells above threshold" is 1.0 and
 "Events above threshold (N)" is the cell count for every well — bars that look like a measurement. A nanowell run
 showed it on its first plot (its segmentation channel is the phase channel). The panels now carry a sentence
 instead; a cutoff the user stored, including a deliberate 0, is drawn as data.

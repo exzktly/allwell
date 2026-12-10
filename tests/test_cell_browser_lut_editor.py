@@ -138,3 +138,40 @@ def test_the_brightness_page_is_rebuilt_in_place_under_a_page_pushed_over_it(loa
     assert "cb_lut_NEWCHAN" in {b.spec.id for b in ctx.widgets.get("_cell_browser_binder").controls()}
     inspector_service.pop(ctx)
     assert inspector_service.inspector(ctx).currentWidget() is brightness
+
+
+def test_a_page_s_measured_pixels_are_what_each_channel_s_slider_spans_and_a_drag_sets_the_shared_lut(loaded_app,
+                                                                                                    qtbot):
+    """Design tracker P3, in the order the app runs it: the loader's thread measures each channel's pixels as it
+    composes a page and hands them to the controller with each cell; the Brightness page opened afterwards spans them,
+    and letting go of a handle writes the shared LUT as typing does. (This fixture's plate has no cells to compose,
+    so the loader's payload is delivered to the controller's real sink by hand.)"""
+    from PySide6.QtCore import QPoint, Qt
+
+    from review.core import inspector_panels
+    from review.features.image_browser.cell_browser import controller as ctl
+    from review.features.image_browser.cell_browser import tab_view as cbt
+    from review.features.image_browser.cell_browser.collect import CellDescriptor
+    from review.features.image_browser.controller import show_image_browser_subtab
+
+    ctx = loaded_app._ctx
+    assert show_image_browser_subtab(ctx, "Cell Browser")
+    chan = next(iter(cbt.cell_browser_channels(ctx)))
+    desc = CellDescriptor(well="A1", fov="1", tp_token="1", timepoint_h=0.0, filename="f", nucleus_id="7",
+                          row_idx=0, centroid_row=None, centroid_col=None)
+    ctl.on_cell_ready(ctx, {"gen": ctx.runtime.cell_browser.gen or 0, "index": 0, "rgb": None, "desc": desc,
+                            "extents": {chan.lower(): (30.0, 4030.0)}})
+    assert inspector_panels.press(ctx.widgets.get("_cell_browser_lut_btn"))
+    page = ctx.widgets.get("_cell_browser_binder").widget(f"cb_lut_{chan}")
+    slider = page.slider
+    assert not slider.isHidden() and slider.extent() == (30.0, 4030.0)
+
+    slider.resize(300, slider.height())
+    left, right = slider._track()
+    y = slider.height() // 2
+    qtbot.mousePress(slider, Qt.LeftButton, pos=QPoint(round(right), y))
+    qtbot.mouseMove(slider, QPoint(round(left + 0.6 * (right - left)), y))
+    qtbot.mouseRelease(slider, Qt.LeftButton, pos=QPoint(round(left + 0.6 * (right - left)), y))
+    low, high = slider.values()
+    assert high < 4030.0
+    assert loaded_app._app_state.image_view.get_lut(chan) == (low, high)

@@ -15,6 +15,8 @@ assertions on ``minimum``, ``decimals`` and ``value`` below fail. Reverting the 
 
 from __future__ import annotations
 
+from tests._summary_text import as_read
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -74,7 +76,7 @@ def test_the_on_threshold_page_is_owned_and_its_box_writes_the_cutoff(qtbot, min
     assert (box.minimum(), box.maximum(), box.decimals()) == (0.0, 1e9, 1)
     assert bound_of(box).label.text() == "ON threshold"
     assert box.toolTip() == csc.ON_INTENSITY_TIP
-    assert row.text() == f"ON threshold: {csc.get_thresh_frac_on(ctx):g} {inspector_panels.CHEVRON}"
+    assert as_read(row) == f"ON threshold: {csc.get_thresh_frac_on(ctx):g} {inspector_panels.CHEVRON}"
 
     # Editing the box writes the cutoff, through the one write path (which picks the cutoff by the Property). The
     # minimal shell has no Cell Gating tab for the real write to go through, so the write is recorded.
@@ -102,7 +104,7 @@ def test_a_count_property_recaptions_reranges_and_rounds_the_open_box(qtbot, min
     assert box.minimum() == -1.0 and box.decimals() == 0
     assert box.value() == csc.get_thresh_count_on(ctx) == -1.0, "the count cutoff's -1 was clamped"
     assert box.toolTip() == csc.ON_COUNT_TIP
-    assert panel.title == "ON spots" and row.text() == f"ON spots: -1 {inspector_panels.CHEVRON}"
+    assert panel.title == "ON spots" and as_read(row) == f"ON spots: -1 {inspector_panels.CHEVRON}"
 
     # And back to an intensity Property.
     ctx.state.channel.active_metric = "mean_intensity"
@@ -110,4 +112,4 @@ def test_a_count_property_recaptions_reranges_and_rounds_the_open_box(qtbot, min
     assert bound_of(box).label.text() == "ON threshold"
     assert (box.minimum(), box.decimals()) == (0.0, 1)
     assert box.value() == csc.get_thresh_frac_on(ctx)
-    assert panel.title == "ON threshold" and row.text().startswith("ON threshold: ")
+    assert panel.title == "ON threshold" and as_read(row).startswith("ON threshold: ")

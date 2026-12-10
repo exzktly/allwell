@@ -50,9 +50,14 @@ DOT = 8
 ELLIPSIS = "\u2026"
 
 
-def elide_lines(metrics: QFontMetrics, text: str, width: int, lines: int) -> str:
+def elide_lines(metrics: QFontMetrics, text: str, width: int, lines: int, keep: tuple[str, ...] = ()) -> str:
     """*text* as it fits in *lines* lines of *width* pixels when word-wrapped in the font of *metrics*: whole when it fits,
-    else the longest leading run of whole words that fits with :data:`ELLIPSIS` after it."""
+    else the longest leading run of whole words that fits with :data:`ELLIPSIS` after it.
+
+    When *text* ends with one of *keep* (an instruction such as how to answer a question), that ending is never the part
+    cut: the words before it are shortened instead, and the ending follows the ellipsis whole. How wide a font draws is
+    not known in advance (a machine without the bundled faces draws wider), so a sentence that fits on one machine is cut
+    on another, and the words that tell a person what to press must survive that."""
     room = lines * metrics.lineSpacing()
 
     def fits(candidate: str) -> bool:
@@ -60,15 +65,18 @@ def elide_lines(metrics: QFontMetrics, text: str, width: int, lines: int) -> str
 
     if not text or fits(text):
         return text
-    words = text.split(" ")
+    tail = next((ending for ending in keep if ending and text.endswith(ending) and text != ending), "")
+    head = text[: len(text) - len(tail)].rstrip() if tail else text
+    after = f" {tail}" if tail else ""
+    words = head.split(" ")
     low, high = 0, len(words)
-    while low < high:                              # the most words that fit with the ellipsis after them
+    while low < high:                              # the most words that fit with the ellipsis (and any kept ending) after them
         mid = (low + high + 1) // 2
-        if fits(" ".join(words[:mid]) + ELLIPSIS):
+        if fits(" ".join(words[:mid]) + ELLIPSIS + after):
             low = mid
         else:
             high = mid - 1
-    return " ".join(words[:low]).rstrip(" ,.;:") + ELLIPSIS
+    return " ".join(words[:low]).rstrip(" ,.;:") + ELLIPSIS + after
 
 
 class Notice(QWidget):
@@ -136,6 +144,7 @@ class Notice(QWidget):
 
         self._lead, self._text = "", ""
         self._line_limit = 0
+        self._kept: tuple[str, ...] = ()
         self.setMessage(lead, text)
 
     # ── content ──────────────────────────────────────────────────────────────
@@ -152,7 +161,7 @@ class Notice(QWidget):
         if self._line_limit:
             whole = " ".join(part for part in (lead, text) if part)
             width = self._text_width(self.width())
-            shown = elide_lines(QFontMetrics(self._label.font()), whole, width, self._line_limit)
+            shown = elide_lines(QFontMetrics(self._label.font()), whole, width, self._line_limit, self._kept)
             self.setToolTip(whole if shown != whole else "")
             lead, text = (shown, "") if len(shown) <= len(lead) else (lead, shown[len(lead):].lstrip())
         parts = []
@@ -166,6 +175,12 @@ class Notice(QWidget):
         """The words drawn now, with any cut (the label's plain text)."""
         return self._label.text().replace("<b>", "").replace("</b>", "").replace("&amp;", "&").replace("&lt;", "<") \
             .replace("&gt;", ">").replace("&quot;", '"').replace("&#x27;", "'")
+
+    def keep_endings(self, *endings: str) -> None:
+        """Sentence endings a line limit never cuts (:func:`elide_lines`' *keep*): a sentence ending with one is shortened
+        before it, so an instruction such as how to answer a question is always read whole."""
+        self._kept = tuple(endings)
+        self._render()
 
     def set_line_limit(self, lines: int) -> None:
         """Hold the notice to *lines* lines of text (``0``: no limit): always that tall, a longer sentence cut short with an

@@ -451,6 +451,7 @@ class TrackEditor(QDialog):
         self._notice = notices.Notice(text="", parent=self, action_text="Confirm")
         self._notice.setObjectName(NOTICE_NAME)
         self._notice.set_line_limit(NOTICE_LINES)
+        self._notice.keep_endings(*tc.ANSWER_ENDINGS)     # how to answer a question is never the words cut
         self._notice.set_action_visible(False)
         self._notice.setMessage("", IDLE_HINT)       # it always shows, so the pictures never move (row U69)
         self._note = QLabel("", self)

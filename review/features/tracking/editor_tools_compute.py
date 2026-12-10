@@ -212,6 +212,10 @@ def plan_link(links: pd.DataFrame | None, parent: Cell, child: Cell) -> LinkPlan
 #: How every question waiting in the editor's notice ends: the notice's one button confirms, and so does Enter (row U45).
 CONFIRM_WORDS = "Press Confirm or Enter; Esc cancels."
 
+#: The endings of the questions the notice asks, which its line limit never cuts: :data:`CONFIRM_WORDS` and the link
+#: override's "Click it again, or press confirm …" (see :func:`override_prompt`).
+ANSWER_ENDINGS = (CONFIRM_WORDS, f"Click it again, or {CONFIRM_WORDS[0].lower()}{CONFIRM_WORDS[1:]}")
+
 
 def _name(cell: Cell) -> str:
     return f"cell {cell[2]} at {cell[1]}"
@@ -219,8 +223,7 @@ def _name(cell: Cell) -> str:
 
 def override_prompt(parent: Cell, child: Cell, former: Cell) -> str:
     """What a Link that would break a link says before anything is written, and how to answer it."""
-    return (f"Linking {_name(child)} to {_name(parent)} cuts its link to {_name(former)}. Click it again, or "
-            f"{CONFIRM_WORDS[0].lower()}{CONFIRM_WORDS[1:]}")
+    return f"Linking {_name(child)} to {_name(parent)} cuts its link to {_name(former)}. {ANSWER_ENDINGS[1]}"
 
 
 def third_daughter_refusal(parent: Cell, child: Cell, daughters: Sequence[Cell]) -> str:

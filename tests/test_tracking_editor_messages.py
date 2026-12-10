@@ -131,6 +131,45 @@ def test_idle_the_notice_is_a_quiet_hint_of_what_to_do_next(page):
     assert editor.notice_text() == IDLE_HINT and editor.isVisible()
 
 
+def test_a_question_cut_short_by_a_wider_font_still_ends_with_how_to_answer_it(page):
+    """The notice holds two lines, so a long question is cut with an ellipsis. Which words survive depends on how wide
+    the font draws: CI's runner, without the bundled faces, cut a pending Merge's question before "Press Confirm or
+    Enter; Esc cancels." A notice narrowed until the question cannot fit stands in for that font; the description is
+    shortened and the instruction is drawn whole."""
+    from widgets.notice import ELLIPSIS
+
+    editor = page.editor
+    page.tool("Merge")
+    page.cell(20, 12)
+    page.cell(30, 12)
+    whole = editor.notice().toolTip() or editor.notice_text()
+    notice = editor.notice()
+    notice.setFixedWidth(notice.width() // 2)
+    page.qtbot.wait(20)
+    shown = editor.notice_text()
+    assert ELLIPSIS in shown, shown                                   # the narrowed notice really did cut the question
+    assert shown.startswith("Merging") and shown.endswith(" " + tc.CONFIRM_WORDS), shown
+    assert notice.toolTip().endswith(tc.CONFIRM_WORDS) and len(notice.toolTip()) >= len(whole)
+
+
+def test_the_kept_ending_is_cut_last_and_only_when_a_sentence_ends_with_it(qtbot):
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtWidgets import QLabel
+
+    from widgets.notice import ELLIPSIS, elide_lines
+
+    metrics = QFontMetrics(QLabel().font())
+    question = "Merging 32, 33 into 32, with no parent or daughter; drops 4 links, outlined beside. " + tc.CONFIRM_WORDS
+    width = metrics.horizontalAdvance(tc.CONFIRM_WORDS) + metrics.horizontalAdvance("Merging 32,") + 4
+    plain = elide_lines(metrics, question, width, 2)
+    kept = elide_lines(metrics, question, width, 2, tc.ANSWER_ENDINGS)
+    assert not plain.endswith(tc.CONFIRM_WORDS)                        # cut without the keep, the instruction goes first
+    assert kept.startswith("Merging") and kept.endswith(ELLIPSIS + " " + tc.CONFIRM_WORDS), kept
+    other = "Draw: click the corners of the new cell; Enter closes the shape, Backspace removes the last corner."
+    assert elide_lines(metrics, other, width, 2, tc.ANSWER_ENDINGS) == elide_lines(metrics, other, width, 2)
+    assert elide_lines(metrics, question, 4000, 2, tc.ANSWER_ENDINGS) == question
+
+
 def test_a_pending_merge_is_the_notice_with_confirm_and_the_saved_merge_is_a_success_toast(page):
     editor = page.editor
     page.tool("Merge")

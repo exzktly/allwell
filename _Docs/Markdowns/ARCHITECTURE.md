@@ -18300,7 +18300,8 @@ reading it (its relatives ringed in the side frames) wherever the pointer then m
 pinned. A click on empty space, Esc (after Esc has cancelled whatever waits and disarmed the armed tool), a tool's click on a cell
 or another frame lets it go. It always shows,
 and it is held at two lines whatever it says (`Notice.set_line_limit`: a longer sentence is elided, `widgets.notice.elide_lines`, with the whole in its
-tooltip), so the middle frame and its canvas are the same rectangle idle, with a tool armed and with a question waiting, and nothing under the notice moves
+tooltip; `Notice.keep_endings(*editor_tools_compute.ANSWER_ENDINGS)` makes the words that say how to answer a question the
+last to go, so a font that draws wider than the bundled faces shortens the description and never the instruction), so the middle frame and its canvas are the same rectangle idle, with a tool armed and with a question waiting, and nothing under the notice moves
 when a sentence grows or a tool is armed (`MiddleFrame.notice_height` is the notice's held height and the gap under it, which `StripBox` leaves above every
 caption). What has *already happened* is a toast
 (`TrackEditor.report`, `widgets.toast.Toast.show_message` on the editor window, `editor_header_compute.REPORT_MS`), one at a time, each replacing the last, in the

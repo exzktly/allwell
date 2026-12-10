@@ -7469,8 +7469,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   says so; set the Subset to *all* first. The Subset's editor lists each window as a row you can switch between
   *inside* and *outside* or remove (**×**, then **Apply**), which brings the other nanowells back.
 - Once a window is in the Subset, the inspector's **Detail** tab shows it (and opens on it when you press **Use as
-  subset**): how many nanowells it keeps and from which wells, the metric, range and timepoints it was drawn over, and
-  the nanowells themselves — tap one to see its own detail, and **Clear selection** brings you back. **Remove from
+  subset**): how many nanowells it keeps and from which wells, then **Remove from subset**, then the metric, range and
+  timepoints it was drawn over, and the nanowells themselves with the values the Distribution plotted for each — tap one to see its own detail, and **Clear selection** brings you back. **Remove from
   subset** there undoes **Use as subset**: the window leaves the Subset, the other nanowells come back, and its box is
   drawn on the Distribution again exactly as it was, so you can adjust it or clear it. This is the way back on a
   phone, where the Subset chip is inside the bottom bar's **⋯**.

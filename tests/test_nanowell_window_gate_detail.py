@@ -36,12 +36,19 @@ def test_use_as_subset_opens_the_window_s_page_on_the_detail_tab(page, qtbot):
     insp = svc.inspector(page)
     assert svc.is_open(page) and insp.currentTab() == "detail" and insp.tabWidget("detail") is gate
     assert page.widgets.get("_nw_gate_heading").text() == "Window 1 · in the Subset"
-    text = page.widgets.get("_nw_gate_text").text()
-    assert text.startswith("2 nanowells kept, from A01 (1), B01 (1).")
-    # The drag's bounds follow the canvas's pixels (1.49 in one worker, 1.5 in another): the sentence reads the box's.
-    assert f"Drawn on Cell count, {box.lo:.3g}–{box.hi:.3g}, over timepoints t_c, t_a, inside at every" in text
+    assert page.widgets.get("_nw_gate_heading").property("textRole") == "sectionHeading"
+    assert page.widgets.get("_nw_gate_kept").text() == "2 nanowells kept: 1 in A01, 1 in B01"
+    assert page.widgets.get("_nw_gate_remove_btn").text() == "Remove from subset"
+    assert page.widgets.get("_nw_gate_after").text() == "Its box is drawn on the plot again."
+    # Timepoints as the axis names them, not their keys (t_c, t_a); the bounds are the drawn box's, which follow
+    # the canvas's pixels (1.49 in one worker, 1.5 in another).
+    assert page.widgets.get("_nw_gate_text").text() == (
+        f"Drawn on Cell count, {box.lo:.3g}–{box.hi:.3g}, at 0 h and 5 h; inside at every one.")
     members = page.widgets.get("_nw_gate_list")
     listed = {tuple(members.item(i).data(Qt.UserRole)) for i in range(members.count())}
+    # Each row is named as the site detail names it, with the values the figure plots for it at 0 h and 5 h.
+    rows = {members.item(i).text() for i in range(members.count())}
+    assert rows == {"A01 · nanowell 1,0 · 2 → 4", "B01 · nanowell 0,0 · 3 → 3"}
     assert listed == MEMBERS and page.widgets.get("_nw_gate_remove_btn").isVisibleTo(gate)
 
 
@@ -92,7 +99,8 @@ def test_without_its_box_the_condition_is_still_removed_and_the_page_says_none_i
     st, _box = _use_as_subset(page, qtbot)
     st.gate_windows = {}                                      # a page saved before the box was kept
     page.widgets.get("_nw_gate_refresh")()
-    assert "Its box was not kept" in page.widgets.get("_nw_gate_text").text()
+    assert page.widgets.get("_nw_gate_after").text() == "Its box was not kept, so none is drawn again."
+    assert page.widgets.get("_nw_gate_text").isHidden()
     qtbot.mouseClick(page.widgets.get("_nw_gate_remove_btn"), Qt.LeftButton)
     assert _subset_windows(st) == [] and st.windows == {}
 
@@ -111,3 +119,54 @@ def test_on_a_phone_the_undo_is_in_the_sheet_after_use_as_subset(page, qtbot, mo
     assert sheet.inspector_is_open() and sheet.holder.isAncestorOf(remove) and remove.isVisibleTo(sheet.holder)
     remove.click()
     assert _subset_windows(st) == []
+
+
+def test_the_page_reads_in_order_the_undo_near_the_top_and_the_list_as_tall_as_its_rows(page, qtbot, monkeypatch):
+    """The design review's D3 and D8, at a phone's sheet: heading, what was kept, the button and the line under it,
+    then how it was drawn, then the list — the button in the sheet's top third, and the list no taller than its rows
+    (it had stood as a box three times the height of its two members)."""
+    from core import phone_layout
+    from tests.test_nanowell_subset_fits_a_phone import _Sheet
+
+    sheet = _Sheet(qtbot, page, (432, 818))
+    svc.set_phone_host(page, sheet)
+    monkeypatch.setattr(phone_layout, "is_on", lambda: True)
+    _use_as_subset(page, qtbot)
+    qtbot.wait(50)
+    w = page.widgets.get
+    order = [w(n) for n in ("_nw_gate_heading", "_nw_gate_kept", "_nw_gate_remove_btn", "_nw_gate_after",
+                            "_nw_gate_text", "_nw_gate_list")]
+    tops = [x.mapTo(sheet.holder, x.rect().topLeft()).y() for x in order]
+    assert tops == sorted(tops), f"the page is not read top down: {tops}"
+    remove = w("_nw_gate_remove_btn")
+    assert remove.mapTo(sheet.holder, remove.rect().bottomLeft()).y() < sheet.holder.height() / 3
+    members = w("_nw_gate_list")
+    rows = sum(members.visualItemRect(members.item(i)).height() for i in range(members.count()))
+    assert members.height() <= rows + 2 * members.frameWidth() + 2, (members.height(), rows)
+
+
+def test_on_a_phone_each_member_is_a_touch_row_under_the_theme(page, qtbot, monkeypatch):
+    """The design review's D2: a member is tapped to open its detail, so on a phone each row is at least the touch
+    row the theme floors every list row at (``ui.theme._touch_qss``). Measured under the theme at a phone's unit."""
+    from PySide6.QtWidgets import QApplication
+
+    from core import phone_layout
+    from ui import theme
+    from tests.test_nanowell_subset_fits_a_phone import _Sheet
+
+    app = QApplication.instance()
+    before = app.styleSheet()
+    theme.set_touch_unit(1.0)
+    try:
+        app.setStyleSheet(theme.qss())
+        sheet = _Sheet(qtbot, page, (432, 818))
+        svc.set_phone_host(page, sheet)
+        monkeypatch.setattr(phone_layout, "is_on", lambda: True)
+        _use_as_subset(page, qtbot)
+        qtbot.wait(50)
+        members = page.widgets.get("_nw_gate_list")
+        heights = [members.visualItemRect(members.item(i)).height() for i in range(members.count())]
+        assert heights and min(heights) >= phone_layout.TOUCH_ROW_PT, heights
+    finally:
+        theme.set_touch_unit(None)
+        app.setStyleSheet(before)

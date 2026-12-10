@@ -5,8 +5,12 @@ its window condition (``subset_compute.WINDOW``) and clears the box from the fig
 left no trace a person could act on: the box was gone, the Window chip with it, and the Subset chip that replaced it
 is the first thing a narrow status line moves into its ⋯ menu — on a phone, always. So while the Subset holds a
 window condition and no nanowell is selected, the Detail tab is the condition's own page (``gate_view``): what it
-keeps, from which wells, the nanowells themselves, and **Remove from subset**, which takes it out of the Subset and
-puts the box back as it was drawn.
+keeps and from which wells, **Remove from subset** (which takes it out of the Subset and puts the box back as it was
+drawn), where the box was drawn, and the nanowells themselves, each with the values the figure plots for it.
+
+The page is read top down in the order a person needs it (the design review's D3): what this is, what it kept, the
+way back, how it was made, then the list. Everything a person must know is on the page, never only in a tooltip,
+which a finger never raises.
 
 The box is kept beside the Subset in ``NanowellState.gate_windows`` (condition name -> ``DistributionWindow``), so
 the undo restores what was drawn rather than an approximation of it. A condition with no box kept — one saved before
@@ -18,21 +22,30 @@ Qt-free.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from dataclasses import dataclass
 
 from review.features.nanowell import subset_compute as ss
 from review.features.nanowell.distribution_compute import METRICS, TIME
+from review.features.nanowell.renderer import site_name
+
+#: The most values a member's row lists over a window's timepoints before it gives the first and the last.
+_ROW_VALUES = 3
 
 
 @dataclass(frozen=True)
 class GateSummary:
-    """What the Detail tab says about one window condition."""
+    """What the Detail tab says about one window condition, a field per line of the page."""
 
     name: str                 # "Window 1"
     heading: str              # "Window 1 · in the Subset"
-    lines: tuple              # the sentences under the heading, in order
+    kept: str                 # "2 nanowells kept: 1 in A01, 1 in B01"
+    after_remove: str         # the line under Remove from subset: what removing it does to the plot
+    drawn: str                # where the box was drawn, or "" when its box was not kept
+    others: str               # the Subset's other conditions, or ""
     sites: tuple              # ((well, q, r), ...): the nanowells it keeps, in the condition's order
+    rows: tuple               # the list's text for each of ``sites``, in the same order
     restorable: bool          # whether its box was kept, so Remove from subset can draw it again
 
 
@@ -52,48 +65,89 @@ def per_well(sites) -> tuple:
     return tuple(sorted(counts.items()))
 
 
-def site_text(site) -> str:
-    """One nanowell as a row of the Detail tab's list: its well and its address on the lattice."""
-    well, q, r = site
-    return f"{well} · q {q}, r {r}"
+def kept_sentence(sites) -> str:
+    """``2 nanowells kept: 1 in A01, 1 in B01`` — the count, then each well's share of it."""
+    n = len(sites)
+    if not n:
+        return "No nanowell is kept."
+    wells = ", ".join(f"{k:,} in {well}" for well, k in per_well(sites))
+    return f"{n:,} nanowell{'' if n == 1 else 's'} kept: {wells}"
 
 
-def _drawn_sentence(window) -> str:
-    """Where the box was drawn: the metric, the range, the columns and the rule."""
+def _joined(names: list) -> str:
+    """``a``, ``a and b``, ``a, b and c``."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def drawn_sentence(window, tp_names: dict | None = None) -> str:
+    """Where the box was drawn: ``Drawn on Cell count, 1.5–4.5, at 0 h and 5 h; inside at every one.`` Timepoints are
+    named as the axis names them (*tp_names*, ``controller.timepoint_names``), the range to three figures as the
+    Window chip writes it."""
     metric = METRICS.get(window.column, (window.column, False))[0]
-    keys = window.all_keys()
-    over = ("timepoint" if window.axis == TIME else "column") + ("s" if len(keys) != 1 else "")
-    rng = f"{window.lo:.3g}–{window.hi:.3g}"           # as the Window chip reads it
-    boxes = len(window.boxes())
-    said = f"Drawn on {metric}, {rng}, over {over} {', '.join(keys)}"
-    if boxes > 1:
-        said += f" (the newest of {boxes} boxes)"
+    keys = list(window.all_keys())
+    names = [(tp_names or {}).get(k, k) for k in keys] if window.axis == TIME else keys
+    said = f"Drawn on {metric}, {window.lo:.3g}–{window.hi:.3g}, {'at' if window.axis == TIME else 'over'} " \
+           f"{_joined(names)}"
     if window.axis == TIME and len(keys) > 1:
-        said += f", inside at {window.rule} covered timepoint"
+        said += "; inside at every one" if window.rule == "every" else "; inside at any one"
+    boxes = len(window.boxes())
+    if boxes > 1:
+        said += f"; the newest of {boxes} boxes"
     if window.panel_only and window.panel:
-        said += f", in panel {window.panel} only"
+        said += f"; in panel {window.panel} only"
     return said + "."
 
 
-def summarise(subset, gate_windows: dict) -> GateSummary | None:
+def _value_text(value: float) -> str:
+    return f"{value:.3g}" if math.isfinite(value) else "–"
+
+
+def plotted_values(model, window) -> dict:
+    """``(well, q, r) -> [value, ...]``: what the figure drawn now (*model*, ``NanowellState.window_model``) plots for
+    each nanowell at the window's columns, in the window's order — the values the box was judged on, smoothing and all.
+    Empty when the figure drawn is not of the window's metric and axis, whose values would be of something else."""
+    if model is None or window is None or model.column != window.column or model.axis != window.axis:
+        return {}
+    keys = list(window.all_keys())
+    at: dict = {}
+    for swarm in model.swarms():
+        key = swarm.label if window.axis == TIME else swarm.group
+        if key not in keys:
+            continue
+        for site, value in zip(swarm.sites, swarm.values):
+            at.setdefault(tuple(site), {})[key] = float(value)
+    return {site: [by_key.get(k, math.nan) for k in keys] for site, by_key in at.items()}
+
+
+def row_text(site, values=None) -> str:
+    """A member as the list writes it: named as the site detail names it (``renderer.site_name``), then the values
+    the figure plots for it at the window's columns — ``A01 · nanowell 1,0 · 2 → 4``, the first and the last when
+    there are more than :data:`_ROW_VALUES`."""
+    name = site_name(site)
+    if not values:
+        return name
+    shown = values if len(values) <= _ROW_VALUES else [values[0], values[-1]]
+    joiner = " → " if len(values) <= _ROW_VALUES else " → … → "
+    return f"{name} · {joiner.join(_value_text(v) for v in shown)}"
+
+
+def summarise(subset, gate_windows: dict, *, model=None, tp_names: dict | None = None) -> GateSummary | None:
     """The Detail tab's page for *subset*'s window condition, or ``None`` when it holds none. *gate_windows* is
-    ``NanowellState.gate_windows``: the box each condition was made from, when it was kept."""
+    ``NanowellState.gate_windows``: the box each condition was made from, when it was kept. *model* is the figure
+    drawn now, which gives each member's plotted values; *tp_names* how the axis names each timepoint."""
     condition = window_condition(subset)
     if condition is None:
         return None
     name = condition_name(condition)
     sites = tuple(tuple(site) for site in condition.sites)
-    wells = per_well(sites)
-    lines = [f"{len(sites):,} nanowell{'s' if len(sites) != 1 else ''} kept, from "
-             + ", ".join(f"{well} ({n:,})" for well, n in wells) + "." if wells else "No nanowell is kept."]
     window = (gate_windows or {}).get(name)
+    values = plotted_values(model, window)
     if window is not None:
-        lines.append(_drawn_sentence(window))
-        lines.append("Remove from subset takes it out of the Subset and draws the box again, as it was.")
+        after, drawn = "Its box is drawn on the plot again.", drawn_sentence(window, tp_names)
     else:
-        lines.append("Remove from subset takes it out of the Subset. Its box was not kept, so none is drawn again.")
+        after, drawn = "Its box was not kept, so none is drawn again.", ""
     others = len(subset.conditions) - 1
-    if others:
-        lines.append(f"The Subset holds {others:,} other condition{'s' if others != 1 else ''}, which stay.")
-    lines.append("Tap a nanowell to see its detail; Clear selection comes back here.")
-    return GateSummary(name, f"{name} · in the Subset", tuple(lines), sites, window is not None)
+    others_text = (f"The Subset's {others:,} other condition{'s' if others != 1 else ''} stay{'s' if others == 1 else ''}."
+                   if others else "")
+    return GateSummary(name, f"{name} · in the Subset", kept_sentence(sites), after, drawn, others_text, sites,
+                       tuple(row_text(site, values.get(site)) for site in sites), window is not None)

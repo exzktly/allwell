@@ -15136,9 +15136,14 @@ status line's `OverflowRow` moves into its ⋯ — on a phone, always. While the
 nanowell is selected, `tab_view._detail_tab`'s `show_detail(False)` puts `gate_view.build_gate_page`'s page on the
 Detail tab (titled *Window in the Subset*, without revealing the inspector) instead of emptying it;
 `use_window_as_subset` calls `_nw_reveal_gate`, which shows it and opens the inspector on it, as drawing a box opens
-the Window page. `gate_compute.summarise` writes it: the name, the count per well, where the box was drawn (metric,
-range to three figures as the Window chip reads it, columns, rule, *This panel only*), and the members as a
-`QListWidget`, each row's `UserRole` its `(well, q, r)`; a tap is `controller._select`, so the site detail takes the
+the Window page. `gate_compute.summarise` writes it as a `GateSummary`, and the page reads top down with the undo
+first: the heading (`Window 1 · in the Subset`, section-heading role), the count per well (`2 nanowells kept: 1 in A01,
+1 in B01`), **Remove from subset** and a line saying what it does, where the box was drawn (metric, range to three
+figures as the Window chip reads it, timepoints as hours, the rule) and what happens to the Subset's other conditions,
+then the members. Nothing on it lives only in a tooltip, which a touch screen never shows. The members are a
+`QListWidget` sized to its rows (`_FittedList`), each row naming the nanowell and the values the Distribution plotted
+for it (`A01 · nanowell 1,0 · 2 → 4`, read from the window's own model by `gate_compute.plotted_values`), its
+`UserRole` its `(well, q, r)`, and its height held at the theme's touch floor on a phone; a tap is `controller._select`, so the site detail takes the
 tab and its **Clear selection** gives it back. **Remove from subset** is `_window_controller.remove_window_gate`: the
 undo of *Use as subset*. `use_window_as_subset` keeps the box it froze in `NanowellState.gate_windows` (condition
 name -> `DistributionWindow`, saved as `gate_windows` beside `windows`, pruned to the names the Subset still holds

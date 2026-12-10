@@ -30,6 +30,13 @@
 # ALLWELL_FULL_LANE=1 runs the whole lane whatever changed; CI sets it on pushes
 # to main. Naming test files, or choosing another lane, is never narrowed.
 #
+# Every run is recorded as it goes (tests/_results_log.py): a line per test the moment it lands, and a memory
+# sample every 30 s, in ${ALLWELL_TEST_RESULTS_DIR:-${TMPDIR:-/tmp}/allwell-test-reports}/<lane>-<commit>-<time>.*,
+# never overwritten and kept through a killed run or a restarted container. Check on a run with
+# `python scripts/lane_status.py`, which gives one verdict (RUNNING, HUNG, KILLED BY RESTART, DIED, DONE) and names
+# the failures; finish one that did not end with `ALLWELL_RESUME=1 scripts/test.sh [lane]`, which runs only the test
+# files no run at this commit settled, plus what the changes since can reach.
+#
 # NOT covered here: the `slow` full-app tests. Each builds a real ReviewApp
 # whose Qt objects are never reclaimed in-process (~40 MB/test), so a bulk run
 # hangs or gets OOM-killed. Run those a file or two at a time, as the last
@@ -127,13 +134,41 @@ narrow_to_selected() {
     LANE_ARGS=(-p tests._lane_files "--lane-files=$LANE_FILES")
 }
 
+# ALLWELL_RESUME=1: run only what the recorded runs of this lane left unsettled (scripts/lane_status.py --unsettled):
+# the files holding a test no run at this commit passed, plus what the changes since the last run can reach. It
+# replaces the narrowing below; with nothing recorded to resume from, the lane runs as it would have.
+RESUMED=""
+if [[ -n "${ALLWELL_RESUME:-}" ]]; then
+    SELECTED=()
+    status=0
+    while IFS= read -r f; do [[ -n "$f" ]] && SELECTED+=("$f"); done \
+        < <(python scripts/lane_status.py --lane "$LANE_NAME" --unsettled && echo "__status=0" || echo "__status=$?")
+    last=$(( ${#SELECTED[@]} - 1 ))
+    status="${SELECTED[$last]#__status=}"
+    unset "SELECTED[$last]"
+    if [[ "$status" == "3" ]]; then
+        echo "scripts/test.sh: every test of the $LANE_NAME lane is settled at this commit — nothing to resume" >&2
+        exit 0
+    elif [[ "$status" == "0" && "${SELECTED[*]:-}" == "ALL" ]]; then
+        echo "scripts/test.sh: resuming the $LANE_NAME lane: the changes since its last run reach all of it" >&2
+        RESUMED=1
+    elif [[ "$status" == "0" ]]; then
+        echo "scripts/test.sh: resuming the $LANE_NAME lane: ${#SELECTED[@]} test files left unsettled" \
+             "(scripts/lane_status.py --lane $LANE_NAME --unsettled lists them)" >&2
+        RESUMED=1
+        narrow_to_selected
+    else
+        echo "scripts/test.sh: no run of the $LANE_NAME lane to resume from — running it as usual" >&2
+    fi
+fi
+
 GATE=""
 case "$MARK" in
     "nanowell_e2e and not slow")     GATE=nanowell-e2e ;;
     "nanowell_feature and not slow") GATE=nanowell-features ;;
     "remote_lane and not slow")      GATE=remote ;;
 esac
-if [[ -n "$GATE" && -z "${ALLWELL_FULL_LANE:-}" ]]; then
+if [[ -n "$GATE" && -z "${ALLWELL_FULL_LANE:-}" && -z "$RESUMED" ]]; then
     NAMED=""
     for arg in "$@"; do
         if [[ "$arg" == tests/* || "$arg" == *.py || "$arg" == *.py::* ]]; then NAMED=1; break; fi
@@ -163,7 +198,7 @@ fi
 # Narrow the fast lane to what the change can reach (scripts/change_scope.py). Only the default lane
 # and --no-ui are narrowed, and only when no test files were named: a run that names its files, or
 # asks for another lane, gets exactly what it asked for.
-if [[ -z "${ALLWELL_FULL_LANE:-}" && ( "$MARK" == "$FAST" || "$MARK" == "$FAST and not ui_lane" ) ]]; then
+if [[ -z "${ALLWELL_FULL_LANE:-}" && -z "$RESUMED" && ( "$MARK" == "$FAST" || "$MARK" == "$FAST and not ui_lane" ) ]]; then
     SCOPE=$(python scripts/change_scope.py) || SCOPE=code   # a classifier that fails runs everything
     case "$SCOPE" in
         version-only)
@@ -243,8 +278,43 @@ if [[ -z "$OWN_REPORT" ]]; then
     echo "scripts/test.sh: JUnit report -> $report" >&2
 fi
 
+# The run's record (tests/_results_log.py, read by scripts/lane_status.py): written unless this is a run started from
+# inside a test, as the JUnit report above is, or a stand-in repository with no plugin to write it.
+RESULTS=()
+if [[ -f tests/_results_log.py && ( -z "${PYTEST_CURRENT_TEST:-}" || -n "${ALLWELL_TEST_RESULTS_DIR:-}" ) ]]; then
+    results_dir="${ALLWELL_TEST_RESULTS_DIR:-${TMPDIR:-/tmp}/allwell-test-reports}"
+    mkdir -p "$results_dir"
+    sha=$(git rev-parse --short HEAD 2>/dev/null || echo none)
+    dirty=0
+    [[ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]] && dirty=1
+    stem="$results_dir/$LANE_NAME-$sha-$(date -u +%Y%m%dT%H%M%SZ)"
+    export ALLWELL_TEST_RESULTS="$stem"
+    export ALLWELL_TEST_RESULTS_HEAD="lane=$LANE_NAME commit=$sha dirty=$dirty"
+    RESULTS=(-p tests._results_log)
+    echo "scripts/test.sh: results -> $stem.results (python scripts/lane_status.py reads them)" >&2
+    # Memory every 30 s for as long as pytest runs (exec keeps this shell's pid), so a run that may have brought the
+    # container down says so: free memory, and the resident size of pytest and each of its workers. Linux only; its
+    # output goes nowhere, so a caller piping this script's output is not held open by the sampler's sleep.
+    if [[ -r /proc/meminfo ]]; then
+        (
+            runner=$$
+            while kill -0 "$runner" 2>/dev/null; do
+                {
+                    printf '%s ' "$(date -u +%H:%M:%S)"
+                    awk '/^MemAvailable/ {printf "available_mb=%d ", $2 / 1024}' /proc/meminfo
+                    printf 'rss_mb='
+                    ps -o rss= -p "$runner" --ppid "$runner" 2>/dev/null \
+                        | awk '{printf "%s%d", (NR > 1 ? "," : ""), $1 / 1024} END {print ""}'
+                } >> "$stem.mem"
+                sleep 30
+            done
+        ) > /dev/null 2>&1 &
+    fi
+fi
+
 exec python -m pytest -m "$MARK" -q \
     "${LANE_ARGS[@]+"${LANE_ARGS[@]}"}" \
+    "${RESULTS[@]+"${RESULTS[@]}"}" \
     "${REPORT[@]+"${REPORT[@]}"}" \
     "${XDIST[@]+"${XDIST[@]}"}" \
     --timeout=90 --timeout-method=signal \

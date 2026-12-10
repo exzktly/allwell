@@ -123,6 +123,12 @@ TOP_BAR_PT = TOUCH_ROW_PT + Spacing.xs
 #: reason exempts nothing.
 BELOW_TOUCH_FLOOR = "_awBelowTouchFloor"
 
+#: A widget property: the width, in logical pixels, phone layout caps Analyze's run dashboard to when the pane is
+#: sideways, so the log has the rest of the row (``PhoneShell._apply_analyze_columns``); ``None`` upright. The cap is
+#: for the log, so Progress applies it only while the log is open (``analyze/phone_view``): with the log closed the
+#: capped dashboard sat in a third of a 1280 px card and wrapped its colour key onto a second line.
+SIDEWAYS_SUMMARY_CAP = "_awSidewaysSummaryCap"
+
 #: Scroll bars, in phone points. Over VNC a scroll bar is grabbed with a thumb,
 #: so its track is a panel gutter wide (``SCROLLBAR_PT``, ``Spacing.lg``), while
 #: the handle *drawn* inside the track is a control gap (``SCROLL_HANDLE_PT``) so

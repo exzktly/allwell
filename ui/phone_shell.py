@@ -2158,7 +2158,11 @@ class PhoneShell(QObject):
         if self._h.analyze_rule is not None:
             self._h.analyze_rule.setVisible(not two)
         for d in self._h.dashboards():
-            d.setMaximumWidth(self.pt(LANDSCAPE_SUMMARY_PT) if two else _QWIDGETSIZE_MAX)
+            cap = self.pt(LANDSCAPE_SUMMARY_PT) if two else None
+            # Recorded as well as applied: the cap leaves the log the rest of the row, so Analyze's Progress view lifts
+            # it while the log is closed (``phone_layout.SIDEWAYS_SUMMARY_CAP``).
+            d.setProperty(phone_layout.SIDEWAYS_SUMMARY_CAP, cap)
+            d.setMaximumWidth(cap if cap is not None else _QWIDGETSIZE_MAX)
             # Sideways the column is short, so the stage rail sits beside the
             # plate; the plate's size is then fitted to what the column leaves
             # (analyze/phone_view.py), by width and height together.

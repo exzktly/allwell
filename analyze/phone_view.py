@@ -183,6 +183,10 @@ class AnalyzePhoneView:
         self._scroll: QScrollArea | None = None
         self._right: QWidget | None = None
         tab.installEventFilter(_RefitOnPaneShape(tab, self))
+        log_toggle = getattr(tab, "_raw_log_cb", None)
+        if log_toggle is not None:
+            # Opening or closing the log changes what the dashboard's width is for (:meth:`_fit_dashboard_width`).
+            log_toggle.toggled.connect(lambda _on: self.schedule_fit())
         stop = getattr(tab, "_stop_btn", None)
         if stop is not None:
             stop.installEventFilter(_RunStartWatcher(stop, self))
@@ -449,6 +453,7 @@ class AnalyzePhoneView:
         log = self._tab._log
         self._fitting = True
         try:
+            self._fit_dashboard_width()
             if self._log_min is None:
                 self._log_min = log.minimumHeight()
             log.setMinimumHeight(self._log_reserve())
@@ -480,6 +485,21 @@ class AnalyzePhoneView:
             QCoreApplication.removePostedEvents(right, QEvent.LayoutRequest)
         finally:
             self._fitting = False
+
+    def _fit_dashboard_width(self) -> None:
+        """Hold the dashboard to the shell's sideways cap only while the log is open beside it.
+
+        Sideways the shell caps the dashboard so the log has the rest of the row
+        (``phone_layout.SIDEWAYS_SUMMARY_CAP``). With the log closed nothing is
+        beside it, and the capped dashboard sat in a third of a 1280 px card
+        with its colour key wrapped onto a second line, a line a short page
+        could not spare (``SMALL_SCREEN_FIT_TRACKER.md`` F6)."""
+        dash = self._tab._dashboard
+        cap = dash.property(phone_layout.SIDEWAYS_SUMMARY_CAP)
+        if cap is None:
+            return
+        log_open = bool(self._tab._raw_log_cb.isChecked())
+        dash.setMaximumWidth(int(cap) if log_open else _QWIDGETSIZE_MAX)
 
     @staticmethod
     def _relayout(plate: QWidget, column: QWidget) -> None:

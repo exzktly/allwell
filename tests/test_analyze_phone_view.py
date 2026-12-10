@@ -436,3 +436,43 @@ def test_the_run_log_wraps_on_a_phone_and_not_at_the_desk(tab):
     phone_layout.set_on(False)
     _pump()
     assert tab._log.lineWrapMode() == QTextEdit.NoWrap
+
+
+def test_sideways_the_dashboard_is_capped_only_while_the_log_is_beside_it(tab, hosted):
+    """The shell caps the sideways dashboard so the log has the rest of the row
+    (``phone_layout.SIDEWAYS_SUMMARY_CAP``). With the log closed nothing is
+    beside it: the capped dashboard sat in a third of a 1280 px card and wrapped
+    its colour key onto a second line (``SMALL_SCREEN_FIT_TRACKER.md`` F6)."""
+    dash = tab._dashboard
+    cap = 300
+    # What ``PhoneShell._apply_analyze_columns`` does to a dashboard sideways.
+    dash.setProperty(phone_layout.SIDEWAYS_SUMMARY_CAP, cap)
+    dash.setMaximumWidth(cap)
+    hosted(1280, 720)
+    tab._phone_view.show_view(PROGRESS)
+    _pump()
+    assert not tab._raw_log_cb.isChecked()
+    assert dash.maximumWidth() > 1000, "the cap held with no log beside the dashboard"
+    assert dash.width() > cap
+
+    tab._raw_log_cb.click()
+    _pump()
+    assert dash.maximumWidth() == cap, "the log opened and the dashboard kept the whole row"
+
+    tab._raw_log_cb.click()
+    _pump()
+    assert dash.maximumWidth() > 1000
+
+
+def test_the_shell_records_the_sideways_cap_it_applies():
+    """The Progress view reads the cap the shell wrote; a shell that applied the
+    cap without recording it would leave the view nothing to restore."""
+    import ast
+    from pathlib import Path
+
+    from tests._repo_scan import parse_source
+    src = Path(__file__).resolve().parents[1] / "ui" / "phone_shell.py"
+    fn = next(n for n in ast.walk(parse_source(src))
+              if isinstance(n, ast.FunctionDef) and n.name == "_apply_analyze_columns")
+    body = ast.unparse(fn)
+    assert "SIDEWAYS_SUMMARY_CAP" in body and "setProperty" in body

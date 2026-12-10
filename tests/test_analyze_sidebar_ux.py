@@ -126,14 +126,24 @@ def test_label_free_hides_the_segmentation_channel_label_too(tab, qtbot):
     "stardist_seeded_watershed_cell", "cellpose_labelfree", "cellpose"])
 def test_the_method_block_is_as_tall_as_the_chosen_page(tab, qtbot, method):
     _method(tab, method)
-    _settle(qtbot)
     stack = tab._seg_param_stack
-    page = stack.currentWidget()
-    want = page.heightForWidth(stack.width()) if page.hasHeightForWidth() \
-        else page.sizeHint().height()
+
+    def want() -> int:
+        page = stack.currentWidget()
+        return page.heightForWidth(stack.width()) if page.hasHeightForWidth() \
+            else page.sizeHint().height()
+
+    # Waited for rather than read after a fixed pause: changing the page can show the form's scroll bar, which
+    # narrows the stack, which re-wraps the page and changes the height it asks for — several posted relayouts,
+    # which on a loaded CI runner had not all landed after 20 ms (55 px against 75). A stack that never reaches
+    # its page's height still fails.
     # Before, watershed and label-free were given the Cellpose page's 126 px,
     # the spare spread as gaps around their rows.
-    assert stack.height() == want
+    for _ in range(150):
+        if stack.height() == want():
+            break
+        _settle(qtbot)
+    assert stack.height() == want()
 
 
 # ── status lines ────────────────────────────────────────────────────────────

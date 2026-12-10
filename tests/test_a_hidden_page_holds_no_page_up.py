@@ -115,3 +115,23 @@ def test_the_image_browser_s_and_home_s_sub_tabs_are_one():
 
     for module in (image_browser, home):
         assert "sub_tabs = LeastOfCurrentPageTabs(parent)" in inspect.getsource(module), module.__name__
+
+
+def test_a_plot_s_empty_state_stack_asks_for_the_page_it_shows(qtbot):
+    """Every plot page is wrapped in a stack with its "no data" placeholder. Wrong implementation: a plain
+    ``QStackedWidget``, which asked for the placeholder's least height while the plot showed, so on a short window
+    the plot page was laid out under it (Spatial in CI's font: 135 px of the 206 the placeholder needs)."""
+    from types import SimpleNamespace
+
+    from review.core.ui_helpers import wrap_with_empty_state
+
+    host = QWidget()
+    host.setMinimumHeight(10)
+    stack = wrap_with_empty_state(SimpleNamespace(), host)
+    qtbot.addWidget(stack)
+    placeholder = stack.widget(0)
+    assert placeholder.minimumSizeHint().height() > 40, "the placeholder must be the taller page, or this measures nothing"
+    stack.setCurrentIndex(1)
+    assert stack.minimumSizeHint().height() == 10
+    stack.setCurrentIndex(0)
+    assert stack.minimumSizeHint().height() >= placeholder.minimumSizeHint().height()

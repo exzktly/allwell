@@ -573,7 +573,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| P1 | `--z_handling`, `--z_plane`, `--z_range`: parsed, default `None`, all three keyed in the settings digest, forwarded to `process_image_group`. A well an earlier version measured at page 0 of a stack keeps its numbers until Force is ticked (§8 Q5) and is recorded as such; an incremental run whose handling differs from a *recorded* one refuses or redoes, never mixes | `pipeline/cli_args.py`, `util/settings_digest.py`, `process_microscopy.py`, `pipeline/settings_record.py`, `tests/test_reuse_is_keyed_completely.py` | S1 | open |
+| P1 | `--z_handling`, `--z_plane`, `--z_range`, `--z_step_every`, `--z_max_planes` (§8a Q13): parsed, default `None`, all keyed in the settings digest, forwarded to `process_image_group`. A well an earlier version measured at page 0 of a stack keeps its numbers until Force is ticked (§8 Q5) and is recorded as such; an incremental run whose handling differs from a *recorded* one refuses or redoes, never mixes | `pipeline/cli_args.py`, `util/settings_digest.py`, `process_microscopy.py`, `pipeline/settings_record.py`, `tests/test_reuse_is_keyed_completely.py` | S1 | open |
 | P2 | Every frame the run loads is reduced by the chosen handling; a phase channel always takes its best-focus plane under a projection (§8 Q9): the image group, the blank frames of `empty_well`, the input frames of `auto_threshold`, tracking, nanowells. Saturation is measured per plane before reduction; best focus is chosen once per field on the nuclear channel | `process_microscopy.py`, `pipeline/io.py`, `pipeline/empty_well.py`, `pipeline/auto_threshold.py`, `pipeline/tracking.py`, `pipeline/nanowell_task.py`, `pipeline/nanowell_tiles.py`, `pipeline/nanowell_identity.py` | P1, H7 | open |
 | P3 | The run records it: a `z` block in `pipeline_info.json` (planes, handling, range, step), the chosen plane per field in the field-quality record for best focus, and `read_pipeline_info` keeps the block with a legacy default. The remote fetch's recompute preserves it | `process_microscopy.py`, `pipeline/field_quality_record.py`, `review/domain/viewer_state.py`, `services/remote_fetch.py` | P2 | open |
 | P4 | The Analyze input scan detects stacks (a page-count probe on sampled members) and the layout readout says so | `analyze/domain/input.py`, `services/run_detect.py`, `services/input_resolution_service.py` | S1 | open |
@@ -617,7 +617,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | V7 | Spatial in three dimensions, in physical units, with a 2-D / 3-D choice | `review/domain/spatial_compute.py`, `review/features/spatial/` | V3 | open |
 | V8 | The new columns reach the property pickers, Multivariate, size classes and the debris gate | `review/data/data_loading.py`, `review/core/channel_state_controller.py`, `review/features/qc/` | V3 | open |
 | V9 | smFISH spot counts in 3-D | `review/data/smfish_frames.py`, `review/features/smfish/` | V4, R9 | open |
-| V10 | The Analyze card offers *Whole volume (3-D)* and *Each plane separately*, with the memory and time cost stated in preflight before Run; whatever combination is still not supported when the work closes is disabled with its reason and refused by the CLI | `analyze/`, `pipeline/cli_args.py` | V1, L1 | open |
+| V10 | The Analyze card offers *Whole volume (3-D)* and *Each plane separately*, the *Planes* range, an every-Nth-plane row and, in *Advanced*, the planes limit (§8a Q13), with the memory and time cost stated in preflight before Run; whatever combination is still not supported when the work closes is disabled with its reason and refused by the CLI | `analyze/`, `pipeline/cli_args.py` | V1, L1 | open |
 | V11 | Auto-threshold samples a 3-D run correctly | `pipeline/auto_threshold.py` | V4, H4 | open |
 | V12 | Tracking in the all-planes modes: surveyed first (the step, the tables, drift, the viewer, the editor, the Motile round trip, all `(T, Y, X)` today), then a row per part is added here | `pipeline/tracking.py`, `pipeline/track_tables.py`, `review/data/track_store.py`, `review/features/tracking/` | V4, L2 | open |
 | V13 | Nanowell mode in the all-planes modes: surveyed first (detection, montages per well and timepoint, counting, identity over time), then a row per part is added here | `pipeline/nanowell_*.py`, `review/features/nanowell/`, `review/data/nanowell_images.py` | V4, L2 | open |
@@ -633,9 +633,11 @@ the *rows* gain a plane.
 | L1 | `--z_handling planes`: the image group is processed once per plane; processed images, masks and overlays are written as stacks whose page k belongs to plane k; label ids are independent per plane | `process_microscopy.py`, `pipeline/output_images.py`, `pipeline/fov_checkpoint.py` | P2, S1 | open |
 | L2 | The per-cell row gains a 0-based plane column (name ruled in §10, outside `TIMEPOINT_COLUMN_NAMES`); the CSV merge key, the salvage of a cut CSV, the field-quality record and the track link key include it when present, and a dataset without it merges as today | `pipeline/io.py`, `pipeline/field_quality_record.py`, `pipeline/track_tables.py`, `domain/image_identity.py`, `review/data/narrow_rows.py` | L1 | open |
 | L3 | Cell identity in Review carries the plane where rows have one: `CellKey`, saved cell sets, cell overrides, mask edits, the focused cell; each persisted format is versioned and a file written before this work loads unchanged | `domain/image_identity.py`, `review/persistence/cell_overrides.py`, `review/persistence/mask_edits.py`, `review/core/cell_sets.py`, `review/core/focus_state.py` | L2 | open |
-| L4 | Aggregation never counts a cell once per plane without saying so: what a plot shows by default is §8a Q12, the choice is one shared control, and `fov_integrity` stops reading per-plane ids as untrusted field labels | `review/data/data_loading.py`, `review/domain/fov_integrity.py`, `review/core/plot_state.py` | L2, Q12 | open |
+| L4a | Plane is a dimension of the data layer, as timepoint is: the plane list of a dataset, a shared focus plane beside the shared focus timepoint, aggregation grouped by plane, and `fov_integrity` no longer reading per-plane ids as untrusted field labels. Nothing pools planes silently | `review/data/data_loading.py`, `review/data/dataset_dims.py`, `review/domain/fov_integrity.py`, `review/core/plot_state.py`, `review/core/timepoint_sync.py` | L2 | open |
+| L4b | Every plot that offers timepoint as an axis, a grouping or a fixed filter offers plane the same way, reached through the feature registry; a guard holds a new Plotting leaf to it (the pattern of `tests/test_a_plot_leaf_is_wired_everywhere.py`). The design review is repeated for this surface before it is built (D0) | `review/features/heatmap/`, `barplot/`, `lineplot/`, `response/`, `scatter/`, `distribution/`, `stats/`, `multivariate/`, `batch_export/`, `saved_plots/` | L4a, D0 | open |
+| L4c | The switch to the mean of the metric over planes: one row per cell is not available (ids are independent per plane), so it is the mean over planes of each plane's aggregate, the figure's Details says so and names the planes, and the spread across planes is offered as the error bar | `review/domain/`, `review/core/plot_state.py`, the features of L4b | L4a | open |
 | L5 | The Z bar's *As measured* view in a per-plane run is the plane, with that plane's own mask; mask editing addresses the plane | `review/data/effective_mask*.py`, `review/data/frame_load.py`, `review/features/image_browser/` | L1, R5 | open |
-| L6 | Every tab of §3.5 is walked on a per-plane dataset and its row there is rewritten with what was found; Review CSV, Saved Cells, Cell Browser and Spatial each state the plane | `review/features/` | L3, L4 | open |
+| L6 | Every tab of §3.5 is walked on a per-plane dataset and its row there is rewritten with what was found; Review CSV, Saved Cells, Cell Browser and Spatial each state the plane | `review/features/` | L3, L4b | open |
 | L7 | Validate, Concatenate, Merge Plates and Subset on per-plane results | `datasets/` | L2 | open |
 
 ### E — end to end on public data (§4a)
@@ -715,10 +717,12 @@ these is surveyed (reproduced against the tree, CLAUDE.md §6.1) before its spec
 
 ## 8a. Questions still open
 
-| ID | Question | Blocks |
-|---|---|---|
-| Q12 | In *Each plane separately*, what do the plot tabs show by default: every plane's rows pooled (a cell counted once per plane), one chosen plane, or one row per cell reduced across planes? | L4 |
-| Q13 | Whole volume and Each plane separately each multiply a run's time and memory by about the plane count. Is a plane *range* enough to bound that, or is a per-run cap wanted? | V1, L1 |
+None. Q12 and Q13, raised by the answers above, were put to the user on 2026-12-10 and are recorded here.
+
+| ID | Question | Answer | What it changes |
+|---|---|---|---|
+| Q12 | In *Each plane separately*, what the plot tabs show | **Plane is a variable, as timepoint is**: an x axis, a grouping or a fixed filter in each plot; **with a switch to the mean of the metric over planes** | L4 becomes L4a–L4c. This is the largest change to the plot tabs in the tracker: every Plotting leaf, Statistics, Multivariate and Batch Export's panels gain a dimension, found through the feature registry and not through a list of tabs (CLAUDE.md §3, *A new tab is not one edit*) |
+| Q13 | How an all-planes run is bounded | **A plane range, every Nth plane, and a refusal above a planes limit** that the user can raise in *Advanced*; the worker count still drops to fit memory and preflight says so | P1 gains `--z_step_every` and `--z_max_planes`; all of range, stride and limit are keyed for reuse. The stride applies to every Z handling, not only the all-planes modes, and the record states the planes actually used |
 
 ## 9. Later work, not in this tracker
 
@@ -744,7 +748,7 @@ for the implementer and the reviewer, shared definitions, then a section per are
 Derived from the rows above, never typed:
 
 ```bash
-grep -cE '^\| [A-Z][0-9]+b? \|.*\| (open|in progress|done|declined|blocked) \|$' _Docs/Markdowns/Z_STACK_TRACKER.md   # rows
-grep -cE '^\| [A-Z][0-9]+b? \|.*\| done \|$'    _Docs/Markdowns/Z_STACK_TRACKER.md                                      # done
-grep -cE '^\| [A-Z][0-9]+b? \|.*\| blocked \|$' _Docs/Markdowns/Z_STACK_TRACKER.md                                      # blocked
+grep -cE '^\| [A-Z][0-9]+[a-c]? \|.*\| (open|in progress|done|declined|blocked) \|$' _Docs/Markdowns/Z_STACK_TRACKER.md   # rows
+grep -cE '^\| [A-Z][0-9]+[a-c]? \|.*\| done \|$'    _Docs/Markdowns/Z_STACK_TRACKER.md                                      # done
+grep -cE '^\| [A-Z][0-9]+[a-c]? \|.*\| blocked \|$' _Docs/Markdowns/Z_STACK_TRACKER.md                                      # blocked
 ```

@@ -75,7 +75,7 @@ built. On screen the control is **Measure on**.
 | | `mean` | Mean projection | the same |
 | | `best_focus` | Best-focus plane | the sharpest plane of the segmentation channel, chosen per field and timepoint (§8 Q10) |
 | | `plane` | One plane | one plane the user names |
-| Every plane | `volume` | Whole volume (3-D) | each cell is one 3-D object with one row. Cellpose segments in 3-D; the other engines segment each plane and the plane masks are linked by overlap (§8 Q6) |
+| Every plane | `volume` | Whole volume (3-D) | each cell is one 3-D object with one row. Cellpose segments in 3-D. StarDist segments each plane and the plane masks are linked by overlap (§8 Q6). The classical segmenter and the seeded watershed offer a true 3-D watershed or that linking (§8a Q32, Q33) |
 | | `planes` (deferred) | Each plane separately | every plane is segmented and measured as its own 2-D image: one row per cell per plane. The plane masks are then linked, so each row also carries the id of the cell it is a slice of (§8a Q14, Q19) |
 
 Rules that hold across the six:
@@ -540,7 +540,8 @@ that keep stacks, and Review's Z bar.
 
 **Stage 2 — Whole volume (3-D)**, without tracking and without nanowell mode.
 
-7. **V** — V1 waits on M2. The linker of V1b serves StarDist, the seeded watershed and the classical segmenter.
+7. **V** — V1 waits on M2. The linker of V1b serves StarDist, and the seeded watershed and the classical
+   segmenter as one of their two paths (V1c, V1d).
 8. **E7** — the 3-D segmentation scored against the public reference stacks.
 
 **Stage 3 — tracking and nanowell mode with Whole volume.** Until this stage the two are disabled with their
@@ -1127,6 +1128,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | P8 | Best focus that lands on the first or last plane of a stack is flagged per field, counted in the run summary, and reaches QC Triage's Problem column | `pipeline/field_quality.py`, `pipeline/run_report.py`, `review/features/home/triage/` | P3 | open |
 | P9 | A re-run that changes the Z handling says that saved thresholds, gates, the focus cut and LUTs were set on a different intensity scale; what is keyed on the handling, and what is only warned about, is decided per item and written down | `review/persistence/`, `review/features/home/`, `pipeline/auto_threshold_pass.py`, `analyze/preflight.py` | P3 | open |
 | P10 | The per-cell focus column says what it was measured on when the frame is a projection, or is not offered for a projection; decided with the measurement in hand | `pipeline/field_quality.py`, `analyze/qc_controls.py`, `review/data/focus_gate.py` | P2 | open |
+| P11 | With an smFISH channel and a projection chosen, the Z stack card and the smFISH tab's Details say that spots at different depths merge in a projection, so dense cells are undercounted. True of every plate projected at import until now. (Added by the assistant from the smFISH review, not asked for; decline it if unwanted) | `analyze/z_stack_section.py`, `review/features/smfish/` | P5 | open |
 
 ### R — Review
 
@@ -1154,16 +1156,18 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
 | V1 | `--z_handling volume` with a Cellpose method: native 3-D with the Z step as anisotropy; the worker count is capped by memory | `pipeline/cellpose.py`, `pipeline/parallelism.py`, `pipeline/cli_args.py` | P1, S4, M2 | open |
-| V1b | `--z_handling volume` with StarDist, the seeded watershed or the classical segmenter: each plane segmented in 2-D and the plane masks linked into 3-D objects by overlap; the linking rule, its failure cases (a cell split or merged between planes) and its accuracy are written down | `pipeline/zstack_link.py`, `pipeline/stardist.py`, `process_microscopy.py`, `services/remote_manifest.py` | V1 | open |
-| V2 | Corrections applied per plane with 2-D fields; the smFISH filter per plane | `pipeline/background.py`, `pipeline/flatfield.py`, `process_microscopy.py` | V1 | open |
+| V1b | `--z_handling volume` by plane linking: each plane segmented in 2-D and the plane masks linked into 3-D objects by overlap. The only path for StarDist, and one of two for the seeded watershed and the classical segmenter (V1c, V1d); the linking rule, its failure cases (a cell split or merged between planes) and its accuracy are written down | `pipeline/zstack_link.py`, `pipeline/stardist.py`, `process_microscopy.py`, `services/remote_manifest.py` | V1 | open |
+| V1c | The classical segmenter in true 3-D (§8a Q32): the threshold, the distance transform with the Z step as anisotropy, the seeds and the watershed run on the whole volume, with no linking. The form offers it beside plane linking for this engine; it needs the Z step and is refused without it. Its memory on a real stack is measured, and both paths are scored with E7 | `process_microscopy.py`, `pipeline/zstack.py`, `pipeline/cli_args.py`, `util/settings_digest.py` | V1b, S4 | open |
+| V1d | The seeded watershed in 3-D (§8a Q33): StarDist nuclei per plane are linked into 3-D nuclei, which seed one 3-D watershed of the cytoplasm, so that cytoplasm slices are never linked by overlap. Offered beside plane linking of both; a seed outside the mask is reported, as the 2-D path reports it | `pipeline/stardist.py`, `pipeline/zstack_link.py`, `pipeline/cli_args.py`, `util/settings_digest.py` | V1b, S4 | open |
+| V2 | Corrections applied per plane with 2-D fields; the smFISH LoG filter either per plane in 2-D or as one 3-D filter with the Z step, by a choice on the form (§8a Q35); the 3-D filter needs the Z step | `pipeline/background.py`, `pipeline/flatfield.py`, `process_microscopy.py` | V1 | open |
 | V3 | Measurement in 3-D: volume, Z centroid and Z extent join the shape catalogue; the 2-D shape columns are measured on the projected footprint; the centroid mapping is fixed; a stated border rule; region areas; edge focus with anisotropy | `process_microscopy.py`, `pipeline/shape_features.py`, `pipeline/field_quality.py` | V1 | open |
 | V4 | Outputs: `_labels` and `_tophat` as stacks, the overlay as a projection; `label_frames` and `read_label_frame` accept them | `pipeline/output_images.py`, `pipeline/track_tables.py`, `review/data/effective_mask.py` | V3 | open |
 | V5 | Review shows the plane's slice of a 3-D mask; mask edits are addressed by plane, with the persisted format versioned | `review/data/effective_mask*.py`, `review/data/mask_source.py`, `review/persistence/mask_edits.py`, `review/domain/mask_edits.py` | V4, R5 | open |
 | V6 | Cell crops in 3-D: a cell's own centre plane, or its projection | `review/data/cell_crop.py` | V4, R7 | open |
 | V7 | Spatial in three dimensions, in physical units, with a 2-D / 3-D choice | `review/domain/spatial_compute.py`, `review/features/spatial/` | V3 | open |
 | V8 | The new columns reach the property pickers, Multivariate, size classes and the debris gate | `review/data/data_loading.py`, `review/core/channel_state_controller.py`, `review/features/qc/` | V3 | open |
-| V9 | smFISH spot counts in 3-D | `review/data/smfish_frames.py`, `review/features/smfish/` | V4, R9 | open |
-| V10 | The Analyze card offers *Whole volume (3-D)* (*Each plane separately* is deferred, §8 Q4b, and is not in the list), the *Planes* range, and the every-nth-plane row (§8a Q13), with the memory, time and output-size cost stated in preflight before Run and the worker count reduced to fit. Until stage 3 (§5) an every-plane value is disabled with its reason while nanowell mode or tracking is on, and the CLI refuses the combination; rows K and N lift the refusals | `analyze/`, `pipeline/cli_args.py` | V1 | open |
+| V9 | smFISH counts in a volume run, two columns (§8a Q34): above-threshold voxels inside the 3-D label (today's rule in 3-D, which counts a spot once per plane it appears on), and 3-D spots (above-threshold voxels grouped into connected spots, each counted once). Each column's name and description say which it is, and neither is presented as comparable with a 2-D run's pixel count | `review/data/smfish_frames.py`, `review/features/smfish/` | V4, R9 | open |
+| V10 | The Analyze card offers *Whole volume (3-D)* (*Each plane separately* is deferred, §8 Q4b, and is not in the list), the *Planes* range, and the every-nth-plane row (§8a Q13), the choice between a 3-D watershed and plane linking for the classical segmenter and the seeded watershed (§8a Q32, Q33), the smFISH filter choice (§8a Q35), with the memory, time and output-size cost stated in preflight before Run and the worker count reduced to fit. Until stage 3 (§5) an every-plane value is disabled with its reason while nanowell mode or tracking is on, and the CLI refuses the combination; rows K and N lift the refusals | `analyze/`, `pipeline/cli_args.py` | V1 | open |
 | V11 | Auto-threshold samples a 3-D run correctly | `pipeline/auto_threshold.py` | V4, H4 | open |
 | V12 | Tracking in the all-planes modes surveyed and its rows written. Evidence: §3.6.1, read at `b36efe5`; the rows are section K | this file | — | done |
 | V13 | Nanowell mode in the all-planes modes surveyed and its rows written. Evidence: §3.6.2; the rows are section N | this file | — | done |
@@ -1360,7 +1364,7 @@ these is surveyed (reproduced against the tree, CLAUDE.md §6.1) before its spec
 ## 8a. Questions raised after §8, and their answers
 
 None. Q12 and Q13 were raised by the answers of §8; Q14–Q31 by the surveys of §3.6 and the second design
-review (§6.11). All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
+review (§6.11); Q32–Q35 by the user's questions about 3-D watershed and smFISH. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
 
 | ID | Question | Answer | What it changes |
 |---|---|---|---|
@@ -1386,6 +1390,10 @@ review (§6.11). All were put to the user on 2026-12-10, each with its alternati
 | Q29 | Concatenate on two unanalysed datasets of different depth | **Joined, with a warning naming both depths** | I12a |
 | Q30 | A recipe and the converter's Z-plane pick | **Dropped, as the timepoint pick is; the stride is kept** | I10d |
 | Q31 | Memory in whole-volume tracking | **Stream the stacks from disk**, so that a large field is tracked rather than skipped | New row K15 |
+| Q32 | The classical segmenter in *Whole volume* | **Both are offered**: a true 3-D watershed, and segmenting each plane and linking | New row V1c; V10 carries the choice. Which is the default was not asked: the 3-D watershed is proposed, and the user confirms it when §10 is written |
+| Q33 | The seeded watershed in *Whole volume* | **Both are offered**: one 3-D watershed of the cytoplasm seeded from linked 3-D nuclei, and plane linking of both | New row V1d; the same note on the default |
+| Q34 | smFISH counts in *Whole volume* | **Both columns**: above-threshold voxels, and 3-D spots | V9 |
+| Q35 | The smFISH LoG filter in *Whole volume* | **Both are offered**: one 3-D filter with the Z step, and today's 2-D filter per plane | V2; the same note on the default |
 
 ## 9. Later work, not in this tracker
 

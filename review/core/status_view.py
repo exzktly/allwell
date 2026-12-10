@@ -131,7 +131,11 @@ def build_bottom(win) -> None:
     sr_l.setContentsMargins(theme.Spacing.xs, theme.Spacing.xs, theme.Spacing.xs, theme.Spacing.xs)
     outer.addWidget(status_row)
 
-    win._status_lbl = QLabel("Ready.", status_row)
+    # Cut short with an ellipsis rather than held at its whole text: a plain label's least width is its text, and
+    # "Image Table: generated 4 of 4 cell(s). Show scale bar is on…" (1,034 px) held the desk window 48 px wider than a
+    # 1280 px screen (``SMALL_SCREEN_FIT_TRACKER.md`` F21). The whole message is its tooltip.
+    from widgets.elided_label import ElidedLabel
+    win._status_lbl = ElidedLabel("Ready.", status_row)
     win._status_lbl.setProperty("textRole", "help")
     sr_l.addWidget(win._status_lbl, 1)
     # The focused cell, named wherever the user is (focus_view).

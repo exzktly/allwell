@@ -126,3 +126,21 @@ def test_a_failed_redraw_can_find_every_plot_it_must_mark(viewer_app):
         assert canvas in frames[title].findChildren(FigureCanvasQTAgg), f"{canvas_name} is not on the {title} page"
         found.append(title)
     assert len(found) >= 3, f"too few canvases were built to check anything: {found}"
+
+
+def test_a_long_status_message_does_not_widen_the_window(viewer_app):
+    """The status line's least width was its whole text: Image Table's "generated 4 of 4 cell(s). Show scale bar is
+    on…" (1,034 px) held the desk window at 1,328 px, wider than a 1280 px screen (``SMALL_SCREEN_FIT_TRACKER.md``
+    F21). Wrong implementation: a plain ``QLabel``, or any label whose least width follows its text."""
+    from PySide6.QtWidgets import QApplication
+
+    label = viewer_app._status_lbl
+    label.setText("Ready.")
+    QApplication.processEvents()
+    row = label.parentWidget()
+    before = row.minimumSizeHint().width()
+    label.setText("A status message far longer than any window is wide " * 8)
+    QApplication.processEvents()
+    assert label.minimumSizeHint().width() < 200
+    assert row.minimumSizeHint().width() <= before, "the status row's least width followed its message"
+    assert label.toolTip() == label.text(), "the whole message is not readable anywhere"

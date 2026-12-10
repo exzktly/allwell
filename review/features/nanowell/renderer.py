@@ -29,6 +29,7 @@ import numpy as np
 from review.features.nanowell._array_key import (KEY_COLUMNS, draw_key, key_entries, no_value_marks, reason_tag,
                                                   state_word)
 from review.features.nanowell.array_compute import padded
+from review.features.nanowell._caption_room import caption_fraction
 from review.features.nanowell import array_hover_compute as ahc
 from review.features.nanowell.background_compute import short_clause
 from review.features.nanowell.crop_grid_compute import grid_shape, shown_timepoints
@@ -1223,7 +1224,20 @@ def render_crop_strip(fig, crops: dict | None, site, *, cells: bool = False, ima
                + scale.said(numbers=scale.chosen)) + "".join(
         f"; {note}" for note in sorted(notes)) + (f"; {_cells_clause(tally)}" if tally else "") + "".join(
         f"; no crop at {_timepoint_list(tps, len(items))}: {why}" for why, tps in missing.items())
-    _ink(fig.text(0.03, 0.03, caption, fontsize=LEGIBLE_PT, color=faint, gid="nw-crop-caption", wrap=True), muted=True)
+    # Anchored by its bottom: on its baseline a caption wrapped to several lines grew downward, off the figure's edge.
+    _ink(fig.text(0.03, 0.03, caption, fontsize=LEGIBLE_PT, color=faint, gid="nw-crop-caption", wrap=True,
+                  va="bottom"), muted=True)
+    # The crops start above the caption as wrapped at this width, not at a fixed share of the height: a narrow figure
+    # wraps it to more lines than that share holds, and drew it over the crops (``_caption_room``).
+    room = caption_fraction(fig, caption, LEGIBLE_PT, 0.03, 0.03) + 0.04
+    top = sub.get_subplot_params(fig).top
+    floor = 0.36 if n_rows == 1 else 0.16
+    sub.update(bottom=min(max(floor, room), top - 0.1))
+    # ``GridSpec.update`` moves only the axes of figures pyplot manages; these are placed again from their spec.
+    for ax in fig.axes:
+        spec = ax.get_subplotspec()
+        if spec is not None and spec.get_gridspec() is sub:
+            ax.set_position(spec.get_position(fig))
 
 
 def _timepoint_list(tps: list, of: int) -> str:

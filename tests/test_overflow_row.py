@@ -475,3 +475,24 @@ def test_the_group_comes_back_in_its_place_when_a_leading_widget_comes_back_too(
     assert row._layout.indexOf(zoom) == -1                    # under the row
     _refit(row, 700)
     assert where() == wide, (where(), wide)
+
+
+def test_a_row_whose_buttons_are_pinned_asks_for_no_more_height_than_they_may_take(qtbot):
+    """Phone layout's bottom strip pins a lent row's buttons to its slots' touch height. Wrong implementation: a height
+    read from each button's hint alone, which held Nanowells' status row at a least height of 59 px in a 44 px strip, so
+    the strip laid it out under its least (``SMALL_SCREEN_FIT_TRACKER.md`` F9)."""
+    from PySide6.QtWidgets import QAbstractButton
+
+    row = OverflowRow(may_empty=True)
+    qtbot.addWidget(row)
+    tall = QPushButton("Details")
+    tall.setMinimumHeight(0)
+    tall.setStyleSheet("padding: 30px 4px;")        # a hint well above the pin, as touch padding makes it
+    row.add(tall, keep=True)
+    row.more.setStyleSheet("padding: 30px 4px;")
+    assert tall.sizeHint().height() > 40 and row.more.sizeHint().height() > 40
+    for b in row.findChildren(QAbstractButton):
+        b.setFixedHeight(30)
+    m = row.contentsMargins()
+    assert row.minimumSizeHint().height() == 30 + m.top() + m.bottom()
+    assert row.sizeHint().height() == 30 + m.top() + m.bottom()

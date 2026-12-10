@@ -63,6 +63,11 @@ class _Item:
     unit: int = 0
 
 
+def _capped_height(w: QWidget) -> int:
+    """*w*'s preferred height, no more than the height it may take."""
+    return min(w.sizeHint().height(), w.maximumHeight())
+
+
 class OverflowRow(QWidget):
     """One line of action items, the ones that do not fit in a ⋯ menu at its end."""
 
@@ -226,7 +231,10 @@ class OverflowRow(QWidget):
         return sum(widths) + self._gap * max(0, len(widths) - 1)
 
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
-        height = max([it.widget.sizeHint().height() for it in self._items] + [self.more.sizeHint().height()])
+        # Each at the height it may take: a host that pins the row's buttons (phone layout's bottom strip pins them to
+        # its slots' touch height) caps them below their hint, and the hint alone held the strip's row at 59 px in
+        # 44 (``SMALL_SCREEN_FIT_TRACKER.md`` F9).
+        height = max([_capped_height(it.widget) for it in self._items] + [_capped_height(self.more)])
         lead = self._leading
         if lead is not None and not lead.isHidden() and self._lead_above:
             # Its own line above the items: as tall as its text needs at the row's width.

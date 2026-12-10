@@ -191,6 +191,39 @@ def test_a_widget_with_its_own_phone_form_takes_it(qtbot):
     assert not dash._stacked
 
 
+def test_a_dashboard_in_a_column_narrower_than_the_page_takes_its_phone_form(qtbot):
+    """A Datasets tool page is a column held to ``Metrics.tool_page_w`` inside a page that may be much wider: a 1280 px
+    tablet on its side. Wrong implementation: a room measured against the page alone, which judged a converter's
+    dashboard 759 px wide to fit the 1280 px page while its 720 px column laid it out under its least
+    (``SMALL_SCREEN_FIT_TRACKER.md`` F19)."""
+    from widgets.run_dashboard import RunDashboard
+
+    area = QScrollArea()
+    qtbot.addWidget(area)
+    area.setWidgetResizable(True)
+    page = QWidget()
+    lay = QVBoxLayout(page)
+    column = QWidget(page)
+    col_lay = QVBoxLayout(column)
+    col_lay.setContentsMargins(0, 0, 0, 0)
+    dash = RunDashboard(column)
+    col_lay.addWidget(dash)
+    lay.addWidget(column, 0, Qt.AlignLeft)
+    area.setWidget(page)
+    cap = _min_width(dash) - 40
+    column.setMaximumWidth(cap)
+    area.resize(cap * 2, 800)
+    area.show()
+    qtbot.waitExposed(area)
+    assert _min_width(dash) > cap and _min_width(dash) < area.viewport().width(), \
+        "the dashboard must fit the page and not its column, or this measures nothing"
+
+    assert phone_fit.fit(area)
+    assert dash._stacked, "the dashboard's column was not counted as its room"
+    phone_fit.unfit(area)
+    assert not dash._stacked
+
+
 # ── every Datasets tool, at a phone's width and touch size ─────────────────
 
 @pytest.fixture(scope="module")

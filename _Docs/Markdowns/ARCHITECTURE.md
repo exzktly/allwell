@@ -27642,6 +27642,34 @@ help while `qtbot` still holds the app).
    pytest) writes no report unless it is given `ALLWELL_TEST_REPORT`, so it
    cannot overwrite the report of the lane running it.
 
+   The report is written only when a run ends, and is overwritten by the
+   lane's next run, so every run is also **recorded as it goes**.
+   `scripts/test.sh` loads `tests/_results_log.py` (`-p tests._results_log`)
+   and names the run `<lane>-<commit>-<time>` under
+   `${ALLWELL_TEST_RESULTS_DIR:-${TMPDIR:-/tmp}/allwell-test-reports}`
+   (`ALLWELL_TEST_RESULTS`, with its head line in `ALLWELL_TEST_RESULTS_HEAD`:
+   lane, commit, whether the tree had uncommitted changes). The plugin, in the
+   process that drives the run — under xdist the controller, which receives
+   every worker's reports — writes `<stem>.results`, a line per test as it is
+   reported (`<outcome>\t<node id>`, flushed and synced each time), `# collected
+   N` and `# finished exitstatus=N`, and `<stem>.collected`, the node ids the
+   run was to run. Beside it `scripts/test.sh` runs a sampler that appends the
+   available memory and the resident size of pytest and each worker to
+   `<stem>.mem` every 30 s while the pytest pid lives. A run started inside a
+   test records nothing, as it writes no report, and a stand-in repository
+   with no plugin file runs without it. `scripts/lane_status.py` reads the
+   records: for the newest run, its progress, failures, the age of its last
+   result, whether its pid is alive (a pid from before the container's boot,
+   read from `/proc/uptime`, is not), its last memory sample, and one verdict —
+   `RUNNING`, `HUNG`, `KILLED BY RESTART`, `DIED`, `DONE (passed)` or `DONE
+   (failed)`, each with its own exit code. With `--unsettled` it lists the test
+   files no clean run of the lane at the current commit settled, plus what
+   `lane_needed.py --base <commit>` says the changes since the last run reach;
+   `ALLWELL_RESUME=1 scripts/test.sh` runs exactly those through the same
+   `--lane-files` narrowing as a selected lane, or the lane as usual when there
+   is nothing to resume from. `tests/test_test_runs_are_recorded.py` drives the
+   plugin in a real pytest, serial, under xdist and killed with SIGKILL.
+
    A worker that crashes takes its file down with it ("node down: Not properly
    terminated"), and the controller can then hang at 99 % waiting on it, so a
    crash a serial run survives by luck is a stopped lane here. A crash is not

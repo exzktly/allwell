@@ -144,11 +144,15 @@ def test_a_question_cut_short_by_a_wider_font_still_ends_with_how_to_answer_it(p
     page.cell(30, 12)
     whole = editor.notice().toolTip() or editor.notice_text()
     notice = editor.notice()
-    notice.setFixedWidth(notice.width() // 2)
-    page.qtbot.wait(20)
+    width = notice.width()
     shown = editor.notice_text()
+    while ELLIPSIS not in shown and width > 200:     # narrow it just until the question no longer fits, in this font
+        width -= 20
+        notice.setFixedWidth(width)
+        page.qtbot.wait(5)
+        shown = editor.notice_text()
     assert ELLIPSIS in shown, shown                                   # the narrowed notice really did cut the question
-    assert shown.startswith("Merging") and shown.endswith(" " + tc.CONFIRM_WORDS), shown
+    assert shown.startswith("Merging 3, 4") and shown.endswith(" " + tc.CONFIRM_WORDS), shown
     assert notice.toolTip().endswith(tc.CONFIRM_WORDS) and len(notice.toolTip()) >= len(whole)
 
 

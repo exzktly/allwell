@@ -318,6 +318,15 @@ user's machine have none, so matplotlib draws in its default DejaVu Sans, which 
 that measures text can pass here and fail in CI. Run it the way CI does with
 `MATPLOTLIBRC=<an empty directory holding an empty matplotlibrc> scripts/test.sh <files>`.
 
+**Qt's widgets have the same gap.** The theme asks for `sans-serif`, and this container's fontconfig maps that to Inter
+(`/etc/fonts/conf.d/56-prefer-inter.conf`); CI's runner gets DejaVu Sans, which is wider, so a widget test that measures
+whether text fits — a label, a notice held to two lines, a toolbar that drops words when narrow — can pass here and
+fail there. Measure in the CI font with a fontconfig that leaves the Inter preference out: copy `/etc/fonts/conf.d/*.conf`
+into a scratch directory without `56-prefer-inter.conf` and `51-local.conf`, point a copy of `/etc/fonts/fonts.conf`
+at it, check `FONTCONFIG_FILE=<that file> fc-match sans-serif` names DejaVu Sans, and run
+`FONTCONFIG_FILE=<that file> scripts/test.sh <files>`. Better still, write such a test so it measures in whatever font
+it runs in (narrow a widget until the text no longer fits, size a window from its parts) rather than at a fixed width.
+
 CI also tolerates a PySide6 teardown SIGSEGV by gating on the JUnit report
 instead of the exit code — a 139 after a green run is expected, a missing report
 is a real failure.

@@ -121,10 +121,16 @@ def test_on_a_narrow_screen_the_cluster_titles_go_first_then_the_key_letters_and
     letters' room, then the titles'."""
     _shown(page)
     editor, header = page.editor, page.editor.header()
-    assert all(t.isVisible() for t in header.cluster_titles()) and all(s.key_shown() for s in header.segments())
     margins = editor.width() - header.width()
     bare = header.minimumSizeHint().width()
     keys = sum(s.key_saving() for s in header.segments())
+    titles = sum(t.sizeHint().width() + theme.Spacing.sm for t in header.cluster_titles())
+    # Room for everything, measured in this font: the window opens at 0.95 of a 1440 px screen, which holds the whole
+    # row in the bundled faces but not in a wider font (CI's runner), where the titles are rightly left out on opening.
+    roomy = max(1368, bare + keys + titles + margins)
+    editor.resize(roomy, 855)
+    _until(page, lambda: all(t.isVisible() for t in header.cluster_titles()))
+    assert all(t.isVisible() for t in header.cluster_titles()) and all(s.key_shown() for s in header.segments())
     assert editor.minimumSizeHint().width() == bare + margins         # the row, not the pictures, sets the narrowest window
     editor.resize(bare + keys + margins, 855)                         # room for the letters, not for the titles
     _until(page, lambda: not any(t.isVisible() for t in header.cluster_titles()))
@@ -137,7 +143,7 @@ def test_on_a_narrow_screen_the_cluster_titles_go_first_then_the_key_letters_and
     assert (editor.width(), [s.key_shown() for s in header.segments()]) == (narrowest, [False] * 8)
     assert all(f"Key: {s.key()}." in s.toolTip() for s in header.segments())
     assert _rect(header.view_button(), editor).right() <= editor.width() - theme.Spacing.lg
-    editor.resize(1368, 855)
+    editor.resize(roomy, 855)
     _until(page, lambda: all(t.isVisible() for t in header.cluster_titles()))
     assert [t.isVisible() for t in header.cluster_titles()] == [True, True]
     assert all(s.key_shown() for s in header.segments())

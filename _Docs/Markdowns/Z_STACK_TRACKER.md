@@ -904,7 +904,7 @@ ones). §6.6's "never has a stack: nothing new" stays true.
 | Folded summary | `Whole volume (3-D) · 11 planes · 0.5 µm apart` · `Whole volume (3-D) · 11 planes · Z step not set` · `Each plane · 4 of 11 planes (3 to 9, every 2nd)` |
 | Disabled reasons removed | `Nanowell runs measure a projection.` · `Tracked runs measure a projection.` · `Whole volume needs a Cellpose method. Choose one in Segmentation.` |
 | Disabled reasons kept | `This input has no Z stacks.` · `This dataset was projected when it was converted.` |
-| New refusal (run) | `Whole volume needs the Z step. Enter it in Z step (µm).` |
+| New refusal (run) | `Whole volume needs the Z step. Enter it in Z step (µm).` † Only with a Cellpose method, which has no per-plane path here. With the classical segmenter, the seeded watershed and the smFISH filter the run is not refused: the per-plane option is selected and the 3-D one is disabled with `Needs the Z step. Enter it in Z step (µm).` (§8a Q36). Entering a Z step in that row enables the 3-D options |
 | Preflight | `Each plane separately measures 11 planes per image: about 11 times the run time and the output size.` · `Whole volume holds 11 planes per image in memory.` · `Wells in parallel reduced from 8 to 3 to fit memory.` (the form's own label, `advanced_controls.py:91`) |
 | Converter rows | `Z stacks` (`Keep all planes` / `Max projection only`); `Keep every nth Z-plane` (placeholder `all`); `Z-planes` |
 | Z-plane picker | noun `Z-planes`; empty `No Z-planes ticked`; reading `Reading the Z-planes… they are listed here once the source has been read`; missing `7 (not in this source)`; ragged `9 (not in every channel)` (the first four mirror `timepoint_picker.py:25-34`) |
@@ -1012,7 +1012,7 @@ Each is a row in §7.
 13. **Global thresholds on dimmer planes** (§8a Q24) make "fraction above" fall with distance from focus, which reads as biology on a plane axis.
 14. **Phase segmentation channel.** Q9 exempts the all-planes modes, so a label-free run in *Each plane separately* segments out-of-focus phase planes. Under Max / Mean with a phase segmentation channel, masks come from one plane and intensities from a projection of all. Both need a sentence in the card.
 15. **§6.3's best-focus tooltip says "used for every channel"**, which Q9 makes false when a phase channel is present.
-16. **Whole volume without a Z step.** The placeholder "from the acquisition record" may be empty; anisotropy then has no value. Refuse with the named reason, and put it in the folded summary.
+16. **Whole volume without a Z step.** The placeholder "from the acquisition record" may be empty; anisotropy then has no value. Refuse with the named reason, and put it in the folded summary. † The user's answer to §8a Q36 narrows the refusal to Cellpose methods; the other engines and the smFISH filter fall back to their per-plane option and say so.
 17. **An edit that splits or merges a 3-D object** by erasing one plane's slice (B2).
 18. **Tracks and nanowell counts in a per-plane run are only as good as the linking.** A cell split or merged between planes by the linker becomes two tracks or one, and a wrong count. The linker's accuracy is scored (E7) and stated in the manual, and a linked cell's planes are visible wherever the cell is named. †
 19. **Nanowell statistics on counts** (starting count, cohort, rare responders): every page control is a requirement there (CLAUDE.md §7.11). They run on linked-cell counts (§8a Q16b); a count "on plane 6" is never fed to them. †
@@ -1394,7 +1394,7 @@ review (§6.11); Q32–Q36 by the user's questions about 3-D watershed and smFIS
 | Q33 | The seeded watershed in *Whole volume* | **Both are offered**: one 3-D watershed of the cytoplasm seeded from linked 3-D nuclei, and plane linking of both | New row V1d; **the 3-D option is the default** |
 | Q34 | smFISH counts in *Whole volume* | **Both columns**: above-threshold voxels, and 3-D spots | V9 |
 | Q35 | The smFISH LoG filter in *Whole volume* | **Both are offered**: one 3-D filter with the Z step, and today's 2-D filter per plane | V2; **the 3-D option is the default** |
-| Q36 | A 3-D option is the default and the dataset records no Z step | **Fall back and say so**: the form selects the per-plane option, disables the 3-D one with the reason, and the run record states which was used | V1c, V1d, V2, V10 |
+| Q36 | A 3-D option is the default and the dataset records no Z step | **Fall back and say so**: the form selects the per-plane option, disables the 3-D one with the reason, and the run record states which was used | V1c, V1d, V2, V10. The run is still refused without a Z step when the method is Cellpose, which has no per-plane path (§6); the *Z step (µm)* row already on the card lets the user enter one, which enables the 3-D options |
 
 ## 9. Later work, not in this tracker
 

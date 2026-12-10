@@ -429,3 +429,32 @@ def test_an_owned_page_is_deleted_when_it_leaves_and_a_lent_one_goes_home(insp, 
     assert not shiboken6.isValid(owned_root)
     insp.setTabWidget("data", None)
     assert labels["a"].parentWidget() is home and _order(lay) == ["a", "b", "c", "d"], "the lent one went home"
+
+
+def test_a_short_page_holds_the_inspector_to_its_own_least_height_not_the_scroll_bar_s(qtbot):
+    """On a phone held upright the Controls sheet stands as tall as its page when that fits. Two things held the
+    inspector's least height above that: each slot's scroll area counted its touch-sized vertical bar (107 px) in its
+    least height, though content that fits is never scrolled, and the stack of slots took the largest least height
+    among all its pages, shown or not. The sheet stood at 164 px while the inspector claimed 188 (the every-page render
+    test's ``under least`` on three Plotting sheet pages). Wrong implementations: either half left as it was."""
+    from PySide6.QtWidgets import QApplication
+
+    insp = Inspector()
+    qtbot.addWidget(insp)
+    insp.setTabs([("data", "Data"), ("appearance", "Appearance")])
+    short, tall = QWidget(), QWidget()
+    short.setMinimumHeight(30)
+    tall.setMinimumHeight(400)
+    insp.setTabWidget("data", short)
+    insp.setTabWidget("appearance", tall)
+    for key in ("data", "appearance"):
+        insp.tabSlot(key).verticalScrollBar().setMinimumHeight(107)     # phone layout's touch-sized bar
+    insp.showTab("data")
+    insp.resize(400, 600)
+    insp.show()
+    QApplication.processEvents()
+    slot = insp.tabSlot("data")
+    content = slot.widget().minimumSizeHint().height()
+    assert content < 107, "the setup is not a page shorter than the scroll bar's least"
+    assert slot.minimumSizeHint().height() == content
+    assert insp._stack.minimumSizeHint().height() == content

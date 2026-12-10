@@ -8273,6 +8273,9 @@ page says that instead of drawing.
   cell-cycle length, speed, net and path length and straightness, plus a **Corrected** column once any track holds a
   corrected cell. **Start**, **Fate** and **Search** (a well, track or lineage number) filter it, and a column header sorts it.
 
+A figure taller than the window — many groups stacked on a phone, or Motility's panels on a short screen — scrolls
+inside the page, so each panel is drawn at its full height rather than squeezed.
+
 A click on a track in any figure view, or a click on a row of the Table, **follows** that cell: the track is highlighted in
 every view and the track viewer opens. Changing view keeps it; **Clear focus** in the viewer, selecting wells that leave its
 well out, or loading another dataset clears it. The focus and the open view are kept by a Saved Plot. A cell can also be

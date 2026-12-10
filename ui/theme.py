@@ -271,25 +271,30 @@ class Colors:
     # the focused track in beside crops outlined by link state, so a cell with no daughter read as the focused one; the
     # red left free when Linked went grey is the hue furthest from everything else the editor draws, and it is a darker
     # red (not ``cell_outline``'s) because a brighter one sits within CIEDE2000 13 of the grey theme's success green
-    # under deuteranopia. Measured CIEDE2000 >= 22 between every pair of the four under normal vision, deuteranopia,
-    # deuteranomaly, protanopia, protanomaly and tritanopia; Linked >= 21 and no daughter >= 18 from the peek white,
-    # the ghost's amber, the pick accent, the success green and the focused yellow in both themes; and every ink
-    # >= 3:1 against black, the dark background a crop is drawn on
+    # under deuteranopia. Linked is a light grey (9.04:1 on black) and the violet a lighter, bluer violet than the
+    # saturated #B040FF it was, because together they leave room for the division's magenta below to reach 4.5:1: with
+    # the darker #8C8C8C grey no magenta of 4.3:1 or more keeps CIEDE2000 18 from Linked and the grey theme's accent
+    # under deuteranopia, whatever the violet is, and with the old violet none keeps 18 from it under protanopia and
+    # tritanopia (row U83, the user's choice). Measured CIEDE2000 >= 18.4 between every pair of the four under normal
+    # vision, deuteranopia, deuteranomaly, protanopia, protanomaly and tritanopia (no parent against the violet under
+    # deuteranopia); Linked >= 19.0 and no daughter >= 18.4 from the peek white, the ghost's amber, the pick accent, the
+    # success green and the focused yellow in both themes; and every ink >= 3:1 against black, the dark background a
+    # crop is drawn on
     # (``tests/test_tracking_link_inks_are_colour_blind_safe.py``). The words in the legend and on the cell's card carry
     # the state as well, so colour is never the only signal.
-    track_linked       = "#8C8C8C"
+    track_linked       = "#AAAAAA"
     track_no_parent    = "#00E5FF"
     track_no_daughter  = "#C40014"
-    track_no_parent_no_daughter = "#B040FF"
+    track_no_parent_no_daughter = "#BA66FC"
     # A division (``link_state_compute.DIVISION``): the mother in the frame where she divides and her daughters in the
-    # frame they appear, a magenta. It is the lightest magenta that keeps every bar of
-    # ``tests/test_tracking_link_inks_are_colour_blind_safe.py``: 3.44:1 against black, CIEDE2000 >= 18.2 from the four
-    # inks above, the peek white, the ghost's amber, the pick accent, the success green and the focused yellow (in every
-    # theme) under normal vision, the four red/green simulations and tritanopia, and chroma 56. The room is narrow because a
-    # lighter magenta closes on the grey Linked and the grey theme's accent under deuteranopia and on the violet under
-    # protanopia: a search of the RGB cube found no magenta of 3.5:1 or more that stays 18 from all of them, and the best at
-    # 4.5:1 comes within 13.5 of the violet.
-    track_division    = "#A23884"
+    # frame they appear, a magenta. It keeps every bar of ``tests/test_tracking_link_inks_are_colour_blind_safe.py`` at
+    # 4.52:1 against black: CIEDE2000 >= 18.2 from the four inks above (Linked under deuteranopia is the nearest) and
+    # >= 18.0 from the peek white, the ghost's amber, the pick accent, the success green and the focused yellow (in every
+    # theme; the grey theme's accent under deuteranopia is the nearest) under normal vision, the four red/green simulations
+    # and tritanopia, and chroma 50. The room is narrow: a search of the RGB cube found that a magenta this light fits only
+    # beside a Linked grey of #A8A8A8 to #ACACAC (or one of #5A5A5A to #606060, too dark to read as the field) and a violet
+    # moved off #B040FF, which is why those two inks are what they are.
+    track_division    = "#B45190"
     # The editor's hold-to-peek overlay (the previous frame's outlines laid over the frame being edited): white, a neutral
     # that no link-state ink, the pick accent, the success green or the warning amber is, measured CIEDE2000 >= 14 from
     # each of them under normal vision, the four red/green simulations and tritanopia, and >= 3:1 against black, the ground

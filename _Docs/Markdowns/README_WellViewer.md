@@ -8330,14 +8330,14 @@ Every cell is outlined and carries its label number, and the outline is colored 
 inspector's **Cells by link state** rows, each with a small square in its state's color; with the inspector folded it is one line on the lineage
 band's top line, after the band's own key (beside the slider while the band is folded), which also names the ghosts of lost cells while the frame shows one and the previous frame's
 outlines while **P** is held (an entry that does not fit the line is named in its tooltip). Hover a cell to read its state in words in the
-inspector. A linked cell, the usual case, is outlined in a quiet grey, so the three problem colors and divisions stand out:
+inspector. A linked cell, the usual case, is outlined in a quiet light grey, so the three problem colors and divisions stand out. Every outline reads at 3:1 or more on the dark frame, and the division's magenta at 4.5:1:
 
 | Outline | Meaning |
 |---|---|
-| Linked (grey) | The cell is linked to a cell before it and to one after it, or it is at the field's first or last timepoint, where there is none to link to |
+| Linked (light grey) | The cell is linked to a cell before it and to one after it, or it is at the field's first or last timepoint, where there is none to link to |
 | No parent (cyan) | No cell in the timepoint before links to this one, and it is not at the field's first timepoint |
 | No daughter (red) | No cell in the timepoint after links to this one, and it is not at the field's last timepoint |
-| No parent, no daughter (purple) | Both: an isolated cell in the middle of the field |
+| No parent, no daughter (light violet) | Both: an isolated cell in the middle of the field |
 | Division (magenta) | The cell divides into two cells in the timepoint after it (the mother, in the frame where she divides), or is one of the two cells a division gave (each daughter, in the frame it appears). A mother with no parent, or a daughter with no daughter, is shown in that problem color instead |
 
 The first timepoint of a field is never "no parent" and the last is never "no daughter", because there is nothing before or after

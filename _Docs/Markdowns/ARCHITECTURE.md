@@ -17854,11 +17854,12 @@ ways, `track_no_parent`, `track_no_daughter`, `track_no_parent_no_daughter`, `tr
 every key that lists the states (the inspector's *Cells by link state* rows with their jump, the folded key, the viewer's legend)
 takes them from `STATES`. Linked, the
 healthy majority of a frame, is a quiet neutral grey and the three problem states are saturated cyan, red and violet, so a problem stands
-out against the field rather than the field against it; the division is a magenta (`#A23884`), the lightest that keeps every bar of the
-ink guard in every theme (3.44:1 on black, CIEDE2000 >= 18.2 from the other four inks and the editor's other inks under every
-simulation). A lighter magenta closes on the grey Linked and the grey theme's accent under deuteranopia and on the violet under
-protanopia: a search of the RGB cube found no magenta of 3.5:1 or more that keeps 18 apart, and the best at 4.5:1 comes within 13.5 of
-the violet. Linked has its own token rather than recolouring `cell_outline`, the app-wide
+out against the field rather than the field against it; the division is a magenta (`#B45190`) at WCAG's 4.5:1 on black (4.52:1,
+CIEDE2000 >= 18.2 from the other four inks and >= 18.0 from the editor's other inks in every theme under every simulation). The three
+inks that bound it were chosen together: Linked is a light grey (`#AAAAAA`, 9.04:1) and the violet a lighter, bluer one (`#BA66FC`),
+because a search of the RGB cube found no magenta of 4.3:1 or more that keeps 18 from the darker grey `#8C8C8C` and the grey theme's
+accent under deuteranopia, whatever the violet, and none at 4.5:1 that keeps 18 from the saturated violet `#B040FF` under protanopia
+and tritanopia. The guard pins the five values as a set (`test_the_link_inks_are_the_measured_palette`). Linked has its own token rather than recolouring `cell_outline`, the app-wide
 boundary ink that stays red in Scatter's cell popup and Segmentation; no daughter is a red of its own, not `focused_cell`'s yellow, which
 Review's tracking pages draw the focused track in. The inks are held apart under every colour-vision simulation, from the editor's other
 inks (peek, ghost amber, pick accent, success) and from the focused yellow in every theme, with Linked a neutral and each problem ink

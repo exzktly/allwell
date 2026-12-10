@@ -1854,6 +1854,9 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/nanowell_pattern_record.py",
         "pipeline/nanowell_preview.py",
         "pipeline/track_tables.py",
+        # The Z-stack GPU measurements, sent to a host on their own from Manage
+        # remote servers; listed so a packaged app ships the source it sends.
+        "pipeline/zstack_measure.py",
         "pipeline/tracking.py",
         "pipeline/tracking_launch.py",
         "pipeline/file_lock.py",

@@ -446,8 +446,12 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # outside any case (the data, a model that will not load): recorded as one
             measured(name, "could not start", lambda exc=exc: (_ for _ in ()).throw(exc))
     path = os.path.join(args.out, "results.json")
-    with open(path, "w", encoding="utf-8") as fh:
+    # Written beside the destination and renamed onto it, so a run stopped mid-write never leaves a truncated
+    # results file. The script is self-contained (it is sent to a host alone), so it cannot use util.json_write.
+    staging = path + ".partial"
+    with open(staging, "w", encoding="utf-8") as fh:
         json.dump({"host": facts, "which": which, "quick": args.quick, "records": RECORDS}, fh, indent=1, default=str)
+    os.replace(staging, path)
     emit("done", out=path, cases=len(RECORDS), failed=sum(1 for r in RECORDS if not r["ok"]))
     return 0
 

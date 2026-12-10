@@ -37,6 +37,7 @@ from services.remote_manifest import repo_root
 from services.remote_transport import _remote_quote
 from services.subprocess_kill import own_process_group_kwargs, signal_subprocess
 from services.subprocess_text import TEXT_UTF8
+from util.bounded_run import run_bounded
 
 #: The script, relative to the repository root; it is in the upload manifest.
 SCRIPT_FILE = "pipeline/zstack_measure.py"
@@ -205,7 +206,7 @@ class MeasureRun:
     def _send_script(self) -> str:
         """Put the script on the host; the reason it could not be, or ``""``."""
         try:
-            sent = subprocess.run(self.copy_argv, input=script_source(), capture_output=True,
+            sent = run_bounded(self.copy_argv, input=script_source(), capture_output=True,
                                   timeout=COPY_TIMEOUT_S, **TEXT_UTF8)
         except subprocess.TimeoutExpired:
             return f"The host did not take the measurement script within {COPY_TIMEOUT_S} s."

@@ -641,10 +641,11 @@ def set_view(ctx, view: str) -> None:
 
 
 def show_view(ctx, view: str) -> None:
-    """Switch the page's stacked widget to the table for the Table view and to the figure's card for every other."""
+    """Switch the page's stacked widget to the table for the Table view and to the figure's card, in its scroll area,
+    for every other."""
     from PySide6.QtWidgets import QStackedWidget
 
-    card, table = ctx.widgets.get_or_none("_tr_card"), ctx.widgets.get_or_none("_tr_table")
+    card, table = ctx.widgets.get_or_none("_tr_card_scroll"), ctx.widgets.get_or_none("_tr_table")
     if card is None or table is None or _page_deleted(ctx):
         return
     stack = card.parentWidget()

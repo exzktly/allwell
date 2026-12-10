@@ -11868,6 +11868,16 @@ Folding or unfolding re-sizes the window once, like turning the phone. An iPad
 (or a 4:3 monitor) is not offered phone layout: either way up, its screen holds
 the desktop layout.
 
+**On a tablet or laptop.** Phone layout can be switched on from the phone icon on
+any screen. A screen that is not a phone's shape — a 16:9 or 16:10 Windows
+tablet, a laptop — is sized as a tablet rather than as a big phone: buttons and
+text are drawn at their ordinary size (on a 1280 × 720 screen a button is 44
+pixels tall, not 101), so pages such as Analyze ▸ Progress fit on the screen and
+the ⚙ Controls panel takes about a third of the width when the screen is held
+sideways. Seen through a remote-desktop viewer, an older 16:9 phone (an iPhone
+SE) is sized the same way, so its text is a little smaller than on a longer
+phone; use **Text size** in **⋯** to make it larger.
+
 **Getting around.** The top bar holds:
 
 | Control | What it does |
@@ -11993,9 +12003,12 @@ in phone layout; switch back to the desktop layout to use them.
   plate. Tap a well to see what it is doing on the line under the plate. The log is below, with long lines
   wrapped, and scrolls inside its own box. Everything fits on one screen: on a
   short screen the plate map is drawn smaller to leave room for the last few
-  lines of the log. Sideways, the progress sits on the left — the color key in
-  two small lines above the stages and the plate beside them — and the log on
-  the right, at its full width.
+  lines of the log. On a screen too short even for the smallest plate map, the
+  page scrolls instead of drawing things on top of each other. Sideways, with
+  the log shown, the progress sits on the left — the color key in two small
+  lines above the stages and the plate beside them — and the log on the right,
+  at its full width; with the log hidden, the progress takes the whole width
+  and the color key fits on one line.
 
 **Run Pipeline**, **Suspend**, **Add to queue** and **Stop** sit in a bar just above
 the bottom bar in both views, so they are always in reach. Starting a run —

@@ -245,8 +245,18 @@ widget that appears or goes are (`tests/test_phone_snapshot_diff.py`).
 **The phone point.** Every size in phone layout is written in phone points
 (`u`): the short side of the screen's geometry divided by 390, the width in
 points of a typical phone held upright (`phone_layout.phone_unit`) — except on a
-foldable's near-square screen, whose short side is its own width in points
-(`phone_layout.reference_width_pt`). The iPhone Duo has two screens, and both are
+foldable's near-square screen, whose short side is its own width in points, and on
+a screen of no phone's shape, which is sized as a tablet
+(`phone_layout.reference_width_pt`). A screen is phone-shaped when its long side is
+at least 1.85 times its short (`PHONE_SHAPE_MIN_ASPECT`: every phone made is 18:9 or
+longer, and a phone less a viewer's toolbar is still past 1.85); any other screen
+that is not a foldable's — a 16:9 or 16:10 tablet, a laptop, a monitor — takes its
+short side as 768 pt (`TABLET_REFERENCE_WIDTH_PT`, an iPad's width), so a 1280 ×
+720 tablet has a point of 1 px. Sized as a phone it had a point of 1.85 px: a touch
+target was 101 px tall, a plot row 406, and Analyze ▸ Progress needed more height
+than the screen had, so Qt laid its counts and plate over its colour key. The cost
+is a 16:9 phone (an iPhone SE) seen through VNC, which now reads as a tablet and
+draws a third smaller than it did. The iPhone Duo has two screens, and both are
 near-square: unfolded, 1878 × 2670 px (1.42 : 1), 626 pt across
 (`DUO_INNER_PT`); folded, 1398 × 2034 px (1.45 : 1), 466 pt (`DUO_OUTER_PT`).
 Apple publishes only the pixels; the points are the pixels at the 3× scale of
@@ -649,6 +659,14 @@ Two details of lending are easy to get wrong and are held by
 were there, so two widgets lent from one layout may come back in either order;
 and a lent widget its owner deletes takes its page off the stack rather than
 leaving a dead wrapper on it.
+A widget lent to fill its page sits in a `_FillBox`, a layout-less box that asks the
+tab for the widget's least size and gives the widget its own, so a page whose widget
+needs more height than the tab has scrolls rather than drawing it under its least.
+The box forwards the widget's `LayoutRequest` with `updateGeometry`, since a child of
+a box with no layout tells only the box that its least size grew. Without that,
+Nanowells' site detail on a 1280 × 720 screen kept the least size its figures had
+when lent, drew them in a fraction of their height and laid the crops controls over
+the crops.
 
 The inspector has two hosts and features never ask which is in use
 (`review/core/inspector_service.py`, the only thing a feature calls: `push`,
@@ -1395,7 +1413,11 @@ Storage and Manage Remote Servers, `tests/test_phone_nanowell_popout.py`
 and Share stay in the strip at the window's foot, as upright (`_place_page_controls`). In the bar they had squeezed
 the mode bar to 243 px of the 252 its labels need and left a page's status row alone at the foot; the layout check
 `squeezed_chrome` (`tests/_layout_checks.py`) now fails any control of the top bar or the strip given less than its
-least width. A page's **status row** — a widget declared with `form_registry` kind `strip`, the Nanowells status
+least width. `laid_out_under_least` is the same question asked of every widget a layout places: Qt lays a widget out
+below its least size when its layout has run out of room, and what follows — a plate drawn over a colour key, a figure
+cut to its title — is an overlap no other check sees. It reports the outermost squeezed widget, naming the deepest
+ones it holds, and leaves alone a widget whose least was capped on purpose (a maximum below it) or whose policy
+ignores its hint. A page's **status row** — a widget declared with `form_registry` kind `strip`, the Nanowells status
 line — joins the strip after Share while its page is on screen (`_lend_strip_row`, run by `refresh`; given back to
 its index in its page by `_give_strip_row_back` when the page goes or phone layout ends, through `_adapt_strip`), its
 buttons pinned to the slots' touch height; it is an `OverflowRow` built with `may_empty`, so whatever does not fit —
@@ -1474,10 +1496,27 @@ the column a `LayoutRequest` of its own, delivered after the fit's guard is down
 `_fit_progress` drops it (`QCoreApplication.removePostedEvents`), since the layout
 was just activated, and otherwise the page re-fitted on every event-loop pass at
 the same size. Leaving phone layout hands the log
-its minimum and the plate its desk caps back (`_release_fit`). It is deliberately
-not a scroll area: a page that scrolls as a whole puts its scroll bar beside the
+its minimum and the plate its desk caps back (`_release_fit`). The page does not
+scroll while it fits: a page that scrolls as a whole puts its scroll bar beside the
 log's, where it reads as part of the log box, and the foot of the log sits under
-the run bar until the page is scrolled to its end. The Stop
+the run bar until the page is scrolled to its end. But when even the plate's floor
+does not fit — a 1280 × 720 tablet, a phone on its side — the alternative is worse:
+Qt lays the column out below its least height and draws the counts and the plate
+over the colour key. So in phone layout the run column sits in a `QScrollArea`
+(`PhoneRunColumn`, `AnalyzePhoneView._wrap_column`) whose content is a layout-less
+`_ColumnBox`. A resizable scroll area asks a height-for-width widget for its
+*preferred* height at the viewport's width, which here is the plate's natural
+height, so a column that fitted still showed a scroll bar; `_ColumnBox` reports
+only the column's least size, gives the column the viewport's size or its least,
+whichever is larger, and calls the fit again when that least changes (only then:
+a refit that answered every `LayoutRequest` never settled). The fit's spare is the
+viewport's height (`_column_room`). The scroll bar appears only when the column's
+least height is more than the page. Sideways the shell caps the dashboard so the
+log has the rest of the row (`phone_shell.LANDSCAPE_SUMMARY_PT`), and records the
+cap on it (`phone_layout.SIDEWAYS_SUMMARY_CAP`); the fit lifts the cap while the log
+is closed (`_fit_dashboard_width`), since a capped dashboard with nothing beside it
+wrapped its colour key onto a second line. An idle dashboard spends no line on its
+ETA, which is hidden until `PlateProgress.set_eta` gives it text. The Stop
 The Stop
 button turning enabled — the one signal every way of starting a run shares — shows
 Progress. Leaving phone layout puts back the orientation, sizes, form width and
@@ -23634,7 +23673,8 @@ skips emit no name line and contribute no bytes, so they never open a window at
 all — which is correct, since nothing about them is in flight.
 
 The **Upload rail** counts wells off `[remote] ↑ …<well>.zip` lines, which used to come only from rsync's own per-file output. That is a poor thing to depend on: rsync says nothing on a cache hit (it moves nothing), nothing for files an incremental re-send skips, and nothing at all when the local rsync predates `--info=name1` — macOS still ships 2.6.9. In each case the transfer had succeeded and the rail sat at 0/N, reading as a stalled upload. Batched mode was worst, since `upload_subset` had no compensator at all where `ensure_uploaded` at least synthesised lines on a cache hit. `_log_wells_uploaded` now emits one line per archive from both paths' success branch, where the caller knows which archives it asked for and that rsync returned 0; the dashboard de-dupes into sets, so it costs nothing alongside live per-file lines, and a non-zero rc emits nothing rather than drawing a rail ahead of the data. Driven entirely by `pipeline_runner.ProgressTracker` events; tracks each stage as an independent well-set (so a server-side `threshold` can't make `download` read N/N before anything is fetched) and goes blue=computed-on-server vs green=downloaded-locally on remote runs. The raw colour log stays underneath, collapsible. |
-| `NamedPageStack` (`widgets/page_stack.py`) | A `QStackedWidget` keyed by page name; supports `detachPage`/`reattachPage` (Split View). |
+| `LeastOfCurrentPageStack` (`widgets/page_stack.py`) | A `QStackedWidget` whose least size is its *current* page's. Qt's own takes the largest least size of every page, hidden ones included, so one tall page (Spatial's plot card, before it scrolled) held every other page — and the window — at its height, and on a 1280 × 720 screen every page was laid out under its least once Spatial had been opened. The shell's pane stack (`_central_pane_stack`) is one; `least_size(page)` is the measure it uses. |
+| `NamedPageStack` (`widgets/page_stack.py`) | A `LeastOfCurrentPageStack` keyed by page name; supports `detachPage`/`reattachPage` (Split View). |
 | `CurrentPageStack` (`widgets/page_stack.py`) | A `NamedPageStack` exactly as tall as its current page, for a block of form rows that changes with a choice above it. The Analyze form's per-method segmentation settings. |
 | `Notice` (`widgets/notice.py`) | The one notice, at three severities — *information* (the secondary ink), *attention* (amber), *failure* (red): a card with a rule down its left edge and a dot in the severity's colour, a **bold lead** and plain text, at most one button (`action_text`, a default button) and optionally a close symbol (`close_tip`, an `IconButton` ✕ whose tooltip names what closing means). The sentence wraps and the button moves under it on a narrow host, measured through height-for-width. Its colours come from `notice.qss`, keyed on the `severity` property and included in the application sheet. `ContextBanner` is an information notice whose button confirms and whose close cancels. `tests/test_notice_and_status_chip.py` reads the rule and dot colours off a grab. |
 | `StatusChip` (`widgets/status_chip.py`) | A neutral pill naming a state in words with a dot in its tone's colour: `neutral`, `running` (the accent — never amber), `done` (green), `attention` (amber), `failure` (red). Reports only; not pressable. Colours from `status_chip.qss`, keyed on `tone`. |

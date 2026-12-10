@@ -298,15 +298,54 @@ def use_window_as_subset(ctx) -> None:
     key = wc.window_key(st.window_model.column, st.window_model.axis)
     st.windows.pop(key, None)
     st.window_page = 0
+    # The box is kept beside the Subset, so Remove from subset draws it again as it was (``gate_compute``); only the
+    # names the Subset still holds are kept.
+    st.gate_windows = {n: w for n, w in st.gate_windows.items()
+                       if any(ss.is_window(c.field) and c.values and c.values[0] == n for c in subset.conditions)}
+    st.gate_windows[name] = window
     if nwc.set_subset(ctx, ss.Subset(subset.conditions + (condition,), "all")):
         ctx.notify.set_status(f"“{name}” is now part of the Subset: {len(sites):,} nanowells kept."
-                              + (" It replaces the earlier window." if had_gate else ""))
+                              + (" It replaces the earlier window." if had_gate else "")
+                              + " Its page in Detail removes it.")
     else:
         st.windows[key] = window                         # not a subset after all: the window stays as it was
+        st.gate_windows.pop(name, None)
     nwc._call(ctx, "_nw_window_refresh")
     nwc._call(ctx, "_nw_status_refresh")
     nwc._call(ctx, "_nw_popout_window_refresh")
     nwc.draw_popout(ctx)
+    if not st.windows.get(key):
+        # The box and its Window page have gone; the window's page in Detail is where it is now, and where it is
+        # removed from (``gate_view``) — opened, as the Window page was when the box was drawn.
+        reveal = ctx.widgets.get_or_none("_nw_reveal_gate")
+        if callable(reveal):
+            reveal()
+
+
+def remove_window_gate(ctx) -> None:
+    """**Remove from subset**: take the window condition out of the Subset and draw its box again as it was drawn,
+    when the box was kept (``NanowellState.gate_windows``) — the undo of *Use as subset*. The Subset's other
+    conditions stay."""
+    from review.features.nanowell import gate_compute as gc
+
+    st = _state(ctx)
+    condition = gc.window_condition(st.subset) if st is not None else None
+    if condition is None:
+        return
+    name = gc.condition_name(condition)
+    window = st.gate_windows.pop(name, None)
+    if window is not None:
+        st.windows[wc.window_key(window.column, window.axis)] = window
+        st.window_page = 0
+    kept = ss.Subset(tuple(c for c in st.subset.conditions if c is not condition), st.subset.match)
+    if not _nwc().set_subset(ctx, kept):
+        if window is not None:                           # not removed after all: put the box back in the Subset
+            st.gate_windows[name] = window
+            st.windows.pop(wc.window_key(window.column, window.axis), None)
+        return
+    ctx.notify.set_status(f"“{name}” was taken out of the Subset"
+                          + (": its box is drawn again." if window is not None else "."))
+    _nwc()._call(ctx, "_nw_status_refresh")
 
 
 # ── the pop-out ──────────────────────────────────────────────────────────────

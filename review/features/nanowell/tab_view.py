@@ -30,6 +30,7 @@ from review.features.nanowell.anchor_queue_view import (
 )
 from review.features.nanowell.resolve_view import build_resolve_guide, refresh_resolve_guide
 from review.features.nanowell.exclude_view import build_exclude_controls
+from review.features.nanowell.gate_view import build_gate_page
 from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import _section_controls
 from review.features.nanowell._section_controls import (  # noqa: E402,F401 — the texts, where the specs are
@@ -435,7 +436,8 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     layout.addWidget(status.host)
     nw_phone.inset_status_line(status.host)
 
-    show_detail = _detail_tab(ctx, detail, card)
+    gate_page = build_gate_page(ctx, pages_holder)
+    show_detail = _detail_tab(ctx, detail, card, gate_page)
     # The crop strip wraps its crops to its own shape in phone layout (``_phone.strip_columns_for``): laid out again
     # once a resize of it settles — the sheet opening, the phone turned, arrive as a burst.
     strip_refit = QTimer(strip_card)
@@ -562,30 +564,43 @@ DETAIL_TITLE = "Selected nanowell"
 CLEAR_SELECTION_TEXT = "Clear selection"
 
 
-def _detail_tab(ctx, detail: QWidget, card):
+def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
     """``show_detail(on)``: the site detail as the inspector's Detail tab while a nanowell is selected.
 
     A nanowell **just picked** opens the inspector on the tab. A redraw of the one already picked — a setting
     changed, its crops arriving — updates the detail in place and never re-opens an inspector the user closed: the
     detail is redrawn on every redraw of the page, and one that re-opened itself each time could not be closed at
-    all. With no nanowell selected the tab is emptied."""
+    all. With no nanowell selected the tab shows the window the Subset holds, when it holds one (*gate_page*,
+    ``gate_view``), without opening the inspector; else it is emptied. Registers ``_nw_reveal_gate``, which shows
+    that page and opens the inspector on it — *Use as subset* calls it."""
     from review.core import inspector_service
+    from review.features.nanowell.gate_view import GATE_TITLE
 
     opened_for: list = [None]
+
+    def show_gate(reveal: bool) -> bool:
+        refresh = ctx.widgets.get_or_none("_nw_gate_refresh")
+        if not (callable(refresh) and refresh()):
+            return False
+        inspector_service.show_detail(ctx, gate_page, GATE_TITLE, anchor=card, reveal=reveal)
+        return True
 
     def show_detail(on: bool) -> None:
         st = ctx.state.feature_slice("nanowell")
         picked = tuple(tuple(site) for site in (st.selected_sites or [])) if on else None
         if picked is None:
-            # Only this page's detail is emptied: another page's Detail tab is not this page's to clear (#1385 review row A3).
-            if inspector_service.inspector(ctx).tabWidget("detail") is detail:
-                inspector_service.clear_detail(ctx)
             opened_for[0] = None
+            if show_gate(reveal=False):
+                return
+            # Only this page's detail is emptied: another page's Detail tab is not this page's to clear (#1385 review row A3).
+            if inspector_service.inspector(ctx).tabWidget("detail") in (detail, gate_page):
+                inspector_service.clear_detail(ctx)
             return
         fresh = picked != opened_for[0]
         opened_for[0] = picked
         inspector_service.show_detail(ctx, detail, DETAIL_TITLE, anchor=card, fill=True, reveal=fresh)
 
+    ctx.widgets.register("_nw_reveal_gate", lambda: show_gate(reveal=True))
     return show_detail
 
 

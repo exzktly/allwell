@@ -206,10 +206,10 @@ one that is wedged:
 | Nanowell lane, local, 4 CPUs | 10 min 22 s (409 tests, ~2,400 s of work) |
 | Nanowell features lane, local, 4 CPUs | 4 min 02 s (1,966 tests) |
 | Remote lane, local, 4 CPUs | 2 min 09 s (1,785 tests) |
-| Nanowell lane, CI | 10 min 37 s to 14 min 04 s for the same ~400 tests, plus ~1 min of setup. Its job cap is 20 min (`ci.yml`); the nanowell pages and data job's is 25 (run whole it measured 9 min 24 s on one runner and was 80% done at 15 min on another); the other jobs' 15 |
+| Nanowell lane, CI | 10 min 37 s to 14 min 04 s for the same ~400 tests, plus ~1 min of setup. Its job cap is 20 min (`ci.yml`), as is the fast lane's; the nanowell pages and data job's is 25 (run whole it measured 9 min 24 s on one runner and was 80% done at 15 min on another); the other jobs' 15 |
 | Fast lane, 2 workers (what CI's runner gets) | ~4.1 min |
 | Fast lane, local, under contention from other work in the same container | roughly 2–3× that |
-| Fast lane, CI job end to end | add ~2 min for checkout and installing the test stack. The job cap is 15 min (`ci.yml`) |
+| Fast lane, CI job end to end | add ~2 min for checkout and installing the test stack. The job cap is 20 min (`ci.yml`): run whole on `main` the job took 12 min, and a run of the track editor's branch passed 15 min at 99% |
 | One slow-lane file of ~15 full-app tests | ~3.5 min, i.e. ~14 s per app construction |
 
 Treat a lane that has crept well past that as a harness regression, not as a

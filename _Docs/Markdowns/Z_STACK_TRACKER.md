@@ -1331,7 +1331,7 @@ since been rewritten to match (row D0); where they still disagree with this tabl
 
 | ID | Question | Answer | What it changes |
 |---|---|---|---|
-| Q1 | Is true 3-D analysis in scope, or only a projection chosen at run time plus viewing? | **Both are in this tracker; the projection chosen at run time, with Z viewing, is built first**, and the every-plane modes follow as their own series of pull requests. (First answered "one body of work"; changed on a second asking) | §5's three stages. Section V waits on stage 1; within it only V1 (Cellpose) waits on M2 |
+| Q1 | Is true 3-D analysis in scope, or only a projection chosen at run time plus viewing? | **Both are in this tracker; the projection chosen at run time, with Z viewing, is built first**, and the every-plane modes follow as their own series of pull requests. (First answered "one body of work"; changed on a second asking) | §5's stages (two since §8a Q37). Section V waits on stage 1; within it only V1 (Cellpose) waits on M2 |
 | Q2 | A stack as one multi-page image, or one file per plane? | **Multi-page TIF** | §2 stands |
 | Q3 | What a converter does with a stack by default | **Keep all planes** | I6; M4 no longer decides anything |
 | Q4a | Which 2-D reductions | **Max, mean, best-focus plane, one plane.** No sum | P1, P5 |

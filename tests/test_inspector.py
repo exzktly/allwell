@@ -264,6 +264,38 @@ def test_a_filled_tab_widget_gets_exactly_the_tab_s_height_even_when_it_wraps(in
     assert not slot.widget().findChildren(_FillBox), "an empty box was left in the tab for every loan"
 
 
+def test_a_filled_tab_scrolls_when_its_widget_s_least_height_grows_past_the_tab(insp, qtbot):
+    """A filled widget whose least height grows after it is lent — a figure pinning its rows once drawn — gets that
+    height and the tab scrolls. The box held the least height it had when lent, so the slot laid the widget out
+    under its own: Nanowells' site detail drew 902 px of figures in 146 on a 1280 × 720 tablet, its crops controls
+    under the crops card (``SMALL_SCREEN_FIT_TRACKER.md`` F4). Wrong implementation: the box that never passes its
+    widget's layout request up, which leaves the panel the viewport's height."""
+    from PySide6.QtWidgets import QApplication
+
+    from tests._layout_checks import laid_out_under_least
+
+    panel = QWidget()
+    qtbot.addWidget(panel)
+    lay = QVBoxLayout(panel)
+    lay.addWidget(QLabel("Selected nanowell", panel))
+    figure = QWidget(panel)
+    lay.addWidget(figure, 1)
+    insp.resize(320, 500)
+    insp.show()
+    qtbot.waitExposed(insp)
+    insp.setTabWidget("style", panel, fill=True)
+    insp.showTab("style")
+    slot = insp.slotOf(panel)
+    qtbot.waitUntil(lambda: panel.height() > 100)
+    figure.setMinimumHeight(1400)                     # the figure pins its rows once it has drawn
+    for _ in range(4):
+        QApplication.processEvents()
+    qtbot.waitUntil(lambda: slot.verticalScrollBar().maximum() > 0, timeout=2000)
+    assert figure.height() >= 1400
+    assert panel.height() >= panel.minimumSizeHint().height()
+    assert laid_out_under_least(insp) == []
+
+
 def test_a_key_pushed_again_with_a_rebuilt_widget_replaces_its_page(insp, qtbot):
     """An owner that rebuilds its page (the Image Table rebuilds a channel's
     chips on every edit) pushes the same key with a new widget: the old page

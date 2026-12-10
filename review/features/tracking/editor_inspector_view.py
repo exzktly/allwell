@@ -183,7 +183,7 @@ class CellInspector(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-        # The header is the app inspector's (``widgets.inspector.Inspector``): its title in the heading role. The column folds
+        # The header is the app inspector's (``widgets.inspector.Inspector``): its title in the section-heading text role. The column folds
         # from the handle on its left edge (editor_layout_view.InspectorColumn), so the header holds no fold button.
         s = theme.Spacing
         self._head = QWidget(self)
@@ -191,7 +191,7 @@ class CellInspector(QWidget):
         head.setContentsMargins(s.sm, s.sm, s.sm, s.sm)
         head.setSpacing(s.sm)
         self._heading = QLabel("", self._head)
-        self._heading.setProperty("role", "heading")
+        self._heading.setProperty("textRole", "sectionHeading")
         self._heading.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._heading.setTextFormat(Qt.PlainText)
         head.addWidget(self._heading, 1)

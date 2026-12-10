@@ -98,8 +98,9 @@ def test_the_header_is_built_from_the_app_inspectors_parts(qtbot):
     qtbot.addWidget(reference)
     qtbot.addWidget(inspector)
     heading = inspector.heading()
-    assert heading.property("role") == reference.title_label.property("role") == "heading"
-    assert heading.property("textRole") is None                       # not the small-caps section heading it was
+    # The same text role as the app inspector's title, whatever that role is: the editor follows the shared header.
+    assert heading.property("textRole") == reference.title_label.property("textRole") == "sectionHeading"
+    assert heading.property("role") is None                           # no property nothing reads (test_theme_selectors)
     # The column folds from the handle on its left edge (row U65): the header holds no button.
     assert [b for b in inspector._head.findChildren(QAbstractButton)] == []
 

@@ -938,7 +938,7 @@ def _text_width_px(text, renderer, source: str, size: float) -> float:
     return max(renderer.get_text_width_height_descent(line, prop, ismath=False)[0] for line in source.split("\n"))
 
 
-def _key_title(fig):
+def _key_title(fig) -> object | None:
     """The occupancy key's title on *fig*, or ``None``."""
     for ax in fig.axes:
         for text in ax.texts:
@@ -947,7 +947,7 @@ def _key_title(fig):
     return None
 
 
-def _subset_label(fig):
+def _subset_label(fig) -> object | None:
     return next((t for t in fig.texts if t.get_gid() == SUBSET_LABEL_GID), None)
 
 

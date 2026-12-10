@@ -170,3 +170,61 @@ def test_on_a_phone_each_member_is_a_touch_row_under_the_theme(page, qtbot, monk
     finally:
         theme.set_touch_unit(None)
         app.setStyleSheet(before)
+
+
+def _toasts(page, monkeypatch):
+    """Toasts raised through ``ctx.notify.toast`` as the app raises them (``ReviewApp._toast`` -> ``Toast``): the
+    minimal shell's window has no ``_toast`` of its own."""
+    from widgets.toast import Toast
+
+    raised = []
+    monkeypatch.setattr(page.window, "_toast", lambda msg, **kw: raised.append(Toast.show_message(page.window, msg, **kw)),
+                        raising=False)
+    return raised
+
+
+def test_use_as_subset_offers_undo_in_a_toast_that_draws_the_box_again(page, qtbot, monkeypatch):
+    """Design review D5: the undo is offered where the action happened, not only on the Detail page. Wrong
+    implementations: a toast with no action, or an Undo that clears the whole Subset."""
+    from review.features.nanowell import controller as nwc
+    from review.features.nanowell import subset_compute as ss
+
+    raised = _toasts(page, monkeypatch)
+    st, drawn_box = _use_as_subset(page, qtbot)
+    # Another condition in the Subset alongside the window: Undo must leave it.
+    nwc.set_subset(page, ss.Subset((ss.Condition("n0", "ge", 1),) + st.subset.conditions, "all"))
+    assert [t._label.text() for t in raised] == ["“Window 1” is now the Subset"]
+    undo = raised[0].action_button
+    assert undo is not None and undo.text() == "Undo" and raised[0]._msec == wnc.UNDO_TOAST_MSEC
+    qtbot.mouseClick(undo, Qt.LeftButton)
+    assert _subset_windows(st) == [] and list(st.windows.values()) == [drawn_box]
+    assert [c.field for c in st.subset.conditions] == ["n0"]
+    assert not undo.isEnabled()                                            # pressed once, it is spent
+
+
+def test_undo_after_the_window_left_the_subset_takes_nothing_else_out(page, qtbot, monkeypatch):
+    """The toast outlives the state it was raised for: the window removed from its page, then Undo pressed in the
+    seconds left. It must not take out whatever the Subset holds now."""
+    from review.features.nanowell import controller as nwc
+    from review.features.nanowell import subset_compute as ss
+
+    raised = _toasts(page, monkeypatch)
+    said = []
+    st, _box = _use_as_subset(page, qtbot)
+    qtbot.mouseClick(page.widgets.get("_nw_gate_remove_btn"), Qt.LeftButton)
+    nwc.set_subset(page, ss.Subset((ss.Condition("n0", "ge", 1),)))
+    monkeypatch.setattr(page.notify, "set_status", said.append)
+    qtbot.mouseClick(raised[0].action_button, Qt.LeftButton)
+    assert [c.field for c in st.subset.conditions] == ["n0"]
+    assert said == ["“Window 1” is no longer in the Subset, so there is nothing to undo."]
+
+
+def test_undo_for_another_window_leaves_the_one_in_the_subset(page, qtbot, monkeypatch):
+    """An Undo raised for one window must not take out a different window the Subset holds now (a window used
+    after it, which replaces it): only the window it names is removed."""
+    st, _box = _use_as_subset(page, qtbot)
+    said = []
+    monkeypatch.setattr(page.notify, "set_status", said.append)
+    wnc.remove_window_gate(page, "Window 2")
+    assert _subset_windows(st) != [] and st.gate_windows
+    assert said == ["“Window 2” is no longer in the Subset, so there is nothing to undo."]

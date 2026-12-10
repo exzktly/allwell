@@ -307,6 +307,9 @@ def use_window_as_subset(ctx) -> None:
     if nwc.set_subset(ctx, ss.Subset(subset.conditions + (condition,), "all")):
         ctx.notify.set_status(f"“{name}” is now part of the Subset: {len(sites):,} nanowells kept."
                               + (" It replaces the earlier window." if had_gate else ""))
+        # The undo offered where the action happened (design review D5), for a moment; its page in Detail keeps it.
+        ctx.notify.toast(f"“{name}” is now the Subset", kind="success", msec=UNDO_TOAST_MSEC,
+                         action=(UNDO_TEXT, lambda: remove_window_gate(ctx, name)))
     else:
         st.windows[key] = window                         # not a subset after all: the window stays as it was
         st.gate_windows.pop(name, None)
@@ -322,13 +325,22 @@ def use_window_as_subset(ctx) -> None:
             reveal()
 
 
-def remove_window_gate(ctx) -> None:
+#: The toast after *Use as subset*: its one action, and how long it offers it.
+UNDO_TEXT = "Undo"
+UNDO_TOAST_MSEC = 6000
+
+
+def remove_window_gate(ctx, only: str | None = None) -> None:
     """**Remove from subset**: take the window condition out of the Subset and draw its box again as it was drawn,
     when the box was kept (``NanowellState.gate_windows``) — the undo of *Use as subset*. The Subset's other
-    conditions stay."""
+    conditions stay. *only*: the window's name, from the toast's Undo — a Subset that no longer holds that window
+    (edited, or another window used since) is left alone, since undoing an action already undone or replaced would
+    take out something the user did not press Undo on."""
     st = _state(ctx)
     condition = gc.window_condition(st.subset) if st is not None else None
-    if condition is None:
+    if condition is None or (only is not None and gc.condition_name(condition) != only):
+        if only is not None:
+            ctx.notify.set_status(f"“{only}” is no longer in the Subset, so there is nothing to undo.")
         return
     name = gc.condition_name(condition)
     window = st.gate_windows.pop(name, None)

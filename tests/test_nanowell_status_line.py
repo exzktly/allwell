@@ -151,3 +151,37 @@ def test_narrow_the_line_stays_one_line_and_details_stays_on_it(page, qtbot):  #
     assert max(centres) - min(centres) < min(w.height() for w in shown) // 2, "the line is on more than one line"
     assert not details.isHidden() and line.hidden_items(), "nothing went into the ⋯ menu at 260 px"
     assert set(_shown(page)) == {"subset", "excluded"}, "a chip that went into the menu was lost"
+
+
+def test_narrow_the_subset_chip_outlasts_details_and_reads_short(page, qtbot):  # noqa: F811
+    """Design review D5: on a phone's strip the Subset chip was the first thing in the ⋯, so a subset that changes
+    every view was out of sight. It is the last to leave now — after Excluded, after Details — reading "Subset ›" before
+    it goes, and its whole label comes back with the room. Wrong implementations: the chip kept but cut mid-word, the
+    short text left on after widening, or a page that reads the short text as the chip's own."""
+    from PySide6.QtWidgets import QApplication
+
+    _loaded(qtbot, page)
+    nwc.set_subset(page, ss.Subset((ss.Condition("n0", "ge", 1),)))
+    nwc.set_well_excluded(page, "A01", True)
+    line = page.widgets.get("_nw_status_line")
+    chip = page.widgets.get("_nw_status_subset")
+    details = page.widgets.get("_nw_details_btn")
+    full = chip.text()
+
+    def at(width):
+        line.parentWidget().setFixedWidth(width)
+        for _ in range(5):
+            QApplication.processEvents()
+        line.fit()
+        for _ in range(5):
+            QApplication.processEvents()
+
+    at(200)
+    assert not chip.isHidden() and chip.text() == "Subset ›"
+    assert details.isHidden() and page.widgets.get("_nw_status_excluded").isHidden()
+    page.widgets.get("_nw_status_refresh")()                 # a refresh reads the chip's own text, not the short one
+    for _ in range(5):
+        QApplication.processEvents()
+    assert chip.text() == "Subset ›" and line.own_text(chip) == full
+    at(900)
+    assert chip.text() == full and not details.isHidden()

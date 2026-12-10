@@ -11,11 +11,12 @@ The line holds one chip per condition that applies, in that order, each reading 
 ``Excluded: 2 wells``, ``Window: 1.2–3.4 ›``, ``Cell Gating: 1,204 cells left out ›``, ``Resolve: 3 of 17 · B04 at
 24h ›``), then **Details** where the view offers it (``details_view``), and is not shown at all when it holds none of
 them. It is one line at any width (``widgets.overflow_row``): the chips that do not fit are entries of a ⋯ menu before
-Details, which shows while it fits. Wrapping, the chips had stood two lines deep on a phone over the Details line,
+Details, which shows while it fits — all but the Subset's, which is the last to go, after Details, and reads just
+``Subset ›`` before it does, since a subset changes what every view shows and is undone from its page. Wrapping, the chips had stood two lines deep on a phone over the Details line,
 and taken a quarter of the screen from the figure. In phone layout, in any orientation, the line is not under the
 figure at all: it joins the window's bottom strip after the page, Wells, Controls and Share slots (``form_registry``
-kind ``strip``, ``ui.phone_shell``), where whatever does not fit — upright, usually all of it, Details too — is in
-its ⋯; on its own line it had left Details alone above the strip with the rest of the line empty. A chip opens the page that owns its condition:
+kind ``strip``, ``ui.phone_shell``), where whatever does not fit — upright, usually all but the Subset, Details too —
+is in its ⋯; on its own line it had left Details alone above the strip with the rest of the line empty. A chip opens the page that owns its condition:
 
 * **Subset** — the Subset's Conditions page in the inspector (the band's *Conditions ›*);
 * **Excluded** — the menu of the wells to bring back, the same menu *Excluded (n)* on the band holds;
@@ -62,6 +63,10 @@ _TIPS = {
     "gates": "Home's Cell Gating leaves cells out of the counts and brightness here. Open Cell Gating.",
     "walk": "A Resolve walk is running. Open what to do at this timepoint.",
 }
+
+
+#: What the Subset chip reads where its whole label does not fit.
+SUBSET_SHORT = "Subset"
 
 
 def _state(ctx):
@@ -126,7 +131,7 @@ class StatusLine:
         for key, chip in self.chips.items():
             text = texts.get(key)
             # A chip reads a subset's label, which names a gate or a channel as the user wrote it: "&" drawn whole.
-            if text is not None and chip.text() != literal_ampersands(text):
+            if text is not None and self.host.own_text(chip) != literal_ampersands(text):
                 chip.setText(literal_ampersands(text))
             self.host.set_offered(chip, text is not None)
         menu = self.excluded_menu_of()
@@ -179,7 +184,12 @@ def build_status_line(ctx, parent: QWidget, *, window_page: QWidget, resolve_pag
             # A menu of commands, the band's own: the theme's chevron is its one arrow (CLAUDE.md §7.12).
             chip.setPopupMode(QToolButton.InstantPopup)
             chip.setProperty("hasMenu", True)
-        host.add(chip)
+        if key == "subset":
+            # The Subset changes what every view shows, and Details only annotates one: its chip is the last to leave
+            # the line, reading just "Subset ›" first — on a phone's bottom strip, the way back to it (design review D5).
+            host.add(chip, hold=True, short_text=lambda: f"{SUBSET_SHORT} {CHEVRON}")
+        else:
+            host.add(chip)
         host.set_offered(chip, False)
         chips[key] = chip
         ctx.widgets.register(f"_nw_status_{key}", chip)

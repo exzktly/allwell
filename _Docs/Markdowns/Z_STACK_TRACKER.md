@@ -565,7 +565,7 @@ that keep stacks, and Review's Z bar.
 10. **N5**, **N7**, **N10**, **N12**, **G2** — nanowell mode as a volume. N5 waits on M10 (a GPU host).
     Until the rows of 9 and 10 land, *Whole volume* is disabled with its reason while tracking or nanowell
     mode is on (V10).
-11. **D4**, then **D3** — reconcile, move the deferred rows to §9, and delete this file.
+11. **D3** — reconcile, move the deferred rows to §9, and delete this file.
 
 **Deferred — Each plane separately**: sections L and X, K12–K14, N3, N4, N8, N11, N13.
 
@@ -1081,7 +1081,7 @@ Each is a row in §7.
 
 ## 7. Rows
 
-States: `open`, `in progress`, `deferred` (not part of this body of work as now scoped; kept with its decisions, and moved to §9 when this file is deleted), `done` (with the evidence: the test that pins it, watched failing without the
+States: `open`, `in progress` (assigned to a worker in the current round, §10.0), `deferred` (not part of this body of work as now scoped; kept with its decisions, and moved to §9 when this file is deleted), `done` (with the evidence: the test that pins it, watched failing without the
 change), `declined` (with the reason, here and at the site), `blocked` (on what).
 
 ### H — silent behaviours that exist today
@@ -1100,7 +1100,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| S1 | `pipeline/zstack.py`, Qt-free: plane count without decoding; read one plane; streamed reductions (`max`, `mean`, `sum`, `plane`, `best_focus`) with an optional range; write a `ZYX` multi-page TIF with axes metadata; tell colour from stack by metadata first and shape second. Listed in the remote manifest | `pipeline/zstack.py`, `services/remote_manifest.py` | M1 | open |
+| S1 | `pipeline/zstack.py`, Qt-free: plane count without decoding; read one plane; streamed reductions (`max`, `mean`, `plane`, `best_focus`; no sum, §8 Q4a) with an optional range; write a `ZYX` multi-page TIF with axes metadata; tell colour from stack by metadata first and shape second. Listed in the remote manifest | `pipeline/zstack.py`, `services/remote_manifest.py` | M1 | open |
 | S2 | The filename schema gains a `z` field: `SCHEMA_FIELDS`, the picker's labels, the CLI help, `PipelineSchema.z_idx`, `parse_filename`'s defaults, `schema_index_block`, a `_Z_RE` in the guesser, `TEXT_COLUMNS` | `util/schema.py`, `util/schema_infer.py`, `widgets/schema_picker.py`, `domain/image_identity.py`, `domain/text_columns.py`, `pipeline/pipeline_info_schema.py`, `process_microscopy.py` | H3 | open |
 | S3 | The pipeline refuses an archive holding several members for one (channel, field, timepoint), naming Zip Loose Folder as the remedy; the Analyze planner shows the same verdict before the run | `pipeline/input_layout.py`, `process_microscopy.py`, `services/input_resolution_service.py` | S2 | open |
 | S4 | The acquisition record carries the Z step and the plane count; the three readers stop discarding the Z calibration | `util/acquisition_record.py`, `pipeline/converter_record.py`, `pipeline/czi_read.py`, `pipeline/nd2_read.py`, `pipeline/ome_acquisition.py`, `pipeline/scan_cache.py` (`PARSER_VERSION`) | M5 | open |
@@ -1134,7 +1134,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| P1 | `--z_handling`, `--z_plane`, `--z_range`, `--z_step_every` (§8a Q13): parsed, default `None`, all keyed in the settings digest, forwarded to `process_image_group`. A well an earlier version measured at page 0 of a stack keeps its numbers until it is re-run with *Redo it* (§8 Q5) and is recorded as such; an incremental run whose handling differs from a *recorded* one refuses or redoes, never mixes | `pipeline/cli_args.py`, `util/settings_digest.py`, `process_microscopy.py`, `pipeline/settings_record.py`, `tests/test_reuse_is_keyed_completely.py` | S1 | open |
+| P1 | `--z_handling`, `--z_plane_index`, `--z_range_index`, `--z_step_every` (§8a Q13; spelled as §10.1 rules): parsed, default `None`, all keyed in the settings digest, forwarded to `process_image_group`. A well an earlier version measured at page 0 of a stack keeps its numbers until it is re-run with *Redo it* (§8 Q5) and is recorded as such; an incremental run whose handling differs from a *recorded* one refuses or redoes, never mixes | `pipeline/cli_args.py`, `util/settings_digest.py`, `process_microscopy.py`, `pipeline/settings_record.py`, `tests/test_reuse_is_keyed_completely.py` | S1 | open |
 | P2 | Every frame the run loads is reduced by the chosen handling; a phase channel always takes its best-focus plane under a projection (§8 Q9): the image group, the blank frames of `empty_well`, the input frames of `auto_threshold`, tracking, nanowells. Saturation is measured per plane before reduction; best focus is chosen once per field on the nuclear channel | `process_microscopy.py`, `pipeline/io.py`, `pipeline/empty_well.py`, `pipeline/auto_threshold.py`, `pipeline/tracking.py`, `pipeline/nanowell_task.py` (`load_phase`, `channel_loader`, `_read_tif`), `pipeline/nanowell_tiles.py`, `pipeline/nanowell_preview.py` | P1, H7 | open |
 | P3 | The run records it: a `z` block in `pipeline_info.json` (planes, handling, range, step), the chosen plane per field in the field-quality record for best focus, and `read_pipeline_info` keeps the block with a legacy default. The remote fetch's recompute preserves it | `process_microscopy.py`, `pipeline/field_quality_record.py`, `review/domain/viewer_state.py`, `services/remote_fetch.py` | P2 | open |
 | P4 | The Analyze input scan detects stacks (a page-count probe on sampled members) and the layout readout says so | `analyze/domain/input.py`, `services/run_detect.py`, `services/input_resolution_service.py` | S1 | open |
@@ -1333,7 +1333,8 @@ per-plane dataset shows the shared focus plane as a filter. The controls of X4�
 | D0 | §2 and §6 of this file agree with §8 and §8a. Evidence (a document row, so no test): §2 rewritten; §6.1–§6.10 corrected in place; the second design review is §6.11–§6.18, with the text adapted after Q14–Q31 marked †. As first written: the six modes, the reused page-0 wells, the phase channel, what the Z bar and the *As measured* rules mean in the two all-planes modes; the design review is repeated for those two modes, which it was told were cut | this file | — | done |
 | D1 | ARCHITECTURE.md describes Z as it now is: the module tree, §6.1, §6.2a–c, §6b, the sidecar and persistence sections, the Review data layer | `_Docs/Markdowns/ARCHITECTURE.md` | all | open |
 | D2 | The manual: Data, Filename schema, Image correction, each converter, Playground, each image tab, CSV output format | `_Docs/Markdowns/README_WellViewer.md`, `ui/help_topics.py` | all | open |
-| D4 | The measurement tool is removed once M2, M6, M8 and M10 are recorded here: the script, the launcher, the window, the button and its spec, the manifest line, the test file and its roster entry, and the paragraphs in ARCHITECTURE.md and the manual. (Decline this row to keep the tool) | `pipeline/zstack_measure.py`, `services/zstack_measure.py`, `analyze/zstack_measure_dialog.py`, `analyze/dialog_controls.py`, `analyze/remote_dialog.py`, `services/remote_manifest.py`, `tests/` | M2, M6, M8, M10 | open |
+| D4 | *Declined by the user on 2026-12-10: the tool is kept.* The measurement tool is removed once M2, M6, M8 and M10 are recorded here: the script, the launcher, the window, the button and its spec, the manifest line, the test file and its roster entry, and the paragraphs in ARCHITECTURE.md and the manual. (Decline this row to keep the tool) | `pipeline/zstack_measure.py`, `services/zstack_measure.py`, `analyze/zstack_measure_dialog.py`, `analyze/dialog_controls.py`, `analyze/remote_dialog.py`, `services/remote_manifest.py`, `tests/` | M2, M6, M8, M10 | declined |
+| W1 | The rows are worked by parallel Sonnet implementers in worktrees, and each result is reviewed by a fresh Opus reviewer before it is merged into the integration branch, as §10.0 sets out; a rejected result is fixed and reviewed again. Stays open until the last stage's pull request | this file, the integration branch | — | open |
 | D3 | Reconcile every finding of §3 against the tree, move the deferred rows to §9 with their decisions, then delete this file | this file | all | open |
 
 ## 8. Decisions made with the user
@@ -1442,12 +1443,207 @@ separately* was deferred. All were put to the user on 2026-12-10, each with its 
 
 ## 10. Row specifications
 
-*To be written before any row is implemented.* One subsection per row, each giving: the finding reproduced
-against the current tree; the exact functions and signatures to add or change; the names shared with other
-rows (the option's spelling, the sidecar block's keys, the Z view's type), ruled once here and not per row; the
-test that proves the row, and the wrong implementation that test must reject (CLAUDE.md §7.8); the documents
-the row changes. The headings of `CELL_TRACKING_TRACKER.md` as first committed (`git log --follow`) — rules
-for the implementer and the reviewer, shared definitions, then a section per area — are the model.
+Written so that one assistant can implement a row and another can review it without either having seen the
+conversation behind this plan. §2 and §6 say what and why; §8 and §8a are the user's decisions and rule where
+anything else disagrees; this section says where, with what signature, and how it is proved. Line numbers are
+from the tree each specification was written against (named at the top of its section) and will have moved:
+find each symbol by name.
+
+Deferred rows (sections L and X, K12–K14, N3, N4, N8, N11, N13) have no specification: they are written when
+*Each plane separately* is built. A row that is `declined` has none either.
+
+### 10.0 How the rows are worked: Sonnet implementers, Opus reviewers, one integration branch
+
+The rows are implemented by **parallel Sonnet sub-agents**, each reviewed by an **Opus sub-agent** before its work
+reaches the integration branch. The session that runs them (the *orchestrator*) does neither job itself; it
+assigns, merges and keeps this file.
+
+**Branches.** The integration branch is the session's branch (at the time of writing `claude/kind-hypatia-zqnzam`).
+Each implementer works in its own git worktree (the Agent tool's `isolation: "worktree"`) on a branch named
+`zstack/<row ids>`, made from the integration branch as it stands when the worker starts. Nothing is pushed to
+`main`, and no pull request is opened until the stage's last row is integrated (CLAUDE.md §6).
+
+**One round.**
+
+1. **Choose the rows.** From §5's order, take the rows whose `Depends` are all `done`, and group them so that no
+   two workers' **Files** lines (each specification's last line) overlap. A row whose files overlap another
+   running row waits for the next round. Write `in progress` in each chosen row's State cell, in one commit on
+   the integration branch, before any worker starts.
+2. **Start the implementers**, one Sonnet sub-agent per row or per group the specification joins, in parallel, in
+   worktrees. Each is given: this file's path, its row ids, §10.0–§10.3, and the instruction to read its row's
+   specification and the sections it cites before writing anything. Each runs its own tests with
+   `ALLWELL_TEST_WORKERS=1` (the container's CPUs are shared) and never a whole lane (CLAUDE.md §6.1 #8).
+3. **Review each worker's result with an Opus sub-agent before it is merged.** The reviewer is a fresh agent,
+   given the row's specification, the worker's branch and commit, and §10.0's *Reviewer* rules; it is **not**
+   given the worker's summary until it has read the diff. It reports *accept* or *reject* with findings. A
+   rejected result goes back to a Sonnet worker with the findings, and the fixed result is reviewed again by an
+   Opus reviewer. Only an accepted result is merged.
+4. **Merge** each accepted branch into the integration branch (`git merge --no-ff zstack/<rows>`), resolving any
+   conflict by editing the markers (never `checkout --ours/--theirs` on a whole file), then run on the merged
+   tree: the guard family, `ruff check .`, and the union of the merged rows' test files. A failure here is fixed
+   on the integration branch before the next merge.
+5. **Record.** In the merge commit, or the commit after it, each merged row's State cell becomes `done` and its
+   row text gains `Evidence:` naming its tests and the Break-it edit seen failing. The review verdict is named
+   too: `reviewed: accepted (round N)`. The Counts are re-derived (§Counts), never typed.
+6. **Push** the integration branch. With no pull request open this costs nothing (CLAUDE.md §2).
+7. **Next round** in the same turn, on the rows that are now unblocked (CLAUDE.md §6.1 #8). At the end of each
+   stage of §5: `scripts/preflight.sh` on the integration branch with nothing else running, the every-page render
+   test where a row changed a page (`scripts/test.sh tests/test_every_page_renders.py -m ""`), then the pull
+   request for that stage.
+
+Row **W1** (§7, section D) is this process, and it stays `open` until the last stage's pull request.
+
+**Implementer (Sonnet).**
+
+1. Read the row's specification here, the parts of §2, §6 and §8/§8a it cites, and the code it names, before
+   writing anything. Each claim about the code is a hypothesis about a tree that has moved (CLAUDE.md §6.1):
+   confirm each seam exists as described. If one does not, stop and report what was found; do not improvise a
+   different design. The orchestrator updates the specification.
+2. Use the shared names of §10.1 exactly. A name a row needs that §10.1 does not rule is reported, not invented.
+3. One row (or the group the specification joins) per commit on the worker's branch. Do not edit this file's §7
+   table or Counts: the orchestrator does that when it merges.
+4. Before reporting, run through `scripts/test.sh` only (never a bare `pytest`, CLAUDE.md §2), with
+   `ALLWELL_TEST_WORKERS=1`: the row's test files; the guard family as a set (`test_optional_returns_declared`,
+   `test_no_unbound_names`, `test_no_silent_except`, `test_safe_helpers_used_right`,
+   `test_architecture_contracts`, `test_layering`, `test_guardrails`, `test_complexity_ratchet`,
+   `test_monolith_budgets`, `test_stale_app_attrs`, `test_doc_version_sync`, `test_ctx_app_burndown`);
+   `ruff check .`; a full-app file the row names, one or two at a time with `-m ""`; `scripts/test.sh --ui` when
+   the row touches a widget (these never run in CI, CLAUDE.md §2).
+5. Make the row's **Break it** edit, watch the named test fail with an `AssertionError` that says what the row
+   claims (not an `ImportError` or a `NameError`), undo it, and report the failure message. A test that stays green
+   under it is not finished (CLAUDE.md §7.7 #2, §7.8).
+6. Assert values, never properties; build fixtures so the right and wrong answers differ (CLAUDE.md §7.8). One
+   test per user-facing control drives the real control through the real builder (CLAUDE.md §7.6, §7.8 rule 3).
+7. Never raise a budget or ratchet, never add a module at the repository root, never write a version number in a
+   document, never touch `version.py` (CLAUDE.md §3, §4, §6). A new top-level package is added to
+   `tests/_repo_scan.py::PACKAGE_ROOTS` in the same commit; a new test file joins its roster in `tests/_lanes.py`
+   when it belongs to a gated lane or the UI lane.
+8. Update `ARCHITECTURE.md` and `README_WellViewer.md` as the row's **Docs** line says, in the same commit:
+   current-tense description, never a changelog (CLAUDE.md §6).
+9. Commit messages in full prose, ending with the attribution lines the session supplies. Read `git status`
+   before staging; scratch output stays out of the repository.
+10. Report: the commit, the files changed, each test file and its result on that commit, the Break-it failure
+    message, and anything the specification got wrong.
+
+**Reviewer (Opus).** For each worker's result:
+
+1. Read the row's specification, then the diff, then the tests. Only then the worker's report.
+2. Run the named tests yourself through `scripts/test.sh` with `ALLWELL_TEST_WORKERS=1`. Make the **Break it**
+   edit in a worktree of the worker's commit and confirm the named test fails for the stated reason, and passes
+   again undone.
+3. For each new test, name a wrong implementation that would still pass it. If you can, reject the result and
+   say which implementation.
+4. Check that the row did what the specification says and nothing it does not: the shared names of §10.1, the
+   files on its **Files** line (a change outside them is a finding unless the specification allows it), the
+   decisions of §8/§8a it cites.
+5. Always check: no silent `except`; `swallow` (context manager) and `swallowed` (inside an `except`) not
+   swapped; a shortfall visible in the output and not only in a log (CLAUDE.md §7); no colour or pixel size
+   hardcoded in UI code; no new roster where the feature registry could be asked; a menu button draws one arrow
+   (§7.12); the pipeline side imports no Qt, `review`, `widgets`, `ui`, `analyze` or `datasets`; a new reader of
+   an image member goes through the shared reader (H7).
+6. Report *accept* or *reject*. Findings as: file and line, what is wrong, the input that shows it. Say separately
+   what was checked and found sound.
+
+### 10.1 Shared names, ruled once
+
+A row that needs one of these uses it exactly; a row that needs another reports it to the orchestrator, who
+adds it here before the row continues.
+
+**Planes.** A plane *index* is 0-based, in the original acquisition order, and is what code, `pipeline_info.json`,
+the CLI and every record store; its key or flag name ends in `_index`. A plane *number* is `index + 1`, and is
+what a person reads: on screen, in log sentences, and in the per-cell CSV's `z_plane` column (deferred with
+section L). Nothing renumbers after a stride, a range or a Subset cut. The only conversion is
+`pipeline.zstack.plane_number(index) -> int` and `pipeline.zstack.plane_index(number) -> int`.
+
+**The CLI** (`pipeline/cli_args.py`; every flag defaults to `None` so a settings digest that predates this work
+is unchanged, and each one, when set, joins the digest):
+
+| Flag | Values | Meaning |
+|---|---|---|
+| `--z_handling` | `max`, `mean`, `best_focus`, `plane`, `volume` | *Measure on* (§2). `planes` is reserved for the deferred mode and refused until it is built. `None` means today's behaviour: page 0 of a multi-page member, which H2 reports |
+| `--z_plane_index` | int ≥ 0 | the plane for `plane`; required with it, refused without it |
+| `--z_range_index` | `A:B`, inclusive, 0-based | the planes considered by every handling |
+| `--z_step_every` | int ≥ 1 | every *n*th plane of the range, starting at its first |
+| `--z_volume_method` | `3d`, `linked` | with `volume` and the classical segmenter or the seeded watershed only: a true 3-D watershed (default) or plane linking (§8a Q32, Q33). Cellpose is always `3d`, StarDist always `linked` |
+| `--smfish_filter_z` | `3d`, `per_plane` | with `volume` only: the smFISH LoG filter (§8a Q35), default `3d` |
+
+Without a recorded Z step (§10.1 *The acquisition record*), a run asked for `--z_volume_method 3d` or
+`--smfish_filter_z 3d` uses the per-plane option and records the substitution (`z.fallbacks`, below) (§8a Q36);
+with a Cellpose method it refuses: `Whole volume needs the Z step. Enter it in Z step (µm).`
+
+**Modules.**
+
+- `pipeline/zstack.py` (S1): Qt-free, numpy and tifffile only at module scope.
+  - `ZSpec`: frozen dataclass `(handling: str | None, plane_index: int | None, range_index: tuple[int, int] |
+    None, step_every: int = 1)`, with `ZSpec.from_args(args)` and `ZSpec.planes(depth) -> list[int]` (the
+    indices that result, in order).
+  - `REDUCTIONS = ("max", "mean", "best_focus", "plane")`; `EVERY_PLANE = ("volume",)`.
+  - `page_count(source) -> int` without decoding pixels; `read_stack(source) -> np.ndarray` (`ZYX`, or `YX`
+    for a 2-D member, never a colour image read as a stack); `read_plane(source, index) -> np.ndarray`.
+  - `reduce_stack(stack, spec, *, focus_index: int | None = None) -> np.ndarray` (`YX`); `best_focus_index(stack,
+    planes) -> int` (the measure is the one `pipeline/field_quality.py` already uses for edge focus, named in S1's
+    specification).
+  - `write_stack(path_or_buffer, stack, *, z_step_um: float | None)`: `ZYX` multi-page TIF with `axes='ZYX'`
+    in its metadata.
+  - `plane_number`, `plane_index` (above).
+- `pipeline/zstack_link.py` (V1b): `link_planes(plane_labels: np.ndarray, *, min_iou: float = 0.5) -> np.ndarray`
+  — `ZYX` labels with independent ids per plane in, `ZYX` labels with one id per linked object out.
+- `pipeline/zstack_measure.py`, `services/zstack_measure.py`, `analyze/zstack_measure_dialog.py`: the GPU
+  measurement tool of §4; kept (row D4 declined).
+- `analyze/z_stack_controls.py` (the specs) and `analyze/z_stack_section.py` (the card) (P5).
+- `review/domain/z_view.py` (R1, R2): `ZView`, a frozen dataclass `(kind: Literal["measured", "plane", "max",
+  "mean"], plane_index: int | None = None)`; `ZView.MEASURED` is the default. Qt-free.
+
+**The shared reader (H7, T2).** Every read of an input or output image member, pipeline or Review, goes through
+`pipeline.zstack.read_stack` / `read_plane` (Review through its decode door, R1, which calls them). The roster of
+direct `tifffile.imread` callers left, each with a written reason, is `tests/test_one_image_reader.py::ALLOWED`.
+
+**`pipeline_info.json`'s `z` block** (P3; absent in a dataset written before this work, which `read_pipeline_info`
+reads as `{"handling": None}`):
+
+```json
+"z": {
+  "handling": "best_focus",
+  "planes_total": 11,
+  "plane_indices": [2, 4, 6, 8],
+  "plane_index": null,
+  "range_index": [2, 8],
+  "step_every": 2,
+  "z_step_um": 0.5,
+  "volume_method": null,
+  "smfish_filter_z": null,
+  "fallbacks": [],
+  "page0_wells": []
+}
+```
+
+`fallbacks` lists each substitution of §8a Q36 as `{"option": "volume_method", "asked": "3d", "used": "linked",
+"reason": "no Z step"}`. `page0_wells` lists the wells kept from a run that read page 0 of a stack (§8 Q5).
+
+**The field-quality record** gains `best_focus_plane_index` per field and timepoint (P3), and `best_focus_edge`
+(bool) when that index is the range's first or last (P8).
+
+**The acquisition record** (S4) gains `z_step_um: float | null`, `z_planes: int | null`, and `z_import:
+"kept" | "max_projection" | null`, plus `z_plane_indices_kept: list[int] | null` after a stride or a cut (I10b,
+I11a).
+
+**Per-cell CSV columns** in a volume run (V3, V9): `volume_um3` (or `volume_vox` with no Z step or pixel size),
+`centroid_z_um` (or `centroid_z_index`), `z_extent_planes`; smFISH: `<token>_smfish_count` stays the
+above-threshold count (voxels in a volume run), and `<token>_smfish_spots3d` is added in a volume run.
+
+**Review state.** `ImageViewState.z_view: ZView` (R2), session-only, never written to disk.
+
+**Test files.** `tests/test_zstack_*.py` for every new test file of this work, named after the row's subject
+(`test_zstack_reader.py`, `test_zstack_cli.py`, …), so that a reviewer can list them with one glob. A file that
+builds a `ReviewApp` says so in its first docstring line.
+
+### 10.2 What every specification holds
+
+Each row below has: **Reproduce first** (the finding, and how to see it on today's tree); **Change** (files,
+functions, signatures); **Tests** (file and test names, and the fixture that makes right and wrong differ);
+**Wrong implementation** (one that the tests must reject); **Break it** (the one edit that must fail a named
+test, and the message); **Run** (the commands); **Docs**; **Review** (what the reviewer checks for this row in
+particular); **Files** (every file the row may change — the orchestrator's conflict check reads this line).
 
 ## Counts
 

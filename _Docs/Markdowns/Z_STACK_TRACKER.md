@@ -6,7 +6,8 @@ that pull request says so in its body.
 
 **What this file is today.** The exploration, two design reviews and the user's decisions are done, and the
 rows are written. The row *specifications* (§10) are not: they are to be expanded, one per row, before any row
-is handed to an implementer. Nothing has been implemented. The work is in three stages (§5). §2 is the design as decided; §6 is the design
+is handed to an implementer. Nothing has been implemented. The work is in three stages (§5), and the sixth
+Z handling, *Each plane separately*, is deferred. §2 is the design as decided; §6 is the design
 guidance; §8 and §8a are the user's decisions, and they rule wherever another section disagrees.
 
 **How to read the findings.** §3 lists what was found by reading and, where it says so, by running the code at
@@ -65,7 +66,8 @@ than the choice. Beside that choice they offer what they offer for timepoints: k
 tick list of the planes to convert (§8, the Datasets instruction).
 
 **Z handling is chosen per run**, with one setting for every channel (§8 Q4c). `--z_handling` takes six values,
-in two families. On screen the control is **Measure on**.
+in two families; the sixth, *Each plane separately*, is **deferred** (§8 Q4b) and is not offered until it is
+built. On screen the control is **Measure on**.
 
 | Family | Value | On screen | What a run does |
 |---|---|---|---|
@@ -74,7 +76,7 @@ in two families. On screen the control is **Measure on**.
 | | `best_focus` | Best-focus plane | the sharpest plane of the segmentation channel, chosen per field and timepoint (§8 Q10) |
 | | `plane` | One plane | one plane the user names |
 | Every plane | `volume` | Whole volume (3-D) | each cell is one 3-D object with one row. Cellpose segments in 3-D; the other engines segment each plane and the plane masks are linked by overlap (§8 Q6) |
-| | `planes` | Each plane separately | every plane is segmented and measured as its own 2-D image: one row per cell per plane. The plane masks are then linked, so each row also carries the id of the cell it is a slice of (§8a Q14, Q19) |
+| | `planes` (deferred) | Each plane separately | every plane is segmented and measured as its own 2-D image: one row per cell per plane. The plane masks are then linked, so each row also carries the id of the cell it is a slice of (§8a Q14, Q19) |
 
 Rules that hold across the six:
 
@@ -120,9 +122,15 @@ timepoint is one, and a shared **Combine planes** choice — each plane, the mea
 of each plane's aggregate (§8a Q20) — over a shared list of the planes to average (§8a Q22). Nothing pools
 planes without saying so.
 
+**Why the sixth value is deferred.** After the decision to link the planes of every per-plane run (§8a Q19),
+*Each plane separately* and *Whole volume* know the same cells; with StarDist or the classical segmenter they
+have the same masks. What differs is the measurement: one row per cell, or one per plane. The applications
+this one is compared with offer a projection or 3-D objects and no per-plane mode. The user deferred it on
+2026-12-10; everything decided for it (§8a Q12, Q14, Q16, Q19–Q27) stands for when it is built, and the
+paragraphs here that describe it describe that later work.
+
 **The work is built in three stages** (§8 Q1 and Q8, as confirmed on a second asking; §5 has the rows of each).
-First the 2-D family, with stacks kept at import and looked through in Review. Then the every-plane family and
-plane as a plot variable. Last, tracking and nanowell mode with the every-plane family; until that stage they
+First the 2-D family, with stacks kept at import and looked through in Review. Then *Whole volume (3-D)*. Last, tracking and nanowell mode with *Whole volume*; until that stage they
 are offered disabled there, each with its reason, and refused by the CLI.
 
 **An oracle exists for the 2-D family, and it is strong.** A plate converted with *Keep all planes* and run
@@ -530,19 +538,19 @@ that keep stacks, and Review's Z bar.
    follow the rows they exercise. E7 belongs to stage 2.
 6. **T**, and **D1**, **D2** for what stage 1 changed.
 
-**Stage 2 — every plane.** *Whole volume (3-D)* and *Each plane separately*, without tracking and without
-nanowell mode.
+**Stage 2 — Whole volume (3-D)**, without tracking and without nanowell mode.
 
-7. **V** — V1 waits on M2. The linker of V1b comes early: every per-plane run depends on it (§8a Q19).
-8. **L** — rows that carry a plane, and the linked cell.
-9. **X** — plane as a plot variable.
+7. **V** — V1 waits on M2. The linker of V1b serves StarDist, the seeded watershed and the classical segmenter.
+8. **E7** — the 3-D segmentation scored against the public reference stacks.
 
-**Stage 3 — tracking and nanowell mode with the every-plane values.** Until this stage the two are disabled
-with their reasons when an every-plane value is chosen (V10).
+**Stage 3 — tracking and nanowell mode with Whole volume.** Until this stage the two are disabled with their
+reasons when *Whole volume* is chosen (V10).
 
-10. **K1–K15** — tracking of 3-D objects. K4 waits on M6 and K9 on M7.
-11. **N3–N5**, **N7–N13**, **G2**, **G3** — nanowell mode per plane and as a volume.
-12. **D3** — reconcile, and delete this file.
+9. **K1–K11**, **K15** — tracking of 3-D objects. K4 waits on M6 and K9 on M7.
+10. **N5**, **N7**, **N9**, **N10**, **N12**, **G2**, **G3** — nanowell mode as a volume.
+11. **D3** — reconcile, move the deferred rows to §9, and delete this file.
+
+**Deferred — Each plane separately**: sections L and X, K12–K14, N3, N4, N8, N11, N13.
 
 Rows within a section that share no files can go to separate workers; §7's `Depends` column is the order.
 Workers share the container's CPUs, so each runs its own tests with `ALLWELL_TEST_WORKERS=1` and none runs a
@@ -784,6 +792,10 @@ Spatial code, `ui/phone_fit.py`, `widgets/lut_selector.py`, and the mockups unde
 touch those read them first.
 
 ### 6.11 The second review: what it covers and what it found
+
+*Each plane separately* has been deferred since this review (§8 Q4b). Its guidance on that mode and on plane
+as a plot variable, here and in §6.12–§6.17, is kept for when the mode is built; nothing of it ships now, and
+the *Measure on* list has five values under its two captions until then.
 
 The first review (§6.1–§6.10) was told that the two every-plane modes were cut. After the decisions of §8 and
 §8a Q12–Q13 the design was reviewed again, for those two modes, for plane as a plot variable, for the Datasets
@@ -1052,7 +1064,7 @@ Each is a row in §7.
 
 ## 7. Rows
 
-States: `open`, `in progress`, `done` (with the evidence: the test that pins it, watched failing without the
+States: `open`, `in progress`, `deferred` (not part of this body of work as now scoped; kept with its decisions, and moved to §9 when this file is deleted), `done` (with the evidence: the test that pins it, watched failing without the
 change), `declined` (with the reason, here and at the site), `blocked` (on what).
 
 ### H — silent behaviours that exist today
@@ -1095,7 +1107,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | I10c | The converters' readouts: a plane phrase in all three summaries, Z in the OME header, the Z step in the CZI metadata readout, a note when the Z step is not calibrated, the kept-planes note in the logs; the progress counter that calls a written image a "plane" is renamed | `datasets/*_import/*_compute.py`, `nd2_import/view.py`, `ome_import/view.py`, `czi_import/metadata_readout.py`, `datasets/core/packed_convert.py` | I10b | open |
 | I10d | A queued job and a recipe keep the plane stride; the plane pick is dropped, as the timepoint pick is (§8a Q30) | `services/job_recipes.py`, `tests/test_job_recipes.py` | I10b | open |
 | I11a | Subset cuts Z-planes on a dataset that has not been analysed: `SubsetFilter.planes`; kept stacks rewritten; each written stack records its original plane indices so that cutting a cut stack again changes nothing; the in-place marker and the acquisition record follow | `datasets/subset/subset_compute.py`, `apply_raw.py`, `raw_compute.py`, `datasets/core/containers.py`, `pipeline/zstack.py` | S1, I5 | open |
-| I11b | Subset and Z-planes on an analysed dataset: refused with the reason unless the results are per plane (§8a Q28), in which case the CSV rows, the overrides, the tracks rule, the nanowell tables and the derivation record follow the planes kept | `datasets/subset/subset_compute.py`, `apply.py`, `datasets/core/inclusion_carry.py` | I11a, L2a | open |
+| I11b | Subset and Z-planes on an analysed dataset: refused with the reason (§8a Q28). Filtering per-plane results to the planes kept is deferred with section L | `datasets/subset/subset_compute.py`, `apply.py`, `datasets/core/inclusion_carry.py` | I11a | open |
 | I11c | Subset's page and queue: the **Z-planes** tick list, the run gate, the in-place warning, the job spec, the refusal of a job naming planes its input lacks, and the hint when the input is a job not yet run | `datasets/subset/view.py`, `controller.py`, `datasets/job_queue/projection.py` | I11a | open |
 | I12a | Concatenate: the Z step joins the scale warning, differing plane count warns, a raw pair's depth is read from the acquisition record and a differing depth is warned about, naming both (§8a Q29), and the merged acquisition record carries both Z records | `datasets/concatenate/concatenate_compute.py`, `apply.py`, `in_place.py` | I5, I8 | open |
 | I12b | Merge Plates: the Z step joins the calibration conflict, differing plane count warns, and the page states each source's plane count, Z step and Z handling before the run | `datasets/merge_plates/merge_plates_compute.py`, `view.py`, `util/acquisition_record.py` | I5, I8 | open |
@@ -1151,7 +1163,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | V7 | Spatial in three dimensions, in physical units, with a 2-D / 3-D choice | `review/domain/spatial_compute.py`, `review/features/spatial/` | V3 | open |
 | V8 | The new columns reach the property pickers, Multivariate, size classes and the debris gate | `review/data/data_loading.py`, `review/core/channel_state_controller.py`, `review/features/qc/` | V3 | open |
 | V9 | smFISH spot counts in 3-D | `review/data/smfish_frames.py`, `review/features/smfish/` | V4, R9 | open |
-| V10 | The Analyze card offers *Whole volume (3-D)* and *Each plane separately*, the *Planes* range, and the every-nth-plane row (§8a Q13), with the memory, time and output-size cost stated in preflight before Run and the worker count reduced to fit. Until stage 3 (§5) an every-plane value is disabled with its reason while nanowell mode or tracking is on, and the CLI refuses the combination; rows K and N lift the refusals | `analyze/`, `pipeline/cli_args.py` | V1, L1 | open |
+| V10 | The Analyze card offers *Whole volume (3-D)* (*Each plane separately* is deferred, §8 Q4b, and is not in the list), the *Planes* range, and the every-nth-plane row (§8a Q13), with the memory, time and output-size cost stated in preflight before Run and the worker count reduced to fit. Until stage 3 (§5) an every-plane value is disabled with its reason while nanowell mode or tracking is on, and the CLI refuses the combination; rows K and N lift the refusals | `analyze/`, `pipeline/cli_args.py` | V1 | open |
 | V11 | Auto-threshold samples a 3-D run correctly | `pipeline/auto_threshold.py` | V4, H4 | open |
 | V12 | Tracking in the all-planes modes surveyed and its rows written. Evidence: §3.6.1, read at `b36efe5`; the rows are section K | this file | — | done |
 | V13 | Nanowell mode in the all-planes modes surveyed and its rows written. Evidence: §3.6.2; the rows are section N | this file | — | done |
@@ -1159,9 +1171,9 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 
 ### K — tracking on stacks
 
-K0 is needed in every Z handling. K1–K11 and K15 are tracking of 3-D objects, which serves both every-plane
-modes: a *Whole volume* run tracks its segmented objects, and an *Each plane separately* run tracks its linked
-cells (§8a Q14). K12–K14 are what the per-plane run adds. (K16–K19 were rows for tracking each plane on its
+K0 is needed in every Z handling. K1–K11 and K15 are tracking of the 3-D objects of a *Whole volume* run.
+K12–K14 are what an *Each plane separately* run adds (it tracks its linked cells, §8a Q14) and are deferred
+with that mode. (K16–K19 were rows for tracking each plane on its
 own, drafted before Q14 was answered, and were withdrawn with that design.)
 
 | ID | Row | Main files | Depends | State |
@@ -1178,9 +1190,9 @@ own, drafted before Q14 was answered, and were withdrawn with that design.)
 | K9 | The Motile Tracker round trip in 3-D, or its refusal with the reason if M7 finds it cannot | `review/features/tracking/bundle_compute.py`, `_motile_launcher.py`, `roundtrip_compute.py` | K7, K8, M7 | open |
 | K10 | Re-measure on a volume run calls V3's measurement, or is refused with the reason | `review/features/tracking/_remeasure_reads.py`, `remeasure_compute.py` | V3 | open |
 | K11 | A `(T, Z, Y, X)` tracked fixture with known answers; E6 gains a volume score against the challenge's truth | `tests/fixtures/tracked_dataset.py`, `tests/` | K1–K7 | open |
-| K12 | An *Each plane separately* run is tracked on its linked cells: the 3-D label stack is built from the linked ids of L8 and goes through K1–K7; the record says the objects were linked, not segmented in 3-D | `pipeline/tracking.py`, `pipeline/track_tables.py` | K1–K7, L8 | open |
-| K13 | Every plane's row of a per-plane dataset carries its cell's track: Review's join goes through the linked-cell id, never through `(fov, timepoint, nucleus_id)` alone, which would give every plane's cell 7 one track | `review/data/track_join.py`, `review/data/track_store.py`, `pipeline/track_tables.py` | K12, L3a | open |
-| K14 | A per-plane tracked fixture in which a cell spans planes and another crosses them over time; a join test that fails on the silent cross-plane match | `tests/fixtures/tracked_dataset.py`, `tests/test_tracking_join.py` | K12, K13 | open |
+| K12 | An *Each plane separately* run is tracked on its linked cells: the 3-D label stack is built from the linked ids of L8 and goes through K1–K7; the record says the objects were linked, not segmented in 3-D | `pipeline/tracking.py`, `pipeline/track_tables.py` | K1–K7, L8 | deferred |
+| K13 | Every plane's row of a per-plane dataset carries its cell's track: Review's join goes through the linked-cell id, never through `(fov, timepoint, nucleus_id)` alone, which would give every plane's cell 7 one track | `review/data/track_join.py`, `review/data/track_store.py`, `pipeline/track_tables.py` | K12, L3a | deferred |
+| K14 | A per-plane tracked fixture in which a cell spans planes and another crosses them over time; a join test that fails on the silent cross-plane match | `tests/fixtures/tracked_dataset.py`, `tests/test_tracking_join.py` | K12, K13 | deferred |
 | K15 | A field's stacks are streamed from disk through the linker instead of being held whole, so a volume above the in-memory limit is tracked rather than skipped (§8a Q31); a field that still cannot be tracked is named in the run summary and on the page | `pipeline/tracking.py` | K1, M6 | open |
 
 ### N — nanowell mode on stacks
@@ -1189,28 +1201,31 @@ own, drafted before Q14 was answered, and were withdrawn with that design.)
 |---|---|---|---|---|
 | N1 | Geometry is split from measurement: one 2-D geometry image per tile the phase channel's best-focus plane chosen per tile and timepoint (§8a Q15); the rule recorded in the grid block and in `located.npz`; a located well made under another rule is refused for reuse. This is also where a nanowell run reduces a stack in the 2-D modes | `pipeline/nanowell_task.py`, `nanowell_tiles.py`, `nanowell_located.py`, `nanowell_run.py` | S1, P1, P2 | open |
 | N2 | The tile cache decodes a stack once and serves the geometry image and the planes; the thread and memory constants scale with the plane count, and preflight says so | `pipeline/nanowell_tiles.py`, `nanowell_parallel.py`, `nanowell_run.py` | N1, M1 | open |
-| N3 | *Each plane separately*: the measurement loops over planes; site rows and cell rows carry the plane; seams renumber per plane; outlines and checkpoints are keyed with it; `SCHEME_VERSION` 2 | `pipeline/nanowell_run.py`, `nanowell_task.py`, `nanowell_outlines.py`, `nanowell_seams.py` | N1, L2a | open |
-| N4 | A template and an empty reference per plane (§8a Q16a), with the earliest-template fallback and the drift flags keyed to match | `pipeline/nanowell_run.py`, `nanowell_reference.py`, `nanowell_measure.py` | N3 | open |
+| N3 | *Each plane separately*: the measurement loops over planes; site rows and cell rows carry the plane; seams renumber per plane; outlines and checkpoints are keyed with it; `SCHEME_VERSION` 2 | `pipeline/nanowell_run.py`, `nanowell_task.py`, `nanowell_outlines.py`, `nanowell_seams.py` | N1, L2a | deferred |
+| N4 | A template and an empty reference per plane (§8a Q16a), with the earliest-template fallback and the drift flags keyed to match | `pipeline/nanowell_run.py`, `nanowell_reference.py`, `nanowell_measure.py` | N3 | deferred |
 | N5 | *Whole volume*: 3-D crops, the 3-D segmenter, a cell counted once by its XY centroid, the 3-D cell columns, footprint outlines, and the site-level measures of §8a Q17: confluence, the area estimate and rim focus on the locating plane, integrated fluorescence over the whole volume | `pipeline/nanowell_measure.py`, `nanowell_run.py`, `nanowell_task.py`, `pipeline/cellpose.py` | N1, V1, V1b, M10 | open |
-| N6 | *Test detection…* and the Playground in the all-planes modes: the geometry image as a run makes it, and crops of a chosen plane or of the volume | `pipeline/nanowell_preview.py`, `services/nanowell_preview_job.py`, `analyze/nanowell_preview.py`, `review/features/image_browser/playground/nanowell_compute.py` | N1, P7 | open |
-| N7 | Analyze and the CLI allow nanowell mode with the all-planes modes; preflight states time and memory | `analyze/nanowell_section.py`, `nanowell_controls.py`, `nanowell_preflight.py`, `pipeline/cli_args.py`, `util/settings_digest.py` | V10, N2 | open |
-| N8 | Review's nanowell data on per-plane tables: the scheme-2 read, the plane list, one plane or the mean over planes in `collect`, and the plane in the keys of the cell gate, the size classes, the focus gate, the outlines and the overlay | `review/features/nanowell/collect.py`, `cell_gate_compute.py`, `size_class_compute.py`, `cell_outline_compute.py`, `overlay_compute.py`, `review/data/nanowell_focus_gate.py` | N3, X1 | open |
-| N9 | The Nanowells page: a plane control wherever it has a timepoint control (§6); the owner-tile and full-montage reads go through the decode door with a Z view; Details state the Z handling and the image the wells were located on | `review/features/nanowell/image_compute.py`, `full_montage_compute.py`, `table_frame_compute.py`, `observation_compute.py`, `controls.py`, `review/data/nanowell_images.py` | N8, R1, R11, X2 | open |
+| N6 | *Test detection…* and the Playground in a stack run: the geometry image as a run makes it, and crops of a chosen plane or of the volume | `pipeline/nanowell_preview.py`, `services/nanowell_preview_job.py`, `analyze/nanowell_preview.py`, `review/features/image_browser/playground/nanowell_compute.py` | N1, P7 | open |
+| N7 | Analyze and the CLI allow nanowell mode with *Whole volume*; preflight states time and memory | `analyze/nanowell_section.py`, `nanowell_controls.py`, `nanowell_preflight.py`, `pipeline/cli_args.py`, `util/settings_digest.py` | V10, N2 | open |
+| N8 | Review's nanowell data on per-plane tables: the scheme-2 read, the plane list, one plane or the mean over planes in `collect`, and the plane in the keys of the cell gate, the size classes, the focus gate, the outlines and the overlay | `review/features/nanowell/collect.py`, `cell_gate_compute.py`, `size_class_compute.py`, `cell_outline_compute.py`, `overlay_compute.py`, `review/data/nanowell_focus_gate.py` | N3, X1 | deferred |
+| N9 | The Nanowells page on a stack dataset (its plane control is deferred with N8): the owner-tile and full-montage reads go through the decode door with a Z view; Details state the Z handling and the image the wells were located on | `review/features/nanowell/image_compute.py`, `full_montage_compute.py`, `table_frame_compute.py`, `observation_compute.py`, `controls.py`, `review/data/nanowell_images.py` | N1, R1, R11 | open |
 | N10 | The Nanowells page on a volume run: the new columns in the site metrics, the observations and the pickers; crops show the footprint or a plane | `review/features/nanowell/series_compute.py`, `observation_compute.py`, `cell_outline_compute.py` | N5, V8 | open |
-| N11 | The Datasets tools on scheme-2 tables: Concatenate's linking, Validate's relabel and findings, and the carry through Subset and Merge Plates | `datasets/concatenate/nanowell_link.py`, `datasets/validate/nanowell_relabel.py`, `datasets/core/nanowell_tables.py` | N3, L7a | open |
-| N12 | Rendered nanowell stacks with known answers, in the nanowell end-to-end roster; the helpers kept cheap (`tests/test_nanowell_test_helpers_stay_cheap.py`) | `tests/`, `tests/_lanes.py` | N3, N5 | open |
-| N13 | In a per-plane run a nanowell's cell count is its number of linked cells (§8a Q16b): the site row carries it, the page's count metric and its count statistics (starting count, cohort, rare responders) use it, and a count on one plane is offered only worded with its plane | `pipeline/nanowell_run.py`, `pipeline/nanowell_measure.py`, `review/features/nanowell/collect.py`, `series_compute.py` | N3, L8 | open |
+| N11 | The Datasets tools on scheme-2 tables: Concatenate's linking, Validate's relabel and findings, and the carry through Subset and Merge Plates | `datasets/concatenate/nanowell_link.py`, `datasets/validate/nanowell_relabel.py`, `datasets/core/nanowell_tables.py` | N3, L7a | deferred |
+| N12 | Rendered nanowell stacks with known answers, in the nanowell end-to-end roster; the helpers kept cheap (`tests/test_nanowell_test_helpers_stay_cheap.py`) | `tests/`, `tests/_lanes.py` | N5 | open |
+| N13 | In a per-plane run a nanowell's cell count is its number of linked cells (§8a Q16b): the site row carries it, the page's count metric and its count statistics (starting count, cohort, rare responders) use it, and a count on one plane is offered only worded with its plane | `pipeline/nanowell_run.py`, `pipeline/nanowell_measure.py`, `review/features/nanowell/collect.py`, `series_compute.py` | N3, L8 | deferred |
 
 ### G — tile registration of stacks
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
 | G1 | Registration runs on the geometry image of N1; a non-2-D array passed to `register_tiles`, `build_montage`, `correlate_overlap` or `_AperiodicTiles` raises instead of returning nothing | `pipeline/tile_register.py`, `pipeline/nanowell_run.py`, `pipeline/nanowell_located.py` | N1 | open |
-| G2 | Seam and fused images per plane (*Each plane separately*) and per stack (*Whole volume*) at the registered positions | `pipeline/nanowell_seams.py`, `pipeline/tile_register.py` | G1, N3, N5 | open |
+| G2 | Seam and fused images per stack (*Whole volume*) at the registered positions; per plane is deferred with N3 | `pipeline/nanowell_seams.py`, `pipeline/tile_register.py` | G1, N5 | open |
 | G3 | Review's registered views (the full-resolution montage, the owner crops, the overlay) read a chosen plane at the registered positions | `review/features/nanowell/full_montage_compute.py`, `image_compute.py`, `overlay_compute.py` | G1, R1 | open |
 | G4 | A rendered stack registers to the same positions as its geometry plane run alone, and a stack passed raw is refused loudly | `tests/test_tile_register.py`, `tests/_lanes.py` | G1 | open |
 
-### L — Each plane separately
+### L — Each plane separately (deferred)
+
+**Deferred by the user on 2026-12-10 (§8 Q4b).** The rows stay, with the decisions made for them, for when
+the mode is built.
 
 Every plane of a stack is segmented and measured as its own 2-D image. The image members are unchanged (§2);
 the *rows* gain a plane. L2, L3 and L7 as first written are split below after the survey of §3.6.3; L4a–L4c
@@ -1218,24 +1233,24 @@ became section X.
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| L1 | `--z_handling planes`: the image group is processed once per plane; processed images, masks and overlays are written as stacks whose page k belongs to plane k; label ids are independent per plane; a field's planes are written to the CSV contiguously and under one `filename` | `process_microscopy.py`, `pipeline/output_images.py`, `pipeline/fov_checkpoint.py` | P2, S1 | open |
-| L2a | The per-cell row gains the numeric column `z_plane`, counted from 1 in original acquisition numbers (§8a Q26; a name outside `TIMEPOINT_COLUMN_NAMES` and `TEXT_COLUMNS`). The CSV merge key includes it when present and the duplicated literal of that key is folded into the one constant; the field-quality record's key and completeness gain a per-plane form. A dataset without the column merges exactly as today | `pipeline/io.py`, `pipeline/field_quality_record.py`, `pipeline/completeness.py` | L1 | open |
-| L2b | Plane in Review's read path: kept by narrow reads, listed in the well summary (`SUMMARY_VERSION` 4), cached as the dataset's plane list, offered by `dataset_dims` | `review/data/narrow_rows.py`, `review/data/well_summary.py`, `review/core/dataset_state.py`, `review/data/dataset_dims.py` | L2a, P3 | open |
-| L2c | `check_fov_labels` keys its duplicate test on the plane when present, so a per-plane well keeps its trusted field labels | `review/domain/fov_integrity.py` | L2b | open |
-| L3a | `CellKey` and the three key builders carry an optional plane, empty when the rows have none, so every existing key compares equal | `domain/image_identity.py` | L2b | open |
-| L3b | Cell overrides (format version 3), curation, the saved-cells gate and the dropped-cell outlines carry the plane | `review/persistence/cell_overrides.py`, `review/data/curation.py`, `saved_cells_gate.py`, `inclusion.py` | L3a | open |
-| L3c | Saved cell sets (format version 2) accept entries with and without a plane and never drop one they do not recognise without saying so; the focused cell and its readers carry the plane | `review/persistence/cell_sets.py`, `review/core/cell_sets.py`, `cell_sets_state.py`, `focus_state.py` | L3a | open |
-| L3d | Mask edits (format version 2) address a plane; `effective_mask` indexes and reads a plane's labels; the mask-edit projector's keys follow | `review/persistence/mask_edits.py`, `review/domain/mask_edits.py`, `review/data/effective_mask.py`, `review/features/tracking/mask_projection_compute.py` | L3a, L5 | open |
-| L3e | A cell crop is loaded for a plane; smFISH counts are keyed and written back per plane | `review/data/cell_crop.py`, `review/features/smfish/worker.py` | L3a | open |
-| L5 | In a per-plane run the image viewers show a plane with that plane's own mask, by the rules of §6.4 for this mode; mask editing addresses the plane | `review/data/effective_mask*.py`, `review/data/frame_load.py`, `review/features/image_browser/` | L1, R5 | open |
-| L6 | Every tab of §3.5 is walked on a per-plane dataset and its row there is rewritten with what was found; Review CSV, Saved Cells, Cell Browser and Spatial each state the plane | `review/features/` | L3a–L3e, X4–X14 | open |
-| L7a | Validate checks completeness per plane against the run's plane record, and tells a plane with no cells from a plane that was not measured | `datasets/validate/validate_compute.py`, `pipeline/completeness.py` | L2a, I13a | open |
-| L7b | Subset's row filter and override copy, and Concatenate's override merge, carry the plane | `datasets/subset/apply.py`, `datasets/concatenate/apply.py` | L2a, I11b | open |
-| L8 | Every *Each plane separately* run links its plane masks into cells with the linker of V1b and writes the linked cell's id on each row (the column's name is ruled in §10); a cell on one plane only is its own linked cell; the linking is scored with E7 (§8a Q19) | `pipeline/zstack_link.py`, `process_microscopy.py`, `pipeline/io.py` | L1, V1b | open |
-| L9 | A mask edit on one plane of a per-plane run links the edited cell to the planes above and below again, and the rows' linked ids follow | `review/data/effective_mask*.py`, `review/domain/mask_edits.py`, `pipeline/zstack_link.py` | L3d, L8 | open |
-| L10 | Field exclusion and QC Triage are per plane in a per-plane dataset (§8a Q25): a row and a key per (well, field, timepoint, plane); the field-exclusion file gains a version and loads a file written before this work unchanged; Details counts the planes that contributed to a mean | `review/data/field_exclusions.py`, `review/data/field_quality_cache.py`, `review/features/home/triage/`, `pipeline/field_quality_record.py` | L2a, L2b | open |
+| L1 | `--z_handling planes`: the image group is processed once per plane; processed images, masks and overlays are written as stacks whose page k belongs to plane k; label ids are independent per plane; a field's planes are written to the CSV contiguously and under one `filename` | `process_microscopy.py`, `pipeline/output_images.py`, `pipeline/fov_checkpoint.py` | P2, S1 | deferred |
+| L2a | The per-cell row gains the numeric column `z_plane`, counted from 1 in original acquisition numbers (§8a Q26; a name outside `TIMEPOINT_COLUMN_NAMES` and `TEXT_COLUMNS`). The CSV merge key includes it when present and the duplicated literal of that key is folded into the one constant; the field-quality record's key and completeness gain a per-plane form. A dataset without the column merges exactly as today | `pipeline/io.py`, `pipeline/field_quality_record.py`, `pipeline/completeness.py` | L1 | deferred |
+| L2b | Plane in Review's read path: kept by narrow reads, listed in the well summary (`SUMMARY_VERSION` 4), cached as the dataset's plane list, offered by `dataset_dims` | `review/data/narrow_rows.py`, `review/data/well_summary.py`, `review/core/dataset_state.py`, `review/data/dataset_dims.py` | L2a, P3 | deferred |
+| L2c | `check_fov_labels` keys its duplicate test on the plane when present, so a per-plane well keeps its trusted field labels | `review/domain/fov_integrity.py` | L2b | deferred |
+| L3a | `CellKey` and the three key builders carry an optional plane, empty when the rows have none, so every existing key compares equal | `domain/image_identity.py` | L2b | deferred |
+| L3b | Cell overrides (format version 3), curation, the saved-cells gate and the dropped-cell outlines carry the plane | `review/persistence/cell_overrides.py`, `review/data/curation.py`, `saved_cells_gate.py`, `inclusion.py` | L3a | deferred |
+| L3c | Saved cell sets (format version 2) accept entries with and without a plane and never drop one they do not recognise without saying so; the focused cell and its readers carry the plane | `review/persistence/cell_sets.py`, `review/core/cell_sets.py`, `cell_sets_state.py`, `focus_state.py` | L3a | deferred |
+| L3d | Mask edits (format version 2) address a plane; `effective_mask` indexes and reads a plane's labels; the mask-edit projector's keys follow | `review/persistence/mask_edits.py`, `review/domain/mask_edits.py`, `review/data/effective_mask.py`, `review/features/tracking/mask_projection_compute.py` | L3a, L5 | deferred |
+| L3e | A cell crop is loaded for a plane; smFISH counts are keyed and written back per plane | `review/data/cell_crop.py`, `review/features/smfish/worker.py` | L3a | deferred |
+| L5 | In a per-plane run the image viewers show a plane with that plane's own mask, by the rules of §6.4 for this mode; mask editing addresses the plane | `review/data/effective_mask*.py`, `review/data/frame_load.py`, `review/features/image_browser/` | L1, R5 | deferred |
+| L6 | Every tab of §3.5 is walked on a per-plane dataset and its row there is rewritten with what was found; Review CSV, Saved Cells, Cell Browser and Spatial each state the plane | `review/features/` | L3a–L3e, X4–X14 | deferred |
+| L7a | Validate checks completeness per plane against the run's plane record, and tells a plane with no cells from a plane that was not measured | `datasets/validate/validate_compute.py`, `pipeline/completeness.py` | L2a, I13a | deferred |
+| L7b | Subset's row filter and override copy, and Concatenate's override merge, carry the plane | `datasets/subset/apply.py`, `datasets/concatenate/apply.py` | L2a, I11b | deferred |
+| L8 | Every *Each plane separately* run links its plane masks into cells with the linker of V1b and writes the linked cell's id on each row (the column's name is ruled in §10); a cell on one plane only is its own linked cell; the linking is scored with E7 (§8a Q19) | `pipeline/zstack_link.py`, `process_microscopy.py`, `pipeline/io.py` | L1, V1b | deferred |
+| L9 | A mask edit on one plane of a per-plane run links the edited cell to the planes above and below again, and the rows' linked ids follow | `review/data/effective_mask*.py`, `review/domain/mask_edits.py`, `pipeline/zstack_link.py` | L3d, L8 | deferred |
+| L10 | Field exclusion and QC Triage are per plane in a per-plane dataset (§8a Q25): a row and a key per (well, field, timepoint, plane); the field-exclusion file gains a version and loads a file written before this work unchanged; Details counts the planes that contributed to a mean | `review/data/field_exclusions.py`, `review/data/field_quality_cache.py`, `review/features/home/triage/`, `pipeline/field_quality_record.py` | L2a, L2b | deferred |
 
-### X — plane as a plot variable (§8a Q12)
+### X — plane as a plot variable (§8a Q12; deferred with section L)
 
 Timepoint is built into each tab separately (§3.6.3), so plane is too: once in the aggregate core, once as
 shared state, and then one row per surface. Nothing pools planes by default: until a tab offers plane, a
@@ -1243,28 +1258,28 @@ per-plane dataset shows the shared focus plane as a filter. The controls of X4�
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| X1 | The aggregate core is partitioned by (timepoint, plane): `threshold_free_arrays` returns the plane, the per-well population is keyed by it, and `aggregate` and `aggregate_well_cached` take a planes argument (none, one plane, each plane, the mean) that joins every cache key. `tp_col` is not reused for it | `review/data/data_loading.py`, `review/domain/well_population.py`, `review/domain/stats_compute.py` | L2b | open |
-| X2 | A shared focus plane beside the shared focus timepoint: the state, a sync module, reset with the dataset, opening on the middle measured plane (§8a Q21), saved in the view state; the multi-pickers take a dimension; the cell pool carries the plane | `review/core/plot_state.py`, a module beside `review/core/timepoint_sync.py`, `review/core/multi_pickers.py`, `review/persistence/view_state.py`, `review/data/cell_pool.py` | L2b | open |
-| X3 | A guard: each feature declares on the registry which frame dimensions it handles, and a feature that handles timepoint and not plane fails. It covers Statistics, Multivariate, Spatial and Batch Export, which the Plotting-leaf guard does not; ARCHITECTURE's seam table gains the row | `review/features/registry.py`, `tests/`, `_Docs/Markdowns/ARCHITECTURE.md` | X2 | open |
-| X4 | Heat Map: one plane, following the shared focus plane; its layouts store it | `review/features/heatmap/` | X1–X3, D0 | open |
-| X5 | Bar Plots: several planes, and plane as a grouping | `review/features/barplot/` | X1–X3, D0 | open |
-| X6 | Line Graphs: plane as the x axis at a fixed timepoint, otherwise a fixed plane | `review/features/lineplot/` | X1–X3, D0 | open |
-| X7 | Response Curves: several planes, a curve per (timepoint, plane) | `review/features/response/` | X1–X3, D0 | open |
-| X8 | Scatter, per cell and aggregate: several planes, and colour by plane | `review/features/scatter/` | X1–X3, D0 | open |
-| X9 | Distribution: one plane, following the shared focus plane | `review/features/distribution/` | X1–X3, D0 | open |
-| X10 | Statistics: one plane | `review/features/stats/` | X1–X3, D0 | open |
-| X11 | Multivariate: a plane list, and plane among the colour and facet factors | `review/features/multivariate/` | X1–X3, D0 | open |
-| X12 | Spatial: one plane | `review/features/spatial/` | X1–X3, D0 | open |
-| X13 | Batch Export: the shared plane selection and each panel's plane options; Saved Plots replay the plane | `review/features/batch_export/`, `review/features/saved_plots/` | X4–X12 | open |
-| X14 | Review CSV's scope filter, the Cell Gating optimizer, and the cell export's scope take a plane that matches the plot | `review/features/review_csv/`, `review/features/home/cell_gating/`, `review/features/export/cell_scope_compute.py` | X1–X3, D0 | open |
-| X15a | *Combine planes*, one shared control built as *Observations* is, with three values (§8a Q20): each plane; the mean per linked cell; the mean of each plane's aggregate. Each feature declares on the registry which it can draw, and shows static text for one it cannot | `review/core/plotting_band.py`, `review/core/plot_state.py`, `review/core/feature_registry.py`, the features of X4–X13 | X1, L8 | open |
-| X15b | The two reductions, Qt-free: per linked cell (one value per cell from its planes, then aggregated as today, counts being cells), and of plane aggregates (unweighted, counts a mean per plane and never a sum, an undefined plane left out and counted). Details names the kind and the planes | `review/domain/`, `review/data/data_loading.py`, `review/domain/well_population.py` | X1, L8 | open |
-| X15c | *Planes to average*: one shared tick list of the measured planes, on the *Combine planes* page, used by every plot under either mean (§8a Q22); saved with the view | `review/core/plot_state.py`, `review/core/multi_pickers.py`, `review/persistence/view_state.py` | X15a | open |
-| X16 | Fold change with planes (§8a Q27): Control and Baseline apply within each plane; under a mean an `Order` choice, the mean first by default; a `Baseline plane` that divides each value by its own value at a chosen plane. Details names the order | `review/domain/fold_change.py`, `review/core/fold_change_specs.py`, `review/core/plot_state.py` | X1, X15b | open |
-| X17 | `Spread across planes` beside `Spread across FOVs` under *Mean of planes*: SD, SEM and 95 % CI labelled "across N planes", off by default, each switch disabled with its reason while the other is on (§8a Q23) | `review/core/statistics_specs.py`, `review/core/plot_state.py`, `review/domain/stats_compute.py` | X15b | open |
-| X18 | One gate, ON threshold, size class and debris gate per channel for every plane, with the note that planes away from focus are dimmer on the threshold row, in Cell Gating and in Details of a fraction-above figure (§8a Q24) | `review/core/threshold_note.py`, `review/core/plotting_band.py`, `review/features/home/cell_gating/` | X1 | open |
-| X19 | Counts never total over planes: a guard, stated against the registry, that every count a feature shows on a per-plane dataset is of linked cells or is worded with its plane (Heat Map's cell-count metric, the plate dials, gating events, Home's receipts, Saved Cells) | `tests/`, `review/features/` | X15b | open |
-| X20 | A figure varies at most two of wells, timepoints and planes: the picker that would make a third vary refuses on its own page with the reason; a saved view, a saved plot, a Heat Map layout and a Batch Export recipe store the plane, the combine mode and the planes averaged, and restoring onto a dataset without that plane says so and never takes the nearest | `review/core/multi_pickers.py`, `review/persistence/`, `review/features/saved_plots/`, `review/features/batch_export/` | X2, X15c | open |
+| X1 | The aggregate core is partitioned by (timepoint, plane): `threshold_free_arrays` returns the plane, the per-well population is keyed by it, and `aggregate` and `aggregate_well_cached` take a planes argument (none, one plane, each plane, the mean) that joins every cache key. `tp_col` is not reused for it | `review/data/data_loading.py`, `review/domain/well_population.py`, `review/domain/stats_compute.py` | L2b | deferred |
+| X2 | A shared focus plane beside the shared focus timepoint: the state, a sync module, reset with the dataset, opening on the middle measured plane (§8a Q21), saved in the view state; the multi-pickers take a dimension; the cell pool carries the plane | `review/core/plot_state.py`, a module beside `review/core/timepoint_sync.py`, `review/core/multi_pickers.py`, `review/persistence/view_state.py`, `review/data/cell_pool.py` | L2b | deferred |
+| X3 | A guard: each feature declares on the registry which frame dimensions it handles, and a feature that handles timepoint and not plane fails. It covers Statistics, Multivariate, Spatial and Batch Export, which the Plotting-leaf guard does not; ARCHITECTURE's seam table gains the row | `review/features/registry.py`, `tests/`, `_Docs/Markdowns/ARCHITECTURE.md` | X2 | deferred |
+| X4 | Heat Map: one plane, following the shared focus plane; its layouts store it | `review/features/heatmap/` | X1–X3, D0 | deferred |
+| X5 | Bar Plots: several planes, and plane as a grouping | `review/features/barplot/` | X1–X3, D0 | deferred |
+| X6 | Line Graphs: plane as the x axis at a fixed timepoint, otherwise a fixed plane | `review/features/lineplot/` | X1–X3, D0 | deferred |
+| X7 | Response Curves: several planes, a curve per (timepoint, plane) | `review/features/response/` | X1–X3, D0 | deferred |
+| X8 | Scatter, per cell and aggregate: several planes, and colour by plane | `review/features/scatter/` | X1–X3, D0 | deferred |
+| X9 | Distribution: one plane, following the shared focus plane | `review/features/distribution/` | X1–X3, D0 | deferred |
+| X10 | Statistics: one plane | `review/features/stats/` | X1–X3, D0 | deferred |
+| X11 | Multivariate: a plane list, and plane among the colour and facet factors | `review/features/multivariate/` | X1–X3, D0 | deferred |
+| X12 | Spatial: one plane | `review/features/spatial/` | X1–X3, D0 | deferred |
+| X13 | Batch Export: the shared plane selection and each panel's plane options; Saved Plots replay the plane | `review/features/batch_export/`, `review/features/saved_plots/` | X4–X12 | deferred |
+| X14 | Review CSV's scope filter, the Cell Gating optimizer, and the cell export's scope take a plane that matches the plot | `review/features/review_csv/`, `review/features/home/cell_gating/`, `review/features/export/cell_scope_compute.py` | X1–X3, D0 | deferred |
+| X15a | *Combine planes*, one shared control built as *Observations* is, with three values (§8a Q20): each plane; the mean per linked cell; the mean of each plane's aggregate. Each feature declares on the registry which it can draw, and shows static text for one it cannot | `review/core/plotting_band.py`, `review/core/plot_state.py`, `review/core/feature_registry.py`, the features of X4–X13 | X1, L8 | deferred |
+| X15b | The two reductions, Qt-free: per linked cell (one value per cell from its planes, then aggregated as today, counts being cells), and of plane aggregates (unweighted, counts a mean per plane and never a sum, an undefined plane left out and counted). Details names the kind and the planes | `review/domain/`, `review/data/data_loading.py`, `review/domain/well_population.py` | X1, L8 | deferred |
+| X15c | *Planes to average*: one shared tick list of the measured planes, on the *Combine planes* page, used by every plot under either mean (§8a Q22); saved with the view | `review/core/plot_state.py`, `review/core/multi_pickers.py`, `review/persistence/view_state.py` | X15a | deferred |
+| X16 | Fold change with planes (§8a Q27): Control and Baseline apply within each plane; under a mean an `Order` choice, the mean first by default; a `Baseline plane` that divides each value by its own value at a chosen plane. Details names the order | `review/domain/fold_change.py`, `review/core/fold_change_specs.py`, `review/core/plot_state.py` | X1, X15b | deferred |
+| X17 | `Spread across planes` beside `Spread across FOVs` under *Mean of planes*: SD, SEM and 95 % CI labelled "across N planes", off by default, each switch disabled with its reason while the other is on (§8a Q23) | `review/core/statistics_specs.py`, `review/core/plot_state.py`, `review/domain/stats_compute.py` | X15b | deferred |
+| X18 | One gate, ON threshold, size class and debris gate per channel for every plane, with the note that planes away from focus are dimmer on the threshold row, in Cell Gating and in Details of a fraction-above figure (§8a Q24) | `review/core/threshold_note.py`, `review/core/plotting_band.py`, `review/features/home/cell_gating/` | X1 | deferred |
+| X19 | Counts never total over planes: a guard, stated against the registry, that every count a feature shows on a per-plane dataset is of linked cells or is worded with its plane (Heat Map's cell-count metric, the plate dials, gating events, Home's receipts, Saved Cells) | `tests/`, `review/features/` | X15b | deferred |
+| X20 | A figure varies at most two of wells, timepoints and planes: the picker that would make a third vary refuses on its own page with the reason; a saved view, a saved plot, a Heat Map layout and a Batch Export recipe store the plane, the combine mode and the planes averaged, and restoring onto a dataset without that plane says so and never takes the nearest | `review/core/multi_pickers.py`, `review/persistence/`, `review/features/saved_plots/`, `review/features/batch_export/` | X2, X15c | deferred |
 
 ### E — end to end on public data (§4a)
 
@@ -1298,7 +1313,7 @@ per-plane dataset shows the shared focus plane as a filter. The controls of X4�
 | D0 | §2 and §6 of this file agree with §8 and §8a. Evidence (a document row, so no test): §2 rewritten; §6.1–§6.10 corrected in place; the second design review is §6.11–§6.18, with the text adapted after Q14–Q31 marked †. As first written: the six modes, the reused page-0 wells, the phase channel, what the Z bar and the *As measured* rules mean in the two all-planes modes; the design review is repeated for those two modes, which it was told were cut | this file | — | done |
 | D1 | ARCHITECTURE.md describes Z as it now is: the module tree, §6.1, §6.2a–c, §6b, the sidecar and persistence sections, the Review data layer | `_Docs/Markdowns/ARCHITECTURE.md` | all | open |
 | D2 | The manual: Data, Filename schema, Image correction, each converter, Playground, each image tab, CSV output format | `_Docs/Markdowns/README_WellViewer.md`, `ui/help_topics.py` | all | open |
-| D3 | Reconcile every finding of §3 against the tree, then delete this file | this file | all | open |
+| D3 | Reconcile every finding of §3 against the tree, move the deferred rows to §9 with their decisions, then delete this file | this file | all | open |
 
 ## 8. Decisions made with the user
 
@@ -1312,7 +1327,7 @@ written before these answers: where they disagree with this table, this table ru
 | Q2 | A stack as one multi-page image, or one file per plane? | **Multi-page TIF** | §2 stands |
 | Q3 | What a converter does with a stack by default | **Keep all planes** | I6; M4 no longer decides anything |
 | Q4a | Which 2-D reductions | **Max, mean, best-focus plane, one plane.** No sum | P1, P5 |
-| Q4b | "Analysis on all planes" | **Both: Whole volume (3-D), and Each plane separately** (every plane segmented and measured as its own 2-D image, one row per cell per plane) | New section L. `--z_handling` takes `max`, `mean`, `best_focus`, `plane`, `volume`, `planes` |
+| Q4b | "Analysis on all planes" | **Both: Whole volume (3-D), and Each plane separately** (every plane segmented and measured as its own 2-D image, one row per cell per plane) | **Each plane separately was deferred by the user on 2026-12-10**, after comparing it with *Whole volume*: its rows are `deferred` and the mode is not offered. New section L. `--z_handling` takes `max`, `mean`, `best_focus`, `plane`, `volume`, `planes` |
 | Q4c | One setting or one per channel | **One setting for every channel**; per channel stays later work (§9) | — |
 | Q5 | Wells whose multi-page input an earlier version measured at page 0 | **Keep the old numbers until Force is ticked** (on the form the choice reads *Redo it*), and say what they are | P1: such a well *is* reused. H2 and R12 mark it `measured on plane 1 (earlier version)` wherever the Z handling is shown, so the kept number is never mistaken for a projection (CLAUDE.md §7) |
 | Q6 | Engines for Whole volume | **Cellpose natively in 3-D; StarDist and the classical segmenter plane by plane, the plane masks linked into 3-D objects** | V1 splits: V1 (Cellpose) and V1b (linking), which needs its own accuracy evidence against `Fluo-N3DH-CHO`'s reference stacks (E7) |
@@ -1374,6 +1389,8 @@ review (§6.11). All were put to the user on 2026-12-10, each with its alternati
 
 ## 9. Later work, not in this tracker
 
+- *Each plane separately*, and plane as a plot variable (the `deferred` rows of §7, with the decisions of §8a
+  made for them).
 - Z handling per channel.
 - Z as an Image Table row or column dimension, and a movie through Z.
 - A plane choice on cell tiles.
@@ -1400,7 +1417,8 @@ for the implementer and the reviewer, shared definitions, then a section per are
 Derived from the rows above, never typed:
 
 ```bash
-grep -cE '^\| [A-Z][0-9]+[a-z]? \|.*\| (open|in progress|done|declined|blocked) \|$' _Docs/Markdowns/Z_STACK_TRACKER.md   # rows
+grep -cE '^\| [A-Z][0-9]+[a-z]? \|.*\| (open|in progress|done|declined|blocked|deferred) \|$' _Docs/Markdowns/Z_STACK_TRACKER.md   # rows
 grep -cE '^\| [A-Z][0-9]+[a-z]? \|.*\| done \|$'    _Docs/Markdowns/Z_STACK_TRACKER.md                                      # done
 grep -cE '^\| [A-Z][0-9]+[a-z]? \|.*\| blocked \|$' _Docs/Markdowns/Z_STACK_TRACKER.md                                      # blocked
+grep -cE '^\| [A-Z][0-9]+[a-z]? \|.*\| deferred \|$' _Docs/Markdowns/Z_STACK_TRACKER.md                                     # deferred
 ```

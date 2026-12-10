@@ -1095,6 +1095,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | H5 | Cellpose's "3D stack used" warning is muted only where a batch of 2-D crops is deliberately passed, not for the whole worker | `pipeline/cellpose.py` | — | open |
 | H6 | Remote staging keeps a member by the schema's channel slot, as the pipeline groups it, not by substring | `services/remote_staging.py` | — | open |
 | H7 | Every reader of an input or output image in §3.2 row k goes through one function, and a guard holds the roster of callers of `tifffile.imread` at that | `pipeline/nanowell_*.py`, `pipeline/tracking.py`, `review/features/nanowell/`, `review/features/smfish/`, `tests/` | H1 | open |
+| H8 | A TIF whose first page is planar colour (RGB) is measured today at its red plane, and nothing says so; tifffile also writes a 3- or 4-plane `(Z, Y, X)` array as one planar-RGB page unless `photometric='minisblack'` is passed. A colour page is refused with the reason, or converted by a stated rule written into the run record, and is never silently measured at one channel; `pipeline/zstack.write_stack` and every test fixture that writes a stack pass `photometric='minisblack'` (§8a Q51) | `pipeline/io.py`, `pipeline/zstack.py`, `tests/` | H1 | open |
 
 ### S — the stack container, the schema, the record
 
@@ -1387,7 +1388,7 @@ these is surveyed (reproduced against the tree, CLAUDE.md §6.1) before its spec
 
 None. Q12 and Q13 were raised by the answers of §8; Q14–Q31 by the surveys of §3.6 and the second design
 review (§6.11); Q32–Q36 by the user's questions about 3-D watershed and smFISH; Q37–Q39 by the audit made after *Each plane
-separately* was deferred. Q40–Q49 by the specification of section P. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
+separately* was deferred. Q40–Q49 by the specification of section P, and Q50–Q51 by that of sections H and S. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
 
 | ID | Question | Answer | What it changes |
 |---|---|---|---|
@@ -1431,6 +1432,8 @@ separately* was deferred. Q40–Q49 by the specification of section P. All were 
 | Q47 | The per-cell focus column on a projection, never measured | **Measure first, then ask**: P10's first task is the synthetic measurement (and the public CHO stack if readable); its numbers go into §4 and the choice is put to the user then | P10 |
 | Q48 | The smFISH-and-projection note the assistant added unasked (P11) | **Declined** | P11 |
 | Q49 | A defect outside Z found while specifying P1: any incremental run whose settings changed writes a mixed CSV, and the remote path has no guard | **A new stage-1 row, P12**, refusing it for every setting; P1's Z-only refusal folds into it | P12, P1, P6 |
+| Q50 | The score *Best-focus plane* uses to pick a plane before segmentation (the app's edge-focus measure needs a nucleus mask, which does not exist yet) | **Normalised Tenengrad**: gradient energy divided by mean intensity, on the nuclear channel, compared only between the planes of one field | S1, P2 |
+| Q51 | A colour (planar RGB) first page, measured today at its red plane with nothing said, found while specifying section S | **A new stage-1 row, H8** | H8, S1 |
 
 ## 9. Later work, not in this tracker
 

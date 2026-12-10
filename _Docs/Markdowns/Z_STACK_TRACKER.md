@@ -6,7 +6,7 @@ that pull request says so in its body.
 
 **What this file is today.** The exploration, two design reviews and the user's decisions are done, and the
 rows are written. The row *specifications* (§10) are not: they are to be expanded, one per row, before any row
-is handed to an implementer. Nothing has been implemented. The work is in three stages (§5), and the sixth
+is handed to an implementer. Nothing has been implemented. The work is in two stages (§5), and the sixth
 Z handling, *Each plane separately*, is deferred. §2 is the design as decided; §6 is the design
 guidance; §8 and §8a are the user's decisions, and they rule wherever another section disagrees.
 
@@ -106,10 +106,10 @@ auto-threshold reads, the tracking step, and nanowell mode, which reads its tile
   per plane, so a `nucleus_id` repeats within a (field, timepoint). The row gains `z_plane` and the linked
   cell's id; the CSV merge key, the cell key, and every file saved by cell (overrides, cell sets, mask edits,
   field exclusions, which are per plane here by §8a Q25) carry the plane (§3.6.3).
-- **Tracking**, in the third stage (§5), follows 3-D objects: the segmented objects of a volume run (and, when the deferred mode is built, the linked
+- **Tracking** follows 3-D objects: the segmented objects of a volume run (and, when the deferred mode is built, the linked
   cells of a per-plane run, §8a Q14). Stage drift is corrected in XY only, distances are in µm when the Z step is
   recorded, and a field's stacks are streamed from disk rather than held whole (§8a Q18, Q31).
-- **Nanowell mode**, in the third stage for the every-plane family, locates its wells once, on each tile's best-focus phase plane (§8a Q15), and measures by
+- **Nanowell mode** locates its wells once, on each tile's best-focus phase plane (§8a Q15), and measures by
   the Z handling. In a per-plane run (deferred) a nanowell's cell count is its number of linked cells (§8a Q16b).
 
 **Review can look through a stack**, with one Z bar under the image in each single-frame viewer. In a 2-D run
@@ -129,9 +129,11 @@ this one is compared with offer a projection or 3-D objects and no per-plane mod
 2026-12-10; everything decided for it (§8a Q12, Q14, Q16, Q19–Q27) stands for when it is built, and the
 paragraphs here that describe it describe that later work.
 
-**The work is built in three stages** (§8 Q1 and Q8, as confirmed on a second asking; §5 has the rows of each).
-First the 2-D family, with stacks kept at import and looked through in Review. Then *Whole volume (3-D)*. Last, tracking and nanowell mode with *Whole volume*; until that stage they
-are offered disabled there, each with its reason, and refused by the CLI.
+**The work is built in two stages** (§8 Q1 and Q8, and §8a Q37; §5 has the rows of each). First the 2-D
+family, with stacks kept at import and looked through in Review on every image surface, the Nanowells page
+included. Then *Whole volume (3-D)* together with tracking and nanowell mode on volumes. Inside the second
+stage a combination whose rows have not landed yet is offered disabled with its reason and refused by the CLI;
+the stage does not close with such a refusal standing, except one a measurement forces (K4, K9, N5).
 
 **An oracle exists for the 2-D family, and it is strong.** A plate converted with *Keep all planes* and run
 with `--z_handling max` must produce the same CSVs, byte for byte, as the same plate converted with *Max
@@ -521,7 +523,7 @@ T4 runs for ND2 and CZI on synthetic files only, and D3 says so (§8 Q7: no inst
 
 ## 5. Order of work
 
-Three stages, each its own series of pull requests (§8 Q1, Q8). This file stays until the last row of the last
+Two stages, each its own series of pull requests (§8 Q1, Q8; §8a Q37). This file stays until the last row of the last
 stage closes.
 
 **Stage 1 — one image per stack, and looking through a stack.** The four 2-D values of *Measure on*, importers
@@ -534,22 +536,23 @@ that keep stacks, and Review's Z bar.
    (tracking) and **N1**, **N2**, **N6**, **G1**, **G4** (nanowell mode and its registration, on the locating
    image).
 4. **R** — Review reads stacks. R1–R3 first (the decode door, the state, the control), then one row per tab.
+   With them **N9** and **G3**: the Nanowells page and its registered views look through a stack (§8a Q38).
 5. **E** — the end-to-end rows on public data run alongside: E0, E1 and E4 can start at once, and the rest
    follow the rows they exercise. E7 belongs to stage 2.
 6. **T**, and **D1**, **D2** for what stage 1 changed.
 
-**Stage 2 — Whole volume (3-D)**, without tracking and without nanowell mode.
+**Stage 2 — Whole volume (3-D), with tracking and nanowell mode on volumes** (§8a Q37).
 
 7. **V** — V1b first: it needs no GPU, and every other row of V builds on it. Only V1 (Cellpose in 3-D) waits
    on M2. The linker of V1b serves StarDist, and the seeded watershed and the classical
    segmenter as one of their two paths (V1c, V1d).
 8. **E7** — the 3-D segmentation scored against the public reference stacks.
 
-**Stage 3 — tracking and nanowell mode with Whole volume.** Until this stage the two are disabled with their
-reasons when *Whole volume* is chosen (V10).
-
-9. **K1–K11**, **K15** — tracking of 3-D objects. K4 waits on M6 and K9 on M7.
-10. **N5**, **N7**, **N9**, **N10**, **N12**, **G2**, **G3** — nanowell mode as a volume.
+9. **K1–K11**, **K15** — tracking of 3-D objects, after V4. K4 waits on M6 and K9 on M7, which need a GPU
+   host and a display; the stage cannot close until both are measured.
+10. **N5**, **N7**, **N10**, **N12**, **G2** — nanowell mode as a volume. N5 waits on M10 (a GPU host).
+    Until the rows of 9 and 10 land, *Whole volume* is disabled with its reason while tracking or nanowell
+    mode is on (V10).
 11. **D3** — reconcile, move the deferred rows to §9, and delete this file.
 
 **Deferred — Each plane separately**: sections L and X, K12–K14, N3, N4, N8, N11, N13.
@@ -625,7 +628,7 @@ and row P3 owns it.
 | Best-focus tooltip | `For each field and timepoint, the sharpest plane of the segmentation channel. Fields and frames may sit at different depths.` |
 | Analyze layout readout | `Z stacks: 11 planes, 0.5 µm apart` / `Z stacks: max projection at import (11 planes)` |
 | Analyze folded summary | `Max projection · 11 planes` / `One plane · 6 of 11` / `Best-focus plane · planes 3 to 9` |
-| Analyze disabled reasons | `This input has no Z stacks.` · `This dataset was projected when it was converted.` Every engine is supported with every value (§8 Q6). Until stage 3 (§5), with an every-plane value chosen: `Whole volume and Each plane separately do not run with nanowell mode yet. Choose a projection or one plane.` and the same for `Track cells` |
+| Analyze disabled reasons | `This input has no Z stacks.` · `This dataset was projected when it was converted.` Every engine is supported with every value (§8 Q6). Until the tracking and nanowell rows of stage 2 land (§5), with *Whole volume* chosen (the wording names only the values offered): `Whole volume and Each plane separately do not run with nanowell mode yet. Choose a projection or one plane.` and the same for `Track cells` |
 | Analyze preflight | `Whole volume holds 11 planes per image in memory. Workers reduced from 8 to 3.` |
 | Z bar choice | label `Show`; options `As measured`, `One plane`, `Max projection`, `Mean projection` |
 | Z bar readout and tips | `6 / 11`; `Previous plane. Key: ,` and `Next plane. Key: .` |
@@ -805,8 +808,8 @@ tools' Z-plane options, and for the nanowell and tracking surfaces. §6.12–§6
 decisions. Its file and line references were read at `b36efe5` and are approximate to a few lines.
 
 **The user's answers Q14–Q31 came after this review, and several overrule it.** So do two changed answers:
-there is no planes limit (§8a Q13), and tracking and nanowell mode are refused with the every-plane values
-until stage 3 (§8 Q8), where the review had assumed both. Where they do, the text below
+there is no planes limit (§8a Q13), and tracking and nanowell mode with *Whole volume* are built in the same stage as it and refused only
+until their rows land (§8 Q8, §8a Q37), where the review had assumed both from the start. Where they do, the text below
 follows the answer and is marked †: it was adapted from the review's guidance, and was not itself reviewed.
 The overruled recommendations are: tracking each plane on its own (Q14 links the planes instead); nanowell
 counts shown per plane or as a mean only (Q16b counts linked cells); one meaning for the mean over planes (Q20
@@ -1168,7 +1171,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | V7 | Spatial in three dimensions, in physical units, with a 2-D / 3-D choice | `review/domain/spatial_compute.py`, `review/features/spatial/` | V3 | open |
 | V8 | The new columns reach the property pickers, Multivariate, size classes and the debris gate | `review/data/data_loading.py`, `review/core/channel_state_controller.py`, `review/features/qc/` | V3 | open |
 | V9 | smFISH counts in a volume run, two columns (§8a Q34): above-threshold voxels inside the 3-D label (today's rule in 3-D, which counts a spot once per plane it appears on), and 3-D spots (above-threshold voxels grouped into connected spots, each counted once). Each column's name and description say which it is, and neither is presented as comparable with a 2-D run's pixel count | `review/data/smfish_frames.py`, `review/features/smfish/` | V4, R9 | open |
-| V10 | The Analyze card offers *Whole volume (3-D)* (*Each plane separately* is deferred, §8 Q4b, and is not in the list), the *Planes* range, and the every-nth-plane row (§8a Q13), the choice between a 3-D watershed and plane linking for the classical segmenter and the seeded watershed (§8a Q32, Q33), the smFISH filter choice (§8a Q35), each opening on its 3-D option and falling back with the reason when no Z step is recorded (§8a Q36), with the memory, time and output-size cost stated in preflight before Run and the worker count reduced to fit. Until stage 3 (§5) *Whole volume* is disabled with its reason while nanowell mode or tracking is on, and the CLI refuses the combination; rows K and N lift the refusals | `analyze/`, `pipeline/cli_args.py` | V1b | open |
+| V10 | The Analyze card offers *Whole volume (3-D)* (*Each plane separately* is deferred, §8 Q4b, and is not in the list), the *Planes* range, and the every-nth-plane row (§8a Q13), the choice between a 3-D watershed and plane linking for the classical segmenter and the seeded watershed (§8a Q32, Q33), the smFISH filter choice (§8a Q35), each opening on its 3-D option and falling back with the reason when no Z step is recorded (§8a Q36), with the memory, time and output-size cost stated in preflight before Run and the worker count reduced to fit. Until the rows of K and N land, in this same stage (§8a Q37), *Whole volume* is disabled with its reason while nanowell mode or tracking is on, and the CLI refuses the combination; K4 and N7 lift the refusals | `analyze/`, `pipeline/cli_args.py` | V1b | open |
 | V11 | Auto-threshold samples a 3-D run correctly | `pipeline/auto_threshold.py` | V4, H4 | open |
 | V12 | Tracking in the all-planes modes surveyed and its rows written. Evidence: §3.6.1, read at `b36efe5`; the rows are section K | this file | — | done |
 | V13 | Nanowell mode in the all-planes modes surveyed and its rows written. Evidence: §3.6.2; the rows are section N | this file | — | done |
@@ -1337,7 +1340,7 @@ since been rewritten to match (row D0); where they still disagree with this tabl
 | Q5 | Wells whose multi-page input an earlier version measured at page 0 | **Keep the old numbers until Force is ticked** (on the form the choice reads *Redo it*), and say what they are | P1: such a well *is* reused. H2 and R12 mark it `measured on plane 1 (earlier version)` wherever the Z handling is shown, so the kept number is never mistaken for a projection (CLAUDE.md §7) |
 | Q6 | Engines for Whole volume | **Cellpose natively in 3-D; StarDist and the classical segmenter plane by plane, the plane masks linked into 3-D objects** | V1 splits: V1 (Cellpose) and V1b (linking), which needs its own accuracy evidence against `Fluo-N3DH-CHO`'s reference stacks (E7) |
 | Q7 | Real instrument files | **No. Public data only** | M4 is declined. M5 and the per-format oracle run on public samples (E4) and synthetic files; what no public file exercises is listed by D3 as untested on real data |
-| Q8 | The all-planes modes with tracking, nanowell mode, tile registration | **Refused at first, each with its reason; built afterwards.** (First answered "all three must work"; changed on a second asking) | V10 disables the every-plane values while nanowell mode or tracking is on. Sections K (tracking), N (nanowells) and G (tile registration) stay in this tracker as stage 3; K0, N1, N2, N6, G1 and G4 are needed for the 2-D values and belong to stage 1. V12–V14 were the surveys |
+| Q8 | The all-planes modes with tracking, nanowell mode, tile registration | **Refused at first, each with its reason; built afterwards.** (First answered "all three must work"; changed on a second asking) | V10 disables the every-plane values while nanowell mode or tracking is on. Sections K (tracking), N (nanowells) and G (tile registration) stay in this tracker, built in stage 2 with *Whole volume* since §8a Q37; K0, N1, N2, N6, G1 and G4 are needed for the 2-D values and belong to stage 1. V12–V14 were the surveys |
 | Q9 | A phase or brightfield channel under a projection | **Always its best-focus plane**, whatever *Measure on* says, except under *One plane* and the all-planes modes; the card says so | P2, P5 |
 | Q10 | The unit over which best focus is chosen | **Per field and timepoint**; the tooltip says fields and frames may sit at different depths | P2 |
 | Q11 | No public dataset is multi-field, multi-channel, Z and time lapse at once | **The two datasets found, plus a rendered synthetic plate for the combination.** (First answered "search further first"; changed on a second asking) | E8 is declined. T1's fixtures include a multi-well, multi-field, multi-channel Z time lapse with known answers |
@@ -1346,7 +1349,7 @@ since been rewritten to match (row D0); where they still disagree with this tabl
 ### What the answers add that the plan had not costed
 
 *Written when Q4b and Q8 were first answered. Since then the surveys it asks for were done (§3.6), Q8 was
-changed to stage 3, and* Each plane separately *was deferred; the first bullet describes that deferred mode.*
+changed to a later build (now stage 2, §8a Q37), and* Each plane separately *was deferred; the first bullet describes that deferred mode.*
 
 The answers to Q4b and Q8 are the two largest changes to this tracker, and neither was explored before it was
 written. The rows they add are stated; what they touch is partly known from §3 and partly not, and each of
@@ -1368,7 +1371,8 @@ these is surveyed (reproduced against the tree, CLAUDE.md §6.1) before its spec
 ## 8a. Questions raised after §8, and their answers
 
 None. Q12 and Q13 were raised by the answers of §8; Q14–Q31 by the surveys of §3.6 and the second design
-review (§6.11); Q32–Q36 by the user's questions about 3-D watershed and smFISH. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
+review (§6.11); Q32–Q36 by the user's questions about 3-D watershed and smFISH; Q37–Q39 by the audit made after *Each plane
+separately* was deferred. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
 
 | ID | Question | Answer | What it changes |
 |---|---|---|---|
@@ -1399,6 +1403,9 @@ review (§6.11); Q32–Q36 by the user's questions about 3-D watershed and smFIS
 | Q34 | smFISH counts in *Whole volume* | **Both columns**: above-threshold voxels, and 3-D spots | V9 |
 | Q35 | The smFISH LoG filter in *Whole volume* | **Both are offered**: one 3-D filter with the Z step, and today's 2-D filter per plane | V2; **the 3-D option is the default** |
 | Q36 | A 3-D option is the default and the dataset records no Z step | **Fall back and say so**: the form selects the per-plane option, disables the 3-D one with the reason, and the run record states which was used | V1c, V1d, V2, V10. The run is still refused without a Z step when the method is Cellpose, which has no per-plane path (§6); the *Z step (µm)* row already on the card lets the user enter one, which enables the 3-D options |
+| Q37 | Where tracking and nanowell mode with *Whole volume* are built, now that one every-plane mode remains | **In stage 2, with Whole volume**; there is no stage 3 | §5 has two stages. The stage waits on M6, M7 and M10 before it can close |
+| Q38 | The Z bar on the Nanowells page and its registered views (N9, G3), which need only stage-1 rows | **Stage 1** | §5 |
+| Q39 | Only Cellpose in 3-D waits on the GPU measurement M2; the shared volume path sits in V1b | **Kept** | V1, V1b, V2, V3, V10 |
 
 ## 9. Later work, not in this tracker
 

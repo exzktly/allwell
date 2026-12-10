@@ -228,3 +228,33 @@ def test_undo_for_another_window_leaves_the_one_in_the_subset(page, qtbot, monke
     wnc.remove_window_gate(page, "Window 2")
     assert _subset_windows(st) != [] and st.gate_windows
     assert said == ["“Window 2” is no longer in the Subset, so there is nothing to undo."]
+
+
+def test_a_selected_member_s_detail_keeps_the_undo_one_tap_away(page, qtbot):
+    """Design review D9: selecting a nanowell puts its detail in place of the window's page, and the undo went with
+    it. The detail of a nanowell the window keeps carries `In “Window 1”` and Remove from subset, which works there."""
+    st, drawn_box = _use_as_subset(page, qtbot)
+    members = page.widgets.get("_nw_gate_list")
+    members.itemClicked.emit(members.item(0))
+    row = page.widgets.get("_nw_gate_row")
+    detail = page.widgets.get("_nw_detail_pane")
+    assert svc.inspector(page).tabWidget("detail") is detail and detail.isAncestorOf(row) and row.isVisibleTo(detail)
+    assert page.widgets.get("_nw_gate_row_label").text() == "In “Window 1”"
+    qtbot.mouseClick(page.widgets.get("_nw_gate_row_btn"), Qt.LeftButton)
+    assert _subset_windows(st) == [] and list(st.windows.values()) == [drawn_box]
+    page.widgets.get("_nw_gate_row_refresh")()
+    assert not row.isVisibleTo(detail)
+
+
+def test_removing_the_window_in_the_subset_editor_draws_its_box_again(page, qtbot):
+    """Design review D9: the Subset editor's × and Apply (or choosing All nanowells) took the window out of the Subset
+    and left its box gone for good; it is drawn again, as Remove from subset draws it. The Subset's other conditions
+    are the editor's to keep or drop."""
+    from review.features.nanowell import controller as nwc
+    from review.features.nanowell import subset_compute as ss
+
+    st, drawn_box = _use_as_subset(page, qtbot)
+    others = tuple(c for c in st.subset.conditions if not ss.is_window(c.field))
+    nwc.set_subset(page, ss.Subset(others + (ss.Condition("n0", "ge", 1),), "all"))   # as the editor's Apply does
+    assert _subset_windows(st) == [] and list(st.windows.values()) == [drawn_box] and st.gate_windows == {}
+    assert "window" in __import__("review.features.nanowell.status_view", fromlist=["x"]).chip_texts(page)

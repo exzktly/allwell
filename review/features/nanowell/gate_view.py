@@ -21,7 +21,9 @@ Everything a person must know is on the page: a tooltip is never raised by a fin
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractItemView, QFrame, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QVBoxLayout, QWidget,
+)
 
 from review.features.nanowell import _window_controller as wnc
 from review.features.nanowell import controller as nwc
@@ -135,3 +137,38 @@ def build_gate_page(ctx, pages_holder: QWidget) -> QWidget:
     reg.register("_nw_gate_list", members)
     reg.register("_nw_gate_refresh", refresh)
     return page
+
+
+def build_gate_row(ctx, parent: QWidget) -> QWidget:
+    """The row at the top of a selected nanowell's detail while it is one a window in the Subset keeps: ``In “Window
+    1”`` and **Remove from subset**. Selecting a nanowell puts its detail in place of the window's page, and with it
+    the page's undo; this keeps the undo one tap away (design review D9). Hidden otherwise. Registers
+    ``_nw_gate_row``, ``_nw_gate_row_label``, ``_nw_gate_row_btn`` and ``_nw_gate_row_refresh``."""
+    row = QWidget(parent)
+    lay = QHBoxLayout(row)
+    lay.setContentsMargins(0, 0, 0, 0)
+    label = _label(row, text_roles.HELP, wrap=False)
+    remove = buttons.default(REMOVE_TEXT, row)
+    remove.setToolTip("Take this window out of the Subset: the other nanowells come back and its box is drawn again")
+    lay.addWidget(label)
+    lay.addStretch(1)
+    lay.addWidget(remove)
+    row.hide()
+
+    def refresh() -> None:
+        st = ctx.state.feature_slice("nanowell")
+        condition = gc.window_condition(st.subset) if st is not None else None
+        picked = {tuple(site) for site in (st.selected_sites or [])} if st is not None else set()
+        members = {tuple(site) for site in condition.sites} if condition is not None else set()
+        inside = bool(picked & members)
+        if inside:
+            label.setText(f"In “{gc.condition_name(condition)}”")
+        row.setVisible(inside)
+
+    remove.clicked.connect(lambda _=False: wnc.remove_window_gate(ctx))
+    reg = ctx.widgets
+    reg.register("_nw_gate_row", row)
+    reg.register("_nw_gate_row_label", label)
+    reg.register("_nw_gate_row_btn", remove)
+    reg.register("_nw_gate_row_refresh", refresh)
+    return row

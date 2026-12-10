@@ -953,7 +953,9 @@ first), because closing calls `giveBackAll` and the Detail tab would come back e
 `"dock-left"` / `"dock-right"` for a column (`_is_dock`), `False` / `True` for the bottom sheet and the right-hand
 panel. A pinned column follows the page as the foldable's does (`_sync_dock`), and its ✕ sets `_dock_wanted` false,
 so it stays closed until ⚙ Controls rather than until the next page change; while pinned the ✕ is named
-`HIDE_PINNED_NAME` (*Hide (stays pinned)*), and ⚙ Controls is checked exactly while the column shows. Upright there is no Pin; a pin saved
+`HIDE_PINNED_NAME` (*Hide (stays pinned)*), and ⚙ Controls is checked exactly while the column shows. The pressed
+pin is a checked `IconButton`, drawn under the theme with the accent edge and glyph on the selected fill, which a
+test measures in pixels. Upright there is no Pin; a pin saved
 sideways waits there and docks the next time the phone is turned. Tests: `test_phone_inspector_pin.py`. A page whose controls are not a `ControlBand`
 declares the block that holds them as `"controls"` (`widgets.form_registry`) and
 gives it a `setStacked`; `_current_band` takes a band with controls first and a
@@ -15154,7 +15156,14 @@ name -> `DistributionWindow`, saved as `gate_windows` beside `windows`, pruned t
 each time a window is used), and removing the condition puts that very box back in `windows` under its metric and
 axis, so the figure draws it, its chip returns and its Window page opens. A condition with no box kept (a page saved
 before the box was, a saved subset chosen by name) is still removed, and the page says no box will be drawn again.
-*Use as subset* also raises a toast, `“Window 1” is now the Subset`, whose **Undo** is the same removal for that one
+However the window leaves the Subset — the Subset editor's × and Apply, *All nanowells*, a saved subset or a preset
+chosen in its place — `controller.set_subset` draws its box again through `_window_controller.release_gate_boxes`,
+which puts each box the new Subset no longer holds back into an empty slot of `windows` and forgets it from
+`gate_windows`; the window controller's own changes pass `release_boxes=False`, since they place the boxes
+themselves (a box drawn while a window is applied replaces it, and is not joined by the old one). Selecting a
+nanowell puts its detail in place of the window's page, so the detail carries a row of its own while the nanowell is
+one the window keeps (`gate_view.build_gate_row`, refreshed by `_detail_tab`): `In “Window 1”` and the same
+**Remove from subset**. *Use as subset* also raises a toast, `“Window 1” is now the Subset`, whose **Undo** is the same removal for that one
 window (`remove_window_gate(ctx, only=name)`: a Subset that no longer holds it is left alone, and the status line says
 there is nothing to undo). Tests: `test_nanowell_window_gate_detail.py`, through the real page and buttons, at a desk
 and in a phone's sheet.

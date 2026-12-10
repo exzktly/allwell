@@ -30,7 +30,7 @@ from review.features.nanowell.anchor_queue_view import (
 )
 from review.features.nanowell.resolve_view import build_resolve_guide, refresh_resolve_guide
 from review.features.nanowell.exclude_view import build_exclude_controls
-from review.features.nanowell.gate_view import GATE_TITLE, build_gate_page
+from review.features.nanowell.gate_view import GATE_TITLE, build_gate_page, build_gate_row
 from review.domain import nanowell_rim_focus as rfc
 from review.features.nanowell import _section_controls
 from review.features.nanowell._section_controls import (  # noqa: E402,F401 — the texts, where the specs are
@@ -396,6 +396,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     reg.register("_nw_detail_canvas", detail_card.canvas)
     apply_plot_card_decorators(ctx, detail_card, "Nanowells", part="nanowell over time")
     detail_layout.addLayout(_detail_header(ctx, detail))
+    detail_layout.addWidget(build_gate_row(ctx, detail))
     detail_layout.addWidget(detail_card, 3)
     detail_layout.addWidget(_crops_header(ctx, detail))
     strip_card = PlotCard(detail, figsize=(_DETAIL_W, _STRIP_H), constrained=False, header=False)
@@ -597,6 +598,9 @@ def _detail_tab(ctx, detail: QWidget, card, gate_page: QWidget):
             return
         fresh = picked != opened_for[0]
         opened_for[0] = picked
+        row_refresh = ctx.widgets.get_or_none("_nw_gate_row_refresh")
+        if callable(row_refresh):
+            row_refresh()
         inspector_service.show_detail(ctx, detail, DETAIL_TITLE, anchor=card, fill=True, reveal=fresh)
 
     ctx.widgets.register("_nw_reveal_gate", lambda: show_gate(reveal=True))

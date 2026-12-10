@@ -195,3 +195,47 @@ def test_controls_reads_pressed_exactly_while_the_pinned_column_shows(qapp, app_
         finally:
             shell.set_on(False)
             _pump(qapp)
+
+
+def test_the_pressed_pin_is_drawn_in_the_accent_under_the_theme(qapp, app_sheet, settings):
+    """Design review D10: the reviewer saw the pin only unthemed and asked whether its pressed state reads as pressed.
+    Under the app's own style sheet the pressed pin is drawn with the accent edge and glyph and the selected fill, as
+    every checked icon button is; let out, none of it. Measured in pixels, the form the user sees it in."""
+    from PySide6.QtGui import QColor
+    from tests._screens import FakeScreen
+    from ui import theme
+
+    def accent_pixels(button) -> int:
+        image = button.grab().toImage()
+        accent = QColor(theme.Colors.accent)
+        near = 0
+        for y in range(image.height()):
+            for x in range(image.width()):
+                c = image.pixelColor(x, y)
+                near += (abs(c.red() - accent.red()) + abs(c.green() - accent.green())
+                         + abs(c.blue() - accent.blue())) < 40
+        return near
+
+    with FakeScreen(_SIDEWAYS):
+        win, shell, split, page, band = _docked_window(qapp)
+        _with_store(shell, settings)
+        qapp.setStyleSheet(theme.qss())
+        shell.set_on(True, restyle=False)
+        try:
+            shell.open_controls()
+            _pump(qapp)
+            pin = shell._wired_inspector.pin_button
+            loose = accent_pixels(pin)
+            pin.click()
+            _pump(qapp)
+            pin = shell._wired_inspector.pin_button
+            assert pin.isChecked()
+            pressed = accent_pixels(pin)
+            assert loose == 0 and pressed >= 2 * (pin.width() + pin.height()) // 2, (loose, pressed)
+            import os
+            out = os.environ.get("ALLWELL_PIN_SHOT")
+            if out:
+                shell._sheet.grab().save(out)
+        finally:
+            shell.set_on(False)
+            _pump(qapp)

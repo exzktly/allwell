@@ -5,8 +5,8 @@ cannot be a pixel of the image. Four small items do that:
 
 * :class:`IdPill` writes a cell's id in the text ink on a dark pill whose edge is the cell's outline ink, beside the cell, at
   a fixed screen size; :func:`place_pills` places a frame's pills so none covers another or another cell (rows U73, U75). The id is the signal; the pill's edge is the colour, so a colour is never the only one.
-* :class:`RingItem` marks a picked cell with a ring a couple of screen pixels outside its edge, leaving the cell's own pixels
-  untouched, so the cell that was picked is still seen.
+* :class:`RingItem` marks a picked cell with a double ring a couple of screen pixels outside its edge, leaving the cell's own
+  pixels untouched, so the cell that was picked is still seen; being double, it is told from a link-state outline by its shape.
 * :class:`DashedOutline` draws a lost cell's ghost, or the link a waiting override would cut, with a dashed cosmetic pen: a
   dash is as long on screen at 1:1 as at 12:1 (a dash measured in label pixels was a 26 px blob when zoomed in).
 * :func:`set_sampling` draws the outline images nearest-neighbour when the view magnifies them and smooth when it reduces
@@ -143,7 +143,13 @@ def place_pills(pills: dict, boxes: dict, frame: tuple[float, float], scale: flo
 
 
 class RingItem(QGraphicsPathItem):
-    """A ring around a region, :data:`standoff` screen pixels outside its edge, in *ink*: the region's own pixels stay visible."""
+    """A double ring around a region in *ink*: two lines of the cosmetic pen's width, the inner one :attr:`standoff` screen
+    pixels outside the region's edge and the outer one :attr:`spacing` screen pixels beyond it, so a pen's width of gap
+    separates them. The region's own pixels stay visible.
+
+    The ring is double so that its *shape* alone tells it from a link-state outline, which is always one band (row U85): the
+    accent of the pick is close in colour to the violet state's ink under deuteranopia, and a double line is something no
+    state outline draws. ``tests/test_tracking_pick_ring_shape.py`` measures it with colour ignored."""
 
     def __init__(self, ink: str, z: float) -> None:
         super().__init__()
@@ -153,6 +159,8 @@ class RingItem(QGraphicsPathItem):
         self._region = QPainterPath()
         self._scale = 1.0
         self.standoff = theme.Spacing.xs / 2
+        #: Screen pixels from the inner line's centre to the outer line's: twice the pen's width, so the gap is one width.
+        self.spacing = 2 * self.pen().widthF()
 
     def set_region(self, region: QPainterPath | None, scale: float) -> None:
         """Ring *region* (an image-space path; ``None`` clears it) for a view at *scale*."""
@@ -164,9 +172,12 @@ class RingItem(QGraphicsPathItem):
         if self._region.isEmpty():
             self.setPath(QPainterPath())
             return
-        stroker = QPainterPathStroker()
-        stroker.setWidth(2 * self.standoff / self._scale)
-        self.setPath(self._region.united(stroker.createStroke(self._region)))
+        path = QPainterPath()
+        for out in (self.standoff, self.standoff + self.spacing):
+            stroker = QPainterPathStroker()
+            stroker.setWidth(2 * out / self._scale)
+            path.addPath(self._region.united(stroker.createStroke(self._region)))
+        self.setPath(path)
 
     def is_empty(self) -> bool:
         return self._region.isEmpty()

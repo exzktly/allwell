@@ -17863,7 +17863,12 @@ and tritanopia. The guard pins the five values as a set (`test_the_link_inks_are
 boundary ink that stays red in Scatter's cell popup and Segmentation; no daughter is a red of its own, not `focused_cell`'s yellow, which
 Review's tracking pages draw the focused track in. The inks are held apart under every colour-vision simulation, from the editor's other
 inks (peek, ghost amber, pick accent, success) and from the focused yellow in every theme, with Linked a neutral and each problem ink
-saturated by CIELAB chroma (`tests/test_tracking_link_inks_are_colour_blind_safe.py`), and are never the only signal:
+saturated by CIELAB chroma (`tests/test_tracking_link_inks_are_colour_blind_safe.py`). The one exemption is the violet against the
+pick accent (`VIOLET_EXEMPT`): under deuteranopia they are CIEDE2000 1.4 (blue theme) and 4.5 (grey theme) apart, and a search
+of the RGB cube found no violet, nor any colour, that clears 18 from it and every other bar. A picked cell is told from a violet
+one by shape instead: every accent ring over a cell (`editor_items_view.RingItem`: the pinned or focused cell, the cells a tool
+picked, a relative in a side frame) is a double line, two pen widths with one width of gap, and every state outline one band,
+which `tests/test_tracking_pick_ring_shape.py` measures on the canvas with colour ignored. The inks are never the only signal:
 the legend the viewer and the editor share (`viewer_view.make_legend`) names each state, and the frame caption, the cards and the
 tooltips say it in words. A cell with no row in the links is drawn as no parent and no daughter under the same exemption
 (`editor_compute.unlinked_state`).
@@ -18254,7 +18259,7 @@ measured from their text (`editor_layout_view.caption_height`, `QFontMetrics.bou
 already set), so a long caption cannot leave the middle frame smaller after it is gone. The pictures sit on `Colors.canvas` with a one-pixel
 `Colors.hairline` edge (`editor_items_view.ImageEdge`); they are drawn nearest-neighbour while the view magnifies them and smooth while it reduces them
 (`overlay_compute.magnified`), so an outline edge is a hard edge at 1:1 and a thin line survives zooming out. Picked cells are ringed outside their own edge
-(`RingItem`) and every id is a pill (`IdPill`), both in screen pixels. A pill goes *beside* its cell, never over it
+by a double line (`RingItem`) and every id is a pill (`IdPill`), both in screen pixels. A pill goes *beside* its cell, never over it
 (`overlay_compute.place_tags` through `editor_items_view.place_pills`): of the spots right, left, above, below and right or left at the cell's bottom, the
 first over no other pill and over no other cell, moved inside the frame so a cell on the frame's edge keeps its pill on the picture; a pill with no such spot
 gives way and is not drawn, except the picked and hovered cells', which are placed first and always kept. The pills are placed again at every zoom, since

@@ -13,7 +13,9 @@ over a frame (the peek white, the ghost's amber, the pick accent, the success gr
 which ``track_no_daughter`` used to share, in every theme; so is the division's magenta, which has the narrowest room of the
 five. :data:`DIVISION_CONTRAST` holds it at WCAG's 4.5:1 on black (row U83: it measures 4.52, CIEDE2000 18.2 at its worst; the
 plum it replaced was 3.12:1 and the magenta after that 3.44:1). A magenta that light fits only beside a light Linked grey and a
-violet off the saturated #B040FF, so :func:`test_the_link_inks_are_the_measured_palette` pins the three together.
+violet off the saturated #B040FF, so :func:`test_the_link_inks_are_the_measured_palette` pins the three together. The violet
+is held to the strip's inks too, all but the pick accent (:data:`VIOLET_EXEMPT`, row U85): a picked cell is told from it by
+the ring's shape, which ``tests/test_tracking_pick_ring_shape.py`` measures.
 """
 
 from __future__ import annotations
@@ -102,6 +104,37 @@ def test_linked_and_no_daughter_stand_apart_from_the_editor_s_other_inks_and_the
         assert apart >= MIN_FROM_STRIP, f"{name}: {ink} is only CIEDE2000 {apart:.1f} from {other} under {vision}"
     finally:
         theme.apply_theme("blue")
+
+
+#: The strip's inks the violet is not held to, each with its reason (row U85). The pick accent is close to the violet under
+#: deuteranopia (CIEDE2000 1.4 from the blue theme's, 4.5 from the grey theme's) and no violet clears 18 from it while keeping
+#: every other bar (the row's search of the RGB cube found none; the best, #6C00F9, reached 13.7). What keeps a picked cell
+#: and a violet cell apart is the ring's shape: every accent ring over a cell is a double line and every state outline one
+#: band, measured with colour ignored by ``tests/test_tracking_pick_ring_shape.py``.
+VIOLET_EXEMPT = {"accent": "the pick ring is told from a state outline by its shape (tests/test_tracking_pick_ring_shape.py)"}
+
+
+@pytest.mark.parametrize("name", theme.available_themes())
+def test_the_violet_stands_apart_from_the_editor_s_other_inks_but_the_pick_accent(name):
+    theme.apply_theme(name)
+    try:
+        held = tuple(s for s in STRIP if s not in VIOLET_EXEMPT)
+        apart, other, vision = _worst(_hex("track_no_parent_no_daughter"), held)
+        assert apart >= MIN_FROM_STRIP, f"{name}: track_no_parent_no_daughter is only CIEDE2000 {apart:.1f} from {other} under {vision}"
+    finally:
+        theme.apply_theme("blue")
+
+
+def test_the_violet_s_exemption_still_describes_a_real_closeness():
+    """The exemption is live: were the violet 18 from the accent in every theme, it would be hiding nothing and should go."""
+    worst = []
+    for name in theme.available_themes():
+        theme.apply_theme(name)
+        try:
+            worst.append(_worst(_hex("track_no_parent_no_daughter"), tuple(VIOLET_EXEMPT))[0])
+        finally:
+            theme.apply_theme("blue")
+    assert min(worst) < MIN_FROM_STRIP, worst
 
 
 def test_no_daughter_and_the_focused_cell_are_different_colours_and_linked_is_not_the_app_s_cell_outline():

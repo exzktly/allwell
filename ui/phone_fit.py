@@ -158,15 +158,22 @@ def _in_one_line_row(w: QWidget, content: QWidget) -> bool:
     return False
 
 
-def _overflowing_rows(content: QWidget, width: int) -> list[QWidget]:
-    """Horizontal rows wider than their room, outermost first."""
+def _overflowing_rows(content: QWidget, width: int, *, column_only: bool = False) -> list[QWidget]:
+    """Horizontal rows wider than their room, outermost first; with *column_only*, only those wider than a capped
+    column they sit in (:func:`_column_room`)."""
     rows = []
     for w in [content, *content.findChildren(QWidget)]:
         lay = w.layout()
         if (isinstance(lay, QBoxLayout) and lay.direction() == QBoxLayout.LeftToRight
                 and w.isVisibleTo(content) and lay.count() > 1 and not w.property(_ONE_LINE)
-                and not _in_one_line_row(w, content) and _min_width(w) > _room(w, content, width)):
-            rows.append(w)
+                and not _in_one_line_row(w, content)):
+            if column_only:
+                column = _column_room(w, content)
+                over = column is not None and _min_width(w) > column
+            else:
+                over = _min_width(w) > _room(w, content, width)
+            if over:
+                rows.append(w)
     # Outermost first: a row inside another overflowing row may fit once its
     # parent is stacked, and then needs no change of its own.
     return [r for r in rows if not any(o is not r and o.isAncestorOf(r) for o in rows)]
@@ -375,12 +382,19 @@ def fit_content(content: QWidget, width: int, *, max_passes: int = 40) -> bool:
         _activate(content)
     for _ in range(max_passes):
         _activate(content)
-        # Fitting the page is not enough while a row overflows the capped column it sits in (a Datasets tool page's
-        # 720 px column on the Duo held sideways, 1335 px wide): OME-TIFF's Sweep row was laid out 19 px under its least
-        # with the page judged to fit. :func:`_room` measures a row against its
-        # column, so the rows below are the ones that overflow either.
-        if _min_width(content) <= width and not _overflowing_rows(content, width):
-            return True
+        if _min_width(content) <= width:
+            # Fitting the page is not enough while a row overflows the capped column it sits in (a Datasets tool
+            # page's 720 px column on the Duo held sideways, 1335 px wide): OME-TIFF's Sweep row was laid out 19 px
+            # under its least with the page judged to fit. Only those rows: against the page, :func:`_room`'s equal
+            # right margin is an estimate, and stacking every row it flags in a page that fits put Test Detection's
+            # flow one control per line and laid Sample Map's colour buttons over their labels.
+            rows = _overflowing_rows(content, width, column_only=True)
+            if not rows:
+                return True
+            for row in rows:
+                row.layout().setDirection(QBoxLayout.TopToBottom)
+                row.setProperty(_P_STACKED, True)
+            continue
         if _own_phone_form(content, width):
             continue
         rows = _overflowing_rows(content, width)

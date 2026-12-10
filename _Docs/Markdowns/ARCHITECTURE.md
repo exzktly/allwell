@@ -535,7 +535,7 @@ narrower than the content leaves it (`_column_room`): a Datasets tool page is a
 column of `Metrics.tool_page_w` inside a page that may be far wider, and a
 converter's dashboard 759 px wide sat in that 720 px column on a 1280 px tablet,
 judged to fit. Such a widget takes its own phone form before anything else, even
-when the content as a whole fits the page (`_own_phone_form_in_columns`), and the fit does not stop at a content that fits the page while any row still overflows its room: Convert OME-TIFF's Sweep row was laid out under its least in its 720 px column on the Duo held sideways, the 1335 px page judged to fit. Last, when none of that made the content fit, a
+when the content as a whole fits the page (`_own_phone_form_in_columns`), and the fit does not stop at a content that fits the page while a row is still wider than a capped column it sits in: Convert OME-TIFF's Sweep row was laid out under its least in its 720 px column on the Duo held sideways, the 1335 px page judged to fit. Only those rows are stacked then (`_overflowing_rows(..., column_only=True)`): measured against the page, a row's room assumes a right margin equal to its left offset, an estimate, and stacking every row it flagged in a page that already fitted put Test Detection's controls one per line and laid Sample Map's colour buttons over their labels. Last, when none of that made the content fit, a
 horizontal row that is a layout nested in a widget's layout rather than a widget
 of its own is turned top-to-bottom, outermost first (`_stack_inner_rows`) — a
 dialog's row of buttons and spin boxes is usually built that way (*Windows of

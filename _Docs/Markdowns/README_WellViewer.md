@@ -2528,6 +2528,19 @@ folder it belongs to. Hover over a row for the full paths on the server and on
 your computer. Folders made by an older version of All-Well have no label, so
 their project shows as "—".
 
+**Measure what a server's GPU does with Z stacks — Manage… → Z-stack measurements….** Select a server and press
+**Z-stack measurements…**. The window lists four measurements, each ticked: Cellpose on a stack in 3-D (M2),
+Trackastra on volumes over time (M6), the cost of one nanowell well as volumes (M8), and Cellpose on label-free
+phase crops as volumes (M10). Press **Run**. All-Well sends one small script to the server and starts it the way
+it starts a run, through the server's scheduler command and in the Cellpose environment, so it lands on the kind
+of node a run gets. The log shows what the server prints, and when it ends each case has one line: whether it
+ran, how long it took, the GPU and host memory it held, and its score where there is a reference. A case the
+library refuses is listed with what the library said; that is a result, not a fault. **Copy results** and
+**Save results…** give the whole record as JSON. The first run downloads a public test stack (104 MB) to the
+server's staging folder; where the server cannot download it, rendered stacks are used and each line says so.
+Tick **Quick check** first to see in a minute or two that the launch, the environment and the GPU work; its times
+are not a plate's. Closing the window while it runs cancels the job and gives the node back.
+
 **It only ever deletes All-Well's own run and dataset folders, and only yours.**
 Every deletion is checked twice, once in All-Well and again on the server at the
 moment it happens. All-Well acts only inside the `runs/` and `datasets/` folders
@@ -12178,7 +12191,7 @@ Reset view and Reset analysis — are under **⋯ → Dataset tools…**, a full
 list. The two resets ask first and do nothing until you confirm, so a stray tap
 cannot discard work. **⋯ → Manage remote servers…** opens the server list: each server a row with its
 name and, beneath it, its address; tap one to show its commands (Edit, Test, Bootstrap,
-Storage, Delete) and its granted node under the list. **Storage…** lists the server's
+Storage, Z-stack measurements, Delete) and its granted node under the list. **Storage…** lists the server's
 folders the same way — the project, then its kind, size and expiry — with *Keep
 forever*, *Expire in N days*, *Use host rule* and *Delete* shown once a folder is
 chosen; with room for it (a desk, or a wide window) it is a table of every column. The

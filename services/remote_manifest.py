@@ -158,6 +158,10 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # under out/tracks/ and the key that says whether they are current. The tracking step runs on the host and
     # writes through it, so the host needs the module beside pipeline/tracking.py.
     "pipeline/track_tables.py",
+    # The Z-stack GPU measurements (services/zstack_measure.py). The pipeline never imports it: Manage remote
+    # servers sends this one file to the host by itself and runs it there. It is listed so that its source ships
+    # in a packaged app, which reads it from here to send it, and because the manifest mirrors ``pipeline/``.
+    "pipeline/zstack_measure.py",
     # The tracking step itself: reads a well's label and raw stacks, corrects drift and links. The pipeline starts
     # it as `python -m pipeline.tracking` on the host.
     "pipeline/tracking.py",

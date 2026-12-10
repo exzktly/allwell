@@ -452,6 +452,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_remote_config.py": "Tests for services/remote_config.py",
     "test_remote_config_writer.py": "Tests for services.remote_config.write_remote / delete_remote",
     "test_remote_dialog.py": "Smoke tests for analyze.remote_dialog (v5.1.0)",
+    "test_zstack_measure.py": "The Z-stack GPU measurements: the script, its launch on a remote host, and the window in Manage remote servers",
     "test_remote_dialog_defects.py": "Audit U4, U5, U9, U10, U11, U14, U15, U16 — the Manage Remotes dialogs",
     "test_remote_dialogs_follow_the_design_language.py": "The Manage Remote Servers dialogs and the windows under them: title, cards, one primary, the foot (#1375)",
     "test_remote_env_readiness.py": "A remote env is ready when the bootstrap's install did not fail and the pipeline's modules import",

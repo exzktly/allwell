@@ -5,8 +5,9 @@ lives here, one row per item, and nowhere else. It is deleted by the pull reques
 that pull request says so in its body.
 
 **What this file is today.** The exploration, two design reviews and the user's decisions are done, and the
-rows are written. The row *specifications* (§10) are not: they are to be expanded, one per row, before any row
-is handed to an implementer. Nothing has been implemented. The work is in two stages (§5), and the sixth
+rows are written. One piece of code exists: the tool that runs the GPU measurements of §4 from Manage remote
+servers. The row *specifications* (§10) are not: they are to be expanded, one per row, before any row
+is handed to an implementer. None of the rows of §7 has been implemented. The work is in two stages (§5), and the sixth
 Z handling, *Each plane separately*, is deferred. §2 is the design as decided; §6 is the design
 guidance; §8 and §8a are the user's decisions, and they rule wherever another section disagrees.
 
@@ -447,18 +448,29 @@ Z-plane counterpart or the reason it has none. No Datasets tool has a Z option o
 
 ## 4. Measurements owed before the rows that depend on them
 
+**How the GPU measurements are run.** M2, M6, M8 and M10 are run from the app: *Manage remote servers* ▸ select
+the server ▸ **Z-stack measurements…** ▸ **Run** (`analyze/zstack_measure_dialog.py`,
+`services/zstack_measure.py`, `pipeline/zstack_measure.py`). The script is sent to the server and launched as a
+run is, through the scheduler command and in the Cellpose environment. **Quick check** first shows that the launch
+works; the full run is the measurement. **Copy results** or **Save results…** gives the record as JSON, and that
+record is what closes each of these rows: its numbers are written into the row here. M2 and M6 use
+`Fluo-N3DH-CHO` (§4a) when the server can download and decode it and rendered volumes when it cannot; M8 and M10
+use rendered volumes, so M10 says whether the 3-D path works on a phase-like image and not how accurate it is on
+a plate. The tool has been tested here against stand-ins only: this container has no GPU, no Cellpose and no
+server, so its first run on a real server is itself unproven. M7 needs a display and is not part of it.
+
 | ID | Question | Why it decides something | Needs |
 |---|---|---|---|
 | M1 | How long does Review take to show one plane of an 11 × 2048² 16-bit stack stored as a deflated zip member, and how much memory does it hold? | A zip member cannot be seeked when deflated, so one plane costs the whole member. If that is seconds, either stack members are written `ZIP_STORED` (pages become seekable through the archive) or Review caches a decoded stack under a memory budget (`review/data/memory_budget.py`). Decides S1's writer and R1's cache | this container |
-| M2 | Does the pinned Cellpose segment a `(Z, Y, X)` stack with `do_3D=True` on the remote host's GPU, how long does a field take, and how much GPU and host memory? What does it do with a bare 3-D array and no flag? | Decides whether Cellpose in 3-D (V1) is viable at plate scale and what its worker cap is. The other engines' volume paths (V1b–V1d) do not wait on it | a GPU host with the `allwell-cellpose` environment |
+| M2 | Does the pinned Cellpose segment a `(Z, Y, X)` stack with `do_3D=True` on the remote host's GPU, how long does a field take, and how much GPU and host memory? What does it do with a bare 3-D array and no flag? | Decides whether Cellpose in 3-D (V1) is viable at plate scale and what its worker cap is. The other engines' volume paths (V1b–V1d) do not wait on it | a GPU host with the `allwell-cellpose` environment; run from *Z-stack measurements…* (above) |
 | M3 | Peak memory of one pipeline worker loading an 11-plane group with a streamed projection, against today's 2-D group | Confirms the 2-D modes need no change to `plan_parallelism` | this container |
 | M4 | *Declined (§8 Q3, Q7).* Size on disk of one real plate kept as stacks against projected: the default is decided, and no real plate will be supplied. The converter's readout states the multiplier from the plane count | — | — |
 | M5 | Do public ND2, CZI and OME sample files carry a usable Z step, and is depth ragged across channels or positions? | Decides S4 and whether best-focus and volumetric can use physical units | the public samples of E4; no instrument file will be supplied (§8 Q7) |
-| M6 | Does Trackastra 0.5.3 `track()` accept `(T, Z, Y, X)`, with which model, and at what time and memory on `Fluo-N3DH-CHO`? | Decides whether K4 links in 3-D or refuses, and the memory cap of K1 | the tracking environment, ideally a GPU host |
+| M6 | Does Trackastra 0.5.3 `track()` accept `(T, Z, Y, X)`, with which model, and at what time and memory on `Fluo-N3DH-CHO`? | Decides whether K4 links in 3-D or refuses, and the memory cap of K1 | the tracking environment, ideally a GPU host; run from *Z-stack measurements…* (above) |
 | M7 | Does the verified Motile Tracker import a 4-D segmentation with a Z scale, export it, and round-trip the node-id labels? | Decides whether K9 is a round trip or a refusal | a host with a display |
-| M8 | Segmentation time and GPU memory of one nanowell well in a *Whole volume* run (planes × about 30 tiles × the crop batches) | Decides N2's constants and what N7's preflight says | a GPU host |
+| M8 | Segmentation time and GPU memory of one nanowell well in a *Whole volume* run (planes × about 30 tiles × the crop batches) | Decides N2's constants and what N7's preflight says | a GPU host; run from *Z-stack measurements…* (above) |
 | M9 | How much the nanowell template varies from plane to plane | §8a Q16a chose a template per plane; this measures what that costs (N4). Deferred with N4 | this container, on rendered stacks |
-| M10 | Accuracy of 3-D Cellpose on label-free phase crops of a nanowell | Decides whether N5 can offer *Whole volume* on phase at all | a GPU host |
+| M10 | Accuracy of 3-D Cellpose on label-free phase crops of a nanowell | Decides whether N5 can offer *Whole volume* on phase at all | a GPU host; run from *Z-stack measurements…* (above) |
 | M11 | Registering each plane of one stack on its own: do the per-pair offsets agree across planes to well under a pitch? | Confirms that one registration on the geometry image serves every plane (G1, G2) | this container |
 | M12 | With a best-focus plane chosen per tile, how often neighbouring tiles differ in plane, and whether the registration's content decisions degrade | Informs §8a Q15 | this container |
 
@@ -553,7 +565,7 @@ that keep stacks, and Review's Z bar.
 10. **N5**, **N7**, **N10**, **N12**, **G2** — nanowell mode as a volume. N5 waits on M10 (a GPU host).
     Until the rows of 9 and 10 land, *Whole volume* is disabled with its reason while tracking or nanowell
     mode is on (V10).
-11. **D3** — reconcile, move the deferred rows to §9, and delete this file.
+11. **D4**, then **D3** — reconcile, move the deferred rows to §9, and delete this file.
 
 **Deferred — Each plane separately**: sections L and X, K12–K14, N3, N4, N8, N11, N13.
 
@@ -1321,6 +1333,7 @@ per-plane dataset shows the shared focus plane as a filter. The controls of X4�
 | D0 | §2 and §6 of this file agree with §8 and §8a. Evidence (a document row, so no test): §2 rewritten; §6.1–§6.10 corrected in place; the second design review is §6.11–§6.18, with the text adapted after Q14–Q31 marked †. As first written: the six modes, the reused page-0 wells, the phase channel, what the Z bar and the *As measured* rules mean in the two all-planes modes; the design review is repeated for those two modes, which it was told were cut | this file | — | done |
 | D1 | ARCHITECTURE.md describes Z as it now is: the module tree, §6.1, §6.2a–c, §6b, the sidecar and persistence sections, the Review data layer | `_Docs/Markdowns/ARCHITECTURE.md` | all | open |
 | D2 | The manual: Data, Filename schema, Image correction, each converter, Playground, each image tab, CSV output format | `_Docs/Markdowns/README_WellViewer.md`, `ui/help_topics.py` | all | open |
+| D4 | The measurement tool is removed once M2, M6, M8 and M10 are recorded here: the script, the launcher, the window, the button and its spec, the manifest line, the test file and its roster entry, and the paragraphs in ARCHITECTURE.md and the manual. (Decline this row to keep the tool) | `pipeline/zstack_measure.py`, `services/zstack_measure.py`, `analyze/zstack_measure_dialog.py`, `analyze/dialog_controls.py`, `analyze/remote_dialog.py`, `services/remote_manifest.py`, `tests/` | M2, M6, M8, M10 | open |
 | D3 | Reconcile every finding of §3 against the tree, move the deferred rows to §9 with their decisions, then delete this file | this file | all | open |
 
 ## 8. Decisions made with the user

@@ -2755,7 +2755,10 @@ def _apply_grouping_notice(ctx, fig) -> None:
         for text in list(getattr(fig, "texts", []) or []):
             if getattr(text, _NOTICE_TAG, False):
                 text.remove()
-        message = group_by_shortfall(ctx)
+        from review.data.mask_source import edit_notice
+
+        # The Group-by sentence, then what the saved track-editor mask edits did to the cells (tracker row M3).
+        message = "\n".join(m for m in (group_by_shortfall(ctx), edit_notice(ctx)) if m)
         if not message:
             return
         artist = fig.text(

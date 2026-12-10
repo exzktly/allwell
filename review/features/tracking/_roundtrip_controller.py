@@ -25,8 +25,12 @@ from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QTime
 
 from pipeline import track_tables as tt
 from review.data import track_join, track_store
-from review.features.tracking import bundle_compute, collect, controller
-from review.features.tracking._return_controller import ReturnOffer
+from review.features.tracking import _viewer_phone, bundle_compute, collect, controller, roundtrip_compute
+from review.features.tracking._return_controller import ReturnOffer, current_edit_ids
+from review.features.tracking._editor_choice import (  # noqa: F401 -- the names the page and its tests read from here
+    ALL_WELL, DEFAULT_EDITOR, EDITOR_KEY, EDITOR_NAMES, MOTILE, editor_preference, set_editor_preference,
+)
+from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 from review.features.tracking._motile_env import (
     SETTING_KEY, MotileCheck, check_motile_python, child_environment, launcher_path,
 )
@@ -36,6 +40,10 @@ log = logging.getLogger(__name__)
 
 #: The button's tooltip while nothing disables it.
 BUTTON_TIP = "Send one field's tracks to Motile Tracker to correct them there, and bring the corrections back."
+
+#: The button's tooltip while the in-app editor leads and nothing disables it.
+EDITOR_TIP = "Correct one field's tracks in All-Well, or in Motile Tracker from the menu."
+
 
 #: A field with tracks that a correction can be about: a record-failed or skipped field has none.
 _FIELDS_WITH_TRACKS = ("tracked", "unverified", "stale")
@@ -109,9 +117,7 @@ def pick_target(ctx) -> Target | None:
 
 def field_ops(tracks: track_store.WellTracks, fov: str) -> list[dict]:
     """The saved operations that name a cell (``cell``, ``parent`` or ``child``) of field *fov* (raw token), in file order."""
-    return [op for op in tracks.ops
-            if any(isinstance(c, (list, tuple)) and c and str(c[0]) == fov
-                   for c in (op.get(key) for key in ("cell", "parent", "child")))]
+    return roundtrip_compute.field_track_ops(tracks.ops, fov)
 
 
 def field_op_ids(target: Target) -> list[str]:
@@ -119,8 +125,28 @@ def field_op_ids(target: Target) -> list[str]:
     return [op["id"] for op in field_ops(target.tracks, target.fov) if isinstance(op.get("id"), str) and op["id"]]
 
 
-def _corrections(n: int) -> str:
-    return f"{n} correction" + ("" if n == 1 else "s")
+def field_mask_op_ids(ctx, well: str, fov: str) -> list[str]:
+    """The ids of the saved *outline* (mask) operations of field *fov* of *well*, in file order, read from the file itself
+    (a stale or refused operation is still saved and is discarded with the rest); an operation with no id cannot be
+    withdrawn and is left out. The field is compared normalised (``1`` is ``001``), as ``roundtrip_compute.edit_ids``
+    does. Raises ``EditsFormatTooNew``, ``EditsUnreadable`` or ``OSError`` for a file that cannot be read."""
+    from domain.image_identity import normalize_fov
+    from review.persistence.mask_edits import read_mask_edits
+
+    return [op["id"] for op in read_mask_edits(Path(ctx.state.dataset.data_dir), well)
+            if isinstance(op.get("id"), str) and op["id"] and isinstance(op.get("fov"), str)
+            and normalize_fov(op["fov"]) == normalize_fov(fov)]
+
+
+def _corrections(n: int, kind: str = "") -> str:
+    return f"{n} {kind + ' ' if kind else ''}correction" + ("" if n == 1 else "s")
+
+
+def discard_question(where: str, tracks: int, outlines: int) -> str:
+    """The sentence *Discard corrections* asks before it removes anything: both counts, the field, and that it is final."""
+    return (f"Discard the corrections of {where}?\n\n"
+            f"This removes {_corrections(tracks, 'track')} and {_corrections(outlines, 'outline')} of this field. "
+            "Other fields are not touched, and what is removed cannot be brought back except by correcting the field again.")
 
 
 def bundle_sources(ctx, well: str) -> tuple[Path | None, Path | None]:
@@ -178,9 +204,14 @@ def disabled_reason(ctx, target: Target | None, check: MotileCheck | None,
                     session: tuple[str, str, str] | None = None, *, closing: bool = False) -> str | None:
     """Why the send action is disabled, first match wins; ``None`` when it may be pressed.
 
+    Phone layout comes first, with the in-app editor's own reason (``_viewer_phone.editing_reason``, decision D12 and
+    row U84): correcting a field in Motile Tracker is editing too, and no field or check changes that it needs the desk.
     *session* is ``(state, well, fov)`` of the round trip's session, which sentences 5 and 6 name; the node-id
     sentence comes before them and the check's after. *closing* is whether an earlier process still runs.
     """
+    desk_only = _viewer_phone.editing_reason()
+    if desk_only is not None:
+        return desk_only
     if target is None:
         return "There are no tracks to correct in the selected wells."
     where = f"{target.well} · field {target.fov}"
@@ -215,7 +246,7 @@ class RoundTrip(QObject):
 
     status_changed = Signal()
 
-    def __init__(self, ctx, parent=None) -> None:
+    def __init__(self, ctx, editor_opener, parent=None) -> None:
         super().__init__(parent)
         self.ctx = ctx
         #: The last result of :func:`check_motile_python`; ``None`` while it runs or before it has.
@@ -224,6 +255,10 @@ class RoundTrip(QObject):
         self.state = "idle"
         self.launcher: Path | None = None
         self.process_factory = QProcess
+        #: What *Correct in All-Well…* calls with ``(well, fov)``: the in-app editor's opener, handed in by
+        #: :func:`build_correct_button` (the one place a ``RoundTrip`` is built), so it is always set. A test may
+        #: assign a recording stand-in after the page is built.
+        self.editor_opener = editor_opener
         #: The field the session is about and its bundle folder; ``None`` while ``idle``.
         self.well: str | None = None
         self.fov: str | None = None
@@ -342,8 +377,9 @@ class RoundTrip(QObject):
         """Set the button's tooltip when it is about to be shown, so it states why sending is disabled as of now."""
         if obj is self.button and event.type() == QEvent.ToolTip:
             self.ensure_check()
-            reason = disabled_reason(self.ctx, pick_target(self.ctx), self.check, self._session(), closing=self._closing())
-            self.button.setToolTip(reason or BUTTON_TIP)
+            target = pick_target(self.ctx)
+            reason = disabled_reason(self.ctx, target, self.check, self._session(), closing=self._closing())
+            self.button.setToolTip(self._button_tip(editor_preference(), self._editor_reason(target), reason))
         return False
 
     def _about_to_show(self) -> None:
@@ -361,11 +397,24 @@ class RoundTrip(QObject):
         self.menu.clear()
         label = (f"Correct {target.well} · field {target.fov} in Motile Tracker" if target
                  else "Correct tracks in Motile Tracker")
-        send = owned_action(self.menu, label)
-        send.setEnabled(reason is None)
-        send.setToolTip(reason or "")
-        if target is not None:
-            send.triggered.connect(lambda _=False, t=target: self.send_field(t.well, t.fov))
+        editor_label = (f"Correct {target.well} · field {target.fov} in All-Well…" if target
+                        else "Correct tracks in All-Well…")
+        editor_reason = self._editor_reason(target)
+        preferred = editor_preference()
+        # The preferred editor's action leads the menu and its reason is the button's tooltip; the other follows it.
+        for which in ((ALL_WELL, MOTILE) if preferred == ALL_WELL else (MOTILE, ALL_WELL)):
+            if which == ALL_WELL:
+                action = owned_action(self.menu, editor_label)
+                action.setEnabled(editor_reason is None)
+                action.setToolTip(editor_reason or "")
+                if target is not None:
+                    action.triggered.connect(lambda _=False, t=target: self.open_editor(t.well, t.fov))
+            else:
+                action = owned_action(self.menu, label)
+                action.setEnabled(reason is None)
+                action.setToolTip(reason or "")
+                if target is not None:
+                    action.triggered.connect(lambda _=False, t=target: self.send_field(t.well, t.fov))
         if self.state in _SESSION_OPEN:
             owned_action(self.menu, "Cancel the Motile Tracker session").triggered.connect(
                 lambda _=False: self.cancel_session())
@@ -373,23 +422,76 @@ class RoundTrip(QObject):
         # bundle's base, and a withdrawal underneath would change what "unchanged" means
         in_session = (self.state in (*_SESSION_OPEN, "returned") and target is not None
                       and (self.well, self.fov) == (target.well, target.fov))
-        discardable = field_op_ids(target) if target is not None and not in_session else []
+        discardable = bool(target is not None and not in_session and (field_op_ids(target) or self._mask_ids(target)))
         if discardable:
             owned_action(self.menu, f"Discard corrections of {target.well} · field {target.fov}").triggered.connect(
-                lambda _=False, t=target, ids=discardable: self.discard_corrections(t.well, t.fov, ids))
+                lambda _=False, t=target: self.ask_discard(t.well, t.fov))
         owned_action(self.menu, "Set Motile Tracker location…").triggered.connect(lambda _=False: self.choose_location())
-        self.button.setToolTip(reason or BUTTON_TIP)
+        self.button.setToolTip(self._button_tip(preferred, editor_reason, reason))
 
-    def discard_corrections(self, well: str, fov: str, ids: list[str]) -> None:
-        """The menu's *Discard corrections* slot: withdraw these operations through the one write path and say what went.
+    def _editor_reason(self, target) -> str | None:
+        """Why *Correct in All-Well…* is disabled; ``None`` when it may be pressed. Phone layout (decision D12) comes first:
+        no field being chosen or editor attached changes that the editor is for the desk."""
+        desk_only = _viewer_phone.editing_reason()
+        if desk_only is not None:
+            return desk_only
+        return None if target is not None else "There are no tracks to correct in the selected wells."
 
-        It asks nothing first (a modal question cannot be driven in a test, CLAUDE.md section 4). The sentence counts the
-        ids that are no longer in the store's operations, not the ids asked for, says so when some remain, and says when an
+    @staticmethod
+    def _button_tip(preferred: str, editor_reason: str | None, motile_reason: str | None) -> str:
+        """The button's tooltip: the reason its leading action is disabled, else what the button does."""
+        if preferred == ALL_WELL:
+            return editor_reason or EDITOR_TIP
+        return motile_reason or BUTTON_TIP
+
+    def open_editor(self, well: str, fov: str) -> None:
+        """The slot of *Correct in All-Well…*: hand the field to the in-app editor."""
+        self.editor_opener(well, fov)
+
+    def _mask_ids(self, target) -> list[str]:
+        """The field's saved outline operations for the menu: ``[]`` for a file that cannot be read (said when pressed)."""
+        try:
+            return field_mask_op_ids(self.ctx, target.well, target.fov)
+        except (EditsFormatTooNew, EditsUnreadable, OSError) as exc:
+            log.warning("Discard corrections of %s: the outline corrections cannot be read: %s", target.well, exc)
+            return []
+
+    def ask_discard(self, well: str, fov: str) -> None:
+        """The menu's *Discard corrections* slot: say how many track and outline corrections of the field would go, ask,
+        and on *Yes* remove them through :meth:`discard_corrections`. The counts are read when the item is pressed, not
+        when the menu was built, so the question names what is saved now. *No* (the default) removes nothing."""
+        from PySide6.QtWidgets import QMessageBox
+
+        where = f"{well} · field {fov}"
+        tracks = track_join.load_for(self.ctx, well)
+        ids = [op["id"] for op in field_ops(tracks, fov) if isinstance(op.get("id"), str) and op["id"]]
+        try:
+            mask_ids = field_mask_op_ids(self.ctx, well, fov)
+        except (EditsFormatTooNew, EditsUnreadable, OSError) as exc:
+            log.warning("Discard corrections of %s: %s", where, exc)
+            self._say(f"The corrections of {where} could not be discarded: {str(exc).rstrip('.')}.")
+            return
+        if not ids and not mask_ids:
+            self._say(f"There are no corrections of {where} to discard.")
+            return
+        answer = QMessageBox.question(
+            self.ctx.window, "Discard corrections?", discard_question(where, len(ids), len(mask_ids)),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.discard_corrections(well, fov, ids, mask_ids)
+
+    def discard_corrections(self, well: str, fov: str, ids: list[str], mask_ids: list[str] | None = None) -> None:
+        """Withdraw these track operations (*ids*) and outline operations (*mask_ids*) through the one write path of each
+        and say what went. It asks nothing: :meth:`ask_discard` is what asks.
+
+        The track operations go first (one may name a cell an outline operation created), then the outline operations. The
+        sentence counts the ids that are no longer saved, not the ids asked for, says so when some remain, and says when an
         operation with no id is left in the field. A file that cannot be rewritten is said in the sentence, not raised.
         """
         from review.persistence._io import WritesSuspended
-        from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 
+        mask_ids = list(mask_ids or [])
         where = f"{well} · field {fov}"
         try:
             controller.withdraw_track_ops(self.ctx, well, ids)
@@ -401,10 +503,34 @@ class RoundTrip(QObject):
         left = {op.get("id") for op in tracks.ops}
         removed = sum(1 for i in ids if i not in left)
         unnamed = sum(1 for op in field_ops(tracks, fov) if not (isinstance(op.get("id"), str) and op["id"]))
+        kind = "track" if mask_ids else ""
         if removed == len(ids):
-            sentence = f"{_corrections(removed)} of {where} {'was' if removed == 1 else 'were'} discarded."
+            what = _corrections(removed, kind)
         else:
-            sentence = f"{len(ids) - removed} of {_corrections(len(ids))} of {where} could not be removed."
+            what = None
+            short = f"{len(ids) - removed} of {_corrections(len(ids), kind)} of {where} could not be removed."
+        if mask_ids:
+            try:
+                gone = controller.withdraw_mask_ops(self.ctx, well, mask_ids)
+            except (EditsFormatTooNew, EditsUnreadable, WritesSuspended, OSError) as exc:
+                log.warning("Discard corrections of %s: %s", where, exc)
+                self._say(f"{_corrections(removed, 'track').capitalize()} of {where} discarded, but the outline corrections "
+                          f"could not be: {str(exc).rstrip('.')}.")
+                return
+            if what is not None and gone == len(mask_ids):
+                total = removed + gone
+                sentence = (f"{what} and {_corrections(gone, 'outline')} of {where} "
+                            f"{'was' if total == 1 else 'were'} discarded.")
+            else:
+                parts = [short] if what is None else []
+                if gone != len(mask_ids):
+                    parts.append(f"{len(mask_ids) - gone} of {_corrections(len(mask_ids), 'outline')} of {where} "
+                                 "could not be removed.")
+                sentence = " ".join(parts)
+        elif what is not None:
+            sentence = f"{what} of {where} {'was' if removed == 1 else 'were'} discarded."
+        else:
+            sentence = short
         if unnamed:
             sentence += f" {_corrections(unnamed)} with no id cannot be discarded here."
         self._say(sentence)
@@ -491,8 +617,16 @@ class RoundTrip(QObject):
             # An unapplied return is never overwritten (decision 9): offer it again, write nothing.
             self._enter_returned()
             return
+        try:
+            track_ids, _mask_ids = current_edit_ids(self.ctx, well, fov, tracks)   # the bundle records its own applied mask ids
+        except (EditsFormatTooNew, EditsUnreadable, OSError) as exc:
+            self._set_state("idle")
+            self._say(f"The mask corrections of {well} cannot be read ({str(exc).rstrip('.')}), so the field cannot be "
+                      "sent.")
+            return
         self._set_state("starting", f"Preparing {self._where()} for Motile Tracker…")
         in_zip, out_zip = bundle_sources(self.ctx, well)
+        out_dir = Path(self.ctx.state.dataset.data_dir)
         record = tracks.record or {}
         session = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -508,7 +642,8 @@ class RoundTrip(QObject):
             checksums = tt.frame_checksums(out_zip, schema=schema, sep=sep)
             return bundle_compute.write_bundle(
                 bundle, well=well, fov=fov, in_zip=in_zip, out_zip=out_zip, record=record, cells=tracks.links,
-                frame_checksums=checksums, session=session, created_at=created_at)
+                frame_checksums=checksums, session=session, created_at=created_at,
+                track_op_ids=sorted(track_ids), out_dir=out_dir)
 
         epoch = self._epoch
 
@@ -777,16 +912,20 @@ def _alive(obj) -> bool:
     return shiboken6.isValid(obj)
 
 
-def build_correct_button(ctx, band, page) -> None:
+def build_correct_button(ctx, band, page, editor_opener) -> None:
     """The *Correct tracks* button, added to *band*'s actions, with its :class:`RoundTrip` registered as
-    ``_tr_roundtrip`` and the button as ``_tr_correct_btn``."""
+    ``_tr_roundtrip`` and the button as ``_tr_correct_btn``. *editor_opener* is what *Correct in All-Well…* calls with
+    ``(well, fov)``."""
     from review.core.ui_helpers import make_action_menu_button
 
     button, menu = make_action_menu_button("Correct tracks", band, BUTTON_TIP)
-    round_trip = RoundTrip(ctx, parent=page)
+    round_trip = RoundTrip(ctx, editor_opener, parent=page)
     round_trip.page, round_trip.band = page, band
     round_trip.status_changed.connect(lambda: controller.refresh_status(ctx))
     round_trip.attach(button, menu)
+    # Phone layout turning on or off changes whether the editor may open: the menu entry, the button's tooltip and the
+    # page's note are all re-derived, not fitted once when the page is built (CLAUDE.md section 7.10 #2).
+    _viewer_phone.follow(round_trip, lambda _on: (round_trip.rebuild_menu(), controller.refresh_status(ctx)))
     band.add_action(button)
     ctx.widgets.register("_tr_correct_btn", button)
     ctx.widgets.register("_tr_roundtrip", round_trip)

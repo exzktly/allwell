@@ -789,6 +789,10 @@ WALK_EXEMPT = {
                                             "unbound, their values held by the viewer, which appears only once a "
                                             "track is focused; tests/test_tracking_viewer.py drives each through "
                                             "set_focus and the real viewer (choices, typed range, bad text)",
+    "review.features.tracking.editor_frame_bar_view": "one switch spec (Auto-advance after link) in the track "
+                                                      "editor's own window, not a Review page, so no page walk "
+                                                      "reaches it; tests/test_tracking_editor_header.py presses it "
+                                                      "through the real editor and checks the Link tool advances",
     "review.features.review_csv.controls": "two action specs and no value; "
                                            "tests/test_review_csv_controls_are_specs.py presses both",
     "review.features.saved_plots.controls": "one action spec (Clear all) and no value; "

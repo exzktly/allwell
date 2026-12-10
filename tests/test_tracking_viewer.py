@@ -11,6 +11,9 @@ the centre of a frame names the timepoint it was cut from. Track 1 is nucleus 1,
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -43,7 +46,23 @@ def _write_ops(ds, ops, well="A01"):
         for op in ops])
 
 
-def _open(qtbot, tmp_path, *, wells=("A01",), shown=None, in_dir=True, ops=None, **kwargs):
+def write_recoverable_settings(out_dir) -> None:
+    """Record in ``pipeline_info.json`` how the run measured (nothing corrected: no top-hat, background ``none``, no focus
+    metric), as the pipeline does, so that the re-measurer can recover the settings and the editor's mask tools are enabled
+    (decision D11). The fixture's own sidecar has no ``execution_options``, which is the refused case."""
+    from pipeline.cli_args import build_parser
+
+    args = build_parser().parse_args([
+        "--input_dir", "x", "--output_dir", "y", "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
+        "--no_tophat_nir", "--no_tophat_fluor", "--background", "none", "--no_focus_metric"])
+    path = Path(out_dir) / "pipeline_info.json"
+    info = json.loads(path.read_text())
+    info["fluor_tokens"] = ["GFP"]
+    info["execution_options"] = json.loads(json.dumps(vars(args), default=str))
+    path.write_text(json.dumps(info))
+
+
+def _open(qtbot, tmp_path, *, wells=("A01",), shown=None, in_dir=True, ops=None, settings=True, **kwargs):
     """``(ctx, state, dataset)``: the page built on a dataset with images, GFP chosen, *shown* (else the first well) selected
     and collected."""
     from review.data.metric_labels import METRIC_KEY_TO_LABEL
@@ -55,6 +74,8 @@ def _open(qtbot, tmp_path, *, wells=("A01",), shown=None, in_dir=True, ops=None,
     ds = build_tracked_dataset(tmp_path / "ds", wells=wells, with_images=True, **kwargs)
     if ops:
         _write_ops(ds, ops)
+    if settings:
+        write_recoverable_settings(ds.out_dir)
     ctx = build_page(qtbot, "Tracking", ds.out_dir)[0]
     ctx.window.show()
     qtbot.waitExposed(ctx.window)
@@ -99,10 +120,10 @@ def composed(monkeypatch):
     calls = Calls()
     real = viewer_view._paint
 
-    def spy(frame, crop, mask_crop, window):
+    def spy(frame, crop, mask_crop, window, *state):
         viewer = calls.viewer
         calls.append((frame, crop, window, None if viewer is None else viewer.loaded_count()))
-        return real(frame, crop, mask_crop, window)
+        return real(frame, crop, mask_crop, window, *state)
 
     monkeypatch.setattr(viewer_view, "_paint", spy)
     return calls
@@ -185,14 +206,16 @@ def test_the_cell_under_the_scrubber_and_the_track_on_show(qtbot, tmp_path):
     assert viewer.position() == 2
 
 
-def test_the_edit_row_is_an_empty_hidden_flow_between_the_filmstrip_and_the_relatives(qtbot, tmp_path):
+def test_the_edit_row_is_a_flow_between_the_filmstrip_and_the_relatives_holding_only_the_editors_entry(qtbot, tmp_path):
     from review.features.tracking.viewer_view import EDIT_ROW_NAME
 
     ctx, _st, _ds = _open(qtbot, tmp_path)
     viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
     row = ctx.widgets.get("_tr_viewer_edit_row")
     assert row is viewer.edit_row and row.objectName() == EDIT_ROW_NAME == "TrackViewerEditRow"
-    assert row.parent() is viewer and row.isHidden() and row.findChildren(QWidget) == []
+    entry = ctx.widgets.get("_tr_viewer_edit_btn")             # row U1 filled it: the editor's entry, and nothing else
+    assert row.parent() is viewer and not row.isHidden() and row.findChildren(QWidget) == [entry]
+    assert entry.text() == "Edit in All-Well…"
     lay = viewer.layout()
     strip, relatives = viewer._sections["strip"], viewer._relatives_box
     assert lay.indexOf(row) == lay.indexOf(strip) + 1 and lay.indexOf(relatives) == lay.indexOf(row) + 1
@@ -390,7 +413,8 @@ def test_on_a_phone_the_frame_and_scrubber_come_first_and_the_filmstrip_is_one_s
     assert viewer._thumbs[0].parent() is viewer._flow_host and viewer._thumbs[0].width() == 38
     viewer._on_phone(True)
     assert order() == list(_viewer_phone.PHONE_ORDER)
-    assert order().index("frame") < order().index("facts") and order().index("scrub") == order().index("frame") + 1
+    assert order().index("frame") < order().index("facts") and order().index("legend") == order().index("frame") + 1
+    assert order().index("scrub") == order().index("legend") + 1
     assert all(t.parent() is viewer._row_host and t.width() == 56 for t in viewer._thumbs)
     assert viewer._row_host.isHidden() is False and viewer._flow_host.isHidden()
     viewer._on_phone(False)
@@ -538,7 +562,7 @@ def test_the_mask_is_read_with_the_dictionary_the_frame_loader_was_given(qtbot, 
     assert any(isinstance(k, tuple) and k[1] == "__mask__" for k in first_frames[0])  # the frame loader left the masks there
 
 
-def test_the_outline_is_drawn_from_the_mask_in_the_cell_outline_colour(qtbot, tmp_path):
+def test_the_outline_is_drawn_from_the_mask_in_the_linked_colour(qtbot, tmp_path):
     from review.features.tracking import viewer_view
     from ui import theme
 
@@ -547,7 +571,7 @@ def test_the_outline_is_drawn_from_the_mask_in_the_cell_outline_colour(qtbot, tm
     loaded = viewer._loaded[0]
     assert loaded.mask_crop is not None and loaded.mask_crop[24, 24] == 3
     image = viewer_view._compose(loaded.frame, loaded.crop, loaded.mask_crop, viewer.display_range())
-    ink = theme.Colors.cell_outline.lstrip("#")
+    ink = theme.Colors.track_linked.lstrip("#")
     expected = tuple(int(ink[i:i + 2], 16) for i in (0, 2, 4))
     pixel = image.pixelColor(22, 22)                                         # the corner of the 5 x 5 square
     assert (pixel.red(), pixel.green(), pixel.blue()) == expected
@@ -1354,7 +1378,9 @@ def test_a_card_shows_the_frame_it_opens_a_parents_last_and_a_daughters_first(qt
     centre = lambda c: _picture(c).pixelColor(_picture(c).width() // 2, _picture(c).height() // 2).red()  # noqa: E731
     assert all(_picture(c) != blank for c in (parent, first, second))
     assert centre(parent) < centre(first)                                        # frame 3 of the script is dimmer than frame 8
-    assert viewer.relative_cards()[0].toolTip() == "Open track #2 at 01h30m"
+    from review.features.tracking import link_state_compute as ls
+
+    assert viewer.relative_cards()[0].toolTip() == f"Open track #2 at 01h30m\n{ls.WORDS[ls.DIVISION]}. {ls.MEANINGS[ls.DIVISION]}"   # 2 divides there
 
 
 def test_a_card_whose_frame_has_no_image_says_so_in_its_tile_and_tooltip(qtbot, tmp_path, worker, monkeypatch):
@@ -1374,7 +1400,8 @@ def test_a_card_whose_frame_has_no_image_says_so_in_its_tile_and_tooltip(qtbot, 
     assert _picture(first) == hatched and _picture(second) == hatched and _picture(parent) != hatched
     assert first.toolTip().splitlines() == ["Open track #8 at 04h00m",
                                             "No image was found for A01, field 001, 04h00m (gfp)."]
-    assert parent.toolTip() == "Open track #2 at 01h30m"
+    assert parent.toolTip().splitlines()[:2] == ["Open track #2 at 01h30m", "Division. " + __import__(
+        "review.features.tracking.link_state_compute", fromlist=["x"]).MEANINGS["division"]]
 
 
 def test_a_card_whose_read_failed_says_so_and_does_not_look_like_loading(qtbot, tmp_path, worker):

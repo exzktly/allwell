@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QLabel, QSizePolicy, QStackedWidget, QTabBar, QVBo
 from review.features.export.service import export_cell_data_from
 from review.features.tracking._narrow_watch import NarrowWatch
 from review.features.tracking import controller as trc
-from review.features.tracking import controls, renderer, table_view
+from review.features.tracking import controls, editor_view, renderer, table_view
 from review.features.tracking._roundtrip_controller import build_correct_button
 from review.features.tracking.cell_scope_compute import cell_scope
 from review.features.tracking.state import VIEW_LABELS, VIEWS
@@ -110,7 +110,7 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
     display_lay.addStretch(1)
 
     # The band's actions, in order: Correct tracks, the Share menu, Display, Style, then the three fixed buttons.
-    build_correct_button(ctx, band, main)
+    build_correct_button(ctx, band, main, lambda well, fov: editor_view.open_editor(ctx, well, fov))
     export_btn, _menu, _act = build_plot_save_menu(
         ctx, band, card_key="_tr_card", data_label="Save track table…",
         data_cb=lambda: trc.export_track_table(ctx),
@@ -168,6 +168,9 @@ def build_tracking_tab(ctx, parent: QWidget) -> None:
             view_bar.blockSignals(blocked)
 
     reg.register("_tr_refresh_controls", refresh_controls)
+    # The track viewer is built by the controller when a track is first focused; the editor imports the controller,
+    # so the controller reaches the editor's entry through this registration rather than an import of its own.
+    reg.register("_tr_viewer_entry", lambda viewer: editor_view.add_entry(ctx, viewer))
     # The page's own area, never its band: phone layout lends the band to its Controls sheet, which hides it while the
     # page is on screen, and judged by the band the page would skip every read a selection asked for.
     reg.register("_tr_page_visible", plot_area.isVisible)

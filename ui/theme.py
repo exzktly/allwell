@@ -250,12 +250,57 @@ class Colors:
     # measured CIE76 ΔE ≥ 39 to every other overlay ink, to the kept and focused outlines and to both class inks;
     # relative luminance 0.77.
     exclusion_population = "#00FFDD"
+    # Segmentation overlay: a cell whose mask was removed in the track editor (MaskEdit_Pass). Olive-chartreuse
+    # (hue 70): of a 5-step sweep of every colour at relative luminance >= 0.28 outside the greens, the one furthest
+    # from everything else drawn. Measured CIE76 ΔE 35.4 to the nearest of the overlay's other thirteen inks, the
+    # kept and focused outlines and both size-class inks; relative luminance 0.33.
+    exclusion_mask_edit = "#8CA50A"
     # One cell shown on its own (the Scatter cell popup): its boundary, the
     # Segmentation overlay's default boundary ink so a cell reads the same in
     # both. And the focused cell — the one the status-bar chip names — ringed
     # on every plot that draws it and outlined in Segmentation, the overlay's
     # default "selected" ink.
     cell_outline      = "#FF4040"
+    # The track viewer's and the track editor's cell outline by what its links say
+    # (``review.features.tracking.link_state_compute``): a cell linked both ways (``track_linked``), and a cell with no
+    # parent, with no daughter, and with neither. Linked is the healthy majority of every frame, so it is a quiet neutral
+    # grey and the three problem states keep saturated hues (cyan, red and violet) that stand out against it. Linked has a
+    # token of its own rather than recolouring ``cell_outline``, which is the app-wide boundary ink (the Scatter cell popup,
+    # Segmentation's kept cells) and stays red there. No daughter is red, not the yellow it was: that yellow was the
+    # value of ``focused_cell``, the app-wide mark of the one cell you are looking at, which Review's tracking pages draw
+    # the focused track in beside crops outlined by link state, so a cell with no daughter read as the focused one; the
+    # red left free when Linked went grey is the hue furthest from everything else the editor draws, and it is a darker
+    # red (not ``cell_outline``'s) because a brighter one sits within CIEDE2000 13 of the grey theme's success green
+    # under deuteranopia. Linked is a light grey (9.04:1 on black) and the violet a lighter, bluer violet than the
+    # saturated #B040FF it was, because together they leave room for the division's magenta below to reach 4.5:1: with
+    # the darker #8C8C8C grey no magenta of 4.3:1 or more keeps CIEDE2000 18 from Linked and the grey theme's accent
+    # under deuteranopia, whatever the violet is, and with the old violet none keeps 18 from it under protanopia and
+    # tritanopia (row U83, the user's choice). Measured CIEDE2000 >= 18.4 between every pair of the four under normal
+    # vision, deuteranopia, deuteranomaly, protanopia, protanomaly and tritanopia (no parent against the violet under
+    # deuteranopia); Linked >= 19.0 and no daughter >= 18.4 from the peek white, the ghost's amber, the pick accent, the
+    # success green and the focused yellow in both themes; and every ink >= 3:1 against black, the dark background a
+    # crop is drawn on
+    # (``tests/test_tracking_link_inks_are_colour_blind_safe.py``). The words in the legend and on the cell's card carry
+    # the state as well, so colour is never the only signal.
+    track_linked       = "#AAAAAA"
+    track_no_parent    = "#00E5FF"
+    track_no_daughter  = "#C40014"
+    track_no_parent_no_daughter = "#BA66FC"
+    # A division (``link_state_compute.DIVISION``): the mother in the frame where she divides and her daughters in the
+    # frame they appear, a magenta. It keeps every bar of ``tests/test_tracking_link_inks_are_colour_blind_safe.py`` at
+    # 4.52:1 against black: CIEDE2000 >= 18.2 from the four inks above (Linked under deuteranopia is the nearest) and
+    # >= 18.0 from the peek white, the ghost's amber, the pick accent, the success green and the focused yellow (in every
+    # theme; the grey theme's accent under deuteranopia is the nearest) under normal vision, the four red/green simulations
+    # and tritanopia, and chroma 50. The room is narrow: a search of the RGB cube found that a magenta this light fits only
+    # beside a Linked grey of #A8A8A8 to #ACACAC (or one of #5A5A5A to #606060, too dark to read as the field) and a violet
+    # moved off #B040FF, which is why those two inks are what they are.
+    track_division    = "#B45190"
+    # The editor's hold-to-peek overlay (the previous frame's outlines laid over the frame being edited): white, a neutral
+    # that no link-state ink, the pick accent, the success green or the warning amber is, measured CIEDE2000 >= 14 from
+    # each of them under normal vision, the four red/green simulations and tritanopia, and >= 3:1 against black, the ground
+    # the picture is drawn on (``tests/test_tracking_peek_ink.py``). It was ``accent2``, a violet within a few units of the
+    # "no parent and no daughter" violet.
+    peek_outline      = "#FFFFFF"
     focused_cell      = "#FFE640"
     # The highlighted saved cells on the per-cell Scatter: solid points over a
     # faded cloud. Cyan, apart from the focused yellow and the khaki the same
@@ -583,6 +628,19 @@ class Metrics:
     # Review pane, so the Properties sidebar and the Playground's controls do
     # not open to different widths and read as two different kinds of panel.
     dock_w       = 360
+    # The label column of a right-dock inspector's section (``widgets.collapsible_section.dock_grid``): the
+    # Properties panel's rows and the track editor's cell inspector's, one width so the two read as one kind of panel.
+    dock_label_w = 96
+    # Width of the track editor's cell inspector, the column beside the three-frame strip (the width the Detail tab's
+    # track viewer is designed for: ``_Docs/design/tracking/DESIGN.md`` §4). It looks like the docks above but is not
+    # ``dock_w`` wide: on a 1440 x 900 screen (the editor window 1368 x 855) a 360 px column takes the middle frame from
+    # 628 to 580 px square, under the 600 px the strip is held to (``test_tracking_editor_strip_fits_a_desk``), the next
+    # frame from 209 to 193, and three equal frames from 349 to 322.
+    cell_inspector_w = 280
+    # The smallest the track editor's middle frame (the picture being edited) may be: the editor's minimum window size is
+    # built from it (``strip_compute.minimum_strip``), so shrinking the window keeps a frame a cell can still be clicked on
+    # (at 920 x 424 the middle frame was 119 px before this held it).
+    editor_min_frame = 300
     # The navigation rail down the left of a pane: Review's sidebar and the
     # Datasets tool panel both set exactly this width, and the title bar's mode
     # segment is pinned to it so they line up as one column rather than two
@@ -625,6 +683,10 @@ class Metrics:
     short_field_w  = 64   # a short control beside a longer one (steps, sort dir)
     stepper_w      = 96   # a Stepper and any label pinned to match it
     icon_btn_w     = 28   # a square glyph-only button (zoom, close, delete)
+    # The height of every control in the track editor's window (``review/features/tracking``): a button, a switch, a
+    # segment of a tool cluster, the View menu button. One height, so a row of them reads as one family (the UI review
+    # measured five heights, 25 to 34 px, in that window).
+    control_h      = 26
     swatch_w       = 28   # a colour swatch chip (its height varies by host)
     scroll_max_h   = 200  # a scroll area capped so it cannot eat its page
     # Everything a QCheckBox occupies beside its label text: the indicator, the
@@ -746,8 +808,68 @@ QPushButton#{object_name}:pressed {{
 QPushButton#{object_name}:disabled {{
     color: {c.text_disabled};
 }}
+QPushButton#{object_name}:focus {{
+    border-color: {c.accent};
+}}
 """
 
+
+
+#: The named buttons the focus ring reaches (:func:`_focus_ring_named`): each the full selector of the button's own
+#: rule, so the ring's rule has the same specificity and, written later, wins. Buttons that carry a widget-level
+#: sheet of their own are ringed there (``widgets.empty_state``, and :func:`link_row_qss`).
+FOCUS_RING_NAMED = (
+    "#ChipGroup QToolButton#Chip",
+    "SegmentedControl QToolButton#Segment",
+    "QToolButton#IconButton",
+    "QToolButton#DatasetButton",
+    "QToolButton#InspectorBack",
+    "QToolButton#LutReset",
+    "QToolButton#LutReverse",
+    "QPushButton#LutTrigger",
+    "QToolButton#PhoneMenuButton",
+    "QToolButton#PhonePageButton",
+    "QToolButton#PhoneOptionsButton",
+    "QToolButton#PhoneControlsButton",
+    "QToolButton#PhoneWellsButton",
+    "QPushButton#PlotCardStatsChip",
+    "QPushButton#HomeThumbTile",
+    "QToolButton#RailToggle",
+    "QToolButton#RepBtn",
+    "QToolButton#RowChip",
+    "QPushButton#VariableValueChip",
+    "QPushButton#VariablesLink",
+    "QToolButton#TrackRelativeCard",
+    # The Image Table's shelf (``review/features/image_browser/image_table/_shelf_qss.py``): its option, channel and
+    # LUT-fit buttons and the plate's Clear draw a hairline edge, so they take the ring like every other edged button.
+    "QToolButton#ITBOpt",
+    "QToolButton#ITBSeg",
+    "QToolButton#ITBLutFit",
+    "QToolButton#ITBClear",
+)
+
+#: Of :data:`FOCUS_RING_NAMED`, the states whose edge is already the accent: ringed in ``selected_fg`` instead.
+FOCUS_RING_ON_ACCENT = (
+    "#ChipGroup QToolButton#Chip:checked",
+    "QToolButton#IconButton:checked",
+    'QToolButton#TrackRelativeCard[lit="true"]',
+)
+
+
+#: Named buttons in a state drawn on the accent fill: ringed in the label's ink on that fill, ``on_accent``.
+FOCUS_RING_ON_ACCENT_FILL = (
+    "QToolButton#PhoneTextSizeButton:checked",
+    "QToolButton#PhoneMenuButton:checked",
+)
+
+
+def _focus_ring_named(c) -> str:
+    """The focus-ring rules for :data:`FOCUS_RING_NAMED`, :data:`FOCUS_RING_ON_ACCENT` and
+    :data:`FOCUS_RING_ON_ACCENT_FILL`, in colours *c*."""
+    rules = ((FOCUS_RING_NAMED, c.accent), (FOCUS_RING_ON_ACCENT, c.selected_fg),
+             (FOCUS_RING_ON_ACCENT_FILL, c.on_accent))
+    return "\n".join(",\n".join(f"{sel}:focus" for sel in sels) + f" {{\n    border-color: {ink};\n}}"
+                     for sels, ink in rules)
 
 
 def apply_app_stylesheet(app, sheet: str) -> bool:
@@ -1196,9 +1318,25 @@ QToolButton {{
        below still overrides the right side. */
     padding: {m.btn_pad_v}px {m.toolbtn_pad_h}px;
 }}
+/* A control held at the track editor's one control height (Metrics.control_h; editor_toolbar_view.fit_control marks
+   it): the vertical padding above would ask for more than that height and clip its frame, so it keeps only its sides. */
+QToolButton[editorControl="true"], QPushButton[editorControl="true"] {{ padding-top: 0px; padding-bottom: 0px; }}
+/* A square glyph button there (editor_toolbar_view.fit_square: Undo, Redo, the frame steps) is as wide as it is high:
+   no side padding either. */
+QToolButton[editorSquare="true"], QPushButton[editorSquare="true"] {{ padding: 0px; }}
 QPushButton:hover, QToolButton:hover {{
     background-color: {c.hover};
     border-color: {c.field_edge};
+}}
+/* The focus ring. Keyboard focus on a button changed no pixel at all before this rule: the shared rules above style
+   no ``:focus`` state and a styled button gets no native focus rectangle. The ring recolours the button's own 1 px edge
+   in the accent, so it costs no geometry: a focused button is exactly the size it was. It comes after the hover rule,
+   so a focused button stays ringed under the pointer. Qt has no keyboard-only focus state, so a push button that takes
+   focus by a click (``Qt.StrongFocus``, the push button's default) shows the ring after a click too; a tool button
+   takes focus only by Tab (``Qt.TabFocus``) unless its owner says otherwise. A button with an object-name rule that
+   sets its own border outranks this one and draws no ring (ARCHITECTURE.md §8, *Focus*). */
+QPushButton:focus, QToolButton:focus {{
+    border-color: {c.accent};
 }}
 QPushButton:pressed, QToolButton:pressed,
 QPushButton:checked, QToolButton:checked {{
@@ -1905,6 +2043,16 @@ QLabel#PlateWellDetail {{
 {_chips}
 {_components}
 {_roles}
+/* ── The focus ring on named buttons ─────────────────────────────────── */
+/* A button with an object-name rule that sets its edge outranks the shared ``QPushButton:focus`` rule, so each one
+   that takes focus is ringed here, last, so the ring also wins over its own hover rule. Each recolours an edge the
+   button already has, so none moves. One whose resting or checked edge is already the accent is ringed in the
+   selected item's text instead, and one drawn on the accent fill in ``on_accent``. Left out on purpose: buttons drawn
+   with no edge (``border: none``: the row-remove crosses, the Home well chip, the row ghost, the variable-row delete,
+   the stepper's arrows, whose frame shows its own focus), where a ring would add an edge and move the label; and
+   ``WellButton``, whose rules no widget in the application carries any more (the plate is painted by
+   ``widgets.well_plate_selector``). ``tests/test_a_focused_button_shows_a_ring.py`` holds the roster. */
+{_focus_ring_named(c)}
 """ + (_touch_qss(_TOUCH_UNIT[0]) if _TOUCH_UNIT[0] else "")
 
 

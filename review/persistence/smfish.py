@@ -15,18 +15,18 @@ removed entirely when no values remain.
 
 from __future__ import annotations
 
-import json
 import logging
 from pathlib import Path
 from typing import Any  # Any used in save_threshold
 
+from review.data.smfish_frames import SMFISH_THRESHOLDS_KEY, saved_thresholds
 from review.persistence._io import update_json_atomic
 from review.domain.viewer_state import resolve_pipeline_info_path
 
 _logger = logging.getLogger("review")
 
 _PIPELINE_INFO_FILENAME = "pipeline_info.json"
-_SMFISH_THRESHOLDS_KEY = "smfish_thresholds"
+_SMFISH_THRESHOLDS_KEY = SMFISH_THRESHOLDS_KEY
 
 
 # The sidecar lives at the dataset root even when the data dir is its
@@ -35,26 +35,10 @@ _resolve_pipeline_info_path = resolve_pipeline_info_path
 
 
 def _read_block(out_dir: Path) -> dict[str, float]:
-    info_path = _resolve_pipeline_info_path(out_dir)
-    if not info_path.exists():
-        return {}
-    try:
-        data = json.loads(info_path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
-        _logger.warning("Could not read %s: %s", info_path, exc)
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    block = data.get(_SMFISH_THRESHOLDS_KEY)
-    if not isinstance(block, dict):
-        return {}
-    out: dict[str, float] = {}
-    for ch, val in block.items():
-        try:
-            out[str(ch).strip().lower()] = float(val)
-        except (TypeError, ValueError):
-            continue
-    return out
+    """The saved thresholds, ``{channel (lower case): value}``: the one reader lives in the data layer
+    (:func:`review.data.smfish_frames.saved_thresholds`) so the Tracking feature's edited-cell overlay, which must
+    not import this removable feature, reads the same block the same way."""
+    return saved_thresholds(out_dir)
 
 
 def clear_thresholds(ctx) -> bool:

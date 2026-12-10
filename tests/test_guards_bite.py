@@ -7290,3 +7290,19 @@ def test_the_tracking_removal_scan_clears_the_allowed_lazy_import_and_an_unrelat
     assert offenders([("analyze/tracking_hook.py", parse_text(lazy, "h"))]) == []
     near = "from . import track_tables\nfrom .data_loading import get_rows\n"
     assert offenders([("review/data/narrow_rows.py", parse_text(near, "n"))]) == []
+
+
+def test_the_tracking_strand_scan_names_a_module_only_the_feature_imports_and_clears_a_shared_one():
+    """A module the feature alone imports, left out of its profile ``paths``, is named; one something else also imports
+    is not; and a test importing it does not count as a user that stays."""
+    from tests._repo_scan import parse_text
+    from tests.test_track_feature_removable import stranded_by_the_removal
+
+    sources = [
+        ("review/data/track_join.py", parse_text("from review.domain import lonely, shared\n", "c")),
+        ("review/domain/lonely.py", parse_text("X = 1\n", "l")),
+        ("review/domain/shared.py", parse_text("Y = 2\n", "s")),
+        ("review/data/data_loading.py", parse_text("from review.domain import shared\n", "d")),
+        ("tests/test_lonely.py", parse_text("import review.domain.lonely\n", "t")),
+    ]
+    assert stranded_by_the_removal(sources) == ["review/domain/lonely.py"]

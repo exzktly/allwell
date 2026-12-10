@@ -1,0 +1,166 @@
+"""Finding a well's smFISH images and counting spots inside label images: what apply-global and the edited-cell overlay share.
+
+The smFISH tab's *Apply global threshold* counts, in every frame of a well's output archive (``<WELL>_out.zip``), the
+pixels of the LoG-filtered smFISH image above one threshold inside each nucleus label, and writes the counts into the
+run's per-well CSV. The Tracking feature's mask-edit projector counts the same thing inside an **edited** cell's
+outline, so that a redrawn or drawn cell shows a real count on every page instead of a blank (tracker row M9, decision
+D5: the run's CSV is never rewritten for an edit). Both need the same three pieces, which live here so neither feature
+imports the other:
+
+* :func:`make_classifier` and :func:`scan_well_zip` find, per ``(field, timepoint)``, the smFISH image and the label
+  image of a well's archive, exactly as the smFISH tab does;
+* :func:`fov_tp_extractor` builds the function that reads the field and timepoint out of a member name from the run's
+  ``pipeline_info.json`` (``separator``, ``fov_index``, ``tp_index``);
+* :func:`spot_counts` is the counting rule itself: **a cell's count reads only its own pixels** (the pixels carrying its
+  label, and the smFISH image there), so the count of a cell no edit touched is the same whichever label image the
+  neighbours are drawn in. The overlay relies on that to leave the neighbours of an edit as the run counted them.
+
+Qt-free; no feature is imported, so the data layer stays below the features that use it.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+
+from review.data.image_discovery import ImgRef as SmfishImgRef
+from review.data.image_resolver import output_suffixes_for_kind
+from review.data.zip_members import classify_member, scan_zip_members
+from review.domain.viewer_state import make_schema_extractor, resolve_pipeline_info_path
+
+logger = logging.getLogger("smfish_tab")
+
+_IMAGE_EXTS = {".tif", ".tiff", ".png", ".jpg", ".jpeg"}
+
+#: The sidecar key under which *Apply global threshold* records, per channel, the threshold the CSVs were counted with.
+SMFISH_THRESHOLDS_KEY = "smfish_thresholds"
+
+
+def saved_thresholds(out_dir: Path) -> dict[str, float]:
+    """The thresholds last applied globally, ``{channel (lower case): value}``, from the dataset's sidecar.
+
+    ``{}`` when the sidecar is absent, unreadable or holds no block; a value that is not a number is left out. This is
+    the one record of *which* threshold the per-well CSVs' ``<channel>_smfish_count`` columns were counted with, so
+    anything that has to count a cell the way the CSVs were counted reads it here.
+    """
+    info_path = resolve_pipeline_info_path(Path(out_dir))
+    if not info_path.exists():
+        return {}
+    try:
+        data = json.loads(info_path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Could not read %s: %s", info_path, exc)
+        return {}
+    block = data.get(SMFISH_THRESHOLDS_KEY) if isinstance(data, dict) else None
+    if not isinstance(block, dict):
+        return {}
+    out: dict[str, float] = {}
+    for channel, value in block.items():
+        try:
+            out[str(channel).strip().lower()] = float(value)
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def make_classifier(
+    separator: str,
+) -> Callable[[str, str, Callable[[str], tuple[str, str]] | None], tuple[str, str, str]]:
+    """Build a ``classify_member`` adapter that knows the schema separator."""
+
+    def _classify(name: str, fluor_lower: str, fov_tp_extractor=None, _pipeline_info=None):
+        mask_re = re.compile(
+            r"(?:%s)$" % "|".join(re.escape(sfx) for sfx in output_suffixes_for_kind("mask")),
+            re.I,
+        )
+        overlay_re = re.compile(
+            r"(?:%s)$" % "|".join(re.escape(sfx) for sfx in output_suffixes_for_kind("overlay")),
+            re.I,
+        )
+        tophat_re = re.compile(
+            r"(?:%s)$" % "|".join(
+                re.escape(sfx).replace(re.escape(fluor_lower), r"\w+")
+                for sfx in output_suffixes_for_kind("fluor_processed", target_channel=fluor_lower)
+            ),
+            re.I,
+        )
+
+        def _legacy(stem: str) -> tuple[str, str]:
+            parts = stem.split(separator)
+            if len(parts) >= 2:
+                return parts[-2], parts[-1]
+            return "unknown", "unknown"
+
+        return classify_member(
+            name=name,
+            fluor_lower=fluor_lower,
+            mask_re=mask_re,
+            overlay_re=overlay_re,
+            tophat_fluor_re=tophat_re,
+            fov_tp_extractor=fov_tp_extractor or _legacy,
+        )
+
+    return _classify
+
+
+def scan_well_zip(
+    *,
+    zip_path: Path,
+    channel: str,
+    classifier,
+    fov_tp_extractor=None,
+):
+    """Scan a per-well output zip and return (smfish-or-tophat, mask) maps."""
+    _g, _ov, mask, tophat, smfish = scan_zip_members(
+        zip_path=zip_path,
+        fluor_lower=channel,
+        image_exts=_IMAGE_EXTS,
+        classify_member_fn=classifier,
+        imgref_factory=lambda p, m: SmfishImgRef(zip_path=p, zip_member=m),
+        logger=logger,
+        fov_tp_extractor=fov_tp_extractor,
+    )
+    source = smfish if smfish else tophat
+    return source, mask
+
+
+def fov_tp_extractor(info: dict, separator: str) -> Callable[[str], tuple[str, str]] | None:
+    """The function that reads ``(field, timepoint)`` out of a member's stem, from a run's sidecar *info*.
+
+    ``None`` when the sidecar names no timepoint position (the classifier then falls back to the last two parts of the
+    stem). A run with a timepoint but no field (single-field schema) gets a constant field ``"1"``, as the viewer does:
+    without it the mask and the smFISH image, whose stems end in different channel names, never share a key.
+    """
+    fov_idx = int(info.get("fov_index", -1))
+    tp_idx = int(info.get("tp_index", -1))
+    if tp_idx >= 0 and fov_idx >= 0:
+        return make_schema_extractor(separator, fov_idx, tp_idx)
+    if tp_idx >= 0:
+        def _single_fov_extractor(stem: str):
+            parts = stem.split(separator)
+            tp = parts[tp_idx] if 0 <= tp_idx < len(parts) else "unknown"
+            return "1", tp
+
+        return _single_fov_extractor
+    return None
+
+
+def spot_counts(smfish_image: np.ndarray, labels: np.ndarray, threshold: float) -> dict[int, int]:
+    """The spots above *threshold* inside each label of *labels*: ``{label: count}`` for **every** label present, ``0``
+    for a label with no pixel above the threshold (a measured zero, which is not a cell that was never counted).
+
+    Reads each cell's own pixels only (the pixels carrying its label); the count of a cell is therefore the same in any
+    label image that gives it the same pixels.
+    """
+    log_img = np.asarray(smfish_image, dtype=np.float32)
+    hits = labels[(labels > 0) & (log_img > threshold)].astype(np.int64, copy=False)
+    present = np.unique(labels[labels > 0]).astype(np.int64, copy=False)
+    if not present.size:
+        return {}
+    hit_counts = np.bincount(hits, minlength=int(present.max()) + 1)
+    return {int(n): int(hit_counts[n]) for n in present}

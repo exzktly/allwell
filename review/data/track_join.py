@@ -116,6 +116,11 @@ def _frame_keys(df: pd.DataFrame, fixed_fov: str | None) -> pd.MultiIndex:
     return pd.MultiIndex.from_arrays([fovs, timepoints, ids])
 
 
+def frame_keys(df: pd.DataFrame, fixed_fov: str | None = None) -> pd.MultiIndex:
+    """:func:`_frame_keys` for a reader outside this module (the mask-edit projector keys the same cells the same way)."""
+    return _frame_keys(df, fixed_fov)
+
+
 def _link_keys(links: pd.DataFrame, fixed_fov: str | None) -> pd.MultiIndex:
     fovs = [normalize_fov(v) for v in links["fov"].astype(str)] if fixed_fov is None else [fixed_fov] * len(links)
     return pd.MultiIndex.from_arrays(

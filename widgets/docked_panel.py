@@ -23,6 +23,11 @@ The width is ``width_hint()`` pixels. Fixed by default; with
 ``max_width`` and ``widthChanged`` reports where the user left it, so a host
 can remember it.
 
+A panel that is laid out beside its content by other means — a column of a window's own layout rather than a
+splitter pane — takes the same look with :func:`take_docked_look`: the rail's ground, the hairline on the edge that
+faces the page, and its plain containers (a header row, a scroll area and its viewport) showing that ground rather
+than the application's canvas.
+
 Qt-only, no All-Well knowledge.
 """
 
@@ -36,6 +41,19 @@ from PySide6.QtWidgets import QSplitter, QVBoxLayout, QWidget
 from ui import theme
 
 _QWIDGETSIZE_MAX = 16_777_215
+
+#: The dynamic property :func:`take_docked_look` sets, and :func:`qss` keys the look on beside the object name.
+DOCKED_LOOK = "dockedPanel"
+
+
+def take_docked_look(widget: QWidget, *, side: str = "right") -> None:
+    """Give *widget* a docked panel's look, as if it were docked at *side* (``"left"`` or ``"right"``) of the content it
+    serves: the rail's ground, and the hairline on the edge that faces that content."""
+    widget.setAttribute(Qt.WA_StyledBackground, True)
+    widget.setProperty(DOCKED_LOOK, True)
+    widget.setProperty("edge", "right" if side == "left" else "left")
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
 
 
 class DockedPanel(QWidget):
@@ -148,7 +166,12 @@ def qss() -> str:
     """A docked panel in the rail's colour, with a hairline on the edge that faces the page."""
     c = theme.Colors
     return f"""
-    QWidget#DockedPanel {{ background-color: {c.rail}; }}
-    QWidget#DockedPanel[edge="left"] {{ border-left: 1px solid {c.border_subtle}; }}
-    QWidget#DockedPanel[edge="right"] {{ border-right: 1px solid {c.border_subtle}; }}
+    QWidget#DockedPanel, QWidget[{DOCKED_LOOK}="true"] {{ background-color: {c.rail}; }}
+    QWidget#DockedPanel[edge="left"], QWidget[{DOCKED_LOOK}="true"][edge="left"] {{
+        border-left: {theme.Metrics.hairline}px solid {c.border_subtle};
+    }}
+    QWidget#DockedPanel[edge="right"], QWidget[{DOCKED_LOOK}="true"][edge="right"] {{
+        border-right: {theme.Metrics.hairline}px solid {c.border_subtle};
+    }}
+    QWidget[{DOCKED_LOOK}="true"] .QWidget, QWidget[{DOCKED_LOOK}="true"] QScrollArea {{ background-color: transparent; }}
     """

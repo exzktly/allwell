@@ -14,6 +14,7 @@ from typing import Any
 from ui.controls.spec import Option
 
 from review.domain.track_time import Interval
+from review.features.tracking._editor_choice import editor_preference
 from review.features.tracking._lineage_reads import lineage_value
 from review.features.tracking._units_page import hours_known
 from review.features.tracking.state import VIEWS
@@ -111,6 +112,8 @@ class TrackingReads:
         return max(1, resolve_steps(self.st.max_lag_steps, "max_lag_steps", self.interval))
 
     def read(self, path: str) -> Any:
+        if path == "editor":
+            return editor_preference()          # an app setting, not the page's state: it holds for every dataset
         if path == "channel":
             return self.chosen.channel
         if path == "metric":

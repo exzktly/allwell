@@ -16,7 +16,7 @@ from collections.abc import Callable
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox,
-    QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
+    QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
     QLineEdit, QMessageBox, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
@@ -36,7 +36,7 @@ from review.core.plot_style import (
 # binding layer (_bind_getter_setter / _getters / _setters / _persist /
 # apply_export_style_to_current) is unchanged — only the layout was re-skinned.
 from ui import theme
-from widgets.collapsible_section import GROUP, CollapsibleSection
+from widgets.collapsible_section import GROUP, CollapsibleSection, dock_grid
 from review.core.lazy import lazy as _lazy
 # Lazy so the Export Style sidebar imports without barplot / scatter present
 # (keeps those features deletable); resolves on first call.
@@ -157,16 +157,8 @@ class _SectionGrid:
     def section(self, name: str, *, facet: str, expanded: bool = True) -> CollapsibleSection:
         if facet not in FACETS:
             raise ValueError(f"Properties section {name!r} names an unknown style facet {facet!r}")
-        sp = theme.Spacing
         sec = CollapsibleSection(name, expanded=expanded, level=GROUP)   # ranked below the *Figure style* heading
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(sp.sm)
-        grid.setVerticalSpacing(sp.xs)
-        grid.setColumnMinimumWidth(0, 96)
-        grid.setColumnStretch(0, 0)
-        grid.setColumnStretch(1, 1)
-        sec.addLayout(grid)
+        grid = dock_grid(sec)
         self._grids[sec] = [grid, 0]
         self.section_facets[sec] = facet
         self._body_layout.addWidget(sec)

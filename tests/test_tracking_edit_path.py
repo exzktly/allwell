@@ -302,6 +302,20 @@ def test_source_batch_and_a_caller_s_id_reach_the_file_unchanged(qtbot, tmp_path
 DISCARD = "Discard corrections of A01 · field 001"
 
 
+def _asked(monkeypatch, answer: str = "yes") -> list:
+    """Answer *Discard corrections*' question as a person would, and record ``(title, text)`` of each time it was asked."""
+    from PySide6.QtWidgets import QMessageBox
+
+    asked: list = []
+
+    def question(_parent, title, text, _buttons=None, _default=None):
+        asked.append((title, text))
+        return QMessageBox.StandardButton.Yes if answer == "yes" else QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(question))
+    return asked
+
+
 def _menu(ctx) -> dict:
     menu = ctx.widgets.get("_tr_correct_btn").menu()
     menu.aboutToShow.emit()
@@ -312,8 +326,10 @@ def _link(ds, parent, child, **extra):
     return {"op": "link", "parent": list(parent), "child": list(child), "frames": _frames(ds, parent, child), **extra}
 
 
-def test_discard_corrections_removes_only_the_named_fields_operations_and_says_how_many(qtbot, tmp_path):
+def test_discard_corrections_removes_only_the_named_fields_operations_and_says_how_many(qtbot, tmp_path, monkeypatch):
     from review.features.tracking import controller
+
+    asked = _asked(monkeypatch)
 
     ctx, st, ds = _open(qtbot, tmp_path, fovs=("001", "002"))
     assert DISCARD not in _menu(ctx)                                               # no operation yet: no action
@@ -327,6 +343,9 @@ def test_discard_corrections_removes_only_the_named_fields_operations_and_says_h
     assert DISCARD in actions
     assert list(actions)[-2:] == [DISCARD, "Set Motile Tracker location…"]
     actions[DISCARD].trigger()                                                       # the link is field 001's too
+    assert asked == [("Discard corrections?", "Discard the corrections of A01 · field 001?\n\n"
+                      "This removes 3 track corrections and 0 outline corrections of this field. Other fields are not "
+                      "touched, and what is removed cannot be brought back except by correcting the field again.")]
     _wait(qtbot, st)
     assert [(o.get("cell") or o["child"])[0] for o in _edits(ds)["ops"]] == ["002"]
     sentence = "3 corrections of A01 · field 001 were discarded."
@@ -361,6 +380,7 @@ def test_the_sentence_counts_what_was_removed_and_says_so_when_some_remain_or_ha
     (ds.out_dir / "tracks" / "A01_edits.json").write_text(json.dumps(doc))
     controller.tr_refresh_well(ctx, "A01")
     _wait(qtbot, st)
+    _asked(monkeypatch)
     _menu(ctx)[DISCARD].trigger()
     _wait(qtbot, st)
     assert rt.status_text() == ("1 correction of A01 · field 001 was discarded. "
@@ -451,7 +471,8 @@ def test_an_archive_that_cannot_be_read_declines_every_operation_with_a_problem(
     assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()
 
 
-def test_an_edits_file_spelled_a1_is_the_file_an_apply_writes_and_a_discard_removes_from(qtbot, tmp_path):
+def test_an_edits_file_spelled_a1_is_the_file_an_apply_writes_and_a_discard_removes_from(qtbot, tmp_path, monkeypatch):
+    _asked(monkeypatch)
     from review.data import track_store
     from review.features.tracking import controller
 
@@ -557,6 +578,11 @@ TRACK_STORE = "review/data/track_store.py"
 ALLOWED_USES: dict[tuple[str, str, str | None], str] = {
     ("append_ops", CONTROLLER, "apply_track_ops"): "the one place a correction is saved",
     ("remove_ops", CONTROLLER, "withdraw_track_ops"): "the one place a correction is withdrawn",
+    ("append_ops", CONTROLLER, "apply_mask_ops"):
+        "the one place a segmentation correction is saved (review.persistence.mask_edits.append_ops, a different file "
+        "with its own writer: <WELL>_mask_corrections.json)",
+    ("remove_ops", CONTROLLER, "withdraw_mask_ops"):
+        "the one place a segmentation correction is withdrawn (review.persistence.mask_edits.remove_ops)",
     ("edits_path", TRACK_EDITS, None): "finds the file under any spelling of the label, for read, append and remove",
     ("edits_path", TRACK_STORE, None): "names the path an absent edits file would have, to stat it",
     ("edits_path", "datasets/core/track_files.py", None):
@@ -652,3 +678,9 @@ def test_the_controller_is_allowed_to_write_by_function_not_by_file():
     assert not _allowed("remove_ops", CONTROLLER, "tr_refresh_well", "load")
     assert not _allowed("edits_path", CONTROLLER, "apply_track_ops", "load")
     assert not _allowed("append_ops", CONTROLLER, None, "load")                     # nor module scope
+    # the mask writers are the same: one function each, and neither may write the other's file
+    assert _allowed("append_ops", CONTROLLER, "apply_mask_ops", "load")
+    assert _allowed("remove_ops", CONTROLLER, "withdraw_mask_ops", "load")
+    assert not _allowed("append_ops", CONTROLLER, "withdraw_mask_ops", "load")
+    assert not _allowed("remove_ops", CONTROLLER, "apply_mask_ops", "load")
+    assert not _allowed("append_ops", CONTROLLER, "preview_mask_ops", "load")

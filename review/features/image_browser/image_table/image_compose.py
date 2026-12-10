@@ -45,6 +45,7 @@ from review.data.frame_load import (  # noqa: F401
     load_well_channel,
     nanowell_frame_of,
 )
+from review.data.mask_source import edit_frame_mask
 from review.data.nanowell_images import display_token, is_metric_map, is_nanowell_frame
 from review.features.image_browser.image_table._colour_key import ColourKey, metric_map_background_rgb  # noqa: F401
 
@@ -92,7 +93,8 @@ def _load_well_channel(ctx, cache, well, chan_lower, *, use_tophat: bool = False
 
 
 def _load_mask_array(ctx, cache, well, tp, fov):
-    """:func:`data.frame_load.load_mask_array`, minus the cells that don't count.
+    """:func:`data.frame_load.load_mask_array` with the saved mask corrections applied, minus the cells that don't
+    count.
 
     Every mask the Image Table draws from comes through here — the boundary
     overlay, the Binary (mask) view, the Binary (threshold) view, the mask
@@ -111,6 +113,9 @@ def _load_mask_array(ctx, cache, well, tp, fov):
         drop_excluded_labels, excluded_nids_for_frame,
     )
     arr = load_mask_array(ctx, cache, well, tp, fov)
+    # The saved mask corrections, while the Tracking feature is in the build (``review.data.mask_source``): the
+    # outline and the Binary views draw the cells as they stand now. ``ctx=None`` and no feature leave ``arr`` alone.
+    arr = edit_frame_mask(ctx, well, fov, tp, arr)
     if ctx is None:
         # The mask resolution below this call is pure — it needs only the ref
         # cache — and the tests that pin it (``test_image_table_render_resilience``)
@@ -653,6 +658,17 @@ def can_carry_bar(rgb, bar_px: int) -> bool:
         return False
     h, w = rgb.shape[:2]
     return bar_fits(w, h, bar_px)
+
+
+def edit_notice_clause(ctx, cells) -> str:
+    """The saved mask edits of the wells this grid shows, in the plots' words (``mask_source.edit_notice``), leading
+    space included: the grid draws their edited outlines, so a grid that does not say so reads as the run's own.
+    ``""`` when no well in the grid is edited."""
+    from review.data.mask_source import edit_notice_line
+
+    wells = {cell.get("well") for row in cells for cell in row if cell.get("well")}
+    notice = edit_notice_line(ctx, sorted(wells))
+    return f" {notice}" if notice else ""
 
 
 def scale_bar_refusal_clause(ctx) -> str:

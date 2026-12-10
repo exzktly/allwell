@@ -51,6 +51,7 @@ from __future__ import annotations
 UI_LANE_FILES: dict[str, str] = {
     "test_a_band_summary_stands_level.py": "a picker's summary button the same height and level as a panel's on the band, measured in geometry under the theme",
     "test_tracking_fits_a_phone.py": "the Tracking page's Controls sheet, track viewer, notices, return surfaces and figures at a phone's size, measured in geometry, upright and sideways",
+    "test_tracking_editor_strip_fits_a_desk.py": "the editor window with its three-frame strip on a 1440 x 900 desk: the window fits the screen and the middle frame is wider than the lone frame was, measured in geometry",
     "test_a_narrow_field_says_its_text_is_cut.py": "a narrow combo drawn with an ellipsis and a header held at its label, measured in pixels and geometry",
     "test_alternate_rows_follow_the_theme.py": "a tree's alternating rows drawn in the theme's colour, measured in pixels",
     "test_a_spec_page_fits_once_its_row_is_pressed.py": "every make_spec_panel page, opened by its row, measured at the desk and on a phone",

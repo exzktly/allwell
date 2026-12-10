@@ -217,9 +217,11 @@ ALLOWED = {
     ("motility_compute.py", "track_speeds"): "One track's mean counted step; not a statistic over tracks.",
     ("motility_compute.py", "median_or_none"): "One well's median over its tracks; the group's is group_value.",
     ("lineage_compute.py", "layout_lineage"): "One lineage's geometry: a mother's row among its daughters, a gap step.",
+    ("editor_lineage_compute.py", "place_lineage"): "The editor's lineage band, by layout_lineage's rule: a mother's row is the mean of her daughters' rows, geometry of one lineage, no value of any cell.",
     ("lineage_compute.py", "colour_range"): "The colour limits of one drawn lineage's values; no group is drawn.",
     ("_page_reads.py", "TrackingReads.interval_hours"): "The median interval of one well, for the box's unit only.",
     ("film_compute.py", "track_window"): "One track's display range over its own frames' pixels; no value is made for a group.",
+    ("editor_view.py", "read_frame"): "One frame's grey display range over its own pixels, for the editor's picture; no value is made.",
 }
 
 

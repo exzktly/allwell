@@ -845,6 +845,13 @@ def edits_path(tracks_dir: Path, well: str) -> Path:
     return Path(tracks_dir) / f"{well}_edits.json"
 
 
+def mask_corrections_path(tracks_dir: Path, well: str) -> Path:
+    """``<tracks_dir>/<WELL>_mask_corrections.json``: the segmentation corrections (``review/persistence/mask_edits.py``
+    writes them), which only Review writes; never touched here. Named so it does not end the way :func:`edits_path`'s
+    file does."""
+    return Path(tracks_dir) / f"{well}_mask_corrections.json"
+
+
 _LINK_UNITS = {
     "corrected_row_px": "px", "corrected_col_px": "px", "step_px": "px",
 }

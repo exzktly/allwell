@@ -762,8 +762,9 @@ host whether its tracking environment is ready; if it is not, the plate is still
 tracked. *Optimised (ILP)* uses an open-source solver, so nothing that needs a licence is installed. The size and time of the
 install, and the GPU time and memory that tracking takes at your cell density, have not been measured on a real host here.
 
-To **correct** tracks you also need Motile Tracker on your own computer, in an environment of its own; the commands are under
-*Correcting tracks with Motile Tracker* in *Cell tracking*.
+To **correct** tracks and cell outlines in All-Well's own editor you need nothing more. To correct them in Motile Tracker you also
+need it on your own computer, in an environment of its own; the commands are under *Correcting tracks with Motile Tracker* in
+*Cell tracking*.
 
 ### Windows (from source)
 
@@ -3012,7 +3013,8 @@ recently. The log line for a folder the automatic clean-up kept says the same.
 │                              a seal on each well whose output is whole
 ├── tracks/                 ← cell tracks, when a remote run tracked the cells:
 │                              <well>_links / _tracks / _exchange / _record, and your
-│                              corrections in <well>_edits.json
+│                              corrections in <well>_edits.json (links) and
+│                              <well>_mask_corrections.json (cell outlines)
 ├── provenance.jsonl        ← the dataset's history (see below)
 └── (transient tmp_<well>/  ← deleted on success)
 ```
@@ -3277,6 +3279,10 @@ What this means in use:
   picture from before, which would no longer match your settings. Change a
   setting or come back to the tab to try again; the sentence goes as soon as the
   plot is drawn.
+
+The image pages that draw the edited outlines say it too, for the wells they show and no others: Segmentation at the end of its
+status line, the Image Table at the end of its status line after Generate, and the Cell Browser after the "Showing n / m cells"
+count. A page showing only unedited wells says nothing.
 
 To change the budget, set the environment variable `ALLWELL_ROW_CACHE_MB` before
 starting the app, for example `ALLWELL_ROW_CACHE_MB=8192 python allwell.py` for
@@ -3931,6 +3937,8 @@ Two helpers sit beside the fraction-on section:
 
 - **Auto-threshold all channels** — an Otsu pass over per-cell + matched
   background pixels, to derive sensible ON cutoffs for every channel at once.
+  Cells are sampled from the masks as you have edited them in the track editor,
+  so a deleted or redrawn cell counts as it now stands.
 - **Optimize ON cutoff…** — opens the optimizer in its own window (which you can
   leave open while you read the CDFs behind it). Pick two wells and a timepoint,
   and it applies the cutoff that best separates them, opening a validation graph
@@ -8164,8 +8172,12 @@ the well, and a well whose tracking files did not all arrive is not counted as d
 - `<WELL>_record.json` — written last: what made the tracks (linking mode, model, whether drift was corrected, the frame
   interval), each field's status (tracked, skipped or failed, with the reason), its drift, how many cells were linked and
   not, and what every column means. A well the run did not track holds a record that says so and why, and no other file.
-- `<WELL>_edits.json` — your corrections (below). A tracking run never writes or deletes it; the Datasets tools may
+- `<WELL>_edits.json` — your corrections to the links (below). A tracking run never writes or deletes it; the Datasets tools may
   (see *The Datasets tools and tracks*).
+- `<WELL>_mask_corrections.json` — your corrections to the cell outlines: cells you drew, redrew, erased or merged in the editor,
+  or that came back from Motile Tracker (below). A tracking run never writes or deletes it either, and the Datasets tools treat
+  it exactly as they treat `<WELL>_edits.json`. Neither file changes the run's own data: the label images, the per-cell tables and
+  the track files stay as the run wrote them, and deleting a corrections file returns the original.
 
 `pipeline_info.json` also gains a `tracking` block saying what the run asked for. Review joins the per-well files to the
 per-cell table when it loads it, so every cell carries its `track_id`, `parent_track_id`, `root_track_id`, `generation`,
@@ -8282,11 +8294,172 @@ card to look at next is lit at the track's first or last frame. **Open in Segmen
 Image Browser) opens the field at the current timepoint in the Image Browser, and **Pop out** puts the viewer in a window of its own. The scrubber and the Traces
 view's cursor follow each other. Images load off the main window, and an image that cannot be found is named in the viewer.
 
+#### Edited cells are stated on every plot
+
+When a well has saved mask edits (cells removed, reshaped or drawn), every plot that can show it carries a line at the foot of the
+figure, for example "Includes cells edited in the track editor (1 removed, 1 reshaped, 1 created; well A01).". If the original
+images (`in/<WELL>.zip`) are not on this computer, the edited cells cannot be measured again: their numbers are blank (NaN),
+never zero and never the old values, and a second line says so and why. Withdrawing the edits removes the line the next time the
+plot is drawn.
+
+#### Correcting tracks and cell outlines in All-Well
+
+Tracking, and the segmentation it follows, are not perfect. The **editor** lets you fix both inside All-Well: draw a cell the
+segmentation missed, redraw or erase one it got wrong, merge two that were split, and link, cut or remove cells in the tracks. It
+is for the desk. Nothing is ever relinked for you: a cell you draw or split starts with no parent, and a cell you merge starts with no parent and no daughter, until you link it.
+
+**Opening it.** Press **Correct tracks** on the Tracking page's band and choose **Correct** *well* **· field** *field* **in
+All-Well…** (it is for the focused track's field, or, with no track focused, the first tracked field of the first selected well),
+or press **Edit in All-Well…** under the track viewer's frame to open the field you are looking at, at the frame on show. The editor is a
+window of its own, one at a time. Which editor the **Correct tracks** button leads with is the **Correct tracks in** choice on the
+**Display** page, section **Corrections**: *All-Well* (the default, which needs nothing installed) or *Motile Tracker*. The other
+is always in the menu.
+
+**What you see.** The whole field, one frame at a time. The window takes about 95% of the screen. One toolbar row runs along the top. From the left it names the field and the frame on show (*02h00m · 5 / 12*: the frame's time, then which frame of how many), says how many edits this window has saved (*No edits yet*, *3 edits saved*, or *Last edit not saved*; the dot beside it is green just after a save and turns grey a moment later), and then holds the tools in two joined groups, **Mask** (Draw, Redraw, Erase cell, Merge) and **Links** (Link, Cut, Remove from tracks, Swap parents), each tool with its key letter inside its button and the armed one highlighted; then **Undo** and **Redo**; and at the right end a **View ▾** menu, which chooses the layout of the three frames and how the outlines are colored. On a window too narrow for the whole row, the group titles *MASK* and *LINKS* are left out first, and on a narrower one the key letters too; each tool's tooltip still names its key. Under the toolbar are the three frames, then the lineages, then a bar with the step buttons, *02h00m · 5 / 12* again and a slider. The cell inspector runs the window's whole height on the right, like the Properties sidebar, and ends with the auto-advance switch and the jump buttons on one line. The cell inspector and the lineages along the bottom each fold from a thin handle on their own edge: the inspector's on its left edge, the lineages' on their top edge; the handle stays when the panel is folded, and a click on it brings the panel back. Step with the slider, the step buttons or the Left and Right keys; zoom with the mouse wheel.
+
+**Keys work wherever you clicked last.** After pressing a jump button, *Copy values* or the auto-advance switch, the Left and Right keys still step the frame, and the tools' letters, **T**, **V**, **P** and the jump digits still work; only a box you type into keeps its keys. **Esc never closes the editor**: it cancels what is waiting or half drawn, then disarms the armed tool, then lets a pinned cell go, then does nothing. Close the window with its title bar. The middle frame has the keyboard when the window opens. Tab moves through the window: the tools, the middle frame, the inspector and its jumps, then the band and the frame bar.
+
+**The notice and the messages.** A notice over the middle frame (under it when **All equal** puts the frames in two rows) says what is waiting on you: what the armed tool wants next, or a question to confirm. With no tool armed it says what to do next: *Hover a cell to read it, click it to pin it, or pick a tool to edit.* Clicking a cell with no tool armed pins it: the inspector and the side frames keep reading it (its parent and daughters outlined) wherever the pointer goes, and the notice says *Cell 3 is pinned. Esc or a click on empty space lets it go.* Stepping to another frame lets it go too. It is always there and always two lines high, so the pictures do not move when you arm a tool or its sentence changes; a longer sentence ends in … and its tooltip holds all of it. When something waits for you to confirm it (a Merge, a Swap, or a Link that would cut a link), the notice turns amber, says what will happen, and shows one **Confirm** button; Enter confirms too, and the notice ends with *Esc cancels*. What has already happened is a short message at the window's lower right that goes by itself a few seconds later, the newest replacing the one before: green for a saved edit, an undo or a redo (*Merged cells 3, 4 into 3. Cell 4 was removed.*), amber for something refused (*There is no cell there.*), red for a save that failed, and grey for the rest, such as what a jump found.
+
+**The three-frame strip.** The window shows the frame before the one you are editing on its left and the frame after it on its right, with the frame you
+edit, larger, in the middle (every picture has the image's own shape, so nothing is padded with empty bars, and the side frames take the room the middle one leaves). Zoom (the wheel, over any of the three), scrolling and **dragging the middle frame with the mouse** move all three together, and stepping moves the whole strip. The side frames draw cells at the same size as the middle frame, so beside a large middle frame they show the part of the field around the cell you have picked or are hovering, with its relatives (or around the middle of what the middle frame shows, when you are reading no cell), and their title ends with what they are centred on, for example *around cell 3*. A title too long for its frame drops whole words (the side's name first) rather than being cut in the middle of one; hover it to read all of it. A press that moves less than the system's drag distance (about 10 pixels) is still a click, so a tool's click lands where the button went down; a longer one pans. Hover a cell, or
+pick one, and its **parent is ringed in the previous frame** and its **daughter or daughters in the next**, with the same blue ring the picked cell has in the
+middle frame, and the frame's title names them (when two cells are picked, a small label on each relative says which picked cell it belongs to);
+every other cell in those frames is darkened in the picture itself, so the relatives are the brightest cells there. Every outline in the side frames keeps
+its full color, the same as in the middle frame and on the legend. What is ringed follows your saved corrections: cut a link and the ring goes, restore it and it comes back. At
+the first or last frame the missing side is titled *Previous* or *Next* and says *No earlier frame* or *No later frame*. **A frame the segmentation skipped**
+stays in the sequence: stepping onto it shows *No segmentation at 03h00m* where the picture would be, the frame count includes it, and the lineage band hatches
+its column (hover it to read the same words), so a missing frame never looks like an ordinary step of one. The side frames are for reading: clicking a cell in one with Draw, Redraw,
+Erase cell, Merge, Cut or Remove from tracks does nothing but say so in a message. They are only for **Link**: with Link armed, click a cell in the middle frame,
+then click its parent in the previous frame, or its daughter in the next, to save the link without stepping (stepping to an earlier frame and clicking the parent still
+works). **Link** also draws a line from the picked cell to the pointer, across into the other frame, and outlines in green the cell a click there would link
+(the line goes on Esc, another tool, stepping, or zooming). A cell of the previous frame that **no cell of this frame continues** is drawn in this frame as a
+**dashed amber outline with a ?** at its old place (a ghost of a lost cell): with Link armed and a cell picked, click the ghost to make that cell the picked
+cell's parent. A ghost is only a picture; no other tool can pick it. The View menu's **Color** section, **Link state** or **Track** (or **T**), outlines every cell in the color
+of its track, the same in all three frames, instead of the link-state colors; the key to the colors (below) follows it, and the choice lasts until the
+window is closed. **Hold P** to see the previous frame's outlines in white on the middle frame; let go and they go. Outlines stay sharp when you zoom in, and a picked cell
+is ringed just outside its edge by a double line, so it is told from any cell's outline by its shape as well as its color. Each cell's number is written beside it, inside the picture; where cells are too crowded for a number to fit without covering another number or another cell, that number is left out until you zoom in, except the picked and the hovered cells' numbers, which are always shown. The View menu's **Layout** section, **Middle large** or **All equal** (or **V**), shows the three frames the same size instead of the frame being
+edited large, each showing the whole field, in whichever arrangement draws them larger: one row of three, or two rows with the next frame under the previous one and the editor's hint or question in the space beside it, under the frame being edited (on a 1440 × 900 screen two rows are larger with the lineages band open or folded); the editor opens the way you last left it. The editor is available only in desk layout.
+
+**The lineages along the bottom.** Between the pictures and the frame slider, under the pictures' column, a band shows every lineage of the field, one row per
+branch, on the slider's own time axis: a frame's place in the band is straight above the slider's handle for that frame, and the times along the band's foot,
+right over the slider, label both. Its top line is the key: the number of lineages and the marks the band uses. A thin white line marks the frame you are
+editing, and two small triangles under the axis mark the frames before and after it. Each row's track number stands at its left. A branch is drawn in the colors
+the pictures outline its cells in, so a track that starts with no parent or ends with no daughter shows a cyan or red end, and in **Track** color mode each
+branch takes its track's color. A branch that does not divide ends in a mark in its own color that says why: ▶ present at the end, □ left the field, × lost,
+| before a gap (the Lineage view's marks). A small ring on a branch marks a cell you edited in this window, at that cell's own frame (the edits the inspector lists
+under *Edits to this cell*); hovering it says *edited here*. The cell you have picked (or jumped to) has its branch drawn thicker in blue and its track number
+highlighted, and its lineage is scrolled into view. **Click a branch** to go to that frame with that cell picked, as a jump does; this
+only navigates, even with Link armed. Hover a branch to read the cell, track and time. Scroll the wheel over the band to see more lineages. Every correction you
+save redraws it at once. The handle on its top edge folds it and gives its height back to the pictures; the editor opens with it the way you
+left it.
+Every cell is outlined and carries its label number, and the outline is colored by its link state. The key to the colors is the cell
+inspector's **Cells by link state** rows, each with a small square in its state's color; with the inspector folded it is one line on the lineage
+band's top line, after the band's own key (beside the slider while the band is folded), which also names the ghosts of lost cells while the frame shows one and the previous frame's
+outlines while **P** is held (an entry that does not fit the line is named in its tooltip). Hover a cell to read its state in words in the
+inspector. A linked cell, the usual case, is outlined in a quiet light grey, so the three problem colors and divisions stand out. Every outline reads at 3:1 or more on the dark frame, and the division's magenta at 4.5:1:
+
+| Outline | Meaning |
+|---|---|
+| Linked (light grey) | The cell is linked to a cell before it and to one after it, or it is at the field's first or last timepoint, where there is none to link to |
+| No parent (cyan) | No cell in the timepoint before links to this one, and it is not at the field's first timepoint |
+| No daughter (red) | No cell in the timepoint after links to this one, and it is not at the field's last timepoint |
+| No parent, no daughter (light violet) | Both: an isolated cell in the middle of the field |
+| Division (magenta) | The cell divides into two cells in the timepoint after it (the mother, in the frame where she divides), or is one of the two cells a division gave (each daughter, in the frame it appears). A mother with no parent, or a daughter with no daughter, is shown in that problem color instead |
+
+The first timepoint of a field is never "no parent" and the last is never "no daughter", because there is nothing before or after
+them. The track viewer outlines its cell in the same colours, and the lineage band draws each cell's stretch of its branch in its cell's color. They follow whatever
+the cause: the tracker's own result, a link you cut, a cell you erased or drew; cutting one daughter from her mother leaves no division, so all three lose the magenta. The words are on the legend and the cards as well,
+so the colour is never the only signal.
+
+**The tools.** One is active at a time; its key arms it, and pressing the key again disarms it. Each tool's tooltip says what to click.
+
+| Tool | Key | What it does |
+|---|---|---|
+| Draw | D | Add a cell: click vertices around its edge. Enter, a double-click, or a click on the first vertex closes the shape; Backspace removes the last vertex; Esc cancels. From the third vertex the pixels it would take are previewed, and the notice says how many, whose, and which cells would be left empty. A drawn shape **takes the pixels it overlaps** from the cells already there, so splitting a cell is drawing a shape over part of it |
+| Redraw | R | Click a cell, then click around its new edge. The cell keeps its label and its links |
+| Erase cell | E | Remove a cell's pixels from the label image. The raw image is untouched |
+| Merge | M | Click two or more cells, then press **Confirm** in the notice or Enter (Esc drops it). The first cell clicked keeps its label, and the merged cell starts with no parent and no daughter until you link it; each other one leaves the tracks, and the daughters of every cell merged start tracks of their own, because a track has one parent. While the merge waits, the middle frame outlines every picked cell, the side frames outline their parents and daughters each marked with its cell ("2 (of 3, 4)" for a parent they share), and the notice says which cell survives and how many links will be dropped (they are the ones outlined beside) |
+| Link | L | Click a cell, then click its parent in the previous frame beside it (or its daughter in the next), or the dashed ghost of a lost cell in the middle frame; or step to an earlier frame (the choice is kept) and click its parent there. If the cell already has a different parent, nothing is saved yet: the notice says exactly which link would be cut, and a second click on the same cell (**Confirm**, or Enter) saves the cut and the new link as **one** edit, which one Undo takes back together; While it waits, the side frame outlines the parent you chose in green and the parent that would be cut dashed in amber, and its title reads "parent 2 → 1 (pending)" (a daughter you clicked in the next frame is outlined in green, with the parent it would leave named in its title). Esc, any other key, any other click or a step to another frame cancels. A link that would give its parent a third daughter is refused, naming the two it has, and cannot be confirmed |
+| Cut | C | Cut a cell's link to its parent |
+| Remove from tracks | X | Take a cell out of the tracks. Its pixels stay and its daughters start tracks of their own |
+| Swap parents | S | Click two cells of this frame that have different parents, then press **Confirm** in the notice or Enter: each takes the other's parent. It saves what cutting both cells and linking each to the other's parent by hand saves, as one edit. A cell with no parent, or two cells with the same parent, is refused with the reason. The side frames outline the parents and daughters of **both** picked cells, each marked with the cell it belongs to ("3 (of 5)"), and once two are picked each parent says which cell it would take ("3 (of 5) → 4") |
+
+The bar under the frames holds the step arrows, the frame's time and number (*02h00m · 5 / 12*) and the slider, as wide as the pictures' column (so the lineages above have the same time
+axis). At the foot of the inspector, on one line, are the **Auto-advance after link** switch and the jumps **Orphans · 1** (cells with no parent), **Ends · 3** (cells with no daughter) and **Splits · 2** (divisions): each names how
+many of its kind the whole field holds, whatever frame is on show, and its tooltip says where it goes, what the count counts (*The count is of the whole field: 2 divisions.*) and names its key (**1**, **2**, **3**). The inspector's frame summary counts divisions two other ways, and says which: **In a division** under *Cells by link state* counts the cells on this frame in a division (a mother where she divides, each daughter where she appears), and **Divisions ahead** under *Problems ahead* counts the divisions from this frame to the end of the field. When the line is too narrow for all of them the switch is the first to move under the line's **⋯** button (a ticked entry there while it is on; choosing it turns the switch on or off), then the last jump; at the inspector's usual width all three jumps stay on the line and only the switch is under the **⋯**. With the inspector folded the line moves to the right end of the slider's row, and back when the inspector opens. Each jumps from the frame on show forward to the next cell of that kind (the field's first frame is exempt from "no parent" and its last from "no daughter"), shows that cell's relatives in the strip, and says how many more lie further on. The search stops at the end of the field and says so rather than wrapping. **Auto-advance after link** (a switch, off when the window opens, not remembered) steps to the next frame after a saved link and picks the linked cell's daughter there as the next child when it has exactly one; otherwise it stays and says why. Stepping forward one frame past a frame that still has cells with no daughter says in a message how many and which. The step buttons' tooltips name their keys, ← and →.
+
+The window can be made smaller, but not so small that the frame being edited drops below about 300 pixels; with room to spare across, the three frames sit in the middle of their space rather than at its left.
+
+The **cell inspector** is a column beside the canvas, laid out like the inspector on the right of Review's pages: a title at the top, and the rows in folding sections, each a label and its value (the handle on its left edge folds the whole column away, and the choice is remembered; a section you fold stays folded as you move from cell to cell). With one cell picked or pinned, or
+the pointer resting on one while none is pinned (headed *Hovering*), it shows the cell's number, track, timepoint and link state in words and in the outline's own color;
+its parent and daughters and the start and end of its track as buttons that step to that frame and select the cell; its measurements as the
+analysis wrote them for the cell as it is now (a cell you redrew shows the area of its new outline; a value that was not measured says *not
+measured*, with the reason when there is one, and is never shown as 0; per-channel maximum, minimum and standard deviation are under a fold);
+whether the cell is edited, created, reshaped or removed; and the edits you made to it in this window, each with an **Undo** link that withdraws that edit
+alone. **Copy values**, at the foot of the column, puts them on the clipboard. Values are right-aligned so their digits line up, and each is written to the same decimals on every cell (areas and totals whole, ratios such as circularity to three places, everything else, centroids included, to a tenth), and a section you
+fold says on its header what it holds (*track 6*, *12 values*). With nothing picked it shows the frame, headed *This frame*: how many cells are in each link state, each
+row with its color's square (press the state's name to go to the first of them, **Next** for the others, **Frame summary** to come back); the cells
+lost since the previous frame, under *Lost after 01h30m* (the previous frame's time), each a button (*cell 7*, with the ghost's dashed square) that steps back to that cell; how many cells with no parent,
+cells with no daughter and divisions lie from here to the end of the field (the jumps at the foot of the inspector go to them); and how many edits you have
+made and that they are saved. Every count stands at the right edge of the column. With two cells
+picked for **Swap parents** it shows each cell's parent now and after the swap; for **Merge**, both areas and the area of the merged cell. Each picked cell has its own block of rows under its name (*Cell 32*: state, track, area, parent), so the view fits the column whole however many cells a merge takes.
+
+**Undo** (Ctrl+Z, or the toolbar's arrow) and **Redo** (Ctrl+Shift+Z or Ctrl+Y) walk back and forward through what you saved in this window, one edit at a
+time; a new edit clears Redo. Every edit is checked before it is saved: if it cannot apply, a message says `Not saved:` and
+why, and nothing is written. Erase cell, Remove from tracks and Segmentation's **Delete** are three different things: erase removes a
+cell's pixels, remove takes it out of the tracks only, and Segmentation's **Delete** leaves the cell's pixels and excludes its numbers.
+
+**Edits are an overlay, and they can be withdrawn.** Saving an edit writes it to `<WELL>_mask_corrections.json` (outlines) or
+`<WELL>_edits.json` (links); the run's own files are never rewritten. An edit made on a frame that was later re-segmented no longer
+applies and is reported, not used. Undo withdraws an edit made in the open window, and deleting the corrections file returns the
+original. **Discard corrections of** *well* **· field** *field* in the **Correct tracks** menu removes all of a field's corrections,
+the *link* corrections and the *outline* corrections alike (see below). A cell you erased leaves its track (its daughters start tracks of their own) and drops out of the numbers on every page, and a cell
+you redrew or drew is measured again from its new outline (see *Other pages follow*, below).
+
+**Without the raw images.** Redrawing or drawing a cell is measured again from the raw images (`in/<WELL>.zip`). If they are not on
+this computer, Draw, Redraw, Erase cell and Merge are greyed out, with the reason in their tooltips and in the editor's note, and the
+link tools (Link, Cut, Remove from tracks) still work. An outline edit saved earlier whose images have since gone is not shown with
+stale numbers: that cell's measured columns are blank (NaN), never zero and never the old values, and the plots say why (see *Edited cells are stated on every plot*, above). A
+run that cannot be measured again at all, such as a nanowell run or one made with a blank-well flat-field or background model, gives
+the same blanks with the reason. Drawing and redrawing also need the run's recorded settings (`pipeline_info.json`): when they cannot be recovered the same four
+tools are greyed out with the reason, so a cell is never drawn only to come back blank. The archive may be spelled `A1.zip` or
+`A01.zip`. Loading another dataset closes the editor window, so an edit can never be saved into a dataset other than the one it
+was opened on.
+
+**On a phone layout.** Correcting tracks is for the desk only. In a phone layout **Correct … in All-Well…**, **Correct … in Motile
+Tracker** and **Edit in All-Well…** are greyed out with the reason *Editing needs the desk layout*, which is also written in the
+Tracking page's status line, and they come back when the window is made wide again. An editor window that is already open stays
+open.
+
+**Other pages follow.** The corrections are applied wherever the cells are read, not only on the Tracking page. Plots, gating, the
+plate views and the Auto-threshold button count the cells as they now stand, and every plot says so (*Edited cells are stated on
+every plot*, above). The Tracking page, the track viewer and the editor show a saved edit at once; a page that already holds the
+well's numbers picks the edit up as soon as the edit is saved or undone: the new numbers are measured in the background, the editor stays usable meanwhile, and when they are ready every plot, Segmentation's status line and the Cell Browser's count are redrawn, and an Image Table that was generated and the Cell Browser's loaded thumbnails draw the edited outlines, without a reload (an Image Table on another page is drawn when you return to it). Saving two edits quickly shows both after one refresh. The Segmentation, Image Table and Cell Browser pages draw the edited outlines, and the Scatter plot's cell viewer
+cuts the edited cell. Plots that draw the edited cells say so at their foot; the three image pages' own captions are described
+under those pages.
+
+**smFISH counts of edited cells.** On a dataset with smFISH, a cell you redrew or drew shows a spot count on every page, counted
+inside its new outline with the threshold the last **Apply global threshold** used (the run's own files are not changed, and
+**Discard corrections** brings the original counts back). The cells around an edit keep the counts the run wrote, since a cell's spots
+depend only on its own pixels. Until **Apply global threshold** has been used there is no threshold to count with, so an edited cell's
+count stays blank; the same happens, with the reason in the plots' note, when a field has no smFISH image in the well's archive or the
+cell could not be re-measured. Apply global threshold counts the edited cells again at the new threshold, in the background, before
+the plots refresh.
+
+**Cells beside an edit.** The `qc_region_area` column of a cell is read from the whole label image of its frame, so drawing, redrawing or
+erasing one cell changes that column for the other cells in the same field and timepoint even though their own pixels did not move. After
+a saved edit those cells have their `qc_region_area` calculated again, and the new value is simply shown: unlike a cell you edited, they
+carry no "edited" marker and the plots do not count them as edited cells. When the run's raw images are not on this computer the
+value cannot be calculated again, so it is left blank (NaN) for those cells, never zero and never the old number, and the plots say so
+in the same note that names the unmeasured edited cells.
+
 #### Correcting tracks with Motile Tracker
 
-Tracking is not perfect, and All-Well has no track editor of its own. Corrections are made in **Motile Tracker**, a separate
-program, and brought back: **Correct tracks** on the Tracking page's band sends one field out, you correct it there, and
-**Send back to All-Well** returns the result.
+The same corrections can be made in **Motile Tracker**, a separate program, and brought back: **Correct tracks** on the Tracking
+page's band sends one field out, you correct it there, and **Send back to All-Well** returns the result. The field is sent as it
+now stands: the label images in the bundle are the *edited* outlines and the links have every correction applied, so Motile Tracker
+shows what All-Well shows.
 
 *Install Motile Tracker once* into an environment of its own (Motile Tracker itself requires Python 3.11 or later and its own versions of numpy and Qt, so it cannot share
 All-Well's):
@@ -8315,24 +8488,34 @@ is open in Motile Tracker or has a return waiting (this field's included), and f
    you are done. **Cancel the Motile Tracker session** ends it and changes nothing.
 2. In Motile Tracker, remove or add links and delete cells, then press **Send back to All-Well**. Closing the window without
    pressing it changes nothing.
-3. A notice appears under the band: `Corrections came back from Motile Tracker.`, then `<well> · field <field>:` and up to five
-   counts, each left out when it is 0: links removed, links added, cells deleted, tracks (and their cells) that will be
-   deleted because a mask was changed, and cells added in Motile Tracker that are not imported. With every count 0 it says
-   nothing was changed. Nothing has been written yet and the figures are as they were.
-4. **Apply** writes the corrections to `<WELL>_edits.json` and redraws the page; the notice's close symbol, **Discard**,
+3. A notice appears under the band: `Corrections came back from Motile Tracker.`, then `<well> · field <field>:` and, in words,
+   what changed, each count left out when it is 0: links removed, links added, cells deleted, and a `Masks:` sentence for the
+   outlines, for example `Masks: 3 cells redrawn, 1 added, 2 erased.` A cell added in Motile Tracker whose number was taken or not
+   usable is given a new number, and the notice says so. With every count 0 it says nothing was changed. Nothing has been written
+   yet and the figures are as they were.
+4. **Apply** writes the outline corrections to `<WELL>_mask_corrections.json` and the link corrections to `<WELL>_edits.json`,
+   redraws every page, and says what it saved (`5 corrections applied to A01 · field 001 (1 cell redrawn, 1 added).`); the notice's
+   close symbol, **Discard**,
    drops the return and writes nothing. A return left by an earlier session, or by closing All-Well, is offered again when
    the page is next built or the dataset is loaded.
 
-All-Well **never imports a mask**. A cell whose mask you changed in Motile Tracker would have to be measured again, which
-only the pipeline can do, so the whole track that holds it is deleted from tracking instead, and the notice says how many
-tracks and cells that is. A cell you added is counted and ignored. Only link corrections and deletions are kept.
+**A mask that comes back changed is imported.** A cell you redrew in Motile Tracker, a cell you added there and a cell you erased
+there become outline corrections, exactly as if you had made them in the editor: they are measured again from the raw images and
+count on every page. The return is compared with the outlines that were *sent*, so an outline you erased in All-Well before sending
+is not reported as erased again.
 
-Applied corrections are stored as operations in `<WELL>_edits.json` and applied on top of the tracking files every time the
+**A return is refused if you edited the field after sending it.** If any outline or link correction of the field was added or
+withdrawn since the field was sent to Motile Tracker, the notice reads `The corrections are out of date.` and says how many were
+added or withdrawn; it offers no **Apply**, only **Discard** (the close symbol). Two edit histories are never merged: discard the
+return, then send the field again to correct it as it stands now.
+
+Applied link corrections are stored as operations in `<WELL>_edits.json` and applied on top of the tracking files every time the
 well is read: the tracks, lineages and every figure change, the cells carry `track_edited`, and the Table gains its
 **Corrected** column. An operation that no longer applies, because the field was tracked again or its images changed, is
 reported and left out. **Discard corrections of** *well* **· field** *field* in the **Correct tracks** menu (shown when the
-field has any and has no session open or return waiting) removes that field's corrections and returns it to what tracking found; it asks nothing first and cannot be
-undone except by correcting the field again. Each session's files stay in `out/.aw_roundtrip/` until its return is applied
+field has any and has no session open or return waiting) removes that field's corrections, link and outline alike, and returns it to what tracking found. It first asks, naming how many of each it
+will remove (for example "This removes 2 track corrections and 3 outline corrections of this field"), and *No* leaves everything as it was. Other fields
+keep their corrections, and every page shows the result as soon as the outline corrections are gone. What is removed cannot be undone except by correcting the field again. Each session's files stay in `out/.aw_roundtrip/` until its return is applied
 or discarded; the folder of a session that was cancelled or failed is kept, and may be deleted by hand.
 
 #### The Datasets tools and tracks
@@ -8343,7 +8526,7 @@ so.
 Subset does so only when it takes nothing from inside a well, because a timepoint, field or channel cut changes what the
 tracks were made from; it says which wells' tracks it left out. **Concatenate** makes a new movie, so tracks are not
 carried and the log says so for each well that had them; run the result with **Track cells** to track it. Concatenating in
-place deletes the tracking files of every well it appended to, `<WELL>_edits.json` (your corrections) included, and removes the
+place deletes the tracking files of every well it appended to, `<WELL>_edits.json` and `<WELL>_mask_corrections.json` (your corrections) included, and removes the
 `tracking` block of `pipeline_info.json` when no tracked well is left. **Validate &
 Repair** reports each well's track files (present, not tracked and why, out of date, unverified because the archive is
 missing, orphaned, or without a record) and repairs nothing; tracking findings are never errors.
@@ -8355,7 +8538,10 @@ missing, orphaned, or without a record) and repairs nothing; tracking findings a
   segmentation, the cell dying) is not told apart.
 - It does not run locally, and does not run for nanowell arrays.
 - It does not track a well the run did not process (see above).
-- Mask edits made in Motile Tracker, and cells added there, are not imported.
+- Nothing is relinked for you after an edit. A cell you draw or split starts with no parent, and a cell you merge starts with no parent and no daughter, until you link it.
+- A cell can be drawn, redrawn or erased only where the run's raw images are on this computer; without them the link tools still
+  work and an earlier outline edit shows blank values, not stale ones. The editor is for the desk layout only.
+- A track has one parent, so two cells you merge become one cell and the others leave the tracks.
 - A movie of more than about 2,147 timepoints cannot be sent for correction: Motile Tracker numbers a cell by its timepoint
   and label together, and the largest number it accepts is 2,147,483,647. The tables, the page and the exchange archive are
   unaffected.
@@ -9067,6 +9253,10 @@ Operates on **one well at a time** (spot detection is per-frame).
   not be read, gets an empty count rather than a zero, so it drops out of the
   fraction above threshold instead of counting as negative. The closing message
   says how many cells were left blank, and the log names the wells.
+- **Cells you edited in the track editor.** Apply to All counts the cells of the
+  run's own masks and writes those counts into the CSVs, and never changes them
+  for an edit. A cell you redrew or drew is counted inside its new outline, at the
+  threshold you applied, wherever its count is shown (see *Cell tracking*).
 - **Optimal use** — sweep the threshold on one representative well, confirm the
   spot overlay, then Apply to All.
 

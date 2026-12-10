@@ -80,10 +80,12 @@ def inclusion_counts(frames) -> tuple[int, int, int]:
 
 # The inclusion layers, in the order ``df_included_mask`` composes them, with
 # the column each one owns. ``Included`` is the intensity gate's; the cells the
-# user deleted by hand are their own step (``Curation_Pass``).
+# user deleted by hand are their own step (``Curation_Pass``), and so are the cells whose mask was removed in
+# the track editor (``MaskEdit_Pass``).
 _FUNNEL_LAYERS: tuple[tuple[str, str], ...] = (
     ("Intensity gate", "Included"),
     ("Deleted by hand", "Curation_Pass"),
+    ("Removed in the track editor", "MaskEdit_Pass"),
     ("QC debris gate", "QC_Pass"),
     ("Crop region", "Crop_Pass"),
     ("Scatter gates", "Gate_Pass"),

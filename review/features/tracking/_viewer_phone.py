@@ -13,8 +13,8 @@ from core import phone_layout
 from ui import theme
 
 #: The viewer's parts, top to bottom, at a desk and on a phone. Every part is in both; only the order differs.
-DESK_ORDER = ("heading", "facts", "combos", "frame", "scrub", "strip", "edit", "relatives", "actions", "brightness")
-PHONE_ORDER = ("heading", "frame", "scrub", "strip", "edit", "relatives", "facts", "combos", "actions", "brightness")
+DESK_ORDER = ("heading", "facts", "combos", "frame", "legend", "scrub", "strip", "edit", "relatives", "actions", "brightness")
+PHONE_ORDER = ("heading", "frame", "legend", "scrub", "strip", "edit", "relatives", "facts", "combos", "actions", "brightness")
 
 #: A filmstrip thumbnail's side in pixels at a desk and on a phone (the shell's touch scaling is applied on top).
 DESK_THUMB_PX = 38
@@ -42,3 +42,12 @@ def thumb_px(phone: bool) -> int:
 def follow(viewer, fn) -> None:
     """Call ``fn(on)`` when phone layout turns on or off, for as long as *viewer* lives."""
     phone_layout.follow(viewer, fn)
+
+
+#: Why the editor is not offered on a phone (decision D12): editing a segmentation needs a pointer and a field's whole area.
+EDITING_NEEDS_DESK = "Editing needs the desk layout"
+
+
+def editing_reason() -> str | None:
+    """:data:`EDITING_NEEDS_DESK` in phone layout, else ``None``: the one place the editor's entry reads the layout."""
+    return EDITING_NEEDS_DESK if is_phone() else None

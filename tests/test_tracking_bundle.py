@@ -92,13 +92,13 @@ def _sums(ds):
     return tt.frame_checksums(ds.out_dir / f"{WELL}_out.zip", schema=SCHEMA, sep=SEPARATOR)
 
 
-def _write(ds, tracks, dest: Path, *, record=None, fov=FOV, cells=None, sums=None, session=SESSION):
+def _write(ds, tracks, dest: Path, *, record=None, fov=FOV, cells=None, sums=None, session=SESSION, **ids):
     dest.mkdir(parents=True, exist_ok=True)
     return bc.write_bundle(
         dest, well=WELL, fov=fov, in_zip=ds.in_dir / f"{WELL}.zip", out_zip=ds.out_dir / f"{WELL}_out.zip",
         record=_record(tracks) if record is None else record,
         cells=tracks.links if cells is None else cells,
-        frame_checksums=_sums(ds) if sums is None else sums, session=session, created_at=CREATED,
+        frame_checksums=_sums(ds) if sums is None else sums, session=session, created_at=CREATED, **ids,
     )
 
 
@@ -273,9 +273,19 @@ def test_bundle_json_is_the_expected_dictionary(sent):
         "nuclear_dtype": "uint16",
         "labels_dtype": "int32",
         "nuclear_token": "DAPI",
+        "track_op_ids": [],
+        "mask_op_ids": [],
     }
     assert frames[6] is None and sum(f is None for f in frames) == 1
     assert info == bc.BundleInfo(n_nodes=138, n_links=114, shape_px=(64, 192))
+
+
+def test_the_manifest_records_the_ids_of_the_track_operations_it_was_sent_with_and_the_mask_ones_it_applied(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    dest = tmp_path / "with-ids"
+    _write(ds, _load(ds), dest, track_op_ids=["a" * 32, "b" * 32])
+    written = json.loads((dest / "bundle.json").read_text(encoding="utf-8"))
+    assert (written["track_op_ids"], written["mask_op_ids"]) == (["a" * 32, "b" * 32], [])
 
 
 def test_a_record_on_another_base_gives_ids_on_that_base(tmp_path, memo):
@@ -671,3 +681,132 @@ def test_a_bundle_json_with_a_malformed_shape_is_rejected_not_leaked(sent, shape
     (dest / "bundle.json").write_text(json.dumps(manifest))
     _returned(dest)
     _expect_incomplete(dest)
+
+
+# ── the effective masks (row R1, decision 8) ──────────────────────────────────────────────────────────────────
+
+
+EDITED_INDEX = 5       # field 002's index 5 holds nucleus 1 (see the label-stack test above)
+
+
+def _archive_frame(ds, index: int) -> np.ndarray:
+    with zipfile.ZipFile(ds.out_dir / f"{WELL}_out.zip") as archive:
+        name = f"exp_DAPI_{WELL}_{FOV}_{ds.timepoints[index]}_labels.tif"
+        return tifffile.imread(io.BytesIO(archive.read(name)))
+
+
+def _mask_op(ds, index: int, kind: str = "delete", **keys) -> dict:
+    from review.persistence import mask_edits
+
+    token = ds.timepoints[index]
+    op = {"op": kind, "fov": FOV, "timepoint": token, "frames": {token: _sums(ds)[(FOV, token)]},
+          "source": "all-well", "batch": "b1", **keys}
+    (op_id,) = mask_edits.append_ops(ds.out_dir, WELL, [op])
+    return dict(op, id=op_id)
+
+
+def test_an_edited_mask_is_in_the_bundle_s_labels_pixel_for_pixel_and_its_id_is_recorded(tmp_path, memo):
+    """Delete nucleus 1 at one frame, send, read labels.tif back: that frame is the archive's with the cell's pixels
+    zeroed, every other frame is the archive's untouched, and the manifest names the operation."""
+    ds = _dataset(tmp_path)
+    original = _archive_frame(ds, EDITED_INDEX)
+    assert (original == 1).sum() > 0
+    op = _mask_op(ds, EDITED_INDEX, label=1)
+    dest = tmp_path / "edited"
+    _write(ds, _load(ds), dest)
+
+    labels = tifffile.imread(dest / "labels.tif")
+    expected = original.copy()
+    expected[expected == 1] = 0
+    assert np.array_equal(labels[EDITED_INDEX], expected) and not np.array_equal(labels[EDITED_INDEX], original)
+    for i in range(len(ds.timepoints)):
+        if i not in (EDITED_INDEX, 6):
+            assert np.array_equal(labels[i], _archive_frame(ds, i)), i
+    assert json.loads((dest / "bundle.json").read_text(encoding="utf-8"))["mask_op_ids"] == [op["id"]]
+
+
+def test_a_stale_operation_is_not_sent_and_its_id_is_not_recorded(tmp_path, memo):
+    from review.persistence import mask_edits
+
+    ds = _dataset(tmp_path)
+    original = _archive_frame(ds, EDITED_INDEX)
+    stale = _mask_op(ds, EDITED_INDEX, label=1)
+    path = mask_edits.mask_edits_path(ds.out_dir, WELL)       # the operation was made on an image that has since changed
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["ops"][0]["frames"] = {ds.timepoints[EDITED_INDEX]: "deadbeef"}
+    path.write_text(json.dumps(document), encoding="utf-8")
+    live = _mask_op(ds, 4, label=1)                          # and one that applies, on another frame
+    dest = tmp_path / "stale"
+    _write(ds, _load(ds), dest)
+    labels = tifffile.imread(dest / "labels.tif")
+    assert np.array_equal(labels[EDITED_INDEX], original)
+    assert (labels[4] == 1).sum() == 0 and (_archive_frame(ds, 4) == 1).sum() > 0
+    assert json.loads((dest / "bundle.json").read_text(encoding="utf-8"))["mask_op_ids"] == [live["id"]]
+    assert stale["id"] != live["id"]
+
+
+def test_an_operation_addressing_the_field_by_its_normalised_token_is_applied_and_recorded(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    op = _mask_op(ds, EDITED_INDEX, label=1, fov="2")
+    dest = tmp_path / "normalised"
+    _write(ds, _load(ds), dest)
+    assert not (tifffile.imread(dest / "labels.tif")[EDITED_INDEX] == 1).any()
+    assert json.loads((dest / "bundle.json").read_text(encoding="utf-8"))["mask_op_ids"] == [op["id"]]
+
+
+@pytest.mark.parametrize("text, reason", [
+    ('{"format_version": 99, "ops": []}', "was written by a newer All-Well and is not applied"),
+    ("{not json", "could not be read and is not applied"),
+])
+def test_a_field_whose_mask_file_cannot_be_used_is_refused_and_nothing_is_written(tmp_path, memo, text, reason):
+    from review.persistence import mask_edits
+
+    ds = _dataset(tmp_path)
+    mask_edits.mask_edits_path(ds.out_dir, WELL).write_text(text, encoding="utf-8")
+    dest = tmp_path / "refused-mask-file"
+    with pytest.raises(bc.BundleRefused, match=reason) as caught:
+        _write(ds, _load(ds), dest)
+    assert f"The mask corrections file for {WELL}" in str(caught.value)
+    assert str(caught.value).endswith(f"so field {FOV} cannot be sent.")
+    assert os.listdir(dest) == []
+
+
+def test_the_viewer_and_the_bundle_see_the_same_pixels_of_an_edited_frame(tmp_path, memo, monkeypatch):
+    """``_film_load`` reads its mask through ``load_effective_mask``; the bundle writes ``effective_frame``'s. Both read
+    the archive's frame and the same file, so the two images must be one."""
+    from types import SimpleNamespace
+
+    from review.data import effective_mask, frame_load
+
+    ds = _dataset(tmp_path)
+    _mask_op(ds, EDITED_INDEX, label=1)
+    dest = tmp_path / "same"
+    _write(ds, _load(ds), dest)
+    sent = tifffile.imread(dest / "labels.tif")[EDITED_INDEX]
+    monkeypatch.setattr(frame_load, "load_mask_array", lambda *a, **k: _archive_frame(ds, EDITED_INDEX).astype(np.int32))
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
+        data_dir=str(ds.out_dir), pipeline_info={"schema": SCHEMA, "separator": SEPARATOR})))
+    seen = effective_mask.load_effective_mask(ctx, {}, WELL, ds.timepoints[EDITED_INDEX], FOV)
+    assert np.array_equal(seen, sent) and not (seen == 1).any() and (_archive_frame(ds, EDITED_INDEX) == 1).any()
+
+
+def test_the_editor_and_the_bundle_see_the_same_pixels_of_an_edited_frame(tmp_path, memo, monkeypatch):
+    """The editor draws from ``controller.frame_mask``, which reads through ``load_effective_mask`` as the viewer does;
+    the bundle writes ``effective_frame``'s. An editor that applied the saved operations its own way, or not at all,
+    would draw a frame Motile Tracker never receives."""
+    from types import SimpleNamespace
+
+    from review.data import frame_load
+    from review.features.tracking import _frame_masks, controller
+
+    ds = _dataset(tmp_path)
+    _mask_op(ds, EDITED_INDEX, label=1)
+    dest = tmp_path / "same"
+    _write(ds, _load(ds), dest)
+    sent = tifffile.imread(dest / "labels.tif")[EDITED_INDEX]
+    monkeypatch.setattr(frame_load, "load_mask_array", lambda *a, **k: _archive_frame(ds, EDITED_INDEX).astype(np.int32))
+    monkeypatch.setattr(_frame_masks, "_prime", lambda *a, **k: None)          # the listing scan; the archive read is stubbed above
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
+        data_dir=str(ds.out_dir), pipeline_info={"schema": SCHEMA, "separator": SEPARATOR})))
+    drawn = controller.frame_mask(ctx, WELL, FOV, ds.timepoints[EDITED_INDEX])
+    assert np.array_equal(drawn, sent) and not (drawn == 1).any() and (_archive_frame(ds, EDITED_INDEX) == 1).any()

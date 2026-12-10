@@ -305,8 +305,7 @@ def use_window_as_subset(ctx) -> None:
     st.gate_windows[name] = window
     if nwc.set_subset(ctx, ss.Subset(subset.conditions + (condition,), "all")):
         ctx.notify.set_status(f"“{name}” is now part of the Subset: {len(sites):,} nanowells kept."
-                              + (" It replaces the earlier window." if had_gate else "")
-                              + " Its page in Detail removes it.")
+                              + (" It replaces the earlier window." if had_gate else ""))
     else:
         st.windows[key] = window                         # not a subset after all: the window stays as it was
         st.gate_windows.pop(name, None)

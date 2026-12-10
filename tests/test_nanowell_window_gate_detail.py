@@ -31,14 +31,15 @@ def _use_as_subset(page, qtbot):
 
 
 def test_use_as_subset_opens_the_window_s_page_on_the_detail_tab(page, qtbot):
-    st, _drawn_box = _use_as_subset(page, qtbot)
+    st, box = _use_as_subset(page, qtbot)
     gate = page.widgets.get("_nw_gate_page")
     insp = svc.inspector(page)
     assert svc.is_open(page) and insp.currentTab() == "detail" and insp.tabWidget("detail") is gate
     assert page.widgets.get("_nw_gate_heading").text() == "Window 1 · in the Subset"
     text = page.widgets.get("_nw_gate_text").text()
     assert text.startswith("2 nanowells kept, from A01 (1), B01 (1).")
-    assert "Drawn on Cell count, 1.5–4.5" in text and "t_c" in text and "t_a" in text
+    # The drag's bounds follow the canvas's pixels (1.49 in one worker, 1.5 in another): the sentence reads the box's.
+    assert f"Drawn on Cell count, {box.lo:.3g}–{box.hi:.3g}, over timepoints t_c, t_a, inside at every" in text
     members = page.widgets.get("_nw_gate_list")
     listed = {tuple(members.item(i).data(Qt.UserRole)) for i in range(members.count())}
     assert listed == MEMBERS and page.widgets.get("_nw_gate_remove_btn").isVisibleTo(gate)

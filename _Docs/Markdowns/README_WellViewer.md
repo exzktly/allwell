@@ -7468,6 +7468,12 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   the window afterwards. It cannot narrow a Subset that keeps nanowells meeting *any* of several conditions — the strip
   says so; set the Subset to *all* first. The Subset's editor lists each window as a row you can switch between
   *inside* and *outside* or remove (**×**, then **Apply**), which brings the other nanowells back.
+- Once a window is in the Subset, the inspector's **Detail** tab shows it (and opens on it when you press **Use as
+  subset**): how many nanowells it keeps and from which wells, the metric, range and timepoints it was drawn over, and
+  the nanowells themselves — tap one to see its own detail, and **Clear selection** brings you back. **Remove from
+  subset** there undoes **Use as subset**: the window leaves the Subset, the other nanowells come back, and its box is
+  drawn on the Distribution again exactly as it was, so you can adjust it or clear it. This is the way back on a
+  phone, where the Subset chip is inside the bottom bar's **⋯**.
 
 **The other views**
 
@@ -12140,6 +12146,11 @@ to fit when you turn the phone or switch layouts.
 Holding the phone sideways, the top bar is slimmer, the page menu, **Wells**,
 **⚙ Controls** and **Share** stay in the bar at the bottom, the sidebar is a
 narrower panel, and **Wells** and **⚙ Controls** open as a panel on the right.
+**Pin** (the pin beside the panel's ✕) keeps that panel beside the page instead of over it: the page moves left to
+make room, so the plot stays in view while you change its controls or read its **Detail** tab, and the panel stays
+open as you move from page to page. Pressing ✕ closes it until **⚙ Controls** opens it again; press the pin again to
+unpin it. The choice is remembered, and comes back whenever you turn the phone sideways. Upright the panel rises from
+the bottom over the plot, and has no pin.
 On a page with a row of its own under the figure — Nanowells' **Subset**,
 **Excluded** and **Details** — that row joins the bottom bar after **Share**, in
 any orientation; what does not fit is in its **⋯** (upright, usually all of it). Plots keep a

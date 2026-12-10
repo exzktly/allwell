@@ -938,7 +938,19 @@ judged by the page it was lent from (`_current_band`: its home is on screen),
 and counts as having controls although its row is empty while its controls are
 in the form. The Wells sheet does not close it. Folding the phone closes it like
 any sheet (`_on_geometry_changed`), and the next refresh finds the screen is no
-longer the inner one. A page whose controls are not a `ControlBand`
+longer the inner one. **On a phone held sideways the same column is the inspector pinned.** The
+inspector offers **Pin** in its header (`Inspector.setPinOffered` / `setPinned` / `pinToggled`; a checkable
+`IconButton` left of Close, hidden unless a host offers it) when `PhoneShell.pin_offered()`: phone layout, a
+`centre_split`, sideways, and not an unfolded foldable, which docks already. Pressed, `PhoneShell.set_pinned` saves
+the choice (`phone_layout.KEY_INSPECTOR_PINNED`, read in `_load_settings`), and `is_docked()` — now
+`_unfolded_dock() or is_pinned_dock()` — answers yes, the column docked at the **right** of the page (`_dock_side`,
+`DockedPanel(side="right")`), `LANDSCAPE_SHEET_PT` wide less what keeps the page at `DOCKED_PAGE_MIN_PT`. The open
+panel is moved into the column rather than closed and opened again (`_move_sheet`, which cuts the old sheet's `closed`
+first), because closing calls `giveBackAll` and the Detail tab would come back empty. A sheet's `_aw_form` is
+`"dock-left"` / `"dock-right"` for a column (`_is_dock`), `False` / `True` for the bottom sheet and the right-hand
+panel. A pinned column follows the page as the foldable's does (`_sync_dock`), and its ✕ sets `_dock_wanted` false,
+so it stays closed until ⚙ Controls rather than until the next page change. Upright there is no Pin; a pin saved
+sideways waits there and docks the next time the phone is turned. Tests: `test_phone_inspector_pin.py`. A page whose controls are not a `ControlBand`
 declares the block that holds them as `"controls"` (`widgets.form_registry`) and
 gives it a `setStacked`; `_current_band` takes a band with controls first and a
 declared block otherwise, and the same lend, stack and give-back apply to either. Whether
@@ -15117,6 +15129,23 @@ controls wrap onto as many lines as they need instead of one row cutting each to
 box selecting from every nanowell; a Shift-drag adding a box, and carrying a gate's nanowells; replacing a gate
 already there; the refusal; the editor). The union, the carried nanowells and the saved form of a several-box window
 are pinned from hand-built models in `test_nanowell_window_members.py`.
+
+**A window in the Subset has a page on the Detail tab** (`gate_view`, `gate_compute`). Without one, *Use as subset*
+left nothing to act on: the box and its Window chip go, and the Subset chip that replaces them is the first thing the
+status line's `OverflowRow` moves into its ⋯ — on a phone, always. While the Subset holds a window condition and no
+nanowell is selected, `tab_view._detail_tab`'s `show_detail(False)` puts `gate_view.build_gate_page`'s page on the
+Detail tab (titled *Window in the Subset*, without revealing the inspector) instead of emptying it;
+`use_window_as_subset` calls `_nw_reveal_gate`, which shows it and opens the inspector on it, as drawing a box opens
+the Window page. `gate_compute.summarise` writes it: the name, the count per well, where the box was drawn (metric,
+range to three figures as the Window chip reads it, columns, rule, *This panel only*), and the members as a
+`QListWidget`, each row's `UserRole` its `(well, q, r)`; a tap is `controller._select`, so the site detail takes the
+tab and its **Clear selection** gives it back. **Remove from subset** is `_window_controller.remove_window_gate`: the
+undo of *Use as subset*. `use_window_as_subset` keeps the box it froze in `NanowellState.gate_windows` (condition
+name -> `DistributionWindow`, saved as `gate_windows` beside `windows`, pruned to the names the Subset still holds
+each time a window is used), and removing the condition puts that very box back in `windows` under its metric and
+axis, so the figure draws it, its chip returns and its Window page opens. A condition with no box kept (a page saved
+before the box was, a saved subset chosen by name) is still removed, and the page says no box will be drawn again.
+Tests: `test_nanowell_window_gate_detail.py`, through the real page and buttons, at a desk and in a phone's sheet.
 
 **The hex composite** (`composite_compute`, `_composite_render`) is the pop-out's second layout of the window's
 nanowells (`NanowellState.popout_layout` ∈ `POPOUT_LAYOUTS`, `"hex"`). `composite_compute.composite(rows, values=…, descending=…)`

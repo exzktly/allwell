@@ -309,9 +309,16 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         ol = QHBoxLayout(order_row)
         ol.setContentsMargins(0, 0, 0, 0)
         ol.setSpacing(theme.Spacing.md)
-        ol.addWidget(QLabel("Sweep", order_row))
+        # Two parts, as the row above: a column too narrow for the row stacks the parts and keeps "Sweep" beside its
+        # choice (``SMALL_SCREEN_FIT_TRACKER.md`` F29).
+        sweep_part = QWidget(order_row)
+        sl = QHBoxLayout(sweep_part)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(theme.Spacing.md)
+        sl.addWidget(QLabel("Sweep", sweep_part))
         self._direction_cb = self._spec_widget("ome_direction")
-        ol.addWidget(self._direction_cb)
+        sl.addWidget(self._direction_cb)
+        ol.addWidget(sweep_part)
         # What happens at the end of each line. A raster read as a snake labels
         # every second line backwards — the right well count, every other row
         # mirrored — so it has to be answerable rather than assumed. Ticked by

@@ -375,7 +375,11 @@ def fit_content(content: QWidget, width: int, *, max_passes: int = 40) -> bool:
         _activate(content)
     for _ in range(max_passes):
         _activate(content)
-        if _min_width(content) <= width:
+        # Fitting the page is not enough while a row overflows the capped column it sits in (a Datasets tool page's
+        # 720 px column on the Duo held sideways, 1335 px wide): OME-TIFF's Sweep row was laid out 19 px under its least
+        # with the page judged to fit (``SMALL_SCREEN_FIT_TRACKER.md`` F29). :func:`_room` measures a row against its
+        # column, so the rows below are the ones that overflow either.
+        if _min_width(content) <= width and not _overflowing_rows(content, width):
             return True
         if _own_phone_form(content, width):
             continue

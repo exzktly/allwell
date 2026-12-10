@@ -89,5 +89,5 @@ def test_a_damaged_saved_site_list_refuses_the_whole_block_and_restores_no_subse
 
 
 def test_the_label_names_the_window_and_counts_its_nanowells():
-    assert _condition().text() == "Distribution window: inside “Window 1” (3 nanowells)"
-    assert _condition("not_in").text() == "Distribution window: outside “Window 1” (3 nanowells)"
+    assert _condition().text() == "inside “Window 1” · 3 nanowells"
+    assert _condition("not_in").text() == "outside “Window 1” · 3 nanowells"

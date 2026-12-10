@@ -375,7 +375,11 @@ class Condition:
             where = (" " + ATS[self.at]) if self.at in ATS else f" at {self.at[len(TP_PREFIX):]}"
         label = field_label(self.field) + where
         if is_window(self.field):
-            return f"{label}: {GATE_OPS[self.op]} “{self.values[0] if self.values else ''}” ({len(self.sites):,} nanowells)"
+            # The name says what it is ("Window 1"), so the field's own label is left out: "Distribution window:
+            # inside “Window 1”" said it twice, and cost a figure's top left the room the key's title needs.
+            n = len(self.sites)
+            return (f"{GATE_OPS[self.op]} “{self.values[0] if self.values else ''}” · "
+                    f"{n:,} nanowell{'' if n == 1 else 's'}")
         if is_gate(self.field):
             missing = " (no nanowell gate by that name)" if self.box == () else ""
             return f"{label}: {GATE_OPS[self.op]} “{self.values[0] if self.values else ''}”{missing}"

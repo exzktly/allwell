@@ -924,6 +924,69 @@ def _size_to_fit(text: str, width_pt: float, size_pt: float, smallest: float) ->
 
 
 
+#: The occupancy key's title (``_occupancy_key``), which the subset label at the figure's top left is fitted beside.
+KEY_TITLE_GID = "nw-legend"
+#: Pixels kept between the subset label's right end and the key's title.
+_STAMP_KEY_GAP_PX = 12.0
+#: The least share of the figure's width the subset label keeps beside a key, however long the key's title.
+_SUBSET_LABEL_MIN_SHARE = 0.3
+
+
+def _text_width_px(text, renderer, source: str, size: float) -> float:
+    prop = text.get_fontproperties().copy()
+    prop.set_size(size)
+    return max(renderer.get_text_width_height_descent(line, prop, ismath=False)[0] for line in source.split("\n"))
+
+
+def _key_title(fig):
+    """The occupancy key's title on *fig*, or ``None``."""
+    for ax in fig.axes:
+        for text in ax.texts:
+            if text.get_gid() == KEY_TITLE_GID and hasattr(text, "_aw_source"):
+                return text
+    return None
+
+
+def _subset_label(fig):
+    return next((t for t in fig.texts if t.get_gid() == SUBSET_LABEL_GID), None)
+
+
+def _subset_label_room(fig, renderer) -> float:
+    """The width the subset label may take, in pixels: half the figure, less what the occupancy key's title needs
+    at its smallest beside it on the same band, but never under :data:`_SUBSET_LABEL_MIN_SHARE`. The label says the
+    figure is of a subset, and is the one thing on it that does; the key's title gives way first."""
+    width = fig.bbox.width
+    room = width * _SUBSET_LABEL_SHARE
+    title = _key_title(fig)
+    label = _subset_label(fig)
+    if title is None or label is None:
+        return room
+    need = _text_width_px(title, renderer, title._aw_source, title.get_fontsize() * title._aw_smallest)
+    title_left = title.get_transform().transform((4.0, 0.5))[0] - need - _STAMP_KEY_GAP_PX
+    x0 = label.get_transform().transform(label.get_position())[0]
+    return max(width * _SUBSET_LABEL_MIN_SHARE, min(room, title_left - x0))
+
+
+def _key_title_room(title, renderer) -> float:
+    """The width the occupancy key's title may take, in pixels: from its first dot leftwards to the figure's left
+    edge, or to the subset label's right end when the label shares its band (the two were drawn over each other)."""
+    right = title.get_transform().transform((4.0, 0.5))[0]
+    fig = title.get_figure()
+    label = _subset_label(fig) if fig is not None else None
+    left = 4.0
+    if label is not None:
+        x0, top = label.get_transform().transform(label.get_position())
+        size = label.get_fontsize()
+        lines = label._aw_source.count("\n") + 1 if hasattr(label, "_aw_source") else 1
+        bottom = top - lines * size * getattr(label, "_linespacing", 1.2) * fig.dpi / 72
+        y = title.get_transform().transform((4.0, 0.5))[1]
+        if bottom - size * fig.dpi / 72 <= y <= top + size * fig.dpi / 72:
+            source = getattr(label, "_aw_source", label.get_text())
+            left = x0 + min(_subset_label_room(fig, renderer), _text_width_px(label, renderer, source, size)) \
+                + _STAMP_KEY_GAP_PX
+    return right - left
+
+
 def _occupancy_key(fig, title: str, *, baseline: str = "", starting=(None, None),
                    at: tuple[float, float] | None = None) -> None:
     """The occupancy colours' key at the figure's top right: every figure coloured by occupancy class carries one,
@@ -968,8 +1031,8 @@ def _occupancy_key(fig, title: str, *, baseline: str = "", starting=(None, None)
     # style pass sets the type size after this, so a title broken here ran three lines over the panels' titles.
     heading = title + (f" ({'; '.join(said)})" if said else "") + ":"
     item = _fitted_text_class()(4.0, 0.5, heading, ha="right", va="center", fontsize=ANNOTATION_PT + 0.5,
-                                color=muted, linespacing=1.0, gid="nw-legend", smallest=0.66,
-                                room=lambda t, r: t.get_transform().transform((4.0, 0.5))[0] - 4.0)
+                                color=muted, linespacing=1.0, gid=KEY_TITLE_GID, smallest=0.66,
+                                room=_key_title_room)
     key._add_text(item)                  # among the axes' texts, where every reader of the figure's words looks
     _ink(item, muted=True)
     for xk, label, k in zip([4.2, 5.4, 6.6, 7.8, 9.0], ["0", "1", "2", "3+", "?"], kept):
@@ -2380,6 +2443,8 @@ _SUBSET_LABEL_SHARE = 0.5
 #: of a figure's height the label sat 0.03 in down on a 6.4 in figure and 0.23 in down on the Rare responders page,
 #: which grows to fit its content (45 in on a phone), and slid into the page's first line.
 _STAMP_TOP_IN = 0.04
+#: The subset label's gid (``stamp_subset``).
+SUBSET_LABEL_GID = "nw-subset-label"
 
 
 def _stamp_lines(fig, text: str) -> str:
@@ -2407,8 +2472,18 @@ def stamp_subset(fig, text: str) -> None:
     from types import SimpleNamespace
 
     _bg, _fg, muted = _inks(SimpleNamespace(figure=fig))     # the tokens are the figure's, read through any axes
-    _ink(fig.text(0.01, 1.0 - _STAMP_TOP_IN / max(fig.get_figheight(), 0.1), _stamp_lines(fig, text), ha="left",
-                  va="top", fontsize=FOOTER_PT, linespacing=1.25, color=muted, gid="nw-subset-label"), muted=True)
+    # Fitted as it is drawn beside the occupancy key's title, which is fitted to the room the label leaves it
+    # (``_subset_label_room``, ``_key_title_room``): written to half the figure regardless, the two were drawn over
+    # each other wherever the title was long or the figure narrow.
+    label = _fitted_text_class()(0.01, 1.0 - _STAMP_TOP_IN / max(fig.get_figheight(), 0.1), _stamp_lines(fig, text),
+                                 ha="left", va="top", fontsize=FOOTER_PT, linespacing=1.25, color=muted,
+                                 gid=SUBSET_LABEL_GID, room=lambda _t, r: _subset_label_room(fig, r))
+    label.set_transform(fig.transFigure)
+    label.set_figure(fig)
+    fig.texts.append(label)                   # as ``Figure.text`` adds one, where every reader of its words looks
+    label._remove_method = fig.texts.remove
+    fig.stale = True
+    _ink(label, muted=True)
 
 
 def render_message(fig, text: str, *, gid: str) -> None:

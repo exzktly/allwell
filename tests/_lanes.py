@@ -261,6 +261,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_nanowell_site_rows.py": "Extremes and the Distribution window draw their rows of crops through one renderer",
     "test_nanowell_window_slots.py": "a Distribution window drawn around one well's swarm takes that well, not the wells beside it or the column it grazes",
     "test_nanowell_window_members.py": "the Distribution window's members, every and any, snapping and its sentences, from hand-built models",
+    "test_nanowell_subset_label_beside_key.py": "the figure's subset label and the occupancy key's title fitted beside each other, measured in whatever font draws them",
     "test_nanowell_window_gate_detail.py": "a window in the Subset: its Detail page and Remove from subset, through the real page and buttons",
     "test_nanowell_window_page.py": "drawing a Distribution window on the real page: the drag, the band and rings, a click still selecting",
     "test_nanowell_window_popout.py": "the Distribution window in the pop-out: its rows, pages, clicks and controls",

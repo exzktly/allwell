@@ -7458,7 +7458,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   High edit the newest box; *every | any timepoint* and **This panel only** apply to them all.
 - **Open in pop-out** shows the nanowells inside the window in the pop-out (see *Nanowell crops*).
 - **Use as subset** keeps only the nanowells inside the window: they are added to the page's **Subset** as a
-  condition, *Distribution window: inside “Window 1” (N nanowells)*, applied at once, so the Distribution — and every view
+  condition, *inside “Window 1” · N nanowells*, applied at once, so the Distribution — and every view
   the Subset governs — loses the others. The window is then cleared. **The Subset holds one window at a time**: drawing
   another box takes the earlier window out of the Subset first (the status bar says so), so the new box selects from
   every nanowell rather than from what the last one kept, and pressing the button again replaces it. **Hold Shift**

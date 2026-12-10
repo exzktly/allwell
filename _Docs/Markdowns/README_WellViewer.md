@@ -8400,10 +8400,10 @@ tools are greyed out with the reason, so a cell is never drawn only to come back
 `A01.zip`. Loading another dataset closes the editor window, so an edit can never be saved into a dataset other than the one it
 was opened on.
 
-**On a phone layout.** The editor is for the desk only. In a phone layout **Correct … in All-Well…** and **Edit in All-Well…** are
-greyed out with the reason *Editing needs the desk layout*, which is also written in the Tracking page's status line, and they come
-back when the window is made wide again. **Correct … in Motile Tracker** is not affected by the layout, and an editor window that
-is already open stays open.
+**On a phone layout.** Correcting tracks is for the desk only. In a phone layout **Correct … in All-Well…**, **Correct … in Motile
+Tracker** and **Edit in All-Well…** are greyed out with the reason *Editing needs the desk layout*, which is also written in the
+Tracking page's status line, and they come back when the window is made wide again. An editor window that is already open stays
+open.
 
 **Other pages follow.** The corrections are applied wherever the cells are read, not only on the Tracking page. Plots, gating, the
 plate views and the Auto-threshold button count the cells as they now stand, and every plot says so (*Edited cells are stated on

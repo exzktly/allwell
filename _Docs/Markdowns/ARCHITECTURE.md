@@ -18417,13 +18417,15 @@ pointer is a vertex. **Every edit leaves through one exit**, `EditorTools._commi
 writes nothing; otherwise the one writer of that file saves them. No tool relinks anything by itself.
 
 
-**The editor is desk only.** `_viewer_phone.editing_reason()` is the one read of the layout for the in-app editor: it returns
+**The editor is desk only, and so is Motile Tracker.** `_viewer_phone.editing_reason()` is the one read of the layout for
+correcting tracks: it returns
 `EDITING_NEEDS_DESK` ("Editing needs the desk layout") in phone layout and `None` otherwise. Every entry point asks it:
 `editor_view.open_editor` (says the reason in the status line and opens nothing), `editor_view.add_entry` (the viewer's
 *Edit in All-Well…* button, re-derived through `_viewer_phone.follow`), and `RoundTrip._editor_reason` (the *Correct … in
-All-Well…* menu action and the button's tooltip, rebuilt by `rebuild_menu` when phone layout turns on or off), while
-`controller.refresh_status` appends the same sentence to the page's status line. The Motile Tracker action is not gated by the
-layout. The mask tools' second precondition is the re-measurer's own: `EditorTools.refresh_availability` asks
+All-Well…* menu action and the button's tooltip, rebuilt by `rebuild_menu` when phone layout turns on or off), and
+`_roundtrip_controller.disabled_reason`, which returns it before any other sentence, so the *Correct … in Motile Tracker*
+action is disabled with the same reason (and `send_field` says it and starts nothing), while
+`controller.refresh_status` appends the same sentence to the page's status line. The mask tools' second precondition is the re-measurer's own: `EditorTools.refresh_availability` asks
 `_remeasure_reads.refusal_for(out_dir, in_dir, well)` (the same call and the same `well_archive`, which finds `in/A1.zip` for
 A01, that the re-measurement itself uses) and `editor_tools_compute.mask_tools_reason` puts the refusal in a sentence. Draw,
 Redraw, Erase cell and Merge are disabled with that sentence as their tooltip and in a toast when one is asked for by its key while the raw archive is not

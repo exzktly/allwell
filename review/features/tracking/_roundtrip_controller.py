@@ -204,9 +204,14 @@ def disabled_reason(ctx, target: Target | None, check: MotileCheck | None,
                     session: tuple[str, str, str] | None = None, *, closing: bool = False) -> str | None:
     """Why the send action is disabled, first match wins; ``None`` when it may be pressed.
 
+    Phone layout comes first, with the in-app editor's own reason (``_viewer_phone.editing_reason``, decision D12 and
+    row U84): correcting a field in Motile Tracker is editing too, and no field or check changes that it needs the desk.
     *session* is ``(state, well, fov)`` of the round trip's session, which sentences 5 and 6 name; the node-id
     sentence comes before them and the check's after. *closing* is whether an earlier process still runs.
     """
+    desk_only = _viewer_phone.editing_reason()
+    if desk_only is not None:
+        return desk_only
     if target is None:
         return "There are no tracks to correct in the selected wells."
     where = f"{target.well} · field {target.fov}"

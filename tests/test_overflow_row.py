@@ -496,3 +496,34 @@ def test_a_row_whose_buttons_are_pinned_asks_for_no_more_height_than_they_may_ta
     m = row.contentsMargins()
     assert row.minimumSizeHint().height() == 30 + m.top() + m.bottom()
     assert row.sizeHint().height() == 30 + m.top() + m.bottom()
+
+
+def test_a_reason_above_the_buttons_is_counted_at_the_row_s_width(qtbot):
+    """A form page's foot (``ui.page_chrome.ActionRow``) puts the disabled reason on its own line above the buttons.
+    Its height was the label's size hint, which for a wrapping label is its height at a width of its own choosing — two
+    lines — and the hidden ⋯'s hint was counted beside the buttons. On a phone upright the row claimed 106 px while it
+    laid itself out at 84 (the every-page render test's ``under least`` on every Datasets tool). Wrong implementations:
+    the label's size hint, or any count of a ⋯ that is not shown."""
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+    from ui.page_chrome import ActionRow
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    QVBoxLayout(host).addStretch(1)
+    primary, queue = QPushButton("Concatenate"), QPushButton("Add to queue")
+    for b in (primary, queue):
+        b.setFixedSize(170, 16)                       # under the ⋯'s own hint, so counting the ⋯ shows
+    row = ActionRow(primary, host, others=(queue,))
+    host.layout().addWidget(row)
+    primary.setEnabled(False)
+    row.setDisabledReason("Choose a folder for “Dataset 1 (base)”.")
+    host.resize(382, 400)
+    host.show()
+    for _ in range(5):
+        QApplication.processEvents()
+    assert row.more.isHidden() and row._lead_above, "the setup is not a reason above two buttons with no ⋯"
+    m = row.contentsMargins()
+    line = row._reason.heightForWidth(row.width() - m.left() - m.right())
+    expected = line + row._column.spacing() + 16 + m.top() + m.bottom()
+    assert row.sizeHint().height() == expected
+    assert row.height() >= row.minimumSizeHint().height()

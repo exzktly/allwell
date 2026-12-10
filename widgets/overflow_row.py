@@ -234,17 +234,29 @@ class OverflowRow(QWidget):
         # Each at the height it may take: a host that pins the row's buttons (phone layout's bottom strip pins them to
         # its slots' touch height) caps them below their hint, and the hint alone held the strip's row at 59 px in
         # 44 (``SMALL_SCREEN_FIT_TRACKER.md`` F9).
-        height = max([_capped_height(it.widget) for it in self._items] + [_capped_height(self.more)])
+        # The ⋯ only while it shows: hidden, its 64 px hint held a phone's 61 px row of buttons 3 px taller than it is.
+        more = [] if self.more.isHidden() else [_capped_height(self.more)]
+        height = max([_capped_height(it.widget) for it in self._items] + more or [0])
         lead = self._leading
         if lead is not None and not lead.isHidden() and self._lead_above:
             # Its own line above the items: as tall as its text needs at the row's width.
-            height += max(lead.minimumHeight(), lead.sizeHint().height()) + self._column.spacing()
+            height += max(lead.minimumHeight(), self._lead_height(lead)) + self._column.spacing()
         if self._below_now:
             height += self._below.sizeHint().height() + self._column.spacing()
         # The row's own contents margins come on top: a caller that pads the row (as a page's box row was padded) would
         # otherwise have them taken out of its items' height, every button squeezed by the padding.
         m = self.contentsMargins()
         return QSize(self._natural(self._wanted()) + m.left() + m.right(), height + m.top() + m.bottom())
+
+    def _lead_height(self, lead: QWidget) -> int:
+        """The leading widget's height on its own line: at the row's width once the row has one, since a wrapping
+        label's size hint is its height at a width of its own choosing. A one-line reason under a 382 px phone row read
+        as two lines there, and the row claimed 106 px while it needed 84."""
+        m = self.contentsMargins()
+        width = self.width() - m.left() - m.right()
+        if width > 0 and lead.hasHeightForWidth():
+            return lead.heightForWidth(width)
+        return lead.sizeHint().height()
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         # What the row can never do without: the items kept on it (or its first item) and the ⋯.

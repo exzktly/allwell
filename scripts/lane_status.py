@@ -21,6 +21,19 @@ log's age with the clock.
         It also prints what every run at the same commit settled between them, which is the number to report
         ("17,240 passed across two runs at 39111c5").
 
+    python scripts/lane_status.py --watch --lane fast [--lane remote …] [--every 5]
+        Follows the runs of those lanes started from now on, printing a line when each starts, each failure as it
+        lands, progress every few minutes, and each verdict, and exits once every lane has ended (0 if all passed, 1
+        if a run failed) or as soon as one needs action (HUNG, KILLED BY RESTART, DIED: its exit code). Built to run
+        under a session's Monitor tool, in the same turn that started the runs: each line it prints is activity.
+
+        **Why that matters in a cloud session.** A cloud session's container is reclaimed after a period of
+        inactivity, and a background run dies with it. Every run killed by a restart in the session that wrote this
+        died a few minutes after the session had gone idle, with gigabytes of memory free. Nothing inside the
+        container can prevent that: only a session that stays active can. So a long run started from a cloud
+        session is watched with ``--watch`` in the same turn, and a run that was killed anyway is finished with
+        ``ALLWELL_RESUME=1``.
+
     python scripts/lane_status.py --lane fast --unsettled
         The test files that still need to run for the current commit: those holding a test no run at this commit
         passed (it failed, or no run reached it), plus — when the newest run was at an earlier commit — the files the
@@ -221,12 +234,91 @@ def status(lane: str | None, hung_after_min: float, directory: Path | None = Non
         print(f"at {run.commit}: {passed:,} of {len(collected):,} settled across every run of this lane")
     print(f"results:    {run.path}")
     print(f"verdict:    {word}")
+    if word == "KILLED BY RESTART" and in_cloud_session():
+        print(f"note:       {CLOUD_NOTE}")
     return EXIT[word]
+
+
+#: What a run killed by a restart in a cloud session most likely died of, said with its verdict.
+CLOUD_NOTE = ("This is a cloud session (CLAUDE_CODE_REMOTE): its container is reclaimed after a period of inactivity, "
+              "and a background run dies with it. Keep the session active while a run goes — watch it with "
+              "`python scripts/lane_status.py --watch --lane <name>` under the Monitor tool, in the turn that started "
+              "it — and finish this one with ALLWELL_RESUME=1 scripts/test.sh.")
+
+
+def in_cloud_session() -> bool:
+    return bool(os.environ.get("CLAUDE_CODE_REMOTE"))
+
+
+def watch(lanes: list[str], *, every_min: float = 5.0, hung_after_min: float = 10.0, directory: Path | None = None,
+          clock=time.time, sleep=time.sleep, out=print, poll_s: float = 30.0, booted_fn=None,
+          alive_fn=None) -> int:
+    """Follow the runs of *lanes* started from now on, and a run of one already going when the watch began (see the
+    module's docstring); the exit code."""
+    booted_fn = boot_time if booted_fn is None else booted_fn
+    since = clock()
+    going = {}
+    for lane in lanes:
+        known = runs(lane, directory)
+        if known and known[-1].finished is None:
+            going[lane] = known[-1].path
+
+    def followed(lane):
+        return [r for r in runs(lane, directory) if r.started >= since - 1 or r.path == going.get(lane)]
+
+    seen_failures: set = set()
+    announced: set = set()
+    ended: dict = {}
+    last_progress = since
+    while True:
+        now = clock()
+        for lane in lanes:
+            if lane in ended:
+                continue
+            fresh = followed(lane)
+            if not fresh:
+                continue
+            run = fresh[-1]
+            if run.path not in announced:
+                announced.add(run.path)
+                out(f"{lane}: started at {run.commit}, {run.path.name}")
+            for node, outcome in run.outcomes.items():
+                if outcome in FAILED and (run.path, node) not in seen_failures:
+                    seen_failures.add((run.path, node))
+                    out(f"{lane}: {outcome} {node}")
+            booted = booted_fn()
+            alive = (pid_alive(run.pid, run.started, booted) if alive_fn is None else alive_fn(run))
+            word = verdict(run, now=now, booted=booted, alive=alive, hung_after_s=hung_after_min * 60)
+            if word == "RUNNING":
+                continue
+            reported = len(run.outcomes)
+            out(f"{lane}: {word} — {reported:,} of {run.collected or 0:,} reported")
+            if word in ("KILLED BY RESTART", "DIED", "HUNG"):
+                if word == "KILLED BY RESTART" and in_cloud_session():
+                    out(CLOUD_NOTE)
+                return EXIT[word]
+            ended[lane] = word
+        if len(ended) == len(lanes):
+            return 1 if any(w == "DONE (failed)" for w in ended.values()) else 0
+        if now - last_progress >= every_min * 60:
+            last_progress = now
+            parts = []
+            for lane in lanes:
+                fresh = followed(lane)
+                if lane in ended:
+                    parts.append(f"{lane} {ended[lane]}")
+                elif fresh:
+                    run = fresh[-1]
+                    parts.append(f"{lane} {len(run.outcomes):,}/{run.collected or 0:,}")
+                else:
+                    parts.append(f"{lane} waiting")
+            out(f"{time.strftime('%H:%M', time.gmtime(now))} " + "; ".join(parts))
+        sleep(poll_s)
 
 
 def _head() -> str:
     return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True,
-                          check=True).stdout.strip()
+                          encoding="utf-8", errors="replace", check=True).stdout.strip()
 
 
 def _reached_since(lane: str, commit: str) -> list[str] | None:
@@ -235,7 +327,7 @@ def _reached_since(lane: str, commit: str) -> list[str] | None:
     if gate is None:
         return None
     done = subprocess.run([sys.executable, "scripts/lane_needed.py", gate, "--base", commit, "--files"], cwd=REPO,
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode == 3:
         return []
     if done.returncode != 0:
@@ -267,23 +359,34 @@ def unsettled(lane: str, directory: Path | None = None, head: str | None = None)
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
-    parser.add_argument("--lane", default=None, help="the lane's name in scripts/test.sh (fast, nanowell-features, …)")
+    parser.add_argument("--lane", action="append", default=None,
+                        help="the lane's name in scripts/test.sh (fast, nanowell-features, …); --watch takes several")
+    parser.add_argument("--watch", action="store_true",
+                        help="follow the lanes' runs started from now on until they end (for the Monitor tool)")
+    parser.add_argument("--every", type=float, default=5.0, metavar="MIN",
+                        help="with --watch: minutes between progress lines (default 5)")
     parser.add_argument("--hung-after", type=float, default=10.0, metavar="MIN",
                         help="minutes without a result after which a live run is called HUNG (default 10)")
     parser.add_argument("--unsettled", action="store_true",
                         help="print the test files still to run for the current commit")
     args = parser.parse_args(argv)
-    if args.unsettled:
+    if args.watch:
         if not args.lane:
+            parser.error("--watch needs --lane")
+        return watch(args.lane, every_min=args.every, hung_after_min=args.hung_after,
+                     out=lambda line: print(line, flush=True))
+    lane = args.lane[-1] if args.lane else None
+    if args.unsettled:
+        if not lane:
             parser.error("--unsettled needs --lane")
-        code, files = unsettled(args.lane)
+        code, files = unsettled(lane)
         if code == NO_RUN:
-            print(f"no run of the {args.lane} lane got as far as collecting its tests: nothing to resume from",
+            print(f"no run of the {lane} lane got as far as collecting its tests: nothing to resume from",
                   file=sys.stderr)
         for f in files:
             print(f)
         return code
-    return status(args.lane, args.hung_after)
+    return status(lane, args.hung_after)
 
 
 if __name__ == "__main__":

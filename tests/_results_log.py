@@ -27,6 +27,7 @@ a test skipped in setup is ``skipped``.
 from __future__ import annotations
 
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -73,6 +74,16 @@ def pytest_configure(config) -> None:
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     rec.line(" ".join(part for part in ("#", head, f"started={started}", f"pid={os.getpid()}") if part))
     _RUN["rec"] = rec
+    if os.environ.get("CLAUDE_CODE_REMOTE"):
+        # On stderr, as the run starts: pytest's own header is not printed under -q, which scripts/test.sh passes.
+        sys.stderr.write(f"scripts/test.sh: {CLOUD_REMINDER}\n")
+        sys.stderr.flush()
+
+
+#: Said at the top of a run in a cloud session (``CLAUDE_CODE_REMOTE``), where the person or agent starting it reads.
+CLOUD_REMINDER = ("cloud session: its container is reclaimed when the session goes idle, and this run with it. Keep "
+                  "the session active: watch the run with 'python scripts/lane_status.py --watch --lane <name>' under "
+                  "the Monitor tool in this turn; finish a killed run with ALLWELL_RESUME=1 scripts/test.sh.")
 
 
 def pytest_collection_finish(session) -> None:

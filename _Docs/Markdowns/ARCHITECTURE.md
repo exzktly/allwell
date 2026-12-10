@@ -27667,8 +27667,18 @@ help while `qtbot` still holds the app).
    `lane_needed.py --base <commit>` says the changes since the last run reach;
    `ALLWELL_RESUME=1 scripts/test.sh` runs exactly those through the same
    `--lane-files` narrowing as a selected lane, or the lane as usual when there
-   is nothing to resume from. `tests/test_test_runs_are_recorded.py` drives the
-   plugin in a real pytest, serial, under xdist and killed with SIGKILL.
+   is nothing to resume from. `--watch --lane <a> [--lane <b> …]` follows the
+   runs of those lanes started from then on (and one already going), printing
+   a line as each starts, each failure as it lands, progress every few
+   minutes and each verdict, and exits when every lane has ended or one needs
+   action. It exists for a cloud session, whose container is reclaimed after a
+   period of inactivity, killing a background run with it: run under the
+   session's Monitor tool, its output keeps the session active for as long as
+   the runs go. With `CLAUDE_CODE_REMOTE` set, the plugin says so on stderr as a
+   run starts, and a `KILLED BY RESTART` verdict names the reclaim as the
+   likely cause. `tests/test_test_runs_are_recorded.py` drives the plugin in a
+   real pytest, serial, under xdist and killed with SIGKILL, and the watch over
+   records that change under a stand-in clock.
 
    A worker that crashes takes its file down with it ("node down: Not properly
    terminated"), and the controller can then hang at 99 % waiting on it, so a

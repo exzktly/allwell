@@ -49,6 +49,8 @@ python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-feature
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
 python scripts/lane_status.py [--lane fast]    # how the newest run is doing: RUNNING / HUNG / KILLED BY RESTART /
                                                # DIED / DONE, failures named (every run is recorded as it goes)
+python scripts/lane_status.py --watch --lane fast [--lane remote …]   # follow runs until they end — under the
+                                               # Monitor tool, in a cloud session, so the session stays active
 ALLWELL_RESUME=1 scripts/test.sh [--lane]      # finish a run that did not: only what no run at this commit settled
 ALLWELL_FULL_LANE=1 scripts/test.sh            # the whole fast lane, whatever the change
 scripts/test.sh --ui                           # only the GUI layout / appearance tests
@@ -438,7 +440,21 @@ xdist worker died (`gw1 node down: Not properly terminated`). Nothing reported
 it until someone asked for a status. So whenever you start a background run or
 a subagent:
 
-1. **Arm a `send_later` check-in in the same turn.** Set it for about one and
+0. **In a cloud session, stay active for as long as the run goes.** A cloud
+   session's container is reclaimed after a period of inactivity, and a
+   background run dies with it — nothing inside the container can stop that.
+   Three runs in one afternoon were killed that way, each a few minutes after
+   the session's turn ended, with 7–12 GB of memory free; `lane_status.py`
+   read each as `KILLED BY RESTART`. So in the turn that starts a long run,
+   start the Monitor tool on `python scripts/lane_status.py --watch --lane
+   <name> [--lane …]` (one `--lane` per lane the run goes through, timeout at
+   its 30-minute maximum, re-armed when it expires). Its lines are activity,
+   it names each failure as it lands, and it exits on the verdict that needs
+   action. Every run prints this reminder on stderr as it starts when
+   `CLAUDE_CODE_REMOTE` is set. A run killed anyway is finished with
+   `ALLWELL_RESUME=1`, never started over.
+1. **Arm a `send_later` check-in in the same turn** as the backstop for a
+   watch that stops or a notification that is lost. Set it for about one and
    a half times the run's expected duration, using §2's timing table: about 15
    minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
    and for the every-page render test its 50 minutes plus margin. The

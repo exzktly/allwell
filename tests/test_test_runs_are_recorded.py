@@ -53,16 +53,19 @@ def test_waits():
 '''
 
 
-def _run_pytest(where: Path, stem: Path, *extra, wait_for_kill=False):
+def _run_pytest(where: Path, stem: Path, *extra, wait_for_kill=False, cloud=False, stderr=subprocess.DEVNULL):
     (where / "test_sample.py").write_text(_TESTS, encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTEST_", "ALLWELL_TEST"))}
     env.update(PYTHONPATH=str(REPO), ALLWELL_TEST_RESULTS=str(stem),
                ALLWELL_TEST_RESULTS_HEAD="lane=fast commit=abc1234 dirty=0")
     if wait_for_kill:
         env["WAIT_FOR_KILL"] = "1"
+    env.pop("CLAUDE_CODE_REMOTE", None)
+    if cloud:
+        env["CLAUDE_CODE_REMOTE"] = "true"
     cmd = [sys.executable, "-m", "pytest", "-p", "tests._results_log", "-p", "no:cacheprovider", "-c", os.devnull,
            "--rootdir", str(where), "-q", str(where / "test_sample.py"), *extra]
-    return subprocess.Popen(cmd, cwd=where, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen(cmd, cwd=where, env=env, stdout=subprocess.DEVNULL, stderr=stderr, text=True)
 
 
 def _lines(stem: Path) -> list[str]:
@@ -175,3 +178,79 @@ def test_the_runner_records_every_run_and_offers_resume():
     assert "RESULTS=(-p tests._results_log)" in script
     assert '>> "$stem.mem"' in script and "/proc/meminfo" in script
     assert "lane_status.py --lane \"$LANE_NAME\" --unsettled" in script
+
+
+class _Clock:
+    """A clock the watch reads, and a sleep that moves it on and lets the test change the records in between."""
+
+    def __init__(self, start: float, step):
+        self.now, self.step, self.calls = start, step, 0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.calls += 1
+        self.step(self.calls, self.now)
+
+
+def _stamp(t: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def test_watch_follows_lanes_in_turn_and_names_each_failure_once(tmp_path):
+    """Two lanes run one after the other; the first fails a test. Wrong implementations: a watch that ends when the
+    first lane ends, one that reports an old run from before it began, or one that repeats a failure every poll."""
+    start = time.time()
+    _record(tmp_path, "old", started=_stamp(start - 3600), outcomes=[("tests/test_old.py::t", "failed")], finished=1)
+
+    def step(calls, now):
+        if calls == 1:
+            _record(tmp_path, "fast", started=_stamp(now), collected=["tests/test_a.py::t", "tests/test_b.py::t"],
+                    outcomes=[("tests/test_a.py::t", "failed")], pid=os.getpid())
+        elif calls == 3:
+            _record(tmp_path, "fast", started=_stamp(now - 60), collected=["tests/test_a.py::t", "tests/test_b.py::t"],
+                    outcomes=[("tests/test_a.py::t", "failed"), ("tests/test_b.py::t", "passed")], finished=1)
+        elif calls == 4:
+            _record(tmp_path, "remote", lane="remote", started=_stamp(now), collected=["tests/test_r.py::t"],
+                    outcomes=[("tests/test_r.py::t", "passed")], finished=0)
+
+    clock = _Clock(start, step)
+    lines: list[str] = []
+    code = ls.watch(["fast", "remote"], directory=tmp_path, clock=clock, sleep=clock.sleep, out=lines.append,
+                    poll_s=30, every_min=60, booted_fn=lambda: start - 86400,
+                    alive_fn=lambda run: run.finished is None)
+    assert code == 1
+    assert [line for line in lines if "test_" in line] == ["fast: failed tests/test_a.py::t"]
+    assert any(line.startswith("fast: DONE (failed)") for line in lines)
+    assert any(line.startswith("remote: DONE (passed)") for line in lines)
+
+
+def test_watch_stops_on_a_run_killed_by_a_restart_and_names_the_cloud_cause(tmp_path, monkeypatch):
+    """The case the watch is for in a cloud session: the container restarted under the run. It stops at once with
+    that verdict's exit code, and says what most likely killed it there and what to do."""
+    start = time.time()
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    path = _record(tmp_path, "fast", started=_stamp(start), collected=["tests/test_a.py::t", "tests/test_b.py::t"],
+                   outcomes=[("tests/test_a.py::t", "passed")], pid=os.getpid())
+    os.utime(path, (start, start))
+    clock = _Clock(start + 5, lambda calls, now: None)
+    lines: list[str] = []
+    code = ls.watch(["fast"], directory=tmp_path, clock=clock, sleep=clock.sleep, out=lines.append,
+                    booted_fn=lambda: start + 2,              # the container booted after the run's last result
+                    alive_fn=lambda run: False)
+    assert code == ls.EXIT["KILLED BY RESTART"]
+    assert lines[-2] == "fast: KILLED BY RESTART — 1 of 2 reported" and lines[-1] == ls.CLOUD_NOTE
+
+
+def test_a_run_in_a_cloud_session_says_at_its_top_how_to_keep_it_alive(tmp_path):
+    """Said where whoever starts a run reads, at the moment they start it — which is when the rule was forgotten."""
+    from tests._results_log import CLOUD_REMINDER
+
+    proc = _run_pytest(tmp_path, tmp_path / "out" / "a", cloud=True, stderr=subprocess.PIPE)
+    _, err = proc.communicate(timeout=120)
+    assert CLOUD_REMINDER in err
+    proc = _run_pytest(tmp_path, tmp_path / "out" / "b", stderr=subprocess.PIPE)
+    _, err = proc.communicate(timeout=120)
+    assert CLOUD_REMINDER not in err

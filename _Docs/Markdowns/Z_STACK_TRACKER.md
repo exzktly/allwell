@@ -60,9 +60,12 @@ canonical form and refuses an archive that holds several members for one (channe
 the tool that fixes it — the same shape as `pipeline.input_layout.refuse_non_zip_input`.
 
 **Z handling is chosen per run.** A new pipeline option, `--z_handling`, with the 2-D modes `max` (the default
-whenever a stack is met, which is exactly what converted plates have always been given), `mean`, `sum`,
+whenever a stack is met, which is exactly what converted plates have always been given), `mean`,
 `best_focus` (the sharpest plane of each field, chosen on the nuclear channel and used for every channel) and
-`plane` (one index), plus an optional plane range. Each of these reduces the stack to one 2-D frame *at the
+`plane` (one index), plus an optional plane range. A `sum` mode is an open question (§8 Q4), not a default
+member of the list: the design review (§6) cut it because a sum overflows the 16-bit type the processed images
+are stored in. On screen the control is called **Measure on**, and plane numbers are 1-based everywhere a
+person reads them and 0-based nowhere a person reads them (§6.3). Each of these reduces the stack to one 2-D frame *at the
 moment the frame is loaded*, so everything downstream of `_load_image_group` — correction, segmentation,
 measurement, the processed images, the masks, the CSV columns, tracking, nanowells — is untouched, and the run
 records what it did.
@@ -70,8 +73,9 @@ records what it did.
 **Importers stop projecting, optionally.** Each converter gains a choice: keep every plane, or max-project now
 (today's behaviour, for when disk matters more than the choice).
 
-**Review can look through a stack.** One shared Z control, used by every image viewer, and one shared piece of
-view state; every image says what it is showing (a plane, a projection) and what the run measured.
+**Review can look through a stack.** One Z control under the image in each single-frame viewer, opening
+always on *As measured*; every image, on screen and exported, says what it is showing and what the run
+measured; anything other than the measured image is look-only (§6.4).
 
 **Volumetric analysis is a second milestone.** Segmenting and measuring in three dimensions (3-D labels,
 volume, a Z centroid, 3-D spatial statistics, plane-addressed mask edits) is a different order of work from
@@ -220,14 +224,75 @@ readers each read X and Y only and discard the Z calibration sitting beside them
 | M4 | Size on disk of one real plate kept as stacks against projected, and upload time to a remote host | Decides the import default (§8 Q3) and what the converter's readout must say | one real ND2 or CZI plate |
 | M5 | Do ND2, CZI and OME files from the user's instruments carry a usable Z step, and is depth ragged across channels or positions? | Decides S4 and whether best-focus and volumetric can use physical units | one real file per format |
 
+## 4a. The public data the work is built and tested against
+
+Synthetic fixtures (row T1) prove rules; they cannot prove that the feature works on a file somebody else's
+software wrote. Two public datasets were downloaded into this container on 2026-12-10 and inspected, and both
+are small enough to fetch in an end-to-end test. Neither is committed to the repository: row E1 adds a
+fetch-and-verify script that downloads into a cache directory outside the tree and checks the SHA-256 below.
+
+### Primary: Cell Tracking Challenge `Fluo-N3DH-CHO` — two fields, 92 timepoints, 5 planes
+
+| | |
+|---|---|
+| URL | `https://data.celltrackingchallenge.net/training-datasets/Fluo-N3DH-CHO.zip` (also served over `http://`) |
+| Size, SHA-256 | 108,592,002 bytes, `48d7e32b6408dddd04f1b6e4153e91f19181b405f4c75610629a25e05d40fe77` |
+| Content | CHO nuclei, one channel. Sequences `01/` and `02/` are two separate fields of view; each holds `t000.tif` … `t091.tif` |
+| Each file | a bare 5-page TIF, 443 × 512, `uint8`, **LZW-compressed**, no ImageJ or OME metadata (tifffile reports axes `IYX`, not `ZYX`) |
+| Reference answers | `01_ST/SEG/man_seg###.tif`, `02_ST/SEG/…`: a 3-D `uint16` label stack for every timepoint (the challenge's "silver truth"); `01_GT/`, `02_GT/`: human-annotated segmentation of selected planes and the tracking truth (`TRA/`) |
+| Terms | the challenge's own; see `celltrackingchallenge.net` for the citation and conditions before redistributing. Not read here beyond the download page being public |
+
+Why it is the primary: it is the only candidate found that is multi-field **and** a Z stack **and** a time
+lapse, it is 104 MB, and it arrives with reference segmentations and tracks, which nothing synthetic can
+offer. It maps onto All-Well as one well with two fields: `ctc_nuc_A01_f0_t000.tif`, `ctc_nuc_A01_f1_t000.tif`,
+and so on (row E2 builds that mapping through Zip Loose Folder, which is itself the test of row I7).
+
+What it found already, before a line of the feature exists:
+
+- **The test environment cannot read it.** The files are LZW-compressed, tifffile needs `imagecodecs` for LZW,
+  and the test stack does not install it (`ModuleNotFoundError` in `~/.allwell-test-venv`; reproduced by
+  calling `asarray()` on `01/t000.tif`). `requirements-remote.txt` pins `imagecodecs==2023.9.18`; no line of
+  `requirements.txt` begins with it, which is read here and not yet checked against a built app. Row E0
+  settles what the app does with a compressed TIF it cannot decode, on each of the three install paths,
+  before anything else uses this dataset.
+- **It carries no axes metadata.** Five pages with nothing saying they are planes is exactly the case §3.2 a–c
+  mis-read today, and exactly the "3, 4 or 5 pages: colour or stack?" question S1 has to answer.
+
+What it cannot test: more than one channel (so nothing about a fluorescence channel measured under a nuclear
+mask, and nothing about ragged depth between channels), more than one well, and the three converters.
+
+### Secondary: OME sample `tubhiswt-4D` — two channels, 43 timepoints, 10 planes, one field
+
+| | |
+|---|---|
+| URL | `https://downloads.openmicroscopy.org/images/OME-TIFF/2016-06/tubhiswt-4D.zip` |
+| Size, SHA-256 | 108,469,270 bytes, `5302ba69f9ab99743b92b2338f9e46743b71ba3c33a65efc55efc25e1414073c` |
+| Content | 86 files `tubhiswt_C{0,1}_TP{0…42}.ome.tif`: tubulin and histone in a *C. elegans* embryo. Each file is a 10-page, 512 × 512, `uint8`, uncompressed OME-TIFF |
+| Metadata | one OME `Image`, `DimensionOrder="XYZTC"`, `SizeC="2" SizeT="43" SizeZ="10"`, spread across the 86 files (a multi-file OME dataset) |
+
+It covers what the primary cannot: two channels with a nuclear one (histone), real OME axes, and the Convert
+OME-TIFF path. It is one field, and a single embryo rather than a field of cells, so it is a format and
+plumbing test, not a biological one. Whether Convert OME-TIFF accepts a multi-file dataset of this shape at
+all is not established; row E3 finds out first.
+
+### Native ND2 and CZI: candidates, not inspected
+
+`https://downloads.openmicroscopy.org/images/ND2/` and `…/Zeiss-CZI/` hold public sample files, including
+`ND2/aryeh/multipoint.nd2` (277,604,034 bytes) and `ND2/karl/sample_image.nd2` (218,652,672 bytes). Their
+dimensions were not read. Row E4 opens the candidates with the app's own readers (`pipeline.nd2_read`,
+`pipeline.czi_read`) and records which, if any, is multi-position with Z and T; if none is, the oracle of row
+T4 runs for ND2 and CZI on files the user supplies (§8 Q7) and on synthetic ones only.
+
 ## 5. Order of work
 
 1. **H** — the silent behaviours of §3.2. Independent of the feature, each is a defect today, and each is small.
 2. **S** — the stack container, the schema field, the acquisition record. Everything else builds on S1.
 3. **I** and **P** — importers keep stacks; the pipeline projects at load. These two meet at T4.
 4. **R** — Review reads stacks. R1–R3 first (the decode door, the state, the control), then one row per tab.
-5. **V** — volumetric. Not started until §8 Q1, Q6 and Q8 are answered and M2 is measured.
-6. **D** — the documents, and deleting this file.
+5. **E** — the end-to-end rows on public data run alongside: E0, E1 and E4 can start at once, and the rest
+   follow the rows they exercise.
+6. **V** — volumetric. Not started until §8 Q1, Q6 and Q8 are answered and M2 is measured.
+7. **D** — the documents, and deleting this file.
 
 Rows within a section that share no files can go to separate workers; §7's `Depends` column is the order.
 Workers share the container's CPUs, so each runs its own tests with `ALLWELL_TEST_WORKERS=1` and none runs a
@@ -235,7 +300,233 @@ whole lane (CLAUDE.md §6.1 #8).
 
 ## 6. Design review
 
-*To be filled from the UX / UI / design review of §2's surfaces — see §6 below once written.*
+The planned surfaces were reviewed for UX, UI and visual design by a reviewer reading the application as it
+is (the theme, the control specs, the existing scrubbers, the two design trackers, the phone shell). This
+section is that guidance, edited into decisions. Where it overrules the first draft of the design, the rows of
+§7 follow this section, not the draft. File and line references are the reviewer's, read at `2e61869`; three of
+its claims are marked unverified where they appear.
+
+### 6.1 What the review changed
+
+| First draft | Decision | Why |
+|---|---|---|
+| One app-wide current plane, saved with the dataset | The display choice is shared by the single-frame viewers only (Segmentation, Playground, smFISH), lives for the session, is cleared when a dataset is swapped, and is never written to disk. Every dataset opens on *As measured* | `ImageViewState.reset_for_new_dataset` exists because carried-over display state "reads as the data rather than as a stale setting" |
+| `Z handling` as the first row of *Image correction* | Its own card, **Z stack**, between *Channels* and *Segmentation* | *Image correction*'s folded summary is a two-decision line; and the setting gates the segmentation engine, so it must be read before *Segmentation* |
+| Volumetric forces the engine to Cellpose | The option is offered disabled, with one named reason at a time, until its prerequisites hold (`Option(enabled=False, tip=…)`) | The form never changes one control because another moved; it explains |
+| Z as an Image Table row or column dimension, and a movie through Z | Z as a **Fixed** chip only. Rows, columns and the Z movie are later work (§9) | The builder is 1,878 lines, its phone sheet was a 2,961 px scroll, its three dimension swatches use the only three inks available, and movie mode is written around timepoints |
+| A per-tile projection toggle in Cell Browser | Cell tiles (Cell Browser, the Scatter popup, Saved Cells) always show the measured image | One fewer way for a tile to show something the numbers did not come from |
+| `[` and `]` step planes; swipe up/down on a phone | `,` and `.`; no swipe | `[` `]` need AltGr on several keyboard layouts; a vertical drag on a phone page already scrolls it and already pans the image |
+| A caption "chip" on exports | The Z token joins the existing identity label every export already burns in | One source for the on-image label and the export title already exists (`image_table/image_compose.py::cell_identity_label`) |
+| An "Advanced" disclosure for the plane range | One always-visible **Planes** row | The form already has a card called *Advanced*; a second meaning of the word confuses |
+| A `sum` projection | Cut, pending §8 Q4 | Overflows 16-bit storage |
+| "Z handling", "Volumetric (3-D)", "Keep every plane" | **Measure on**, **Whole volume (3-D)**, **Keep all planes** | A label says what the user gets, not what the code does |
+
+### 6.2 Where each control lives
+
+| Surface | Control | Where, and what it mirrors |
+|---|---|---|
+| Convert ND2 / CZI | `Z stacks` choice | The *Conversion options* card (`datasets/core/packed_form.py::packed_specs`), after the timepoint stride, visible only when the scan found more than one plane, locked while converting. The existing readout sentence is extended; no second readout |
+| Convert OME-TIFF | the same choice, the same strings | its own form (`datasets/ome_import/controls.py`) |
+| Zip Loose Folder | a `Z plane` schema field | the schema picker; no new control |
+| Analyze | card **Z stack** | between *Channels* and *Segmentation*; the whole card visible only when the input scan found stacks. Rows in order: **Measure on**, **Plane** (only for *One plane*), **Planes** (hidden for *One plane*), **Z step (µm)** (only for *Whole volume*) |
+| Analyze | layout readout | the existing layout label gains the stack sentence |
+| Segmentation | Z bar | **under the image, in the tool row where Zoom lives**, not in the control band, which is one row and already full |
+| Playground | the same bar | under its preview |
+| smFISH | the same bar | under its image |
+| Image Table | a `Z` Fixed chip | the Fixed area only |
+| Home ▸ Pipeline info | four rows | the existing *Acquisition* section |
+| Home ▸ QC Triage | no new column | the text goes in **Problem** |
+
+### 6.3 Names and words
+
+House vocabulary, which the new strings follow: control labels say **FOV**, table headers say **Field**, prose
+says "field"; **Timepoint** everywhere; counts read **Z-plane(s)**; positions read `5 / 12`; an unset value
+reads **not set** or **not recorded** in the secondary ink. Labels are sentence case with no colon.
+
+**Plane numbers are 1-based on screen and in every string a person reads. In `pipeline_info.json`, the CLI and
+the field-quality record they are 0-based, and the key names say so (`plane_index`).** One function converts,
+and row P3 owns it.
+
+| Where | String |
+|---|---|
+| Converter choice | label `Z stacks`; options `Keep all planes` (default, pending §8 Q3), `Max projection only` |
+| Converter tooltip | `Keep all planes stores the whole stack, so Analyze can choose how to combine it. Max projection only keeps one image per stack and cannot be undone.` |
+| Converter readout tail | `11 Z-planes, kept · about 11× the size` / `11 Z-planes, max projection only` |
+| Converter help | `Z stacks are kept whole unless you choose Max projection only` |
+| Zip Loose Folder | field `Z plane`; readouts `11 Z-planes per image, stacked into one file each`, `Multi-page TIFs: 11 planes each` |
+| Analyze card and row | `Z stack`; `Measure on` |
+| Analyze options | `Max projection`, `Mean projection`, `Best-focus plane`, `One plane`, later `Whole volume (3-D)` |
+| Analyze rows | `Plane` (placeholder `1 to 11`); `Planes` (shows `1 to 11 (all)`); `Z step (µm)` (placeholder `from the acquisition record`) |
+| Best-focus tooltip | `Per field, the sharpest plane of the segmentation channel, used for every channel.` |
+| Analyze layout readout | `Z stacks: 11 planes, 0.5 µm apart` / `Z stacks: max projection at import (11 planes)` |
+| Analyze folded summary | `Max projection · 11 planes` / `One plane · 6 of 11` / `Best-focus plane · planes 3 to 9` |
+| Analyze disabled reasons | `This input has no Z stacks.` · `Whole volume needs a Cellpose method. Choose one in Segmentation.` · `Nanowell runs measure a projection.` · `Tracked runs measure a projection.` · `This dataset was projected when it was converted.` |
+| Analyze preflight | `Whole volume holds 11 planes per image in memory. Workers reduced from 8 to 3.` |
+| Z bar choice | label `Show`; options `As measured`, `One plane`, `Max projection`, `Mean projection` |
+| Z bar readout and tips | `6 / 11`; `Previous plane. Key: ,` and `Next plane. Key: .` |
+| On-image chip | `As measured · max of 11 planes` · `As measured · best-focus plane 4 of 11` · `Plane 6 of 11 · measured on max projection` · `Mean of 11 planes · measured on max projection` |
+| Z bar disabled reasons | `Planes need the dataset's in/ folder.` · `This field has one plane.` |
+| Stage options disabled | `Corrected images exist only as measured.` |
+| Edit tools disabled | `Switch Show to As measured to edit.` |
+| Burned-in label token | appended to `A01  GFP  0 h  FOV:1`: `Z:max`, `Z:mean`, `Z:6/11`, `Z:focus 4/11` |
+| Pipeline info rows | `Z planes`, `Measured on`, `Planes used`, `Z step`. A dataset from before this work reads `Z planes: not recorded`; never "1" |
+| QC Triage Problem | `Best focus on the first plane (1 of 11). The stack may have missed focus.` |
+| Run summary | `7 of 96 fields focused on an end plane` |
+| Concatenate / Merge refusal | `These datasets were measured differently: A on max projection, B on mean projection. Re-run one so they match.` |
+| Restored plane out of range | `Plane 14 is not in this stack (11 planes). Using 11.` |
+| Undecidable file | `Cannot tell a 3-plane stack from a color image. Re-convert this dataset.` |
+
+### 6.4 Displayed against measured: the rules
+
+This is CLAUDE.md §7's rule — a substituted image must never be indistinguishable from the real one — applied
+to a feature whose whole purpose is to let the user look at an image other than the one that was measured.
+
+1. **The default view is what was measured.** It is the first option, it is called *As measured*, and it is
+   never restored from disk.
+2. **A neutral chip on the image states the view whenever the dataset has stacks**, the as-measured case
+   included (`widgets/status_chip.py`, tone `neutral`). Not amber: amber is an alert, and this is the user's
+   own choice.
+3. **Anything other than the measured image is look-only.** Mask outlines draw **dashed** (a pattern, not a
+   colour). The hover intensity readout is prefixed `measured:`. The `> threshold` and binary renders are
+   disabled, because they would be computed from pixels the run never measured. Mask editing and delete are
+   disabled, with the reason.
+4. **Stage and Z are one decision.** Corrected and flat-field images exist only for the measured image, so any
+   other *Show* value switches Stage to Raw and disables the other two Stage options, with the reason. The chip
+   then reads `Raw · plane 6 of 11 · measured on max projection`.
+5. **Every exported image carries the Z token in its identity label** — figure, movie, PowerPoint — through the
+   one function that already writes that label. The token is present for *As measured* too, so an unmarked
+   image only ever means "no stack".
+6. **Cell tiles are always as measured.**
+7. **Plots carry the handling in Details and in the saved figure's note**, not on the canvas.
+8. **Mixing is refused**: Concatenate and Merge Plates refuse differing handling; Validate reports it.
+9. **A dataset projected at import says so**, in Pipeline info and in the Analyze readout. The absence of a Z
+   bar is not the message.
+
+### 6.5 The Z bar
+
+- **Built from the parts of the Tracking frame bar** (`review/features/tracking/editor_frame_bar_view.py`): two
+  icon chevrons, a number readout whose minimum width is pinned to its widest value so that stepping from 9 to
+  10 does not move the slider, and `widgets/styled_slider.StyledSlider`. Those parts are extracted into a
+  widget in `widgets/` with no app knowledge; the tracking class itself is not imported, because it carries
+  jump-row logic.
+- **Layout**: `[Show ▾] [‹] [›] 6 / 11 ━━━●━━━` in one row at control-row height. The slider stretches, under
+  a **maximum** width (never a fixed one, CLAUDE.md §7.10 #3). *Show* is a plain choice; if it is ever built as
+  a menu button, CLAUDE.md §7.12 applies.
+- **Mode coupling**: stepping or dragging while *Show* is not *One plane* switches it to *One plane*. Choosing
+  *As measured* greys the slider and keeps its position.
+- **Ends**: clamp, and disable the chevron. No wrap.
+- **Keys**: `,` and `.`. Neither is bound today. The arrow keys are not taken: they mean frames in Tracking.
+- **Mouse**: the wheel over the slider scrubs. Over the image, Shift + wheel scrubs, reading both delta axes
+  because macOS turns Shift + wheel into a horizontal delta. (What the plain wheel over the image does today
+  was not read by the reviewer; the implementer reads `review/features/preview/panel_view.py` before binding.)
+- **Ragged depth**: the slider's range is the displayed channel's plane count; a channel switch clamps the
+  plane and updates the count; in an overlay, a channel without that plane draws the named placeholder
+  `(no plane 9 · GFP has 7)`, as `review/data/frame_load.py::missing_frame_note` does for a missing frame.
+- **Latency**: decode off the UI thread. During a drag keep the last image and update only the readout, in the
+  secondary ink; render on a throttle of about 100 ms and on release. Prefetch two planes either side. The
+  first scrub of a frame may pay for the whole stack (§4 M1): the bar shows `Loading planes…` once. The two
+  projection display modes need every plane; compute once per frame and cache.
+- **Mixed dataset** (some fields stacked, some not): the bar stays in place, disabled with
+  `This field has one plane.` It is not hidden per frame, or the image would jump.
+
+### 6.6 What a user sees, and when
+
+- **Never has a stack**: nothing new on any surface, except reworded converter help.
+- **First conversion of a stack**: one new choice, shown after the scan finds more than one plane, and the
+  size in the readout before Convert is pressed.
+- **First run on stacks**: the *Z stack* card, one row at its default, *Planes* reading "all". The results
+  equal what conversion used to produce.
+- **First Review of a stack dataset**: the bar under the image on *As measured*, and the chip.
+- **Hidden until asked for**: *Plane*, *Z step*.
+- **Hidden against disabled**: hidden when the input or dataset has no stacks (the per-row `visible=`
+  predicates of `analyze/qc_controls.py`); disabled with a reason when it has stacks but this frame cannot be
+  scrubbed. One exception: a restored preset or sidecar holding a non-default Z setting on an input with no
+  stacks shows the row disabled with its reason, as `focus_cut_dropped` does.
+
+### 6.7 Phone layout
+
+- The scrubber stays **under the image**, not in the ⚙ Controls sheet: a scrubber is only useful while the
+  image is visible. Only the *Show* choice goes in the sheet.
+- Chevrons at the 44 pt floor (`core/phone_layout.py`); the slider on its own full-width row; the widget
+  declares its phone form in its constructor (`widgets.form_registry.declare`).
+- No fixed widths; the readout is sized from font metrics.
+- Each surface hidden until used gets its own phone-size test through its page's real builder (CLAUDE.md
+  §7.10 #1): the *Plane* row, the *Z step* row, the bar on a stack frame. The every-page tour needs a stack
+  dataset or it never sees any of this.
+- The Analyze card is an ordinary form card; `ui/phone_fit` has turned a stepper row into a column before, so
+  the *Planes* row is measured.
+
+### 6.8 Accessibility and visual design
+
+- Nothing is said by colour alone: off-measured is the chip's text plus the dashed outline; a disabled control
+  shows its reason.
+- The burned-in label uses Image Table's existing chrome font and backing, so it is legible over bright and
+  dark images.
+- *Planes* is a spec `RANGE` or `NUMBER` control, not `widgets/range_slider.py`, which holds floats and snaps
+  to powers of ten.
+- Unset values are in the secondary ink, not the disabled ink.
+- *Show* is a choice: not a switch (those are inspector rows only) and not a segmented control (four long nouns
+  would crowd the row).
+- No hardcoded colours or pixels: `ui.theme.Colors` / `Spacing`, and named module constants for geometry.
+- The slider takes focus and the arrow keys *while focused*; the chevrons get the shared focus ring.
+
+### 6.9 Risks the review found that the plan had not
+
+Each is a row in §7 or a question in §8.
+
+1. **The intensity scale moves.** Maximum, mean and a single plane give different intensities for the same
+   cell. Every saved ON threshold, gate, auto-threshold, focus cut and LUT becomes wrong after a re-run with a
+   different handling, and nothing says so. Row P9.
+2. **Reuse** must be keyed on *Measure on*, *Planes* and *Plane*, or half a plate is silently measured
+   differently (CLAUDE.md §7.7 #3). Row P1.
+3. **Phase and brightfield.** A maximum projection of a brightfield stack is not a usable image, and the form
+   offers a label-free preset and nanowell runs judge rim focus. Per-channel behaviour has to be decided now,
+   not later. §8 Q9.
+4. **Best focus picks a different plane per field and per timepoint.** Fields become less comparable in thick
+   samples, a time lapse flickers, and one nuclear-channel plane ignores chromatic offset. The tooltip says so;
+   §8 Q10 asks whether the unit should be the well.
+5. **The Playground and the nanowell "Test detection…" must apply the run's handling** (CLAUDE.md §7.11). Row
+   P7.
+6. **The per-cell focus column measured on a projection is a different quantity.** Row P10.
+7. **Disk and upload.** The pre-run disk check sizes from the largest image and will refuse more runs; a
+   remote run uploads several times the data. Rows S5, P6.
+8. **Blank wells.** Flat-field and background frames must be reduced exactly as the samples are. Row P2.
+9. **Word collisions.** "Stage" already means the correction stage, a Triage column and a stage position.
+   "Projection" is a code concept in `datasets/job_queue/projection.py`; whether that word reaches the screen
+   was not checked. Row R4 checks before the strings ship.
+10. **An incremental run after the handling changed** must refuse or redo, never mix. Row P1.
+
+### 6.10 Acceptance checks, observable on screen
+
+**Converters.** A single-plane file shows no `Z stacks` row. An 11-plane file shows it with `Keep all planes`
+selected and the size in the readout before Convert. After `Max projection only`, Pipeline info reads
+`Measured on: max projection at import (11 planes)`.
+
+**Analyze.** No stacks: no *Z stack* card. With stacks: the card sits between *Channels* and *Segmentation*
+and its folded header reads `Max projection · 11 planes`. Choosing *One plane* shows *Plane* and hides
+*Planes*. Loading a preset with *One plane* onto an input with no stacks shows the row disabled with its
+reason. An 11-plane dataset run at the default, and the same data converted with `Max projection only`, give
+identical CSVs.
+
+**Segmentation.** A stack dataset opens on `As measured` with the chip visible. Pressing `.` moves the readout
+to `2 / 11` and *Show* to `One plane`; Stage reads Raw with the other two options disabled and explained;
+outlines are dashed; the edit tools are disabled with a reason. At `11 / 11` the next chevron is disabled.
+Stepping 9 to 10 does not move the slider's left edge. Reopening the dataset shows `As measured`. Renaming
+`in/` disables the bar with the reason.
+
+**Image Table.** The Fixed area offers Z. An exported PNG, a movie frame and a PowerPoint slide each show the
+`Z:` token, for *As measured* too.
+
+**Other pages.** Cell Browser tiles show the measured image and no Z control. A field whose best plane is 1 or
+N appears in QC Triage with the Problem text. Merging a max dataset with a mean dataset is refused with both
+named.
+
+**Phone (432 × 936).** The bar is under the image, chevrons at least 44 pt, no sideways scroll. A vertical drag
+on the image still pans or scrolls and never changes the plane.
+
+**Not examined by the review**: the OME-TIFF and Zip Loose Folder views, Cell Browser, smFISH, Nanowells and
+Spatial code, `ui/phone_fit.py`, `widgets/lut_selector.py`, and the mockups under `_Docs/design/`. Rows that
+touch those read them first.
 
 ## 7. Rows
 
@@ -273,7 +564,7 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | I3 | Convert CZI can keep every plane; ragged depth per channel is recorded, not refused; `size_z` joins the multi-file agreement check; `missing_images` is redefined for kept stacks | `pipeline/czi_read.py`, `pipeline/czi_explode.py`, `pipeline/czi_set.py`, `pipeline/czi_acquisition.py` | I1 | open |
 | I4 | Convert OME-TIFF can keep every plane, on both the multi-image and the packed path, without loading a whole position series; Z depth is checked per position | `pipeline/ome_explode.py` | I1 | open |
 | I5 | The dataset records what was done to Z at import (kept, or projected and how), where Analyze and Review can read it | `pipeline/converter_record.py`, `datasets/core/convert_marker.py`, `util/acquisition_record.py` | S4 | open |
-| I6 | The converters' forms offer the choice, their readouts state plane count and its cost, their help text stops promising a projection, and a queued job keeps the choice | `datasets/core/packed_form.py`, `datasets/ome_import/controls.py`, `datasets/*/view.py`, `services/job_recipes.py` | I1, §6 | open |
+| I6 | The converters' forms offer `Z stacks` (§6.2, §6.3), their one readout sentence states plane count and cost before Convert is pressed, their help text stops promising a projection, and a queued job keeps the choice | `datasets/core/packed_form.py`, `datasets/ome_import/controls.py`, `datasets/*/view.py`, `services/job_recipes.py` | I1 | open |
 | I7 | Zip Loose Folder understands the `z` field, assembles per-plane files into stacks, and reports multi-page files it found | `pipeline/well_plate_zipper.py`, `datasets/import_loose/` | S1, S2 | open |
 | I8 | Validate reports ragged depth and the dataset's Z record; Concatenate and Merge Plates refuse to combine results measured with different Z handling (`COMPAT_KEYS`); Subset copies stacks intact | `datasets/validate/`, `datasets/core/dataset_paths.py`, `datasets/concatenate/`, `datasets/merge_plates/`, `datasets/subset/` | I5, P3 | open |
 
@@ -281,26 +572,28 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| P1 | `--z_handling`, `--z_plane`, `--z_range`: parsed, default `None`, keyed in the settings digest, forwarded to `process_image_group`. A well measured before this option existed is not reused when its input is a stack | `pipeline/cli_args.py`, `util/settings_digest.py`, `process_microscopy.py`, `pipeline/settings_record.py`, `tests/test_reuse_is_keyed_completely.py` | S1 | open |
+| P1 | `--z_handling`, `--z_plane`, `--z_range`: parsed, default `None`, all three keyed in the settings digest, forwarded to `process_image_group`. A well measured before this option existed is not reused when its input is a stack, and an incremental run whose handling differs from the recorded one refuses or redoes, never mixes | `pipeline/cli_args.py`, `util/settings_digest.py`, `process_microscopy.py`, `pipeline/settings_record.py`, `tests/test_reuse_is_keyed_completely.py` | S1 | open |
 | P2 | Every frame the run loads is reduced by the chosen handling: the image group, the blank frames of `empty_well`, the input frames of `auto_threshold`, tracking, nanowells. Saturation is measured per plane before reduction; best focus is chosen once per field on the nuclear channel | `process_microscopy.py`, `pipeline/io.py`, `pipeline/empty_well.py`, `pipeline/auto_threshold.py`, `pipeline/tracking.py`, `pipeline/nanowell_task.py`, `pipeline/nanowell_tiles.py`, `pipeline/nanowell_identity.py` | P1, H7 | open |
 | P3 | The run records it: a `z` block in `pipeline_info.json` (planes, handling, range, step), the chosen plane per field in the field-quality record for best focus, and `read_pipeline_info` keeps the block with a legacy default. The remote fetch's recompute preserves it | `process_microscopy.py`, `pipeline/field_quality_record.py`, `review/domain/viewer_state.py`, `services/remote_fetch.py` | P2 | open |
 | P4 | The Analyze input scan detects stacks (a page-count probe on sampled members) and the layout readout says so | `analyze/domain/input.py`, `services/run_detect.py`, `services/input_resolution_service.py` | S1 | open |
-| P5 | The Analyze form's control, its state, its run options, its argv, its folded summary, its restore from a sidecar, presets, and the Home receipts; the parity tests' fixtures updated | `analyze/qc_controls.py`, `analyze/qc_section.py`, `analyze/form_state.py`, `analyze/form.py`, `analyze/section_summaries.py`, `analyze/pinfo.py`, `services/pipeline_service.py`, `review/features/home/collect.py` | P1, P4, §6 | open |
+| P5 | The Analyze form's **Z stack** card (§6.2, §6.3, §6.6): its specs, its state, its run options, its argv, its folded summary, its restore from a sidecar (including the disabled-with-reason restore onto an input with no stacks), presets, and the Home receipts; the parity tests' fixtures updated | new `analyze/z_stack_controls.py` and `analyze/z_stack_section.py`, `analyze/form_state.py`, `analyze/form.py`, `analyze/section_summaries.py`, `analyze/pinfo.py`, `services/pipeline_service.py`, `review/features/home/collect.py` | P1, P4 | open |
 | P6 | A remote run carries the option and the larger members: argv digest, staging, upload estimate, the single-flag whitelist | `services/remote_process.py`, `services/remote_batch_staging.py`, `services/remote_run_id.py`, `services/remote_staging.py` | P1, H6 | open |
-| P7 | The Playground and the frame preview reduce a stack exactly as a run with the same setting would | `services/frame_preview.py`, `review/features/image_browser/playground/` | P2, R1 | open |
-| P8 | Best focus that lands on the first or last plane of a stack is flagged per field and reaches QC Triage | `pipeline/field_quality.py`, `review/features/home/triage/` | P3 | open |
+| P7 | The Playground, the frame preview and the nanowell *Test detection…* reduce a stack exactly as a run with the same setting would | `services/frame_preview.py`, `review/features/image_browser/playground/` | P2, R1 | open |
+| P8 | Best focus that lands on the first or last plane of a stack is flagged per field, counted in the run summary, and reaches QC Triage's Problem column | `pipeline/field_quality.py`, `pipeline/run_report.py`, `review/features/home/triage/` | P3 | open |
+| P9 | A re-run that changes the Z handling says that saved thresholds, gates, the focus cut and LUTs were set on a different intensity scale; what is keyed on the handling, and what is only warned about, is decided per item and written down | `review/persistence/`, `review/features/home/`, `pipeline/auto_threshold_pass.py`, `analyze/preflight.py` | P3 | open |
+| P10 | The per-cell focus column says what it was measured on when the frame is a projection, or is not offered for a projection; decided with the measurement in hand | `pipeline/field_quality.py`, `analyze/qc_controls.py`, `review/data/focus_gate.py` | P2 | open |
 
 ### R — Review
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
 | R1 | The decode door takes a Z view (a plane, or a projection); the decode cache is keyed on it; a stack's planes are cached under the memory budget; `dataset_dims` offers the plane list | `review/data/image_repository.py`, `review/data/zip_members.py`, `review/data/image_discovery.py`, `review/data/frame_load.py`, `review/data/dataset_dims.py`, `review/data/memory_budget.py` | S1, H1, M1 | open |
-| R2 | One shared Z view on `ImageViewState`, saved with the dataset's view state, announced on `plot_options_changed` | `review/core/image_view_state.py`, `review/persistence/` | R1 | open |
-| R3 | The Z control: one widget with no app knowledge, declared for phone layout | `widgets/`, `ui/phone_shell.py` | §6 | open |
-| R4 | Every image and every exported image says what it shows and what the run measured | `review/features/image_browser/`, `review/features/export/`, `review/features/batch_export/` | R2, P3, §6 | open |
-| R5 | Segmentation | `review/features/image_browser/review_image/` | R2, R3 | open |
-| R6 | Image Table: Z as a dimension and a fixed filter; the two `_ROOT_DIMS` become one | `review/features/image_browser/image_table/` | R2, R3 | open |
-| R7 | Cell Browser, the Scatter cell popup and Saved Cells thumbnails, through `cell_crop` | `review/data/cell_crop.py`, `review/features/image_browser/cell_browser/`, `review/features/scatter/`, `review/features/saved_cells/` | R2 | open |
+| R2 | One Z view on `ImageViewState` shared by the single-frame viewers, for the session only: cleared in `reset_for_new_dataset`, never written to disk, announced on `plot_options_changed` (§6.1) | `review/core/image_view_state.py` | R1 | open |
+| R3 | The Z bar (§6.5, §6.7): the frame bar's parts extracted into one widget with no app knowledge, declared for phone layout; the Tracking frame bar rebuilt on the same parts | `widgets/`, `review/features/tracking/editor_frame_bar_view.py`, `ui/phone_shell.py` | — | open |
+| R4 | Displayed against measured (§6.4): the on-image chip; the look-only rules (dashed outlines, the `measured:` prefix, threshold and binary renders and edit tools disabled with reasons); Stage coupled to *Show*; the `Z:` token in the one identity label every export uses. The words "Stage" and "Projection" checked for collisions first | `review/features/image_browser/`, `review/features/preview/panel_view.py`, `review/features/image_browser/image_table/image_compose.py`, `review/features/export/`, `review/features/batch_export/` | R2, P3 | open |
+| R5 | Segmentation: the Z bar in the tool row under the image | `review/features/image_browser/review_image/`, `review/features/preview/panel_view.py` | R2, R3, R4 | open |
+| R6 | Image Table: Z as a **Fixed** chip, saved with the table's own layout; the two `_ROOT_DIMS` become one. Rows, columns and a Z movie are §9 | `review/features/image_browser/image_table/` | R2, R3 | open |
+| R7 | Cell Browser, the Scatter cell popup and Saved Cells thumbnails always show the measured image, through `cell_crop`, and say so; no Z control | `review/data/cell_crop.py`, `review/features/image_browser/cell_browser/`, `review/features/scatter/`, `review/features/saved_cells/` | R2 | open |
 | R8 | Playground | `review/features/image_browser/playground/` | R2, R3, P7 | open |
 | R9 | smFISH, and the Tracking page's smFISH overlay | `review/features/smfish/`, `review/data/smfish_frames.py`, `review/features/tracking/_smfish_overlay.py` | R2, R3, H7 | open |
 | R10 | Tracking: films and the editor show the run's projection and say so; re-measure reads through the shared reader | `review/features/tracking/` | R2, P2 | open |
@@ -322,8 +615,21 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | V7 | Spatial in three dimensions, in physical units, with a 2-D / 3-D choice | `review/domain/spatial_compute.py`, `review/features/spatial/` | V3 | blocked |
 | V8 | The new columns reach the property pickers, Multivariate, size classes and the debris gate | `review/data/data_loading.py`, `review/core/channel_state_controller.py`, `review/features/qc/` | V3 | blocked |
 | V9 | smFISH spot counts in 3-D | `review/data/smfish_frames.py`, `review/features/smfish/` | V4, R9 | blocked |
-| V10 | What volumetric cannot be combined with (tracking, nanowell mode, tile registration, the 2-D engines) is stated at the Analyze control and refused by the CLI | `analyze/`, `pipeline/cli_args.py` | V1, §6 | blocked |
+| V10 | What volumetric cannot be combined with (tracking, nanowell mode, tile registration, the 2-D engines) is stated at the Analyze control and refused by the CLI | `analyze/`, `pipeline/cli_args.py` | V1 | blocked |
 | V11 | Auto-threshold samples a 3-D run correctly | `pipeline/auto_threshold.py` | V4, H4 | blocked |
+
+### E — end to end on public data (§4a)
+
+| ID | Row | Main files | Depends | State |
+|---|---|---|---|---|
+| E0 | What the app does with a compressed TIF it cannot decode (LZW without `imagecodecs`) is established on the three install paths (GUI requirements, remote requirements, test stack) and made loud where it is silent; the test stack gains what the end-to-end tests need | `requirements.txt`, `tests/requirements-dev.txt`, `pipeline/io.py`, `.claude/hooks/session-start.sh` | — | open |
+| E1 | A fetch-and-verify script for the two datasets of §4a: downloads to a cache outside the tree, checks size and SHA-256, and the tests that need them skip with the reason when the network refuses | `scripts/`, `tests/` | — | open |
+| E2 | `Fluo-N3DH-CHO` becomes an All-Well dataset (one well, two fields, 92 timepoints, 5 planes) through Zip Loose Folder, and runs end to end at each Z handling; a gated, slow test, with a short form of three timepoints for everyday use | `tests/`, `tests/_lanes.py` | E0, E1, I7, P2 | open |
+| E3 | `tubhiswt-4D` through Convert OME-TIFF with planes kept and with planes projected, then the oracle of T4 on it; first establish whether the converter accepts a multi-file OME dataset at all | `tests/`, `pipeline/ome_explode.py` | E1, I4, P2 | open |
+| E4 | The public ND2 and CZI samples are opened with the app's readers and the ones that are multi-position with Z and T are recorded in §4a with size and SHA-256, or the absence of any is | this file | E1 | open |
+| E5 | The Review tour of row R14 runs on the dataset of E2, so every page is measured with a real stack and a real time lapse | `tests/_page_tour.py`, `tests/test_every_page_renders.py` | E2, R14 | open |
+| E6 | Tracking on the dataset of E2 at the default Z handling, scored against the challenge's `TRA` truth for the projected stack; a number recorded here, not a pass mark | `tests/`, this file | E2 | open |
+| E7 | (Volumetric) 3-D segmentation of E2 scored against `01_ST/SEG` and `02_ST/SEG` | `tests/`, this file | E2, V4 | blocked |
 
 ### T — fixtures, oracles, guards
 
@@ -351,15 +657,21 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 | Q1 | Does this work include segmenting and measuring in three dimensions, or is the goal a projection chosen at run time plus looking through stacks in Review? | Ship H, S, I, P, R first as one body; treat V as its own pull-request series afterwards | V |
 | Q2 | A stack as one multi-page image (§2), or one file per plane with a Z token? | Multi-page | S, I, P, R |
 | Q3 | When converting, keep every plane by default (a dataset several times larger) or keep projecting by default? | Decide after M4 | I6 |
-| Q4 | Which reductions: maximum, mean, sum, best-focus plane, a single plane? One setting for every channel, or one per channel (maximum for nuclei, sum for smFISH)? | The five, one setting for all channels first | P1, P5 |
+| Q4 | Which reductions: maximum, mean, best-focus plane, a single plane — and is a sum wanted (it overflows 16-bit storage, so its processed images would be stored as float)? One setting for every channel, or one per channel (maximum for nuclei, sum for smFISH)? | The four without sum, one setting for all channels first | P1, P5 |
 | Q5 | A plate whose multi-page files were measured at page 0 by an earlier version: decline reuse and re-measure on the next run (proposed), or keep the old numbers until Force is ticked? | Decline reuse | P1 |
 | Q6 | Volumetric segmentation is possible only with Cellpose here. Acceptable? | — | V1 |
 | Q7 | Can one real stack per format (ND2, CZI, OME-TIFF) be provided for M4, M5 and acceptance? | — | M4, M5, T4 |
 | Q8 | Volumetric together with tracking, nanowell mode or tile registration: refuse in the first version (proposed), or in scope? | Refuse | V10 |
+| Q9 | A phase or brightfield channel in a stack: a maximum projection of it is not a usable image. Always use the best-focus plane for that channel whatever *Measure on* says (the design review's recommendation), or follow the setting? | Best-focus plane for the phase channel, stated on the card | P2, P5 |
+| Q10 | *Best-focus plane* chosen per field and timepoint (sharpest image, but fields and frames then sit at different depths), or once per well? | Per field, with the tooltip saying so | P2 |
+| Q11 | The public datasets of §4a are single-channel (CHO) or single-field (tubhiswt). Is there a public or shareable multi-field, multi-channel Z-stack time lapse from the instruments this is for? | — | E2–E4 |
 
 ## 9. Later work, not in this tracker
 
 - Z handling per channel.
+- Z as an Image Table row or column dimension, and a movie through Z.
+- A plane choice on cell tiles.
+- A saved display plane.
 - Extended-depth-of-field projection.
 - Tracking in three dimensions.
 - A three-dimensional rendering of a stack or a mask.

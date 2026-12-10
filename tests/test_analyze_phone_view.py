@@ -480,3 +480,20 @@ def test_the_shell_records_the_sideways_cap_it_applies():
               if isinstance(n, ast.FunctionDef) and n.name == "_apply_analyze_columns")
     body = ast.unparse(fn)
     assert "SIDEWAYS_SUMMARY_CAP" in body and "setProperty" in body
+
+
+def test_settings_upright_shows_the_whole_run_strip_without_scrolling(tab, hosted):
+    """Upright, Settings keeps the run strip above the form. Wrapped in a scroll area for Progress (F5), the strip had
+    only a cap and no floor, so the splitter squeezed it to a 54 px viewport over its 151 px of content: a sliver that
+    scrolled, with the status line out of sight (the every-page render test's ``sliver`` on ``analyze/Settings``).
+    Wrong implementation: a cap alone, or a height measured once before the dashboard goes compact."""
+    view = tab._phone_view
+    hosted(432, 800)
+    view.show_view(PROGRESS)
+    _pump()
+    view.show_view(SETTINGS)
+    _pump()
+    box = view._scroll.widget()
+    assert view._scroll.isVisibleTo(tab), "upright, Settings lost its run strip"
+    assert view._scroll.viewport().height() >= box.height() > 0, (
+        f"the Settings strip scrolls: a {view._scroll.viewport().height()} px viewport over {box.height()} px")

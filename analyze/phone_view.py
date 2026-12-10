@@ -339,12 +339,15 @@ class AnalyzePhoneView:
             for w in self._column_and_holder(right):
                 w.setVisible(not self._strip_hidden)
                 w.setMaximumHeight(strip)
+            self._hold_strip()
             splitter.setSizes([strip, _QWIDGETSIZE_MAX])
         else:
             self._strip_hidden = False
             for w in self._column_and_holder(right):
                 w.setVisible(True)
                 w.setMaximumHeight(_QWIDGETSIZE_MAX)
+            if self._scroll is not None:
+                self._scroll.setMinimumHeight(0)
             tab._on_toggle_raw_log(tab._raw_log_cb.isChecked())
             if not getattr(tab, "_running", False):
                 tab._refresh_last_run_summary()
@@ -366,9 +369,32 @@ class AnalyzePhoneView:
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         splitter.insertWidget(0, scroll)
-        scroll.setWidget(_ColumnBox(right, self.schedule_fit))
+        scroll.setWidget(_ColumnBox(right, self._column_changed))
         right.show()
         self._scroll, self._right = scroll, right
+
+    def _column_changed(self) -> None:
+        """The run column's least size moved: hold the Settings strip at it, or refit Progress."""
+        if self._view == SETTINGS:
+            self._hold_strip()
+        else:
+            self.schedule_fit()
+
+    def _hold_strip(self) -> None:
+        """In Settings, pin the run strip's scroll area to the strip's own least height.
+
+        The strip is a summary that is never meant to scroll. A scroll area's least height is a few pixels, so with
+        only a cap the splitter gave the strip a 54 px viewport over its 151 px of content — a sliver, with the
+        status line scrolled out of sight — and the cap itself was measured before the dashboard went compact, at
+        529 px. Pinned to the column's least height, measured again whenever it changes, the strip is its own height.
+        """
+        if self._scroll is None or self._view != SETTINGS or self._strip_hidden:
+            return
+        box = self._scroll.widget()
+        need = box.minimumSizeHint().height() if box is not None else 0
+        if need > 0:
+            self._scroll.setFixedHeight(need)
+            self._right.setMaximumHeight(need)
 
     def _unwrap_column(self, splitter: QSplitter, right: QWidget) -> None:
         """Take the run column back out of its scroll area, into the scroll area's place in the splitter."""

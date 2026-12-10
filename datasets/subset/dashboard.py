@@ -67,7 +67,7 @@ class SubsetDashboard(PlateProgress):
         self._bar.setValue(0)
         self._build_rail()
         self._headline.setText("Idle")
-        self._eta.setText("")
+        self.set_eta("")
         self._status.setText("")
 
     def set_wells(self, well_ids) -> None:

@@ -76,7 +76,7 @@ class ConcatDashboard(PlateProgress):
         self._plate.setEnabledWells([])
         self._build_rail(); self._build_legend()
         self._headline.setText("Idle")
-        self._eta.setText(""); self._status.setText("")
+        self.set_eta(""); self._status.setText("")
 
     def set_wells(self, well_ids) -> None:
         """The wells actually participating in this merge — only these are

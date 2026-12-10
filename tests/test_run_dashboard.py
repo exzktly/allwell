@@ -537,3 +537,27 @@ def test_the_stage_rail_paints_no_state_colour(qapp):
         d.set_well_stage("A02", "process")
         painted = [w.styleSheet() for w in d._rail_host.findChildren(QWidget) if "background" in w.styleSheet()]
         assert painted == [], painted
+
+
+def test_an_idle_phone_dashboard_spends_no_row_on_an_empty_header(qtbot):
+    """On a phone (stacked) the dashboard's title and status are hidden, and an empty ETA label was all that kept the
+    header row: a line of nothing above the headline, 35 px of a 432 px page that could not hold the plate
+    (``SMALL_SCREEN_FIT_TRACKER.md`` F7). The headline is the first thing drawn while idle, and an ETA shows once a
+    run has one. Wrong implementations: the ETA always shown (the row stays), or never (a run's ETA is lost)."""
+    from widgets.run_dashboard import RunDashboard
+
+    d = RunDashboard(title="")
+    qtbot.addWidget(d)
+    d.setStacked(True)
+    d.resize(400, 600)
+    d.show()
+    qtbot.waitExposed(d)
+    d.reset(remote=False, total=4)
+    qtbot.wait(10)
+    top = d.layout().contentsMargins().top()
+    assert d._headline.geometry().top() == top, "an empty header row sits above the headline"
+    d.set_eta("ETA 3 min")
+    qtbot.waitUntil(lambda: d._eta.isVisible())
+    assert d._headline.geometry().top() > top
+    d.set_eta("")
+    assert d._eta.isHidden()

@@ -217,7 +217,7 @@ class ConverterDashboard(PlateProgress):
         self._refresh_rail()
         self._refresh_pick_note()
         self._headline.setText("Idle")
-        self._eta.setText("")
+        self.set_eta("")
         self._status.setText("")
 
     def set_wells(self, well_ids) -> None:

@@ -1465,6 +1465,16 @@ Each implementer works in its own git worktree (the Agent tool's `isolation: "wo
 
 **One round.**
 
+0. **Refresh from `main` first, keeping the branch's own work.** `git fetch origin main`, then `git merge --no-edit
+   origin/main` into the integration branch (a merge, never a rebase or a `checkout -B`, so nothing already on the
+   branch is dropped). Resolve any conflict by editing the markers, never by taking a whole file from one side.
+   Then confirm the branch's own work survived: `pipeline/zstack_measure.py`, `services/zstack_measure.py`,
+   `analyze/zstack_measure_dialog.py` and `tests/test_zstack_measure.py` exist, Manage remote servers still builds
+   the **Z-stack measurements…** button (`analyze/dialog_controls.py::MANAGE_ZSTACK`), and
+   `scripts/test.sh tests/test_zstack_measure.py` passes on the merged tree. Read `git log origin/main --` the
+   files this round's rows touch (CLAUDE.md §6, *Another session may be in your files*): a change there may move a
+   seam a specification names, and the specification is corrected before the row starts. Push the merge. Workers
+   branch from the merged integration branch, never from an older commit.
 1. **Choose the rows.** From §5's order, take the rows whose `Depends` are all `done`, and group them so that no
    two workers' **Files** lines (each specification's last line) overlap. A row whose files overlap another
    running row waits for the next round. Write `in progress` in each chosen row's State cell, in one commit on

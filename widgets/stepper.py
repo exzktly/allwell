@@ -342,7 +342,15 @@ class Stepper(QFrame):
         # stepper pinned to that width laid its edit out 7 px under its least (``SMALL_SCREEN_FIT_TRACKER.md`` F18).
         least = self._edit.minimumSizeHint().width()
         pad = max(16, least - fm.maxWidth())
-        buttons = 2 * self._minus.width() if getattr(self, "_touch", False) else 26
+        # The buttons' own least widths, not a width they were last laid out at nor a fixed 26: a larger font or a
+        # theme's padding widens them, and a pinned stepper that under-counts them takes the difference from the edit.
+        if getattr(self, "_touch", False):
+            buttons = sum(b.minimumWidth() for b in (self._minus, self._plus))   # fixed square, row-height sized
+        else:
+            buttons = max(26, *(b.sizeHint().width() for b in (self._up, self._down)))
+        # A theme's border or padding on the frame itself comes out of the same width.
+        m = self.contentsMargins()
+        buttons += m.left() + m.right()
         return max(int(text_w) + pad, least) + buttons
 
     def _clamp(self, v: float) -> float:

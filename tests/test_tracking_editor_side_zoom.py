@@ -205,11 +205,22 @@ def test_a_narrow_caption_drops_whole_words_and_keeps_the_whole_caption_in_its_t
     parts = ["Previous", "01h30m", "parent 6 (of 1, 7)", "around cell 1"]
     label.set_parts(parts)
     full = sc.SEP.join(parts)
-    metrics = label.fontMetrics()
-    label.resize(metrics.horizontalAdvance("01h30m · parent 6 (of 1, 7)") + 4, label.sizeHint().height())
+    # Measure in the font and margins the label has once polished, at the moment of sizing: a style sheet another
+    # test left on the application can change either, so a fixed allowance over metrics read before polishing fitted
+    # the words here and cut them in CI's fast lane.
+
+    def fit(words: str) -> None:
+        label.ensurePolished()
+        metrics = label.fontMetrics()
+        label.resize(metrics.horizontalAdvance(words) + 400, label.sizeHint().height())
+        margins = label.width() - label.contentsRect().width()
+        label.resize(metrics.horizontalAdvance(words) + margins + 1, label.sizeHint().height())
+        assert label.contentsRect().width() == metrics.horizontalAdvance(words) + 1
+
+    fit("01h30m · parent 6 (of 1, 7)")
     assert label.text() == full and label.toolTip() == full
     assert label.shown_text() == "01h30m · parent 6 (of 1, 7)"
-    label.resize(metrics.horizontalAdvance("01h30m · parent 6") + 4, label.sizeHint().height())
+    fit("01h30m · parent 6")
     assert label.shown_text() == "01h30m · parent 6"               # never "parent 6 (of 1,…"
     assert label.is_elided()
 

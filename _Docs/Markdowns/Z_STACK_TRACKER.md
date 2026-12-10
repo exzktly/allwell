@@ -1388,7 +1388,7 @@ these is surveyed (reproduced against the tree, CLAUDE.md §6.1) before its spec
 
 None. Q12 and Q13 were raised by the answers of §8; Q14–Q31 by the surveys of §3.6 and the second design
 review (§6.11); Q32–Q36 by the user's questions about 3-D watershed and smFISH; Q37–Q39 by the audit made after *Each plane
-separately* was deferred. Q40–Q49 by the specification of section P, and Q50–Q51 by that of sections H and S. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
+separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51 by that of sections H and S, and Q52–Q66 by the specifications of §10.17. All were put to the user on 2026-12-10, each with its alternatives, and are recorded here.
 
 | ID | Question | Answer | What it changes |
 |---|---|---|---|
@@ -1434,6 +1434,21 @@ separately* was deferred. Q40–Q49 by the specification of section P, and Q50�
 | Q49 | A defect outside Z found while specifying P1: any incremental run whose settings changed writes a mixed CSV, and the remote path has no guard | **A new stage-1 row, P12**, refusing it for every setting; P1's Z-only refusal folds into it | P12, P1, P6 |
 | Q50 | The score *Best-focus plane* uses to pick a plane before segmentation (the app's edge-focus measure needs a nucleus mask, which does not exist yet) | **Normalised Tenengrad**: gradient energy divided by the image's variance (the measure `pipeline/field_quality.py` already uses; the question first said mean intensity, which was the assistant's error), on the nuclear channel, compared only between the planes of one field | S1, P2 |
 | Q51 | A colour (planar RGB) first page, measured today at its red plane with nothing said, found while specifying section S | **A new stage-1 row, H8** | H8, S1 |
+| Q52 | R8: the Playground's live correction and segmentation on a plane or projection the run did not measure | **They run on the shown frame, and the status says so** (`Tuning on plane 6 of 11; the run measured on max projection.`) | R8 |
+| Q53 | R13: plots have no Details page; where "Measured on" appears | **The Plotting band's Data page and the note saved with an exported plot**; nothing is drawn on the figure | R13 |
+| Q54 | V1d: what *Each plane, linked* links for the seeded watershed | **Nuclei only**: StarDist nuclei are linked into 3-D nuclei and the cytoplasm is grown per plane from them, so touching cytoplasm cannot merge two cells. This narrows Q33's "both linked" | V1d |
+| Q55 | V1d: `min_nucleus_area_px` in a whole-volume run | **Per-plane area**: a nucleus is dropped when its largest slice is below the area, so the number keeps its 2-D meaning | V1b, V1c, V1d |
+| Q56 | V3: per-cell focus in a whole-volume run | **2-D edge focus on each cell's centre plane** | V3 |
+| Q57 | V7: which Spatial computations become 3-D | **As recommended**: distances, neighbours, local density and colonies in 3-D (µm, with a 2-D / 3-D switch, default 3-D when calibrated); Ripley's L, hull areas and the radial profile stay in X and Y and the page says so | V7 |
+| Q58 | V8: what the debris gate's size bound and the size classes judge in a whole-volume dataset | **Volume** (µm³, or voxels without calibration), with units on every bound | V8 |
+| Q59 | K1: the tracking record's new format relinks every tracked well once | **Accepted**: one relink per tracked well on its next run, said in the run log and on the Tracking page. The question also said hand edits made in the track editor are kept where they still apply and reported where they do not; that was the assistant's wording, not yet in K1's specification, and K1's worker must build it or report why it cannot | K1 |
+| Q60 | N1: Q15's locating plane under every handling | **Every handling**: wells are located on each tile's sharpest phase plane whatever *Measure on* says | N1 |
+| Q61 | N5: `--nanowell_segment_on rim` in a whole-volume run | **The stack as imaged is used, and the run log and Details say so**; rim division is not applied to volumes | N5 |
+| Q62 | N5: `--nanowell_segment_scale` in a whole-volume run | **The locating plane's range** for every plane | N5 |
+| Q63 | N5: `--nanowell_segment_scope tile` in a whole-volume run | **Allowed**, with the pre-flight's memory and time line from M8, workers lowered to fit | N5, N7 |
+| Q64 | N5: `--nanowell_resize cell` in a whole-volume run | **Resize in X and Y as in 2-D, with the Z spacing passed as anisotropy** | N5 |
+| Q65 | N10: nanowell outlines on a volume | **Dashed footprints** on every plane; no new outline format | N10 |
+| Q66 | E: how the public-data tests run | **A fifth gated lane and a CI job** that runs when a change reaches it, from downloads cached on the fetch script's hash | E1–E7, T5 |
 
 ## 9. Later work, not in this tracker
 
@@ -11588,24 +11603,26 @@ Each list is the writer's, reconciled by the orchestrator where noted in §10.17
 | D3 | Delete the tracker | Deleting it deletes §9 and the M-row results; references at `services/zstack_measure.py:4`, `pipeline/zstack_measure.py:3`, `ARCHITECTURE.md:18759` must be rewritten first. |
 | (CLAUDE.md) | ARCHITECTURE.md is ~8,700 lines | It is ~28,600 lines. |
 
-### 10.17 Decisions the specifications leave to the user
+### 10.17 Decisions the specifications left to the user
 
-A row named here is not assigned until its question is answered and the answer is recorded in §8a.
+All were answered on 2026-12-10 and are recorded in §8a as Q52–Q66; where an answer differs from what a
+specification assumed, the answer governs and the worker builds the answered design. P10 remains open by design: its
+measurement comes first (§8a Q47).
 
-| Row | Question | Recommended by its writer |
+| Row | Answer | §8a |
 |---|---|---|
-| R8 | Do the Playground's live correction and live segmentation run on a plane or projection the run did not measure? | Yes, with the mismatch stated |
-| R13 | Plots have no Details page: where does "Measured on" appear? | The Plotting band's Data page and the saved-plot note |
-| V1d | Under *Each plane, linked*, link only the nuclei (and grow cytoplasm per plane), or link cytoplasm by overlap too? What `min_nucleus_area_px` means in a volume | Recorded with the user's answer |
-| V3 | A cell's focus in a whole-volume run: 2-D edge focus on the cell's centre plane | Centre plane |
-| V7 | Which Spatial computations become 3-D | Distances, neighbours, local density and colonies in 3-D; Ripley, hull areas and the radial profile stay XY |
-| V8 | The debris gate's size bound and the size classes in a whole-volume dataset: volume or footprint area | Volume |
-| K1 | The tracking record moves to format 2, so every already-tracked well is relinked once on its next run | Accept, and say so in the run log |
-| N1 | §8a Q15 (locate wells on the phase best-focus plane) applied under every handling, including *One plane* | Apply it under every handling |
-| N5 | Four nanowell segmenter controls on a volume: `segment_on rim`, `segment_scale`, `segment_scope`, `resize` | Rim divided by the locating template; the locating plane's range; scope and resize as in 2-D |
-| N10 | Nanowell outlines on a volume: dashed footprints, or a new per-plane outline format | Recorded with the user's answer |
-| E | A fifth gated test lane and a CI job for the public data, with the downloads cached | Recorded with the user's answer |
-| P10 | The per-cell focus column on a projection (§8a Q47: measured first) | After the measurement |
+| R8 | Live correction and segmentation on the shown frame, stated | Q52 |
+| R13 | Data page and saved-plot note | Q53 |
+| V1d | Nuclei only are linked; minimum nucleus size stays a per-plane area | Q54, Q55 |
+| V3 | Edge focus on each cell's centre plane | Q56 |
+| V7 | As recommended | Q57 |
+| V8 | Volume | Q58 |
+| K1 | Relink once, said; hand edits kept or reported (see Q59) | Q59 |
+| N1 | Locate on the phase best-focus plane under every handling | Q60 |
+| N5 | Raw stack (rim not applied, said); locating plane's range; tile scope allowed; XY resize with anisotropy | Q61–Q64 |
+| N10 | Dashed footprints | Q65 |
+| E | Gated lane and cached CI job | Q66 |
+| P10 | Open until its measurement (Q47) | — |
 
 ## Counts
 

@@ -9,14 +9,15 @@ directly — no unwrap and no lambda reach-throughs.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QFrame, QScrollArea, QWidget
 
 from review.core.band_fixed_actions import finish_band
 from review.core.cell_lasso_view import make_lasso_button
 from review.core.cell_picking import wire_cell_picking
 from review.core.inspector_panels import make_popover_button
 from review.core.ui_helpers import (
-    apply_plot_card_decorators, build_plot_save_menu, make_plot_area, make_style_button, wrap_with_empty_state,
+    apply_plot_card_decorators, build_plot_save_menu, install_canvas_wheel_scroll, make_plot_area, make_style_button,
+    wrap_with_empty_state,
 )
 from review.features.export.service import export_cell_data_from
 from review.features.spatial import controller as sp_ctrl
@@ -144,8 +145,16 @@ def build_spatial_tab(ctx, parent: QWidget) -> None:
 
     card.canvas.mpl_connect("draw_event", _pin_to_rows)
     card.plotThemeChanged.connect(lambda _m: sp_ctrl.sp_recompute(ctx))
+    # In a scroll area, as every other plot page's card is: the rows' pinned height is the card's least height, and a
+    # card laid straight into the page made that the page's least height, which a shorter window could only lay out
+    # under it — and which held every other page of the window to it (``SMALL_SCREEN_FIT_TRACKER.md`` F3).
+    scroll = reg.register("_sp_scroll_canvas", QScrollArea(parent))
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.NoFrame)
+    scroll.setWidget(card)
+    install_canvas_wheel_scroll(card.canvas, scroll)
     layout.addWidget(wrap_with_empty_state(
-        ctx.window, card, icon="waypoints",
+        ctx.window, scroll, icon="waypoints",
         reason=sp_ctrl.spatial_empty_reason,
     ), 1)
 

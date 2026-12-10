@@ -69,3 +69,39 @@ def test_four_wells_pin_the_card_to_the_rows_they_are_drawn_in(shell, qtbot):
     assert rows * cols >= 4 and rows > 1, (rows, cols)
     least = round(rows * renderer._MIN_PANEL_H_IN * canvas.figure.dpi / (canvas.device_pixel_ratio or 1.0))
     assert card.minimumHeight() == least + card.chromeHeight()
+
+
+def test_a_window_shorter_than_the_rows_scrolls_them_and_lays_nothing_out_under_its_least(shell, qtbot):
+    """The pinned rows are the card's least height, not the page's: the card sits in a scroll area, as every other
+    plot page's does. Laid straight into the page, a 1280 × 720 tablet laid the page out under its least height, and
+    the page's floor held every other page of the window to it (``SMALL_SCREEN_FIT_TRACKER.md`` F3). Wrong
+    implementations: the card laid into the page (the page's least height is the rows'), or a scroll area that does
+    not resize its widget (the card is not laid out at all)."""
+    from PySide6.QtWidgets import QScrollArea
+
+    from review.features.spatial import controller as spc
+    from review.features.spatial import renderer
+    from review.features.spatial.tab_view import build_spatial_tab
+    from tests._layout_checks import laid_out_under_least
+
+    ctx, frame = shell
+    build_spatial_tab(ctx, frame)
+    ctx.state.selection.selected_wells = {"A01", "A02", "B01", "B02"}
+    canvas, card = ctx.widgets.get("_sp_canvas"), ctx.widgets.get("_sp_card")
+    window = frame.window()
+    window.resize(432, 760)
+    window.show()
+    qtbot.waitExposed(window)
+    canvas.figure.set_size_inches(4.06, 7.0)
+    spc.sp_recompute(ctx)
+    renderer.render_spatial(ctx)
+    canvas.draw()
+    qtbot.waitUntil(lambda: card.minimumHeight() > 0)
+    tall = card.minimumHeight()
+    window.resize(432, max(200, tall // 2))
+    qtbot.wait(50)
+    assert frame.minimumSizeHint().height() < tall
+    assert laid_out_under_least(window) == []
+    assert card.height() >= tall
+    scroll = ctx.widgets.get_or_none("_sp_scroll_canvas")
+    assert isinstance(scroll, QScrollArea) and scroll.widget() is card

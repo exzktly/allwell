@@ -16,9 +16,42 @@ find it.
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QSize, Signal
-from PySide6.QtWidgets import QStackedWidget, QWidget
+from PySide6.QtWidgets import QSizePolicy, QStackedWidget, QWidget
 
-class NamedPageStack(QStackedWidget):
+
+def least_size(page: QWidget) -> QSize:
+    """The least size a layout gives *page*: its explicit minimum where set, else its minimum size hint (none along
+    an axis whose policy is ``Ignored``), capped by its maximum — what Qt's own layouts use."""
+    hint, floor, cap = page.minimumSizeHint(), page.minimumSize(), page.maximumSize()
+    pol = page.sizePolicy()
+    w = floor.width() or (0 if pol.horizontalPolicy() == QSizePolicy.Ignored else hint.width())
+    h = floor.height() or (0 if pol.verticalPolicy() == QSizePolicy.Ignored else hint.height())
+    return QSize(max(0, min(w, cap.width())), max(0, min(h, cap.height())))
+
+
+class LeastOfCurrentPageStack(QStackedWidget):
+    """A ``QStackedWidget`` whose least size is its current page's, not its largest page's.
+
+    A plain stack asks for the largest minimum among all its pages, shown or not, so one page with a tall floor —
+    Spatial's plot card, pinned to two plot rows — held every other page, and the window above them, to that
+    height. On a screen shorter than it (a 1280 × 720 tablet) every page was then laid out under its least size,
+    its rows drawn over one another, until the app was restarted (``SMALL_SCREEN_FIT_TRACKER.md`` F2). The preferred
+    size stays the plain stack's, so a page change does not resize anything that has room."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        super().currentChanged.connect(lambda _i: self.updateGeometry())
+
+    def minimumSizeHint(self) -> QSize:  # Qt naming
+        page = self.currentWidget()
+        if page is None:
+            return QSize(0, 0)
+        m = self.contentsMargins()
+        least = least_size(page)
+        return QSize(least.width() + m.left() + m.right(), least.height() + m.top() + m.bottom())
+
+
+class NamedPageStack(LeastOfCurrentPageStack):
     """``QStackedWidget`` with name-keyed page lookup.
 
     Phase 15 replacement for the legacy ``_notebook`` / ``_plotting_notebook``

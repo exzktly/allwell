@@ -765,8 +765,10 @@ def build_ui(win) -> None:
     # (built below) drives the stack, keeping the sidebar visible in
     # both modes (mockup parity: mode-seg sits at the top of the left
     # rail and the user can always switch back from Analyze).
-    from PySide6.QtWidgets import QStackedWidget as _QStackedWidget
-    win._central_pane_stack = _QStackedWidget()
+    # Its least size is the current pane's: a plain stack's is its largest pane's, so a tall Review page held
+    # Analyze and Datasets to its height (``widgets.page_stack.LeastOfCurrentPageStack``).
+    from widgets.page_stack import LeastOfCurrentPageStack
+    win._central_pane_stack = LeastOfCurrentPageStack()
     win._central_pane_stack.setObjectName("ShellPage")
     centre = QWidget()
     centre_layout = QVBoxLayout(centre)

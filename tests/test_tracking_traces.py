@@ -368,7 +368,8 @@ def test_the_controls_the_row_names_are_on_the_band_and_the_display_page(qtbot, 
     assert [s.label_for(store) for s in controls.SPECS if s.place.home == k.BAND and s.visible(store)] == [
         "Channel", "Property", "Time axis", "Tracks", "Shortest track (h)"]       # the view is Traces: no other view's
     assert [s.label for s in controls.SPECS if s.place.home == k.APPEARANCE] == [
-        "Panels", "Lines drawn at most", "Single tracks", "Well means", "Band: ± SD across wells"]
+        "Correct tracks in", "Panels", "Lines drawn at most", "Single tracks", "Well means",
+        "Band: ± SD across wells"]                                     # the editor choice heads the Display page
     assert ctx.widgets.get("_tr_channel_cb").currentText() == "GFP"
 
 

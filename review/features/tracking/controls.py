@@ -20,6 +20,7 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
 from review.features.tracking import controller as trc
+from review.features.tracking._editor_choice import ALL_WELL, EDITOR_NAMES, MOTILE, set_editor_preference
 from review.features.tracking._page_reads import Chosen, TrackingReads, channel_options, chosen  # noqa: F401  (the page's reads, re-exported)
 from review.features.tracking._lineage_reads import lineage_options
 from review.features.tracking.lineage_compute import parse_key
@@ -39,6 +40,9 @@ class TrackingStore(TrackingReads):
     again, or redraws when only how the numbers are drawn changed."""
 
     def write(self, path: str, value: Any) -> None:
+        if path == "editor":
+            self._write_editor(value)
+            return
         if path in _STEP_BOXES:
             hours = self.interval_hours
             value = steps_from_hours(value, hours) if hours else max(0, round(value))
@@ -49,8 +53,20 @@ class TrackingStore(TrackingReads):
         setattr(self.st, path, value)
         (trc.tr_recompute if path in _RECOLLECT else trc.tr_redraw)(self.ctx)
 
+    def _write_editor(self, value: Any) -> None:
+        """Store which editor *Correct tracks* leads with (the app setting ``tracking/editor``), and rebuild that menu
+        so it leads with it now. Nothing is collected or redrawn: no figure depends on it."""
+        set_editor_preference(value)
+        round_trip = self.ctx.widgets.get_or_none("_tr_roundtrip")
+        if round_trip is not None:
+            round_trip.rebuild_menu()
+
 
 # ── the option lists and the reasons ────────────────────────────────────────────────────────────────────────
+
+EDITOR_CHOICE_TIP = ("Which editor Correct tracks offers first: All-Well's own, or Motile Tracker. Both stay in its "
+                     "menu. A setting of this computer, not of the dataset.")
+
 
 def _traces(s: TrackingStore) -> bool:
     return s.view == "traces"
@@ -207,6 +223,9 @@ SPECS: tuple[ControlSpec, ...] = (
                 minimum=_one_frame, maximum=9999, step=_shortest_step, decimals=_shortest_places, visible=_motility,
                 tooltip=LAG_TIP, registry="_tr_max_lag_steps_spin"),
     # ── the Display page: how the view draws what was computed ──
+    ControlSpec(id="editor", kind=k.SEGMENTED, label="Correct tracks in", place=k.appearance("Corrections"), bind="editor",
+                options=(Option(ALL_WELL, EDITOR_NAMES[ALL_WELL]), Option(MOTILE, EDITOR_NAMES[MOTILE])),
+                tooltip=EDITOR_CHOICE_TIP, registry="_tr_editor_seg"),
     ControlSpec(id="panels", kind=k.SEGMENTED, label="Panels", place=k.appearance("Traces"), bind="panels",
                 options=(Option("per_group", "One per group"), Option("together", "Together")), visible=_traces,
                 tooltip=PANELS_TIP, registry="_tr_panels_seg"),

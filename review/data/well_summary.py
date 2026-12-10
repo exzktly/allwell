@@ -59,7 +59,13 @@ SUMMARY_COLUMNS = ("timepoint_hours", "timepoint", "fov", "filename", "nucleus_i
 PROJECTED_COLUMNS = frozenset({
     "QC_Pass", "Crop_Pass", "Gate_Pass", "Gate_On", "Field_Pass", "Focus_Pass", "NW_Focus_Pass", "Border_Pass",
     "Excluded_Field_Pass", "FOV_Pass",
+    # the Tracking feature's mask-edit projector (``review/features/tracking/_mask_projector.py``)
+    "mask_edited", "mask_created", "MaskEdit_Pass",
 })
+
+#: ``1`` on a row the mask-edit projector appended for a cell the editor created. The CSV has no such row, and a summary
+#: describes the CSV, so :func:`summarize_frame` leaves these rows out.
+CREATED_ROW_COLUMN = "mask_created"
 
 
 @dataclass(frozen=True)
@@ -121,6 +127,8 @@ def summarize_frame(df: pd.DataFrame, columns=None) -> WellSummary:
     if df is None:
         return WellSummary()
     names = tuple(c for c in (columns if columns is not None else df.columns) if c not in PROJECTED_COLUMNS)
+    if CREATED_ROW_COLUMN in getattr(df, "columns", ()):
+        df = df[pd.to_numeric(df[CREATED_ROW_COLUMN], errors="coerce").fillna(0) != 1]
     timepoints: set[float] = set()
     hours: set[float] = set()
     if len(df):

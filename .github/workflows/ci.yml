@@ -80,7 +80,9 @@ jobs:
   test:
     name: pytest (fast lane)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 20 rather than 15: run whole on main the lane measured 12 minutes end to end, and the track
+    # editor's ~2,300 tests (about 560 s of worker time) took a pull request's run past 15 at 99%.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:

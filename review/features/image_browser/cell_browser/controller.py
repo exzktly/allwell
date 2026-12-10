@@ -341,6 +341,29 @@ def _sync_empty_state(ctx) -> None:
         swallowed()
 
 
+def redraw_outlines(ctx, well: str) -> None:
+    """A saved or withdrawn mask edit of *well*: compose the thumbnails already loaded again, so their outlines are the
+    edited cells'.
+
+    The gallery cuts each thumbnail from the label image as it stood when the worker composed it, so an edit made
+    afterwards shows only on a new Generate. This asks the worker for the loaded cells again (one batch, in their order,
+    under a new generation so a page still being composed is dropped) and leaves the cells, the count and the sort alone.
+    Nothing is done for a gallery not built, empty, or showing no cell of *well*.
+    """
+    cb = ctx.runtime.cell_browser
+    st = cb.state
+    if getattr(cb, "grid", None) is None or getattr(cb, "loader", None) is None or st.loaded <= 0:
+        return
+    shown = st.cells[:st.loaded]
+    if well not in {getattr(c, "well", None) for c in shown}:
+        return
+    cb.gen = (cb.gen or 0) + 1
+    _clear_grid(ctx)
+    cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat)
+    st.loading_page = True
+    refresh_controls(ctx)
+
+
 def _clear_grid(ctx) -> None:
     grid = getattr(ctx.runtime.cell_browser, "grid", None)
     if grid is None:
@@ -357,7 +380,19 @@ def _update_count(ctx) -> None:
     lbl = getattr(ctx.runtime.cell_browser, "count_label", None)
     if lbl is None:
         return
-    lbl.setText(count_text(ctx.runtime.cell_browser.state))
+    st = ctx.runtime.cell_browser.state
+    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st))
+
+
+def _edit_notice_suffix(ctx, st) -> str:
+    """The saved mask edits of the wells whose cells the gallery shows, in the plots' words
+    (``mask_source.edit_notice``), after the count; ``""`` when none is edited. The gallery cuts each thumbnail from
+    the edited label image, so a count that did not say so would read as the run's own cells."""
+    from review.data.mask_source import edit_notice_line
+
+    wells = {getattr(c, "well", None) for c in st.cells[:st.loaded]}
+    notice = edit_notice_line(ctx, sorted(w for w in wells if w))
+    return f"  ·  {notice}" if notice else ""
 
 
 def count_text(st) -> str:

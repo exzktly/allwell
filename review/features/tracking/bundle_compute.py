@@ -7,13 +7,16 @@ A bundle is a folder of exactly four files, written by :func:`write_bundle`:
     through Review's display loaders; ``T`` is the number of the *well's* timepoints, so the stack index is the
     well's timepoint index and a timepoint the field lacks is an all-zero frame.
 ``labels.tif``
-    the field's ``_labels`` images ``(T, Y, X)`` as ``int32``, label values unchanged (a label is a
-    ``nucleus_id``), all zero where the field has no frame.
+    the field's ``_labels`` images ``(T, Y, X)`` as ``int32``, each frame **as it stands once the well's saved mask
+    corrections are applied** (``review.data.effective_mask.effective_frame``, the one function every reader of an
+    edited label image calls), label values unchanged (a label is a ``nucleus_id``), all zero where the field has no
+    frame.
 ``links.csv``
     one row per cell of the field in the link table it is given (a cell a correction deleted is not in it),
     ``node_id,t,y,x,nucleus_id,parent_node_id``, sorted by ``node_id``.
 ``bundle.json``
-    the manifest, written last.
+    the manifest, written last; it records the ids of the field's track and mask operations that were **applied** at
+    the moment of sending (an operation judged stale or not applicable was not in what was sent).
 
 The pixels are read with the tracking step's own readers (``pipeline.tracking.list_well_frames`` and
 ``read_field_stacks``), straight from ``in/<WELL>.zip`` and ``<WELL>_out.zip``, so what the editor shows is what the
@@ -28,7 +31,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +40,7 @@ import pandas as pd
 
 from pipeline import track_tables as tt
 from pipeline import tracking
+from review.data import effective_mask
 from util.json_write import write_json_atomic
 
 #: The ``format_version`` of ``bundle.json``; the launcher refuses a bundle of a newer one.
@@ -214,8 +218,33 @@ def _links_text(rows: list[tuple]) -> str:
 # --- The stacks ---------------------------------------------------------------------------------------------------
 
 
-def _scatter(stacks: tracking.FieldStacks, well_timepoints: list[str]) -> tuple[np.ndarray, np.ndarray]:
-    """The field's two stacks laid on the well's timepoints: index ``i`` is the well's ``i``-th timepoint."""
+def _effective_labels(
+    stacks: tracking.FieldStacks, *, out_dir: Path, well: str, schema: str, sep: str
+) -> tuple[np.ndarray, list[str]]:
+    """The field's label stack with every frame passed through ``effective_frame``, and the ids of the mask
+    operations that were applied to it (sorted). A frame whose mask corrections cannot be used is refused, never
+    sent as if edited."""
+    edited = np.empty(stacks.labels.shape, dtype=_LABELS_DTYPE)
+    applied: set[str] = set()
+    for position, token in enumerate(stacks.timepoints):
+        found = effective_mask.effective_frame(
+            out_dir, well, stacks.fov, token, stacks.labels[position], schema=schema, sep=sep
+        )
+        if found.problem:
+            raise BundleRefused(f"{found.problem.rstrip('.')}, so field {stacks.fov} cannot be sent.")
+        edited[position] = found.mask
+        if found.report is not None:
+            applied.update(found.report.applied)
+    return edited, sorted(applied)
+
+
+def _scatter(
+    stacks: tracking.FieldStacks, well_timepoints: list[str], labels_stack: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """The field's two stacks laid on the well's timepoints: index ``i`` is the well's ``i``-th timepoint.
+
+    *labels_stack* replaces the stacks' own labels (the effective ones) when given."""
+    source = stacks.labels if labels_stack is None else labels_stack
     index_of = {token: i for i, token in enumerate(well_timepoints)}
     n = len(well_timepoints)
     rows, cols = stacks.shape_px
@@ -225,7 +254,7 @@ def _scatter(stacks: tracking.FieldStacks, well_timepoints: list[str]) -> tuple[
         if token not in index_of:
             raise BundleRefused(f"Field {stacks.fov} has a frame at {token}, which is not a timepoint of the well.")
         nuclear[index_of[token]] = stacks.images[position]
-        labels[index_of[token]] = stacks.labels[position]
+        labels[index_of[token]] = source[position]
     return nuclear, labels
 
 
@@ -260,6 +289,8 @@ def write_bundle(
     frame_checksums: Mapping[tuple[str, str], str],
     session: str,
     created_at: str,
+    track_op_ids: Sequence[str] = (),
+    out_dir: Path | None = None,
 ) -> BundleInfo:
     """Write the four files of *fov*'s bundle into the existing, empty folder *dest*.
 
@@ -268,6 +299,15 @@ def write_bundle(
     written, when the record does not say how the images are named, when the field's largest node id exceeds the
     editor's limit, when *session* is not 32 lower-case hex digits, or when the reader cannot read the field. A
     ``TrackFormatError`` from the reader (an input or output archive that cannot be opened) propagates unchanged.
+
+    ``labels.tif`` holds the **effective** masks: each frame goes through ``effective_frame`` (*out_dir*, the dataset's
+    output folder, defaults to the folder of *out_zip*); a frame whose mask corrections file cannot be used (newer,
+    unreadable, or an archive that cannot be read) refuses the whole field. The ids of the mask operations that
+    were applied are what the manifest's ``mask_op_ids`` records.
+
+    *track_op_ids* are the ids of the field's saved track operations that were applied to *cells* (the links are
+    already the corrected ones); they are written to the manifest so that the return can tell whether either history
+    changed since (a return of a field edited in the meantime is refused, never merged).
     """
     import tifffile
 
@@ -291,7 +331,10 @@ def write_bundle(
         stacks = tracking.read_field_stacks(Path(in_zip), Path(out_zip), frames, fov)
     except tracking.FieldSkipped as err:
         raise BundleRefused(str(err)) from err
-    nuclear, labels = _scatter(stacks, well_timepoints)
+    edited, mask_op_ids = _effective_labels(
+        stacks, out_dir=Path(out_zip).parent if out_dir is None else Path(out_dir), well=well, schema=schema, sep=sep
+    )
+    nuclear, labels = _scatter(stacks, well_timepoints, edited)
     checksums = _frame_checksums_of(stacks, well_timepoints, frame_checksums, fov)
     n_links = sum(1 for row in rows if row[5] is not None)
 
@@ -314,6 +357,8 @@ def write_bundle(
             "nuclear_dtype": nuclear.dtype.name,
             "labels_dtype": labels.dtype.name,
             "nuclear_token": nuclear_token,
+            "track_op_ids": [str(i) for i in track_op_ids],
+            "mask_op_ids": [str(i) for i in mask_op_ids],
             "created_at": created_at,
         },
     )

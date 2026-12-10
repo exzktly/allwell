@@ -59,6 +59,12 @@ _HELD_ONLY_READERS: dict[str, str] = {
     "review/data/cache_projectors.py::project_verdict_column": (
         "A projector walk over the held frames; every frame read later is projected on load."),
     "review/data/field_exclusions.py::apply_field_exclusions_to_cache": "A projector walk, as above.",
+    "review/features/tracking/_mask_projector.py::apply_mask_edits_to_cache": (
+        "A projector walk, as above: it writes the mask edits onto the held frames in place and a frame read later is "
+        "projected on load."),
+    "review/features/tracking/_mask_projector.py::refresh_well": (
+        "One well: after its mask edits changed, drops the held frame (if any) and reads it again, so the projector "
+        "writes onto the original values; a well that is not held is projected when it is next read."),
     "review/data/track_join.py::apply_tracks_to_cache": (
         "A projector walk, as above: it assigns the track columns onto the held frames in place, by position, "
         "and a frame read later is projected on load."),

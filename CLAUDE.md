@@ -206,10 +206,10 @@ one that is wedged:
 | Nanowell lane, local, 4 CPUs | 10 min 22 s (409 tests, ~2,400 s of work) |
 | Nanowell features lane, local, 4 CPUs | 4 min 02 s (1,966 tests) |
 | Remote lane, local, 4 CPUs | 2 min 09 s (1,785 tests) |
-| Nanowell lane, CI | 10 min 37 s to 14 min 04 s for the same ~400 tests, plus ~1 min of setup. Its job cap is 20 min (`ci.yml`); the nanowell pages and data job's is 25 (run whole it measured 9 min 24 s on one runner and was 80% done at 15 min on another); the other jobs' 15 |
+| Nanowell lane, CI | 10 min 37 s to 14 min 04 s for the same ~400 tests, plus ~1 min of setup. Its job cap is 20 min (`ci.yml`), as is the fast lane's; the nanowell pages and data job's is 25 (run whole it measured 9 min 24 s on one runner and was 80% done at 15 min on another); the other jobs' 15 |
 | Fast lane, 2 workers (what CI's runner gets) | ~4.1 min |
 | Fast lane, local, under contention from other work in the same container | roughly 2–3× that |
-| Fast lane, CI job end to end | add ~2 min for checkout and installing the test stack. The job cap is 15 min (`ci.yml`) |
+| Fast lane, CI job end to end | add ~2 min for checkout and installing the test stack. The job cap is 20 min (`ci.yml`): run whole on `main` the job took 12 min, and a run of the track editor's branch passed 15 min at 99% |
 | One slow-lane file of ~15 full-app tests | ~3.5 min, i.e. ~14 s per app construction |
 
 Treat a lane that has crept well past that as a harness regression, not as a
@@ -318,6 +318,15 @@ user's machine have none, so matplotlib draws in its default DejaVu Sans, which 
 that measures text can pass here and fail in CI. Run it the way CI does with
 `MATPLOTLIBRC=<an empty directory holding an empty matplotlibrc> scripts/test.sh <files>`.
 
+**Qt's widgets have the same gap.** The theme asks for `sans-serif`, and this container's fontconfig maps that to Inter
+(`/etc/fonts/conf.d/56-prefer-inter.conf`); CI's runner gets DejaVu Sans, which is wider, so a widget test that measures
+whether text fits — a label, a notice held to two lines, a toolbar that drops words when narrow — can pass here and
+fail there. Measure in the CI font with a fontconfig that leaves the Inter preference out: copy `/etc/fonts/conf.d/*.conf`
+into a scratch directory without `56-prefer-inter.conf` and `51-local.conf`, point a copy of `/etc/fonts/fonts.conf`
+at it, check `FONTCONFIG_FILE=<that file> fc-match sans-serif` names DejaVu Sans, and run
+`FONTCONFIG_FILE=<that file> scripts/test.sh <files>`. Better still, write such a test so it measures in whatever font
+it runs in (narrow a widget until the text no longer fits, size a window from its parts) rather than at a fixed width.
+
 CI also tolerates a PySide6 teardown SIGSEGV by gating on the JUnit report
 instead of the exit code — a 139 after a green run is expected, a missing report
 is a real failure.
@@ -375,8 +384,41 @@ it prints its total, and four commits later that total is a number about
 nothing — I quoted one into a PR body before catching it. Guards in particular
 read the source from disk *during* the run, so a lane straddling an edit is not
 even internally consistent. Either hold off starting the lane until the last
-commit is in, or re-run it afterwards; and when reporting, say which commit the
-number belongs to.
+commit is in, or re-run what the later commits can reach (next paragraph); and
+when reporting, say which commit the number belongs to.
+
+**A lane that got through most of its tests is not run again whole.** When a
+run of the whole lane finished nearly every test — it failed a few, or it was
+stopped at its time limit near the end — and the fixes since touch a handful
+of files, running all ~17,000 tests again spends most of an hour re-proving
+what has not changed. Re-run only what the earlier run did not settle:
+
+1. **The tests that failed**, and the files they are in.
+2. **The tests it never reported.** Run with `-v` so each result is printed as
+   it lands and survives a run that is killed; then compare the node ids it
+   reported against `--collect-only -q` of the same lane. A parametrised id can
+   hold spaces, so compare whole lines, not the first word.
+3. **The test files the fixes since that run can reach**:
+   `git diff --name-only <the commit it ran on> HEAD`, the tests of the changed
+   modules (`scripts/lane_needed.py fast` answers this against `origin/main`;
+   against the earlier commit, name them from the diff), and the guard family
+   (§2's list), which reads the whole tree and so is reached by any change.
+
+State in the report that the whole lane ran on commit X and these files on
+commit Y, rather than quoting X's total as Y's. The whole lane is run again
+only when the fixes touch the harness (`conftest.py`, `scripts/test.sh`, the
+pytest configuration, `requirements-dev.txt`), when they are broad enough that
+the reach cannot be named, or before opening the PR if the selected re-run is
+the only evidence for the final commit and the change is shared code.
+
+**A run that hits its time limit gets a longer limit only once something else
+is ruled out.** A run that stops at the limit having reported nearly every test
+has usually not run slowly: a worker that stopped answering at the end
+(`OSError: cannot send (already closed?)` in `pytest_sessionfinish`) or one
+test that never returned looks the same from outside. Find which tests never
+reported, and what their worker was doing, first. Only when nothing explains
+the time — no hung test, no crashed worker, no other job contending for the
+container (§2's timing table) — raise the limit for that run.
 
 ### Waiting on a long run
 
@@ -977,6 +1019,19 @@ a migration, a sweep:
 7. **Delete the tracker in the PR that closes its last row**, and say in the body
    that it is gone. A tracker left behind at zero outstanding becomes a stale
    document claiming work is owed.
+8. **Once the user has asked for parallel workers on a tracker, keep them on
+   it.** When a round of workers reports, merge it, and in the same turn start
+   the next round on the rows that are now unblocked and do not share files —
+   do not let the workers sit idle while a verification run of the last round
+   goes on. The run checks what was merged; the next round builds on top of it,
+   and a failure the run then finds is fixed on the branch the next round
+   merges into. Hold a round back only when the rows left all depend on what
+   the run is checking, or when the container cannot take another test run
+   (§2: workers share its CPUs, so each runs its own tests with
+   `ALLWELL_TEST_WORKERS=1` and none runs the whole lane). Say which rows each
+   worker has, and why the rest wait. This is the exception §7.2's "default to
+   inline" makes room for: the user chose the spend, so idling the workers
+   saves nothing they asked to save, and costs them the time.
 
 An item that turns out not to be a defect is `declined` with the reason written
 at the site *and* in the row — never silently dropped, because a dropped row is

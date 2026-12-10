@@ -231,9 +231,13 @@ def _activate_image_table(ctx) -> None:
         image_table_refresh_empty_state, image_table_refresh_picker,
         image_table_repopulate_dropdowns,
     )
+    from review.features.image_browser.image_table._outlines import (
+        image_table_redraw_if_stale,
+    )
     image_table_repopulate_dropdowns(ctx)
     image_table_refresh_picker(ctx)
     image_table_refresh_empty_state(ctx)
+    image_table_redraw_if_stale(ctx)
     # Redraw the builder shelf (trees + channel tray) from current state so the
     # channel chips reflect the loaded dataset. builder_refresh reads
     # ctx.state.channel and no-ops before the shelf is built, so this is a safe
@@ -617,6 +621,23 @@ def _svc_image_browser_show_cell():
 def _svc_cell_browser_browse():
     from review.features.image_browser.cell_browser._browse import browse
     return browse
+
+
+def _svc_cell_browser_refresh_count():
+    from review.features.image_browser.cell_browser.controller import _update_count
+    return _update_count
+
+
+def _svc_cell_browser_redraw_outlines():
+    from review.features.image_browser.cell_browser.controller import redraw_outlines
+    return redraw_outlines
+
+
+def _svc_image_table_refresh_outlines():
+    from review.features.image_browser.image_table._outlines import (
+        image_table_refresh_outlines,
+    )
+    return image_table_refresh_outlines
 
 
 def _svc_cell_gating_show():
@@ -1502,7 +1523,9 @@ def _features() -> list[FeatureDescriptor]:
                           rail_sections=_IMAGE_TABLE,
                           on_activate=_activate_image_table,
                           on_dataset_loaded=_loaded_image_table,
-                          view_state_io=_image_table_view_state_io),
+                          view_state_io=_image_table_view_state_io,
+                          # The track editor's saved mask edit: the grid on screen is drawn again.
+                          services={"image_table.refresh_outlines": _svc_image_table_refresh_outlines}),
         FeatureDescriptor(name="Cell Browser", parent="Image Browser",
                           build=_build_cell_browser_subtab,
                           rail_sections=_CELL_BROWSER,
@@ -1510,7 +1533,9 @@ def _features() -> list[FeatureDescriptor]:
                           on_selection_changed=_sel_cell_browser,
                           per_well_selection=True,
                           # Saved Cells' *View in Cell Browser*.
-                          services={"cell_browser.browse": _svc_cell_browser_browse}),
+                          services={"cell_browser.browse": _svc_cell_browser_browse,
+                                    "cell_browser.refresh_count": _svc_cell_browser_refresh_count,
+                                    "cell_browser.redraw_outlines": _svc_cell_browser_redraw_outlines}),
         FeatureDescriptor(name="Playground", parent="Image Browser",
                           build=_build_playground_subtab,
                           rail_sections=_MAIN,
@@ -1635,8 +1660,17 @@ def build_feature_registry(profile=None) -> FeatureRegistry:
                                if profile.includes(d))
     for key, factory in _SUPPORT_SERVICES.items():
         registry.register_service(key, factory, owner=key.split(".", 1)[0])
-    _register_cache_projectors(registry)
+    register_hooks(registry)
     return registry
+
+
+def register_hooks(registry: FeatureRegistry) -> None:
+    """Register every process-wide hook that depends on which features *registry* holds: the cache projectors and
+    the image pages' mask source. Each clears what an earlier registry registered, so a registry built again with
+    fewer features (another profile, a test that drops a descriptor) leaves none of the dropped feature's hooks behind.
+    One function, so a caller that rebuilds a registry cannot re-run one hook and forget the other."""
+    _register_cache_projectors(registry)
+    _register_mask_source(registry)
 
 
 #: Services offered by the **support libraries** — QC, crop, the export-style
@@ -1730,8 +1764,10 @@ def _register_cache_projectors(registry: FeatureRegistry) -> None:
     the list without naming anything, so this stays the one place that knows
     what the list contains.
 
-    **Every registration here is unconditional except the track join, which
-    is made only when *registry* has the Tracking feature.** An earlier version
+    **Every registration here is unconditional except the two the Tracking
+    feature owns, the mask-edit projector (registered first, so every verdict
+    below judges the edited and created cells) and the track join, which
+    are made only when *registry* has the Tracking feature.** An earlier version
     of this paragraph said "a profile that strips a feature strips its
     projector with it", which was not true of the code beneath it: nothing here
     consulted the feature registry or the active profile, and each
@@ -1744,7 +1780,11 @@ def _register_cache_projectors(registry: FeatureRegistry) -> None:
     on disk. The track join is the one projector that is not an inclusion
     layer: it adds columns and decides no cell's inclusion, so a build without
     the Tracking feature loads a tracked dataset with no track columns and
-    leaves its ``out/tracks/`` folder untouched.
+    leaves its ``out/tracks/`` folder untouched. The mask-edit projector is
+    the one that does decide which cells count (a removed cell is excluded,
+    a created one is added), and it is registered only with the feature on
+    purpose: the edits are made in the Tracking page's editor, and a build
+    without that page reads the dataset as the run wrote it.
 
     **The curation projector is bound with ``note_change=False``.** It is
     writing onto a frame ``load_and_project`` created a moment ago, which
@@ -1768,6 +1808,14 @@ def _register_cache_projectors(registry: FeatureRegistry) -> None:
     )
 
     clear_cache_projectors()
+    # The mask edits of the Tracking feature, first of all: they change which cells exist and what their measurements
+    # are, and every verdict below judges those cells (the gating pass would otherwise never see a created cell, and
+    # would judge a reshaped one on its old numbers). Registered only when the registry has the Tracking descriptor; a
+    # build without it reads the dataset as the run wrote it.
+    if registry.get("Tracking") is not None:
+        register_cache_projector(_lazy_projector(
+            "review.features.tracking._mask_projector", "apply_mask_edits_to_cache"),
+            columns=_lazy_projector("review.features.tracking._mask_projector", "mask_edit_input_columns"))
     # Gating before curation, the order the gating pass itself uses: it writes
     # ``Included`` from the gates and then re-asserts the user's per-cell
     # overrides on top. The other way round, a reloaded well would lose every
@@ -1838,6 +1886,33 @@ def _register_cache_projectors(registry: FeatureRegistry) -> None:
         register_cache_projector(_lazy_projector(
             "review.data.track_join", "apply_tracks_to_cache"),
             columns=lambda ctx, label: ())
+
+
+def _register_mask_source(registry: FeatureRegistry) -> None:
+    """Tell the image pages which label image to draw (``review.data.mask_source``).
+
+    With the Tracking feature in the build the source applies a well's saved mask corrections; without it none is
+    registered, so Segmentation, the Image Table, the Cell Browser and the cell crops draw the run's own masks. Cleared
+    first, like the projectors, so repeated app construction in a process cannot leave a stale one behind. The hooks
+    resolve their module on first call, as every hook here does.
+    """
+    from review.data import mask_source
+
+    mask_source.clear_mask_source()
+    if registry.get("Tracking") is None:
+        return
+
+    def _edit(ctx, well, fov, tp, original):
+        return _import_attr("review.data.effective_mask_source", "edit_frame")(ctx, well, fov, tp, original)
+
+    def _signature(ctx, well):
+        return _import_attr("review.data.effective_mask_source", "signature")(ctx, well)
+
+    mask_source.register_mask_source(_edit, _signature)
+    mask_source.register_edit_notice(
+        lambda ctx, wells=None: _import_attr("review.features.tracking._mask_notice", "edit_notice")(ctx, wells))
+    mask_source.register_edit_prepare(
+        lambda ctx, well: _import_attr("review.features.tracking._mask_projector", "prepare")(ctx, well))
 
 
 def attach_feature_state(state, registry: FeatureRegistry | None = None) -> None:

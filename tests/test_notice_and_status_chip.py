@@ -32,9 +32,9 @@ def _centre_of(widget, img, ref):
     return img.pixelColor(p.x(), p.y()).name().upper()
 
 
-NOTICE_INK = {"information": "text_secondary", "attention": "warn", "failure": "danger"}
+NOTICE_INK = {"information": "text_secondary", "attention": "warn", "failure": "danger", "settled": "text_disabled"}
 CHIP_INK = {"neutral": "text_secondary", "running": "accent", "done": "success", "attention": "warn",
-            "failure": "danger"}
+            "failure": "danger", "settled": "text_disabled"}
 
 
 @pytest.mark.parametrize("severity", SEVERITIES)

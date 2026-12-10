@@ -21,6 +21,7 @@ API
 * ``addHeaderWidget(w, stretch=0)`` — a widget in the header after the title (an info marker, the section's own
   switch, a line summarising what the fold hides); its clicks are its own and do not fold the section.
 * ``body()`` / ``chevron()`` — the content widget and the chevron label.
+* :func:`dock_grid` — the two-column label / field grid a right-dock inspector's section holds.
 
 Styled from ``theme`` tokens; chevron and paddings are font/spacing relative.
 """
@@ -38,7 +39,7 @@ from PySide6.QtCore import (
     Property, QEasingCurve, QPropertyAnimation, Qt, Signal,
 )
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
+    QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from ui import theme
@@ -275,6 +276,24 @@ class CollapsibleSection(QWidget):
             self._body.setMaximumHeight(_QWIDGETSIZE_MAX)
         else:
             self._body.setVisible(False)
+
+
+def dock_grid(section: CollapsibleSection) -> QGridLayout:
+    """Add to *section* the two-column grid a right-dock inspector's section holds, and return it.
+
+    A fixed narrow label column (``Metrics.dock_label_w``) and an expanding field column, ``Spacing.sm`` between the
+    columns and ``Spacing.xs`` between the rows. Without the fixed column the longest label dictates the width and
+    pushes the fields past a panel of fixed width. The Properties panel's sections and the track editor's cell
+    inspector's are built on it, so the two read as one kind of panel."""
+    grid = QGridLayout()
+    grid.setContentsMargins(0, 0, 0, 0)
+    grid.setHorizontalSpacing(theme.Spacing.sm)
+    grid.setVerticalSpacing(theme.Spacing.xs)
+    grid.setColumnMinimumWidth(0, theme.Metrics.dock_label_w)
+    grid.setColumnStretch(0, 0)
+    grid.setColumnStretch(1, 1)
+    section.addLayout(grid)
+    return grid
 
 
 

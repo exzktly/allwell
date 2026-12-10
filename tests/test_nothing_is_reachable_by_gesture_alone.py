@@ -45,6 +45,9 @@ GESTURES: dict[tuple[str, str], str] = {
     ('widgets/removable_row.py', '_RemovableRow.enterEvent'):
         'kept: hover reveals the × at the desk; where there is no hover the row\'s declared form draws it '
         'always (setAlwaysShown, applied by the phone shell)',
+    ('review/features/tracking/editor_view.py', '_Canvas.mouseDoubleClickEvent'):
+        'kept: a shortcut to clicking the polygon\'s first vertex, which is drawn as a dot and closes the shape '
+        '(editor_tools_view.EditorTools._on_first_vertex); the message line also says Enter closes it',
     ('widgets/stage_path_view.py', 'StagePathView.mouseDoubleClickEvent'):
         'kept: a shortcut to the Fit whole path button under the path (datasets/ome_import/view.py)',
 }
@@ -68,8 +71,15 @@ def test_no_new_gestures():
         ":\n  " + "\n  ".join(found))
 
 
+def _in_this_build(file: str) -> bool:
+    """False only for a Tracking file that is absent from disk: the feature is not in this build
+    (tests/test_track_feature_removable.py), so its roster entry has no site to describe and is let off."""
+    return not file.startswith("review/features/tracking/") or (scan.REPO_ROOT / file).is_file()
+
+
 def test_gestures_describes_only_real_sites():
-    gone = scan.stale(scan.gesture_sites(scan.app_trees()), GESTURES)
+    roster = {key: why for key, why in GESTURES.items() if _in_this_build(key[0])}
+    gone = scan.stale(scan.gesture_sites(scan.app_trees()), roster)
     assert not gone, (
         "these GESTURES entries no longer match a site — delete them, so the "
         "roster only shrinks:\n  " + "\n  ".join(gone))

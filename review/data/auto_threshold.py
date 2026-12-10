@@ -146,6 +146,16 @@ def _input_zip_for(zip_path: Path, in_dir: Path | None) -> Path | None:
     return found[0] if found else None
 
 
+def _well_of(target) -> str:
+    """The well label of a scan target: a ``(label, out_dir, in_dir)`` tuple, or a ``<WELL>_out.zip`` path."""
+    if isinstance(target, tuple):
+        return str(target[0])
+    from review.data.data_loading import extract_well_token
+    stem = Path(target).name
+    stem = stem[: -len("_out.zip")] if stem.endswith("_out.zip") else Path(stem).stem
+    return extract_well_token(stem) or stem
+
+
 def _gather_via_zip(zip_path: Path, channels: list[str], pipeline_info,
                     in_dir: Path | None = None):
     """Return ``{channel: (mask_refs, fluor_refs)}`` for one well zip.
@@ -228,6 +238,7 @@ def compute_auto_thresholds(
     well_labels: Iterable[str] | None = None,
     in_dir: Path | None = None,
     should_cancel: Callable[[], bool] | None = None,
+    mask_edit: Callable[[str, str, str, np.ndarray], np.ndarray] | None = None,
 ) -> dict[str, float]:
     """Compute the auto-threshold per channel by Otsu on a per-cell + bg
     distribution sampled from the first / middle / last timepoint of every
@@ -239,6 +250,15 @@ def compute_auto_thresholds(
     ``progress`` is invoked with human-readable status strings so the
     caller (the Cell Gating tab) can stream them to the log drawer. The
     module-level logger receives the same strings.
+
+    ``mask_edit(well, fov, timepoint, labels)`` maps each decoded label image to
+    the one cells and background are sampled from; ``None`` (the default, and what
+    every caller without edits means) samples the run's own masks. Cell Gating
+    passes the saved track-editor corrections through
+    ``review.data.mask_source.edit_frame_mask``, so the suggested cut-off follows
+    the cells as edited. It is called from the worker thread, so it must not touch
+    Qt. ``well`` is the canonical label (``A01``); ``fov`` and ``timepoint`` are the
+    archive's own tokens.
     """
     def _cancelled() -> bool:
         """Whether the caller has asked this pass to stop.
@@ -366,6 +386,8 @@ def compute_auto_thresholds(
                 if labels is None or fluor is None:
                     per_channel_decode_failed[ch] += 1
                     continue
+                if mask_edit is not None:
+                    labels = mask_edit(_well_of(target), fov, tp, labels)
                 cell_means, bg_values = _sample_cell_and_bg(
                     labels, fluor, cap=cells_per_image_cap, rng=rng,
                 )

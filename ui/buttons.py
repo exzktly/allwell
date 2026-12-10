@@ -171,7 +171,20 @@ def qss(c, t) -> str:
 QToolButton[modeTool="true"]:checked {{
     background-color: {c.selected}; border-color: {c.accent}; color: {c.selected_fg};
 }}
+QToolButton[modeTool="true"][armedFill="true"]:checked {{
+    background-color: {c.accent}; border-color: {c.accent}; color: {c.on_accent}; font-weight: {t.medium};
+}}
 {state(x, "disabled")} {{
     background-color: {c.control}; border-color: {c.hairline}; color: {c.text_disabled};
 }}
+/* The focus ring (``ui.theme.qss``'s ``QPushButton:focus`` rule says why): each kind's rule above outranks the shared
+   one, so each kind is ringed here, after its hover rule, so a focused button stays ringed under the pointer. It
+   recolours the edge every kind already has (a quiet button's is transparent), so a focused button keeps its size.
+   An accent fill cannot show an accent edge: the primary button, and a tool armed with the accent fill, are ringed
+   in their own label's ink, and a tool pressed in on the selected fill (whose edge is already the accent) in the
+   selected item's text. */
+{state(d, "focus")}, {state(q, "focus")}, {state(x, "focus")} {{ border-color: {c.accent}; }}
+{state(p, "focus")} {{ border-color: {c.on_accent}; }}
+QToolButton[modeTool="true"]:checked:focus {{ border-color: {c.selected_fg}; }}
+QToolButton[modeTool="true"][armedFill="true"]:checked:focus {{ border-color: {c.on_accent}; }}
 """

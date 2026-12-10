@@ -489,6 +489,11 @@ def qss() -> str:
         background: {c.hover};
         border-color: {c.border_strong};
     }}
+    /* The focus ring (ui.theme.qss's QPushButton:focus rule): this sheet's
+       own rule outranks the application's, so it is said again here. */
+    QPushButton#EmptyStateAction:focus {{
+        border-color: {c.accent};
+    }}
     /* The secondary links — one definition, shared with Home's Recent
        datasets card; see theme.link_row_qss. */
     QWidget#EmptyStateEntries {{ background: transparent; }}

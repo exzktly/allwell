@@ -8,81 +8,15 @@ from __future__ import annotations
 
 import io
 import logging
-import re
-from pathlib import Path
-from collections.abc import Callable
 
 import numpy as np
 
 from review.data.image_discovery import ImgRef as SmfishImgRef
-from review.data.image_resolver import output_suffixes_for_kind
-from review.data.zip_members import classify_member, read_member_bytes, scan_zip_members
+from review.data.smfish_frames import make_classifier, scan_well_zip  # noqa: F401  (the tab and the worker take them from here)
+from review.data.zip_members import read_member_bytes
 
 
 logger = logging.getLogger("smfish_tab")
-
-_IMAGE_EXTS = {".tif", ".tiff", ".png", ".jpg", ".jpeg"}
-
-
-def make_classifier(
-    separator: str,
-) -> Callable[[str, str, Callable[[str], tuple[str, str]] | None], tuple[str, str, str]]:
-    """Build a ``classify_member`` adapter that knows the schema separator."""
-
-    def _classify(name: str, fluor_lower: str, fov_tp_extractor=None, _pipeline_info=None):
-        mask_re = re.compile(
-            r"(?:%s)$" % "|".join(re.escape(sfx) for sfx in output_suffixes_for_kind("mask")),
-            re.I,
-        )
-        overlay_re = re.compile(
-            r"(?:%s)$" % "|".join(re.escape(sfx) for sfx in output_suffixes_for_kind("overlay")),
-            re.I,
-        )
-        tophat_re = re.compile(
-            r"(?:%s)$" % "|".join(
-                re.escape(sfx).replace(re.escape(fluor_lower), r"\w+")
-                for sfx in output_suffixes_for_kind("fluor_processed", target_channel=fluor_lower)
-            ),
-            re.I,
-        )
-
-        def _legacy(stem: str) -> tuple[str, str]:
-            parts = stem.split(separator)
-            if len(parts) >= 2:
-                return parts[-2], parts[-1]
-            return "unknown", "unknown"
-
-        return classify_member(
-            name=name,
-            fluor_lower=fluor_lower,
-            mask_re=mask_re,
-            overlay_re=overlay_re,
-            tophat_fluor_re=tophat_re,
-            fov_tp_extractor=fov_tp_extractor or _legacy,
-        )
-
-    return _classify
-
-
-def scan_well_zip(
-    *,
-    zip_path: Path,
-    channel: str,
-    classifier,
-    fov_tp_extractor=None,
-):
-    """Scan a per-well output zip and return (smfish-or-tophat, mask) maps."""
-    _g, _ov, mask, tophat, smfish = scan_zip_members(
-        zip_path=zip_path,
-        fluor_lower=channel,
-        image_exts=_IMAGE_EXTS,
-        classify_member_fn=classifier,
-        imgref_factory=lambda p, m: SmfishImgRef(zip_path=p, zip_member=m),
-        logger=logger,
-        fov_tp_extractor=fov_tp_extractor,
-    )
-    source = smfish if smfish else tophat
-    return source, mask
 
 
 def read_image_arrays(sm_ref: SmfishImgRef, mk_ref: SmfishImgRef) -> tuple | None:

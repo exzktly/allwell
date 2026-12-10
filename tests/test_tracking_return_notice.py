@@ -6,17 +6,21 @@ The page is the Tracking page ``tests/_minimal_shell.py::build_page`` builds on 
 four edits made in Motile Tracker:
 
 * nucleus 1 is cut at index 6 (``03h00m``), so ``cut ["001", "03h00m", 1]``;
-* nucleus 8 is deleted at index 3 (``01h30m``) and the editor bridges ``01h00m`` to ``02h00m``: ``delete`` and one ``link``;
-* nucleus 7's mask loses a pixel at index 2, and nucleus 7 is one track of six cells (indices 0 to 5), so six ``delete``
-  operations with ``why`` ``mask_changed``;
-* a cell the editor numbered 11,000,050 is added at index 11 under nucleus 1: listed, never imported.
+* nucleus 8 is deleted at index 3 (``01h30m``) from the graph, its mask left in the frame, and the editor bridges
+  ``01h00m`` to ``02h00m``: a track ``delete`` and one ``link``;
+* nucleus 7's mask loses a pixel at index 2: one mask ``paint`` of nucleus 7's returned pixels, its track untouched
+  (decision D9: a changed mask is a mask edit, never a removed track);
+* a cell the editor numbered 11,000,050 is added at index 11: one mask ``paint`` of a new cell, label 50, unlinked.
 
-Nine operations, then, and the notice says so before one is written.
+Five operations, then, two for the masks and three for the tracks, and the notice says so before one is written. The
+mask writer is a recording stand-in set on the offer (``rt._return.mask_writer``): the Tracking controller's own
+``apply_mask_ops`` is another row's, and what is asserted here is what is handed to it, and when.
 """
 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QProcess
@@ -34,13 +38,29 @@ tifffile = pytest.importorskip("tifffile")
 BASE = 1_000_000
 LEAD = "Corrections came back from Motile Tracker."
 SCRIPTED_TEXT = (
-    "A01 · field 001: 1 link removed, 1 link added, 1 cell deleted. 1 track (6 cells) will be deleted because a mask "
-    "was changed. 1 cell added in Motile Tracker is not imported."
+    "A01 · field 001: 1 link removed, 1 link added, 1 cell deleted. Masks: 1 cell redrawn, 1 added."
 )
+SCRIPTED_APPLIED = "5 corrections applied to A01 · field 001 (1 cell redrawn, 1 added)."
 NOTHING = "A01 · field 001: nothing was changed."
 
 
 _PATCH: dict = {}
+#: What the stand-in mask writer was handed: ``(well, ops, track edits file existed then)`` per call.
+MASK_CALLS: list = []
+
+
+def _mask_writer(ctx, well, ops):
+    """The stand-in for the controller's ``apply_mask_ops``: it records the call and judges the operations by their
+    frame checksums as the real writer will (an archive that cannot be read, or a frame that changed, applies none)."""
+    from types import SimpleNamespace
+
+    from review.data import track_join
+
+    MASK_CALLS.append((well, [dict(op) for op in ops], (Path(ctx.state.dataset.data_dir) / "tracks" / "A01_edits.json").exists()))
+    sums, problem = controller._checksums(ctx, well, track_join.load_for(ctx, well))
+    applied = [] if problem else [
+        op["id"] for op in ops if sums is None or all(sums.get((op["fov"], t)) == c for t, c in op["frames"].items())]
+    return SimpleNamespace(applied=applied, problem=problem)
 
 
 @pytest.fixture(autouse=True)
@@ -53,6 +73,7 @@ def _holder(monkeypatch):
     track_store.clear_memo()
     yield
     _PATCH.clear()
+    MASK_CALLS.clear()
     track_store.clear_memo()
 
 
@@ -93,13 +114,12 @@ def _scripted(links, labels):
     links = links.copy()
     links.loc[links["node_id"] == 6 * BASE + 1, "parent_node_id"] = pd.NA                       # the cut
     links = links[links["node_id"] != 3 * BASE + 8]                                              # the deletion
-    labels[labels == 3 * BASE + 8] = 0
     links.loc[links["node_id"] == 4 * BASE + 8, "parent_node_id"] = 2 * BASE + 8                 # the bridge
     ys, xs = np.nonzero(labels[2] == 2 * BASE + 7)                                               # the repaint
     labels[2, ys[0], xs[0]] = 0
     assert not labels[11, 56:59, 56:59].any()
     labels[11, 56:59, 56:59] = 11 * BASE + 50                                                    # the added cell
-    links = _with_row(links, 11 * BASE + 50, 11, 10 * BASE + 1)
+    links = _with_row(links, 11 * BASE + 50, 11, pd.NA)
     return links, labels
 
 
@@ -118,10 +138,13 @@ def write_return(bundle, edit=None, *, session=None) -> None:
     (folder / "done.json").write_text(json.dumps({"session": session or sent["session"]}))
 
 
-def _session(qtbot, tmp_path, **kwargs):
-    """The page open on ``A01``, one session sent and started: ``(ctx, rt, ds, proc)``."""
+def _session(qtbot, tmp_path, *, before=None, **kwargs):
+    """The page open on ``A01``, one session sent and started: ``(ctx, rt, ds, proc)``. *before* is called with
+    ``(ctx, ds)`` once the page is open and before the field is sent."""
     ctx, _st, ds = _open(qtbot, tmp_path, **kwargs)
     _synchronous()
+    if before is not None:
+        before(ctx, ds)
     rt = ctx.widgets.get("_tr_roundtrip")
     rt.check = GOOD
     made = _fake(rt, ctx)
@@ -138,6 +161,7 @@ def _returned(qtbot, tmp_path, edit=_scripted, **kwargs):
     write_return(_bundle(ds, "A01_001"), edit)
     proc.finished.emit(0, QProcess.NormalExit)
     assert rt.state == "returned"
+    rt._return.mask_writer = _mask_writer
     return ctx, rt, ds, ctx.widgets.get("_tr_return_notice")
 
 
@@ -153,17 +177,46 @@ def _frames(ds, *cells):
     return {t: sums[(f, t)] for f, t, _n in cells}
 
 
-def _scripted_ops(ds) -> list[dict]:
-    """The nine operations the scripted return is, in the order they are written."""
+def _runs(flat) -> list[int]:
+    """``[start, length, ...]`` of the ascending flat indices *flat*, counted here with no help from the app's encoder."""
+    out: list[int] = []
+    for i in flat:
+        if out and i == out[-2] + out[-1]:
+            out[-1] += 1
+        else:
+            out += [int(i), 1]
+    return out
+
+
+def _scripted_track_ops(ds) -> list[dict]:
+    """The three track operations the scripted return is, in the order they are written."""
     def op(kind, *cells, **keys):
         names = ("parent", "child") if kind == "link" else ("cell",)
         return {"op": kind, **{n: list(c) for n, c in zip(names, cells)}, **keys,
-                "frames": _frames(ds, *cells), "source": "motile"}
+                "frames": _frames(ds, *cells), "source": "motile-tracker"}
 
     eight = ("001", tp(3), 8)
-    out = [op("delete", eight), op("cut", ("001", tp(6), 1)), op("link", ("001", tp(2), 8), ("001", tp(4), 8))]
-    out += [op("delete", ("001", tp(i), 7), why="mask_changed") for i in range(6)]
-    return out
+    return [op("delete", eight), op("cut", ("001", tp(6), 1)), op("link", ("001", tp(2), 8), ("001", tp(4), 8))]
+
+
+def _scripted_mask_ops(ds) -> list[dict]:
+    """The two mask operations: nucleus 7 at index 2 without its first pixel, and the new cell's 3 x 3 block at index 11."""
+    frame = tifffile.imread(_bundle(ds, "A01_001") / "labels.tif")[2]
+    width = frame.shape[1]
+    seven = _runs(np.flatnonzero(frame == 7)[1:])                       # the repaint took the first pixel (row-major)
+    block = [r * width + 56 for r in (56, 57, 58)]                      # rows 56 to 58, columns 56 to 58
+    new = [x for start in block for x in (start, 3)]
+
+    def op(timepoint, label, rle):
+        cell = ("001", timepoint, label)
+        return {"op": "paint", "fov": "001", "timepoint": timepoint, "label": label, "rle": rle,
+                "frames": _frames(ds, cell), "source": "motile-tracker"}
+
+    return [op(tp(2), 7, seven), op(tp(11), 50, new)]
+
+
+def _stripped(ops: list[dict]) -> list[dict]:
+    return [{k: v for k, v in op.items() if k not in ("id", "written_at", "batch")} for op in ops]
 
 
 # --- the notice ----------------------------------------------------------------------------------------------------
@@ -232,35 +285,37 @@ def test_discard_removes_the_folder_writes_no_edits_file_and_says_so(qtbot, tmp_
     assert rt.status_text() == "The returned corrections for A01 · field 001 were discarded."
 
 
-def test_apply_writes_exactly_the_nine_operations_with_one_batch_and_removes_the_folder(qtbot, tmp_path):
+def test_apply_writes_exactly_the_five_operations_masks_first_with_one_batch_and_removes_the_folder(qtbot, tmp_path):
     ctx, rt, ds, notice = _returned(qtbot, tmp_path)
     before = _lines(ctx)
+    expected_masks = _scripted_mask_ops(ds)                          # reads the bundle, which Apply removes
     notice.action_button().click()
-    assert _ops_without_ids(ds) == _scripted_ops(ds)
-    ops = _edits(ds)["ops"]
+    [(well, mask_ops, edits_existed)] = MASK_CALLS
+    assert well == "A01" and edits_existed is False                  # the masks were handed over before any track operation
+    assert _stripped(mask_ops) == expected_masks
+    assert _stripped(_edits(ds)["ops"]) == _scripted_track_ops(ds)
+    ops = [*mask_ops, *_edits(ds)["ops"]]
     assert len({op["batch"] for op in ops}) == 1 and len(ops[0]["batch"]) == 32
-    assert len({op["id"] for op in ops}) == 9
-    assert {op["source"] for op in ops} == {"motile"}
+    assert len({op["id"] for op in ops}) == 5
+    assert {op["source"] for op in ops} == {"motile-tracker"}
     assert not _bundle(ds, "A01_001").exists()
     assert rt.state == "idle" and notice.isHidden()
-    assert rt.status_text() == "9 corrections applied to A01 · field 001."
+    assert rt.status_text() == SCRIPTED_APPLIED
     assert _lines(ctx) != before                                    # the page was refreshed by the write path
 
 
-def test_apply_leaves_the_store_with_the_cut_the_bridge_and_the_deleted_track(qtbot, tmp_path):
+def test_apply_leaves_the_store_with_the_cut_the_bridge_and_the_deleted_cell_and_no_track_removed(qtbot, tmp_path):
     from review.data import track_join
 
     ctx, rt, ds, notice = _returned(qtbot, tmp_path)
     notice.action_button().click()
     tracks = track_join.load_for(ctx, "A01")
-    assert tracks.edit_report.deleted == frozenset(
-        [("001", tp(3), 8)] + [("001", tp(i), 7) for i in range(6)])
+    assert tracks.edit_report.deleted == frozenset([("001", tp(3), 8)])
     links = tracks.links
     cell = lambda t, n: links[(links["timepoint"] == tp(t)) & (links["nucleus_id"] == n)].iloc[0]   # noqa: E731
     assert pd.isna(cell(6, 1)["prev_nucleus_id"])                                  # the cut
     assert (cell(4, 8)["prev_timepoint"], int(cell(4, 8)["prev_nucleus_id"])) == (tp(2), 8)   # the bridge
-    assert not (links["nucleus_id"] == 7).any()                                    # the track whose mask changed
-    assert 11_000_050 not in set(links["nucleus_id"]) and len(links[links["timepoint"] == tp(11)]) > 0
+    assert [int(cell(i, 7)["nucleus_id"]) for i in range(6)] == [7] * 6            # the track whose mask changed is all there
 
 
 def test_the_edits_file_is_written_only_through_apply_track_ops(qtbot, tmp_path, monkeypatch):
@@ -283,18 +338,22 @@ def test_the_edits_file_is_written_only_through_apply_track_ops(qtbot, tmp_path,
     assert callers == ["apply_track_ops"]
 
 
-def test_an_operation_that_no_longer_applies_is_counted_and_the_rest_are_applied(qtbot, tmp_path):
+def test_an_operation_that_no_longer_applies_is_counted_and_the_rest_are_applied(qtbot, tmp_path, monkeypatch):
+    from pipeline import track_tables as tt
+
     ctx, rt, ds, notice = _returned(qtbot, tmp_path)
-    # the cut the return holds is made in All-Well while the session is open: its own cut then has no link to cut
-    controller.apply_track_ops(ctx, "A01", [{"op": "cut", "cell": ["001", tp(6), 1],
-                                             "frames": _frames(ds, ("001", tp(6), 1)), "source": "app"}])
+    # the frame the cut is made on changes after the return was read: its cut is stale, nothing else is
+    real = tt.frame_checksums
+    changed = ("001", tp(6))
+    monkeypatch.setattr(tt, "frame_checksums",
+                        lambda *a, **k: {key: value + ("x" if key == changed else "") for key, value in real(*a, **k).items()})
     notice.action_button().click()
-    assert rt.status_text() == "8 corrections applied to A01 · field 001. 1 could not be applied."
-    assert [op["op"] for op in _edits(ds)["ops"]].count("cut") == 1
+    assert rt.status_text() == "4 corrections applied to A01 · field 001 (1 cell redrawn, 1 added). 1 could not be applied."
+    assert [op["op"] for op in _edits(ds)["ops"]] == ["delete", "link"]
     assert not _bundle(ds, "A01_001").exists()
 
 
-def test_a_file_that_cannot_be_written_is_said_and_the_notice_and_folder_stay(qtbot, tmp_path, monkeypatch):
+def test_a_track_file_that_cannot_be_written_after_the_masks_were_is_said_and_the_return_is_done(qtbot, tmp_path, monkeypatch):
     ctx, rt, ds, notice = _returned(qtbot, tmp_path)
 
     def refuse(*args, **kwargs):
@@ -302,10 +361,32 @@ def test_a_file_that_cannot_be_written_is_said_and_the_notice_and_folder_stay(qt
 
     monkeypatch.setattr(controller, "append_ops", refuse)
     notice.action_button().click()
-    assert rt.status_text() == "The corrections of A01 · field 001 could not be applied: [Errno 13] Permission denied."
+    assert rt.status_text() == ("2 corrections to the masks written to A01 · field 001, but the track corrections could "
+                                "not be applied: [Errno 13] Permission denied.")
+    assert len(MASK_CALLS) == 1 and not (ds.out_dir / "tracks" / "A01_edits.json").exists()
+    assert rt.state == "idle" and notice.isHidden() and not _bundle(ds, "A01_001").exists()     # written once, never twice
+
+
+def test_a_mask_file_that_cannot_be_written_is_said_nothing_is_written_and_the_notice_and_folder_stay(qtbot, tmp_path):
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
+
+    def refuse(ctx, well, ops):
+        raise PermissionError(13, "Permission denied")
+
+    rt._return.mask_writer = refuse
+    notice.action_button().click()
+    assert rt.status_text() == "The mask corrections of A01 · field 001 could not be applied: [Errno 13] Permission denied."
     assert rt.state == "returned" and not notice.isHidden()
     assert (_bundle(ds, "A01_001") / "returned" / "done.json").is_file()
-    assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()
+    assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()            # the track operations wait for the masks
+
+
+def test_the_controllers_mask_writer_is_used_when_none_is_set_on_the_offer(qtbot, tmp_path, monkeypatch):
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
+    rt._return.mask_writer = None
+    monkeypatch.setattr(controller, "apply_mask_ops", _mask_writer, raising=False)
+    notice.action_button().click()
+    assert len(MASK_CALLS) == 1 and rt.status_text() == SCRIPTED_APPLIED
 
 
 # --- a return found by a press, and the ones that do not read --------------------------------------------------------
@@ -366,7 +447,7 @@ def test_a_return_that_changed_nothing_says_so_and_has_no_apply(qtbot, tmp_path)
     assert rt.status_text() == "The returned corrections for A01 · field 001 were discarded."
 
 
-def test_a_return_that_only_added_a_cell_offers_apply_and_applies_zero_corrections(qtbot, tmp_path):
+def test_a_return_that_only_added_a_cell_offers_apply_and_paints_it_through_the_mask_writer(qtbot, tmp_path):
     def only_an_added_cell(links, labels):
         labels[11, 56:59, 56:59] = 11 * BASE + 50
         links = links.copy()
@@ -374,11 +455,102 @@ def test_a_return_that_only_added_a_cell_offers_apply_and_applies_zero_correctio
         return links, labels
 
     ctx, rt, ds, notice = _returned(qtbot, tmp_path, edit=only_an_added_cell)
-    assert notice.text() == "A01 · field 001: 1 cell added in Motile Tracker is not imported."
+    assert notice.text() == "A01 · field 001: Masks: 1 cell added."
     assert not notice.action_button().isHidden()
     notice.action_button().click()
-    assert rt.status_text() == "0 corrections applied to A01 · field 001."
+    assert rt.status_text() == "1 correction applied to A01 · field 001 (1 cell added)."
+    [(_well, mask_ops, _existed)] = MASK_CALLS
+    assert [(op["op"], op["timepoint"], op["label"]) for op in mask_ops] == [("paint", tp(11), 50)]
     assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()
+
+
+def test_a_return_with_only_an_erased_cell_deletes_it_from_the_mask_and_touches_no_track(qtbot, tmp_path):
+    def erase_eight(links, labels):
+        labels[labels == 3 * BASE + 8] = 0
+        return links, labels
+
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path, edit=erase_eight)
+    assert notice.text() == "A01 · field 001: Masks: 1 cell erased."
+    notice.action_button().click()
+    [(_well, mask_ops, _existed)] = MASK_CALLS
+    assert [(op["op"], op["timepoint"], op["label"]) for op in mask_ops] == [("delete", tp(3), 8)]
+    assert rt.status_text() == "1 correction applied to A01 · field 001 (1 cell erased)."
+    assert not (ds.out_dir / "tracks" / "A01_edits.json").exists()
+
+
+# --- a return after later local edits (decision D13) ----------------------------------------------------------------------
+
+
+def _own_cut(ctx, ds):
+    """A correction made in All-Well while the field is out in Motile Tracker."""
+    controller.apply_track_ops(ctx, "A01", [{"op": "cut", "cell": ["001", tp(5), 1],
+                                             "frames": _frames(ds, ("001", tp(5), 1)), "source": "app"}])
+
+
+def _own_mask_op(ctx, ds):
+    """A mask correction made here while the field is out: the writer of the mask file is another row's, so the file is
+    written as it will be, by its persistence module."""
+    from review.persistence import mask_edits
+
+    mask_edits.append_ops(ds.out_dir, "A01", [{"op": "delete", "fov": "001", "timepoint": tp(1), "label": 2,
+                                               "frames": _frames(ds, ("001", tp(1), 2)), "source": "all-well"}])
+
+
+@pytest.mark.parametrize("made", ["track", "mask"])
+def test_a_return_of_a_field_edited_since_it_was_sent_is_refused_and_can_only_be_discarded(qtbot, tmp_path, made):
+    ctx, rt, ds, proc = _session(qtbot, tmp_path)
+    (_own_cut if made == "track" else _own_mask_op)(ctx, ds)
+    track_file = (ds.out_dir / "tracks" / "A01_edits.json").read_bytes() if made == "track" else None
+    write_return(_bundle(ds, "A01_001"), _scripted)
+    proc.finished.emit(0, QProcess.NormalExit)
+    notice = ctx.widgets.get("_tr_return_notice")
+    assert (notice.severity(), notice.lead()) == ("failure", "The corrections are out of date.")
+    assert notice.text() == (
+        "Edits were made to A01 · field 001 after it was sent to Motile Tracker (1 added), so its corrections cannot be "
+        "applied: two edit histories are never merged. Discard them, then send the field again to correct it as it "
+        "stands now.")
+    assert notice.action_button().isHidden() and notice.close_button().toolTip() == "Discard"
+    assert MASK_CALLS == []
+    notice.close_button().click()
+    assert rt.state == "idle" and not _bundle(ds, "A01_001").exists() and MASK_CALLS == []
+    if made == "track":
+        assert (ds.out_dir / "tracks" / "A01_edits.json").read_bytes() == track_file       # only the user's own cut
+
+
+def test_an_edit_made_while_the_notice_is_up_refuses_apply_and_writes_nothing_of_the_return(qtbot, tmp_path):
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path)
+    assert not notice.action_button().isHidden()
+    _own_cut(ctx, ds)
+    notice.action_button().click()
+    assert MASK_CALLS == []
+    assert [op["source"] for op in _edits(ds)["ops"]] == ["app"]                    # the user's cut, and nothing of the return
+    assert (notice.severity(), notice.lead()) == ("failure", "The corrections are out of date.")
+    assert notice.action_button().isHidden() and not notice.isHidden()
+    assert rt.state == "returned" and rt.status_text().startswith("Edits were made to A01 · field 001 after it was sent")
+    assert (_bundle(ds, "A01_001") / "returned" / "done.json").is_file()
+
+
+def test_a_bundle_records_the_ids_of_the_operations_the_field_had_when_it_was_sent(qtbot, tmp_path):
+    def both(ctx, ds):
+        _own_cut(ctx, ds)
+        _own_mask_op(ctx, ds)
+
+    ctx, rt, ds, proc = _session(qtbot, tmp_path, before=both)
+    manifest = json.loads((_bundle(ds, "A01_001") / "bundle.json").read_text())
+    assert manifest["track_op_ids"] == [op["id"] for op in _edits(ds)["ops"]] and len(manifest["track_op_ids"]) == 1
+    assert manifest["mask_op_ids"] == [op["id"] for op in json.loads(
+        (ds.out_dir / "tracks" / "A01_mask_corrections.json").read_text())["ops"]] and len(manifest["mask_op_ids"]) == 1
+
+
+def test_an_operation_withdrawn_since_the_send_refuses_the_return_too(qtbot, tmp_path):
+    ctx, rt, ds, proc = _session(qtbot, tmp_path, before=_own_cut)               # the field is sent with one correction
+    [made] = [op["id"] for op in _edits(ds)["ops"]]
+    controller.withdraw_track_ops(ctx, "A01", [made])                           # which is withdrawn while it is out
+    write_return(_bundle(ds, "A01_001"), _scripted)
+    proc.finished.emit(0, QProcess.NormalExit)
+    notice = ctx.widgets.get("_tr_return_notice")
+    assert "Motile Tracker (1 withdrawn), so its corrections cannot be applied" in notice.text()
+    assert notice.action_button().isHidden() and MASK_CALLS == []
 
 
 # --- the next return -------------------------------------------------------------------------------------------------
@@ -398,7 +570,7 @@ def _second_return(ds):
 
 
 @pytest.mark.parametrize("button, result", [
-    ("action", "9 corrections applied to A01 · field 001."),
+    ("action", SCRIPTED_APPLIED),
     ("close", "The returned corrections for A01 · field 001 were discarded."),
 ])
 def test_the_next_waiting_return_is_offered_beside_the_result_of_this_one(qtbot, tmp_path, button, result):
@@ -443,8 +615,8 @@ def test_an_apply_whose_every_operation_is_stale_says_so_and_keeps_the_notice_an
     real = tt.frame_checksums
     monkeypatch.setattr(tt, "frame_checksums", lambda *a, **k: {key: value + "x" for key, value in real(*a, **k).items()})
     notice.action_button().click()
-    _kept(ctx, rt, ds, notice, "None of the 9 corrections for A01 · field 001 could be applied, so nothing was written: "
-                               "the images may have changed since they were sent. Discard the return to dismiss it.")
+    _kept(ctx, rt, ds, notice, "None of the 2 corrections to the masks of A01 · field 001 could be applied, so nothing was "
+                               "written: the images may have changed since they were sent. Discard the return to dismiss it.")
     notice.close_button().click()                                   # and Discard is the way out
     assert rt.state == "idle" and not _bundle(ds, "A01_001").exists()
 
@@ -453,7 +625,7 @@ def test_an_apply_whose_every_operation_is_stale_says_so_and_keeps_the_notice_an
 
 
 @pytest.mark.parametrize("button, sentence", [
-    ("action", "9 corrections applied to A01 · field 001."),
+    ("action", SCRIPTED_APPLIED),
     ("close", "The returned corrections for A01 · field 001 were discarded."),
 ])
 def test_a_folder_that_cannot_be_removed_is_not_offered_again_and_the_sentence_stays(qtbot, tmp_path, monkeypatch, button, sentence):
@@ -475,7 +647,7 @@ def test_a_folder_that_cannot_be_removed_is_not_offered_again_and_the_sentence_s
     rt.dataset_changed()                                              # nor after a restart
     assert rt.state == "idle" and notice.isHidden()
     if button == "action":
-        assert len(_edits(ds)["ops"]) == 9                            # and never applied twice
+        assert len(_edits(ds)["ops"]) == 3 and len(MASK_CALLS) == 1       # and never applied twice
 
 
 # --- the write and what follows it ---------------------------------------------------------------------------------------
@@ -489,8 +661,8 @@ def test_a_refresh_that_fails_after_the_write_is_said_as_written_and_the_return_
 
     monkeypatch.setattr(controller, "tr_refresh_well", refresh_fails)
     notice.action_button().click()
-    assert len(_edits(ds)["ops"]) == 9
-    assert rt.status_text() == "9 corrections written to A01 · field 001, but the page could not be refreshed: boom."
+    assert len(_edits(ds)["ops"]) == 3
+    assert rt.status_text() == "5 corrections written to A01 · field 001, but the page could not be refreshed: boom."
     assert rt.state == "idle" and notice.isHidden() and not _bundle(ds, "A01_001").exists()
 
 
@@ -561,3 +733,19 @@ def test_a_dataset_change_drops_the_read_in_flight_and_the_offer_it_makes_stands
     assert notice.isHidden()
     held.land(1)
     assert not notice.isHidden() and notice.text() == SCRIPTED_TEXT
+
+
+def test_an_operation_that_was_not_applied_when_the_field_was_sent_neither_is_recorded_nor_refuses_the_return(qtbot, tmp_path):
+    """The bundle holds the masks the applied operations made, so it records only those ids; the return is checked
+    against the applied ids of now, so a stale operation that was already on file at the send is on neither side."""
+    from review.persistence import mask_edits
+
+    def stale(ctx, ds):
+        mask_edits.append_ops(ds.out_dir, "A01", [{"op": "delete", "fov": "001", "timepoint": tp(1), "label": 3,
+                                                   "frames": {tp(1): "deadbeef"}, "source": "all-well"}])
+
+    ctx, rt, ds, notice = _returned(qtbot, tmp_path, before=stale)
+    manifest = json.loads((_bundle(ds, "A01_001") / "bundle.json").read_text())
+    assert manifest["mask_op_ids"] == []
+    assert len(json.loads((ds.out_dir / "tracks" / "A01_mask_corrections.json").read_text())["ops"]) == 1
+    assert notice.lead() != "The corrections are out of date." and not notice.action_button().isHidden()

@@ -41,6 +41,12 @@ EXEMPT: dict[tuple[str, str], str] = {
     ("ui/phone_shell.py", "_rescale_font"): "phone layout restoring a font it scaled, to the half point",
     ("widgets/empty_state.py", "_pin_text_heights"): "a font built only to measure two lines of the title's height",
     ("analyze/log_pane.py", "_build_log"): "the log is a QPlainTextEdit, which the textRole rules do not reach",
+    ("review/features/tracking/editor_items_view.py", "_pill_face"): "an IdPill's id, a QGraphicsSimpleTextItem the "
+        "item paints on its own pill inside the track editor's picture: the textRole rules do not reach a graphics item",
+    ("review/features/tracking/editor_lineage_view.py", "_painter_fonts"): "the lineage band's painter fonts (key, title, "
+        "track ids) for text it paints itself in paintEvent, in the type scale's sizes: no label is built",
+    ("review/features/tracking/editor_toolbar_view.py", "_painter_fonts"): "a tool segment's name and key letter, text "
+        "the segment paints itself in paintEvent, in the type scale's sizes: no label is built",
     ("widgets/menu_marks.py", "mark_current"): "a menu entry's own font, the current one bold: a QAction, which the "
                                                 "textRole rules do not reach",
 }
@@ -119,6 +125,8 @@ def test_every_exemption_still_names_a_function_that_sets_a_font():
 
     stale = []
     for (path, name), _why in EXEMPT.items():
+        if not (REPO_ROOT / path).is_file():
+            continue                         # a removable feature's file, deleted from this build: nothing to permit
         tree = parse_source(REPO_ROOT / path)
         fns = [fn for fn in ast.walk(tree) if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
                and fn.name == name]

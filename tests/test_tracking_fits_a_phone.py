@@ -569,9 +569,11 @@ def _return_patches(monkeypatch):
 
 def _returned_on_a_phone(phone, rn):
     """The page of *phone* with one Motile Tracker session sent and its return found, as ``rn._returned`` does for the
-    desk: the notice of ``_tr_return_notice``."""
+    desk: the notice of ``_tr_return_notice``. Sending needs the desk layout (row U84), so the field is sent with phone
+    layout off and the layout turns to phone while Motile Tracker is open, as when a window sent at a desk is narrowed."""
     from PySide6.QtCore import QProcess
 
+    from core import phone_layout
     from tests.test_tracking_roundtrip_session import GOOD, _bundle, _fake, _press_send
 
     ctx = phone.ctx
@@ -579,7 +581,11 @@ def _returned_on_a_phone(phone, rn):
     rt = ctx.widgets.get("_tr_roundtrip")
     rt.check = GOOD
     made = _fake(rt, ctx)
+    phone_layout.set_on(False)
+    pump(phone.qapp, 5, 50)
     _press_send(ctx)
+    phone_layout.set_on(True)
+    pump(phone.qapp, 5, 50)
     [proc] = made
     proc.started.emit()
     rn.write_return(_bundle(phone.dataset, "A01_001"), rn._scripted)

@@ -84,6 +84,9 @@ ALLOWED_REACHES = {
         "the page's two services, resolved by ``FeatureRegistry.service`` and so only when the descriptor is present",
     ("review/features/registry.py", "_register_cache_projectors", "string"):
         "the track join's projector, registered only when the registry has the Tracking descriptor (section 5.11 point 2)",
+    ("review/features/registry.py", "_register_mask_source", "string"):
+        "the mask source the image pages draw edited outlines through (``review.data.mask_source``), registered only "
+        "when the registry has the Tracking descriptor and resolving its module on first call",
     ("analyze/tracking_hook.py", "tracking_section_mixin", "import"):
         "the Analyze form's stand-in seam: imports the section inside a try that treats exactly its own absence as "
         "'no section'",
@@ -294,6 +297,55 @@ def test_the_scan_names_each_way_of_reaching_the_feature_and_passes_a_clean_file
 # -- 2. what stays and what goes ---------------------------------------------------------------------------------------
 
 
+#: Modules outside the feature whose every importer in the app is inside it, each with the reason it stays.
+USED_ONLY_BY_THE_FEATURE_BUT_STAYS = {
+    # The pipeline's tracking step. The page imports it for the bundle, but the pipeline runs it as
+    # ``python -m pipeline.tracking`` (pipeline/tracking_launch.py), an argv no import scan sees, in every build.
+    "pipeline/tracking.py",
+}
+
+
+def _first_party_importers(sources) -> dict[str, set[str]]:
+    """Each first-party module, by path, mapped to the app modules (tests excluded) that import it by name."""
+    modules = {name[:-3].replace("/", ".").removesuffix(".__init__"): name for name, _ in sources}
+    importers: dict[str, set[str]] = {name: set() for name in modules.values()}
+    for name, tree in sources:
+        if name.startswith("tests/"):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                targets = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                targets = [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
+            else:
+                continue
+            for target in targets:
+                if target in modules and modules[target] != name:
+                    importers[modules[target]].add(name)
+    return importers
+
+
+def stranded_by_the_removal(sources) -> list[str]:
+    """Modules that stay when the feature goes although only the feature imports them: dead code in a build without
+    it, and almost always a module the profile's ``paths`` forgot to list."""
+    return sorted(
+        module for module, importers in _first_party_importers(sources).items()
+        if not _inside(module) and not module.startswith("tests/") and importers
+        and all(_inside(i) for i in importers) and module not in USED_ONLY_BY_THE_FEATURE_BUT_STAYS)
+
+
+def test_no_module_that_only_the_feature_uses_is_left_out_of_its_paths():
+    """``paths`` in ``profiles/full.toml`` lists what goes with the feature. A module only the feature imports but the
+    list omits survives every removal check above, because nothing that stays reaches it: it is simply left behind."""
+    if not in_this_build():
+        pytest.skip("no Tracking feature, so there is no module it alone imports to strand")
+    sources = _tree_sources()
+    assert stranded_by_the_removal(sources) == []
+    importers = _first_party_importers(sources)
+    for module in USED_ONLY_BY_THE_FEATURE_BUT_STAYS:     # each exemption still describes a module only the feature imports
+        assert importers.get(module) and all(_inside(i) for i in importers[module]), module
+
+
 def _features_without_tracking() -> list[str]:
     from review.features.registry import _features
 
@@ -351,10 +403,21 @@ TESTS_THAT_NAME_THE_FEATURE = {
                             "when ``review.features.tracking`` is absent",
     "tests/test_a_timepoint_is_written_one_way.py": "a table of ``file::function`` sites, read as data",
     "tests/test_every_recursive_delete_goes_through_the_layer.py": "a table of ``(file, function)`` sites, read as data",
+    "tests/test_guards_bite.py": "names feature paths only inside synthetic sources handed to this file's scans as "
+                                 "text; nothing there is imported or opened",
     "tests/test_export_menu_acts_on_its_own_card.py": "a list of page files; one that is not on disk is skipped",
+    "tests/test_nothing_is_reachable_by_gesture_alone.py": "``test_gestures_describes_only_real_sites`` lets off an "
+                                                           "entry whose file is a Tracking file absent from disk",
     "tests/test_pixel_constants_only_move_down.py": "a table of file paths and counts, read as data",
+    "tests/test_row_cache_writers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
+                                       "Tracking file that is absent from disk, and no other",
     "tests/test_row_cache_readers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
                                        "feature file that is absent from disk, and no other",
+    "tests/test_no_widget_lives_in_a_menu.py": "its roster is a table of ``(file, function)`` sites, read as data; "
+                                               "``test_widget_actions_describes_only_real_sites`` lets off an entry whose "
+                                               "file is not on disk",
+    "tests/test_text_has_a_role.py": "its exemptions are a table of ``(file, function)`` sites, read as data; a file that "
+                                     "is not on disk is never opened (the staleness check skips it)",
     "tests/test_track_finished_note.py": "the one test that reads the section's note skips itself when "
                                          "``analyze.tracking_section`` is absent",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
@@ -462,8 +525,9 @@ def test_the_blocker_is_not_bypassed_by_a_module_an_earlier_test_imported(monkey
 
 
 def _registry_without_the_descriptor(monkeypatch):
-    """The registry a build whose ``FEATURES`` lacks the Tracking line would have: the descriptor gone *and* the cache
-    projectors registered against what is left, which is what ``build_feature_registry`` does there."""
+    """The registry a build whose ``FEATURES`` lacks the Tracking line would have: the descriptor gone *and* every
+    registry-derived hook (the cache projectors, the image pages' mask source) registered against what is left, which
+    is what ``build_feature_registry`` does there through ``register_hooks``."""
     import review.features.registry as registry_module
     import review.runtime_app as rt
     from review.core.feature_registry import FeatureRegistry
@@ -472,7 +536,7 @@ def _registry_without_the_descriptor(monkeypatch):
 
     def build(profile=None):
         pruned = FeatureRegistry(d for d in real(profile).all() if d.name != FEATURE)
-        registry_module._register_cache_projectors(pruned)
+        registry_module.register_hooks(pruned)
         return pruned
 
     monkeypatch.setattr(rt, "build_feature_registry", build)

@@ -1,7 +1,7 @@
 """Reading the frames of one track for the viewer: one batch, run off the GUI thread by ``viewer_view``.
 
 Each frame's whole field is read through ``review.data.frame_load`` (the resolver that refuses an ambiguous file rather
-than guessing one) and cut to the track's one window by :mod:`film_compute`. ``review.data.cell_crop.load_cell`` is not
+than guessing one), its mask through ``review.data.effective_mask`` (the same loader with the saved mask edits applied) and cut to the track's one window by :mod:`film_compute`. ``review.data.cell_crop.load_cell`` is not
 used: it returns a box around the mask, clipped to the field, whose shape changes from frame to frame.
 
 The mask loader relies on what the frame loader left in the *same* ``cache`` dictionary, so one dictionary is passed to
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from review.data import frame_load
+from review.data import effective_mask, frame_load
 from review.features.tracking import film_compute
 from review.features.tracking.film_compute import Frame
 
@@ -74,7 +74,7 @@ def load_frames(ctx, cache: dict, well: str, frames, channel: str, source: str, 
                                       f"No image was found for {well}, field {frame.fov}, {frame.timepoint} ({channel})."))
                 continue
             mask_errors: set = set()
-            mask = frame_load.load_mask_array(ctx, cache, well, frame.timepoint, frame.fov, decode_errors=mask_errors)
+            mask = effective_mask.load_effective_mask(ctx, cache, well, frame.timepoint, frame.fov, decode_errors=mask_errors)
             crop = film_compute.centred_crop(image, frame.centre_rc, side, fill=0)
             mask_crop = None if mask is None else film_compute.centred_crop(mask, frame.centre_rc, side, fill=0)
             valid = film_compute.valid_mask(np.shape(image), frame.centre_rc, side)

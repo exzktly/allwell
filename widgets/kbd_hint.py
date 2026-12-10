@@ -22,6 +22,11 @@ API
 
 The widget exposes no signals — it's purely presentational. ``QShortcut`` is
 the live binding for the actual key combo.
+
+A hint attached to a button is enabled and disabled with it, and a disabled
+hint is drawn in the disabled text ink, so a greyed button never keeps a
+bright key beside it (the track editor's tools measured 5.39 : 1 for the key
+beside a 3.51 : 1 disabled label).
 """
 
 from __future__ import annotations
@@ -33,7 +38,7 @@ _ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 if _ROOT not in _sys.path:
     _sys.path.insert(0, _ROOT)
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QSizePolicy, QWidget,
 )
@@ -70,8 +75,24 @@ class KbdHint(QLabel):
         # Re-parent the button into the wrap; preserves signals / state.
         btn.setParent(wrap)
         lay.addWidget(btn)
-        lay.addWidget(cls(text, wrap))
+        hint = cls(text, wrap)
+        lay.addWidget(hint)
+        hint.setEnabled(btn.isEnabled())
+        btn.installEventFilter(_FollowEnabled(btn, hint))
         return wrap
+
+
+class _FollowEnabled(QObject):
+    """Keeps a hint enabled exactly while the button it is attached to is (owned by the button, so it goes with it)."""
+
+    def __init__(self, button: QWidget, hint: QLabel) -> None:
+        super().__init__(button)
+        self._hint = hint
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 — Qt naming
+        if event.type() == QEvent.EnabledChange:
+            self._hint.setEnabled(watched.isEnabled())
+        return False
 
 
 # ── standalone visual test ──────────────────────────────────────────────────
@@ -128,5 +149,9 @@ def qss() -> str:
         font-family: {t.family_mono};
         font-size: {t.caption_size}px;
         font-weight: 500;
+    }}
+    QLabel#KbdHint:disabled {{
+        color: {c.text_disabled};
+        border-color: {c.border_subtle};
     }}
     """

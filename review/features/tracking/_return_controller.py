@@ -4,8 +4,14 @@
 calls :meth:`ReturnOffer.offer` when it enters ``returned``. The bundle and the return are read, and compared, off the
 GUI thread (``roundtrip_compute.load_and_compare``); the summary is then shown as ``_tr_return_notice``, a notice with
 *Apply* and, to discard, its close symbol. Nothing is written until *Apply*: the figures stay as they were and the notice
-stays. *Apply* hands the operations to ``controller.apply_track_ops`` (the one write path, row L10) and nothing else
-touches the edits file or the views; both buttons remove the bundle folder and hand the round trip back to ``idle``.
+stays. *Apply* hands the mask operations (what the user drew in Motile Tracker: erased, redrawn and added cells) to the
+Tracking controller's one mask writer, ``controller.apply_mask_ops``, and then the track operations to
+``controller.apply_track_ops`` (the one write path of the corrections, row L10); nothing else touches either file or the
+views, and the masks go first because a link may name a cell the masks create. Both buttons remove the bundle folder and
+hand the round trip back to ``idle``.
+
+A return is refused, with a notice that can only be discarded, when the field's mask or track operations changed after
+the bundle was sent (:func:`roundtrip_compute.edits_since`): at the offer, and again when *Apply* is pressed.
 """
 
 from __future__ import annotations
@@ -16,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from review.features.tracking import bundle_compute, controller, roundtrip_compute
+from review.persistence.mask_edits import read_mask_edits
+from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 
 log = logging.getLogger(__name__)
 
@@ -28,6 +36,26 @@ UNREADABLE_LEAD = "The corrections could not be read."
 
 def _corrections(n: int) -> str:
     return f"{n} correction" + ("" if n == 1 else "s")
+
+
+def current_edit_ids(ctx, well: str, fov: str, tracks=None) -> roundtrip_compute.EditIds:
+    """The ids of field *fov*'s track and mask operations that are **applied** as they stand now, which a bundle records
+    when it is sent and a return is checked against. An operation the store judged stale or not applicable is not in
+    what a bundle holds, so it is left out on both sides of the comparison (``review.data.track_store``'s two reports
+    name the applied ones; the bundle's own mask ids are the ones ``effective_frame`` applied, by the same rule).
+    *tracks* is the well's store entry when the caller holds it. Raises ``EditsFormatTooNew``, ``EditsUnreadable`` or
+    ``OSError`` for a mask file that cannot be read."""
+    from review.data import track_join
+
+    tracks = tracks if tracks is not None else track_join.load_for(ctx, well)
+    mask_ops = read_mask_edits(Path(ctx.state.dataset.data_dir), well)
+    applied_tracks = set(tracks.edit_report.applied) if tracks.edit_report is not None else set()
+    applied_masks = set(tracks.mask_report.applied) if tracks.mask_report is not None else set()
+    return roundtrip_compute.edit_ids(
+        [op for op in tracks.ops if op.get("id") in applied_tracks],
+        [op for op in mask_ops if op.get("id") in applied_masks],
+        fov,
+    )
 
 
 def _alive(obj) -> bool:
@@ -44,6 +72,9 @@ class ReturnOffer:
         #: The last :class:`roundtrip_compute.Offer`; ``None`` until a read has landed.
         self.offer_made: roundtrip_compute.Offer | None = None
         self._token = 0
+        #: The one writer of mask operations ``apply(ctx, well, ops)`` -> a report with ``applied`` (ids) and ``problem``;
+        #: ``None`` means the Tracking controller's ``apply_mask_ops``, looked up when *Apply* is pressed.
+        self.mask_writer = None
 
     # -- the notice --
 
@@ -94,6 +125,15 @@ class ReturnOffer:
             return
         returned = rt.returned
         self.offer_made = None
+        try:
+            mask_ops = read_mask_edits(Path(rt.ctx.state.dataset.data_dir), well)
+            now_ids = current_edit_ids(rt.ctx, well, rt.fov or "")
+        except (EditsFormatTooNew, EditsUnreadable, OSError) as exc:
+            from widgets.notice import FAILURE
+
+            self._show(UNREADABLE_LEAD, f"The mask corrections of {well} cannot be read ({str(exc).rstrip('.')}), so "
+                       "the return cannot be compared with them.", severity=FAILURE, can_apply=False)
+            return
 
         def current() -> bool:
             return token == self._token and _alive(rt) and rt.state == "returned" and rt.bundle == bundle
@@ -105,7 +145,8 @@ class ReturnOffer:
 
             self.offer_made = offer
             if offer.comparison is None:
-                self._show(UNREADABLE_LEAD, offer.rejected, severity=FAILURE, can_apply=False)
+                self._show(roundtrip_compute.STALE_LEAD if offer.stale else UNREADABLE_LEAD, offer.rejected,
+                           severity=FAILURE, can_apply=False)
                 return
             lead, text = roundtrip_compute.summary(offer.comparison, well, rt.fov or "")
             self._show(lead, text, severity=INFORMATION, can_apply=not roundtrip_compute.is_empty(offer.comparison))
@@ -117,20 +158,51 @@ class ReturnOffer:
                 log.warning("The return in %s could not be compared: %s", bundle, message)
                 self._show(UNREADABLE_LEAD, message, severity=FAILURE, can_apply=False)
 
-        rt._submit(run_off_thread, lambda: roundtrip_compute.load_and_compare(bundle, returned, well=well),
+        rt._submit(run_off_thread, lambda: roundtrip_compute.load_and_compare(
+            bundle, returned, well=well, mask_ops=mask_ops, current_ids=now_ids),
                    landed, failed)
 
     # -- the two buttons --
 
-    def apply(self) -> None:
-        """*Apply*: write the operations of the comparison through ``apply_track_ops``, then clean up.
+    def _mask_apply(self):
+        """The writer of mask operations: the one set on this object (a test's), else the Tracking controller's
+        ``apply_mask_ops``, the one writer the editor also saves through."""
+        return self.mask_writer or controller.apply_mask_ops
 
-        The return is consumed (and its folder removed) only when something was written, or when there was nothing to
-        write. A write that applied none of the operations (the images changed since the return was sent, or they could
-        not be read to check against) leaves the notice and the folder, and says why: *Discard* is the way out.
+    def _refuse_edited(self, offer: roundtrip_compute.Offer, where: str, well: str, fov: str) -> bool:
+        """Check the return against the field's operations as they are now (the check of the offer, made again because
+        edits can be made while the notice is up). When it is refused, say so, replace the offer by the refusal and
+        return ``True``; a return that cannot be checked because the mask file cannot be read is refused too."""
+        from widgets.notice import FAILURE
+
+        rt = self.rt
+        if offer.sent_ids is None:
+            return False
+        try:
+            since = roundtrip_compute.edits_since(offer.sent_ids, current_edit_ids(rt.ctx, well, fov), where)
+        except (EditsFormatTooNew, EditsUnreadable, OSError) as exc:
+            rt._say(f"The mask corrections of {where} cannot be read ({str(exc).rstrip('.')}), so the return cannot be "
+                    "checked against them and nothing was written.")
+            return True
+        if since is None:
+            return False
+        self.offer_made = roundtrip_compute.Offer(None, offer.frames, since, stale=True, sent_ids=offer.sent_ids)
+        self._show(roundtrip_compute.STALE_LEAD, since, severity=FAILURE, can_apply=False)
+        rt._say(since)
+        return True
+
+    def apply(self) -> None:
+        """*Apply*: write the mask operations through the mask writer and then the track operations through
+        ``apply_track_ops``, then clean up.
+
+        A return of a field edited since it was sent is refused first (:meth:`_refuse_edited`). The return is consumed (and
+        its folder removed) only when something was written, or when there was nothing to write. A write that applied none
+        of the operations (the images changed since the return was sent, or they could not be read to check against)
+        leaves the notice and the folder, and says why: *Discard* is the way out. Masks go first, because a link may name
+        a cell they create; when they were written and the track operations then fail, the return is consumed all the
+        same, since writing it again would paint the cells twice.
         """
         from review.persistence._io import WritesSuspended
-        from review.persistence.track_edits import EditsFormatTooNew, EditsUnreadable
 
         rt, offer = self.rt, self.offer_made
         if rt.state != "returned" or offer is None or offer.comparison is None:
@@ -139,33 +211,73 @@ class ReturnOffer:
         if well is None or fov is None:
             return
         where = f"{well} · field {fov}"
+        if self._refuse_edited(offer, where, well, fov):
+            return
+        comparison = offer.comparison
         ops = roundtrip_compute.to_ops(
-            offer.comparison, offer.frames, batch=uuid.uuid4().hex,
+            comparison, offer.frames, batch=uuid.uuid4().hex,
             written_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), new_id=lambda: uuid.uuid4().hex)
-        try:
-            report = controller.apply_track_ops(rt.ctx, well, ops)
-        except (EditsFormatTooNew, EditsUnreadable, WritesSuspended, OSError, ValueError) as exc:
-            log.warning("Apply the return for %s: %s", where, exc)
-            written = self._written(well, ops)
-            if not written:
-                rt._say(f"The corrections of {where} could not be applied: {str(exc).rstrip('.')}.")
+        mask_ops, track_ops = roundtrip_compute.split_ops(ops)
+        failures = (EditsFormatTooNew, EditsUnreadable, WritesSuspended, OSError, ValueError)
+        saved_masks: list[dict] = []
+        if mask_ops:
+            writer = self._mask_apply()
+            try:
+                report = writer(rt.ctx, well, mask_ops)
+            except failures as exc:
+                log.warning("Apply the return's masks for %s: %s", where, exc)
+                rt._say(f"The mask corrections of {where} could not be applied: {str(exc).rstrip('.')}.")
                 return
-            # the write went through and the refresh after it did not: the corrections are saved, so the return is done
-            self._finish(f"{_corrections(written)} written to {where}, but the page could not be refreshed: "
-                         f"{str(exc).rstrip('.')}.")
-            return
-        saved = set(report.applied)
-        n = sum(1 for op in ops if op["id"] in saved)
-        if ops and n == 0:
-            problem = report.problem or controller.preview_track_ops(rt.ctx, well, ops).problem
-            rt._say(problem or (f"None of the {_corrections(len(ops))} for {where} could be applied, so nothing was "
-                                "written: the images may have changed since they were sent. Discard the return to "
-                                "dismiss it."))
-            return
-        sentence = f"{_corrections(n)} applied to {where}."
+            held = set(report.applied)
+            saved_masks = [op for op in mask_ops if op["id"] in held]
+            if not saved_masks:
+                rt._say(getattr(report, "problem", None)
+                        or (f"None of the {_corrections(len(mask_ops))} to the masks of {where} could be applied, so "
+                            "nothing was written: the images may have changed since they were sent. Discard the "
+                            "return to dismiss it."))
+                return
+        n_track = 0
+        if track_ops:
+            try:
+                track_report = controller.apply_track_ops(rt.ctx, well, track_ops)
+            except failures as exc:
+                log.warning("Apply the return for %s: %s", where, exc)
+                written = self._written(well, track_ops)
+                if not written and not saved_masks:
+                    rt._say(f"The corrections of {where} could not be applied: {str(exc).rstrip('.')}.")
+                    return
+                # the write went through and the refresh after it did not: the corrections are saved, so the return is done
+                if written:
+                    self._finish(f"{_corrections(written + len(saved_masks))} written to {where}, but the page could "
+                                 f"not be refreshed: {str(exc).rstrip('.')}.")
+                else:
+                    self._finish(f"{_corrections(len(saved_masks))} to the masks written to {where}, but the track "
+                                 f"corrections could not be applied: {str(exc).rstrip('.')}.")
+                return
+            held = set(track_report.applied)
+            n_track = sum(1 for op in track_ops if op["id"] in held)
+            if n_track == 0 and not saved_masks:
+                problem = track_report.problem or controller.preview_track_ops(rt.ctx, well, track_ops).problem
+                rt._say(problem or (f"None of the {_corrections(len(ops))} for {where} could be applied, so nothing was "
+                                    "written: the images may have changed since they were sent. Discard the return to "
+                                    "dismiss it."))
+                return
+        n = len(saved_masks) + n_track
+        sentence = f"{_corrections(n)} applied to {where}"
+        words = self._applied_words(comparison, saved_masks)
+        sentence += f" ({words})." if words else "."
         if len(ops) - n:
             sentence += f" {len(ops) - n} could not be applied."
         self._finish(sentence)
+
+    @staticmethod
+    def _applied_words(comparison: roundtrip_compute.Comparison, saved_masks: list[dict]) -> str:
+        """The mask operations that were saved, in words: ``"3 cells redrawn, 1 added, 2 erased"``."""
+        added = {(p.cell[1], p.cell[2]) for p in comparison.mask_added}
+        erased = sum(1 for op in saved_masks if op["op"] == "delete")
+        new = sum(1 for op in saved_masks if op["op"] == "paint" and (op["timepoint"], op["label"]) in added)
+        redrawn = sum(1 for op in saved_masks if op["op"] == "paint") - new
+        return roundtrip_compute.mask_words(redrawn, new, erased)
 
     def _written(self, well: str, ops: list[dict]) -> int:
         """How many of *ops* the edits file holds now (by id); 0 when it cannot be read."""

@@ -526,7 +526,7 @@ that keep stacks, and Review's Z bar.
    (tracking) and **N1**, **N2**, **N6**, **G1**, **G4** (nanowell mode and its registration, on the locating
    image).
 4. **R** — Review reads stacks. R1–R3 first (the decode door, the state, the control), then one row per tab.
-5. **E** — the end-to-end rows on public data run alongside: E0, E1, E4 and E8 can start at once, and the rest
+5. **E** — the end-to-end rows on public data run alongside: E0, E1 and E4 can start at once, and the rest
    follow the rows they exercise. E7 belongs to stage 2.
 6. **T**, and **D1**, **D2** for what stage 1 changed.
 
@@ -1278,13 +1278,13 @@ per-plane dataset shows the shared focus plane as a filter. The controls of X4�
 | E5 | The Review tour of row R14 runs on the dataset of E2, so every page is measured with a real stack and a real time lapse | `tests/_page_tour.py`, `tests/test_every_page_renders.py` | E2, R14 | open |
 | E6 | Tracking on the dataset of E2 at the default Z handling, scored against the challenge's `TRA` truth for the projected stack; a number recorded here, not a pass mark | `tests/`, this file | E2 | open |
 | E7 | 3-D segmentation of E2 scored against `01_ST/SEG` and `02_ST/SEG`, for Cellpose (V1) and for linked 2-D masks (V1b) separately; the scores recorded here | `tests/`, this file | E2, V4, V1b | open |
-| E8 | A search of public archives (IDR, BioImage Archive, Zenodo, the OME sample files) for one dataset under about 1 GB that is multi-field, multi-channel, a Z stack and a time lapse; what was searched and found is recorded in §4a. If none exists, the combination is covered by the two datasets plus a rendered synthetic plate with known answers (T1) | this file | — | open |
+| E8 | *Declined (§8 Q11, as changed on a second asking).* No further search of public archives for one dataset that is multi-field, multi-channel, a Z stack and a time lapse: the combination is covered by the two datasets of §4a for what each holds, and by a rendered synthetic plate with known answers (T1) | this file | — | declined |
 
 ### T — fixtures, oracles, guards
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| T1 | Stack fixtures that carry the mess of real data: depths of 1, 3 and 4 (the colour trap), ragged depth across channels, 8-bit / 16-bit / float, a bare multi-page file, an ImageJ hyperstack, an OME file with axes, per-plane loose files | `tests/fixtures/` | S1 | open |
+| T1 | Stack fixtures that carry the mess of real data: depths of 1, 3 and 4 (the colour trap), ragged depth across channels, 8-bit / 16-bit / float, a bare multi-page file, an ImageJ hyperstack, an OME file with axes, per-plane loose files; and a rendered multi-well, multi-field, multi-channel Z time lapse with known answers, which no public dataset provides (§8 Q11) | `tests/fixtures/` | S1 | open |
 | T2 | A guard: input and output image members are read through one function (H7's roster, with a liveness test) | `tests/` | H7 | open |
 | T3 | A guard: every Review feature that loads a frame passes the shared Z view, stated against the feature registry | `tests/` | R2 | open |
 | T4 | The oracle: kept stacks run with `max` equal import-projected run as today, byte for byte, for each of ND2, CZI and OME | `tests/` | I2–I4, P2 | open |
@@ -1320,7 +1320,7 @@ written before these answers: where they disagree with this table, this table ru
 | Q8 | The all-planes modes with tracking, nanowell mode, tile registration | **Refused at first, each with its reason; built afterwards.** (First answered "all three must work"; changed on a second asking) | V10 disables the every-plane values while nanowell mode or tracking is on. Sections K (tracking), N (nanowells) and G (tile registration) stay in this tracker as stage 3; K0, N1, N2, N6, G1 and G4 are needed for the 2-D values and belong to stage 1. V12–V14 were the surveys |
 | Q9 | A phase or brightfield channel under a projection | **Always its best-focus plane**, whatever *Measure on* says, except under *One plane* and the all-planes modes; the card says so | P2, P5 |
 | Q10 | The unit over which best focus is chosen | **Per field and timepoint**; the tooltip says fields and frames may sit at different depths | P2 |
-| Q11 | No public dataset is multi-field, multi-channel, Z and time lapse at once | **Search further first**, then fall back to the two datasets plus a synthetic one | New row E8, ahead of E2 and E3 |
+| Q11 | No public dataset is multi-field, multi-channel, Z and time lapse at once | **The two datasets found, plus a rendered synthetic plate for the combination.** (First answered "search further first"; changed on a second asking) | E8 is declined. T1's fixtures include a multi-well, multi-field, multi-channel Z time lapse with known answers |
 | — | (Instruction, 2026-12-10) In the Datasets tools | **Every option that exists for channels and timepoints is extended to Z-planes** | Rows I9–I13a: an inventory of those options first, then the converters' stride and picker, Subset, Concatenate and Merge Plates, Validate. Also §6.2 and §6.3, which the design review wrote without these controls (D0) |
 
 ### What the answers add that the plan had not costed

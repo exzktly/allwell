@@ -697,8 +697,10 @@ _Z_HANDLING_WORDS = {"max": "Max projection", "mean": "Mean projection", "best_f
 
 def _plane_numbers(indices) -> list[int] | None:
     """Recorded 0-based plane indices as the plane numbers a person reads, or ``None`` when they are not integers."""
+    from pipeline.zstack import plane_number
+
     try:
-        return [int(i) + 1 for i in indices]
+        return [plane_number(int(i)) for i in indices]
     except (TypeError, ValueError):
         return None
 
@@ -709,15 +711,15 @@ def _measured_on_row(info: dict, execution: dict) -> dict | None:
     Read from the sidecar's ``z`` block, and failing that from ``execution_options``. The value is the handling in words
     (``Max projection``, ``One plane (plane 6)``, ``Best-focus plane``) and, when the range or the stride narrowed the
     set, the planes used (``Best-focus plane · planes 3 to 9``). No row when neither source holds a handling and the
-    record does not say the plate held stacks; ``None`` for the value (the page writes "not recorded") when it does say
-    so and holds no handling: a dataset written before the choice was recorded.
+    record does not say the plate held stacks; ``Plane 1 (earlier version)`` when it does say
+    so and holds no handling: a run before the choice was recorded measured each stack at its first plane.
     """
     block = info.get("z") if isinstance(info.get("z"), dict) else {}
     handling = block.get("handling") or execution.get("z_handling")
     if not handling:
         total = block.get("planes_total")
         stacks = isinstance(total, int) and not isinstance(total, bool) and total > 1
-        return {"label": "Measured on", "value": None} if stacks else None
+        return {"label": "Measured on", "value": "Plane 1 (earlier version)"} if stacks else None
     words = _Z_HANDLING_WORDS.get(str(handling), str(handling).replace("_", " "))
     plane = block.get("plane_index", execution.get("z_plane_index"))
     if handling == "plane" and plane is not None:

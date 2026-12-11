@@ -76,7 +76,14 @@ def z_setting_non_default(store) -> bool:
         return True
     if _one_plane(store):
         return bool(str(store.read("analyze.z_plane")).strip())
-    return store.read("analyze.z_range") is not None or bool(str(store.read("analyze.z_step_every")).strip())
+    return not z_range_is_whole(store) or bool(str(store.read("analyze.z_step_every")).strip())
+
+
+def z_range_is_whole(store) -> bool:
+    """Whether the range holds the whole stack: nothing chosen, or the first plane to the last of the stack the scan
+    last found (the boxes put back to their ends by hand read as the same thing)."""
+    held = store.read("analyze.z_range")
+    return held is None or tuple(held) == (1, store.read("analyze.z_stacks"))
 
 
 def z_setting_dropped(store) -> bool:

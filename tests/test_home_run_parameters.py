@@ -198,7 +198,7 @@ def test_a_whole_stack_range_is_not_called_narrowed():
     assert row["value"] == "Max projection"
 
 
-def test_no_row_for_a_plate_with_no_stacks_and_not_recorded_for_one_that_had_them():
+def test_no_row_for_a_plate_with_no_stacks_and_plane_1_for_one_that_had_them():
     assert _measured_on({"execution_options": {"z_handling": None}}) is None
     assert _measured_on({}) is None
-    assert _measured_on({"z": {"handling": None, "planes_total": 11}}) == {"label": "Measured on", "value": None}
+    assert _measured_on({"z": {"handling": None, "planes_total": 11}}) == {"label": "Measured on", "value": "Plane 1 (earlier version)"}

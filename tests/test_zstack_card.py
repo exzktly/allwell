@@ -340,3 +340,117 @@ def test_z_with_tracking_is_a_run_problem(tab, qtbot, tmp_path):
     assert _problems(tab) == [Z_NOT_YET_WITH]
     tab._track_on_cb.setChecked(False)
     assert _problems(tab) == []
+
+
+# ── the whole stack is not a setting (review round 1) ────────────────────────
+
+def test_going_from_a_stack_to_a_flat_plate_leaves_no_setting_behind(tab, qtbot, tmp_path):
+    _land(tab, qtbot, tmp_path)
+    flat = _plate(tmp_path / "flat", {"A01": 1})
+    tab._input_edit.setText(str(flat))
+    assert tab._z_probe is None                              # the new scan has not answered
+    assert tab._z_option_values()["z_range_index"] is None       # no `0:10` on a plate that may be flat
+    qtbot.waitUntil(lambda: tab._z_probe is not None and tab._form_state.z_stacks == 1, timeout=10000)
+    assert _card(tab).isHidden()
+    assert tab._form_state.z_range is None
+    assert tab._z_option_values() == {"z_handling": None, "z_plane_index": None, "z_range_index": None,
+                                      "z_step_every": None}
+
+
+def test_going_from_a_stack_to_a_deeper_one_measures_every_plane(tab, qtbot, tmp_path):
+    _land(tab, qtbot, tmp_path)
+    deeper = _plate(tmp_path / "deeper", {"A01": 20})
+    tab._input_edit.setText(str(deeper))
+    assert tab._z_option_values()["z_range_index"] is None   # before the answer
+    qtbot.waitUntil(lambda: tab._z_probe is not None and tab._form_state.z_stacks == 20, timeout=10000)
+    assert _z_args(_argv(tab)) == ["--z_handling", "max"]
+    assert (tab._z_range_control.low.value(), tab._z_range_control.high.value()) == (1, 20)
+
+
+def test_boxes_put_back_to_the_ends_by_hand_are_not_a_setting_on_a_new_input(tab, qtbot, tmp_path):
+    _land(tab, qtbot, tmp_path)
+    tab._z_range_control.low.setValue(4)
+    tab._z_range_control.low.setValue(1)
+    assert tab._form_state.z_range == (1, DEPTH)
+    flat = _plate(tmp_path / "flat", {"A01": 1})
+    tab._input_edit.setText(str(flat))
+    assert tab._z_option_values()["z_range_index"] is None
+    qtbot.waitUntil(lambda: tab._form_state.z_stacks == 1, timeout=10000)
+    assert _card(tab).isHidden()
+
+
+# ── what a restore cannot do as recorded is said ─────────────────────────────
+
+def test_a_restored_range_beyond_the_stack_is_clamped_and_said_in_both_orders(tab, qtbot, tmp_path):
+    said = "Planes 5 to 21 are not all in this stack (11 planes). Using 5 to 11."
+    _land(tab, qtbot, tmp_path)                              # restore after the scan
+    tab._apply_pipeline_info({"execution_options": {"z_handling": "mean", "z_range_index": "4:20"}})
+    assert tab._form_state.z_range == (5, 11)
+    assert (tab._z_range_control.low.value(), tab._z_range_control.high.value()) == (5, 11)
+    assert tab._z_restore_lbl.text() == said and not tab._z_restore_lbl.isHidden()
+    assert _z_args(_argv(tab))[-2:] == ["--z_range_index", "4:10"]
+
+    from PySide6.QtWidgets import QApplication  # noqa: F401
+    other = tab.__class__()                                  # restore before the scan
+    qtbot.addWidget(other)
+    other._apply_z_settings({"z_handling": "mean", "z_range_index": "4:20"})
+    other._input_edit.setText(str(tmp_path / "plate"))
+    qtbot.waitUntil(lambda: other._form_state.z_stacks == DEPTH, timeout=10000)
+    assert other._form_state.z_range == (5, 11)
+    assert (other._z_range_control.low.value(), other._z_range_control.high.value()) == (5, 11)
+    assert other._z_restore_lbl.text() == said
+
+
+def test_a_restored_range_wholly_inside_the_stack_is_not_a_note(tab, qtbot, tmp_path):
+    _land(tab, qtbot, tmp_path)
+    tab._apply_pipeline_info({"execution_options": {"z_handling": "mean", "z_range_index": "0:10"}})
+    assert tab._form_state.z_range is None and tab._z_restore_lbl.isHidden()
+
+
+@pytest.mark.parametrize("text", ["junk", "5:2", "-1:4", "1:2:3"])
+def test_a_malformed_restored_range_is_said_not_dropped_silently(tab, qtbot, tmp_path, text):
+    _land(tab, qtbot, tmp_path)
+    tab._apply_pipeline_info({"execution_options": {"z_handling": "mean", "z_range_index": text}})
+    assert tab._form_state.z_range is None
+    assert tab._z_restore_lbl.text() == f"The recorded planes ({text!r}) could not be read. Using all planes."
+
+
+def test_a_plane_index_that_is_not_an_integer_is_said(tab, qtbot, tmp_path):
+    _land(tab, qtbot, tmp_path)
+    tab._apply_pipeline_info({"execution_options": {"z_handling": "plane", "z_plane_index": "x"}})
+    assert tab._z_plane_edit.text() == ""
+    assert tab._z_restore_lbl.text() == "The recorded plane ('x') is not a plane index, so no plane is set."
+
+
+@pytest.mark.parametrize("handling, what", [("volume", "the whole volume"), ("planes", "each plane separately")])
+def test_a_handling_the_card_does_not_offer_is_said(tab, qtbot, tmp_path, handling, what):
+    _land(tab, qtbot, tmp_path)
+    _choose(tab, "mean")
+    tab._apply_pipeline_info({"execution_options": {"z_handling": handling}})
+    assert tab._z_handling_combo.currentData() == "max"
+    assert tab._z_restore_lbl.text() == f"This run measured {what}, which this card does not offer yet. Using Max projection."
+    tab._apply_pipeline_info({"execution_options": {"z_handling": "bogus"}})
+    assert "not one this card offers" in tab._z_restore_lbl.text()
+
+
+def test_a_dataset_that_kept_only_some_planes_says_what_the_numbers_count(tab, qtbot, tmp_path):
+    _land(tab, qtbot, tmp_path)
+    assert tab._z_kept_lbl.isHidden()
+    kept = _plate(tmp_path / "kept", {"A01": 3})
+    write_record(kept, _z_record(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 4, 8]))
+    tab._input_edit.setText(str(kept))
+    qtbot.waitUntil(lambda: tab._form_state.z_stacks == 3, timeout=10000)
+    assert not tab._z_kept_lbl.isHidden()
+    assert "Plane numbers here count the planes it kept." in tab._z_kept_lbl.text()
+    whole = _plate(tmp_path / "whole", {"A01": 3})
+    tab._input_edit.setText(str(whole))
+    qtbot.waitUntil(lambda: tab._form_state.z_stacks == 3 and not tab._z_kept, timeout=10000)
+    assert tab._z_kept_lbl.isHidden()
+
+
+def test_z_with_nanowell_mode_is_a_run_problem(tab, qtbot, tmp_path):
+    _land(tab, qtbot, tmp_path)
+    tab._form_binder.write("analyze.nanowell_on", True)
+    assert _problems(tab) == [Z_NOT_YET_WITH]
+    tab._form_binder.write("analyze.nanowell_on", False)
+    assert _problems(tab) == []

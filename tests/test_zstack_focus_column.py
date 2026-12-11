@@ -248,6 +248,36 @@ def test_the_recorded_cut_note_names_the_recorded_setting():
         "Yours, not the run's: this dataset's run recorded 0.08."
 
 
+def test_the_recorded_cut_note_names_a_setting_the_dataset_was_not_measured_on():
+    """A cut the run recorded for plane 3 on a dataset measured on Max is not in force, and the note says which setting it
+    was set on and which the focus was measured on. Naming the dataset's own setting (``focus_measured_on``) instead
+    says "set on the max projection", which is the wrong half of the sentence."""
+    text = recorded_cut_note(_Ctx(_sidecar(PLANE_3), QCParams(focus_min=0.2)))
+    assert text == ("This dataset's run recorded a cut of 0.08, set on plane 3, so it is not in force: the focus here "
+                    "was measured on the max projection.")
+
+
+def test_opening_a_dataset_whose_cut_is_for_another_setting_shows_the_reset_notice(monkeypatch):
+    """Through ``load_from_data_dir``, the call the app makes: the cut is not seeded and Home's notice names plane 3.
+    Dropping the call from the loader leaves ``focus_cut_reset_from`` unset."""
+    from types import SimpleNamespace
+
+    from review.persistence import qc_params as mod
+
+    def opened(info):
+        qc = SimpleNamespace(focus_cut_reset_from="unset", params="unset")
+        dataset = SimpleNamespace(data_dir="/d", pipeline_info=info)
+        state = SimpleNamespace(dataset=dataset, qc=qc)
+        ctx = SimpleNamespace(state=state, window=SimpleNamespace(_app_state=state))
+        monkeypatch.setattr(mod._doc, "get_section", lambda c, name: None)
+        monkeypatch.setattr(mod, "_absorb_legacy_sidecar", lambda app: None)
+        mod.load_from_data_dir(ctx)
+        return qc
+
+    assert opened(_sidecar(PLANE_3)).focus_cut_reset_from == "plane 3"
+    assert opened(_sidecar(MAX_SETTING)).focus_cut_reset_from is None
+
+
 # ── Analyze: a cut is valid only for the Z setting it was set on ────────────
 
 def _remember(cut: str, setting: dict | None) -> None:
@@ -374,3 +404,34 @@ def test_a_cut_remembered_before_settings_were_kept_is_not_filled_under_a_projec
     _land(tab, qtbot, tmp_path)
     assert tab._focus_min_edit.text() == ""
     assert "Plane 1 (earlier version)" in tab._focus_z_note.text()
+
+
+def test_a_restored_cut_recorded_for_another_setting_is_not_filled(tab, qtbot, tmp_path):  # noqa: F811
+    """A job at Max whose cut was typed for plane 3: the box stays empty, the note names plane 3, and the argv carries no
+    ``--focus_min``. A restore that reads the cut as the card's own setting (ignoring the recorded stamp) fills it."""
+    from tests.test_zstack_card import _land
+
+    _land(tab, qtbot, tmp_path)
+    info = _job(0.31, PLANE_3)
+    info["execution_options"].update({"z_handling": "max", "z_plane_index": None})
+    tab._apply_pipeline_info(info, set_input_path=False)
+    assert tab._form_state.z_handling == "max"
+    assert tab._focus_min_edit.text() == ""
+    assert tab._focus_z_note.text() == NOTE and not tab._focus_z_note.isHidden()
+    assert "--focus_min" not in _argv(tab)
+
+
+def test_a_typed_cut_not_yet_committed_belongs_to_the_setting_the_card_read_before(tab, qtbot, tmp_path):  # noqa: F811
+    """Typing and then changing the card before the box commits: the cut is for plane 3 (what the card read when it was
+    typed), so it leaves with the card and returns with it. Stamping it with the new card setting would carry a plane
+    cut into a Max run."""
+    from tests.test_zstack_card import _choose
+
+    _on_plane_3(tab, qtbot, tmp_path)
+    tab._focus_min_edit.setText("0.09")                     # no editingFinished: typed, not committed
+    _choose(tab, "max")
+    assert tab._focus_min_edit.text() == "" and tab._focus_z_note.text() == NOTE
+    assert "--focus_min" not in _argv(tab)
+    _choose(tab, "plane")
+    assert tab._focus_min_edit.text() == "0.09"
+    assert json.loads(_flag(_argv(tab), "--focus_min_z_setting")) == PLANE_3

@@ -461,22 +461,23 @@ def recorded_cut_note(ctx) -> str:
     covers what is left -- a cut the user really did choose -- and it names
     both numbers rather than warning about a mismatch in the abstract.
     """
-    from review.domain.qc_params import QCParams
+    from review.domain.qc_params import _pos, recorded_cut_is_stale, recorded_cut_setting
 
     params = focus_params(ctx)
     if params is None:
         return ""
-    recorded = QCParams.from_pipeline_info(
-        getattr(ctx.state.dataset, "pipeline_info", None)).focus_min
-    if recorded is None or recorded == params.focus_min:
+    info = getattr(ctx.state.dataset, "pipeline_info", None)
+    recorded = _pos(((info or {}).get("qc_options") or {}).get("focus_min"))
+    if recorded is None:
         return ""
-    # The setting the run recorded its cut for, which is the dataset's own unless the run was told another (then the cut is
-    # not seeded at all, ``QCParams.from_pipeline_info``).
-    from review.domain.qc_params import recorded_cut_setting
-
-    measured_on = "" if _dataset_z_block(ctx) is None else _on_words(
-        recorded_cut_setting(getattr(ctx.state.dataset, "pipeline_info", None)))
-    where = f", set {measured_on}" if measured_on else ""
+    # The setting the run recorded its cut for (the dataset's own unless the run was told another).
+    set_on = "" if _dataset_z_block(ctx) is None else _on_words(recorded_cut_setting(info))
+    if recorded_cut_is_stale(info):
+        return (f"This dataset's run recorded a cut of {recorded:g}, set {set_on}, so it is not in force: the focus "
+                f"here was measured {focus_measured_on(ctx)}.")
+    if recorded == params.focus_min:
+        return ""
+    where = f", set {set_on}" if set_on else ""
     if params.focus_min is None:
         return (f"This dataset's run recorded a cut of {recorded:g}{where}, which is "
                 f"not in force — the box above is blank.")

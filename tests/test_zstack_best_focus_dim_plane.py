@@ -74,12 +74,40 @@ def test_a_flat_plane_scores_zero_and_ties_go_to_the_lowest_index():
     assert zstack.best_focus_index(np.stack([flat, flat, flat]), [2, 1]) == 1
 
 
-def test_phase_keeps_the_earlier_score():
-    """Phase and brightfield are measured separately; until then they use gradient energy over mean squared."""
-    stack = _stack()
-    floorless = np.clip(stack - 5, 0, None)
-    assert zstack.best_focus_index(floorless, ALL, phase=True) == 4  # the earlier score, floor removed
-    assert zstack.best_focus_index(floorless, ALL) == 0
+def _brightfield_stack() -> np.ndarray:
+    """Five planes of a bright brightfield field: cells of contrast about 8% on a 1,000 grey-level background,
+    sharpest on plane 2, defocused either side by Gaussian blur; plane 4 is a dim plane (mean about 30, an
+    obscured or out-of-range plane) holding a blurred copy of the pattern."""
+    cells = _stack()[0] - 5
+    cells = cells / cells.max()
+    planes = [1000 + 80 * ndimage.gaussian_filter(cells, 1.5 * abs(k - 2)) * (1 + 0.5 * (abs(k - 2) == 0)) for k in range(4)]
+    planes.append(30 + 6 * ndimage.gaussian_filter(cells, 3.0))
+    noisy = np.array(planes) + np.random.default_rng(5).normal(0, 1.0, (5, 128, 128))
+    return noisy
+
+
+def test_phase_and_brightfield_use_the_fluorescence_score():
+    """A phase or brightfield stack is scored by the same LoG-variance score as fluorescence, with no ``phase``
+    argument. On this stack the earlier phase score (gradient energy over mean squared) picks the dim plane 4;
+    the LoG score picks plane 2, the sharp one, and so does every channel kind."""
+    stack = _brightfield_stack()
+    assert _winner(stack, lambda p: _grad(p) / p.mean() ** 2) == 4
+    assert zstack.best_focus_index(stack, ALL) == 2
+
+
+def test_the_loader_scores_a_phase_channel_with_the_same_score_as_a_fluorescence_one(tmp_path):
+    """``load_2d_reduced(phase=True)`` takes the plane the one score picks, under max and best_focus alike; the
+    earlier phase score would have taken plane 4 on this stack."""
+    import tifffile
+
+    from pipeline.io import load_2d_reduced
+    from pipeline.zstack import ZSpec
+
+    path = tmp_path / "bf.tif"
+    tifffile.imwrite(str(path), _brightfield_stack().astype(np.float32), photometric="minisblack")
+    for handling in ("max", "best_focus"):
+        assert load_2d_reduced(path, ZSpec(handling=handling), phase=True).plane_index == 2, handling
+    assert load_2d_reduced(path, ZSpec(handling="best_focus")).plane_index == 2
 
 
 def test_a_pedestal_on_the_sharpest_plane_alone_does_not_change_the_choice():
@@ -89,36 +117,6 @@ def test_a_pedestal_on_the_sharpest_plane_alone_does_not_change_the_choice():
     lifted[0] += 300
     assert _winner(lifted, lambda p: ndimage.gaussian_laplace(p, 3).var() / p.mean() ** 2) != 0
     assert zstack.best_focus_index(lifted, ALL) == 0
-
-
-def _floorless_uint16() -> np.ndarray:
-    return np.clip(_stack() - 5, 0, None).astype(np.uint16)
-
-
-def test_the_phase_flag_reaches_the_score_through_the_loader(tmp_path):
-    """``load_2d_reduced(phase=True)`` must score with the phase rule: on this stack the two rules disagree
-    (phase picks the dim plane 4, fluorescence plane 0), so dropping ``phase=phase`` at the call fails it."""
-    import tifffile
-
-    from pipeline.io import load_2d_reduced
-    from pipeline.zstack import ZSpec
-
-    path = tmp_path / "bf.tif"
-    tifffile.imwrite(str(path), _floorless_uint16(), photometric="minisblack")
-    for handling in ("max", "best_focus"):
-        spec = ZSpec(handling=handling)
-        assert load_2d_reduced(path, spec, phase=True).plane_index == 4, handling
-    assert load_2d_reduced(path, ZSpec(handling="best_focus")).plane_index == 0  # fluorescence: the other rule
-
-
-def test_a_phase_plane_with_no_positive_mean_scores_zero():
-    """Gradient energy over mean squared is scale-free, so a negative-mean plane would tie a positive one of the
-    same sharpness; the guard is what stops a negative plane winning on a sharper pattern."""
-    sharp = _stack()[0] - 5
-    blurred = ndimage.gaussian_filter(sharp, 3.0)
-    stack = np.stack([blurred, -sharp])
-    assert stack[1].mean() < 0
-    assert zstack.best_focus_index(stack, [0, 1], phase=True) == 0
 
 
 def test_nuclei_sixteen_pixels_across_pick_the_true_plane():

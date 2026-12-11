@@ -309,7 +309,19 @@ class AnalyzeQCSectionMixin:
         # precedence -- what THIS dataset recorded beats what this user last
         # typed.
         self._focus_min_edit.editingFinished.connect(self._remember_focus_min)
+        #: The Z setting the cut in the box was typed, restored or filled in for (``pipeline.zstack_record.z_setting``),
+        #: and whether the box holds the remembered cut as this form filled it in (which follows the Z card) or one the
+        #: user typed or a dataset restored (which stays as it is).
+        self._focus_min_z: dict | None = None
+        self._focus_min_from_memory = False
+        self._focus_synced_for: dict | None = None
+        self._focus_z_note = QLabel("", sec)
+        self._focus_z_note.setProperty("textRole", "help")
+        self._focus_z_note.setWordWrap(True)
+        self._focus_z_note.setVisible(False)
+        sec.layout().addWidget(self._focus_z_note)
         self._seed_focus_min_from_settings()
+        self._after_form_refresh(AnalyzeQCSectionMixin._sync_focus_min_for_z)
 
     # ── the remembered cut ──────────────────────────────────────────────────
 
@@ -317,28 +329,96 @@ class AnalyzeQCSectionMixin:
     #: so a second remembered field later is an obvious sibling rather than a
     #: bare key at the top level of everyone's settings file.
     FOCUS_MIN_SETTING = "analyze/focus_min"
+    #: The Z setting the remembered cut was typed for, beside it: the column is on another scale under another Z
+    #: handling, so a cut is only offered again for the setting it was set on.
+    FOCUS_MIN_Z_SETTING = "analyze/focus_min_z_setting"
+
+    def _focus_z_now(self) -> dict:
+        """The Z setting the form would run with (``z_setting`` of the card's run options)."""
+        from pipeline.zstack_record import z_setting
+
+        return z_setting(opts=self._z_option_values())
+
+    def _remembered_focus_cut(self) -> tuple[str, dict | None]:
+        """``(cut, the Z setting it was set on)`` as last remembered; ``("", None)`` when none is. A cut remembered
+        before the setting was kept reads as set on a run that had no Z handling (page 0 of each stack)."""
+        import json
+
+        from core.app_settings import app_settings
+        from core.safe import swallow
+        from pipeline.zstack_record import z_setting
+
+        value, stamp = "", None
+        with swallow("reading the remembered focus cut"):
+            settings = app_settings()
+            value = str(settings.value(self.FOCUS_MIN_SETTING, "") or "")
+            raw = settings.value(self.FOCUS_MIN_Z_SETTING, "")
+            if raw:
+                with swallow("reading the Z setting the focus cut was set on"):
+                    loaded = json.loads(str(raw))
+                    stamp = z_setting(block=loaded) if isinstance(loaded, dict) else None
+        if value and stamp is None:
+            stamp = z_setting(block={})
+        return value, stamp
 
     def _remember_focus_min(self) -> None:
+        import json
+
         from core.app_settings import app_settings
         from core.safe import swallow
 
         text = self._form_state.focus_min.strip()
+        self._focus_min_from_memory = False
+        self._focus_min_z = self._focus_z_now() if text else None
         with swallow("remembering the focus cut"):
             settings = app_settings()
             if text:
                 settings.setValue(self.FOCUS_MIN_SETTING, text)
+                settings.setValue(self.FOCUS_MIN_Z_SETTING, json.dumps(self._focus_min_z))
             else:
                 # A cleared box is a decision too, and leaving the old value in
                 # the file would put it back on the next launch.
                 settings.remove(self.FOCUS_MIN_SETTING)
+                settings.remove(self.FOCUS_MIN_Z_SETTING)
 
     def _seed_focus_min_from_settings(self) -> None:
-        from core.app_settings import app_settings
-        from core.safe import swallow
-
         if self._form_state.focus_min.strip():
             return
-        with swallow("reading the remembered focus cut"):
-            value = app_settings().value(self.FOCUS_MIN_SETTING, "")
-            if value:
-                self._focus_min_edit.setText(str(value))
+        self._sync_focus_min_for_z(force=True)
+
+    def _sync_focus_min_for_z(self, force: bool = False) -> None:
+        """Fill the remembered cut in only while the Z card reads as it did when the cut was set, and say so when it
+        does not. Runs after every refresh of the form, so a change of the card (or the input scan finding stacks)
+        puts the cut in or takes it out. A cut the user typed or a dataset restored is never touched here: the run
+        records the setting it was typed for."""
+        from pipeline.zstack_record import setting_words
+
+        edit = getattr(self, "_focus_min_edit", None)
+        if edit is None:
+            return
+        now = self._focus_z_now()
+        if not force and now == self._focus_synced_for:
+            return                  # only a change of the Z card moves the cut: a user clearing the box is not undone
+        self._focus_synced_for = now
+        text = self._form_state.focus_min.strip()
+        if text and not self._focus_min_from_memory:
+            self._focus_z_note.setVisible(False)
+            return
+        value, stamp = self._remembered_focus_cut()
+        if not value:
+            self._focus_z_note.setVisible(False)
+            return
+        if stamp == now:
+            if not text:
+                self._focus_min_from_memory = True
+                self._focus_min_z = stamp
+                edit.setText(value)
+            self._focus_z_note.setVisible(False)
+            return
+        if text:                                   # filled in for the earlier setting: take it out
+            self._focus_min_from_memory = False
+            self._focus_min_z = None
+            edit.setText("")
+        self._focus_z_note.setText(
+            f"The cut you used before was set on {setting_words(stamp)}, so it is not filled in.")
+        self._focus_z_note.setVisible(True)

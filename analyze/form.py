@@ -233,6 +233,15 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._build_seg_param_stack(sec)
         self._refresh_segmentation_hints()
 
+    def _focus_cut_setting_json(self) -> str | None:
+        """The Z setting the typed focus cut is for, as JSON for ``--focus_min_z_setting``; ``None`` with no cut. A cut
+        typed since the box last committed is for the card as it reads now."""
+        import json
+
+        if not self._form_state.focus_min.strip():
+            return None
+        return json.dumps(self._focus_min_z or self._focus_z_now())
+
     def _collect_run_options(self) -> dict:
         """The form's fields as one run-options dict. Every numeric field is
         carried as the **raw text** the user typed: coercing here would put the
@@ -291,6 +300,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             qc_min_solidity=self._form_state.qc_min_solidity.strip(),
             measure_focus=self._form_state.measure_focus,
             focus_min=self._form_state.focus_min.strip(),
+            focus_min_z_setting=self._focus_cut_setting_json(),
             phase_token=self._phase_token(),
             segmentation_method=method,
             cytoplasm_token=cyto,

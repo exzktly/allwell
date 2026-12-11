@@ -92,36 +92,35 @@ def gate_is_on(ctx) -> bool:
     return bool(params is not None and params.focus_gate_is_active)
 
 
-#: The two handlings under which each pixel of the measured frame comes from several planes, so the per-cell focus
-#: value is read on a projection: ``--z_handling`` values, keyed to the words a label uses.
-_PROJECTION_WORDS = {"max": "max projection", "mean": "mean projection"}
-
-
 def focus_measured_on(ctx) -> str:
-    """What the focus column was measured on, when that is a projection: ``"on the max projection"``, else ``""``.
+    """What the focus column was measured on, in words: ``"on the max projection"``, ``"on plane 3"``, ``"on the
+    best-focus plane"``; ``""`` when the dataset's record says nothing a reader could use.
 
-    Read from the dataset's own record, ``pipeline_info["z"]`` (never from Analyze's form, which may since have been
-    set to another handling): a projection run and a plane run write the same column on different scales (in-focus
-    cells read about 0.5 to 0.8 of their plane value under max and 0.3 to 0.75 under mean, depending on the stack),
-    though under both it still orders cells sharp to soft. A plane run, a best-focus run, a dataset that predates the
-    record and a dataset whose input held no stacks (``planes_total`` of 1: a projection of one plane is that plane)
-    are unqualified, because the column is what it has always been there.
+    Read from the dataset's own ``pipeline_info["z"]`` (never from Analyze's form, which may since have been set to
+    another handling), through :func:`pipeline.zstack_record.setting_words`, so every handling is named the way the
+    rest of the application names it. Measured on a projection the column still orders cells sharp to soft, but on
+    another scale than on a plane (in-focus cells read about 0.5 to 0.8 of their plane value under max, 0.3 to 0.75
+    under mean, depending on the stack), so a reader must be told which one a number is. Nothing is said for a dataset
+    that predates the record (page 0 of each stack), has no stacks, or states ``planes_total`` of 1 or none: its
+    column is what it has always been.
     """
+    from pipeline.zstack_record import setting_words, z_setting
+
     info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None)
     block = info.get("z") if isinstance(info, dict) else None
-    if not isinstance(block, dict):
+    if not isinstance(block, dict) or not block.get("handling"):
         return ""
-    words = _PROJECTION_WORDS.get(str(block.get("handling")))
     depth = block.get("planes_total")
-    if words is None or (isinstance(depth, int) and not isinstance(depth, bool) and depth <= 1):
+    if not isinstance(depth, int) or isinstance(depth, bool) or depth <= 1:
         return ""
-    return f"on the {words}"
+    words = setting_words(z_setting(block=block))
+    return "on " + (words if words.startswith("plane ") else "the " + words[0].lower() + words[1:])
 
 
-def focus_label(ctx) -> str:
-    """``"Focus"``, or ``"Focus (on the max projection)"`` when the column was measured on a projection."""
+def focus_label(ctx, name: str = "Focus") -> str:
+    """*name*, or ``"<name> (on the max projection)"`` when the dataset's record says what the column was measured on."""
     measured_on = focus_measured_on(ctx)
-    return f"Focus ({measured_on})" if measured_on else "Focus"
+    return f"{name} ({measured_on})" if measured_on else name
 
 
 def focus_values(df) -> "pd.Series | None":
@@ -456,10 +455,12 @@ def recorded_cut_note(ctx) -> str:
         getattr(ctx.state.dataset, "pipeline_info", None)).focus_min
     if recorded is None or recorded == params.focus_min:
         return ""
+    measured_on = focus_measured_on(ctx)
+    where = f", set {measured_on}" if measured_on else ""
     if params.focus_min is None:
-        return (f"This dataset's run recorded a cut of {recorded:g}, which is "
+        return (f"This dataset's run recorded a cut of {recorded:g}{where}, which is "
                 f"not in force — the box above is blank.")
-    return (f"Yours, not the run's: this dataset's run recorded {recorded:g}.")
+    return (f"Yours, not the run's: this dataset's run recorded {recorded:g}{where}.")
 
 
 def focus_effect_text(ctx) -> str:
@@ -482,9 +483,10 @@ def focus_effect_text(ctx) -> str:
     soft, _unmeasurable, total = plate_focus_counts(ctx)
     if not total or not soft:
         return ""
+    lead = _qualified(focus_label(ctx))
     if not params.exclude_soft_cells:
-        return f"Currently kept — {_cells(soft)} across the plate would be excluded."
-    return f"Currently excluding {_cells(soft)} across the plate."
+        return f"{lead}Currently kept — {_cells(soft)} across the plate would be excluded."
+    return f"{lead}Currently excluding {_cells(soft)} across the plate."
 
 
 def focus_gate_can_apply(ctx) -> bool:

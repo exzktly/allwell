@@ -319,6 +319,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "dataset's own cut (0 = none stated). The run RECORDS "
                         "it and does not apply it; Review's Cell Gating tab "
                         "applies it, reversibly.")
+    p.add_argument("--focus_min_z_setting", default=None,
+                   help="The Z setting (a JSON object, pipeline.zstack_record.z_setting) the --focus_min above was "
+                        "typed for, recorded beside it in pipeline_info.json so a reader can tell a cut set on one "
+                        "Z handling from one set on another. Recorded only; the run never acts on it.")
 
     p.add_argument("--no_save_tophat",   action="store_true",
                    help="Do not save top-hat/smFISH intermediate TIFFs")
@@ -943,7 +947,22 @@ def qc_options_from_args(args) -> dict:
         # a well's own distribution, which is where a user finds
         # theirs).
         "focus_min": float(args.focus_min or 0.0),
+        # The Z setting that cut was typed for (a dict), or None when the run was not told.
+        "focus_min_z_setting": _focus_cut_setting(getattr(args, "focus_min_z_setting", None)),
     }
+
+
+def _focus_cut_setting(text) -> dict | None:
+    """The ``--focus_min_z_setting`` JSON as a dict, ``None`` when absent or not an object."""
+    import json
+
+    if not text:
+        return None
+    try:
+        value = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def apply_labelfree_preset(args) -> bool:

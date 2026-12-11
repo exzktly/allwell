@@ -43,6 +43,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from services.input_resolution_service import probe_z_stacks
 from util.channel_roles import (
     ChannelTokens,
     LABELFREE_METHODS,
@@ -95,15 +96,24 @@ class DetectedLayout:
     segmentation_from: str = "names"
     #: The guess's own statement of the sample it did not match, or ``""``.
     shortfall: str = ""
+    #: The depth of the input's Z stacks, or ``None`` for a flat input, one whose stacks were projected at import,
+    #: or one whose members could not be read.
+    z_planes: int | None = None
+    #: Set by :func:`resolve_detection` when it gave the job the default Z handling, so the summary can say so.
+    z_default_applied: bool = False
 
     def as_opts(self) -> dict:
-        return {
+        opts = {
             "filename_schema": self.schema,
             "filename_sep": self.separator,
             "nuclear_token": self.nuclear_token,
             "fluor_tokens": list(self.fluor_tokens),
             "phase_token": self.phase_token,
         }
+        if self.z_planes is not None and self.z_planes > 1:
+            # Only a stack input gets a key at all: a flat plate's opts, and so its argv and digest, stay as they were.
+            opts["z_handling"] = "max"
+        return opts
 
     def summary(self) -> str:
         """One line for the run log and the finished job's queue row."""
@@ -123,6 +133,8 @@ class DetectedLayout:
         text += "."
         if self.shortfall:
             text += f" {self.shortfall}"
+        if self.z_default_applied:
+            text += f" Z stacks of {self.z_planes} planes, measured on the max projection."
         return text
 
 
@@ -212,6 +224,7 @@ def detect_layout(
     method: str = "",
     requested_segmentation: str = "",
     cellpose_model: str = "",
+    probe_z: bool = True,
 ) -> DetectedLayout:
     """Everything detection can establish about *raw*, or :class:`DetectionError`.
 
@@ -328,9 +341,12 @@ def detect_layout(
         raise DetectionError(
             f"Only one channel ({nuclear}) was found in {name!r}; a run needs "
             "at least one fluorescent channel besides the segmentation channel.")
+    # One well, not the probe's three: this runs on the GUI thread from start_run, and a member read costs ~1 s deflated.
+    probe = probe_z_stacks(Path(str(raw)), sample_wells=1) if probe_z else None
     return DetectedLayout(
         schema=schema, separator=separator, nuclear_token=nuclear,
         fluor_tokens=fluor, phase_token=phase,
+        z_planes=probe.planes if probe is not None and probe.has_stacks else None,
         channels_from=channels_from, schema_from=schema_from,
         segmentation_from=seg_from,
         shortfall=guess.shortfall() if schema_from == "scan" else "",
@@ -441,9 +457,16 @@ def resolve_detection(spec: dict) -> tuple[dict, DetectedLayout | None]:
         method=str(opts.get("segmentation_method") or ""),
         requested_segmentation=str(opts.get("nuclear_token") or "").strip(),
         cellpose_model=str(opts.get("cellpose_model") or ""),
+        probe_z=not opts.get("z_handling"),     # a job that chose a handling keeps it: its members are never opened
     )
     out = dict(spec)
-    opts.update(layout.as_opts())
+    detected = layout.as_opts()
+    if "z_handling" in detected:
+        if not opts.get("z_handling"):
+            layout.z_default_applied = True
+        else:
+            del detected["z_handling"]      # a job that chose a handling keeps it
+    opts.update(detected)
     out["opts"] = opts
     errors = channel_option_errors(opts)
     if errors:

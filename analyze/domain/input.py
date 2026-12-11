@@ -26,21 +26,49 @@ They bind to ``self`` exactly as before — a behaviour-preserving relocation.
 from __future__ import annotations
 
 import queue
+import threading
 from pathlib import Path
 
+from PySide6.QtCore import QObject, QTimer, Signal
+
 from services.input_resolution_service import (
+    ZProbe,
     detect_packed_input,
     iter_well_tokens,
     plan_input_layout,
+    probe_z_stacks,
     resolve_input_output,
+    layout_readout,
 )
 from services.run_detect import scan_pipeline_info
 from util.schema_infer import infer_from_dir
 from core.safe import swallowed
 
 
+#: How long the input field must stay still before the Z probe opens a file: ``textChanged`` fires once per keystroke
+#: and the keystroke path opens nothing (``test_typing_a_path_touches_no_files_until_it_settles``).
+_Z_PROBE_SETTLE_MS = 400
+
+
+class _ZProbeSignals(QObject):
+    """The Z probe worker's way back onto the GUI thread: a queued signal (a worker has no event loop)."""
+
+    done = Signal(str, object)          # the folder probed, its ZProbe
+
+
 class AnalyzeInputMixin:
     """Input-folder resolution + the packed-file redirect for the Analyze pane."""
+
+    #: What the last probe found for ``_z_probe_folder``, or ``None`` until one answers (read by the Z stack card).
+    _z_probe: ZProbe | None = None
+    #: The input folder the readout currently wants probed ("" when it is not runnable), the one being probed
+    #: ("" when none is in flight), and the one ``_z_probe`` answers for.
+    _z_probe_wanted: str = ""
+    _z_probe_running: str = ""
+    _z_probe_folder: str = ""
+    _z_probe_signals: _ZProbeSignals | None = None
+    _layout_plan = None
+    _z_probe_timer: QTimer | None = None
 
     def _packed_input_hint(self) -> str | None:
         """Return a message that must block the run, or ``None`` to let it start.
@@ -277,12 +305,14 @@ class AnalyzeInputMixin:
         if pending is not None:
             # A queued job's output, not written yet: planning it would only
             # say the folder does not exist. Say whose output it is instead.
+            self._set_z_wanted("")
             self._output_lbl.setText("")    # the row is hidden: there is no folder to name
             self._output_row.setVisible(False)
             self._set_status(self._layout_lbl, pending[1], quiet=False)
             self._refresh_folder_banners(None, immediate=immediate)
             return
         if not raw_str:
+            self._set_z_wanted("")
             self._output_lbl.setText(""); self._set_status(self._layout_lbl, "", quiet=False)
             self._output_row.setVisible(False)
             self._refresh_folder_banners(None, immediate=immediate)
@@ -291,9 +321,72 @@ class AnalyzeInputMixin:
         self._output_lbl.setText(
             str(plan.output_dir) if plan.output_dir is not None else "")
         self._output_row.setVisible(plan.output_dir is not None)
-        self._set_status(self._layout_lbl, plan.message, error=not plan.runnable, quiet=False)
+        self._show_layout_readout(plan)
         # The same planner that names the output folder is what makes a pre-run
         # report possible at all: it resolves that path without writing
         # anything, so what an earlier run left there can be read while the
         # form is still being filled in.
         self._refresh_folder_banners(plan, immediate=immediate)
+
+    # ── Z stack detection, off the GUI thread ────────────────────────────
+    def _set_z_wanted(self, folder: str) -> None:
+        """Name the folder the readout wants probed ("" for none); an answer held for another folder is forgotten."""
+        self._z_probe_wanted = folder
+        if folder != self._z_probe_folder:
+            self._z_probe, self._z_probe_folder = None, ""
+
+    def _show_layout_readout(self, plan) -> None:
+        """Show the plan's readout at once, and ask for the Z probe of a runnable folder once the field is still."""
+        folder = str(plan.input_dir) if plan.runnable and plan.input_dir is not None else ""
+        self._set_z_wanted(folder)
+        self._layout_plan = plan
+        self._paint_layout_label()
+        if folder and self._z_probe is None:
+            timer = self._z_probe_timer
+            if timer is None:
+                timer = self._z_probe_timer = QTimer(self)
+                timer.setSingleShot(True)
+                timer.setInterval(_Z_PROBE_SETTLE_MS)
+                timer.timeout.connect(self._start_z_probe)
+            timer.start()           # restarted by every keystroke: the probe reads files, so it waits for a pause
+
+    def _paint_layout_label(self) -> None:
+        plan = self._layout_plan
+        self._set_status(self._layout_lbl, layout_readout(plan, self._z_probe), error=not plan.runnable, quiet=False)
+
+    def _start_z_probe(self) -> None:
+        """Probe ``_z_probe_wanted`` on a daemon thread; one in flight, a newer request replacing a queued one."""
+        folder = self._z_probe_wanted
+        if not folder or self._z_probe_running:
+            return          # a running probe's completion starts the wanted one if it differs
+        signals = self._z_probe_signals
+        if signals is None:
+            signals = self._z_probe_signals = _ZProbeSignals(self)
+            signals.done.connect(self._on_z_probe)
+
+        def _work() -> None:
+            try:
+                probe = probe_z_stacks(Path(folder))
+            except Exception:
+                swallowed(f"probing {folder} for Z stacks")
+                probe = ZProbe(None, 0, False, None, None)
+            try:
+                signals.done.emit(folder, probe)
+            except RuntimeError:
+                swallowed(f"Z probe of {folder} outlived its window")
+
+        self._z_probe_running = folder
+        try:
+            threading.Thread(target=_work, name="aw-z-probe", daemon=True).start()
+        except RuntimeError:
+            self._z_probe_running = ""
+            swallowed(f"could not start the Z probe of {folder}")
+
+    def _on_z_probe(self, folder: str, probe: object) -> None:
+        """Take a probe's answer if the field still shows its folder; otherwise drop it and probe the current one."""
+        self._z_probe_running = ""
+        if folder != self._z_probe_wanted:
+            self._start_z_probe()
+            return
+        self._z_probe, self._z_probe_folder = probe, folder
+        self._paint_layout_label()

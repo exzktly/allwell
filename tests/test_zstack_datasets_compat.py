@@ -90,6 +90,43 @@ def test_page0_is_refused_against_max():
                        "(earlier version), Dataset 2 on max projection. Re-run one so they match.")
 
 
+def test_a_plate_with_some_page_zero_wells_joins_only_the_same_handling_and_leftovers():
+    mixed_max_a = {"z": _z("max", page0=["A01"])}
+    mixed_max_c = {"z": _z("max", page0=["C05"])}
+    cc.check_compatible(mixed_max_a, mixed_max_c)            # the same handling, a different leftover well: joined
+    assert dp.z_measurement(mixed_max_a) == ("page0", "max")
+
+    # A different handling, both with page-0 leftovers.
+    message = _refusal(mixed_max_a, {"z": _z("mean", page0=["C05"])})
+    assert message == ("These datasets were measured differently: Dataset 1 on max projection, with 1 well (A01) "
+                       "still measured on the first plane of each stack, Dataset 2 on mean projection, with 1 well "
+                       "(C05) still measured on the first plane of each stack. Re-run one so they match.")
+    # A plate with a handling and one page-0 well, against a plate every well of which is read at page 0.
+    pure_page0 = {"z": _z(None, page0=["A01", "B02"])}
+    message = _refusal(mixed_max_a, pure_page0)
+    assert message == ("These datasets were measured differently: Dataset 1 on max projection, with 1 well (A01) "
+                       "still measured on the first plane of each stack, Dataset 2 on the first plane of each stack "
+                       "(earlier version). Re-run one so they match.")
+    # And against a pure max plate: refused, with the truth about Dataset 1 and not "the first plane" alone.
+    message = _refusal(mixed_max_a, {"z": _z("max")})
+    assert message == ("These datasets were measured differently: Dataset 1 on max projection, with 1 well (A01) "
+                       "still measured on the first plane of each stack, Dataset 2 on max projection. "
+                       "Re-run one so they match.")
+
+
+def test_the_mixed_phrase_names_every_well():
+    info = {"z": _z("best_focus", page0=["A01", "B02"])}
+    assert dp.z_measurement_description(info) == ("best focus, with 2 wells (A01, B02) "
+                                                  "still measured on the first plane of each stack")
+
+
+def test_a_key_difference_and_a_z_difference_are_both_reported():
+    message = _refusal({"nuclear_token": "nir", "z": _z("max")}, {"nuclear_token": "gfp", "z": _z("mean")})
+    assert "nuclear_token: dataset 1 = 'nir', dataset 2 = 'gfp'" in message
+    assert message.endswith("These datasets were measured differently: Dataset 1 on max projection, "
+                            "Dataset 2 on mean projection. Re-run one so they match.")
+
+
 def test_a_projected_dataset_is_refused_against_one_with_no_z_record():
     """A two-dimensional plate and a max projection are different measurements, and the key says so."""
     message = _refusal({}, {"z": _z("max")})
@@ -144,6 +181,23 @@ def test_validate_states_a_projection_at_import_and_page_zero_wells(tmp_path):
                        z=_z(None, page0=["A01"], total=3))
     assert [f.message for f in found] == [
         "Z: 3 planes projected at import; measured on the first plane of each stack (earlier version)."]
+
+
+def test_validate_states_the_depth_of_each_channel_when_they_differ(tmp_path):
+    build_dataset(tmp_path, wells=["A01"], timepoints=["0h"], info_extra={"z": _z("max", total=11)})
+    record = build_record("plate.czi", {("A01", "F001", "0h"): TileSource((1.0, 2.0), (0.5, 0.5), (4, 4), 0.5, 11, "kept")})
+    for metadata in record["timepoints"].values():          # what the CZI converter writes when channels differ
+        metadata["z_planes_by_channel"] = {"GFP": 11, "BF": 1}
+    write_record(tmp_path, record)
+    found = [f for f in vc.build_report(tmp_path).findings if f.code == "z_record"]
+    assert [f.message for f in found] == [
+        "Z: 11 planes kept at import (GFP 11 planes, BF 1 plane), 0.5 µm apart; measured on max projection of planes 1 to 11."]
+
+
+def test_validate_names_the_page_zero_wells_of_a_mixed_plate(tmp_path):
+    found = _validated(tmp_path, z=_z("max", page0=["A01"], total=3))
+    assert [f.message for f in found] == [
+        "Z: measured on max projection, with 1 well (A01) still measured on the first plane of each stack."]
 
 
 # ── Subset ───────────────────────────────────────────────────────────────────────────────────────────────────────

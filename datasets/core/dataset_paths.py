@@ -582,27 +582,34 @@ def z_measurement(info: dict) -> tuple:
     differences are warned about where the datasets are joined, never refused here.
 
     ``("none",)`` for a dataset with no ``z`` block, or one with no handling and no page-0 wells (a 2-D plate, or
-    one analysed before Z handling was recorded); ``("page0",)`` when any well was kept from a run that read the
-    first page of a stack; ``("max",)``, ``("mean",)`` or ``("best_focus",)``; ``("plane", plane_index)``, because
-    plane 3 and plane 4 are different measurements; ``("volume", volume_method)``.
+    one analysed before Z handling was recorded); ``("max",)``, ``("mean",)`` or ``("best_focus",)``;
+    ``("plane", plane_index)``, because plane 3 and plane 4 are different measurements; ``("volume",
+    volume_method)``. Wells kept from a run that read the first page of a stack (``page0_wells``) are a different
+    measurement from the rest of the plate, so a plate holding some is keyed ``("page0",)`` followed by the key of
+    its own handling (``("page0", "max")``): it joins only a plate with the same handling and the same kind of
+    leftover. ``("page0",)`` alone is a plate with no handling at all, every well of it read at page 0.
     """
     block = info.get("z") if isinstance(info, dict) else None
     if not isinstance(block, dict):
         return ("none",)
-    if block.get("page0_wells"):
-        return ("page0",)
     handling = block.get("handling")
     if handling is None:
-        return ("none",)
-    if handling == "plane":
-        return ("plane", block.get("plane_index"))
-    if handling == "volume":
-        return ("volume", block.get("volume_method"))
-    return (str(handling),)
+        base: tuple = ()
+    elif handling == "plane":
+        base = ("plane", block.get("plane_index"))
+    elif handling == "volume":
+        base = ("volume", block.get("volume_method"))
+    else:
+        base = (str(handling),)
+    if block.get("page0_wells"):
+        return ("page0", *base)
+    return base or ("none",)
 
 
 def z_measurement_phrase(key: tuple) -> str:
     """:func:`z_measurement`'s key in the words a person reads, with plane numbers (never indices)."""
+    if key[0] == "page0" and len(key) > 1:
+        return f"{z_measurement_phrase(key[1:])}, with some wells still measured on the first plane of each stack"
     kind = key[0]
     if kind == "plane":
         return "one plane" if key[1] is None else f"plane {plane_number(int(key[1]))}"
@@ -615,6 +622,17 @@ def z_measurement_phrase(key: tuple) -> str:
         "mean": "mean projection",
         "best_focus": "best focus",
     }.get(kind, str(kind).replace("_", " "))
+
+
+def z_measurement_description(info: dict) -> str:
+    """What this dataset was measured on, for a person: :func:`z_measurement_phrase`, naming the page-0 wells of a mixed plate."""
+    key = z_measurement(info)
+    if key[0] != "page0" or len(key) == 1:
+        return z_measurement_phrase(key)
+    wells = [str(w) for w in info["z"]["page0_wells"]]
+    noun = "1 well" if len(wells) == 1 else f"{len(wells)} wells"
+    return (f"{z_measurement_phrase(key[1:])}, with {noun} ({', '.join(wells)}) "
+            "still measured on the first plane of each stack")
 
 
 def check_compatible(info1: dict, info2: dict, *, error_cls: type[Exception]) -> None:
@@ -630,18 +648,21 @@ def check_compatible(info1: dict, info2: dict, *, error_cls: type[Exception]) ->
         for key in COMPAT_KEYS
         if info1.get(key) != info2.get(key)
     ]
+    z_sentence = None
+    if z_measurement(info1) != z_measurement(info2):
+        z_sentence = (
+            "These datasets were measured differently: "
+            f"Dataset 1 on {z_measurement_description(info1)}, Dataset 2 on {z_measurement_description(info2)}. "
+            "Re-run one so they match."
+        )
     if diffs:
         raise error_cls(
             "The two datasets were not analysed the same way, so their "
             "measurements can't be concatenated:\n" + "\n".join(diffs)
+            + (("\n" + z_sentence) if z_sentence else "")
         )
-    key1, key2 = z_measurement(info1), z_measurement(info2)
-    if key1 != key2:
-        raise error_cls(
-            "These datasets were measured differently: "
-            f"Dataset 1 on {z_measurement_phrase(key1)}, Dataset 2 on {z_measurement_phrase(key2)}. "
-            "Re-run one so they match."
-        )
+    if z_sentence:
+        raise error_cls(z_sentence)
 
 
 def known_channel_tokens(*infos: dict) -> tuple[str, ...]:

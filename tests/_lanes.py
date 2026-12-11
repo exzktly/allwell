@@ -63,6 +63,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_the_appearance_tab_takes_the_sheet.py": "the Appearance tab's settings area and foot in a phone sheet's height, at touch sizes",
     "test_bar_relative_to_popover_fit.py": "the Fold change popover grows with the Then relative to row",
     "test_review_bands_fit_one_row.py": "a band's height at the desk width, in the drawn font",
+    "test_zstack_card_phone.py": "the Analyze form's Z stack card, with its Plane row, range, stride and notes shown, at a phone's width, measured in geometry",
     "test_zstack_bar_phone.py": "the Z bar's phone form: chevrons a thumb wide, the slider on its own full-width row, Show out of the bar, measured in geometry at touch sizes",
     # ── reusable widgets (widgets/), no app knowledge ──────────────────────
     "test_a_plate_keeps_its_size.py": "plate height-for-width beside a growing sibling",

@@ -204,6 +204,11 @@ class ZProbe:
     unreadable: int = 0
     #: ``in/acquisition.json`` exists and could not be read, so the Z step (and any import note) is unknown.
     record_unreadable: bool = False
+    #: The acquisition indices an import kept when every timepoint of the record cut the stack the same way, else ``None``.
+    planes_kept: tuple[int, ...] | None = None
+    #: Whether any timepoint of the record keeps only some of the acquired planes (true when the timepoints disagree
+    #: even though *planes_kept* is ``None``).
+    planes_subset: bool = False
 
     @property
     def has_stacks(self) -> bool:
@@ -214,11 +219,12 @@ class ZProbe:
 _NO_PROBE = ZProbe(None, 0, False, None, None)
 
 
-def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bool]:
-    """``(z_planes, z_step_um, z_import, unreadable)`` from the dataset's acquisition record.
+def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bool, tuple[int, ...] | None, bool]:
+    """``(z_planes, z_step_um, z_import, unreadable, planes_kept, planes_subset)`` from the dataset's acquisition record.
 
     The first three are ``None`` when the record is absent or unreadable; *unreadable* is set only for a record that
-    is there and could not be read.
+    is there and could not be read. *planes_kept* is the kept acquisition indices where every timepoint agrees, and
+    *planes_subset* is whether any timepoint kept only some planes.
     """
     from util.acquisition_record import dataset_z, read_record
 
@@ -227,15 +233,20 @@ def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bo
         record = read_record(dataset)
     except Exception:
         swallowed("reading the acquisition record for the Z probe")
-        return None, None, None, True
+        return None, None, None, True, None, False
     if not record:
-        return None, None, None, False
+        return None, None, None, False, None, False
     # Per timepoint in the record, so the dataset-level reading is the one that agrees across them.
     z = dataset_z(record)
     planes, step, imported = z["z_planes"], z["z_step_um"], z["z_import"]
+    kept = z["z_plane_indices_kept"]
+    kept = tuple(int(i) for i in kept) if isinstance(kept, list) and kept else None
+    subset = kept is not None or any(
+        isinstance(m, dict) and m.get("z_plane_indices_kept")
+        for m in ((record or {}).get("timepoints") or {}).values())
     return (planes if isinstance(planes, int) and not isinstance(planes, bool) and planes >= 1 else None,
             float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0 else None,
-            imported if imported in ("kept", "max_projection") else None, False)
+            imported if imported in ("kept", "max_projection") else None, False, kept, subset)
 
 
 def _archive_depth(archive: Path) -> int | None:
@@ -273,7 +284,7 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
     """
     input_dir = Path(input_dir)
     try:
-        record_planes, step, imported, record_bad = _record_z(input_dir)
+        record_planes, step, imported, record_bad, kept, subset = _record_z(input_dir)
         sub = input_dir / "in"
         archives = well_archives(input_dir) or (well_archives(sub) if sub.is_dir() else [])
     except OSError:
@@ -289,14 +300,23 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
             elif depth is not None:
                 depths.append(depth)
     planes = max(depths) if depths else record_planes
-    return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad)
+    return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset)
+
+
+def _wells(count: int) -> str:
+    return f"{count} sample {'well' if count == 1 else 'wells'}"
 
 
 def z_probe_sentence(probe: ZProbe | None) -> str:
-    """The layout readout's Z sentence, or ``""`` when the plate has no stacks and nothing went unread."""
+    """The layout readout's Z sentence, or ``""`` when the plate has no stacks and nothing went unread.
+
+    A sample that could not be read is said whenever there was one: a flat-looking plate whose sampled member was
+    junk must not read like a plate that was looked at.
+    """
     if probe is None:
         return ""
     n = probe.planes
+    said_unreadable = False
     if probe.z_import == "max_projection":
         text = "Z stacks: max projection at import" + (f" ({n} planes)" if n and n > 1 else "")
     elif n and n > 1:
@@ -307,12 +327,15 @@ def z_probe_sentence(probe: ZProbe | None) -> str:
             text += "; wells differ in depth"
     elif probe.unreadable and not probe.sampled:
         text = "Z stacks: could not read a sample image"
+        said_unreadable = True
     else:
         text = ""
-    if probe.unreadable and probe.sampled and text:
-        text += f"; {probe.unreadable} sample well(s) could not be read"
+    if probe.unreadable and not said_unreadable:
+        note = f"{_wells(probe.unreadable)} could not be read"
+        text = f"{text}; {note}" if text else note[0].upper() + note[1:]
     if probe.record_unreadable:
-        text = (text + "; " if text else "Z stacks: ") + "the Z step could not be read (acquisition.json is unreadable)"
+        note = "the Z step could not be read (acquisition.json is unreadable)"
+        text = f"{text}; {note}" if text else note[0].upper() + note[1:]
     return text
 
 

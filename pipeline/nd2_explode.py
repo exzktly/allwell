@@ -2,7 +2,7 @@
 
 The third of the packed-file exploders, and structurally the same as the other
 two: for every (well, field, kept timepoint, channel) the Z stack is
-max-projected to a 2-D plane and stored as
+kept whole (or, when asked, max-projected to a 2-D plane) and stored as
 ``<experiment>_<channel>_<well>_f<fov>_<timepoint>.tif`` inside that well's
 archive. Everything the three do identically lives in
 :mod:`pipeline.explode_common` — the member names, the resume check, the
@@ -33,11 +33,13 @@ from pathlib import Path
 from pipeline.explode_common import (
     ExplodeCancelled,
     ExplodeResult,
+    encode_stack,
     encode_tiff,
     expected_members,
     pick_workers,
     publishing_total,
     resolve_positions,
+    resolve_z_import,
     kept_timepoints_note,
     subset_note,
     timepoint_plan,
@@ -164,6 +166,7 @@ def explode_nd2(
     should_abort: "Callable[[], bool] | None" = None,
     well_subset: "tuple[str, ...]" = (),
     resume: bool = False,
+    z_import: "str | None" = "kept",
 ) -> ExplodeResult:
     """Explode *nd2_path* into per-well ``<WELL>.zip`` archives in *out_in_dir*.
 
@@ -171,6 +174,10 @@ def explode_nd2(
     counting from the first and keeping the source's own tokens — see
     :func:`pipeline.explode_common.timepoint_plan`. The default of 1 converts
     everything.
+    *z_import* is the Z choice: ``"kept"`` (the default) writes every plane of each image
+    as one multi-page member, ``"max_projection"`` writes the one projected plane, and
+    ``None`` is resolved by :func:`pipeline.explode_common.resolve_z_import` (kept when the
+    source is stacked, 2-D otherwise). A source of one plane writes the same bytes either way.
     *timepoint_subset* converts only the named source tokens (empty: all of
     them), with the stride then applied within that selection.
 
@@ -227,6 +234,9 @@ def explode_nd2(
                              timepoint_subset)
     tp_tokens = [token for _index, token in tp_plan]
     n_kept_t = len(tp_plan)
+    keep_planes = resolve_z_import(z_import, layout.size_z) == "kept"
+    z_note = (f", {layout.size_z} Z-plane(s) {'kept' if keep_planes else 'max-projected'}"
+              if layout.size_z > 1 else "")
     fovs = well_map.fovs_per_well
     n_wells = well_map.n_wells
     selected = wells_to_convert(well_map.wells, well_subset)
@@ -249,7 +259,7 @@ def explode_nd2(
         f"{n_kept_t} timepoint(s)"
         f"{kept_note}, "
         f"{layout.size_c} channel(s)"
-        f"{f', {layout.size_z} Z-plane(s) max-projected' if layout.size_z > 1 else ''}"
+        f"{z_note}"
         f" -- wells from {source}, {n_workers} worker(s).\n"
     )
     if timing_note:
@@ -328,14 +338,18 @@ def explode_nd2(
                                 if _abort():
                                     raise Nd2ExplodeCancelled()
                                 started = time.perf_counter()
-                                plane = reader.read_projection(
-                                    position, t_index, channel)
+                                if keep_planes:
+                                    plane = encode_stack(reader.read_stack(
+                                        position, t_index, channel))
+                                else:
+                                    plane = encode_tiff(reader.read_projection(
+                                        position, t_index, channel))
                                 read_s += time.perf_counter() - started
                                 started = time.perf_counter()
                                 member = (
                                     f"{exp_tok}_{layout.channel_names[channel]}_"
                                     f"{label}_f{fov}_{tp_token}.tif")
-                                archive.writestr(member, encode_tiff(plane))
+                                archive.writestr(member, plane)
                                 write_s += time.perf_counter() - started
                                 written += 1
                                 well_written += 1
@@ -348,6 +362,7 @@ def explode_nd2(
         return written, converted, read_s, write_s, resumed
 
     result = ExplodeResult(
+        z_planes=layout.size_z if keep_planes else 1,
         channels=list(layout.channel_names),
         timepoints=list(tp_tokens),
         fovs_per_well=fovs,

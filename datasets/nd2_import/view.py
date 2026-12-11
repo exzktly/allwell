@@ -63,6 +63,7 @@ from datasets.nd2_import.nd2_import_compute import (
     destination_problem,
     plan_conversion,
     read_source,
+    resolved_params,
     resume_state,
 )
 from pipeline.nd2_explode import timepoint_tokens
@@ -534,7 +535,10 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         src = self.source_path()
         if not src:
             return destination_problem(root)
-        return destination_problem(root, src, self.params())
+        params = self.params()
+        if self._layout is not None:
+            params = resolved_params(params, self._layout)
+        return destination_problem(root, src, params)
 
     def is_scanning(self) -> bool:
         """True while a background source scan has yet to land.
@@ -737,7 +741,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         note = ""
         dest = self.destination_path()
         if dest:
-            note = resume_state(dest, src, self.params()).hint()
+            note = resume_state(dest, src, resolved_params(self.params(), layout)).hint()
         # The timepoint warning goes in the same line rather than a log the
         # user reads afterwards: a plate that lost its elapsed hours has no
         # time axis in Review, and now is when the source can still be

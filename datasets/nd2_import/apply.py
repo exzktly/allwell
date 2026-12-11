@@ -27,12 +27,14 @@ from datasets.nd2_import.nd2_import_compute import (
     Nd2ImportError,
     clear_run_marker,
     destination_problem,
+    resolved_params,
     resume_state,
     strip_nd2_suffix,
     write_done_marker,
     write_run_marker,
 )
 from pipeline.nd2_explode import explode_nd2
+from pipeline.nd2_read import read_nd2_layout
 
 
 def convert(
@@ -57,6 +59,11 @@ def convert(
     an inconsistent mapping — all of them before anything is written.
     """
     src, dest = Path(src), Path(dest)
+
+    # The Z choice this run makes, resolved against the file's depth: the markers record
+    # what was done ("kept" for a stack nobody chose for), never the unset ``None``, and
+    # the destination and resume checks compares the same value the run writes.
+    params = resolved_params(params, read_nd2_layout(src))
 
     # Checked here rather than only in the page, because the page is one of two
     # ways in: a queued job reaches ``convert`` through ``start_from_queue``
@@ -119,6 +126,7 @@ def convert(
         well_progress_fn=None if well_progress is None else _well_progress,
         should_abort=is_cancelled,
         resume=resuming,
+        z_import=params.z_import,
     )
     # Record what built this folder before dropping the in-progress
     # marker, so a later run adding the wells this one skipped can tell

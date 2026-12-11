@@ -580,16 +580,7 @@ class Nd2Reader:
         # planes however deep the stack is.
         out: np.ndarray | None = None
         for z in range(max(1, self._layout.size_z)):
-            index = self.frame_index(position, t, z)
-            try:
-                frame = self._handle.read_frame(index)
-            except Exception as exc:
-                raise Nd2ReadError(
-                    f"{self._path.name}: could not read the image at position "
-                    f"{position}, timepoint {t}, Z {z}, channel {channel} "
-                    f"({exc})."
-                ) from exc
-            plane = _plane_from_frame(frame, channel, self._layout.size_c)
+            plane = self._read_z_plane(position, t, z, channel)
             if out is None:
                 # **Copied, not referenced.** ``read_frame`` hands back a view
                 # into the file's memory map, so a plane returned as-is dies
@@ -607,6 +598,35 @@ class Nd2Reader:
                 f"{self._path.name}: no Z plane at position {position}, "
                 f"timepoint {t}, channel {channel}.")
         return out
+
+    def read_stack(self, position: int, t: int, channel: int) -> np.ndarray:
+        """Every Z plane at these coordinates, as a ``(Z, Y, X)`` array in source order.
+
+        Built by the same one-frame-per-Z loop as :meth:`read_projection`, and for the same
+        reason (the file is never read whole). Peak memory is one stack: ``Z`` planes held at
+        once, which is what keeping them means. **Each plane is copied** out of the memory
+        map, for the reason :meth:`read_projection` gives: a view dies with the handle, so a
+        stack returned as views would be safe until a caller kept it past the ``with`` block.
+        A source of one plane returns a stack of depth 1.
+        """
+        if self._handle is None:      # pragma: no cover — guarded by callers
+            raise Nd2ReadError("read_stack on a reader that is not open")
+        planes = [np.array(self._read_z_plane(position, t, z, channel), copy=True)
+                  for z in range(max(1, self._layout.size_z))]
+        return np.stack(planes, axis=0)
+
+    def _read_z_plane(self, position: int, t: int, z: int, channel: int) -> np.ndarray:
+        """One channel's plane at one Z index: a view into the memory map, not a copy."""
+        index = self.frame_index(position, t, z)
+        try:
+            frame = self._handle.read_frame(index)
+        except Exception as exc:
+            raise Nd2ReadError(
+                f"{self._path.name}: could not read the image at position "
+                f"{position}, timepoint {t}, Z {z}, channel {channel} "
+                f"({exc})."
+            ) from exc
+        return _plane_from_frame(frame, channel, self._layout.size_c)
 
     def frame_index(self, position: int, t: int, z: int = 0) -> int:
         """The sequence index of one ``(position, timepoint, Z)`` coordinate.

@@ -44,17 +44,20 @@ from util.well_token import canonical_well_label
 
 
 def publishing_total(planes_per_well: int) -> int:
-    """The denominator a well's progress is reported against: its planes + 1.
+    """The denominator a well's progress is reported against: its images + 1.
+
+    One unit is one image written as a member of the archive, however many Z planes that
+    member holds, so a kept stack counts once, like a projected plane.
 
     The extra step is the archive being *published* — closed, fsynced,
     re-read and verified, and renamed from its staging name onto
     ``<WELL>.zip`` by :func:`util.zip_write.atomic_zip`. That happens after the
     last plane is written, and on a large well it is seconds of work. Reporting
-    the last plane as ``planes / planes`` told the page the well was finished
+    the last image as ``images / images`` told the page the well was finished
     while its archive still sat under a staging name, so the plate drew a
     green ✓ on a well that did not yet exist on disk — and that a cancel or a
-    failed verify at that moment would then leave missing. Every plane is
-    therefore reported out of ``planes + 1``, and only the exit of the
+    failed verify at that moment would then leave missing. Every image is
+    therefore reported out of ``images + 1``, and only the exit of the
     ``atomic_zip`` block reports the final step.
     """
     return max(1, int(planes_per_well)) + 1
@@ -332,20 +335,22 @@ def encode_tiff(plane: np.ndarray) -> bytes:
 Z_IMPORT_CHOICES = ("kept", "max_projection")
 
 
-def resolve_z_import(z_import: str | None, size_z: int) -> str:
-    """The Z choice a conversion runs with, so the run marker always carries one.
+def resolve_z_import(z_import: str | None, size_z: int) -> str | None:
+    """The Z choice a conversion runs with, so the run marker carries what was done.
 
-    ``None`` resolves to ``"kept"`` whatever the depth: a source of one plane writes the
-    same bytes either way, and a stacked source keeps its planes by default. Resolving
-    before the marker is written is what makes a marker of a stacked source carry the key
-    (``convert_marker.OMITTED_AT`` leaves it out only at the legacy values).
+    ``None`` resolves to ``"kept"`` for a stacked source (``size_z > 1``): stacks are kept
+    by default, and resolving before the marker is written is what makes a marker of a
+    stacked source carry the key (``convert_marker.OMITTED_AT`` leaves it out only at the
+    legacy values). For a source of one plane ``None`` stays ``None``: such a conversion
+    writes no ``z_import`` key, so a marker written before stacks could be kept still
+    matches it and an interrupted 2-D conversion resumes. An explicit choice is returned
+    as given, and an unknown one raises.
     """
-    del size_z  # the same answer at every depth; kept in the signature for the callers' sake
-    if z_import is None:
-        return "kept"
-    if z_import not in Z_IMPORT_CHOICES:
+    if z_import is not None and z_import not in Z_IMPORT_CHOICES:
         raise ValueError(
             f"Unknown Z choice {z_import!r}; expected one of {', '.join(Z_IMPORT_CHOICES)}.")
+    if z_import is None:
+        return "kept" if size_z > 1 else None
     return z_import
 
 

@@ -553,19 +553,21 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
             "frame_load: (%s, tp=%r, fov=%r) resolved via %s fallback",
             well, tp, fov, kind,
         )
+    # Resolved outside the try below: a whole-volume run, a malformed ``z`` block or an unmeetable read must
+    # raise, not read as a frame that failed to decode.
+    z = None
+    if not is_nuc_seg(chan_upper):
+        z = _read_for_field(ctx, z_view, well, chan_lower, tp, fov)
+        if z is False:
+            if frame_notes is not None:
+                frame_notes[(well, str(tp), str(fov))] = NO_FOCUS_RECORD
+            logger.info("frame_load: %s (well=%r tp=%r fov=%r)", NO_FOCUS_RECORD, well, tp, fov)
+            return None
     try:
         from review.data.image_discovery import open_imgref_as_array
         # Overlay PNGs are RGB — load them in colour so the segmentation
         # outline survives. Fluor channels load greyscale as before.
         greyscale = not is_nuc_seg(chan_upper)
-        z = None
-        if not is_overlay:
-            z = _read_for_field(ctx, z_view, well, chan_lower, tp, fov)
-            if z is False:
-                if frame_notes is not None:
-                    frame_notes[(well, str(tp), str(fov))] = NO_FOCUS_RECORD
-                logger.info("frame_load: %s (well=%r tp=%r fov=%r)", NO_FOCUS_RECORD, well, tp, fov)
-                return None
         return open_imgref_as_array(ref, greyscale=greyscale, z=z)
     except Exception:
         # A corrupt/undecodable image renders as "no tile". Leave a breadcrumb
@@ -576,9 +578,11 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
         return None
 
 
-def _field_record(info: dict, well: str, fov, tp) -> dict | None:
+def _field_record(ctx, well: str, fov, tp) -> dict | None:
     """The field-quality record of one ``(well, fov, timepoint)``, or ``None`` when the run recorded none."""
-    block = (info.get("field_quality") or {}) if isinstance(info, dict) else {}
+    from review.data.field_quality_cache import field_quality_block
+
+    block = field_quality_block(ctx) or {}
     record = (block.get("wells") or {}).get(well) or {}
     target = (norm_token(fov), norm_token(tp))
     for field in record.get("fields") or ():
@@ -589,11 +593,12 @@ def _field_record(info: dict, well: str, fov, tp) -> dict | None:
 
 def _read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> ZRead | None | bool:
     """The :class:`ZRead` to decode this field with: ``None`` for page 0 (so a 2-D dataset's cache keys are
-    unchanged), a read, or ``False`` when a best-focus field has no recorded plane."""
+    unchanged), a read, or ``False`` when a best-focus field has no recorded plane. A whole-volume run or a
+    malformed ``z`` block raises (``NotImplementedError`` / ``ValueError``) from :func:`resolve`."""
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     z_block = info.get("z") or {"handling": None}
     phase = chan_lower == phase_channel(info)
-    record = (_field_record(info, well, fov, tp)
+    record = (_field_record(ctx, well, fov, tp)
               if needs_field_record(z_view, z_block=z_block, phase=phase) else None)
     read = resolve(z_view, z_block=z_block, field_record=record, phase=phase, well=well)
     if read is None:

@@ -318,25 +318,47 @@ def scan_zip_members(
     return fluor, overlay, mask, tophat, smfish
 
 
+class ZReadError(ValueError):
+    """The Z read asked of a stack cannot be met (a plane the member does not have, say).
+
+    Raised out of :func:`open_imgref_as_array` instead of being absorbed into a ``None`` result: a caller
+    that asked for plane 7 of a five-plane member must be told so, not shown the same "no image" as a frame
+    that was never captured.
+    """
+
+
 def _read_requested(stack, z: ZRead | None):
     """The array ``z`` asks of an opened TIFF: page 0 for ``None``, and every one-page member whatever ``z`` says."""
     if stack.depth == 1 or z is None:
         return stack.plane(0)
-    if z.kind == "plane":
-        return stack.plane(z.plane_index)
-    return reduce_stack(stack, _spec_for(z, stack.depth))
+    try:
+        if z.kind == "plane":
+            return stack.plane(z.plane_index)
+        if z.planes is None:
+            return reduce_stack(stack, ZSpec(z.kind))
+        return _reduce_planes(stack, z.kind, z.planes)
+    except (IndexError, ValueError) as exc:
+        raise ZReadError(f"{exc} (read: {z})") from exc
 
 
-def _spec_for(z: ZRead, depth: int) -> ZSpec:
-    """The :class:`ZSpec` that reduces exactly the planes ``z`` names (every plane when it names none)."""
-    if z.planes is None:
-        return ZSpec(z.kind)
-    planes = list(z.planes)
-    step = planes[1] - planes[0] if len(planes) > 1 else 1
-    spec = ZSpec(z.kind, range_index=(planes[0], planes[-1]), step_every=step) if step >= 1 else None
-    if spec is None or spec.planes(depth) != planes:
-        raise ValueError(f"The planes {planes} are not an even stride, so they cannot be reduced as one range.")
-    return spec
+def _reduce_planes(stack, kind: str, planes) -> np.ndarray:
+    """``max`` or ``mean`` over exactly ``planes`` (any set, in the order given), one plane at a time.
+
+    The arithmetic is :func:`pipeline.zstack.reduce_stack`'s: ``max`` keeps the dtype, ``mean`` accumulates in
+    float64 and returns float32.
+    """
+    import numpy as np
+
+    first, rest = stack.plane(planes[0]), planes[1:]
+    if kind == "max":
+        acc = first.copy()
+        for i in rest:
+            np.maximum(acc, stack.plane(i), out=acc)
+        return acc
+    total = first.astype(np.float64)
+    for i in rest:
+        total += stack.plane(i)
+    return (total / len(planes)).astype(np.float32)
 
 
 def open_imgref_as_array(
@@ -436,6 +458,8 @@ def open_imgref_as_array(
                 arr.max(),
             )
         return arr
+    except ZReadError:
+        raise
     except Exception as exc:
         logger.warning("open_imgref_as_array failed for %s: %s", ref.name, exc)
         return None

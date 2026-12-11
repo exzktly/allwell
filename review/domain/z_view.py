@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal
 
 #: The field-record key holding the plane a best-focus run chose for the segmentation channel (§10.1).
+#: Moves to ``pipeline/field_quality_record.py`` when row P3 lands; this module then imports it from there.
 FOCUS_PLANE_KEY = "best_focus_plane_index"
 #: The field-record key holding the plane a phase channel took under a reduction.
 PHASE_PLANE_KEY = "phase_plane_index"

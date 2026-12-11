@@ -351,3 +351,73 @@ def test_reduce_stack_agrees_with_the_door_for_an_even_stride(tmp_path):
     run = reduce_stack(_stack(), ZSpec("mean", range_index=(0, 4), step_every=2))
     got = _decode(ref, ZRead("mean", planes=(0, 2, 4)))
     assert np.array_equal(got, run.astype(np.float32))
+
+
+# ── review round 1: shortfalls are visible, any plane set reduces, the key is complete ─────────────────────────
+
+
+def test_any_plane_set_reduces_not_only_an_even_stride(tmp_path):
+    ref = _zip_member(tmp_path, _stack())
+    assert _decode(ref, ZRead("max", planes=(0, 1, 3)))[DISC][0, 0] == 40
+    # Planes 0, 1, 3 have backgrounds 0, 3, 9: a mean of 4. An even-stride reading (0, 1, 2) would say 1.33.
+    assert _decode(ref, ZRead("mean", planes=(0, 1, 3)))[BG] == pytest.approx(4.0)
+    # Order given, repeats allowed to be unordered: the same set in another order is the same picture.
+    assert _decode(ref, ZRead("mean", planes=(3, 0, 1)))[BG] == pytest.approx(4.0)
+
+
+def test_a_plane_the_member_lacks_raises_at_the_door(tmp_path):
+    from review.data.zip_members import ZReadError
+
+    ref = _zip_member(tmp_path, _stack())
+    with pytest.raises(ZReadError):
+        _decode(ref, ZRead("plane", 7))
+    with pytest.raises(ZReadError):
+        _decode(ref, ZRead("max", planes=(0, 1, 9)))
+    assert [type(v[0]).__name__ for v in D._DECODE_CACHE._store.values()] == ["bytes"]  # no frame was kept
+
+
+def test_a_plane_the_member_lacks_reaches_decode_errors(tmp_path, monkeypatch):
+    """Not a "definitive absence": scan_misses and partial_scans stay empty, decode_errors names the frame."""
+    _serve(monkeypatch, _zip_member(tmp_path, _stack()))
+    for z in ({"handling": "plane", "plane_index": 7}, {"handling": "max", "plane_indices": [0, 1, 9]}):
+        errors, misses, partial = set(), set(), set()
+        out = _frame(_frame_ctx({"z": z}), decode_errors=errors, scan_misses=misses, partial_scans=partial)
+        assert out is None
+        assert errors == {("A01", "0", "F001")} and not misses and not partial
+
+
+def test_a_run_over_planes_zero_one_three_reads_them(tmp_path, monkeypatch):
+    _serve(monkeypatch, _zip_member(tmp_path, _stack()))
+    out = _frame(_frame_ctx({"z": {"handling": "mean", "plane_indices": [0, 1, 3]}}))
+    assert out[BG] == pytest.approx(4.0)
+
+
+def test_a_whole_volume_run_and_a_malformed_block_raise(tmp_path, monkeypatch):
+    _serve(monkeypatch, _zip_member(tmp_path, _stack()))
+    with pytest.raises(NotImplementedError):
+        _frame(_frame_ctx({"z": {"handling": "volume"}}))
+    for bad in ({"handling": "plane"}, {"handling": "max"}):
+        with pytest.raises(ValueError):
+            _frame(_frame_ctx({"z": bad}))
+
+
+def test_a_rewritten_archive_is_read_afresh_not_from_the_old_bytes(tmp_path):
+    """The member bytes are keyed on the archive's mtime: a re-run that rewrites the zip must not serve the old plane."""
+    import os
+
+    ref = _zip_member(tmp_path, _stack())
+    assert _decode(ref, ZRead("plane", 2))[DISC][0, 0] == 30
+    stat = os.stat(ref.zip_path)
+    _zip_member(tmp_path, _stack() * 2)
+    os.utime(ref.zip_path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
+    assert _decode(ref, ZRead("plane", 2))[DISC][0, 0] == 60
+
+
+def test_a_phase_field_of_a_max_run_reads_its_own_plane(tmp_path, monkeypatch):
+    _serve(monkeypatch, _zip_member(tmp_path, _stack()))
+    info = {"z": {"handling": "max", "plane_indices": [1, 2, 3]}, "phase_token": "gfp",
+            "field_quality": {"wells": {"A01": {"fields": [
+                {"fov": "F001", "timepoint": "0", "phase_plane_index": 1}]}}}}
+    assert _frame(_frame_ctx(info))[DISC][0, 0] == 20        # the phase plane, not the fluorescence max (40)
+    info["phase_token"] = "dapi"
+    assert _frame(_frame_ctx(info))[DISC][0, 0] == 40

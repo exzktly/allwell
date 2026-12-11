@@ -920,6 +920,10 @@ def run_home_action(ctx, action: str) -> None:
         if action == "complete":
             _complete_run_in_analyze(ctx)
             return
+        if action == "show_wells":
+            from review.core.selection_controller import set_selected_wells
+            set_selected_wells(ctx, set(hc.z_mixed_wells(ctx)))
+            return
         page = _ACTION_PAGE.get(action)
         if page:
             notebook = getattr(ctx.window, "_notebook", None)

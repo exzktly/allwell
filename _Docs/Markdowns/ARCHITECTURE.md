@@ -1208,7 +1208,32 @@ axis or Fixed, a tray channel under an axis with a root, a nested channel to the
 other axis or back to the tray), each entry running the drop handler a drop
 there runs. On a phone a drag on a chip still carries it, but the sheet is
 several screens long and a carried chip does not scroll it, so a zone off
-screen from the chip was out of reach. The grid's cells share the page's width
+screen from the chip was out of reach. The shelf's root dimensions are defined once,
+in `image_table/state.py` (`_ROOT_DIMS`, with `ROOT_LABEL`); `FIXED_ONLY_DIMS =
+("plane",)` names the one dimension that can be pinned and never put on an axis (rows,
+columns and a Z movie are later work), so no drop target accepts it and its chip has no
+grip. On a dataset of stacks (`dataset_dims.dataset_has_stacks`) `_fixed_dims(spec, ctx)`
+adds the **Plane** chip, whose combo holds the Z bar's Show strings and the plane
+numbers while `fixed_vals["plane"]` stores a token (`measured`, `max`, `mean`,
+`plane:<index>`, `state.plane_token` / `plane_view`) so a restore pins the same plane
+when labels shift. The pin is the table's own and is saved with its layout (the three
+single-frame viewers' `z_view` is session-only); `view_state_io._clamp_restored_plane`
+pins a plane deeper than the dataset to the last one and says so on the status line, and
+on a 2-D dataset a stored plane pins nothing (`image_compose.pinned_z_view`). Every frame
+the table decodes goes through `image_compose._load_array`, which passes
+`pinned_z_view(ctx)` to `load_frame_array` as `z_view`, so the grid, Generate's prefetch,
+auto-LUT, the hover and every export read one plane. That plane is the one the grid was
+*drawn* at, not the chip's present value: the chip writes `fixed_vals["plane"]` a moment
+after it moves, long before Generate, so `image_table_generate` snapshots it first
+(`image_compose.snapshot_drawn_plane` into `ImageTableState.drawn_plane`, reset with the
+caches) and `pinned_plane_token` / `pinned_z_view` read the snapshot once one exists. The
+hover's frame cache is keyed on it. A restore that clamped a saved plane also leaves
+`ImageTableState.plane_clamp`, which Generate's status line repeats
+(`plane_clamp_clause`) because the load's own "Loaded n wells" replaces the restore's. A pinned plane or projection is look-only (displayed against measured, as on the Segmentation page): the
+boundary overlay is dashed with `review_image.renderer.look_only_dash_mask`, the hover's
+MFI is prefixed `measured:`, and `cell_z_token` defaults to the pinned view, so
+`cell_identity_label` (the burned-in label, the PNG title and the pptx frame name) ends
+with the `Z:` token of what was drawn. The grid's cells share the page's width
 (`image_table/_phone_fit.py`): `fit_cell_px` divides what the row labels, the
 facet gaps and each column's spacing leave between the columns, and the zoom
 multiplies that, so 100 % fills the screen and zooming in scrolls sideways (the
@@ -24266,6 +24291,19 @@ Z handling, and `NotImplementedError` for a whole-volume run, as `resolve` raise
 mapping) and the reasons `EDIT_LOOK_ONLY`, `BINARY_LOOK_ONLY`, `THRESHOLD_LOOK_ONLY` and `STAGE_LOOK_ONLY_TIP`.
 `review/core/z_bar_view.update_chip(chip, ctx, field_record, stage=, well=, phase=)` writes the words onto a `StatusChip` and hides it
 when there are none; a viewer places the chip.
+
+**A dataset that mixes wells an earlier version measured at page 0 with re-run wells** says so in three Qt-free places that
+share one list. `review/domain/z_view.mixed_wells(z_block, wells_with_results)` is the page-0 wells (`z.page0_wells`) that have
+results, and only when at least one other well with results is not page-0 (`()` for an all-page-0 dataset, and a name listed
+for a well that is not loaded is not counted). `chip_text(..., well=)` reads such a well under *As measured* as `Plane 1 of 11
+· measured by an earlier version`. Home's `next_step` has a rung, `collect.z_mixed_notice`, after the run's shortfalls
+(failure, partial, no measurements, not processed) and the Z-setting notice and before the sample-label rungs: its text is
+`mixed_sentence(n_old, n_total, handling_words)` and its action is `show_wells`; the notice dict carries no wells, and
+`controller.run_home_action("show_wells")` recomputes `collect.z_mixed_wells(ctx)` and passes it to
+`selection_controller.set_selected_wells`, so the count in the sentence and the selection come from the same function. The tone is
+`warn`, which the notice paints as its attention severity. `review/core/z_note.mixed_line(ctx, wells)` is the same statement
+restricted to the wells a figure draws (`1 of the 2 wells shown was measured on plane 1 by an earlier version.`), `""` when the
+figure holds none of the old wells.
 
 **A phase channel** (`phase=True`) under *As measured* of a `max`, `mean` or `best_focus` run was drawn on one plane, the field's
 `phase_plane_index`, so its token is `Z:{n}/{total}` (the plane drawn) and its chip reads `Plane {n} of {total} · phase channel's

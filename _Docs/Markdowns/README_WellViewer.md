@@ -1329,6 +1329,13 @@ to have been measured on plane 1 when the input holds stacks. What happens to ea
   dataset Review already has open does not reload it by itself.
 - **Colour ranges** saved with heat-map layouts are display settings, and nothing is said about them.
 
+**A folder that mixes wells measured by an earlier version with wells you have run again.** An earlier version of All-Well
+measured a stack on its first plane only. When you run again without *Redo it*, those wells are kept as they were, so one
+dataset can hold wells measured two ways. Home's notice then reads, for example, `12 of 96 wells were measured on plane 1 by an
+earlier version; the rest on max projection. To re-measure them, run again with Redo it.` **Show wells** selects exactly those
+wells on the plate. An image from one of them is labelled `Plane 1 of 11 · measured by an earlier version`. To measure them on the
+same setting as the rest, run again with *If a well already has output* set to *Redo it*.
+
 These rules hold for a run on a remote computer too: when its results are fetched, your thresholds, drawn gates and the
 earlier setting are kept, and only automatic values measured on another setting are replaced by the host's estimates.
 
@@ -8956,6 +8963,19 @@ channel for every well).
 - **Fixed panel** — every root dimension **not** on an axis is listed under
   **Fixed**, pinned to a single value you choose. Drag a root out of Fixed onto an
   axis to make it vary; click the **×** on a root to drop it back to Fixed.
+  On a dataset whose images are Z-stacks the Fixed area also offers **Plane**,
+  which every cell is drawn at: *As measured* (the image the run measured, the
+  default), *Max projection*, *Mean projection*, or one plane by its number from 1.
+  A plane or projection is a look at the data, not what was measured, so the
+  outlines the table draws over it are dashed and the hover's cell value reads
+  `measured: MFI…`. Plane is pinned only; it has no grip and cannot go on Rows or
+  Columns. The choice is saved with the table's layout, and a layout saved on a
+  deeper stack than the open dataset holds is pinned to its last plane with the
+  status line saying so (`Plane 4 is not in this stack (3 planes). Using 3.`).
+  Every label the table writes (burned into a cell, a PNG's titles, a movie frame, a
+  PowerPoint slide) ends with a `Z:` token (`Z:max`, `Z:6/11`, `Z:focus 4/11`),
+  for *As measured* too, so a stack's image is never unmarked; a dataset of 2-D
+  images shows no Plane and no token.
 - **Press a chip instead of dragging it** — pressing any chip (a root, a nested
   channel, a Fixed root or a channel in the tray) opens a menu of where it can go:
   *Move to Rows / Columns / Fixed*, *Nest under Rows / Columns*, or *Back to

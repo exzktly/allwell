@@ -90,6 +90,8 @@ def test_the_cell_browser_reads_the_measured_plane(ctx):
      "Tiles show the measured image (max of planes 3\u20139 of 11)."),
     ({"handling": "max", "planes_total": 11, "plane_indices": [4]},
      "Tiles show the measured image (max of plane 5 of 11)."),
+    ({"handling": "max"}, "Tiles show the measured image."),         # a block with no count: never a bare "(max)"
+    ({"handling": "mean", "plane_indices": None, "planes_total": None}, "Tiles show the measured image."),
     ({"handling": None}, ""),
     (None, ""),
     # Wells kept from a run that read page 0 were measured on plane 1; a note that ignores page0_wells fails these.
@@ -134,3 +136,40 @@ def test_the_real_cell_browser_page_prints_the_note_under_its_count(qtbot, world
     assert _count_label(ctx) == "Showing 1 / 1 cells\nTiles show the measured image (max of 11 planes)."
     ctx.state.dataset.pipeline_info["z"] = {"handling": None}
     assert _count_label(ctx) == "Showing 1 / 1 cells"
+
+
+def test_a_blank_tile_is_explained_under_the_count_by_the_real_loader(qtbot, world):
+    """A best-focus dataset with no field record: the real page's loader draws nothing, and the label says why."""
+    from review.features.image_browser.cell_browser import controller as C
+    from tests.test_tracking_edited_cells_are_stated_on_image_pages import _page
+
+    ctx = _page(qtbot, world, "Cell Browser")
+    ctx.state.dataset.pipeline_info["z"] = {"handling": "best_focus", "planes_total": 5}
+    ctx.state.dataset.pipeline_info["field_quality"] = {"wells": {}}
+    st = ctx.runtime.cell_browser.state
+    st.cells = [CellDescriptor(well="A01", fov="001", tp_token="00h00m", timepoint_h=0.0, filename="f",
+                               nucleus_id="2", row_idx=0, centroid_row=None, centroid_col=None)]
+    st.n_matched, st.loaded, st.unshown = 1, 0, {}
+    st.channels_on = [c.lower() for c in ctx.state.channel.fluor_channels][:1]
+    ctx.runtime.cell_browser.gen = ctx.runtime.cell_browser.gen or 0
+    C.load_next_page(ctx)
+    label = ctx.widgets.get("_cell_browser_count_label")
+    qtbot.waitUntil(lambda: not st.loading_page, timeout=10000)
+    assert label.text() == ("Showing 1 / 1 cells\n"
+                            "Tiles show the measured image (each field's best-focus plane).\n"
+                            "1 tile not shown: No best-focus plane is recorded for this field.")
+
+
+def test_the_popup_refusal_reads_as_one_sentence(ctx, qtbot, monkeypatch):
+    from core import worker_bridge
+    from review.features.scatter import cell_viewer_view as cv
+
+    ctx.state.dataset.pipeline_info["field_quality"] = {"wells": {}}
+    monkeypatch.setattr(worker_bridge, "run_off_thread",
+                        lambda fn, on_done, on_failed=None, **_k: on_done(fn()))
+    monkeypatch.setattr(cv, "popup_channels", lambda _ctx: ["gfp"])
+    viewer = cv.ScatterCellViewer(None, ctx)
+    qtbot.addWidget(viewer)
+    viewer.address = SimpleNamespace(well="A01", fov="F001", tp="0", nucleus_id=NUCLEUS)
+    viewer.reload()
+    assert viewer._img_label.text() == "No channel could be shown — no best-focus plane is recorded for this field."

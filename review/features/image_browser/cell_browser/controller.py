@@ -184,6 +184,7 @@ def apply_filters(ctx, *, live_sync: bool = False) -> None:
         cells = cells[:MAX_TOTAL]
     st.cells = cells
     st.loaded = 0
+    st.unshown = {}
     ctx.runtime.cell_browser.gen = (ctx.runtime.cell_browser.gen or 0) + 1
     _clear_grid(ctx)
     _sync_empty_state(ctx)
@@ -239,6 +240,9 @@ def on_cell_ready(ctx, payload: dict) -> None:
 def on_page_finished(ctx, payload: dict) -> None:
     if payload.get("gen") != (ctx.runtime.cell_browser.gen or 0):
         return
+    unshown = ctx.runtime.cell_browser.state.unshown
+    for sentence, n in (payload.get("unshown") or {}).items():
+        unshown[sentence] = unshown.get(sentence, 0) + int(n)
     _update_count(ctx)
     # Clear the "Loading cells…" status the busy-flag set — a finished page must
     # not leave the status bar stuck mid-load. (``_set_apply_busy(False)`` only
@@ -381,7 +385,8 @@ def _update_count(ctx) -> None:
     if lbl is None:
         return
     st = ctx.runtime.cell_browser.state
-    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tiles_note_line(ctx))
+    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tiles_note_line(ctx)
+                + _unshown_lines(st))
 
 
 def _edit_notice_suffix(ctx, st) -> str:
@@ -393,6 +398,12 @@ def _edit_notice_suffix(ctx, st) -> str:
     wells = {getattr(c, "well", None) for c in st.cells[:st.loaded]}
     notice = edit_notice_line(ctx, sorted(w for w in wells if w))
     return f"  ·  {notice}" if notice else ""
+
+
+def _unshown_lines(st) -> str:
+    """One line per reason a tile was left blank: ``3 tiles not shown: No best-focus plane is recorded for this field.``"""
+    return "".join(f"\n{n} {'tile' if n == 1 else 'tiles'} not shown: {sentence}"
+                   for sentence, n in (getattr(st, "unshown", None) or {}).items())
 
 
 def _tiles_note_line(ctx) -> str:

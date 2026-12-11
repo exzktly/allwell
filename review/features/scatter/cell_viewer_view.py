@@ -325,8 +325,8 @@ class ScatterCellViewer(QWidget):
         finally:
             self._channel_dropdown.blockSignals(blocked)
         if not crops.crops:
-            self._show_problem("No channel could be shown — "
-                               + "; ".join(crops.missing.values()) + ".")
+            reasons = [r.rstrip(".")[:1].lower() + r.rstrip(".")[1:] for r in crops.missing.values()]
+            self._show_problem("No channel could be shown — " + "; ".join(reasons) + ".")
             return
         self._display_current_image()
 

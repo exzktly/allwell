@@ -155,8 +155,10 @@ def tiles_note(z_block: dict | None) -> str:
         return ""
     total = block.get("planes_total")
     if handling in ("max", "mean"):
-        detail = _subset_text(handling, block.get("plane_indices"), total)
-        text = f"Tiles show the measured image ({detail})"
+        if not block.get("plane_indices") and not total:
+            text = "Tiles show the measured image"          # no count recorded: say no more than is known
+        else:
+            text = f"Tiles show the measured image ({_subset_text(handling, block.get('plane_indices'), total)})"
     elif handling == "best_focus":
         text = "Tiles show the measured image (each field's best-focus plane)"
     else:

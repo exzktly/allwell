@@ -1053,7 +1053,14 @@ export, images a level or more down inside a well folder), the line under the
 folder field says how many of each it found, in red, and Run refuses with the
 same message. Convert them first with
 the Datasets pane's [Zip Loose Folder](#zip-loose-folder) tool, then open the
-folder it produces. Analyze never moves, groups or deletes anything in your
+folder it produces. A plate whose per-well zips hold a Z stack as one file per plane
+(`exp_C01_F001_GFP_z00.tif` … `z10`) is refused the same way, in red under the field and at Run: the line
+names the first wells (`Well C01 holds one file per Z-plane (11 files for DAPI, field F001).`; it names the first channel in sort order), and the remedy is
+the same tool, which stacks the planes into one multi-page image per channel and field. The check follows the
+**Filename schema** above it (a `z` position, or any position whose values are all plane numbers such as `z00`);
+files that differ only in, say, a date position are not refused. The line under the field follows the schema as you edit it
+(after a short pause). With *Detect schema & channels at run time* on, the line makes no such check, because the
+schema that will run is not known yet; Run makes it with the schema detection found. Analyze never moves, groups or deletes anything in your
 input folder. That includes adding images to a plate you have already run:
 Analyze no longer folds new loose images into a plate's archives at Run. Put
 the new acquisition into the plate's archives first — Datasets →

@@ -53,7 +53,12 @@ from services.remote_transport import (
     _fmt_bytes,
     _fmt_secs,
 )
-from pipeline.input_layout import ZIP_LOOSE_FOLDER_REMEDY, non_zip_input
+from pipeline.input_layout import (
+    ZIP_LOOSE_FOLDER_REMEDY,
+    non_zip_input,
+    planes_as_files_in,
+    planes_as_files_sentence,
+)
 from services.remote_scratch import (
     _new_scratch_dir,
     _new_transit_dir,
@@ -155,6 +160,7 @@ def stage_local_zips(
     mode = LocalInputMode.ZIP
     well_zips = tuple(sorted(_well_zips_in(input_dir)))
     _refuse_non_zip_input(input_dir, well_zips)
+    _refuse_planes_as_files(well_zips, filename_schema, filename_sep)
 
     def _planned(well_zips, keep_tokens, zip_dir) -> ZippedInput:
         """Plan, stage and describe *well_zips*: the channel filter and the
@@ -220,6 +226,20 @@ def _refuse_non_zip_input(input_dir: Path, well_zips: tuple[Path, ...]) -> None:
         raise RuntimeError(
             f"{input_dir} holds input a remote run would not read —\n  "
             + "\n  ".join(problems) + f"\n\n{ZIP_LOOSE_FOLDER_REMEDY}")
+
+
+def _refuse_planes_as_files(well_zips: tuple[Path, ...], filename_schema: str, filename_sep: str) -> None:
+    """Refuse a plate whose archives hold Z stacks as one file per plane, before anything is uploaded.
+
+    Reads each archive's central directory only. The same sentence the pipeline and the Analyze planner give
+    (``pipeline.input_layout.planes_as_files_sentence``): a remote run would otherwise upload every plane and
+    then be refused by the pipeline on the cluster.
+    """
+    found = planes_as_files_in(
+        [(_canonical_well_label(p.stem) or p.stem, p) for p in well_zips],
+        parse_schema(filename_schema), filename_sep or "_")
+    if found:
+        raise RuntimeError(planes_as_files_sentence(found))
 
 
 def _stage_plans(

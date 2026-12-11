@@ -23,7 +23,7 @@ from analyze import z_stack_controls as zc  # noqa: E402
 from pipeline.cli_args import Z_NOT_YET_WITH  # noqa: E402
 from services.pipeline_service import build_pipeline_args  # noqa: E402
 from ui.controls.binding import REASON_PROPERTY  # noqa: E402
-from util.acquisition_record import write_record  # noqa: E402
+from util.acquisition_record import new_timepoint, write_record  # noqa: E402
 
 DEPTH = 11
 CARD = "Z stack"
@@ -442,6 +442,18 @@ def test_a_dataset_that_kept_only_some_planes_says_what_the_numbers_count(tab, q
     qtbot.waitUntil(lambda: tab._form_state.z_stacks == 3, timeout=10000)
     assert not tab._z_kept_lbl.isHidden()
     assert "Plane numbers here count the planes it kept." in tab._z_kept_lbl.text()
+    # timepoints cut differently: no single list of kept planes, and the note still shows
+    mixed = _plate(tmp_path / "mixed", {"A01": 3})
+    record = _z_record(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 4, 8])
+    second = new_timepoint()
+    second.update(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 2, 4])
+    record["timepoints"]["1h"] = second
+    record["tiles"].append({**record["tiles"][0], "timepoint": "1h"})
+    write_record(mixed, record)
+    tab._input_edit.setText(str(mixed))
+    qtbot.waitUntil(lambda: tab._z_probe is not None and tab._z_probe.planes_kept is None
+                    and tab._z_probe.planes_subset, timeout=10000)
+    assert not tab._z_kept_lbl.isHidden()
     whole = _plate(tmp_path / "whole", {"A01": 3})
     tab._input_edit.setText(str(whole))
     qtbot.waitUntil(lambda: tab._form_state.z_stacks == 3 and not tab._z_kept, timeout=10000)

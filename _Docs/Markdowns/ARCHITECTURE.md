@@ -9844,7 +9844,19 @@ mode is on. `_apply_z_settings` restores from a sidecar's `execution_options`, a
 alone, a present empty one puts it back to a fresh form's. `services/pipeline_service._emit_z_flags` turns the options into
 `--z_handling`, `--z_plane_index`, `--z_range_index` and `--z_step_every`, and nothing without a `z_handling`. Home's *Run parameters*
 receipt has a *Measured on* row (`review/features/home/collect._measured_on_row`) read from the sidecar's `z` block and failing that
-from `execution_options`.
+from `execution_options`. The row reads "Plane 1 (earlier version)" for
+a stack plate whose record holds no handling.
+
+The whole stack is held in the state as no range (`z_range` is `None`), never as `(1, depth)`, so it follows an input of another depth
+and a flat plate leaves no setting behind; boxes the person sets back to the stack's ends count as the whole stack too
+(`z_range_is_whole`, `ZStackSection._z_is_whole`). A restore that cannot be done as recorded is said in the card's restore label, in
+either order (before or after the scan answers): a range beyond the stack is clamped, a malformed range or a non-integer plane
+index is reported, and a handling the card does not offer (`volume`, `planes`, anything else) is replaced by Max projection with a
+sentence naming it. The notes are held with the settings they were said of and disappear when one changes. The input scan does no
+GUI-thread I/O for the card: `ZProbe.planes_kept` (the acquisition indices every timepoint of the record kept) and
+`ZProbe.planes_subset` (any timepoint kept only some planes) are read by the probe's worker from the acquisition record, and
+`planes_subset` shows the card's note that plane numbers count the planes the import kept, until the mapping to acquisition
+planes is built.
 
 **One decision is not enough if the rule inside it is stated somewhere else.**
 What a plan refuses is `pipeline.input_layout.non_zip_input`'s verdict — the

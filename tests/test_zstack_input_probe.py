@@ -252,3 +252,24 @@ def test_clearing_the_field_forgets_the_answer(tab, tmp_path, qtbot):  # noqa: F
     qtbot.waitUntil(lambda: tab._z_probe is not None, timeout=10000)
     tab._input_edit.setText("")
     assert tab._z_probe is None and tab._z_probe_folder == ""
+
+
+def test_the_probe_carries_the_planes_an_import_kept(tmp_path):
+    root = _plate(tmp_path / "p", {"A01": 3})
+    write_record(root, _z_record(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 4, 8]))
+    probe = probe_z_stacks(root)
+    assert (probe.planes_kept, probe.planes_subset) == ((0, 4, 8), True)
+    whole = probe_z_stacks(_plate(tmp_path / "q", {"A01": 3}))
+    assert (whole.planes_kept, whole.planes_subset) == (None, False)
+
+
+def test_timepoints_cut_differently_still_report_a_subset(tmp_path):
+    root = _plate(tmp_path / "p", {"A01": 3})
+    record = _z_record(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 4, 8])
+    second = new_timepoint()
+    second.update(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 2, 4])
+    record["timepoints"]["1h"] = second
+    record["tiles"].append({**record["tiles"][0], "timepoint": "1h"})
+    write_record(root, record)
+    probe = probe_z_stacks(root)
+    assert (probe.planes_kept, probe.planes_subset) == (None, True)       # no single answer, but a cut all the same

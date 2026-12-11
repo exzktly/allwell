@@ -129,27 +129,11 @@ class ZStackSection:
             notes = range_notes + plane_notes
         elif held is not None and before is not None and tuple(held) == (1, before):
             writes["analyze.z_range"] = None            # the whole of a stack that is gone is not a setting
-        self._z_kept = depth > 1 and self._z_record_keeps_a_subset()
+        self._z_kept = depth > 1 and probe.planes_subset
         self._form_binder.write_many(writes)
         if notes:
             self._z_say(notes)
         self._form_binder.refresh()
-
-    def _z_record_keeps_a_subset(self) -> bool:
-        """Whether the acquisition record says an import kept only some of the acquired planes."""
-        from pathlib import Path
-
-        from core.safe import swallow
-        from util.acquisition_record import dataset_z, read_record
-
-        folder = Path(self._z_probe_folder) if self._z_probe_folder else None
-        if folder is None:
-            return False
-        dataset = folder.parent if folder.name.lower() == "in" else folder
-        kept = None
-        with swallow(f"reading {dataset}'s acquisition record for the planes it kept"):
-            kept = dataset_z(read_record(dataset))["z_plane_indices_kept"]
-        return bool(kept)
 
     def _z_set_range_bounds(self, depth: int) -> None:
         widget = self._z_range_control

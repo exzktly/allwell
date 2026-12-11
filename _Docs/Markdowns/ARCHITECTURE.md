@@ -22525,13 +22525,13 @@ an in-only source lists more than one plane (`available_plane_indices` of `RawSo
 `Pick a source dataset to preview Z-planes.` before a source is chosen, and for an analysed source whose `z` block states
 stacks (`planes_total` above one, or `page0_wells`) builds no boxes and shows `subset_compute.analysed_plane_refusal`
 as its hint, so the reason is on the page before anything is pressed. None ticked blocks the run and the queue button with
-`Tick at least one Z-plane.` in the foot row's reason. Over a queued job's output nothing is projected
+`Tick at least one Z-plane.` in the foot row's reason (`SubsetPage._planes_ok`; re-applied on every `PathField.stateChanged`, which the foot row's own field reader would otherwise overwrite). Over a queued job's output nothing is projected
 (`datasets/job_queue/projection.py` is untouched): how many planes a converter job writes is the source file's depth,
 read when it starts, so the hint says `All Z-planes — how many the earlier job writes is known only when it runs.` and an
-edited job's own planes stay offered, as its timepoints do. The job spec's key is `plane_indices` (a sorted list, or `None`
+edited job's own planes stay offered, as its timepoints do; unticking all of them keeps every plane, as the hint says, so the gate does not apply there. The job spec's key is `plane_indices` (a sorted list, or `None`
 for every plane; absent in an older spec, which restores as every plane). `SubsetController.start_from_queue` refuses a
 job whose planes the source lacks (`missing_from_source(plane_indices=, source_plane_indices=)`, in numbers: `Z-planes
-7, 8 (the source has planes 1 to 6)`, a source listing no planes included) and a job cutting planes from an analysed
+7, 8 (the source has planes 1 to 6)`, a source listing no planes included; the planes judged against are `SubsetPage.source_plane_indices()`, what the source lists whether or not a box is offered — a one-plane source offers none — and `None` when unreadable, which leaves it to the plan's `refuse_unheld_planes`) and a job cutting planes from an analysed
 source (with `analysed_plane_refusal`), since the page has no boxes for either and the job would otherwise run as a
 plain copy that looks complete.
 

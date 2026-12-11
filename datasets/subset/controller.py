@@ -186,7 +186,7 @@ class SubsetController(DestinationToolController):
             channels=spec.get("channels"),
             source_channels=self.page.available_channels(),
             plane_indices=planes,
-            source_plane_indices=self.page.available_plane_indices() if self.page.is_raw_source() else None,
+            source_plane_indices=self.page.source_plane_indices() if self.page.is_raw_source() else None,
         )
         if shortfall:
             # Running would keep less than the job names and look complete.

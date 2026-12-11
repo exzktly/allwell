@@ -10,6 +10,7 @@ from __future__ import annotations
 import pytest
 
 from datasets.subset import controller as controller_module
+from datasets.subset.apply import execute_plan
 from datasets.subset import subset_compute as sc
 from datasets.subset import view as view_module
 from datasets.subset.controller import SubsetController
@@ -112,6 +113,38 @@ def test_none_ticked_blocks_the_run(qapp, tmp_path):
     ctrl.shutdown()
 
 
+def test_unticking_every_plane_of_a_queued_jobs_own_list_keeps_every_plane(qapp, tmp_path):
+    """Over a pending input the boxes are the job's own list, and the hint says "untick all to keep every
+    Z-plane": the queue stays open, no plane reason is shown, and the spec carries no cut."""
+    ctrl = SubsetController(on_open_in_review=lambda _p: None)
+    page = ctrl.page
+    page._src_field.set_path(str(tmp_path / "not_yet"))
+    page._dest_field.set_path(str(tmp_path))
+    ctrl.show_job({"source": str(tmp_path / "not_yet"), "destination": str(tmp_path), "plane_indices": [1, 4]})
+    ctrl.set_pending_inputs({"source": "⧗ Output of queued job “x”"}, {"wells": ["A01"], "timepoints": ["0h"],
+                                                                      "fovs": ["f0"]})
+    assert len(page._z_checks) == 2
+    for cb in page._z_checks.values():
+        cb.setChecked(False)
+    assert page._queue_btn.isEnabled()
+    assert page._action_row.reason() != view_module._NO_PLANE_TICKED
+    assert ctrl.collect_spec()["plane_indices"] is None
+    ctrl.shutdown()
+
+
+def test_the_plane_reason_survives_a_field_changing_from_code(qapp, tmp_path):
+    ctrl, page = _page_for(_raw_stacks(tmp_path / "src"), tmp_path / "dest")
+    for index in page.available_plane_indices():
+        page._z_checks[index].setChecked(False)
+    assert page._action_row.reason() == "Tick at least one Z-plane."
+    page.set_destination_path("")
+    page.set_destination_path(str(tmp_path / "other"))
+    assert page._action_row.reason() == "Tick at least one Z-plane."
+    assert not page._run_btn.isEnabled()
+    assert not page._queue_btn.isEnabled()
+    ctrl.shutdown()
+
+
 def test_an_analysed_source_states_the_refusal(qapp, tmp_path):
     z = {"handling": "max", "planes_total": 11, "range_index": [0, 10], "step_every": 1, "page0_wells": []}
     src = tmp_path / "src"
@@ -200,6 +233,32 @@ def test_a_queued_job_naming_planes_its_input_lacks_is_refused(qapp, tmp_path):
                                 "has planes 1 to 6). Nothing was copied; edit the job to choose from what the "
                                 "source holds.")]
     assert ctrl._worker is None
+    ctrl.shutdown()
+
+
+def test_a_queued_job_is_judged_against_the_planes_the_source_lists_not_its_boxes(qapp, tmp_path):
+    """A source cut down to one plane offers no box, yet it holds that plane: a job naming it runs, one naming
+    another is refused with what the source has."""
+    full = _raw_stacks(tmp_path / "full")
+    execute_plan(sc.build_subset_plan(full, tmp_path / "one", sc.SubsetFilter(plane_indices=frozenset({1}))))
+    ctrl, page = _page_for(tmp_path / "one", tmp_path / "dest")
+    assert page._z_checks == {} and page.source_plane_indices() == [1]
+    launched = []
+    monkey_launch = ctrl._launch
+    ctrl._launch = lambda: launched.append(True)
+    finished = []
+    ctrl.jobFinished.connect(lambda ok, message, root: finished.append((ok, message)))
+    spec = ctrl.collect_spec()
+    spec["plane_indices"] = [1]
+    ctrl.start_from_queue(spec)
+    assert launched == [True] and finished == []
+    spec["plane_indices"] = [0]
+    ctrl.start_from_queue(spec)
+    assert launched == [True]
+    assert finished == [(False, "The source doesn't hold everything this job keeps — no Z-planes 1 (the source "
+                                "has plane 2). Nothing was copied; edit the job to choose from what the source "
+                                "holds.")]
+    ctrl._launch = monkey_launch
     ctrl.shutdown()
 
 

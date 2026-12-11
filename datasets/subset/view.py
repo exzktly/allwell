@@ -114,6 +114,9 @@ class SubsetPage(LogPanelMixin, QWidget):
         # One box per Z-plane the source offers, keyed by the plane's 0-based index (what a filter holds); the
         # box is labelled with the plane's number (``pipeline.zstack.plane_number``).
         self._z_checks: dict[int, QCheckBox] = {}
+        # The planes a raw source lists, whether or not a box is offered for each (a one-plane source offers none);
+        # ``None`` when they could not be read, or the source is not an in-only one.
+        self._source_planes: list[int] | None = None
         # An analysed source's ``pipeline_info.json``, for the sentence that refuses a plane cut from it; empty for
         # any other source.
         self._analysed_info: dict = {}
@@ -252,6 +255,11 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._action_row = foot_row(self, _RUN_LABEL, on_run=self.runRequested,
                                     on_queue=self.queueRequested, queue_tip="Add this run to the Job Queue instead of running it now.")
         outer.addWidget(self._action_row)
+        # foot_row's own reader re-reads the fields' reason on each field change and knows nothing of the planes;
+        # connected after it, this runs last and puts the plane reason back.
+        from widgets.path_field import PathField
+        for field in self.findChildren(PathField):
+            field.stateChanged.connect(self._refresh_run_enabled)
         # The page's rows in cards, as the design language's tool page has them (datasets/core/tool_page.py).
         cards(outer, ("Folders", 1, 3), ("What to copy", 4, 18))
 
@@ -351,6 +359,12 @@ class SubsetPage(LogPanelMixin, QWidget):
         """Every Z-plane the page offers (original 0-based indices), ticked or not; empty for a source that holds no
         stacks, an analysed one, and a queued job's output."""
         return list(self._z_checks)
+
+    def source_plane_indices(self) -> list[int] | None:
+        """The Z-planes the in-only source itself lists (original 0-based indices), boxes or not — a one-plane
+        source offers no box but does hold plane 0 — or ``None`` when they could not be read or the source is not an
+        in-only one, which leaves the judgement to the plan (``raw_compute.refuse_unheld_planes``)."""
+        return None if self._source_planes is None else list(self._source_planes)
 
     def selected_plane_indices(self) -> list[int]:
         """The ticked Z-planes, as the original 0-based indices a filter holds (never the numbers the boxes read)."""
@@ -644,6 +658,7 @@ class SubsetPage(LogPanelMixin, QWidget):
             asked = self._requested.get("channels")
             self._raw = bool(self._requested.get("raw"))
             self._interrupted = None                    # a folder not written yet holds no interrupted edit
+            self._source_planes = None
             self._analysed_info = {}
             self._raw_box.setVisible(self._raw)
             self._schema_note.setText("")
@@ -702,10 +717,13 @@ class SubsetPage(LogPanelMixin, QWidget):
         """The Z-planes section for a real source: a box per plane an in-only source holds (more than one), the
         refusal sentence for an analysed source with stacks, the pick-a-source hint before there is one, and nothing
         for a source that holds no stacks."""
+        self._source_planes = None
         if not src:
             self._show_planes([], hint=_Z_PICK_SOURCE, shown=True)
         elif self._raw:
-            held = list(info.get("available_plane_indices") or [])
+            listed = info.get("available_plane_indices")
+            self._source_planes = None if listed is None else [int(i) for i in listed]
+            held = list(listed or [])
             self._show_planes(held if len(held) > 1 else [], hint="", shown=len(held) > 1)
         elif _analysed_has_stacks(info):
             self._show_planes([], hint=analysed_plane_refusal(info), shown=True)
@@ -906,8 +924,13 @@ class SubsetPage(LogPanelMixin, QWidget):
             and bool(self.selected_timepoints() or not self._tp_checks)
             and bool(self.selected_fovs() or not self._fov_checks)
             and bool(self.selected_channels() or not self._ch_checks)
-            and bool(self.selected_plane_indices() or not self._z_checks)
+            and self._planes_ok()
         )
+
+    def _planes_ok(self) -> bool:
+        """Some Z-plane is ticked, or there are no boxes, or the boxes are a queued job's own list: unticking all of
+        those keeps every plane (``all_planes_selected``), as the section's hint says."""
+        return bool(self.selected_plane_indices() or not self._z_checks or self._only_from_job("planes"))
 
     def _on_input_changed(self, *_args) -> None:
         self._refresh_run_enabled()
@@ -921,7 +944,7 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._queue_btn.setEnabled(self._inputs_ready() and self.interrupted_edit() is None)
         # After the buttons: enabling one re-reads the fields' reason (datasets.core.tool_page), which knows nothing
         # of the planes.
-        none_ticked = bool(self._z_checks) and not self.selected_plane_indices()
+        none_ticked = not self._planes_ok()
         self._action_row.setDisabledReason(fields_reason(self) or (_NO_PLANE_TICKED if none_ticked else ""))
 
     def _update_status_preview(self) -> None:

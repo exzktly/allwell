@@ -11628,9 +11628,10 @@ trimming a drifted tail of timepoints.
 **Z-planes.** When the source is a dataset that has not been analysed and its images are Z-stacks, a **Z-planes**
 row lists one box per plane, numbered as you read them (1, 2, 3 …), all ticked. Unticking planes keeps only the ticked
 ones in the copy; each plane keeps its original number, so cutting a stack that was already cut again keeps the planes
-you see ticked. Untick every plane and Subset and Add to queue stay disabled, with "Tick at least one Z-plane." beside
-them. For a dataset that has been analysed the row only says why planes cannot be cut. For a source that is another
-queued job's output the row says how many planes it will hold is known only when that job runs; a queued Subset that
+you see ticked. For a source whose planes are listed, unticking every plane leaves Subset and Add to queue disabled, with
+"Tick at least one Z-plane." beside them (the message stays even if a folder field changes afterwards). For a dataset that has been analysed the row only says why planes cannot be cut. For a source that is another
+queued job's output the row says how many planes it will hold is known only when that job runs, and unticking every
+box there keeps every plane; a queued Subset that
 names planes its source does not hold is refused, naming them.
 
 Subsetting copies files rather than rebuilding them, so it runs at roughly

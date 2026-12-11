@@ -338,8 +338,10 @@ def write_bundle(
     checksums = _frame_checksums_of(stacks, well_timepoints, frame_checksums, fov)
     n_links = sum(1 for row in rows if row[5] is not None)
 
-    tifffile.imwrite(dest / NUCLEAR_FILE, nuclear)
-    tifffile.imwrite(dest / LABELS_FILE, labels)
+    # ``photometric`` is stated because tifffile stores a (3, H, W) or (4, H, W) array as ONE planar-RGB
+    # page otherwise, which a field of a three- or four-timepoint well would be.
+    tifffile.imwrite(dest / NUCLEAR_FILE, nuclear, photometric="minisblack")
+    tifffile.imwrite(dest / LABELS_FILE, labels, photometric="minisblack")
     (dest / LINKS_FILE).write_bytes(_links_text(rows).encode("utf-8"))
     write_json_atomic(
         dest / MANIFEST_FILE,

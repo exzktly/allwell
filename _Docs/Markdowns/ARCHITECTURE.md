@@ -18588,7 +18588,7 @@ warns and does not block. Neither editor changes the run's data: both write oper
 *Mask corrections*, above).
 
 - **The bundle.** `bundle_compute.write_bundle` writes `out/.aw_roundtrip/<WELL>_<fov>/`, a hidden working folder that no Datasets
-  tool carries and no fetch touches: `nuclear.tif` and `labels.tif` as `(T, Y, X)`, `links.csv` (`node_id,t,y,x,nucleus_id,parent_node_id`,
+  tool carries and no fetch touches: `nuclear.tif` and `labels.tif` as `(T, Y, X)` (`TYX` minisblack pages, one per timepoint, written with `photometric='minisblack'` so that a three- or four-timepoint field is not stored as one colour page), `links.csv` (`node_id,t,y,x,nucleus_id,parent_node_id`,
   drift removed, the effective links: every correction applied) and `bundle.json` (the well's timepoint tokens, each frame's checksum,
   the node-id base, and `track_op_ids` and `mask_op_ids`, the ids of the operations that applied when the field was sent). The
   `labels.tif` is the **effective** mask stack: `bundle_compute._effective_labels` passes every frame of the field through
@@ -23827,8 +23827,10 @@ Shape alone cannot tell a three-plane stack from a planar-RGB page — both are
 `(3, H, W)` — and `tifffile` itself writes a 3- or 4-plane array as one planar-RGB
 page unless `photometric='minisblack'` is passed, so the readers that decode a whole
 file (`load_2d_gray_with_ceiling`, Review's decoder) pass the first series' axes
-(`series[0].axes`); `pipeline/auto_threshold.py` still hands `first_2d_plane` an array
-and so keeps the shape rule. `S` among the axes is colour (moved last; an `S` longer
+(`series[0].axes`), and so does the auto-threshold pass
+(`pipeline.auto_threshold._read_one_plane`, which reads each member through
+`tifffile.TiffFile` and does not cast, so labels stay integer): a planar colour pair is
+a counted decode failure, not a sample at the red plane. `S` among the axes is colour (moved last; an `S` longer
 than 4 raises "Cannot tell a 3-plane stack from a color image. Re-convert this
 dataset."; one other axis longer than 1 — a multi-page colour file — contributes its
 first page), exactly one other axis longer than 1 (`Z`, `Q`, `I`, `C`, `T`) is a
@@ -27827,6 +27829,17 @@ not `tests/pytest.ini`. That matters: an ini under `tests/` is found by
 from the repo root (rootdir stays at the root), so markers, `filterwarnings`, and
 `testpaths` silently applied in one lane and not the other. A root config is
 discovered from either.
+
+`filterwarnings` ends with an entry that turns tifffile's *"are stored as RGB with
+separate component planes"* `DeprecationWarning` into an error. tifffile stores a
+`(3, H, W)` or `(4, H, W)` array, of any dtype, as one planar-RGB page unless
+`photometric` is passed, and `metadata={'axes': 'ZYX'}` does not prevent it; a reader
+that goes by the file's photometric then sees a colour image, not a stack. A writer
+of a stack therefore passes `photometric='minisblack'`, and a fixture that means a
+colour page passes `photometric='rgb'`; every ambiguous write a test reaches, in a
+fixture or in app code, fails with the call named. The check does not reach a
+pipeline a test runs in a subprocess. `tests/test_zstack_planar_colour.py` holds the
+entry itself and the readers that must refuse a planar colour page.
 
 ### 10.5 End-to-end segmentation tests (`tests/test_segmentation_e2e.py`)
 

@@ -25,7 +25,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
-from tifffile import imread
+from tifffile import TiffFile
 from skimage.filters import threshold_otsu
 
 from pipeline.io import first_2d_plane
@@ -270,6 +270,18 @@ def _index_input_frames(zf, reader: _SchemaReader, channels: set[str]):
     return frames
 
 
+def _read_one_plane(raw: bytes, name: str) -> np.ndarray:
+    """The one 2-D plane of a TIFF member, read through the file's own series axes.
+
+    The axes are what tell a planar-RGB page from a three-plane stack (both are
+    ``(3, H, W)``): a colour page raises :class:`pipeline.io.ColourImageError`
+    and a stack gives its first plane. Integer labels stay integer (no cast).
+    """
+    with TiffFile(io.BytesIO(raw)) as tif:
+        series = tif.series[0]
+        return first_2d_plane(series.asarray(), name, axes=series.axes)
+
+
 def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
                      attempted, decode_failed, cap, rng, log,
                      input_zf=None, input_frames=None) -> None:
@@ -294,15 +306,14 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
                 continue
             attempted[ch] += 1
             try:
-                labels_arr = imread(io.BytesIO(zf.read(label_name)))
-                fluor_arr = imread(io.BytesIO(fluor_zf.read(fluor_name)))
                 # Every image read here is reduced to the one plane the
-                # pipeline measures (pipeline.io.first_2d_plane): a multi-page
-                # stack gives its first page, a grey image exported as RGB its
-                # grey plane. Slicing the last axis instead cuts a (Z, H, W)
-                # array down to a (Z, H) strip. Integer labels stay integer.
-                labels_arr = first_2d_plane(labels_arr, label_name)
-                fluor_arr = first_2d_plane(fluor_arr, fluor_name)
+                # pipeline measures (pipeline.io.first_2d_plane) through the
+                # file's series axes: a multi-page stack gives its first page,
+                # a grey image exported as RGB its grey plane, and a colour
+                # page is refused (and counted below) rather than measured at
+                # its red plane. Integer labels stay integer.
+                labels_arr = _read_one_plane(zf.read(label_name), label_name)
+                fluor_arr = _read_one_plane(fluor_zf.read(fluor_name), fluor_name)
             except Exception as exc:
                 decode_failed[ch] += 1
                 log.debug("Auto-threshold: skipping %s / %s: %s",

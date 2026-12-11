@@ -455,15 +455,34 @@ def reduce_stack(stack, spec: ZSpec, *, focus_index: int | None = None) -> np.nd
 
 
 def best_focus_index(stack, planes: Sequence[int]) -> int:
-    """The plane of ``planes`` that is sharpest: the largest ``mean(sobel_x**2 + sobel_y**2) / var(plane)``.
+    """The plane of ``planes`` that is sharpest: the largest ``mean(sobel_x**2 + sobel_y**2) / mean(plane)**2``.
 
-    Gradient energy over image variance (the normalised Tenengrad of
-    ``pipeline/field_quality.py``'s module docstring) is unchanged by gain and by
-    a pedestal, so a plane that is merely brighter or blurrier-and-amplified does
-    not win. That docstring rejects it *between fields* because it moves with cell
-    count and nucleus size; between the planes of **one** field the cells are the
-    same cells, so neither confound exists and its defocus signal is what is
-    wanted. Computed in float64; a flat plane scores 0; ties go to the lowest index.
+    Gradient energy over squared mean intensity is unchanged by gain (scaling a plane
+    by a constant changes neither the numerator-to-denominator ratio nor which plane
+    wins), and unlike raw gradient energy it is not won by a plane that is merely
+    brighter or amplified.
+
+    Why not the other denominators. Dividing by the plane's *variance* (the
+    normalised Tenengrad of ``pipeline/field_quality.py``'s module docstring)
+    inflates the score of a dim plane whose variance is mostly noise: on the public
+    CHO stack it picked the near-empty last plane in 9 of 10 frames of sequence 01.
+    Subtracting a background estimate before taking the mean does the same on a
+    stack with a camera floor: every CHO plane sits on about 4-5 grey levels, so
+    subtracting a low percentile shrinks the dim plane's mean far more than the
+    bright plane's and its score rises. Measured on CHO sequences 01 and 02,
+    frames t000-t009, with plane 0 the sharpest by ``edge_focus``: this score picks
+    it in 20 of 20 frames, the variance score in 4 of 20, and the background-
+    subtracted ones in none.
+
+    Known limit: the score is not pedestal-invariant. On a stack with a large camera
+    offset, a single plane much brighter than its neighbours (a gain change between
+    planes) can win on its gradient energy, because the offset dominates the
+    denominator. Between the planes of one field the cells are the same cells, so
+    the cell-count confound that makes ``field_quality`` reject this family of
+    scores between fields does not arise.
+
+    Computed in float64; a plane that is flat or whose mean is not positive scores 0;
+    ties go to the lowest index.
     """
     from scipy import ndimage
 
@@ -475,12 +494,12 @@ def best_focus_index(stack, planes: Sequence[int]) -> int:
         if not 0 <= i < depth:
             raise ValueError(_not_in_stack(i, depth))
         p = _plane_of(stack, i).astype(np.float64)
-        var = float(p.var())
+        mean = float(p.mean())
         score = 0.0
-        if var > 0.0:
+        if mean > 0.0 and float(p.var()) > 0.0:
             gx = ndimage.sobel(p, axis=1)
             gy = ndimage.sobel(p, axis=0)
-            score = float(np.mean(gx * gx + gy * gy)) / var
+            score = float(np.mean(gx * gx + gy * gy)) / (mean * mean)
         if best_score is None or score > best_score:
             best_index, best_score = i, score
     assert best_index is not None

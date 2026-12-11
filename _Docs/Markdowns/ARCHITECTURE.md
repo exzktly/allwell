@@ -24385,13 +24385,19 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   time, so a source is never held whole; `plane`; `best_focus`, which returns the plane the
   caller chose with `best_focus_index` and recorded; no handling is plane 0, as the
   pipeline has always read it.
-- `best_focus_index(stack, planes)` maximises `mean(sobel_x**2 + sobel_y**2) / var(plane)`
-  in float64 (a flat plane scores 0, ties go to the lowest index). This is the normalised
-  Tenengrad that `pipeline/field_quality.py`'s docstring tables as unchanged by gain and
-  pedestal and rejects *between fields*, because it moves with cell count and nucleus
-  size. Between the planes of one field the cells are the same cells, so neither confound
-  exists and its defocus signal is what is wanted. `field_quality.edge_focus` is not
-  reused: it needs a nucleus mask and best focus is chosen before segmentation.
+- `best_focus_index(stack, planes)` maximises `mean(sobel_x**2 + sobel_y**2) / mean(plane)**2`
+  in float64 (a plane that is flat or whose mean is not positive scores 0, ties go to the
+  lowest index). The score is unchanged by gain. It is not divided by the plane's variance,
+  because that inflates a dim, noise-dominated plane (on the public CHO stack it picked the
+  near-empty plane in 9 of 10 frames), and no background is subtracted, because on a stack
+  with a camera floor that shrinks a dim plane's mean and inflates it the same way. Measured
+  on CHO sequences 01 and 02, frames t000-t009, it picks the plane `edge_focus` rates
+  sharpest in 20 of 20. Known limit: it is not pedestal-invariant, so on a large camera
+  offset a single plane much brighter than its neighbours can win. Between the planes of one
+  field the cells are the same cells, so the cell-count confound that makes
+  `pipeline/field_quality.py` reject normalised gradient scores between fields does not
+  arise. `field_quality.edge_focus` is not reused: it needs a nucleus mask and best focus is
+  chosen before segmentation.
 - `write_stack(path_or_buffer, stack, *, z_step_um)` writes a `ZYX` multi-page TIFF with
   `axes='ZYX'` in its metadata and always `photometric='minisblack'`, for the reason above.
   `MEMBER_COMPRESSION` is `None`: measured, a stored zip member's page is reached in

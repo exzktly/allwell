@@ -4529,7 +4529,7 @@ whether the latest run wrote it or an earlier one did; a record from before
 its well was last processed whole is not listed, and a run that finishes a well
 whole moves that well's old records to `errors/superseded/`), the run's
 field-quality flags, and each field of a **Best focus** Z-stack run whose sharpest plane was the first or last plane
-measured (*Best focus on the first plane (1 of 11). The stack may have missed focus.*). When one of those cannot answer — no completeness record,
+measured (*Best focus on the last plane (11 of 11). The stack may have missed focus.*, or, when a Z range or stride was set, *Best focus on the last plane measured (9 of 11). Focus may lie outside planes 3 to 9; try a wider range.*). When one of those cannot answer — no completeness record,
 a check that was turned off, a plate too partly measured to score — that is a
 row too, so an empty table really does mean nothing is known to be wrong. The
 completeness record names only the first few missing field groups per well; the

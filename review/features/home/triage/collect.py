@@ -400,14 +400,39 @@ def _field_quality_rows(ctx) -> list[TriageRow]:
     return rows
 
 
-def _focus_edge_rows(ctx) -> list[TriageRow]:
-    """One row per field whose best-focus plane was the first or last plane measured: the stack may have missed focus.
+def _focus_edge_detail(rec: dict, z: dict) -> str:
+    """The Problem text of one end-plane field, in plane *numbers*.
 
-    Read from the field-quality block's ``best_focus_edge`` (``pipeline.field_quality.focus_on_end_plane``), and worded
-    in plane *numbers* against the ``z`` block's ``planes_total``. The key is the field's identity alone.
+    The field's own depth (``z_planes``) and the run's range and stride rebuild the set of planes it considered
+    (``ZSpec.planes``), so a plate of mixed depths is worded per field and a narrowed range is named. When that set
+    cannot be rebuilt the text says "an end plane" and names neither end.
     """
     from pipeline.field_quality_record import FOCUS_PLANE_KEY
-    from pipeline.zstack import plane_number
+    from pipeline.zstack import ZSpec, plane_number
+
+    index, depth, rng = rec.get(FOCUS_PLANE_KEY), rec.get("z_planes"), z.get("range_index")
+    try:
+        considered = ZSpec(handling=z.get("handling"), plane_index=None,
+                           range_index=tuple(rng) if rng else None,
+                           step_every=z.get("step_every") or 1).planes(depth)
+    except (TypeError, ValueError):
+        considered = []
+    if not isinstance(index, int) or not considered or index not in (considered[0], considered[-1]):
+        return "Best focus on an end plane. The stack may have missed focus."
+    first = index == considered[0]
+    where = f"({plane_number(index)} of {depth})"
+    outside = considered[0] > 0 if first else considered[-1] < depth - 1
+    if outside:
+        return (f"Best focus on the {'first' if first else 'last'} plane measured {where}. Focus may lie outside "
+                f"planes {plane_number(considered[0])} to {plane_number(considered[-1])}; try a wider range.")
+    return f"Best focus on the {'first' if first else 'last'} plane {where}. The stack may have missed focus."
+
+
+def _focus_edge_rows(ctx) -> list[TriageRow]:
+    """One row per field whose best-focus plane was the first or last plane measured (``best_focus_edge``).
+
+    The key is the field's identity alone; the wording is :func:`_focus_edge_detail`'s.
+    """
     from review.data.field_quality_cache import field_quality_block, untrusted_wells
 
     block = field_quality_block(ctx)
@@ -415,7 +440,6 @@ def _focus_edge_rows(ctx) -> list[TriageRow]:
         return []
     info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
     z = info.get("z") if isinstance(info.get("z"), dict) else {}
-    total = z.get("planes_total")
     untrusted = set(untrusted_wells(ctx))
     rows = []
     for well_id, record in (block.get("wells") or {}).items():
@@ -423,19 +447,13 @@ def _focus_edge_rows(ctx) -> list[TriageRow]:
             if not isinstance(rec, dict) or rec.get("best_focus_edge") is not True:
                 continue
             well, fov, tp = field_key(rec.get("well") or well_id, rec.get("fov"), rec.get("timepoint"))
-            index = rec.get(FOCUS_PLANE_KEY)
-            first = isinstance(index, int) and isinstance(z.get("plane_indices"), list) \
-                and bool(z["plane_indices"]) and index == z["plane_indices"][0]
-            where = "the first plane" if first else "the last plane"
-            if isinstance(index, int) and isinstance(total, int):
-                where += f" ({plane_number(index)} of {total})"
             refusal = ("This well's FOV labels do not identify its fields, so no "
                        "single field can be excluded." if well in untrusted else "")
             rows.append(TriageRow(
                 key=_key(KIND_FOCUS_EDGE, well, fov, tp), kind=KIND_FOCUS_EDGE,
                 stage=STAGE_ACQUISITION, severity="warn", well=well, fov=fov,
                 timepoint=tp, can_exclude=not refusal, exclude_refusal=refusal,
-                detail=f"Best focus on {where}. The stack may have missed focus."))
+                detail=_focus_edge_detail(rec, z)))
     return rows
 
 

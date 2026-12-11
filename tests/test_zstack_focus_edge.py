@@ -17,6 +17,7 @@ import tifffile
 import process_microscopy as pm
 from pipeline.field_quality import FIELD_QUALITY_BLOCK, focus_on_end_plane, read_field_quality_block
 from pipeline.field_quality_record import summarize
+from pipeline.zstack import ZSpec
 from review.core.dataset_state import DatasetState
 from review.features.home.triage import collect as tc
 from tests._pipeline_plate import run_main, stubbed_segmenter  # noqa: F401 (fixture)
@@ -34,21 +35,33 @@ def test_the_edge_is_the_measured_set_s_ends():
     assert focus_on_end_plane(0, [0]) is None                 # a single plane has no end to land on
 
 
-def test_the_run_marks_an_end_plane_field(tmp_path, monkeypatch, stubbed_segmenter):
+def _run(tmp_path, monkeypatch, sharp_by_fov, depth, extra=()):
     plate = tmp_path / "plate"
     (plate / "in").mkdir(parents=True)
     with zipfile.ZipFile(plate / "in" / "C01.zip", "w") as zf:
-        for fov, sharp in (("F001", 0), ("F002", 2)):
+        for fov, sharp in sharp_by_fov.items():
             for channel in ("DAPI", "GFP"):
                 buf = io.BytesIO()
-                tifffile.imwrite(buf, _stack(sharp=sharp), photometric="minisblack")
+                tifffile.imwrite(buf, _stack(sharp=sharp, depth=depth), photometric="minisblack")
                 zf.writestr(f"exp_{channel}_C01_{fov}_0h.tif", buf.getvalue())
-    assert run_main(monkeypatch, plate, extra=("--z_handling", "best_focus")) == 0
+    assert run_main(monkeypatch, plate, extra=("--z_handling", "best_focus", *extra)) == 0
     fields = read_field_quality_block(plate / "out" / pm.PIPELINE_INFO_FILENAME)["wells"]["C01"]["fields"]
-    by_fov = {f["fov"]: f for f in fields}
-    assert {k: (v["best_focus_plane_index"], v.get("best_focus_edge")) for k, v in by_fov.items()} == {
-        "F001": (0, True), "F002": (2, False)}
-    assert DEPTH == 5
+    return {f["fov"]: (f["best_focus_plane_index"], f.get("best_focus_edge")) for f in fields}
+
+
+def test_the_run_marks_an_end_plane_field(tmp_path, monkeypatch, stubbed_segmenter):
+    assert _run(tmp_path, monkeypatch, {"F001": 0, "F002": 2}, DEPTH) == {"F001": (0, True), "F002": (2, False)}
+
+
+def test_the_run_judges_the_edge_against_the_range_and_stride_it_considered(tmp_path, monkeypatch, stubbed_segmenter):
+    # Planes 1, 3 and 5 of 7 are considered: plane 5 is an end of that set though not of the stack, plane 3 is its middle.
+    got = _run(tmp_path, monkeypatch, {"F001": 5, "F002": 3}, 7, extra=("--z_range_index", "1:6", "--z_step_every", "2"))
+    assert got == {"F001": (5, True), "F002": (3, False)}
+
+
+def test_a_range_alone_moves_the_edge_inward(tmp_path, monkeypatch, stubbed_segmenter):
+    got = _run(tmp_path, monkeypatch, {"F001": 2, "F002": 4}, 7, extra=("--z_range_index", "2:5"))
+    assert got == {"F001": (2, True), "F002": (4, False)}
 
 
 def _fields(*edges):
@@ -72,7 +85,7 @@ def test_the_summary_counts_end_plane_fields():
     assert summarize(partial).endswith("1 of 2 fields focused on an end plane.")
 
 
-def _ctx(tmp_path, fields, *, z=None, untrusted=()):
+def _ctx(tmp_path, fields, *, z=None):
     ds = DatasetState()
     ds.begin_load(tmp_path)
     ds.well_paths["A01"] = tmp_path / "measurements_A01.csv"
@@ -85,10 +98,22 @@ def _ctx(tmp_path, fields, *, z=None, untrusted=()):
                            features=SimpleNamespace(call=lambda *a, **k: True))
 
 
-def _edge_field(fov, index, planes=(0, 1, 2, 3, 4)):
+def _z(depth, range_index=None, step=None):
+    return {"handling": "best_focus", "planes_total": depth, "range_index": range_index, "step_every": step}
+
+
+def _edge_field(fov, index, depth=5, range_index=None, step=None):
     """A record as the run writes it: the flag comes from ``focus_on_end_plane``, as ``_load_image_group`` sets it."""
-    return {"fov": fov, "timepoint": "0", "best_focus_plane_index": index,
-            "best_focus_edge": focus_on_end_plane(index, list(planes))}
+    planes = ZSpec(handling="best_focus", range_index=range_index, step_every=step or 1).planes(depth)
+    return {"fov": fov, "timepoint": "0", "best_focus_plane_index": index, "z_planes": depth,
+            "best_focus_edge": focus_on_end_plane(index, planes)}
+
+
+def _details(tmp_path, fields, z=None):
+    return [(r.fov, r.detail) for r in tc.triage_rows(_ctx(tmp_path, fields, z=z)) if r.kind == tc.KIND_FOCUS_EDGE]
+
+
+WHOLE = "The stack may have missed focus."
 
 
 def test_triage_shows_an_end_plane_field(tmp_path):
@@ -96,23 +121,42 @@ def test_triage_shows_an_end_plane_field(tmp_path):
     rows = [r for r in tc.triage_rows(ctx) if r.kind == tc.KIND_FOCUS_EDGE]
     assert [(r.well, r.fov, r.severity, r.stage, r.can_exclude, r.key) for r in rows] == [
         ("A01", "1", "warn", tc.STAGE_ACQUISITION, True, "focus_end_plane|A01|1|0|")]
-    assert rows[0].detail == "Best focus on the first plane (1 of 5). The stack may have missed focus."
+    assert rows[0].detail == f"Best focus on the first plane (1 of 5). {WHOLE}"
 
 
 def test_triage_names_the_last_plane(tmp_path):
-    ctx = _ctx(tmp_path, [_edge_field("1", 4)])
-    rows = [r for r in tc.triage_rows(ctx) if r.kind == tc.KIND_FOCUS_EDGE]
-    assert [r.fov for r in rows] == ["1"], "a field focused on the last plane must get a row"
-    row = rows[0]
-    assert row.detail == "Best focus on the last plane (5 of 5). The stack may have missed focus."
+    assert _details(tmp_path, [_edge_field("1", 4)]) == [("1", f"Best focus on the last plane (5 of 5). {WHOLE}")]
 
 
-def test_a_strided_set_names_plane_numbers_not_indices(tmp_path):
-    z = {"handling": "best_focus", "planes_total": 11, "plane_indices": [2, 4, 6, 8]}
-    rows = [r for r in tc.triage_rows(_ctx(tmp_path, [_edge_field("1", 8, planes=(2, 4, 6, 8))], z=z))
-            if r.kind == tc.KIND_FOCUS_EDGE]
-    assert [r.fov for r in rows] == ["1"]
-    assert rows[0].detail == "Best focus on the last plane (9 of 11). The stack may have missed focus."
+def test_a_narrowed_range_names_the_first_plane_measured(tmp_path):
+    # planes 3..9 of 11: index 2 is the first measured plane, which is not index 0
+    got = _details(tmp_path, [_edge_field("1", 2, depth=11, range_index=(2, 8))], z=_z(11, [2, 8]))
+    assert got == [("1", "Best focus on the first plane measured (3 of 11). "
+                         "Focus may lie outside planes 3 to 9; try a wider range.")]
+
+
+def test_a_narrowed_range_names_the_last_plane_measured(tmp_path):
+    got = _details(tmp_path, [_edge_field("1", 8, depth=11, range_index=(2, 8))], z=_z(11, [2, 8]))
+    assert got == [("1", "Best focus on the last plane measured (9 of 11). "
+                         "Focus may lie outside planes 3 to 9; try a wider range.")]
+
+
+def test_a_strided_set_names_its_first_and_last_measured_planes(tmp_path):
+    got = _details(tmp_path, [_edge_field("1", 8, depth=11, range_index=(2, 8), step=2)], z=_z(11, [2, 8], 2))
+    assert got == [("1", "Best focus on the last plane measured (9 of 11). "
+                         "Focus may lie outside planes 3 to 9; try a wider range.")]
+
+
+def test_a_shallower_field_is_worded_with_its_own_depth(tmp_path):
+    # the plate's deepest field has 11 planes; this one has 5 and focused on its last
+    got = _details(tmp_path, [_edge_field("1", 4, depth=5)], z=_z(11))
+    assert got == [("1", f"Best focus on the last plane (5 of 5). {WHOLE}")]
+
+
+def test_an_unrebuildable_set_is_worded_neutrally(tmp_path):
+    rec = _edge_field("1", 4)
+    del rec["z_planes"]
+    assert _details(tmp_path, [rec]) == [("1", f"Best focus on an end plane. {WHOLE}")]
 
 
 def test_excluding_it_marks_it_excluded(tmp_path):

@@ -4730,10 +4730,15 @@ row gets a row of its own, with Reopen.
 
 **Best focus on an end plane is a row of its own** (`KIND_FOCUS_EDGE = "focus_end_plane"`, `_focus_edge_rows`):
 one per field whose field-quality record has `best_focus_edge` true, stage *acquisition*, severity *warn*,
-excludable under the same untrusted-well refusal as a flagged field. Its Problem text names the plane in plane
-*numbers* against the `z` block's `planes_total` (`Best focus on the first plane (1 of 11). The stack may have
-missed focus.`), and its key is built from the field's identity alone. `row_state` treats it like a flagged field,
-so an excluded field reads excluded, and `_exclusion_rows` does not add a second row for it.
+excludable under the same untrusted-well refusal as a flagged field, keyed on the field's identity alone. Its
+Problem text (`_focus_edge_detail`) is worded per field in plane *numbers*: the field's own `z_planes` and the `z`
+block's `range_index` and `step_every` rebuild the set it considered (`ZSpec.planes`), so a plate of mixed depths
+says `(5 of 5)` for a five-plane field whatever the deepest field holds. On the whole stack it reads `Best focus on
+the last plane (11 of 11). The stack may have missed focus.`; when the range or stride leaves planes unmeasured past
+that end it reads `Best focus on the last plane measured (9 of 11). Focus may lie outside planes 3 to 9; try a wider
+range.` (`first plane measured` at the other end, planes 3 to 9 being the first and last measured). When the set
+cannot be rebuilt it says `Best focus on an end plane.` and names neither end. `row_state` treats the kind like a
+flagged field, so an excluded field reads excluded, and `_exclusion_rows` does not add a second row for it.
 
 **What a row offers follows from where the problem arose.** A *processing* row
 (missing, failed, no CSV, never processed, a traceback) offers **Re-run wells**,

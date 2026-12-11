@@ -265,12 +265,19 @@ def test_an_incremental_run_over_a_csv_without_timepoint_hours_writes_it_for_eve
 
 
 def test_a_changed_setting_or_a_changed_record_recomputes_the_timepoint(tmp_path, monkeypatch, located_calls):
+    """A changed setting is in the reuse key: an incremental run under it is refused before anything is measured
+    (Z-stack tracker Q68, P12: a nanowell output is never topped up under other settings), and the run without
+    --incremental (Redo it) measures every timepoint again. A changed acquisition record, under the same settings,
+    re-measures only the timepoint whose record changed."""
     plate, record, _ = _two_timepoint_plate(tmp_path)
     out = _run_main(monkeypatch, plate, "--nanowell_format", "100um", "--fluor_tokens", "GFP")
     assert sorted(located_calls["measure"]) == ["0h", "24h"]
     located_calls["locate"].clear(), located_calls["measure"].clear()
-    _run_main(monkeypatch, plate, "--nanowell_format", "100um", "--incremental", "--nanowell_margin_um", "5")
-    assert sorted(located_calls["measure"]) == ["0h", "24h"]                    # the setting is in the reuse key
+    with pytest.raises(SystemExit) as refused:
+        _run_main(monkeypatch, plate, "--nanowell_format", "100um", "--incremental", "--nanowell_margin_um", "5")
+    assert refused.value.code == 2 and located_calls["measure"] == []           # the setting is in the reuse key
+    _run_main(monkeypatch, plate, "--nanowell_format", "100um", "--nanowell_margin_um", "5")
+    assert sorted(located_calls["measure"]) == ["0h", "24h"]                    # Redo it measures both again
     located_calls["locate"].clear(), located_calls["measure"].clear()
     for tile in record["tiles"]:                                                # a tile's recorded position moves
         if tile["timepoint"] == "0h" and tile["field"] == "F0":

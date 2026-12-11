@@ -1,7 +1,10 @@
-"""The two public archives are the ones the Z-stack tracker's section 4a describes (the public-data lane).
+"""The two public archives, and what the application's focus score does on the CHO stacks (the public-data lane).
 
-Everything here reads the archives with ``zipfile`` and ``tifffile`` directly, never the app's readers, so a
-failure means the dataset (or the cache) is not what the tracker says it is, and not that the app misread it.
+Two kinds of test live here. The archive checks read the archives with ``zipfile`` and ``tifffile`` directly, never
+the app's readers, so a failure means the dataset (or the cache) is not what the tracker's section 4a says it is.
+The best-focus test reads the same archive and then scores each frame with ``pipeline.zstack.best_focus_index``, so
+its failure means the score no longer picks the sharpest plane on real data (or the data changed): look at the
+score first when the archive checks still pass.
 Each test asks ``tests/_public_data.require`` for its archive: a cache hit touches no network, a miss fetches it
 once, and a refused fetch skips the test with the reason (or fails it under ``ALLWELL_PUBLIC_DATA_REQUIRED=1``).
 """

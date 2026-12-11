@@ -3,7 +3,7 @@
 The synthetic stack has the *shape* of the public CHO stack's problem: a sharp bright plane, defocused dimmer
 planes, and a last plane holding almost nothing, all on a camera floor of 5 grey levels, quantised to integers.
 It does not reproduce CHO's statistics (the real stack is checked, 19 of 20 frames, in
-``test_zstack_public_data.py``). On it, gradient energy over variance and gradient energy over mean squared
+the public-data lane's CHO test). On it, gradient energy over variance and gradient energy over mean squared
 (after the floor is removed) both pick the dim plane; the score under test picks the sharp one, and a smaller
 scale (sigma 1) picks the dim plane again, which is what the scale is for.
 """
@@ -89,3 +89,33 @@ def test_a_pedestal_on_the_sharpest_plane_alone_does_not_change_the_choice():
     lifted[0] += 300
     assert _winner(lifted, lambda p: ndimage.gaussian_laplace(p, 3).var() / p.mean() ** 2) != 0
     assert zstack.best_focus_index(lifted, ALL) == 0
+
+
+def _floorless_uint16() -> np.ndarray:
+    return np.clip(_stack() - 5, 0, None).astype(np.uint16)
+
+
+def test_the_phase_flag_reaches_the_score_through_the_loader(tmp_path):
+    """``load_2d_reduced(phase=True)`` must score with the phase rule: on this stack the two rules disagree
+    (phase picks the dim plane 4, fluorescence plane 0), so dropping ``phase=phase`` at the call fails it."""
+    import tifffile
+
+    from pipeline.io import load_2d_reduced
+    from pipeline.zstack import ZSpec
+
+    path = tmp_path / "bf.tif"
+    tifffile.imwrite(str(path), _floorless_uint16(), photometric="minisblack")
+    for handling in ("max", "best_focus"):
+        spec = ZSpec(handling=handling)
+        assert load_2d_reduced(path, spec, phase=True).plane_index == 4, handling
+    assert load_2d_reduced(path, ZSpec(handling="best_focus")).plane_index == 0  # fluorescence: the other rule
+
+
+def test_a_phase_plane_with_no_positive_mean_scores_zero():
+    """Gradient energy over mean squared is scale-free, so a negative-mean plane would tie a positive one of the
+    same sharpness; the guard is what stops a negative plane winning on a sharper pattern."""
+    sharp = _stack()[0] - 5
+    blurred = ndimage.gaussian_filter(sharp, 3.0)
+    stack = np.stack([blurred, -sharp])
+    assert stack[1].mean() < 0
+    assert zstack.best_focus_index(stack, [0, 1], phase=True) == 0

@@ -28,6 +28,8 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
+from pipeline import zstack
+
 # Re-exported: the timepoint naming lives in its own module so that a
 # header scan can import it without pulling numpy into the process, and
 # every existing importer of this one keeps working unchanged.
@@ -83,6 +85,10 @@ class ExplodeResult:
     #: complete is CLAUDE.md §7's cardinal failure, so this travels with the
     #: result rather than being logged once and forgotten.
     images_missing: dict = field(default_factory=dict)
+    #: Planes per stored member, the deepest channel's; 1 when every member is one 2-D plane.
+    z_planes: int = 1
+    #: ``{channel: planes}``, filled only when channels differ in depth (I3).
+    z_planes_by_channel: dict = field(default_factory=dict)
 
 
 def shortfall_summary(missing: dict) -> str:
@@ -318,6 +324,47 @@ def encode_tiff(plane: np.ndarray) -> bytes:
     """Encode a 2-D plane as a single-page TIFF in memory (no temp file)."""
     buf = io.BytesIO()
     tifffile.imwrite(buf, plane)
+    return buf.getvalue()
+
+
+#: The two answers a converter's Z choice can take once it is resolved: write every plane of
+#: each image as one multi-page member, or write the one max-projected plane.
+Z_IMPORT_CHOICES = ("kept", "max_projection")
+
+
+def resolve_z_import(z_import: str | None, size_z: int) -> str:
+    """The Z choice a conversion runs with, so the run marker always carries one.
+
+    ``None`` resolves to ``"kept"`` whatever the depth: a source of one plane writes the
+    same bytes either way, and a stacked source keeps its planes by default. Resolving
+    before the marker is written is what makes a marker of a stacked source carry the key
+    (``convert_marker.OMITTED_AT`` leaves it out only at the legacy values).
+    """
+    del size_z  # the same answer at every depth; kept in the signature for the callers' sake
+    if z_import is None:
+        return "kept"
+    if z_import not in Z_IMPORT_CHOICES:
+        raise ValueError(
+            f"Unknown Z choice {z_import!r}; expected one of {', '.join(Z_IMPORT_CHOICES)}.")
+    return z_import
+
+
+def encode_stack(stack: np.ndarray, *, z_step_um: float | None = None,
+                 plane_indices: list[int] | None = None) -> bytes:
+    """Encode a stack member in memory: the sibling of :func:`encode_tiff` for ``ZYX``.
+
+    A 2-D array, or a 3-D array of one plane with no metadata asked for, returns the bytes
+    :func:`encode_tiff` writes for that plane, so a projected or 2-D conversion's archives
+    do not change by one byte (the done-marker top-up and Validate's size comparison read
+    them). Anything deeper goes through ``pipeline.zstack.write_stack``.
+    """
+    arr = np.asarray(stack)
+    if arr.ndim == 3 and arr.shape[0] == 1 and z_step_um is None and plane_indices is None:
+        return encode_tiff(arr[0])
+    if arr.ndim == 2:
+        return encode_tiff(arr)
+    buf = io.BytesIO()
+    zstack.write_stack(buf, arr, z_step_um=z_step_um, plane_indices=plane_indices)
     return buf.getvalue()
 
 

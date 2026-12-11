@@ -449,23 +449,35 @@ def best_focus_index(stack, planes: Sequence[int]) -> int:
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def write_stack(path_or_buffer, stack: np.ndarray, *, z_step_um: float | None) -> None:
+def write_stack(path_or_buffer, stack: np.ndarray, *, z_step_um: float | None,
+                plane_indices: Sequence[int] | None = None) -> None:
     """Write ``stack`` (``ZYX``) as a multi-page TIFF, one page per plane, with ``axes='ZYX'`` in its metadata.
 
     ``photometric='minisblack'`` is not optional: tifffile stores a ``(3, H, W)`` or
     ``(4, H, W)`` array as one planar-RGB page by default, and metadata naming the
     axes ``ZYX`` does not stop it, which produces exactly the file this module
     refuses to read.
+
+    ``plane_indices``, when given, are the original (0-based) indices of the planes the
+    stack holds, one per plane, written into the metadata beside ``z_step_um`` so a stack
+    that has been cut still says which planes it kept. It is only recorded here; reading
+    it back is a later row's.
     """
     arr = np.asarray(stack)
     if arr.ndim != 3:
         raise ValueError(f"write_stack writes a ZYX stack; got an array of shape {arr.shape}.")
     if isinstance(path_or_buffer, Path):
         path_or_buffer = str(path_or_buffer)
+    if plane_indices is not None and len(plane_indices) != arr.shape[0]:
+        raise ValueError(
+            f"write_stack was given {len(plane_indices)} plane indices for {arr.shape[0]} planes.")
+    metadata: dict = {"axes": "ZYX", "z_step_um": z_step_um}
+    if plane_indices is not None:
+        metadata["plane_indices"] = [int(i) for i in plane_indices]
     tifffile.imwrite(
         path_or_buffer,
         arr,
         photometric="minisblack",
-        metadata={"axes": "ZYX", "z_step_um": z_step_um},
+        metadata=metadata,
         compression=MEMBER_COMPRESSION,
     )

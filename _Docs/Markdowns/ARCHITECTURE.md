@@ -1932,7 +1932,9 @@ allwell/
 │   │                              (Image, TheT), units honoured, for that record
 │   ├── explode_common.py       ← what all three exploders do identically: the
 │   │                              member-name set, the resume check over it, the
-│   │                              worker split and count, the in-memory TIFF encode,
+│   │                              worker split and count, the in-memory TIFF encode
+│   │                              (`encode_tiff` for a plane, `encode_stack` for a Z
+│   │                              stack member), the Z choice (`resolve_z_import`),
 │   │                              the cancellation, and the timepoint stride
 │   ├── scan_cache.py           ← a plate's parsed headers, written to the user's
 │   │                              cache directory and keyed on each file's size
@@ -10953,7 +10955,12 @@ they produce: the same member names, the same atomic per-well archive, the same
 rule for deciding whether a well an interrupted run left behind is finished, the
 same worker-count policy and strided well split, the same in-memory TIFF encode,
 the same elapsed-hour timepoint naming and stride, the same `ExplodeResult` and
-the same `ExplodeCancelled`. `OmeExplodeCancelled` and `Nd2ExplodeCancelled`
+the same `ExplodeCancelled`. A Z stack member is written by `encode_stack`, which
+is byte-identical to `encode_tiff` for one plane (so a projected or 2-D
+conversion's archives do not change) and goes through `pipeline.zstack.write_stack`
+for more; `resolve_z_import(z_import, size_z)` turns an unset Z choice into
+`"kept"` before the run marker is written, and `ExplodeResult` carries the plane
+count (`z_planes`, `z_planes_by_channel`). `OmeExplodeCancelled` and `Nd2ExplodeCancelled`
 are that exception itself rather than subclasses — they stop for the same
 reason and a caller catching one means to catch the others — kept under their
 own names because those are the names `datasets.ome_import` and
@@ -12172,9 +12179,16 @@ different archives for the same well, and `well_is_complete` tests `issubset`
 holding timepoints its neighbours lack. It is in each converter's
 `_MAPPING_FIELDS` and in `tests/test_reuse_is_keyed_completely.py`'s roster for
 the same reason the stride is. `convert_marker.mapping_signature` writes it
-**only when set** (`OMITTED_WHEN_EMPTY`): a marker left before the field
-existed has no such key, and writing the empty default would refuse every
-top-up of such a folder although nothing about its settings differs.
+**only when it differs from what a marker without the key meant**
+(`OMITTED_AT`, a map from field name to the values it is left out at): a marker
+left before the field existed has no such key, and writing the old meaning would
+refuse every top-up of such a folder although nothing about its settings
+differs. The values are what the absent key meant, which is not always empty:
+`timepoint_subset` is left out at `()`, and the Z choice `z_import` at `None`
+and `"max_projection"`, because every marker written before stacks could be kept
+describes a run that projected. It is deliberately not left out at the new
+default `"kept"`: a run that keeps stacks writes different archives under the
+same filenames, so it must decline to resume a projected one.
 
 The picker is `datasets/core/timepoint_picker.TimepointPicker`, a
 `widgets.multi_select.MultiSelectButton` beside each page's stride box: a button
@@ -20499,7 +20513,7 @@ deletable:
 | `datasets/core/well_block.py` | `block_shift_well_map` / `WellBlockError` — move a set of wells as one rigid block so its top-left corner lands on a given well, refusing a shift off the 96-well plate. Merge plates' "place dataset 2 starting at well" and the Job Queue's projection of a queued Merge both use it; `merge_plates_compute.block_shift_well_map` wraps it to raise `MergePlatesError`. |
 | `datasets/core/pending_inputs.py` | `apply_pending` / `any_pending` / `RUN_WAITS` — the page side of an input a queued job has still to write (see *Pending inputs* under the Job Queue). |
 | `datasets/core/concurrency.py` | `pick_workers(workers, n_units)` — the shared worker-thread-count heuristic (0 = auto, capped at 8 and at the CPU count) every tool below uses for its per-well `ThreadPoolExecutor`. It **re-exports** `pipeline.explode_common.pick_workers` rather than defining it: the exploders take it from there, and this module used to hold a second implementation of the same three lines under a comment saying it mirrored the first — which is a heuristic that will be tuned in one place and not the other. |
-| `datasets/core/convert_marker.py` | The resume marker the three **packed-file converters** share (Convert OME-TIFF, Convert CZI, Convert ND2) — `mapping_signature`, the marker read/write/clear trio, `converted_wells`, `ResumeState`, `resume_state` and `destination_problem`. It is a different question from `dataset_paths.make_dataset_api`'s, which the copy tools use: theirs is "did I leave leftovers here?", answerable from the presence of a file and cleared by rebuilding. This one is "may I carry on from what is here?", which is a question about **settings** — two different mappings of one source write *identical* filenames, so nothing on disk distinguishes an `A01.zip` made from scene 0 from one made from scene 7, and only a marker recording the mapping can tell a run that may finish another's work from one that must refuse. Each converter passes its own marker filename (a folder carrying *another* converter's leftovers is not a resume either) and its own list of mapping fields; the signature also carries the source's resolved path, size and mtime, so a file replaced at the same name — a re-export, a restore, the next plate saved over the last — is a different source. `workers` is deliberately not a mapping field: it changes how fast the conversion goes and nothing about what it writes, so refusing a resume over it would refuse one that was safe. A field in `OMITTED_WHEN_EMPTY` (`timepoint_subset`) is written only when set, so markers left before it existed still match a run that leaves it empty (§6.2c). |
+| `datasets/core/convert_marker.py` | The resume marker the three **packed-file converters** share (Convert OME-TIFF, Convert CZI, Convert ND2) — `mapping_signature`, the marker read/write/clear trio, `converted_wells`, `ResumeState`, `resume_state` and `destination_problem`. It is a different question from `dataset_paths.make_dataset_api`'s, which the copy tools use: theirs is "did I leave leftovers here?", answerable from the presence of a file and cleared by rebuilding. This one is "may I carry on from what is here?", which is a question about **settings** — two different mappings of one source write *identical* filenames, so nothing on disk distinguishes an `A01.zip` made from scene 0 from one made from scene 7, and only a marker recording the mapping can tell a run that may finish another's work from one that must refuse. Each converter passes its own marker filename (a folder carrying *another* converter's leftovers is not a resume either) and its own list of mapping fields; the signature also carries the source's resolved path, size and mtime, so a file replaced at the same name — a re-export, a restore, the next plate saved over the last — is a different source. `workers` is deliberately not a mapping field: it changes how fast the conversion goes and nothing about what it writes, so refusing a resume over it would refuse one that was safe. A field in `OMITTED_AT` is left out of the signature at the values a marker without it meant (`timepoint_subset` at empty, `z_import` at `None` and `"max_projection"`), so markers left before it existed still match a run that leaves it there (§6.2c). |
 | `datasets/core/timepoint_picker.py` | `TimepointPicker` — the three converters' *Timepoints* picker: a `MultiSelectButton` of the source's own timepoint tokens whose `subset()` is `()` with everything ticked, `None` with nothing, and otherwise the ticked tokens; a restored token the source lacks stays listed as missing (§6.2c). |
 | `datasets/core/raw_dataset.py` | Qt-free reading of a *raw* dataset, shared by Concatenate and Subset (`in/` present, `out/` missing or holding only OS debris such as `.DS_Store`, judged by `datasets.core.member_names.is_os_junk_member`): `is_raw_dataset`, `raw_paths`, `unusable_reason` (each page's source-field hint, naming the asking tool in its closing sentence, and Concatenate `open_pair`'s first refusal: why a folder is neither an analysed nor a raw dataset — not there, loose images never converted, no `in/`, or an `out/` with files but no `pipeline_info.json` — each naming what to do), and Concatenate's `raw_info`, which infers the filename schema from the archives' member names (`util/schema_infer`) and returns a sidecar-shaped dict **only when the inference is confident and has a timepoint slot** — a guessed schema would shift the wrong filename field. `check_raw_compatible` compares separator and schema fields (`RAW_COMPAT_KEYS`) where analysed datasets compare the full sidecar. |
 | `datasets/core/nanowell_rim.py` | `step_against_roster` / `MIN_CRESCENT` / `site_address` — read a lattice step off a nanowell timepoint's rim from its sites table: the one way a step shows in tables that have rows only at the roster's addresses. Not proof (a bubble or glare over one side reads the same), so Validate's relabel moves only a timepoint the run flagged by it and Concatenate's link sets a timepoint aside for Analyze on it (§6.2i, §6b). Qt-free. |

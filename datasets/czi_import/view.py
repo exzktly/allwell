@@ -695,8 +695,9 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # (or widened folder) would resolve the Z choice against the wrong depth.
         if self._czi_set is not None and self._scan_key == self._scan_key_now():
             params = resolved_params(params, self._czi_set)
-        else:
-            # The row was offered for the previous source: its choice says nothing about this one until the scan lands.
+        elif self._scan_key is None or self._scan_key[:2] != (src, self.use_folder()):
+            # The row was offered for the previous source and the page has not yet started on this one: its choice
+            # says nothing about this one. (Once the scan of this source is under way a queued job's own choice stands.)
             params = replace(params, z_import=None)
         return destination_problem(root, src, params)
 

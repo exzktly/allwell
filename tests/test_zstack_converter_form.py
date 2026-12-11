@@ -223,13 +223,20 @@ def test_locked_while_converting(fmt, tmp_path):
     assert page._z_import_cb.isEnabled()
 
 
-def test_a_split_set_of_different_depth_is_refused_by_the_page_and_joined_by_the_choice_it_names(qapp, tmp_path):
+@pytest.mark.parametrize("depths, range_phrase, refused", [
+    ((4, 3), "3 to 4 Z-planes", "GFP 4 against GFP 3"),
+    # The flat file first: the first file alone says "no stack", and the row, the refusal's way out and the cost
+    # sentence all have to come from the whole set.
+    ((1, 4), "1 to 4 Z-planes", "GFP 1 against GFP 4"),
+])
+def test_a_split_set_of_different_depth_is_refused_by_the_page_and_joined_by_the_choice_it_names(
+        qapp, tmp_path, depths, range_phrase, refused):
     """Convert CZI: the refusal names the control as the page shows it, and choosing it reads the files again."""
     from datasets.czi_import.controller import CziImportController
 
     folder = tmp_path / "depths"
     folder.mkdir()
-    for name, well, depth in (("a_A01.czi", "A01", 4), ("b_A02.czi", "A02", 3)):
+    for name, well, depth in (("a_A01.czi", "A01", depths[0]), ("b_A02.czi", "A02", depths[1])):
         write_czi(folder / name, plate_tiles(wells=1, fovs=1, timepoints=1, channels=1, z=depth),
                   xml=plate_metadata_xml(scene_wells={0: well}, channels=["GFP"]))
     ctrl = CziImportController(on_open_in_analyze=lambda *_a: None, on_add_to_queue=lambda *_a: None)
@@ -239,7 +246,7 @@ def test_a_split_set_of_different_depth_is_refused_by_the_page_and_joined_by_the
         page.set_destination_path(str(tmp_path / "dest"))
         _settle(page)
         refusal = page._verdict.text()
-        assert "disagree about the number of Z-planes per channel: GFP 4 against GFP 3" in refusal, refusal
+        assert f"disagree about the number of Z-planes per channel: {refused}" in refusal, refusal
         # The row is offered although the read was refused: it is where the way out is.
         assert _offered(page) == (True, True)
         assert page._z_label.text() == "Z stacks"
@@ -250,11 +257,97 @@ def test_a_split_set_of_different_depth_is_refused_by_the_page_and_joined_by_the
         _choose(page, "max_projection")
         joined = page._verdict.text()
         assert "disagree" not in joined, joined
-        assert joined.endswith("4 Z-planes, max projection"), joined
+        assert joined.endswith(f"{range_phrase}, max projection"), joined
+        assert f"{range_phrase} max-projected" in page._readout.text(), page._readout.text()
         assert page._run_btn.isEnabled()
 
         _choose(page, "kept")
         assert "disagree about the number of Z-planes per channel" in page._verdict.text()
+    finally:
+        ctrl.shutdown()
+        ctrl.page.deleteLater()
+
+
+# ── the guards on the page's own state ───────────────────────────────────────
+
+def _interrupted_kept_folder(fmt, src, dest):
+    """*dest* holding one well of the stacked *src*, with the run marker a kept (resolved) run writes."""
+    import json
+
+    from datasets.core import convert_marker as marker
+
+    if fmt.name == "nd2":
+        from datasets.nd2_import import apply
+        from datasets.nd2_import.nd2_import_compute import (
+            _MAPPING_FIELDS, IN_PROGRESS_MARKER, ConversionParams, resolved_params)
+        from pipeline.nd2_read import read_nd2_layout
+
+        apply.convert(src, dest, ConversionParams())
+        sig = marker.mapping_signature(src, resolved_params(ConversionParams(), read_nd2_layout(src)), _MAPPING_FIELDS)
+    else:
+        from datasets.czi_import import apply
+        from datasets.czi_import.czi_import_compute import (
+            IN_PROGRESS_MARKER, ConversionParams, _signature, resolved_params)
+        from pipeline.czi_set import read_czi_set
+
+        apply.convert(src, dest, ConversionParams())
+        sig = _signature(src, resolved_params(ConversionParams(), read_czi_set(src)))
+    (dest / "in" / "A02.zip").unlink()
+    (dest / marker.DONE_MARKER).unlink()
+    (dest / IN_PROGRESS_MARKER).write_text(json.dumps(sig))
+    assert sig["z_import"] == "kept"
+
+
+def test_a_queued_job_is_judged_by_its_own_choice_before_the_scan_lands(fmt, tmp_path):
+    """A kept job shown against its own kept in-progress marker is a resume, not a refusal, while its scan is
+    still on its worker thread (``start_from_queue`` shows a job and launches it back to back)."""
+    if fmt.name == "ome":
+        pytest.skip("the OME page reads its file synchronously")
+    src = fmt.make(tmp_path, 3)
+    dest = tmp_path / "dest_job"
+    _interrupted_kept_folder(fmt, src, dest)
+    first = fmt.build()
+    first.page.set_source_path(str(src))
+    _settle(first.page)
+    spec = first.collect_spec()
+    spec["destination"] = str(dest)
+    assert spec["params"]["z_import"] == "kept"
+
+    fresh = fmt.build()
+    fresh.show_job(spec)
+    assert fresh.page.is_scanning(), "the scan landed before the check: the test measures nothing"
+    shown = fresh.page._dest_rule(str(dest))
+    assert shown == "", f"a queued kept job against its own kept marker is refused before its scan lands: {shown!r}"
+
+
+def test_the_previous_files_choice_does_not_travel_to_the_next_file(fmt, tmp_path):
+    """Chosen on one file, then a second is picked and a job is queued before its scan lands: the job carries no
+    Z choice, since the second file may hold no stack (the choice stands on the form, not in the job)."""
+    if fmt.name == "ome":
+        pytest.skip("the OME page reads its file synchronously and derives the offer on every refresh")
+    page = _open(fmt, tmp_path, DEPTH)
+    _choose(page.page, "max_projection")
+    assert page.collect_spec()["params"]["z_import"] == "max_projection"
+    page.page.set_source_path(str(fmt.make(tmp_path, 1)))
+    assert page.page.is_scanning(), "the scan landed before the check: the test measures nothing"
+    assert page.collect_spec()["params"]["z_import"] is None
+    assert page.page._state.z_import == "max_projection", "the stored choice persists across sources"
+    _settle(page.page)
+    assert page.collect_spec()["params"]["z_import"] is None
+
+
+def test_a_job_shown_before_its_file_can_be_read_keeps_its_choice(qapp, tmp_path):
+    """OME: the file is not there to read (yet), so nothing can say whether it holds a stack; the job's own
+    choice stands."""
+    from datasets.ome_import.controller import OmeImportController
+
+    ctrl = OmeImportController(on_open_in_analyze=lambda *_a: None, on_add_to_queue=lambda *_a: None)
+    try:
+        spec = {"source": str(tmp_path / "not_yet_here.ome.tif"), "destination": str(tmp_path / "dest"),
+                "params": {"grid_rows": 1, "grid_cols": 2, "z_import": "max_projection"}}
+        ctrl.show_job(spec)
+        assert ctrl.page.params().z_import == "max_projection"
+        assert ctrl.collect_spec()["params"]["z_import"] == "max_projection"
     finally:
         ctrl.shutdown()
         ctrl.page.deleteLater()

@@ -197,9 +197,10 @@ class ConversionPlan:
     #: lets the readout say so rather than describe the plate by its biggest
     #: well and leave it there.
     field_counts: list[int] = field(default_factory=list)
-    #: Planes in the deepest channel's stacks, and the Z choice (resolved) the run will make with them: what the
+    #: Planes in the deepest (and shallowest) file's stacks, and the Z choice (resolved) the run will make with them: what the
     #: readout's cost sentence is made from. ``z_planes`` of 0 or 1 says nothing.
     z_planes: int = 0
+    z_planes_shallowest: int = 0
     z_import: str | None = None
 
     @property
@@ -247,7 +248,7 @@ class ConversionPlan:
         fov_phrase = (f"{self.fovs_per_well} FOV(s)" if not uneven
                       else f"up to {self.fovs_per_well} FOV(s)")
         tail = f" {uneven}" if uneven else ""
-        z_phrase = z_cost_phrase(self.z_planes, self.z_import)
+        z_phrase = z_cost_phrase(self.z_planes, self.z_import, shallowest=self.z_planes_shallowest)
         z_tail = f" {z_phrase}" if z_phrase else ""
         return (
             f"{wells_phrase} ({source}){held} × "
@@ -537,6 +538,8 @@ def plan_conversion(source: CziSet, params: ConversionParams) -> ConversionPlan:
                               params.timepoint_subset)
     except ValueError as exc:
         raise CziImportError(str(exc), source_timepoint_tokens=source.timepoint_tokens) from exc
+    # Every file's depth, not the first file's: a split set can join files of different depth when projected.
+    depths = [lay.size_z for lay in source.layouts] or [source.layout.size_z]
     return ConversionPlan(
         n_scenes=source.n_scenes,
         field_counts=[len(block) for block in well_map.positions],
@@ -552,8 +555,9 @@ def plan_conversion(source: CziSet, params: ConversionParams) -> ConversionPlan:
         channels=list(source.layout.channel_names),
         selected_wells=selected_labels,
         from_file=well_map.from_file,
-        z_planes=source.layout.size_z,
-        z_import=resolve_z_import(params.z_import, source.layout.size_z),
+        z_planes=max(depths),
+        z_planes_shallowest=min(depths),
+        z_import=resolve_z_import(params.z_import, max(depths)),
     )
 
 

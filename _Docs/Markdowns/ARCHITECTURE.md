@@ -10578,7 +10578,7 @@ and joined when projected: choosing between the two reads the files again, and t
 control ("…or set Z stacks to Max projection only."). The readout states the cost before Convert is pressed:
 `ConversionPlan.z_planes` and `z_import` (resolved) feed `explode_common.z_cost_phrase`, which ends each plan's
 summary with `11 Z-planes, kept · about 11× the size` or `11 Z-planes, max projection` (`3 to 5 Z-planes, …` when
-OME positions differ in depth), and says nothing for a source of one plane. The choice reaches a job through
+OME positions or the files of a CZI set differ in depth; a CZI set is read over every file, not the first), and says nothing when no file holds a stack. The choice reaches a job through
 `ConversionParams.z_import`, which `asdict` carries into the job spec; `services/job_recipes.DROPPED` does not list
 it, so a saved recipe keeps it.
 

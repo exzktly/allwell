@@ -372,6 +372,7 @@ PUBLIC_DATA_FILES: dict[str, str] = {
 #: the bootstrap and the Remotes dialogs. ``scripts/test.sh --remote``.
 REMOTE_FILES: dict[str, str] = {
     "test_zstack_incremental_refusal_remote.py": "An incremental remote run, or one the app made incremental by recovery, never adds to a well measured here with other settings (tracker row P12)",
+    "test_zstack_remote.py": "A remote run carries the Z options: the argv digest, the post-batch threshold pass's whitelist, the batch argv, the upload estimate, and the incremental refusal's page-0 key (tracker row P6)",
     "test_zstack_remote_channel_slot.py": "Remote staging keeps a member by the schema's channel slot",
     "test_track_launch.py": "The pipeline starts the tracking step for each finished well, and the flags reach it through the remote command (tracker D1)",
     "test_track_remote_fetch.py": "A tracked remote run's tracking files are fetched with the well, retried at the end of the run and deleted with it (tracker D5)",

@@ -16938,6 +16938,14 @@ with a positive intensity as ON, which is how the channel is neutralised.
 `_apply_thresholds_to_pipeline_info` never overwrites a value already in the
 sidecar, so all of this is a default the user can override — including the zero.
 
+After a batched remote run the pass is given its arguments by
+`remote_process._auto_threshold_args_from_argv`, which rebuilds the parsed
+namespace from the argv the GUI built. Besides the channel, schema and control-well
+flags it carries the four Z options (`z_handling`, `z_plane_index`,
+`z_range_index`, `z_step_every`, each `None` when absent), so a referenced phase
+channel is read on the plane the host measured rather than at page 0
+(`tests/test_zstack_remote.py`).
+
 The control-well mode reads the per-well CSVs the run has just written, not the
 `*_out.zip` images: those CSV values are exactly what the Cell Gating tab plots,
 so a pipeline-chosen threshold lands where the user will later see it on the CDF.
@@ -18168,7 +18176,7 @@ and `--track_interval_min`, skipping only `--track_python`.) That is also why ti
 many already-analysed wells will not be tracked and that *Redo it* re-runs them
 (`services.remote_finished_wells.tracking_skip_note` and `untracked_finished_wells`). A resume that the app would make
 incremental is run by whole wells instead when tracking is on (`analyze.run_spec._tracked_remote_resume_by_well`), and
-`services.remote_run_state.refuse_remote_tracked_incremental` refuses what still reaches the remote runner. A third refusal of the same kind, `refuse_remote_mixed_incremental`, is asked before anything is staged whenever the run is incremental, whether the user chose it or `_recover_remote_outputs` made it so by downloading wells an earlier attempt finished: the host never sees `--incremental` and the client's split takes a well's finished groups whatever settings they were made under, so the rows the host computed would be merged beside rows measured the earlier way. It compares the local output's per-well records with the key `finished_here` uses (the host's extras, `--no_auto_threshold` either way) and ends the run with the sentence of `pipeline.settings_record.mixed_incremental_refusal`; a run made incremental by recovery gets its own sentence, which says it is finishing one that stopped. The launch command is
+`services.remote_run_state.refuse_remote_tracked_incremental` refuses what still reaches the remote runner. A third refusal of the same kind, `refuse_remote_mixed_incremental`, is asked before anything is staged whenever the run is incremental, whether the user chose it or `_recover_remote_outputs` made it so by downloading wells an earlier attempt finished: the host never sees `--incremental` and the client's split takes a well's finished groups whatever settings they were made under, so the rows the host computed would be merged beside rows measured the earlier way. It compares the local output's per-well records with the key `finished_here` uses (the host's extras, `--no_auto_threshold` either way) and ends the run with the sentence of `pipeline.settings_record.mixed_incremental_refusal`; it accepts the page-0 key (`remote_finished_wells._page0_key_either_way`) in exactly the cases the local refusal does — a Z handling is set and `settings_record.input_holds_no_stack` says the first image of the first well archive holds one plane, the question both sides ask — so a remote incremental run from page-0 output onto single pages proceeds and onto stacks is refused (`tests/test_zstack_remote.py` runs one scenario both ways); a run made incremental by recovery gets its own sentence, which says it is finishing one that stopped. The launch command is
 close to the length limit of an ssh command line, so a batched run's composed command is written to `<run directory>/launch.sh`
 over one ssh and launched by a short command that checks its `cksum` and sources it (`services/remote_launch_script.py`; the file
 is read only on the login node and is removed with the run directory). `ProgressTracker` (`services/pipeline_runner.py`,

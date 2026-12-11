@@ -15,7 +15,7 @@ from pipeline.ome_explode import (  # noqa: E402
     OmeExplodeCancelled,
     OmeLayout,
     _missing_companion_files,
-    _packed_plane,
+    _series_plane,
     explode_ome_tiff,
     read_ome_layout,
 )
@@ -129,7 +129,7 @@ def test_explode_max_projects_z(tmp_path):
     out = tmp_path / "in"
     explode_ome_tiff(
         p, out, grid_rows=2, grid_cols=2, origin_well="A01",
-        direction="row", experiment="exp",
+        direction="row", experiment="exp", z_import="max_projection",
     )
     # Position 0 → well A01. base(0, 0, 0) = 0, so max over Z=3 planes is 0+2 = 2.
     assert int(_read(out, "A01", "exp_DAPI_A01_f0_t0.tif").max()) == 2
@@ -616,7 +616,7 @@ def test_missing_companion_files_are_named(tmp_path):
     assert "same folder" in report
 
 
-def test_packed_plane_states_which_plane_is_missing(tmp_path):
+def test_a_series_plane_states_which_plane_is_missing(tmp_path):
     """The per-plane guard behind the pre-flight check: a stated failure, not
     ``AttributeError: 'NoneType' object has no attribute 'asarray'``."""
 
@@ -625,7 +625,7 @@ def test_packed_plane_states_which_plane_is_missing(tmp_path):
         pages = [object(), None, object(), object()]
 
     with pytest.raises(ValueError) as exc:
-        _packed_plane(_Series(), "TYX", 1, 0)
+        _series_plane(_Series(), "TYX", 1, 0)
     assert "frame 1" in str(exc.value)
     assert "no image data" in str(exc.value)
 

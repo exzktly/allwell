@@ -57,6 +57,7 @@ _TOKEN_SPLIT_RE = re.compile(r"[_.\-]")
 
 _TP_RE = re.compile(r"(?i)^t\d+$")
 _FOV_RE = re.compile(r"(?i)^f\d+$")
+_Z_RE = re.compile(r"(?i)^z\d+$")
 _HAS_ALPHA_RE = re.compile(r"[A-Za-z]")
 _BARE_NUM_RE = re.compile(r"^\d+$")
 
@@ -84,6 +85,11 @@ class InferredSchema:
     #: file by its well token, so a name whose well does not parse lands in no
     #: archive. See :meth:`shortfall`.
     well_misses: int = 0
+    #: The 0-based position that reads as a Z-plane (``z00``, ``z01``, ...), or ``None``. The guess labels its field
+    #: ``z`` and never offers it as the channel.
+    z_slot: int | None = None
+    #: The distinct Z-plane tokens of that position, in natural order (``z2`` before ``z10``).
+    z_tokens: tuple[str, ...] = ()
 
     @property
     def schema_str(self) -> str:
@@ -113,9 +119,14 @@ class InferredSchema:
             return f"{head} No filenames were sampled."
         if self.matched == self.sampled:
             n = self.sampled
-            return (f"{head} All {n:,} filename{'' if n == 1 else 's'} sampled "
+            body = (f"{head} All {n:,} filename{'' if n == 1 else 's'} sampled "
                     f"matched.")
-        return f"{head} Matched {self.matched:,} of {self.sampled:,} sampled."
+        else:
+            body = f"{head} Matched {self.matched:,} of {self.sampled:,} sampled."
+        if self.z_slot is not None and self.z_tokens:
+            body += (f" Position {self.z_slot + 1} reads as a Z-plane "
+                     f"({self.z_tokens[0]} to {self.z_tokens[-1]}), not a channel.")
+        return body
 
     def shortfall(self) -> str:
         """The sampled names this guess does not fit, or ``""`` when there are none.
@@ -165,6 +176,18 @@ class InferredSchema:
 
 
 # ── token classifiers ───────────────────────────────────────────────────────
+def _is_z_plane(values: set[str]) -> bool:
+    """Whether every value is a Z-plane token (``z<n>``) and there are at least two of them.
+
+    All values, not any: a channel slot holding ``z1`` and ``GFP`` is a channel slot, and the regex is anchored so
+    ``Az488`` or ``z488x`` is never claimed."""
+    return len(values) >= 2 and all(_Z_RE.match(v or "") for v in values)
+
+
+def _natural_key(tok: str) -> tuple:
+    return tuple((0, int(t)) if t.isdigit() else (1, t.lower()) for t in re.split(r"(\d+)", tok) if t)
+
+
 def _is_well(tok: str) -> bool:
     return canonical_well_label(tok) is not None
 
@@ -428,7 +451,7 @@ def _varies_within_a_tile(cols, i: int, tile_slots: tuple[int, ...]) -> bool:
 
 
 def _classify_slots(rows: list[list[str]], k: int):
-    """``(fields, well_i, chan_i, checks)`` for *rows* split into *k* slots.
+    """``(fields, well_i, chan_i, checks, z_i)`` for *rows* split into *k* slots.
 
     ``checks`` maps a slot index to the predicate that earned it its role, and
     exists so :func:`_match_report` can ask each slot the same question that
@@ -459,6 +482,11 @@ def _classify_slots(rows: list[list[str]], k: int):
     well_i = _best_slot(cols, _is_well, used)
     if well_i is not None:
         fields[well_i] = "well"; used.add(well_i); checks[well_i] = _is_well
+    # A Z-plane slot is claimed before the experiment and channel passes: ``z00``/``z01`` are alphabetic with few
+    # distinct values, so the channel pass's fewest-distinct rule would prefer them to the real channel.
+    z_i = next((i for i in range(k) if i not in used and _is_z_plane(set(cols[i]))), None)
+    if z_i is not None:
+        fields[z_i] = "z"; used.add(z_i)
     for i in range(k):
         if i not in used and len(set(cols[i])) == 1:
             fields[i] = "experiment"; used.add(i)
@@ -490,7 +518,7 @@ def _classify_slots(rows: list[list[str]], k: int):
                 fields[i] = "fov"; fov_i = i; used.add(i)
                 checks[i] = _is_bare_number
                 break
-    return fields, well_i, chan_i, checks
+    return fields, well_i, chan_i, checks, z_i
 
 
 def _channels_in_order(rows: list[list[str]], chan_i: int) -> list[str]:
@@ -574,7 +602,9 @@ def infer_schema(stems, *, default_sep: str = DEFAULT_SEP) -> InferredSchema | N
         if k < 2:
             continue
         rows = [p for p in splits if len(p) == k]
-        fields, well_i, chan_i, checks = _classify_slots(rows, k)
+        fields, well_i, chan_i, checks, z_i = _classify_slots(rows, k)
+        z_tokens = (tuple(sorted({r[z_i] for r in rows}, key=_natural_key))
+                    if z_i is not None else ())
         channels = _channels_in_order(rows, chan_i) if chan_i is not None else []
         score = ((well_i is not None) + (chan_i is not None), freq)
         if score > best_score:
@@ -583,7 +613,7 @@ def infer_schema(stems, *, default_sep: str = DEFAULT_SEP) -> InferredSchema | N
             best = InferredSchema(
                 separator=sep, fields=fields, channels=channels,
                 confident=well_i is not None and chan_i is not None,
-                sampled=len(stems),
+                sampled=len(stems), z_slot=z_i, z_tokens=z_tokens,
             )
     # Counted once, for the winner only. Scoring still uses `freq` — how many
     # names split consistently — because changing what picks the separator is a

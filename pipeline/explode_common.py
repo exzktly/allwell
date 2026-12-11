@@ -28,6 +28,8 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
+from pipeline import zstack
+
 # Re-exported: the timepoint naming lives in its own module so that a
 # header scan can import it without pulling numpy into the process, and
 # every existing importer of this one keeps working unchanged.
@@ -42,17 +44,20 @@ from util.well_token import canonical_well_label
 
 
 def publishing_total(planes_per_well: int) -> int:
-    """The denominator a well's progress is reported against: its planes + 1.
+    """The denominator a well's progress is reported against: its images + 1.
+
+    One unit is one image written as a member of the archive, however many Z planes that
+    member holds, so a kept stack counts once, like a projected plane.
 
     The extra step is the archive being *published* — closed, fsynced,
     re-read and verified, and renamed from its staging name onto
     ``<WELL>.zip`` by :func:`util.zip_write.atomic_zip`. That happens after the
     last plane is written, and on a large well it is seconds of work. Reporting
-    the last plane as ``planes / planes`` told the page the well was finished
+    the last image as ``images / images`` told the page the well was finished
     while its archive still sat under a staging name, so the plate drew a
     green ✓ on a well that did not yet exist on disk — and that a cancel or a
-    failed verify at that moment would then leave missing. Every plane is
-    therefore reported out of ``planes + 1``, and only the exit of the
+    failed verify at that moment would then leave missing. Every image is
+    therefore reported out of ``images + 1``, and only the exit of the
     ``atomic_zip`` block reports the final step.
     """
     return max(1, int(planes_per_well)) + 1
@@ -83,9 +88,26 @@ class ExplodeResult:
     #: complete is CLAUDE.md §7's cardinal failure, so this travels with the
     #: result rather than being logged once and forgotten.
     images_missing: dict = field(default_factory=dict)
+    #: Planes per stored member, the deepest channel's; 1 when every member is one 2-D plane.
+    z_planes: int = 1
+    #: ``{channel: planes}``, filled only when channels differ in depth (I3).
+    z_planes_by_channel: dict = field(default_factory=dict)
+    #: ``{well: coordinates written with fewer planes than their own channel holds elsewhere}``,
+    #: for the wells that had any (I3). Such a stack is kept as it is, with the plane indices it
+    #: has, and never padded; it is carried here, beside ``images_missing``, so the run log and
+    #: the closing summary can say which wells hold a short stack.
+    z_short: dict = field(default_factory=dict)
+    #: ``{well: ["GFP, field 0, 0h: planes 1, 2, 4 of 4", ...]}``: one line per member that came
+    #: out short or was skipped, with the reason, planes numbered as a person reads them (CZI).
+    #: Recorded beside the dataset (``INCOMPLETE_WELLS.txt``) so the shortfall is in the artifact.
+    gap_notes: dict = field(default_factory=dict)
+    #: ``{well: images skipped for a reason other than the source holding no plane}``: a subset
+    #: of ``images_missing`` (CZI), kept so the summary does not call a failed read "no data".
+    images_unreadable: dict = field(default_factory=dict)
 
 
-def shortfall_summary(missing: dict) -> str:
+def shortfall_summary(missing: dict, *,
+                      reason: str = "had no data in the source and were skipped") -> str:
     """One line naming the wells a conversion could not fill, or ``""``.
 
     Wells and counts, which is the granularity asked for: enough to know which
@@ -103,7 +125,7 @@ def shortfall_summary(missing: dict) -> str:
     named = ", ".join(f"{well} ({count})"
                       for well, count in sorted(missing.items()))
     total = sum(missing.values())
-    return (f"{total} image(s) had no data in the source and were skipped, in "
+    return (f"{total} image(s) {reason}, in "
             f"{len(missing)} well(s): {named}. Those wells are in the dataset "
             f"and are not complete.")
 
@@ -318,6 +340,49 @@ def encode_tiff(plane: np.ndarray) -> bytes:
     """Encode a 2-D plane as a single-page TIFF in memory (no temp file)."""
     buf = io.BytesIO()
     tifffile.imwrite(buf, plane)
+    return buf.getvalue()
+
+
+#: The two answers a converter's Z choice can take once it is resolved: write every plane of
+#: each image as one multi-page member, or write the one max-projected plane.
+Z_IMPORT_CHOICES = ("kept", "max_projection")
+
+
+def resolve_z_import(z_import: str | None, size_z: int) -> str | None:
+    """The Z choice a conversion runs with, so the run marker carries what was done.
+
+    ``None`` resolves to ``"kept"`` for a stacked source (``size_z > 1``): stacks are kept
+    by default, and resolving before the marker is written is what makes a marker of a
+    stacked source carry the key (``convert_marker.OMITTED_AT`` leaves it out only at the
+    legacy values). For a source of one plane ``None`` stays ``None``: such a conversion
+    writes no ``z_import`` key, so a marker written before stacks could be kept still
+    matches it and an interrupted 2-D conversion resumes. An explicit choice is returned
+    as given, and an unknown one raises.
+    """
+    if z_import is not None and z_import not in Z_IMPORT_CHOICES:
+        raise ValueError(
+            f"Unknown Z choice {z_import!r}; expected one of {', '.join(Z_IMPORT_CHOICES)}.")
+    if z_import is None:
+        return "kept" if size_z > 1 else None
+    return z_import
+
+
+def encode_stack(stack: np.ndarray, *, z_step_um: float | None = None,
+                 plane_indices: list[int] | None = None) -> bytes:
+    """Encode a stack member in memory: the sibling of :func:`encode_tiff` for ``ZYX``.
+
+    A 2-D array, or a 3-D array of one plane with no metadata asked for, returns the bytes
+    :func:`encode_tiff` writes for that plane, so a projected or 2-D conversion's archives
+    do not change by one byte (the done-marker top-up and Validate's size comparison read
+    them). Anything deeper goes through ``pipeline.zstack.write_stack``.
+    """
+    arr = np.asarray(stack)
+    if arr.ndim == 3 and arr.shape[0] == 1 and z_step_um is None and plane_indices is None:
+        return encode_tiff(arr[0])
+    if arr.ndim == 2:
+        return encode_tiff(arr)
+    buf = io.BytesIO()
+    zstack.write_stack(buf, arr, z_step_um=z_step_um, plane_indices=plane_indices)
     return buf.getvalue()
 
 

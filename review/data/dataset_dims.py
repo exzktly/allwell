@@ -23,7 +23,8 @@ claimed.
 from __future__ import annotations
 
 from util.timepoint import sort_key as tp_sort_key
-from review.data.frame_load import MONTAGE_TOKEN, NUC_SEG_TOKEN, binary_variant, norm_token
+from review.data.frame_load import MONTAGE_TOKEN, NUC_SEG_TOKEN, base_channel, binary_variant, norm_token
+from review.data.nanowell_images import is_nanowell_frame
 from review.domain.viewer_state import parse_rc
 
 
@@ -167,3 +168,40 @@ def fov_options(ctx) -> list[str]:
 
 def well_options(ctx) -> list[str]:
     return sorted(ctx.state.dataset.well_paths.keys(), key=parse_rc)
+
+
+def plane_options(ctx) -> list[tuple[str, int]]:
+    """The planes of the dataset's stacks as ``(label, plane index)``, the label being the plane *number* (from 1).
+
+    The depth is the run's recorded ``z.planes_total`` when ``pipeline_info`` has a ``z`` block, else the page
+    count of the first image the dataset holds (no pixels decoded). ``[]`` for a dataset of 2-D images, which is
+    what hides every Z control on one.
+    """
+    from pipeline.zstack import plane_number
+
+    info = ctx.state.dataset.pipeline_info or {}
+    depth = (info.get("z") or {}).get("planes_total")
+    if depth is None:
+        depth = _first_image_depth(ctx)
+    depth = int(depth or 1)
+    return [(str(plane_number(i)), i) for i in range(depth)] if depth > 1 else []
+
+
+def dataset_has_stacks(ctx) -> bool:
+    """Whether the dataset's images are stacks, so that a Z control is worth showing."""
+    return bool(plane_options(ctx))
+
+
+def _first_image_depth(ctx) -> int:
+    """The page count of the first image the first well offers, 1 when the dataset has none to count."""
+    from review.data.image_repository import ImageRepository
+
+    repo = ImageRepository(ctx)
+    for well in well_options(ctx):
+        for chan in channel_options(ctx):
+            if chan == NUC_SEG_TOKEN or base_channel(chan) != chan or is_nanowell_frame(chan):
+                continue
+            fluor = repo.images_for_well(well, chan.lower())[0]
+            for ref in fluor.values():
+                return ImageRepository.page_count(ref)
+    return 1

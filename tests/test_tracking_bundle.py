@@ -511,6 +511,18 @@ def _mini_write(dest, in_zip, out_zip, record, cells, sums, fov="001"):
                            frame_checksums=sums, session=SESSION, created_at=CREATED)
 
 
+def test_a_three_timepoint_field_is_written_as_three_pages(tmp_path):
+    """Three timepoints is the depth at which tifffile stores a (3, H, W) array as ONE planar-RGB page."""
+    tokens = ["T1", "T2", "T3"]
+    in_zip, out_zip, record, cells, sums = _mini(tmp_path, tokens, tokens)
+    dest = tmp_path / "b"
+    _mini_write(dest, in_zip, out_zip, record, cells, sums)
+    for name in ("labels.tif", "nuclear.tif"):
+        with tifffile.TiffFile(dest / name) as tif:
+            assert len(tif.pages) == 3, name
+            assert "S" not in tif.series[0].axes, name
+
+
 def test_frames_are_placed_by_timepoint_not_by_string_order_or_by_position(tmp_path):
     well = [f"T{i}" for i in range(1, 12)]            # T1 ... T11: as strings T10 and T11 sort before T2
     field = ["T2", "T10"]

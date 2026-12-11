@@ -4,7 +4,7 @@ Kept free of every import beyond the standard library so that
 ``scripts/lane_needed.py`` — which CI runs before it has installed the test
 stack — and ``tests/conftest.py``, which marks the tests, read one copy.
 
-Four rosters, each a lane of its own and each marked by the collection hook:
+Five rosters, each a lane of its own and each marked by the collection hook:
 
 ``NANOWELL_E2E_FILES`` (``nanowell_e2e``, ``scripts/test.sh --nanowell``)
     Rendered tiles through the real detection; seconds to a minute per test.
@@ -15,11 +15,15 @@ Four rosters, each a lane of its own and each marked by the collection hook:
 ``REMOTE_FILES`` (``remote_lane``, ``--remote``)
     ssh, rsync, the remote runner, batches, Slurm, the bootstrap, the Remotes
     dialogs.
+``PUBLIC_DATA_FILES`` (``public_data``, ``--public-data``)
+    The Z-stack work's tests on the two public datasets (``scripts/fetch_public_data.py``), today the
+    archives' shape checks, from a download cache outside the tree. A fetch the network refuses skips the test, except under
+    ``ALLWELL_PUBLIC_DATA_REQUIRED=1``, which CI sets.
 ``UI_LANE_FILES`` (``ui_lane``)
     GUI layout and appearance. Part of the *local* fast lane; CI leaves them
     out with ``--no-ui`` and never runs them.
 
-**When the gated lanes run.** Each of the first three has its own gate in
+**When the gated lanes run.** Each of the first four has its own gate in
 ``GATES`` and, on a branch, runs only the test files the change can reach.
 ``scripts/lane_needed.py <gate> --files`` names them: a changed roster file, a
 roster file that names a changed file by path (``process_microscopy.py``,
@@ -357,9 +361,16 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_tile_register.py": "Registration, montage and fused crops, checked against tiles rendered from a known array",
 }
 
+#: Tests that read the public datasets of the Z-stack work (Fluo-N3DH-CHO, tubhiswt-4D). ``scripts/test.sh
+#: --public-data``. Today these are the archives' shape checks.
+PUBLIC_DATA_FILES: dict[str, str] = {
+    "test_zstack_public_data.py": "The two public archives are the ones the tracker describes: file counts, page counts, shapes, dtype, compression and OME axes, read with tifffile directly",
+}
+
 #: Remote / HPC tests: ssh, rsync, the remote runner and its batches, Slurm,
 #: the bootstrap and the Remotes dialogs. ``scripts/test.sh --remote``.
 REMOTE_FILES: dict[str, str] = {
+    "test_zstack_remote_channel_slot.py": "Remote staging keeps a member by the schema's channel slot",
     "test_track_launch.py": "The pipeline starts the tracking step for each finished well, and the flags reach it through the remote command (tracker D1)",
     "test_track_remote_fetch.py": "A tracked remote run's tracking files are fetched with the well, retried at the end of the run and deleted with it (tracker D5)",
     "test_track_finished_note.py":"A tracked remote run says before it uploads how many already-analysed wells will not be tracked (tracker E2)",
@@ -454,6 +465,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_remote_config.py": "Tests for services/remote_config.py",
     "test_remote_config_writer.py": "Tests for services.remote_config.write_remote / delete_remote",
     "test_remote_dialog.py": "Smoke tests for analyze.remote_dialog (v5.1.0)",
+    "test_zstack_measure.py": "The Z-stack GPU measurements: the script, its launch on a remote host, and the window in Manage remote servers",
     "test_remote_dialog_defects.py": "Audit U4, U5, U9, U10, U11, U14, U15, U16 — the Manage Remotes dialogs",
     "test_remote_dialogs_follow_the_design_language.py": "The Manage Remote Servers dialogs and the windows under them: title, cards, one primary, the foot (#1375)",
     "test_remote_env_readiness.py": "A remote env is ready when the bootstrap's install did not fail and the pipeline's modules import",
@@ -540,6 +552,10 @@ GATES: dict[str, tuple[tuple[dict[str, str], ...], tuple[str, ...]]] = {
     "remote": (
         (REMOTE_FILES,),
         _HARNESS,
+    ),
+    "public-data": (
+        (PUBLIC_DATA_FILES,),
+        _HARNESS + (r"^scripts/fetch_public_data\.py$",),
     ),
 }
 

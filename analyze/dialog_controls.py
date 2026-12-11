@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from services.remote_cache_gc import IN_USE_WINDOW_S
+from services.zstack_measure import MEASUREMENTS as ZMEASUREMENTS
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
 
@@ -76,6 +77,66 @@ class SchedulerTestState:
 SCHEDULER_CLOSE = ControlSpec(
     id="scheduler_close", kind=k.ACTION, button=k.DEFAULT, place=_FOOT,
     label=lambda store: "Close" if store.read("scheduler.finished") else "Cancel",
+    on_press=lambda store: store.press("close"))
+
+
+# ── Z-stack measurements ─────────────────────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class ZMeasureState:
+    """The Z-stack measurements window: which measurements are ticked, and where the run is."""
+
+    m2: bool = True
+    m6: bool = True
+    m8: bool = True
+    m10: bool = True
+    #: Fewer and smaller cases: checks that the launch works, not what a plate costs.
+    quick: bool = False
+    running: bool = False
+    #: A run has ended and left a result to copy or save.
+    has_result: bool = False
+
+
+_BODY = k.Placement(k.DIALOG_BODY)
+ZMEASURE_RUNNING = "The measurements are running."
+
+
+def _zmeasure_locked(store) -> str | None:
+    return ZMEASURE_RUNNING if store.read("zmeasure.running") else None
+
+
+def _zmeasure_run_reason(store) -> str | None:
+    if store.read("zmeasure.running"):
+        return ZMEASURE_RUNNING
+    if not any(store.read(f"zmeasure.{name}") for name in ZMEASUREMENTS):
+        return "Tick at least one measurement."
+    return None
+
+
+def _zmeasure_needs_result(store) -> str | None:
+    return None if store.read("zmeasure.has_result") else "Run the measurements first."
+
+
+ZMEASURE_CHECKS = [
+    ControlSpec(id=f"zmeasure_{name}", kind=k.CHECKBOX, label=f"{name.upper()} · {text}", place=_BODY,
+                bind=f"zmeasure.{name}", disabled=_zmeasure_locked)
+    for name, text in ZMEASUREMENTS.items()]
+ZMEASURE_QUICK = ControlSpec(
+    id="zmeasure_quick", kind=k.CHECKBOX, label="Quick check (small cases)", place=_BODY, bind="zmeasure.quick",
+    disabled=_zmeasure_locked,
+    tooltip=("On: a few small cases, to see that the launch, the environment and the GPU work on this server. "
+             "The times it reports are not a plate's. Off: the full cases, which are the measurements."))
+ZMEASURE_RUN = ControlSpec(
+    id="zmeasure_run", kind=k.ACTION, button=k.PRIMARY, place=_FOOT, disabled=_zmeasure_run_reason,
+    label=lambda store: "Running…" if store.read("zmeasure.running") else "Run",
+    on_press=lambda store: store.press("run"))
+ZMEASURE_COPY = ControlSpec(id="zmeasure_copy", kind=k.ACTION, label="Copy results", button=k.DEFAULT, place=_FOOT,
+                            disabled=_zmeasure_needs_result, on_press=lambda store: store.press("copy"))
+ZMEASURE_SAVE = ControlSpec(id="zmeasure_save", kind=k.ACTION, label="Save results…", button=k.DEFAULT, place=_FOOT,
+                            disabled=_zmeasure_needs_result, on_press=lambda store: store.press("save"))
+ZMEASURE_CLOSE = ControlSpec(
+    id="zmeasure_close", kind=k.ACTION, button=k.DEFAULT, place=_FOOT,
+    label=lambda store: "Cancel" if store.read("zmeasure.running") else "Close",
     on_press=lambda store: store.press("close"))
 
 
@@ -331,6 +392,10 @@ MANAGE_STORAGE = _manage(
     "manage_storage", "Storage…", k.DEFAULT, "storage",
     "See the run and dataset folders this host holds, what project each came from, and delete them or set them to "
     "expire.")
+MANAGE_ZSTACK = _manage(
+    "manage_zstack", "Z-stack measurements…", k.DEFAULT, "zstack",
+    "Run the measurements the Z-stack work needs from a server with a GPU: Cellpose and Trackastra on stacks, on "
+    "the kind of node a run gets. Takes minutes; the results can be copied or saved.")
 MANAGE_DELETE = _manage("manage_delete", "Delete", k.DESTRUCTIVE, "delete")
 MANAGE_ADD = _manage("manage_add", "Add…", k.PRIMARY, "add", disabled=lambda _store: None)
 MANAGE_CLOSE = _manage("manage_close", "Close", k.DEFAULT, "close", disabled=lambda _store: None)

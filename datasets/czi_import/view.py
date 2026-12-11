@@ -55,6 +55,7 @@ from datasets.czi_import.czi_import_compute import (
     peek_source,
     plan_conversion,
     read_source,
+    resolved_params,
     resume_state,
     source_timepoint_tokens,
 )
@@ -660,7 +661,12 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         src = self.source_path()
         if not src:
             return destination_problem(root)
-        return destination_problem(root, src, self.params())
+        params = self.params()
+        # Only the read of the source the page is now on: a set left from the previous source
+        # (or widened folder) would resolve the Z choice against the wrong depth.
+        if self._czi_set is not None and self._scan_key == (src, self.use_folder()):
+            params = resolved_params(params, self._czi_set)
+        return destination_problem(root, src, params)
 
     def is_scanning(self) -> bool:
         """True while a background source scan has yet to land.
@@ -815,6 +821,10 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             return
         self._scanning = False
         self._czi_set = czi_set
+        # The destination rule resolves the Z choice against this read, so it is asked again
+        # now that the read is in: before it landed the rule judged the folder against the
+        # unresolved choice and disagreed with the hint drawn below.
+        self._dest_field.revalidate()
         self._render(czi_set)
 
     def _on_scan_failed(self, generation: int, stage: str,
@@ -931,7 +941,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         note = ""
         dest = self.destination_path()
         if dest:
-            state = resume_state(dest, src, self.params())
+            state = resume_state(dest, src, resolved_params(self.params(), czi_set))
             note = state.hint()
         # The timepoint warning goes in the same line rather than a log the
         # user reads afterwards: a plate that lost its elapsed hours has no

@@ -69,7 +69,7 @@ NO_RUN = 2
 
 #: The gate ``scripts/lane_needed.py`` answers for each lane's name in ``scripts/test.sh``.
 GATES = {"fast": "fast", "no-ui": "fast", "ui": "fast", "nanowell": "nanowell-e2e",
-         "nanowell-features": "nanowell-features", "remote": "remote"}
+         "nanowell-features": "nanowell-features", "remote": "remote", "public-data": "public-data"}
 
 
 def results_dir() -> Path:

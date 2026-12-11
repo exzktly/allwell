@@ -39,6 +39,7 @@ from pipeline.incremental_keys import (
     fov_tp_from_name,
     incremental_done_fov_keys,
 )
+from util.schema import channel_slot, is_nuclear_filename, parse_schema
 from util.zip_write import atomic_zip
 from util.retry_io import retry_io
 from services.remote_run_state import (
@@ -363,6 +364,7 @@ def _plan_staging(
     up_to_date: list[str] = []
     zero_match: list[str] = []
     n_total = len(well_zips)
+    channel_idx = channel_slot(parse_schema(filename_schema))
 
     for idx, wz in enumerate(well_zips, start=1):
         try:
@@ -405,7 +407,11 @@ def _plan_staging(
         dropped_channel: list[str] = []
         dropped_done = 0
         if keep_tokens:
-            keep = [m for m in keep if _member_matches(m, keep_tokens)]
+            keep = [
+                m for m in keep
+                if _member_matches(m, keep_tokens, channel_idx=channel_idx,
+                                   sep=filename_sep)
+            ]
             dropped_channel = [m for m in images if m not in set(keep)]
             if images and not keep:
                 zero_match.append(wz.stem)
@@ -671,12 +677,30 @@ def _is_image_member(member: str) -> bool:
     return base.lower().endswith(_IMAGE_MEMBER_EXTS)
 
 
-def _member_matches(member: str, keep_tokens: set[str]) -> bool:
-    """A zip member is kept if any keep_token is a substring of its
-    basename (matches the same loose-token discipline process_microscopy
-    uses when grouping channels)."""
+def _member_matches(
+    member: str,
+    keep_tokens: set[str],
+    *,
+    channel_idx: int | None,
+    sep: str,
+) -> bool:
+    """A zip member is kept if it is one of the channels the run measures.
+
+    The test is ``util.schema.is_nuclear_filename`` — the very predicate the
+    pipeline's directory and zip scanners classify files with — so the files
+    uploaded are the files the remote run then groups. With a schema
+    ``channel`` slot (*channel_idx*) the token must equal the filename's
+    field at that slot exactly; an experiment named ``GFPscreen`` or a channel
+    named ``eGFP`` is therefore not the ``GFP`` channel. With no schema
+    (*channel_idx* is None) it is the substring rule, as the pipeline applies
+    it in that case.
+    """
     base = Path(member).name
-    return any(tok in base for tok in keep_tokens)
+    stem = Path(base).stem
+    return any(
+        is_nuclear_filename(base, stem, tok, channel_idx, sep)
+        for tok in keep_tokens
+    )
 
 
 def _filter_new_fovs_in_staging(

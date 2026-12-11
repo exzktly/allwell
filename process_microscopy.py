@@ -186,7 +186,7 @@ from pipeline.well_skip import (
     finished_output,
 )
 from pipeline.run_report import (
-    clear_run_report, recorded_completeness,
+    begin_page0_reads, clear_run_report, recorded_completeness,
     finalize_run_report, read_run_report_block,
     record_well_completeness, seal_well_complete, withdraw_seal,
 )
@@ -457,7 +457,7 @@ def parse_filename(
             _warn_short_filename(stem, len(parts), len(schema), sep)
 
     for i, field in enumerate(schema):
-        if field == "ignore":
+        if field in ("ignore", "z"):
             continue
         token = parts[i] if i < len(parts) else ""
         if field == "timepoint":
@@ -2006,6 +2006,7 @@ def process_well_zip_task(
         remove_directory(tmp_extract)
 
     prepare_staging_dir(tmp_images, well_label)
+    begin_page0_reads()
 
     try:
         try:

@@ -43,7 +43,10 @@ scripts/test.sh                                # THE test command — CI runs th
 scripts/test.sh --nanowell                     # the nanowell end-to-end lane (gated)
 scripts/test.sh --nanowell-features            # the other nanowell tests (gated)
 scripts/test.sh --remote                       # the remote / HPC tests (gated)
-python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote: which of its test files
+scripts/test.sh --public-data                  # the Z-stack work's tests on the two public datasets (gated; downloads
+                                               # ~217 MB into ~/.cache/allwell-zstack-data once)
+python scripts/fetch_public_data.py [cho|tubhiswt|all] [--check]   # fetch and verify those datasets (--check: download nothing)
+python scripts/lane_needed.py <gate>           # nanowell-e2e | nanowell-features | remote | public-data: which of its test files
                                                # this branch reaches, and why (exit 0 = run, 3 = nothing reached,
                                                # anything else = could not decide: callers run it whole)
 python scripts/change_scope.py                 # version-only / docs-only / code: what the fast lane runs
@@ -87,7 +90,7 @@ the container**:
   Pure-logic, guardrail, and per-feature tests. CI invokes this same script, so
   local and CI runs cannot drift in flags or config — don't hand-roll a `pytest`
   command.
-- **Gated lanes** — three rosters in `tests/_lanes.py`, each its own lane, each
+- **Gated lanes** — four rosters in `tests/_lanes.py`, each its own lane, each
   run only when the change can reach it:
   - **Nanowell end-to-end** (~410 tests, `--nanowell`): the files that render
     synthetic tiles and run the real detection (`NANOWELL_E2E_FILES`, each with
@@ -98,6 +101,13 @@ the container**:
     530 s of work, a third of what the fast lane used to spend.
   - **Remote / HPC** (~800 tests, `--remote`): ssh, rsync, the remote runner,
     batches, Slurm, bootstrap, the Remotes dialogs (~100 s).
+  - **Public data** (`--public-data`, roster `PUBLIC_DATA_FILES`): the Z-stack
+    work's tests on two public datasets (today the archives' shape checks). They are fetched by
+    `scripts/fetch_public_data.py` into `$ALLWELL_PUBLIC_DATA_DIR` (default
+    `~/.cache/allwell-zstack-data`), checked against a recorded size and SHA-256,
+    and never committed. A fetch the network refuses **skips** the test with the
+    reason; `ALLWELL_PUBLIC_DATA_REQUIRED=1`, which CI sets, makes it a failure.
+    ARCHITECTURE.md §10.9.
 
   Each lane has its own gate, and on a branch it runs **only the test files the
   change can reach** — `scripts/test.sh --nanowell` / `--nanowell-features` /

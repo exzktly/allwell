@@ -54,6 +54,7 @@ if TYPE_CHECKING:  # pragma: no cover
     import numpy as np
 
     from review.data.image_discovery import ImgRef
+    from review.domain.z_view import ZRead
 
 
 class ImageRepository:
@@ -87,7 +88,8 @@ class ImageRepository:
     # ── decode ────────────────────────────────────────────────────────────
 
     @staticmethod
-    def array(ref: ImgRef | None, *, greyscale: bool = False) -> np.ndarray | None:
+    def array(ref: ImgRef | None, *, greyscale: bool = False, z: ZRead | None = None,
+              cache: bool = True) -> np.ndarray | None:
         """Decode *ref* at full native bit depth, memoized.
 
         A returned array is shared by reference — **treat it as read-only**; the
@@ -98,10 +100,21 @@ class ImageRepository:
         already names the file or the zip member completely. Reached through the
         repository anyway so image access has one door, and so the cache-bypass
         guard has one place to look.
+
+        *z* is the concrete read of a stack (``review.domain.z_view.ZRead``): one plane, or a max or mean over
+        planes. ``None`` is page 0, and a one-page member ignores it. It is part of the cache key. ``cache=False``
+        stores nothing, for callers that hold their own store (the nanowell tile readers).
         """
         from review.data.image_discovery import open_imgref_as_array
 
-        return open_imgref_as_array(ref, greyscale=greyscale)
+        return open_imgref_as_array(ref, greyscale=greyscale, z=z, cache=cache)
+
+    @staticmethod
+    def page_count(ref: ImgRef | None) -> int:
+        """How many planes *ref*'s member holds, decoding no pixel (1 for a 2-D or colour image)."""
+        from review.data.image_discovery import imgref_page_count
+
+        return imgref_page_count(ref)
 
     # ── lifecycle ─────────────────────────────────────────────────────────
 

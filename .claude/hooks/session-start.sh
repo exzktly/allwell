@@ -66,7 +66,7 @@ if [ -z "$PY" ]; then
   exit 1
 fi
 
-if [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -c "import pytest, PySide6" >/dev/null 2>&1; then
+if [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -c "import pytest, PySide6, imagecodecs" >/dev/null 2>&1; then
   log "test stack present ($("$VENV/bin/python" --version 2>&1), $VENV)"
 else
   log "building $VENV with $PY and installing tests/requirements-dev.txt"

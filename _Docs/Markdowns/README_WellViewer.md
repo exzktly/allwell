@@ -1135,6 +1135,13 @@ their own row beneath the report, so the text has the full width of the sidebar.
 **Dismiss** hides the card for that folder; it comes back if you point somewhere
 else, or once a run has written there again.
 
+**A compressed TIFF that cannot be decoded.** An LZW-compressed TIFF (the public Fluo-N3DH-CHO stack is one) is
+decoded by the `imagecodecs` package. The app's own installs include it (it is pinned in `requirements-remote.txt`,
+which `requirements.txt` includes, and the built app bundles it). If a Python without it is used, a group fails with
+"*file* is stored with LZW compression, which needs the imagecodecs package, and it is not installed in this Python
+(*path*). Install the version requirements-remote.txt pins." and Review logs the same sentence once per compression.
+Install the pinned version into the Python named in the sentence.
+
 ### 2. Filename schema
 
 Folded until you open it: choosing an input folder detects the schema, so most
@@ -1154,17 +1161,25 @@ filenames and fills it in — a starting point you can correct, not a lock. The
 the button, the separator box, the dropdowns and the schema string all start at
 one left edge.
 
+When a filename position holds Z-plane tokens (`z00`, `z01`, ... or `z1`, `z2`, ...), the guess never offers
+it as the channel, labels it `z`, and the detection sentence says so: `Position 5 reads as a Z-plane
+(z00 to z10), not a channel.`
+
 The Datasets pane's [Zip Loose Folder](#zip-loose-folder) tool asks for the
 schema with this same control, since the archives it builds are what Analyze
 reads next.
 
-Recognised field names: `experiment`, `channel`, `well`, `fov`, `timepoint`,
+Recognised field names: `experiment`, `channel`, `well`, `fov`, `timepoint`, `z`,
 `ignore`.
 
 - `channel` and `well` are **required** and must appear exactly once.
 - `fov` is optional — single-FOV acquisitions work fine without it.
 - `ignore` consumes a token without using it (e.g. an experiment-version
   prefix).
+- `z` marks a position that numbers the Z-planes of one image (`z00`, `z01`, ...). It may appear at most once,
+  and it is **Z plane** in the Position dropdowns. A run refuses per-plane files: stack them first with
+  Datasets → Zip loose folder. The picker offers five positions; a sixth position for `z` is typed into the
+  `Schema string` field. `z` never becomes a column of the results.
 
 The well token is normalised: `A1` and `A01` mean the same well.
 
@@ -2528,6 +2543,19 @@ folder it belongs to. Hover over a row for the full paths on the server and on
 your computer. Folders made by an older version of All-Well have no label, so
 their project shows as "—".
 
+**Measure what a server's GPU does with Z stacks — Manage… → Z-stack measurements….** Select a server and press
+**Z-stack measurements…**. The window lists four measurements, each ticked: Cellpose on a stack in 3-D (M2),
+Trackastra on volumes over time (M6), the cost of one nanowell well as volumes (M8), and Cellpose on label-free
+phase crops as volumes (M10). Press **Run**. All-Well sends one small script to the server and starts it the way
+it starts a run, through the server's scheduler command and in the Cellpose environment, so it lands on the kind
+of node a run gets. The log shows what the server prints, and when it ends each case has one line: whether it
+ran, how long it took, the GPU and host memory it held, and its score where there is a reference. A case the
+library refuses is listed with what the library said; that is a result, not a fault. **Copy results** and
+**Save results…** give the whole record as JSON. The first run downloads a public test stack (104 MB) to the
+server's staging folder; where the server cannot download it, rendered stacks are used and each line says so.
+Tick **Quick check** first to see in a minute or two that the launch, the environment and the GPU work; its times
+are not a plate's. Closing the window while it runs cancels the job and gives the node back.
+
 **It only ever deletes All-Well's own run and dataset folders, and only yours.**
 Every deletion is checked twice, once in All-Well and again on the server at the
 moment it happens. All-Well acts only inside the `runs/` and `datasets/` folders
@@ -2602,6 +2630,10 @@ recently. The log line for a folder the automatic clean-up kept says the same.
 - Click **Run** (in the footer under the form). While the run is going,
   **Suspend** and **Stop** take its place; they are not shown while nothing is
   running. The log streams the pipeline's stdout/stderr live.
+- A well whose images hold several Z-planes, run with no Z handling, is measured on plane 1 of each image. The
+  log warns once per well, in the warning colour: `Well C01: 2 images hold 3 Z-planes each; this run measured
+  plane 1 of each and ignored the rest.` (`hold 3 to 5 Z-planes each` when the counts differ). Home ▸ Pipeline
+  Info lists those wells under **Measured on** once the run is loaded.
 - The **plate map** above the log colors each well by the stage it has reached.
   The colors are warm grey (pending), gold (uploaded, remote runs only), plum
   (processing), blue (processed, or on the server for a remote run) and forest
@@ -3201,6 +3233,9 @@ What this means in use:
   answer until an edit that changes which cells count, so a field drawn again
   (another channel, a LUT or zoom change, a new fraction-on threshold) reads
   nothing.
+- **A multi-page image shows its first plane.** Until Z viewing exists, the
+  image viewers show a stack's first plane, the same plane the pipeline
+  measures, not an average of its planes.
 - **Live counts say when they cover part of the plate.** QC's "flagged" count,
   the crop's status line and Cell Gating's "Included for analysis" are
   recalculated on every edit, so they count the wells in memory; when those are
@@ -4379,6 +4414,12 @@ dataset.
 
 Read the schema + channel tokens + FOVs + timepoints the dataset was built with.
 It is read-only — it reports what the run recorded, not something you set here.
+
+When a run met multi-plane (Z-stack) images and was given no way to treat them, it measured
+plane 1 of each and ignored the rest. The run log says so, one warning per well (for example
+*Well C01: 2 images hold 3 Z-planes each; this run measured plane 1 of each and ignored the
+rest.*), and the **Acquisition** section here gains a **Measured on** row, *plane 1 (earlier
+version)*, naming those wells. A plate of single-plane images has neither.
 
 #### QC Triage
 
@@ -5794,8 +5835,11 @@ average intensity of the ON cells and there are none to average.
   too small to see.
 - **Remote runs: what the log shows while it stages** — before anything uploads,
   a remote run reads your input archives and builds the smaller set it is
-  actually going to send (only the channels you selected, and with **incremental**
-  only the fields not already processed). The log narrates it: `scanning input`,
+  actually going to send (only the channels you selected — chosen by the filename
+  schema's channel position exactly as the run groups them, so a file whose
+  experiment name or channel merely contains a channel's text, such as `eGFP` for
+  `GFP`, is not sent — and with **incremental** only the fields not already
+  processed). The log narrates it: `scanning input`,
   `planning N well archive(s)`, then one `staged (i/N)` line per well that had to
   be rebuilt. A well with nothing new to process is skipped entirely, and a well
   whose archive is already exactly what would be sent is uploaded from your input
@@ -11459,6 +11503,34 @@ goes through first.
    describe them. **Zip folder** stays disabled while the answer is nothing, and
    the readout names a couple of the files that did not match — usually enough
    to spot a wrong separator at a glance.
+
+   **Per-plane files.** If a microscope wrote one file per Z-plane
+   (`exp_GFP_A01_f0_t0_z01.tif`, `…_z02.tif`, …), put **Z plane** at the position
+   that numbers them. The readout then adds `11 Z-planes per image, stacked into
+   one file each` (or `9 to 11 Z-planes per image…` when images differ in depth),
+   and the run writes each image's planes as **one multi-page TIF** in the
+   archive, named like the files without the Z position (`exp_GFP_A01_f0_t0.tif`),
+   in plane order by number (`z2` before `z10`; plane 0 is honoured when your
+   numbering starts there). The Z step is not in a file name, so the stacks record
+   none. An image that lacks some planes the others of its channel have is
+   written with the planes it has, never padded, and the log and the closing
+   summary say how many such images there were (`A01 GFP f0 t0: 3 of 4
+   Z-planes`). A file whose Z position holds no number is left alone and counted
+   with the files that did not match the schema. Two files that claim the same
+   plane of one image (`z3` and `z03`), or channels numbered from 0 and from 1,
+   are refused before anything is written or deleted, and the readout names them.
+   The readout and the closing summary say whether planes are numbered from 0 or 1. With **Group in place**, the
+   plane files are deleted only after each stack has been read back out of its
+   archive and every plane compared, pixel for pixel, with the file it came from.
+   The archives follow the schema without the Z position, because the planes are
+   now inside each file.
+
+   **Multi-page files.** Whatever the schema, the readout reports `Multi-page
+   TIFs: 11 planes each` when the files it samples already hold several pages
+   (the header is read, not the pixels). Under a schema that has a Z position
+   that is a stack of stacks, so the page says `… already holds 11 planes, and
+   the schema names a z slot. Remove z from the schema to keep these files as
+   they are.` and **Zip folder** stays disabled.
 2. By default the result is written to a **new destination folder** you pick,
    leaving the loose TIFs exactly where they are. It has to be a different
    folder from the source, and one that doesn't already hold a dataset — the
@@ -12197,7 +12269,7 @@ Reset view and Reset analysis — are under **⋯ → Dataset tools…**, a full
 list. The two resets ask first and do nothing until you confirm, so a stray tap
 cannot discard work. **⋯ → Manage remote servers…** opens the server list: each server a row with its
 name and, beneath it, its address; tap one to show its commands (Edit, Test, Bootstrap,
-Storage, Delete) and its granted node under the list. **Storage…** lists the server's
+Storage, Z-stack measurements, Delete) and its granted node under the list. **Storage…** lists the server's
 folders the same way — the project, then its kind, size and expiry — with *Keep
 forever*, *Expire in N days*, *Use host rule* and *Delete* shown once a folder is
 chosen; with room for it (a desk, or a wide window) it is a table of every column. The
@@ -12867,6 +12939,8 @@ recognised field names and worked examples.
 
 `pipeline_info.json` records the schema you ran the pipeline with, so the
 viewer doesn't need you to re-enter it.
+
+A schema that names `z` also records `z_index`; every other schema's record is unchanged.
 
 **A lower-case `f` followed by digits is read as a field, never as row F.** When
 Review has to find a well's images in a folder whose filenames it cannot parse

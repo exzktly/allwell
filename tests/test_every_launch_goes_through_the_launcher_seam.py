@@ -33,6 +33,10 @@ ROSTER: dict[str, str] = {
     "analyze/granted_node_panel.py::GrantedNodePanel._on_test":
         "Launches nothing of its own: reads only the program word (`srun_program`), so the probe's step of the "
         "granted node starts with the `srun` the host's command names, as a run's does.",
+    "services/zstack_measure.py::MeasureRun.__init__":
+        "The Z-stack measurements are run from Manage remote servers, as the scheduler probe is: they launch with "
+        "the host's command as written in the form, and a caller holding a granted node passes its launcher in "
+        "explicitly.",
     "services/scheduler_probe.py::ProbeRun.__init__":
         "The Test button probes the command as written in the form; a probe through the granted node passes its "
         "launcher in explicitly.",

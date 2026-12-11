@@ -20,7 +20,7 @@ top (CLAUDE.md §3/§5).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from datasets.core import convert_marker as marker
@@ -28,6 +28,7 @@ from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
 from pipeline.czi_explode import WELL_SOURCES, resolve_well_map
 from pipeline.czi_read import CziReadError
 from pipeline.explode_common import (
+    resolve_z_import,
     timepoint_plan,
     uneven_fields_note,
     wells_to_convert,
@@ -63,7 +64,7 @@ IN_PROGRESS_MARKER = ".aw_czi_in_progress"
 _MAPPING_FIELDS = ("well_source", "use_folder", "grid_rows", "grid_cols",
                    "origin", "direction", "serpentine", "fovs_per_well",
                    "experiment", "timepoint_stride",
-                   "timepoint_subset")
+                   "timepoint_subset", "z_import")
 
 
 class CziImportError(Exception):
@@ -116,6 +117,14 @@ class ConversionParams:
     #: converted before the field existed still matches a run that leaves it
     #: empty.
     timepoint_subset: tuple[str, ...] = ()
+    #: What to do with a Z stack: ``"kept"`` writes every plane of each image as one
+    #: multi-page member, ``"max_projection"`` writes one projected plane, ``None`` means
+    #: the source has one plane or nobody was asked (the form sets it only when the scan
+    #: found more than one plane). Part of the resume signature, because the two choices
+    #: write different archives under the same filenames; left out of the marker at
+    #: ``None`` and ``"max_projection"``, which is what every marker written before stacks
+    #: could be kept means (``convert_marker.OMITTED_AT``).
+    z_import: str | None = None
     experiment: str = ""                  # blank = derive from the filename
     #: Convert only these wells, leaving the rest of the plate alone; empty
     #: converts all of them. Canonical labels (``A01``), matched case- and
@@ -471,7 +480,7 @@ def read_source(src: Path | str, params: ConversionParams,
     """
     try:
         return read_czi_set_safely(src, files=source_files(src, params),
-                                   report=report)
+                                   report=report, z_import=params.z_import)
     except (CziReadError, OSError) as exc:      # pragma: no cover — defensive
         return CziSet(problem=str(exc))
 
@@ -532,6 +541,17 @@ def plan_conversion(source: CziSet, params: ConversionParams) -> ConversionPlan:
         selected_wells=selected_labels,
         from_file=well_map.from_file,
     )
+
+
+def resolved_params(params: ConversionParams, source: CziSet) -> ConversionParams:
+    """*params* with the Z choice a run on *source* will actually make.
+
+    ``z_import=None`` resolves to ``"kept"`` on a stacked source and stays ``None`` on a
+    2-D one (:func:`pipeline.explode_common.resolve_z_import`). The run, the markers it
+    writes and the page's resume hint all go through this one function, so none of them
+    can disagree about whether one folder is a continuation of another.
+    """
+    return replace(params, z_import=resolve_z_import(params.z_import, source.layout.size_z))
 
 
 # ── Resume marker (shared with the OME converter — datasets.core.convert_marker)

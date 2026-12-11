@@ -497,18 +497,28 @@ def test_unaddressed_nanowell_timepoints_are_not_announced_as_failed_groups(tmp_
 
 
 def test_failed_groups_keep_their_warning_and_both_are_said_when_both_apply(tmp_path):
+    failed = "1 well(s) are incomplete (D03) — 3 FOV-group(s) missing from their results"
+    addressed = "2 timepoint(s) not addressed — see QC Triage"
     said = _announcements(tmp_path, {
         "C02": {"groups_total": 5, "groups_covered": 3, "groups_reached": 5},
         "D03": {"groups_total": 4, "groups_covered": 1},
     })
-    assert "1 well(s) are incomplete (D03) — 3 FOV-group(s) missing from their results" in said
-    assert "2 timepoint(s) not addressed — see QC Triage" in said
+    toasts = [m for m in said if not m.startswith("status: ")]
+    assert len(toasts) == 1, f"toasts are not stacked, so both lines go in one: {toasts}"
+    assert failed in toasts[0] and addressed in toasts[0]
     only_failed = _announcements(tmp_path, {"D03": {"groups_total": 4, "groups_covered": 1}})
-    assert "1 well(s) are incomplete (D03) — 3 FOV-group(s) missing from their results" in only_failed
+    assert failed in only_failed
     assert not any("not addressed" in m for m in only_failed)
 
 
-def test_a_nanowell_well_that_did_not_reach_every_timepoint_is_still_incomplete(tmp_path):
+def test_a_nanowell_well_is_split_into_groups_not_reached_and_timepoints_not_addressed(tmp_path):
+    """total 5, reached 3, covered 2: two groups never reached, one reached and not addressed."""
     said = _announcements(tmp_path, {"C02": {"groups_total": 5, "groups_covered": 2, "groups_reached": 3}})
-    assert any("1 well(s) are incomplete (C02) — 3 FOV-group(s)" in m for m in said)
-    assert not any("not addressed" in m for m in said)
+    toast = next(m for m in said if not m.startswith("status: "))
+    assert "1 well(s) are incomplete (C02) — 2 FOV-group(s) missing from their results" in toast
+    assert "1 timepoint(s) not addressed — see QC Triage" in toast
+
+
+def test_a_well_with_nothing_missing_is_not_listed_as_incomplete(tmp_path):
+    said = _announcements(tmp_path, {"C02": {"groups_total": 5, "groups_covered": 3, "groups_reached": 5}})
+    assert not any("incomplete" in m for m in said), said

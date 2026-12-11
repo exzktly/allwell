@@ -389,23 +389,30 @@ def _report_incomplete_wells(ctx) -> None:
     listed = [w for w in (report.get("incomplete_wells") or [])
               if w in ctx.state.dataset.well_paths]
 
-    def _missing(w: str) -> int:
-        return int(wells.get(w, {}).get("groups_total", 0)) - int(wells.get(w, {}).get("groups_covered", 0))
+    def _count(w: str, key: str) -> int:
+        return int((wells.get(w) or {}).get(key) or 0)
 
-    # A nanowell well is counted in timepoints and its record carries ``groups_reached``. One that reached every
-    # timepoint (``groups_reached >= groups_total``, which is ``pipeline.run_report.well_is_whole``) but covers fewer
-    # with an ``ok`` verdict has timepoints the run gave a finding on and did not address (``unaddressed``,
-    # ``no_lattice``): nothing failed, and re-running the well cannot change it. Those are worded apart from the
-    # FOV-groups that failed, and point at Triage, where the finding is.
-    unaddressed = [w for w in listed
-                   if "groups_reached" in (wells.get(w) or {})
-                   and int(wells[w].get("groups_reached") or 0) >= int(wells[w].get("groups_total", 0))]
-    incomplete = [w for w in listed if w not in unaddressed]
+    # A nanowell well is counted in timepoints and its record carries ``groups_reached``: the timepoints the run gave
+    # a verdict. Split per well: ``total - reached`` are groups the run never reached (failed), and
+    # ``reached - covered`` are timepoints it reached but did not address (``unaddressed``, ``no_lattice``), a
+    # finding that re-running the well cannot change and that QC Triage shows. A record without ``groups_reached``
+    # has only failed groups, ``total - covered``.
+    def _failed(w: str) -> int:
+        reached = _count(w, "groups_reached") if "groups_reached" in (wells.get(w) or {}) else _count(w, "groups_covered")
+        return max(0, _count(w, "groups_total") - reached)
+
+    def _unaddressed(w: str) -> int:
+        if "groups_reached" not in (wells.get(w) or {}):
+            return 0
+        return max(0, min(_count(w, "groups_reached"), _count(w, "groups_total")) - _count(w, "groups_covered"))
+
+    incomplete = [w for w in listed if _failed(w) > 0]
+    unaddressed = [w for w in listed if _unaddressed(w) > 0]
     if not incomplete and not unaddressed:
         return
     messages: list[str] = []
     if incomplete:
-        missing = sum(_missing(w) for w in incomplete)
+        missing = sum(_failed(w) for w in incomplete)
         shown = ", ".join(incomplete[:6]) + ("…" if len(incomplete) > 6 else "")
         msg = (f"{len(incomplete)} well(s) are incomplete ({shown}) — {missing} "
                "FOV-group(s) missing from their results")
@@ -414,22 +421,18 @@ def _report_incomplete_wells(ctx) -> None:
             "were processed. Details: %s",
             msg,
             "; ".join(
-                f"{w}: {wells.get(w, {}).get('groups_covered', 0)}"
-                f"/{wells.get(w, {}).get('groups_total', 0)} FOV-groups"
+                f"{w}: {_count(w, 'groups_total') - _failed(w)}/{_count(w, 'groups_total')} FOV-groups"
                 for w in incomplete[:6]
             ),
         )
         messages.append(msg)
     if unaddressed:
-        count = sum(_missing(w) for w in unaddressed)
-        msg = f"{count} timepoint(s) not addressed — see QC Triage"
+        msg = f"{sum(_unaddressed(w) for w in unaddressed)} timepoint(s) not addressed — see QC Triage"
         logging.getLogger("review").warning(
-            "%s. Wells: %s", msg,
-            "; ".join(f"{w}: {_missing(w)}" for w in unaddressed[:6]),
-        )
+            "%s. Wells: %s", msg, "; ".join(f"{w}: {_unaddressed(w)}" for w in unaddressed[:6]))
         messages.append(msg)
-    for msg in messages:
-        ctx.notify.toast(msg, kind="warn", msec=9000)
+    # One toast holding every line: toasts are placed bottom-right without stacking, so two would cover each other.
+    ctx.notify.toast("\n".join(messages), kind="warn", msec=9000)
     ctx.notify.set_status("; ".join(messages) + (" — see the log." if incomplete else ""))
 
 

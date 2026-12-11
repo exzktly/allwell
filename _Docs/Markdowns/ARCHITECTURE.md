@@ -9700,6 +9700,15 @@ fewest-distinct instead, two prefixes were confidently taken for the channel
 against three channels, or against two on the leftmost tie-break, and the run
 stopped with "No image groups found".
 
+**A Z-plane slot is claimed before the channel is picked.** `_classify_slots` gives the first unused slot whose
+values are all Z-plane tokens (`_Z_RE`, anchored `z<n>`, case-insensitive; `_is_z_plane` needs at least two values,
+all of which match) to no field, adds it to `used`, and returns its index as `z_i`; `infer_schema` records it as
+`InferredSchema.z_slot` with the sorted-in-natural-order tokens as `z_tokens`, and `summary()` says `Position N
+reads as a Z-plane (z00 to z10), not a channel.` The claim has to come first because `z00`/`z01` are alphabetic with
+few distinct values, so the fewest-distinct rule below preferred them to a real channel slot (three channels by two
+planes, one channel by five planes, four channels by three planes). A channel named `Az488` or `z488x`, or a slot
+mixing `z1` with `GFP`, is not claimed.
+
 That ranking is only sound when the sample holds two images of one tile, and a
 strided sample rarely does — the Analyze form's scan reads about four names from
 each per-well archive of a 96-well plate. So the samplers add, for a few picked

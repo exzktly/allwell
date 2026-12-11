@@ -1154,6 +1154,10 @@ filenames and fills it in — a starting point you can correct, not a lock. The
 the button, the separator box, the dropdowns and the schema string all start at
 one left edge.
 
+When a filename position holds Z-plane tokens (`z00`, `z01`, ... or `z1`, `z2`, ...), the guess never offers
+it as the channel, leaves it as `ignore`, and the detection sentence says so: `Position 5 reads as a Z-plane
+(z00 to z10), not a channel.`
+
 The Datasets pane's [Zip Loose Folder](#zip-loose-folder) tool asks for the
 schema with this same control, since the archives it builds are what Analyze
 reads next.

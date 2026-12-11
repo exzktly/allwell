@@ -1235,7 +1235,7 @@ own, drafted before Q14 was answered, and were withdrawn with that design.)
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| K0 | The tracking step on a stack input in the 2-D modes: the header counts pages, the memory check counts planes, the raw nuclear image is read through the shared reader and reduced as the run reduced it; the Z handling joins `field_is_current` and the record (`RECORD_FORMAT_VERSION` 2) | `pipeline/tracking.py`, `pipeline/track_tables.py`, `pipeline/tracking_launch.py`, `tests/test_reuse_is_keyed_completely.py` | P2, H7 | open |
+| K0 | The tracking step on a stack input in the 2-D modes: the header counts pages, the memory check counts planes, the raw nuclear image is read through the shared reader and reduced as the run reduced it; the Z handling joins `field_is_current` and the record (`RECORD_FORMAT_VERSION` 2) | `pipeline/tracking.py`, `pipeline/track_tables.py`, `pipeline/tracking_launch.py`, `tests/test_reuse_is_keyed_completely.py` | P2, H7 | in progress |
 | K1 | The step reads stacks: `read_field_stacks` and `FieldStacks` carry `(T, Z, Y, X)` | `pipeline/tracking.py` | K0, V4 | open |
 | K2 | Centroids in three dimensions; drift estimated and corrected in XY on the projected masks; Z drift is not corrected, and the record and the page say so (§8a Q18a); `correct_stacks` checked on 4-D | `pipeline/tracking.py` | K1 | open |
 | K3 | Tiling in XY with each tile keeping its full depth; the overlap from an equivalent diameter | `pipeline/tracking.py` | K2 | open |

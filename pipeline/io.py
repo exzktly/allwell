@@ -38,7 +38,7 @@ from util.well_token import safe_well
 
 import numpy as np
 import imageio.v3 as iio
-from tifffile import imread, imwrite
+from tifffile import TiffFile, imwrite
 from skimage.segmentation import find_boundaries
 
 from util.aw_safe import swallow, swallowed
@@ -82,7 +82,73 @@ class ColourImageError(ValueError):
     """An input image holds colour, and the pipeline measures one grey plane."""
 
 
-def first_2d_plane(img: np.ndarray, name: object = "") -> np.ndarray:
+def colour_or_stack(arr: np.ndarray, axes: str | None = None) -> tuple[str, np.ndarray]:
+    """Say whether an array read from an image file is one plane, a colour image, or a stack.
+
+    Returns ``("plane", YX)``, ``("colour", YXS)`` or ``("stack", ZYX)``.
+
+    Metadata first, shape second. ``axes`` is the series axes tifffile reports
+    for the file (``"YX"``, ``"ZYX"``, ``"SYX"`` for a planar-RGB page,
+    ``"YXS"`` for an interleaved one, ``"QYX"`` or ``"IYX"`` for pages with no
+    metadata). Shape alone cannot tell a three-plane stack from a planar-RGB
+    page — both are ``(3, H, W)`` — and tifffile itself writes a 3- or 4-plane
+    array as one planar-RGB page unless ``photometric='minisblack'`` is passed,
+    so with ``axes`` the answer is read from the file instead of guessed:
+
+    * ``S`` among the axes: colour, with ``S`` moved last. An ``S`` longer than
+      4 cannot be colour and raises :class:`ValueError`.
+    * exactly one other axis besides ``Y`` and ``X`` longer than 1 (``Z``,
+      ``Q``, ``I``, ``C``, ``T``): a stack along it, moved first.
+    * two or more such axes: :class:`ValueError` naming the axes.
+
+    With ``axes=None`` (a decoded PNG, an array from ``imageio``) the shape rule
+    applies, as it always has: a trailing axis of 3 or 4 counts as colour only
+    when the other two are both longer than 4, and any other 3-D array is a
+    stack. Leading axes beyond three are dropped to their first index.
+    """
+    a = np.asarray(arr)
+    if axes is None:
+        while a.ndim > 3:
+            a = a[0]
+        if a.ndim == 3 and a.shape[-1] in (3, 4) and min(a.shape[:2]) > 4:
+            return "colour", a
+        if a.ndim == 3:
+            return "stack", a
+        return "plane", a
+    if len(axes) != a.ndim:
+        raise ValueError(
+            f"This image's axes ({axes}) do not match its shape {a.shape}; it cannot be read as one plane or one stack."
+        )
+    others = [i for i, ax in enumerate(axes) if ax not in "YXS" and a.shape[i] > 1]
+    if "S" in axes:
+        s_at = axes.index("S")
+        if a.shape[s_at] > 4:
+            raise ValueError("Cannot tell a 3-plane stack from a color image. Re-convert this dataset.")
+        if len(others) > 1:
+            raise ValueError(_more_than_one_axis(axes))
+        # One other axis (a multi-page colour file): its first page, as before.
+        a = a[tuple(0 if i in others else slice(None) for i in range(a.ndim))]
+        left = [ax for i, ax in enumerate(axes) if i not in others]
+        keep = [i for i, ax in enumerate(left) if ax in "YXS"]
+        a = a.reshape([a.shape[i] for i in keep])
+        return "colour", np.moveaxis(a, keep.index(left.index("S")), -1)
+    if len(others) > 1:
+        raise ValueError(_more_than_one_axis(axes))
+    keep = [i for i, ax in enumerate(axes) if ax in "YX" or i in others]
+    a = a.reshape([a.shape[i] for i in keep])
+    if others:
+        return "stack", a
+    return "plane", a
+
+
+def _more_than_one_axis(axes: str) -> str:
+    return (
+        f"This image has more than one axis besides Y and X (axes {axes}); "
+        "it cannot be read as one plane or one stack."
+    )
+
+
+def first_2d_plane(img: np.ndarray, name: object = "", *, axes: str | None = None) -> np.ndarray:
     """The one 2-D plane the pipeline measures from whatever a reader returned.
 
     A multi-page stack ``(Z, H, W)`` gives its first page. An image with a
@@ -101,13 +167,24 @@ def first_2d_plane(img: np.ndarray, name: object = "") -> np.ndarray:
     A trailing axis counts as colour only when the other two are both longer
     than 4, which keeps a ``(3, H, W)`` stack — and a degenerate 3-pixel-wide
     one — on the stack rule.
+
+    With ``axes`` (the file's series axes, see :func:`colour_or_stack`) the
+    metadata decides instead: a planar-RGB page (``SYX``) is colour even though
+    its shape is ``(3, H, W)``, and a ``(3, H, W)`` array of ``ZYX`` is a stack.
     """
-    arr = np.asarray(img)
-    while arr.ndim > 3:
-        arr = arr[0]
-    if arr.ndim == 3 and arr.shape[-1] in (3, 4) and min(arr.shape[:2]) > 4:
+    if axes is not None:
+        kind, arr = colour_or_stack(img, axes)
+        if kind == "plane":
+            return arr
+        if kind == "stack":
+            return arr[0]
+    else:
+        arr = np.asarray(img)
+        while arr.ndim > 3:
+            arr = arr[0]
+    if arr.ndim == 3 and arr.shape[-1] in (3, 4) and (axes is not None or min(arr.shape[:2]) > 4):
         first = arr[..., 0]
-        if all(np.array_equal(first, arr[..., c]) for c in (1, 2)):
+        if all(np.array_equal(first, arr[..., c]) for c in range(1, min(3, arr.shape[-1]))):
             return first
         raise ColourImageError(
             f"{name or 'an input image'} is a color image "
@@ -151,8 +228,9 @@ def load_2d_gray_with_ceiling(path) -> tuple[np.ndarray, float | None]:
     """
     # A path, or an open binary file — a zip-mode well hands over a member it
     # read from the archive in place (pipeline.zip_members).
-    img = first_2d_plane(imread(path if hasattr(path, "read") else str(path)),
-                         getattr(path, "name", path))
+    with TiffFile(path if hasattr(path, "read") else str(path)) as tif:
+        series = tif.series[0]
+        img = first_2d_plane(series.asarray(), getattr(path, "name", path), axes=series.axes)
     ceiling: float | None = None
     dt = np.asarray(img).dtype
     if np.issubdtype(dt, np.integer):

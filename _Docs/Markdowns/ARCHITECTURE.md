@@ -28067,9 +28067,8 @@ download link of each.
   run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('scripts/fetch_public_data.py')`,
   the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 217 MB once
   per change to the manifest, and a pull request that reaches no public-data test starts no download.
-- **What runs.** The lane holds the short forms only (three timepoints of each dataset). A full form (all 92 and
-  43 timepoints) is also marked `slow`, so no lane runs it; it is run by hand, a file at a time, with
-  `scripts/test.sh tests/<file> -m ""`.
+- **What runs.** `tests/test_zstack_public_data.py`, which checks each archive's shape (member counts, page counts,
+  dimensions, dtype, compression, OME sizes) by reading it with `zipfile` and `tifffile` directly.
 
 ## 11. How-to guides
 

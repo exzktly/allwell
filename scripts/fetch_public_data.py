@@ -156,7 +156,7 @@ def fetch(name: str, *, timeout: float = 60) -> Path:
             return path
         _delete(path)   # a cached file that is wrong is fetched afresh; a download that is wrong again raises
     directory.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.name + ".part")
+    part = path.with_name(f"{path.name}.part.{os.getpid()}")
     found = _download(dataset, part, timeout)
     size = part.stat().st_size
     if size != dataset.size:

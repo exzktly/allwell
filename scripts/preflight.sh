@@ -9,7 +9,7 @@
 # you deleted — and scratch output about to be committed by accident, which is
 # how 21 JUnit XMLs once reached main.
 #
-#   scripts/preflight.sh          # lint + fast lane (+ nanowell / remote lanes when reachable) + tree check
+#   scripts/preflight.sh          # lint + fast lane (+ nanowell / remote / public-data lanes when reachable) + tree check
 #   scripts/preflight.sh --quick  # skip the fast lane (lint + tree only, ~2s)
 #
 # What runs follows the change's scope (scripts/change_scope.py, the same
@@ -98,8 +98,8 @@ elif (( QUICK == 0 )); then
         run_lane "fast lane"
     fi
 
-    # The gated lanes (tests/_lanes.py): the nanowell end-to-end and feature tests, and the remote /
-    # HPC tests. Each asks its own gate, scripts/lane_needed.py <gate> — the same question CI's jobs
+    # The gated lanes (tests/_lanes.py): the nanowell end-to-end and feature tests, the remote /
+    # HPC tests and the public-data tests. Each asks its own gate, scripts/lane_needed.py <gate> — the same question CI's jobs
     # ask — and runs only the test files the change can reach, or the whole lane when the change
     # touches what every test receives, or nothing. The selection is computed once and handed to
     # scripts/test.sh as named files, so the import graph is built once per lane.

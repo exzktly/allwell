@@ -90,7 +90,7 @@ fi
 # detection, about 1,075 s of work), which CI runs as a job of its own beside the fast lane. That
 # lane distributes by test (`--dist load`) rather than by file: one of its files is 475 s, and kept
 # on one worker it would set the lane's wall time. `--nanowell-features`, `--remote` and `--public-data` run the
-# other gated rosters (tests/_lanes.py); preflight and CI run all three only when
+# other gated rosters (tests/_lanes.py); preflight and CI run each only when
 # `scripts/lane_needed.py` says the change can reach them, and CI always on main. The GUI layout and
 # appearance files (UI_LANE_FILES) are part of the local fast lane but not of CI's: CI passes
 # `--no-ui` to leave them out, and `--ui` runs them alone.

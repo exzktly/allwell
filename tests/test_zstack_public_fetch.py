@@ -7,6 +7,7 @@ one test that wants a refusal points at a port nothing listens on. The real arch
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -56,7 +57,9 @@ def test_a_cached_file_that_changed_is_not_trusted_by_its_stamp(served):
     fetcher, source, cache = served
     path = fetcher.fetch("fake")
     stamp_before = (cache / "fake.zip.verified").read_text()
-    path.write_bytes(bytes(reversed(PAYLOAD)))   # same size, other bytes, newer mtime
+    mtime = path.stat().st_mtime_ns
+    path.write_bytes(bytes(reversed(PAYLOAD)))   # same size, other bytes
+    os.utime(path, ns=(mtime + 10**9, mtime + 10**9))   # a clock too coarse to see the rewrite must not matter
     again = fetcher.fetch("fake")                # hashed, found wrong, deleted, fetched afresh from the source
     assert again.read_bytes() == PAYLOAD
     assert (cache / "fake.zip.verified").read_text() != stamp_before
@@ -167,7 +170,7 @@ def test_loading_the_script_reaches_no_network(monkeypatch):
     import urllib.request
 
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("a download at import time"))
-    monkeypatch.delitem(sys.modules, "fetch_public_data")
+    monkeypatch.delitem(sys.modules, "fetch_public_data", raising=False)
     assert fetch_module().DATASETS
 
 
@@ -185,3 +188,12 @@ def test_no_test_outside_the_lane_asks_for_a_dataset():
     offenders = [p.name for p in sorted(Path(__file__).parent.glob("test_*.py"))
                  if p.name not in allowed and "_public_data" in p.read_text(encoding="utf-8")]
     assert offenders == []
+
+
+def test_check_downloads_nothing(served, monkeypatch, capsys):
+    fetcher, source, cache = served
+    monkeypatch.setattr(fetcher.urllib.request, "urlopen", lambda *a, **k: pytest.fail("--check opened a URL"))
+    assert fetcher.main(["cho", "--check"]) == 1   # nothing cached: reported, not fetched
+    assert "not cached" in capsys.readouterr().out
+    assert not cache.exists() or list(cache.iterdir()) == []
+    assert fetcher.check("fake") == (cache / "fake.zip", "not cached")

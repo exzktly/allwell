@@ -102,12 +102,12 @@ the container**:
   - **Remote / HPC** (~800 tests, `--remote`): ssh, rsync, the remote runner,
     batches, Slurm, bootstrap, the Remotes dialogs (~100 s).
   - **Public data** (`--public-data`, roster `PUBLIC_DATA_FILES`): the Z-stack
-    work's tests on two public datasets, short forms only. They are fetched by
+    work's tests on two public datasets (today the archives' shape checks). They are fetched by
     `scripts/fetch_public_data.py` into `$ALLWELL_PUBLIC_DATA_DIR` (default
     `~/.cache/allwell-zstack-data`), checked against a recorded size and SHA-256,
     and never committed. A fetch the network refuses **skips** the test with the
     reason; `ALLWELL_PUBLIC_DATA_REQUIRED=1`, which CI sets, makes it a failure.
-    A full form is also marked `slow` and is run by hand. ARCHITECTURE.md §10.9.
+    ARCHITECTURE.md §10.9.
 
   Each lane has its own gate, and on a branch it runs **only the test files the
   change can reach** — `scripts/test.sh --nanowell` / `--nanowell-features` /

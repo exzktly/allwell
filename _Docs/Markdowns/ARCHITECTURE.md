@@ -23912,6 +23912,12 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   returns just `[plane_index]` (what the run records as the planes measured). A `plane_index`
   the range and stride do not select is refused with "Plane N is not among the planes asked
   for", and `reduce_stack` refuses a best-focus index outside `planes()` the same way.
+- A page whose compression needs a decoder that is not installed (LZW without `imagecodecs`) fails with
+  `pipeline.tiff_codecs.MissingCodecError`, a `ValueError` whose sentence names the file, the compression, the
+  Python and what to install. `pipeline/tiff_codecs.py` is standard-library only (it is in the remote manifest),
+  recognises tifffile's own message by one anchored expression and nothing else (a truncated file keeps its own
+  error), and is applied where tifffile decodes pixels: `StackSource.plane` and `pipeline.io.load_2d_gray_with_ceiling`.
+  Review's decode door logs the sentence once per compression per process at ERROR and still returns `None`.
 - `open_stack(source)` opens a path, an open file or bytes with `tifffile.TiffFile` and
   decides plane, colour or stack from the series axes and the first page's photometric
   interpretation without decoding a pixel. `page_count`, `read_plane` (one page decoded
@@ -27975,7 +27981,12 @@ linter and the fast lane can run there. It installs the Qt system libraries
 `tests/requirements-dev.txt`, mirroring `.github/workflows/ci.yml`'s setup steps
 so a remote session and CI resolve the same pinned versions from the same file.
 Both steps are guarded by a presence check, so a cached container re-runs the
-hook in well under a second.
+hook in well under a second. The check imports `pytest, PySide6, imagecodecs`, so
+a venv built before `imagecodecs` was pinned is rebuilt once. The test stack
+carries `imagecodecs` (pinned to the remote requirements' version, so tests
+decode what a run decodes) because the end-to-end tests read the public
+Fluo-N3DH-CHO stack, which is LZW-compressed and which tifffile cannot decode
+without it.
 
 **The test stack lives in a virtualenv built from a pinned-compatible
 interpreter**, `$HOME/.allwell-test-venv` (overridable with
@@ -28123,8 +28134,8 @@ interpreter running the suite. The host's `PATH` holds those and the system's
 tools, and none of the suite's Python environment reaches it, so the pipeline
 the run launches is the copy the run synced into `~/allwell/code/<digest>`.
 Two things are substituted inside the node's interpreter and nowhere else: an
-empty `imagecodecs` (the env guard imports it; the synthetic tiles are
-uncompressed), and, for a nanowell run, Cellpose's segmenter (not installed
+empty `imagecodecs`, written only when the suite's interpreter has none (the env
+guard imports it; the synthetic tiles are uncompressed), and, for a nanowell run, Cellpose's segmenter (not installed
 here) and an optional blind (well, timepoint), the same substitutions the
 in-process nanowell tests make, done by a `sitecustomize` the node's `python`
 loads.

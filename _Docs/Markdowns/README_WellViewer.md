@@ -1135,6 +1135,13 @@ their own row beneath the report, so the text has the full width of the sidebar.
 **Dismiss** hides the card for that folder; it comes back if you point somewhere
 else, or once a run has written there again.
 
+**A compressed TIFF that cannot be decoded.** An LZW-compressed TIFF (the public Fluo-N3DH-CHO stack is one) is
+decoded by the `imagecodecs` package. The app's own installs include it (it is pinned in `requirements-remote.txt`,
+which `requirements.txt` includes, and the built app bundles it). If a Python without it is used, a group fails with
+"*file* is stored with LZW compression, which needs the imagecodecs package, and it is not installed in this Python
+(*path*). Install the version requirements-remote.txt pins." and Review logs the same sentence once per compression.
+Install the pinned version into the Python named in the sentence.
+
 ### 2. Filename schema
 
 Folded until you open it: choosing an input folder detects the schema, so most

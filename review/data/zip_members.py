@@ -29,6 +29,7 @@ from collections.abc import Callable
 
 from core import debug_flags
 from core.safe import swallowed
+from pipeline.tiff_codecs import MissingCodecError, codec_error
 from pipeline.zstack import ZSpec, open_stack, reduce_stack
 from review.data.image_resolver import classify_filename_kind
 
@@ -361,6 +362,10 @@ def _reduce_planes(stack, kind: str, planes) -> np.ndarray:
     return (total / len(planes)).astype(np.float32)
 
 
+# Codecs already reported at ERROR in this process, so a plate of frames logs one line per codec (E0).
+_CODECS_REPORTED: set[str] = set()
+
+
 def open_imgref_as_array(
     *,
     ref,
@@ -461,5 +466,12 @@ def open_imgref_as_array(
     except ZReadError:
         raise
     except Exception as exc:
+        # A decode in a buffer names itself "<file>"; the sentence names the member.
+        err = codec_error(exc.__cause__ if isinstance(exc, MissingCodecError) else exc, ref.name)
+        if err is not None:
+            # One line per codec per process: a plate of 900 frames must not log 900 (E0).
+            if err.codec not in _CODECS_REPORTED:
+                _CODECS_REPORTED.add(err.codec)
+                logger.error("%s", err)
         logger.warning("open_imgref_as_array failed for %s: %s", ref.name, exc)
         return None

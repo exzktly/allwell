@@ -11095,7 +11095,7 @@ same: "Some images were missing from the source and were skipped." when none was
 not be read from the source and were skipped." when all were, and "...were missing from the source and some
 could not be read; all were skipped." when both happened. How many of a well's images were unreadable is written
 after its count (`A01<TAB>3<TAB>2 unreadable`, `write_gap_record`'s `unreadable`, read by `read_gap_unreadable`)
-and is kept or replaced per well like the counts, so a top-up run and Subset keep the header true. A coordinate holding one plane of a
+and is kept or replaced per well like the counts, so a top-up run and Subset keep the header true (an older app's reader drops a well whose line carries the extra column, as it does any line it cannot parse). A coordinate holding one plane of a
 deeper channel reads "plane 4 only, of 4", not "planes 4 of 4".
 
 A resumed conversion records the wells it kept too. An interrupted run wrote no record, and a
@@ -12236,8 +12236,11 @@ consumer uses: `z_import`, `z_planes`, `z_step_um` and `z_plane_indices_kept`, e
 `null` where they disagree, plus `agreed`. All three converters write the keys: `TileSource.z_import` through
 `converter_record.build_record` for ND2 and OME-TIFF (the resolved choice of `explode_common.resolve_z_import`,
 passed into each `_publish_record`), and `czi_acquisition.RecordBuilder(z_import=...)` for CZI, which does not go
-through `build_record`. `convert_marker.z_import_of(dest)` reads the same choice from a folder's done marker, for a
-folder with no record. The `publish_record` log line ends "Z: 11 planes kept" or "Z: max projection of 11 planes"
+through `build_record` and records `z_import` when any of a timepoint's files holds a stack, so a projected
+set of files of different depth (whose agreed `z_planes` is `null`) still says it was projected. `convert_marker.z_import_of(dest)` reads "kept" from a folder's done marker, for a folder with no record; it cannot
+see a projection, because `OMITTED_AT` leaves `max_projection` out of the marker so that a folder an older app
+projected still resumes, so a projected folder reads `None` there exactly as a flat one does, and the record
+(`dataset_z`) is the reader that tells them apart. The `publish_record` log line ends "Z: 11 planes kept" or "Z: max projection of 11 planes"
 for a stacked plate.
 
 **The OME-TIFF and ND2 acquisition records** (`pipeline/converter_record.py`).

@@ -12,7 +12,7 @@ import zipfile
 
 import pytest
 
-from datasets.core.convert_marker import GAP_RECORD, DONE_MARKER, read_gap_notes, read_gap_record, write_gap_record
+from datasets.core.convert_marker import GAP_RECORD, DONE_MARKER, read_gap_notes, read_gap_record, read_gap_unreadable, write_gap_record
 from datasets.subset.apply import execute_plan
 from datasets.subset.apply_raw import STAGING_SUFFIX
 from datasets.subset.raw_compute import FROM_INFERRED, FROM_RECORD, FROM_TYPED
@@ -313,3 +313,33 @@ def test_a_filter_read_back_from_an_in_place_marker_is_the_one_written_or_none()
     for broken in ({}, None, [], {k: v for k, v in full.items() if k != "fovs"}, {**full, "extra": None},
                    {**full, "wells": "A01"}, {**full, "timepoints": [24]}):
         assert SubsetFilter.from_json(broken) is None, broken
+
+
+# ── the unreadable column of INCOMPLETE_WELLS.txt, which decides its first line ──────────────────────────────
+def _header(root) -> str:
+    return (root / GAP_RECORD).read_text(encoding="utf-8").splitlines()[0]
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_subset_keeps_the_unreadable_counts_of_the_wells_kept_and_the_header_true(tmp_path, in_place):
+    src = _raw(tmp_path / "src")
+    # A01 and B01 were short only because their images could not be read; A02 simply had no plane.
+    write_gap_record(src, {"A01": 2, "A02": 1, "B01": 3}, unreadable={"A01": 2, "B01": 3})
+    out = src if in_place else tmp_path / "dest"
+    _run(src, "" if in_place else out, SubsetFilter(wells=frozenset({"A01", "B01"})), in_place=in_place)
+    assert read_gap_record(out) == {"A01": 2, "B01": 3}
+    assert read_gap_unreadable(out) == {"A01": 2, "B01": 3}
+    assert _header(out) == "Some images could not be read from the source and were skipped."
+    if not in_place:
+        assert read_gap_unreadable(src) == {"A01": 2, "B01": 3}
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_subset_to_the_wells_that_were_only_missing_says_missing(tmp_path, in_place):
+    src = _raw(tmp_path / "src")
+    write_gap_record(src, {"A01": 2, "A02": 1}, unreadable={"A01": 2})
+    out = src if in_place else tmp_path / "dest"
+    _run(src, "" if in_place else out, SubsetFilter(wells=frozenset({"A02", "B01"})), in_place=in_place)
+    assert read_gap_record(out) == {"A02": 1}
+    assert read_gap_unreadable(out) == {}          # A01's count went with A01
+    assert _header(out) == "Some images were missing from the source and were skipped."

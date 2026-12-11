@@ -145,7 +145,8 @@ def _z_issues(metadata) -> list[str]:
 def dataset_z(record) -> dict:
     """The dataset-level reading of a record's Z, for every consumer of it.
 
-    Each of ``z_import``, ``z_planes``, ``z_step_um`` and ``z_plane_indices_kept`` is the value every
+    Each of ``z_import``, ``z_planes``, ``z_step_um``, ``z_plane_indices_kept`` and ``z_planes_by_channel``
+    (``None`` when absent: every channel has the one depth) is the value every
     timepoint states, or ``None`` where they disagree; ``agreed`` is ``False`` then. A record that predates
     the Z keys (or has no timepoints) reads as ``z_import=None`` and agreed, which is "no Z stack was seen".
     """
@@ -159,6 +160,12 @@ def dataset_z(record) -> dict:
             agreed = False
         else:
             out[key] = timepoints[0].get(key) if timepoints else None
+    by_channel = {json.dumps(m.get("z_planes_by_channel"), sort_keys=True) for m in timepoints}
+    if len(by_channel) > 1:
+        out["z_planes_by_channel"] = None
+        agreed = False
+    else:
+        out["z_planes_by_channel"] = timepoints[0].get("z_planes_by_channel") if timepoints else None
     out["agreed"] = agreed
     return out
 

@@ -298,11 +298,14 @@ def read_done_marker(dest: Path | str) -> dict | None:
 
 
 def z_import_of(dest: Path | str) -> str | None:
-    """What the completed conversion in *dest* did to Z: ``"kept"``, ``"max_projection"`` or ``None``.
+    """``"kept"`` when the completed conversion in *dest* kept Z stacks, else ``None``.
 
-    ``None`` is "nothing was kept": a done marker without the key was written before stacks could be
-    kept, or for a source of one plane, and both left the folder holding 2-D images; so is a folder
-    with no done marker. The caller then reads depth from the images, or from the acquisition record.
+    ``None`` does **not** mean "2-D": ``OMITTED_AT`` leaves ``z_import`` out of the done marker at
+    ``"max_projection"`` (so a folder an older app projected still resumes), so a projected folder reads
+    ``None`` here exactly as a flat one and a folder with no done marker do. The marker therefore cannot tell
+    a projection from a plate taken in one plane; the acquisition record (``dataset_z``) can, and is the
+    reader to use wherever the record exists. ``"max_projection"`` is returned only for a marker that was
+    written with the key by hand.
     """
     marker = read_done_marker(dest)
     value = (marker or {}).get("z_import")

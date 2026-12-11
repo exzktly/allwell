@@ -15,7 +15,7 @@ import tifffile
 
 from services.input_resolution_service import ZProbe, probe_z_stacks, z_probe_sentence
 from tests._analyze_tab import tab  # noqa: F401  (the fixture)
-from util.acquisition_record import new_record, write_record
+from util.acquisition_record import new_record, new_timepoint, write_record
 
 
 def _tif(depth: int) -> bytes:
@@ -82,11 +82,33 @@ def test_a_folder_with_no_well_archive_answers_no_stacks(tmp_path):
     assert probe_z_stacks(tmp_path / "not_there").planes is None
 
 
+def _z_record(**z) -> dict:
+    """A record whose one timepoint states *z*, where the converters write it (never at the top level)."""
+    record = new_record(source_files=["a.czi"])
+    meta = new_timepoint()
+    meta.update(z)
+    record["timepoints"]["0h"] = meta
+    record["tiles"].append({"well": "A01", "field": "f0", "timepoint": "0h", "mosaic_xy_px": None,
+                            "stage_xy_um": None, "source_file": "a.czi"})
+    return record
+
+
+def test_a_projected_at_import_dataset_is_seen_as_such_by_the_probe_from_a_real_conversion(tmp_path):
+    """The record a converter wrote, not one built by hand: the probe must read the per-timepoint keys."""
+    from pipeline.czi_explode import explode_czi
+    from tests._czi_fixture import plate_metadata_xml, plate_tiles, write_czi
+
+    src = write_czi(tmp_path / "P.czi", plate_tiles(wells=1, fovs=1, timepoints=1, channels=1, z=4),
+                    xml=plate_metadata_xml(scene_wells={0: "A01"}, channels=["GFP"]))
+    explode_czi(src, tmp_path / "ds" / "in", experiment="E", z_import="max_projection", workers=1)
+    probe = probe_z_stacks(tmp_path / "ds")
+    assert (probe.z_import, probe.planes, probe.sampled, probe.has_stacks) == ("max_projection", 4, 0, False)
+
+
 def test_the_acquisition_record_is_read_first(tmp_path):
     """A record saying the stacks were projected at import wins over single-page members, and says so."""
     root = _plate(tmp_path / "p", {"A01": 1, "A02": 1})
-    record = new_record()
-    record.update(z_planes=11, z_step_um=0.5, z_import="max_projection")
+    record = _z_record(z_planes=11, z_step_um=0.5, z_import="max_projection")
     write_record(root, record)
     probe = probe_z_stacks(root)
     assert (probe.planes, probe.z_step_um, probe.z_import, probe.sampled) == (11, 0.5, "max_projection", 0)
@@ -96,8 +118,7 @@ def test_the_acquisition_record_is_read_first(tmp_path):
 
 def test_a_kept_record_supplies_the_z_step_and_the_members_the_depth(tmp_path):
     root = _plate(tmp_path / "p", {"A01": 3})
-    record = new_record()
-    record.update(z_planes=3, z_step_um=0.5, z_import="kept")
+    record = _z_record(z_planes=3, z_step_um=0.5, z_import="kept")
     write_record(root, record)
     assert z_probe_sentence(probe_z_stacks(root)) == "Z stacks: 3 planes, 0.5 µm apart"
 

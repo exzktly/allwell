@@ -373,7 +373,9 @@ class RecordBuilder:
             metadata["z_step_um"] = next(iter(steps)) if len(steps) == 1 else None
             metadata["z_planes"] = next(iter(depths)) if len(depths) == 1 else None
             metadata["z_step_acquired_um"] = metadata["z_step_um"]
-            if metadata["z_planes"] and metadata["z_planes"] > 1:
+            # Gated on the deepest file, not on the agreed depth: files of different depth agree on none
+            # (``z_planes`` is ``null``), and a projected set must still say it was projected.
+            if max(_stated_depth(self.layouts[path]) for path in paths) > 1:
                 metadata["z_import"] = self.z_import
             by_channel = [_depth_by_channel(self.layouts[path]) for path in paths]
             if by_channel[0] is not None and all(item == by_channel[0] for item in by_channel):

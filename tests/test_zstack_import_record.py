@@ -67,7 +67,7 @@ def test_an_old_record_reads_as_no_z():
         del record["timepoints"]["0h"][key]
     assert validate_record(record).ok
     assert dataset_z(record) == {"z_import": None, "z_planes": None, "z_step_um": None,
-                                 "z_plane_indices_kept": None, "agreed": True}
+                                 "z_plane_indices_kept": None, "z_planes_by_channel": None, "agreed": True}
     assert dataset_z(new_record())["z_import"] is None and dataset_z(None)["agreed"] is True
 
 
@@ -142,6 +142,40 @@ def test_czi_record_states_per_channel_depth(tmp_path):
         assert meta["z_step_acquired_um"] == pytest.approx(0.5)
 
 
+def test_a_projected_split_set_of_different_depth_still_says_it_was_projected(tmp_path):
+    from datasets.czi_import import apply
+    from datasets.czi_import.czi_import_compute import ConversionParams
+    from tests._czi_fixture import plate_tiles
+
+    folder = tmp_path / "set"
+    folder.mkdir()
+    for name, well, depth in (("a_A01.czi", "A01", 4), ("b_A02.czi", "A02", 3)):
+        write_czi(folder / name, plate_tiles(wells=1, fovs=1, timepoints=1, channels=1, z=depth),
+                  xml=plate_metadata_xml(scene_wells={0: well}, channels=["GFP"]))
+    for choice in ("max_projection", "kept"):
+        dest = tmp_path / choice
+        try:
+            apply.convert(folder, dest, ConversionParams(experiment="E", z_import=choice), log=lambda _m: None)
+        except ValueError:
+            assert choice == "kept"          # differing depths cannot be kept and joined
+            continue
+        z = dataset_z(read_record_file(dest / "in" / "acquisition.json"))
+        assert (z["z_import"], z["z_planes"]) == ("max_projection", None), (
+            f"record says z_import={z['z_import']!r} for a projected set of 4- and 3-plane files")
+
+
+def test_dataset_z_reports_per_channel_depth(tmp_path):
+    source = _czi_stack_source(tmp_path, [4, 1], "5e-7")
+    explode_czi(source, tmp_path / "in", workers=1)
+    z = dataset_z(read_record_file(tmp_path / "in" / "acquisition.json"))
+    assert z["z_planes_by_channel"] == {"c0": 4, "c1": 1} and z["z_planes"] == 4
+    assert dataset_z(_record(z_planes=3))["z_planes_by_channel"] is None
+    record = _record(z_planes_by_channel={"GFP": 3, "BF": 1})
+    record["timepoints"]["1h"] = {**record["timepoints"]["0h"], "z_planes_by_channel": {"GFP": 4, "BF": 1}}
+    z = dataset_z(record)
+    assert (z["z_planes_by_channel"], z["agreed"]) == (None, False)
+
+
 def test_a_czi_of_equal_depths_has_no_per_channel_entry(tmp_path):
     source = _czi_stack_source(tmp_path, [3, 3], "5e-7")
     explode_czi(source, tmp_path / "in", workers=1)
@@ -157,6 +191,16 @@ def test_a_czi_of_equal_depths_has_no_per_channel_entry(tmp_path):
 def test_z_import_of_reads_the_done_marker(tmp_path, written, expected):
     marker.write_done_marker(tmp_path, written)
     assert marker.z_import_of(tmp_path) == expected
+
+
+def test_a_projected_conversion_reads_none_from_its_done_marker_like_a_flat_one(tmp_path):
+    """``OMITTED_AT`` drops ``max_projection`` from the signature, so the marker cannot tell it from a 2-D plate."""
+    from types import SimpleNamespace
+
+    params = SimpleNamespace(z_import="max_projection", experiment="E")
+    marker.write_done_marker(tmp_path, marker.mapping_signature(tmp_path, params, ("z_import", "experiment")))
+    assert "z_import" not in marker.read_done_marker(tmp_path)
+    assert marker.z_import_of(tmp_path) is None
 
 
 def test_z_import_of_a_folder_with_no_marker_is_none(tmp_path):

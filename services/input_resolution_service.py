@@ -18,7 +18,15 @@ from util.dir_scan import files_in
 from util.image_exts import is_run_input_member
 from util.well_token import canonical_well_label, is_well_archive, well_archives
 from util.aw_safe import swallowed
-from pipeline.input_layout import PLANNER_MAX_FOLDERS, NonZipInput, ZIP_LOOSE_FOLDER_REMEDY, non_zip_input
+from pipeline.input_layout import (
+    PLANNER_MAX_FOLDERS,
+    NonZipInput,
+    ZIP_LOOSE_FOLDER_REMEDY,
+    non_zip_input,
+    planes_as_files_in,
+    planes_as_files_sentence,
+)
+from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema
 
 
 def build_bootstrap_cmd(bootstrap: Path, alias: str) -> list[str]:
@@ -77,6 +85,9 @@ GROUPED = "grouped"
 #: Loose images or per-well folders a zips-only run would not read. Datasets →
 #: Zip loose folder converts them; Analyze does not.
 NEEDS_ZIPPING = "needs_zipping"
+#: The folder holds per-well zips, but at least one holds a Z stack as one file per plane, which the run
+#: refuses (``pipeline.input_layout.planes_as_members``). Only decided when the caller passes the filename schema.
+PLANES_AS_FILES = "planes_as_files"
 #: An ``in/`` that holds something, none of which parses as a well.
 UNRECOGNISED = "unrecognised"
 #: The folder holds more folders than one plate's input could
@@ -367,7 +378,8 @@ def _needs_zipping_plan(found: NonZipInput, where: str) -> InputPlan:
     )
 
 
-def _plan_grouped_root(root: Path, output_dir: Path, *, named_in: bool) -> InputPlan:
+def _plan_grouped_root(root: Path, output_dir: Path, *, named_in: bool,
+                       schema: str | None = None, sep: str = DEFAULT_SEP) -> InputPlan:
     """Classify a folder that is being used as the pipeline's input directly.
 
     The verdict is :func:`pipeline.input_layout.non_zip_input`'s, the same
@@ -386,6 +398,10 @@ def _plan_grouped_root(root: Path, output_dir: Path, *, named_in: bool) -> Input
     if found.refused:
         return _needs_zipping_plan(found, f"{root.name}/")
     if well_zips:
+        if schema is not None:
+            planes = planes_as_files_in(well_zips, parse_schema(schema or DEFAULT_SCHEMA), sep)
+            if planes:
+                return InputPlan(PLANES_AS_FILES, None, None, 0, planes_as_files_sentence(planes))
         return InputPlan(
             GROUPED, root, output_dir, 0,
             "Using the selected folder as input" if named_in
@@ -402,7 +418,7 @@ def _plan_grouped_root(root: Path, output_dir: Path, *, named_in: bool) -> Input
     )
 
 
-def plan_input_layout(raw: Path) -> InputPlan:
+def plan_input_layout(raw: Path, *, schema: str | None = None, sep: str = DEFAULT_SEP) -> InputPlan:
     """Decide whether *raw* — the folder the user selected — is runnable input.
 
     Pure: reads the filesystem, changes nothing. :func:`resolve_input_output`
@@ -415,6 +431,10 @@ def plan_input_layout(raw: Path) -> InputPlan:
     folders are refused by name (:data:`NEEDS_ZIPPING`) — at the selected root
     as well as inside ``in/``, because a run would silently skip either — and
     the message sends the user to Datasets → Zip loose folder.
+
+    With *schema* (the form's filename-schema string, ``""`` for the default) and *sep*, a folder whose archives
+    hold a Z stack as one file per plane is :data:`PLANES_AS_FILES` instead of :data:`GROUPED`, on the same
+    predicate the pipeline refuses on. Without it the verdict is the layout's alone.
     """
     packed = detect_packed_input(raw)
     if packed is not None:
@@ -423,7 +443,7 @@ def plan_input_layout(raw: Path) -> InputPlan:
         return InputPlan(NOT_A_DIR, None, None, 0, "Not a directory.")
 
     if raw.name.lower() == "in":
-        return _plan_grouped_root(raw, raw.parent / "out", named_in=True)
+        return _plan_grouped_root(raw, raw.parent / "out", named_in=True, schema=schema, sep=sep)
 
     in_sub = raw / "in"
     try:
@@ -440,7 +460,7 @@ def plan_input_layout(raw: Path) -> InputPlan:
     if has_in:
         if loose:
             return _needs_zipping_plan(NonZipInput(loose, [], []), f"{raw.name}/")
-        return _plan_grouped_root(in_sub, raw / "out", named_in=False)
+        return _plan_grouped_root(in_sub, raw / "out", named_in=False, schema=schema, sep=sep)
     if found.too_large:
         return _too_large_plan(f"{raw.name}/" if raw.name else str(raw))
     if found.refused:
@@ -473,6 +493,8 @@ def _layout_error(plan: InputPlan, raw: Path) -> str:
             "in the folder is unknown rather than known to be nothing.\n\n"
             f"Folder selected: {raw}"
         )
+    if plan.action == PLANES_AS_FILES:
+        return f"{plan.message}\n\nFolder selected: {raw}"
     if plan.action == NEEDS_ZIPPING:
         return f"{plan.message}\n\n{ZIP_LOOSE_FOLDER_REMEDY}\n\nFolder selected: {raw}"
     if plan.action == EMPTY_IN:
@@ -638,7 +660,7 @@ def detect_packed_input(raw: Path) -> PackedInput | None:
     return None
 
 
-def resolve_input_output(raw: Path) -> tuple[Path, Path]:
+def resolve_input_output(raw: Path, *, schema: str | None = None, sep: str = DEFAULT_SEP) -> tuple[Path, Path]:
     """Resolve the folder the user selected into ``(input_dir, output_dir)``.
 
     Acts on :func:`plan_input_layout`'s verdict and nothing else, so the run
@@ -647,7 +669,7 @@ def resolve_input_output(raw: Path) -> tuple[Path, Path]:
     moved: loose images and per-well folders are refused, and Datasets → Zip
     loose folder is where they become zips.
     """
-    plan = plan_input_layout(raw)
+    plan = plan_input_layout(raw, schema=schema, sep=sep)
     if not plan.runnable:
         raise ValueError(_layout_error(plan, raw))
     assert plan.input_dir is not None and plan.output_dir is not None  # guaranteed by `runnable`

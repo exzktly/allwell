@@ -179,9 +179,9 @@ def test_the_readout_is_computed_once_per_pick(qapp, tmp_path, monkeypatch):
     calls: list[Path] = []
     real = tab_mod.plan_input_layout
 
-    def spy(raw):
+    def spy(raw, **kwargs):
         calls.append(Path(raw))
-        return real(raw)
+        return real(raw, **kwargs)
 
     monkeypatch.setattr(tab_mod, "plan_input_layout", spy)
 

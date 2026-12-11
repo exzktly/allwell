@@ -37,15 +37,22 @@ from typing import NamedTuple
 from util.aw_safe import swallow
 from util.dir_scan import files_and_subdirs, files_in, subdirs_in
 from util.image_exts import is_run_input_member
+from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, channel_slot, parse_schema
+from util.schema_infer import _Z_RE
 from util.well_token import canonical_well_label as _canonical_well_label, is_well_archive
 
 log = logging.getLogger(__name__)
 
 __all__ = [
     "ZIP_LOOSE_FOLDER_REMEDY",
+    "PLANES_AS_FILES_TAIL",
     "NonZipInput",
+    "PlaneFiles",
     "find_well_zips",
     "non_zip_input",
+    "planes_as_files_in",
+    "planes_as_files_sentence",
+    "planes_as_members",
     "refuse_non_zip_input",
 ]
 
@@ -288,13 +295,110 @@ def non_zip_input(input_dir: Path, well_zips, *, max_folders: int | None = None)
                        duplicates=duplicates)
 
 
-def refuse_non_zip_input(input_dir: Path, well_zips) -> None:
+#: What a refusal of per-plane files says after naming the wells. One sentence, shared by the pipeline, the
+#: Analyze pane's planner and remote staging, so the three cannot send the user to different places.
+PLANES_AS_FILES_TAIL = (
+    "The pipeline reads one multi-page image per channel and field. Stack them with "
+    "Datasets → Zip loose folder, then run on its output."
+)
+
+#: How many wells the refusal names before it counts the rest.
+_PLANES_NAMED_WELLS = 3
+
+
+class PlaneFiles(NamedTuple):
+    """One well whose archive holds a Z stack as one file per plane."""
+
+    well: str
+    files: int
+    channel: str
+    fov: str
+
+
+def planes_as_members(
+    names: list[str], schema: list[str], sep: str = DEFAULT_SEP,
+) -> dict[tuple[str, str, str], list[str]]:
+    """The (channel, fov, timepoint) keys of *names* that hold one file per Z-plane, with their member names.
+
+    Pure, over a namelist: no archive is opened here and no image is decoded. Image members are grouped by
+    (channel, fov, timepoint) as the pipeline groups them. A key with more than one member is returned only when
+    its members differ in the schema's ``z`` slot, or in a slot whose values all look like a plane number
+    (``z00``, ``Z3``): a member that differs only in, say, an ``ignore`` slot holding a date is today's
+    first-one-wins behaviour and is not this refusal's to stop.
+    """
+    if not schema:
+        schema = parse_schema(DEFAULT_SCHEMA)
+    channel_i = channel_slot(schema)
+    fov_i = schema.index("fov") if "fov" in schema else None
+    tp_i = schema.index("timepoint") if "timepoint" in schema else None
+    z_i = schema.index("z") if "z" in schema else None
+
+    def token(parts: list[str], i: int | None) -> str:
+        return parts[i] if i is not None and i < len(parts) else ""
+
+    groups: dict[tuple[str, str, str], dict[str, list[str]]] = {}
+    for name in names:
+        if not is_run_input_member(name):
+            continue
+        base = name.rsplit("/", 1)[-1]
+        parts = base.rsplit(".", 1)[0].split(sep)
+        key = (token(parts, channel_i), token(parts, fov_i), token(parts, tp_i))
+        groups.setdefault(key, {}).setdefault(base, parts)
+    out: dict[tuple[str, str, str], list[str]] = {}
+    for key, members in groups.items():
+        if len(members) < 2:
+            continue
+        width = max(len(parts) for parts in members.values())
+        for i in range(width):
+            values = {token(parts, i) for parts in members.values()}
+            if len(values) > 1 and (i == z_i or all(_Z_RE.match(v) for v in values)):
+                out[key] = sorted(members)
+                break
+    return out
+
+
+def planes_as_files_in(well_zips, schema: list[str], sep: str = DEFAULT_SEP) -> list[PlaneFiles]:
+    """The wells of *well_zips* (``(well, path)`` pairs) that hold per-plane files, from their central directories.
+
+    An archive that cannot be opened is not judged here: it fails where it is read, against its data.
+    """
+    found: list[PlaneFiles] = []
+    for well, path in well_zips:
+        try:
+            with zipfile.ZipFile(path, "r") as zf:
+                names = zf.namelist()
+        except (OSError, zipfile.BadZipFile):
+            continue
+        stacks = planes_as_members(names, schema, sep)
+        if stacks:
+            (channel, fov, _tp), members = sorted(stacks.items())[0]
+            found.append(PlaneFiles(str(well), len(members), channel, fov))
+    return found
+
+
+def planes_as_files_sentence(found: list[PlaneFiles]) -> str:
+    """The refusal text for *found* (non-empty): the first wells by name, a count of the rest, then the remedy."""
+    heads = [
+        f"Well {f.well} holds one file per Z-plane ({f.files} files for {f.channel}, field {f.fov})."
+        for f in found[:_PLANES_NAMED_WELLS]
+    ]
+    rest = len(found) - _PLANES_NAMED_WELLS
+    if rest > 0:
+        heads.append(f"{rest} more well(s) hold per-plane files too.")
+    return " ".join(heads) + " " + PLANES_AS_FILES_TAIL
+
+
+def refuse_non_zip_input(input_dir: Path, well_zips, *, schema: list[str] | None = None, sep: str = DEFAULT_SEP) -> None:
     """Stop a run whose input holds images it would not read.
 
     Refuses, naming each: loose images at the top level of *input_dir*; a
     well-named folder holding images for a well with no archive; and an input
     with no well archive at all. A folder beside its own well's archive is only
     logged — see the module docstring for why.
+
+    With *schema*, an archive that holds a Z stack as one file per plane is refused too
+    (:func:`planes_as_members`): its planes would collide on one (channel, field, timepoint)
+    and all but one be dropped without a word.
     """
     found = non_zip_input(input_dir, well_zips)
     for well, folder, archive in found.twins:
@@ -303,6 +407,10 @@ def refuse_non_zip_input(input_dir: Path, well_zips) -> None:
     if not problems and not well_zips:
         problems.append("no per-well <WELL>.zip archives")
     if not problems:
+        if schema is not None:
+            planes = planes_as_files_in(well_zips, schema, sep)
+            if planes:
+                raise SystemExit(planes_as_files_sentence(planes))
         return
     raise SystemExit(
         f"Input error: {input_dir} holds input this run would not read —\n  "

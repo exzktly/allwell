@@ -131,9 +131,9 @@ class AnalyzeSchemaSectionMixin:
         del on                               # the state holds it, and the binder has already greyed the picker with its reason
         self._refresh_schema_preview()
         # The readout under the input field counts loose files to fold with the
-        # form's schema; with detection on it counts by suffix instead
-        # (`_refresh_output` passes no schema), since the form's schema is not
-        # the one that will run. Repaint it and the pre-run report now.
+        # form's schema and refuses per-plane files by it; with detection on it
+        # counts by suffix and judges no planes instead (`_refresh_output` passes
+        # no schema), since the form's schema is not the one that will run. Repaint it and the pre-run report now.
         refresh_output = getattr(self, "_refresh_output", None)
         if callable(refresh_output):
             refresh_output()

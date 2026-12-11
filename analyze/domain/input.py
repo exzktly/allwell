@@ -107,6 +107,15 @@ class AnalyzeInputMixin:
                     "started.")
         return detected.message if detected is not None else None
 
+    def _schema_kwargs(self, opts: dict | None = None) -> dict:
+        """The ``schema`` / ``sep`` the layout planner is asked with: the form's (or the run's *opts*'), unless
+        detection will replace them at run time, when the pipeline's own refusal decides on the detected schema."""
+        if self._auto_detect_on():
+            return {}
+        src = opts if opts is not None else {
+            "filename_schema": self._form_state.filename_schema, "filename_sep": self._form_state.filename_sep}
+        return {"schema": str(src.get("filename_schema") or ""), "sep": str(src.get("filename_sep") or "_")}
+
     def _resolve_run_dirs_for_runner(self, opts: dict, log_q: queue.Queue) -> tuple | None:
         """Adapter passed to ``PipelineRunner.start``.
 
@@ -116,7 +125,7 @@ class AnalyzeInputMixin:
         """
         try:
             log_q.put(("zipper_start", self._expected_well_count(opts)))
-            input_dir, output_dir = resolve_input_output(opts["raw"])
+            input_dir, output_dir = resolve_input_output(opts["raw"], **self._schema_kwargs(opts))
             # Every resolved well, so none is missing from the plate/rail
             # before the pipeline reports on it.
             for tok in iter_well_tokens(input_dir):
@@ -317,7 +326,7 @@ class AnalyzeInputMixin:
             self._output_row.setVisible(False)
             self._refresh_folder_banners(None, immediate=immediate)
             return
-        plan = plan_input_layout(Path(raw_str))
+        plan = plan_input_layout(Path(raw_str), **self._schema_kwargs())
         self._output_lbl.setText(
             str(plan.output_dir) if plan.output_dir is not None else "")
         self._output_row.setVisible(plan.output_dir is not None)

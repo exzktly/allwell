@@ -267,7 +267,7 @@ def test_a_best_focus_run_names_the_recorded_plane_and_reads_the_input_plane_ask
     assert ctx.widgets.get("_smfish_z_bar").scrubber.slider.value() == 3          # the bar opens at the measured plane
     ctx.state.image_view.set_z_view(ZView("plane", 1))
     assert float(_shown(ctx)[NUCLEUS][0, 0]) == 20.0                                # the view's plane, not the recorded one
-    assert status.text().endswith("Plane 2 of 5 \u00b7 measured on best-focus plane 4")
+    assert status.text().endswith("Plane 2 of 5 \u00b7 not measured (measured on best-focus plane 4)")
 
 
 def test_a_plane_the_input_does_not_have_is_named(page):

@@ -40,6 +40,7 @@ off one signal regardless of which mode is running.
 
 from __future__ import annotations
 
+import io
 import zipfile
 
 import os
@@ -48,6 +49,11 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import numpy as np
+
+from pipeline.zstack import page_count, read_stack, write_stack
+from util.aw_safe import swallow
+from util.schema import parse_schema
 from util.well_token import canonical_well_label
 from util.zip_write import atomic_zip, replace_folder_with_archive
 from datasets.core.concurrency import pick_workers
@@ -56,6 +62,11 @@ from datasets.core.dataset_paths import DatasetPaths, destination_has_content
 from datasets.import_loose.import_loose_compute import (
     existing_well_folders,
     group_files_by_well_counting,
+    missing_planes,
+    multipage_refusal,
+    plane_base,
+    plane_groups,
+    plane_indices,
 )
 
 
@@ -103,6 +114,80 @@ def _check_new_destination(dest_root: Path | str) -> None:
             f"The destination ({dest}) already has files under 'in' or "
             "'out' — choose a new, empty folder."
         )
+
+
+#: The log line every stacking run carries: a file name holds no Z step.
+_NO_Z_STEP = ("  The Z step is not in the file names, so these stacks record none; "
+              "enter it where the analysis asks for it.\n")
+
+
+def _archive_schema(schema: list[str]) -> str:
+    """The schema the archives follow: the one the files were named by, less its ``z`` slot, which is now inside
+    each file."""
+    return ":".join(f for f in schema if f != "z")
+
+
+def _short_label(member: str, files, schema: list[str], sep: str) -> str:
+    """``A01 GFP f0 t0`` — which image a short stack is, from the first of its plane files' names."""
+    parts = os.path.splitext(files[0].name)[0].split(sep)
+    pick = [parts[schema.index(f)] for f in ("well", "channel", "fov", "timepoint")
+            if f in schema and schema.index(f) < len(parts)]
+    return " ".join(pick) or member
+
+
+def _read_planes(member: str, files) -> np.ndarray:
+    """The ``ZYX`` stack the plane *files* make. Refuses a file that already holds several pages (a stack of stacks has
+    no meaning), a colour image, and planes that differ in size or type."""
+    planes = []
+    for path in files:
+        try:
+            arr = read_stack(path)
+        except ValueError as exc:
+            raise ValueError(f"{path.name}: {exc}") from exc
+        if arr.ndim == 3:
+            if arr.shape[0] > 1:
+                raise ValueError(multipage_refusal(path.name, arr.shape[0]))
+            arr = arr[0]
+        planes.append(arr)
+    first = planes[0]
+    for path, arr in zip(files, planes):
+        if arr.shape != first.shape or arr.dtype != first.dtype:
+            raise ValueError(
+                f"{member}: {path.name} is {arr.shape[1]} x {arr.shape[0]} ({arr.dtype}) but {files[0].name} is "
+                f"{first.shape[1]} x {first.shape[0]} ({first.dtype}); the planes of one image must match.")
+    return np.stack(planes)
+
+
+def _pages_of(path: Path) -> int:
+    """How many pages *path* holds, from its header; 1 for a file that does not open as a TIFF (it is copied as it
+    is, as it always was)."""
+    with swallow(f"read the page count of {path.name}"):
+        return page_count(path)
+    return 1
+
+
+def _write_member(zf: zipfile.ZipFile, member: str, files, indices: list[int]) -> None:
+    """Write one archive member: a lone file byte for byte, several plane files as one stored multi-page TIFF."""
+    if len(files) == 1:
+        pages = _pages_of(files[0])
+        if pages > 1:
+            raise ValueError(multipage_refusal(files[0].name, pages))
+        zf.write(files[0], arcname=member)
+        return
+    buffer = io.BytesIO()
+    write_stack(buffer, _read_planes(member, files), z_step_um=None, plane_indices=indices)
+    # Stored, not deflated: a stack member's page is reached by seeking inside it, which a deflated member cannot do.
+    zf.writestr(member, buffer.getvalue(), compress_type=zipfile.ZIP_STORED)
+
+
+def _stacking_summary(schema: list[str], short: int) -> str:
+    """The closing sentences of a run that stacked planes: which stacks fell short, and the schema the archives now
+    follow."""
+    text = ""
+    if short:
+        text += f" {short} stack(s) hold fewer Z-planes than the others of their channel; none was padded."
+    return text + (f" Archives follow {_archive_schema(schema)} "
+                   "(the z slot is now inside each file).")
 
 
 def convert_to_new_destination(
@@ -159,21 +244,55 @@ def convert_to_new_destination(
     dest_in = Path(dest_root) / "in"
     dest_in.mkdir(parents=True, exist_ok=True)
 
+    schema = parse_schema(filename_schema)
+    stacking = "z" in schema
+    # With a ``z`` slot each well's files are stacked into one member per image. The plan is made over every well at
+    # once, so a plane numbered 0 anywhere means 0-based everywhere and a channel's depth is the whole plate's.
+    plan: dict[str, dict[str, list[Path]]] = {}
+    lacking: dict[str, tuple[int, ...]] = {}
+    base = 1
+    if stacking:
+        every = [p for files in by_well.values() for p in files]
+        base = plane_base(every, schema, filename_sep)
+        merged: dict[str, list[Path]] = {}
+        for well, files in by_well.items():
+            plan[well], left_out = plane_groups(files, schema, filename_sep)
+            merged.update(plan[well])
+            for path in left_out:
+                emit(f"  {well}: {path.name} names a plane another file already holds — left out.\n")
+        lacking = missing_planes(merged, schema, filename_sep)
+        emit(_NO_Z_STEP)
+
     callback_lock = threading.Lock()
+    short_logged: list[str] = []
 
     def _write_well(well: str) -> None:
         if cancelled():
             raise ValueError("Cancelled.")
+        paths = by_well[well]
+        # (member name, its files). A list, not a dict: with no ``z`` slot two files of one name, from two folders
+        # of a recursive scan, each become a member, as they always did.
+        groups = list(plan[well].items()) if stacking else [(path.name, [path]) for path in paths]
         with callback_lock:
             report(well, "writing")
-            emit(f"  {well}: {len(by_well[well])} file(s)")
-        paths = by_well[well]
+            emit(f"  {well}: {len(paths)} file(s)"
+                 + (f" -> {len(groups)} stack(s)" if stacking else ""))
         fraction = WellFraction(report_fraction, well, _SLICES_PER_WELL)
         on_file = fraction.slice_progress()
         target = dest_in / f"{well}.zip"
+        done = 0
         with atomic_zip(target) as zf:
-            for done, path in enumerate(paths, start=1):
-                zf.write(path, arcname=path.name)
+            for member, files in groups:
+                if stacking and member in lacking:
+                    with callback_lock:
+                        short_logged.append(member)
+                        emit(f"  {_short_label(member, files, schema, filename_sep)}: "
+                             f"{len(files)} of {len(files) + len(lacking[member])} Z-planes\n")
+                if stacking:
+                    _write_member(zf, member, files, plane_indices(files, schema, filename_sep, base))
+                else:
+                    zf.write(files[0], arcname=member)
+                done += len(files)
                 on_file(done, len(paths))
         fraction.finish()
         with callback_lock:
@@ -187,16 +306,28 @@ def convert_to_new_destination(
             fut.result()  # re-raises the first well's exception, incl. Cancelled
             written_wells += 1
 
-    return f"Wrote {written_wells} well(s) into {dest_in}."
+    summary = f"Wrote {written_wells} well(s) into {dest_in}."
+    if stacking:
+        summary += _stacking_summary(schema, len(short_logged))
+    return summary
 
 
-def archive_falls_short(archive: Path, tifs) -> str:
+def archive_falls_short(archive: Path, tifs, *, groups: dict[str, list[Path]] | None = None) -> str:
     """What the written *archive* lacks of *tifs*, or ``""`` when it holds every one of them, at its size, with data
-    that reads back intact (``ZipFile.testzip``: every member's CRC). The check made before originals are deleted."""
+    that reads back intact (``ZipFile.testzip``: every member's CRC). The check made before originals are deleted.
+
+    With *groups* (``member name -> plane files``, what the stacking writers made), *tifs* is not consulted and each
+    member is checked against the files it was made from instead. A lone file is checked by size, as before. A stack
+    is read back out of the archive and every one of its planes is compared, pixel for pixel, with its source file,
+    and its page count with the group's length: a name and a size cannot tell a stack with two planes swapped, or
+    one plane written twice, from the right one.
+    """
     try:
         with zipfile.ZipFile(archive) as zf:
             bad = zf.testzip()
             sizes = {i.filename: i.file_size for i in zf.infolist()}
+            if bad is None and groups is not None:
+                return _stacks_fall_short(zf, sizes, groups)
     except (OSError, zipfile.BadZipFile) as exc:
         return f"could not be read back ({exc})"
     if bad is not None:
@@ -209,9 +340,59 @@ def archive_falls_short(archive: Path, tifs) -> str:
     return ""
 
 
+def _stacks_fall_short(zf: zipfile.ZipFile, sizes: dict[str, int], groups: dict[str, list[Path]]) -> str:
+    """The part of :func:`archive_falls_short` that checks each member of *groups* against its source files."""
+    for member, files in groups.items():
+        if member not in sizes:
+            return f"it does not hold {member}"
+        if len(files) == 1:
+            if sizes[member] != files[0].stat().st_size:
+                return f"its {member} is {sizes[member]:,} bytes, not {files[0].stat().st_size:,}"
+            continue
+        try:
+            written = read_stack(zf.read(member))
+            if written.ndim != 3 or written.shape[0] != len(files):
+                pages = written.shape[0] if written.ndim == 3 else 1
+                return f"its {member} holds {pages} page(s), not {len(files)}"
+            for k, source in enumerate(files):
+                plane = read_stack(source)
+                if plane.ndim == 3:
+                    plane = plane[0]
+                if not np.array_equal(written[k], plane):
+                    return f"page {k + 1} of its {member} does not match {source.name}"
+        except (OSError, ValueError) as exc:
+            return f"its {member} could not be checked against its planes ({exc})"
+    return ""
+
+
+def _plan_well_folders(
+    entries: list[Path], zipped_wells: set[str], schema: list[str], sep: str,
+) -> tuple[dict[Path, tuple[dict[str, list[Path]], list[Path]]], dict[str, tuple[int, ...]], int]:
+    """The stacking plan of every well folder still to be zipped: ``folder -> (groups, files left out)``, which stacks
+    are short, and the number plane 0 carries (:func:`plane_base`).
+
+    Made over every folder before the first is written, so a plane numbered 0 anywhere means 0-based everywhere and a
+    channel's depth is the whole plate's, not one well's.
+    """
+    plans: dict[Path, tuple[dict[str, list[Path]], list[Path]]] = {}
+    merged: dict[str, list[Path]] = {}
+    every: list[Path] = []
+    for p in sorted(entries):
+        well = canonical_well_label(p.name) if p.is_dir() else None
+        if not well or well in zipped_wells:
+            continue
+        found = sorted(f for f in p.iterdir() if f.is_file() and f.suffix.lower() in (".tif", ".tiff"))
+        plans[p] = plane_groups(found, schema, sep)
+        merged.update(plans[p][0])
+        every += found
+    return plans, missing_planes(merged, schema, sep), plane_base(every, schema, sep)
+
+
 def _zip_well_folders(
     folder: Path,
     *,
+    filename_schema: str | None = None,
+    filename_sep: str = "_",
     log_fn: Callable[[str], None] | None = None,
     progress: Callable[[str, str], None] | None = None,
     sub_progress: Callable[[str, int, int], None] | None = None,
@@ -230,6 +411,12 @@ def _zip_well_folders(
     attempt already zipped has no files to walk, so it reports a full dial in
     one call rather than none at all — "already finished" must read as
     finished, not as never started.
+
+    Given a *filename_schema* that names ``z``, the files of a well folder are grouped by
+    :func:`~datasets.import_loose.import_loose_compute.plane_groups` and each group is written as one stored
+    multi-page member, exactly as :func:`convert_to_new_destination` does; the archive is then checked plane by plane
+    against the files it was made from before any of them is deleted. A file that is not a plane of any stack is not
+    archived, so it is not deleted either, and the folder is kept holding it.
     """
     emit = log_fn or _null_log
     report = progress or _null_progress
@@ -249,7 +436,17 @@ def _zip_well_folders(
         for p in archived
         if p.is_file() and p.suffix.lower() == ".zip" and canonical_well_label(p.stem)
     }
+    schema = parse_schema(filename_schema) if filename_schema else []
+    stacking = "z" in schema
+    plans: dict[Path, tuple[dict[str, list[Path]], list[Path]]] = {}
+    lacking: dict[str, tuple[int, ...]] = {}
+    base = 1
+    if stacking:
+        plans, lacking, base = _plan_well_folders(entries, zipped_wells, schema, filename_sep)
+        if plans:
+            emit(_NO_Z_STEP)
     zipped = 0
+    short = 0
     for p in sorted(entries):
         if not p.is_dir():
             continue
@@ -272,25 +469,47 @@ def _zip_well_folders(
         if not tifs:
             emit(f"  {well}: folder holds no TIFs — left as-is (no zip written)\n")
             continue
+        groups: dict[str, list[Path]] | None = None
+        archived = tifs
+        if stacking:
+            groups, left_out = plans[p]
+            archived = [f for files in groups.values() for f in files]
+            if left_out:
+                emit(f"  {well}: {len(left_out)} file(s) are no plane of any stack and were left as they are: "
+                     f"{', '.join(f.name for f in left_out[:3])}{', …' if len(left_out) > 3 else ''}\n")
+            if not groups:
+                emit(f"  {well}: no file is a plane of a stack — left as-is (no zip written)\n")
+                continue
         target = folder / f"{well}.zip"
         fraction = WellFraction(report_fraction, well, _SLICES_PER_WELL)
         on_file = fraction.slice_progress()
         with atomic_zip(target) as zf:
-            for done, t in enumerate(tifs, start=1):
-                zf.write(t, arcname=t.name)
-                on_file(done, len(tifs))
+            if groups is None:
+                for done, t in enumerate(tifs, start=1):
+                    zf.write(t, arcname=t.name)
+                    on_file(done, len(tifs))
+            else:
+                done = 0
+                for member, files in groups.items():
+                    if member in lacking:
+                        short += 1
+                        emit(f"  {_short_label(member, files, schema, filename_sep)}: "
+                             f"{len(files)} of {len(files) + len(lacking[member])} Z-planes\n")
+                    _write_member(zf, member, files, plane_indices(files, schema, filename_sep, base))
+                    done += len(files)
+                    on_file(done, len(archived))
         fraction.finish()
         # The originals are the user's only copy: the archive is read back and checked -- every TIF in it, at its
         # size, its data intact -- before one is removed. A failure keeps them all and stops the run.
-        problem = archive_falls_short(target, tifs)
+        problem = archive_falls_short(target, archived, groups=groups)
         if problem:
             raise ValueError(f"{well}: the archive {target.name} was written but {problem}; "
-                             f"its {len(tifs)} original TIF(s) were kept.")
+                             f"its {len(archived)} original TIF(s) were kept.")
         # Only the TIFs the archive holds are dropped. This runs against the
         # user's own dataset folder, and the archive takes ``.tif``/``.tiff``
         # only — removing the folder as a unit took every companion file,
         # acquisition log and mask subdirectory with it.
-        outcome = replace_folder_with_archive(p, tifs)
+        outcome = replace_folder_with_archive(p, archived)
         zipped += 1
         tail = (
             ""
@@ -298,8 +517,10 @@ def _zip_well_folders(
             else (f" — folder kept, {len(outcome.kept)} file(s) not archived: "
                   f"{', '.join(outcome.kept)}")
         )
-        emit(f"  {well}: folder → {well}.zip ({len(tifs)} file(s)){tail}\n")
+        emit(f"  {well}: folder → {well}.zip ({len(archived)} file(s)){tail}\n")
         report(well, "done")
+    if short:
+        emit(f"  {short} stack(s) hold fewer Z-planes than the others of their channel; none was padded.\n")
     return zipped
 
 
@@ -409,10 +630,15 @@ def convert_in_place(
         move_source_tifs=move_source_tifs,
     )
     zipped = _zip_well_folders(
-        Path(search_dir), log_fn=emit, progress=report, sub_progress=sub_progress,
+        Path(search_dir), filename_schema=filename_schema, filename_sep=filename_sep,
+        log_fn=emit, progress=report, sub_progress=sub_progress,
     )
     target = _move_archives_into_in(Path(search_dir), log_fn=emit)
     summary = f"Grouped loose TIFs in {search_dir} into {zipped} per-well zip(s) in {target}."
+    parsed = parse_schema(filename_schema)
+    if "z" in parsed:
+        summary += (f" Archives follow {_archive_schema(parsed)} "
+                    "(the z slot is now inside each file).")
     if pre_existing:
         # Folded into the summary, not left as a log line: the raw log is hidden
         # by default, so a run that also emptied folders the user never asked

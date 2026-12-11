@@ -11475,6 +11475,31 @@ goes through first.
    describe them. **Zip folder** stays disabled while the answer is nothing, and
    the readout names a couple of the files that did not match — usually enough
    to spot a wrong separator at a glance.
+
+   **Per-plane files.** If a microscope wrote one file per Z-plane
+   (`exp_GFP_A01_f0_t0_z01.tif`, `…_z02.tif`, …), put **Z plane** at the position
+   that numbers them. The readout then adds `11 Z-planes per image, stacked into
+   one file each` (or `9 to 11 Z-planes per image…` when images differ in depth),
+   and the run writes each image's planes as **one multi-page TIF** in the
+   archive, named like the files without the Z position (`exp_GFP_A01_f0_t0.tif`),
+   in plane order by number (`z2` before `z10`; plane 0 is honoured when your
+   numbering starts there). The Z step is not in a file name, so the stacks record
+   none. An image that lacks some planes the others of its channel have is
+   written with the planes it has, never padded, and the log and the closing
+   summary say how many such images there were (`A01 GFP f0 t0: 3 of 4
+   Z-planes`). A file whose Z position holds no number is left alone and counted
+   with the files that did not match the schema. With **Group in place**, the
+   plane files are deleted only after each stack has been read back out of its
+   archive and every plane compared, pixel for pixel, with the file it came from.
+   The archives follow the schema without the Z position, because the planes are
+   now inside each file.
+
+   **Multi-page files.** Whatever the schema, the readout reports `Multi-page
+   TIFs: 11 planes each` when the files it samples already hold several pages
+   (the header is read, not the pixels). Under a schema that has a Z position
+   that is a stack of stacks, so the page says `… already holds 11 planes, and
+   the schema names a z slot. Remove z from the schema to keep these files as
+   they are.` and **Zip folder** stays disabled.
 2. By default the result is written to a **new destination folder** you pick,
    leaving the loose TIFs exactly where they are. It has to be a different
    folder from the source, and one that doesn't already hold a dataset — the

@@ -67,7 +67,7 @@ class ImportLooseWorker(QThread):
         try:
             preview = scan_folder(
                 self._search_dir, filename_schema=self._filename_schema,
-                filename_sep=self._filename_sep,
+                filename_sep=self._filename_sep, probe_pages=True,
             )
         except Exception as exc:  # pragma: no cover — defensive
             swallowed("import-loose scan")
@@ -78,6 +78,10 @@ class ImportLooseWorker(QThread):
                 "No files matched the filename schema — check the schema and "
                 "separator against the actual filenames."
             )
+            return
+
+        if preview.problem():
+            self.failed.emit(preview.problem())
             return
 
         self.wellsPlanned.emit(list(preview.wells))

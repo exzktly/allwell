@@ -22290,6 +22290,37 @@ re-scanning a folder whose loose images are now archives (it would report that
 nothing matches, directly above that run's own success headline) and disarms
 Run, which otherwise stayed live and traded the result for a failure.
 
+**Stacking per-plane files.** A schema that names `z` makes the tool stack. `import_loose_compute.plane_groups`
+(`stack_groups` is its first half) groups a well's files by their name with the `z` slot and its separator removed
+and orders each group by the *number* in the `z` token (`z_number`: the first run of digits), so `z2` precedes `z10`.
+A file whose `z` slot is missing or holds no digit, and the later of two files naming one plane, belong to no stack:
+`_walk` sends the first kind to `unparsed_files` beside the files the schema did not match, and the executors leave
+both kinds where they are (an in-place run deletes only the files it archived, so the folder is kept holding them).
+`plane_base` is 0 when any file of the run names plane 0 and 1 otherwise, asked of every file of the run so no well is
+numbered one off from its neighbours; `plane_indices` are the 0-based originals, and `missing_planes` names, per
+stack, the plane numbers its channel's other stacks have and it lacks (a channel's depth is the union of its stacks',
+because channels differ in depth on an ordinary acquisition). Both writers go through the same functions:
+`convert_to_new_destination` plans every well at once, and `_zip_well_folders(folder, filename_schema=…,
+filename_sep=…)` plans every well folder at once (`convert_in_place` passes it the schema; `well_plate_zipper.group_by_well`
+still groups by well alone and needed no change). A group of one file is written as it always was (`zf.write`, its
+bytes unchanged, under the member name without `z`); a longer group is read plane by plane (`_read_planes` refuses a
+colour image, planes that differ in size or type, and a file that already holds several pages, with
+`multipage_refusal`'s sentence), written by `pipeline.zstack.write_stack(buffer, stack, z_step_um=None,
+plane_indices=…)` and stored `ZIP_STORED`, which is `pipeline.zstack.MEMBER_COMPRESSION`'s ruling: a deflated member
+cannot be seeked to a page. A short stack is written with the planes it has, logged (`A01 GFP f0 t0: 3 of 4
+Z-planes`) and counted in the closing summary; nothing is padded. The z step is not in a file name and the log says so.
+`archive_falls_short(archive, tifs, *, groups=None)` is what stands between a plane file and its deletion: with
+`groups` it reads each stack member back out of the archive and compares its page count with the group's length and
+every page, by `np.array_equal`, with the plane file it came from, because a name-and-size check cannot tell a stack
+with two planes swapped, or one plane written twice, from the right one. `ImportPreview` carries `z_planes` (the
+distinct depths), `short_stacks`, `schema_without_z` (what the archives follow), and `multipage_files` /
+`multipage_planes`, counted only when `scan_folder` is called with `probe_pages=True` (the page and the worker do), on at
+most `_MULTIPAGE_PROBE_CAP` files spread through the matched list (`page_count`, a header read), so the scan itself still
+asks the disk about no file (`tests/test_import_loose_scan_cost.py`); `summary()` adds `11 Z-planes per image, stacked into
+one file each` and `Multi-page TIFs: 11 planes each`. Under a schema that names `z`, a multi-page file is a stack of
+stacks: `ImportPreview.problem()` carries the refusal sentence, the page shows it and `_can_run` holds Run dark, the
+worker fails with it, and both executors raise it when they meet such a file.
+
 Conversion progress is a per-well plate map
 (`dashboard.py::ImportLooseDashboard`, a `PlateProgress` subclass — see the
 `PlateProgress` row above) in the same Analyze-style graphical shape

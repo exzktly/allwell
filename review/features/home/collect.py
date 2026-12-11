@@ -674,6 +674,10 @@ def run_parameters(ctx) -> list:
     rows.extend(_correction_parameter_rows(flatfield, qc, execution,
                                            which="flatfield"))
 
+    measured_on = _measured_on_row(info, execution)
+    if measured_on is not None:
+        rows.append(measured_on)
+
     if qc.get("remove_debris"):
         rows.append({"label": "Debris gating",
                      "value": f"area {_number(qc.get('min_area'))} – "
@@ -685,6 +689,59 @@ def run_parameters(ctx) -> list:
         rows.append({"label": "Duration",
                      "value": _duration(float(block["duration_s"]))})
     return rows
+
+
+_Z_HANDLING_WORDS = {"max": "Max projection", "mean": "Mean projection", "best_focus": "Best-focus plane",
+                     "plane": "One plane"}
+
+
+def _plane_numbers(indices) -> list[int] | None:
+    """Recorded 0-based plane indices as the plane numbers a person reads, or ``None`` when they are not integers."""
+    try:
+        return [int(i) + 1 for i in indices]
+    except (TypeError, ValueError):
+        return None
+
+
+def _measured_on_row(info: dict, execution: dict) -> dict | None:
+    """The receipt's *Measured on* row: how each Z stack became the image a field was measured on.
+
+    Read from the sidecar's ``z`` block, and failing that from ``execution_options``. The value is the handling in words
+    (``Max projection``, ``One plane (plane 6)``, ``Best-focus plane``) and, when the range or the stride narrowed the
+    set, the planes used (``Best-focus plane · planes 3 to 9``). No row when neither source holds a handling and the
+    record does not say the plate held stacks; ``None`` for the value (the page writes "not recorded") when it does say
+    so and holds no handling: a dataset written before the choice was recorded.
+    """
+    block = info.get("z") if isinstance(info.get("z"), dict) else {}
+    handling = block.get("handling") or execution.get("z_handling")
+    if not handling:
+        total = block.get("planes_total")
+        stacks = isinstance(total, int) and not isinstance(total, bool) and total > 1
+        return {"label": "Measured on", "value": None} if stacks else None
+    words = _Z_HANDLING_WORDS.get(str(handling), str(handling).replace("_", " "))
+    plane = block.get("plane_index", execution.get("z_plane_index"))
+    if handling == "plane" and plane is not None:
+        numbers = _plane_numbers([plane])
+        return {"label": "Measured on", "value": f"{words} (plane {numbers[0]})" if numbers else words}
+    narrowed = ""
+    span = block.get("range_index")
+    if span is None and execution.get("z_range_index"):
+        text = str(execution["z_range_index"]).split(":")
+        span = text if len(text) == 2 else None
+    numbers = _plane_numbers(span) if span is not None else None
+    total = block.get("planes_total")
+    if numbers and len(numbers) == 2 and not (numbers[0] == 1 and numbers[1] == total):
+        narrowed = f" · planes {numbers[0]} to {numbers[1]}"
+    step = block.get("step_every", execution.get("z_step_every"))
+    if isinstance(step, int) and not isinstance(step, bool) and step > 1:
+        narrowed += f", every {_ordinal(step)}" if narrowed else f" · every {_ordinal(step)} plane"
+    return {"label": "Measured on", "value": words + narrowed}
+
+
+def _ordinal(n: int) -> str:
+    """``2nd``, ``3rd``, ``4th``: how the Analyze card words a stride."""
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
 
 
 def _number(value, fallback: str = "—") -> str:

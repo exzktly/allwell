@@ -163,3 +163,42 @@ def test_debris_gating_stays_absent_for_a_run_that_did_not_use_it():
     rows = _rows(qc={"background": "none", "remove_debris": False,
                      "min_area": 50.0, "max_area": 5000.0})
     assert "Debris gating" not in rows
+
+
+# ── Measured on: how each Z stack became the image a field was measured on (row P5) ──────────────────────────────
+
+def _ctx_with(info: dict):
+    ctx = _ctx()
+    ctx.state.dataset.pipeline_info = info
+    return ctx
+
+
+def _measured_on(info: dict):
+    return {r["label"]: r for r in hc.run_parameters(_ctx_with(info))}.get("Measured on")
+
+
+def test_measured_on_reads_the_z_block_and_names_the_planes_used():
+    row = _measured_on({"z": {"handling": "best_focus", "planes_total": 11, "range_index": [2, 8], "step_every": 1}})
+    assert row == {"label": "Measured on", "value": "Best-focus plane · planes 3 to 9"}
+
+
+def test_measured_on_one_plane_names_the_plane_number_not_the_index():
+    row = _measured_on({"z": {"handling": "plane", "plane_index": 5, "planes_total": 11}})
+    assert row["value"] == "One plane (plane 6)"
+
+
+def test_measured_on_falls_back_to_the_execution_options_and_words_the_stride():
+    row = _measured_on({"execution_options": {"z_handling": "max", "z_range_index": "2:8", "z_step_every": 2}})
+    assert row["value"] == "Max projection · planes 3 to 9, every 2nd"
+    assert _measured_on({"execution_options": {"z_handling": "mean"}})["value"] == "Mean projection"
+
+
+def test_a_whole_stack_range_is_not_called_narrowed():
+    row = _measured_on({"z": {"handling": "max", "planes_total": 11, "range_index": [0, 10]}})
+    assert row["value"] == "Max projection"
+
+
+def test_no_row_for_a_plate_with_no_stacks_and_not_recorded_for_one_that_had_them():
+    assert _measured_on({"execution_options": {"z_handling": None}}) is None
+    assert _measured_on({}) is None
+    assert _measured_on({"z": {"handling": None, "planes_total": 11}}) == {"label": "Measured on", "value": None}

@@ -165,6 +165,25 @@ def test_the_readout_is_the_plans_message_then_the_sentence(tmp_path):
     assert layout_readout(bad, ZProbe(5, 1, False, None, None)) == bad.message
 
 
+def test_an_unreadable_sample_on_an_otherwise_flat_plate_is_said(tmp_path):
+    """One sampled well read as flat and one junk: the readout must not read like a plate that was fully looked at."""
+    flat = ZProbe(1, 1, False, None, None, unreadable=1)
+    assert z_probe_sentence(flat) == "1 sample well could not be read"
+    assert z_probe_sentence(ZProbe(1, 1, False, None, None, unreadable=2)) == "2 sample wells could not be read"
+
+
+def test_a_kept_record_whose_every_sample_is_unreadable_still_says_so():
+    kept = ZProbe(11, 0, False, 0.5, "kept", unreadable=3)
+    assert z_probe_sentence(kept) == "Z stacks: 11 planes, 0.5 µm apart; 3 sample wells could not be read"
+    # a plate with nothing readable and no record already says it once, not twice
+    assert z_probe_sentence(ZProbe(None, 0, False, None, None, unreadable=3)) == "Z stacks: could not read a sample image"
+
+
+def test_a_corrupt_record_on_a_flat_plate_does_not_open_with_z_stacks():
+    probe = ZProbe(1, 2, False, None, None, record_unreadable=True)
+    assert z_probe_sentence(probe) == "The Z step could not be read (acquisition.json is unreadable)"
+
+
 def test_the_sentence_names_nothing_for_no_probe():
     assert z_probe_sentence(None) == ""
     assert z_probe_sentence(ZProbe(None, 0, False, None, None)) == ""

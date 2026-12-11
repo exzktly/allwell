@@ -127,6 +127,16 @@ class AnalyzeFormState:
     track_model: str = "general_2d"
     track_drift: bool = True
     track_interval_min: str = ""
+    #: Z stack (``analyze.z_stack_section``): *Measure on*, the plane as typed (a plane NUMBER, counted from 1), the range of
+    #: planes to consider as plane numbers (``None`` until the input scan has said how deep the stacks are), and the stride as
+    #: typed. ``z_stacks`` and ``z_projected`` are not settings but what the input scan found: the depth of the plate's
+    #: stacks (``1`` for none, ``None`` until it has answered) and whether the dataset was projected when it was converted.
+    z_handling: str = "max"
+    z_plane: str = ""
+    z_range: tuple[int, int] | None = None
+    z_step_every: str = ""
+    z_stacks: int | None = None
+    z_projected: bool = False
     #: Run scope (``analyze.well_scope``) and storage (``analyze.storage_options``): the three well lists as typed, and the
     #: two storage boxes.
     only_wells: str = ""

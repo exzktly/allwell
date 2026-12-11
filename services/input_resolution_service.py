@@ -280,11 +280,20 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
     return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad)
 
 
+def _wells(count: int) -> str:
+    return f"{count} sample {'well' if count == 1 else 'wells'}"
+
+
 def z_probe_sentence(probe: ZProbe | None) -> str:
-    """The layout readout's Z sentence, or ``""`` when the plate has no stacks and nothing went unread."""
+    """The layout readout's Z sentence, or ``""`` when the plate has no stacks and nothing went unread.
+
+    A sample that could not be read is said whenever there was one: a flat-looking plate whose sampled member was
+    junk must not read like a plate that was looked at.
+    """
     if probe is None:
         return ""
     n = probe.planes
+    said_unreadable = False
     if probe.z_import == "max_projection":
         text = "Z stacks: max projection at import" + (f" ({n} planes)" if n and n > 1 else "")
     elif n and n > 1:
@@ -295,12 +304,15 @@ def z_probe_sentence(probe: ZProbe | None) -> str:
             text += "; wells differ in depth"
     elif probe.unreadable and not probe.sampled:
         text = "Z stacks: could not read a sample image"
+        said_unreadable = True
     else:
         text = ""
-    if probe.unreadable and probe.sampled and text:
-        text += f"; {probe.unreadable} sample well(s) could not be read"
+    if probe.unreadable and not said_unreadable:
+        note = f"{_wells(probe.unreadable)} could not be read"
+        text = f"{text}; {note}" if text else note[0].upper() + note[1:]
     if probe.record_unreadable:
-        text = (text + "; " if text else "Z stacks: ") + "the Z step could not be read (acquisition.json is unreadable)"
+        note = "the Z step could not be read (acquisition.json is unreadable)"
+        text = f"{text}; {note}" if text else note[0].upper() + note[1:]
     return text
 
 

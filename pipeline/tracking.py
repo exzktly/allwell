@@ -507,12 +507,18 @@ def _read_2d(archive: zipfile.ZipFile, member: str, shape: tuple[int, ...]) -> n
     label stack) or a colour image is refused here, naming the member, before a pixel is read. Tracking in 3-D
     is not built, so a label stack is not reduced to one of its planes.
     """
+    from pipeline.tiff_codecs import MissingCodecError
     from pipeline.zstack import open_stack
 
-    with open_stack(archive.read(member)) as stack:
-        if stack.kind != "plane":
-            raise FieldSkipped(f"{member} is not a 2-D image")
-        pixels = stack.plane(0)
+    try:
+        with open_stack(archive.read(member)) as stack:
+            if stack.kind != "plane":
+                raise FieldSkipped(f"{member} is not a 2-D image")
+            pixels = stack.plane(0)
+    except MissingCodecError:
+        raise                       # an install problem, said as one, not a field to skip
+    except ValueError as exc:       # the reader would not guess at this file (axes it cannot read): say why
+        raise FieldSkipped(f"{member}: {exc}") from exc
     if pixels.shape != shape:
         raise FieldSkipped(f"{member} is {pixels.shape}, the field's other frames are {shape}")
     return pixels
@@ -526,14 +532,19 @@ def _read_raw_plane(archive: zipfile.ZipFile, member: str, shape: tuple[int, ...
     refused. The shape check against the field's other frames is :func:`_read_2d`'s.
     """
     from pipeline.io import ColourImageError, first_2d_plane
+    from pipeline.tiff_codecs import MissingCodecError
     from pipeline.zstack import read_plane
 
-    plane = read_plane(archive.read(member), 0)
-    if plane.ndim == 3:
-        try:
+    try:
+        plane = read_plane(archive.read(member), 0)
+        if plane.ndim == 3:
             plane = first_2d_plane(plane, member, axes="YXS")
-        except ColourImageError as exc:
-            raise FieldSkipped(str(exc)) from exc
+    except MissingCodecError:
+        raise                       # an install problem, said as one, not a field to skip
+    except ColourImageError as exc:
+        raise FieldSkipped(str(exc)) from exc
+    except ValueError as exc:       # the reader would not guess at this file (axes it cannot read): say why
+        raise FieldSkipped(f"{member}: {exc}") from exc
     if plane.shape != shape:
         raise FieldSkipped(f"{member} is {plane.shape}, the field's other frames are {shape}")
     return plane

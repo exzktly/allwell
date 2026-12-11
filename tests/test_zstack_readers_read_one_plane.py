@@ -339,3 +339,81 @@ def test_smfish_worker_counts_from_plane_one_of_both_members(tmp_path, monkeypat
     tp = normalize_tp("24h")
     # page 0 holds the hit in nucleus 1 only; the labels of page 1 (one nucleus, 7) must not be the mask
     assert counts == {("A01", "1", tp, "1"): 4, ("A01", "1", tp, "2"): 0}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Tracking, through the call the app makes
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def _tracking_well(tmp_path, raw_bytes: bytes):
+    """One field at one timepoint: a 2-D label member in the output archive, *raw_bytes* as its raw frame."""
+    from pipeline import tracking
+
+    labels = np.zeros((H, W), np.uint16)
+    labels[2:6, 2:6] = 1
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, labels)
+    in_zip = _zip(tmp_path / "A01.zip", {"exp_DAPI_A01_1_T0.tif": raw_bytes})
+    out_zip = _zip(tmp_path / "A01_out.zip", {"exp_DAPI_A01_1_T0_labels.tif": buf.getvalue()})
+    frames = tracking.list_well_frames(in_zip, out_zip, schema="experiment:channel:well:fov:timepoint", sep="_",
+                                       nuclear_token="DAPI")
+    return tracking, in_zip, out_zip, frames
+
+
+def test_read_field_stacks_reads_the_raw_frame_at_plane_one(tmp_path):
+    tracking, in_zip, out_zip, frames = _tracking_well(tmp_path, _three_pages())
+    stacks = tracking.read_field_stacks(in_zip, out_zip, frames, "1")
+    assert stacks.images.shape == (1, H, W)
+    assert np.unique(stacks.images).tolist() == [100]          # a refusal (pre-H7), 300 (max) or 200 (mean) differ
+    assert stacks.labels.shape == (1, H, W)
+
+
+def _z_and_channel_axes() -> bytes:
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, np.zeros((2, 2, H, W), np.uint16), photometric="minisblack",
+                     metadata={"axes": "ZCYX"})
+    return buf.getvalue()
+
+
+def test_a_file_the_reader_will_not_guess_at_skips_the_field_with_the_readers_reason(tmp_path):
+    tracking, in_zip, out_zip, frames = _tracking_well(tmp_path, _z_and_channel_axes())
+    with pytest.raises(tracking.FieldSkipped, match=r"exp_DAPI_A01_1_T0\.tif: This image has a Z axis and a channel axis"):
+        tracking.read_field_stacks(in_zip, out_zip, frames, "1")
+    with zipfile.ZipFile(in_zip) as zf:
+        with pytest.raises(tracking.FieldSkipped, match="Z axis and a channel axis"):
+            tracking._read_2d(zf, "exp_DAPI_A01_1_T0.tif", (H, W))
+
+
+def test_the_end_of_run_pass_says_which_archive_held_the_colour_frame(tmp_path):
+    """Through ``run_auto_threshold_pass``: every pair failed, and the closing sentence quotes the first refusal."""
+    import logging
+
+    from pipeline.auto_threshold_pass import run_auto_threshold_pass
+
+    labels = np.zeros((H, W), np.uint16)
+    labels[2:6, 2:6] = 1
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, labels)
+    out_dir, in_dir = tmp_path / "out", tmp_path / "in"
+    out_dir.mkdir()
+    in_dir.mkdir()
+    _zip(out_dir / "A01_out.zip", {"exp_NIR_A01_1_0_labels.tif": buf.getvalue()})
+    _zip(in_dir / "A01.zip", {"exp_cy5_A01_1_0.tif": _planar_colour()})
+    args = SimpleNamespace(
+        no_auto_threshold=False, nuclear_token="NIR", cytoplasm_token="", segmentation_method="stardist_nuclei",
+        csv_prefix="measurements", filename_schema="experiment:channel:well:fov:timepoint", filename_sep="_",
+        pos_control_well="", neg_control_well="", phase_token="cy5", input_dir=in_dir)
+    messages: list[str] = []
+
+    class Catch(logging.Handler):
+        def emit(self, record):
+            if record.levelno >= logging.WARNING:
+                messages.append(record.getMessage())
+
+    log = logging.getLogger("h7_pass")
+    log.addHandler(Catch())
+    run_auto_threshold_pass(args, out_dir, ["cy5"], log)
+    closing = next(m for m in messages if "no threshold could be estimated" in m)
+    assert "The first refusal: exp_cy5_A01_1_0.tif is a color image" in closing
+    assert closing.endswith("(in A01.zip)")

@@ -19,6 +19,13 @@ This test finds each function in the application that does one of two things:
 Each such function is keyed ``"<path>::<qualname>"`` and must be in :data:`ALLOWED` with a written reason that
 is specific to it. The scan covers every package root and the entry-point modules at the repository root
 (``tests/_repo_scan.py``).
+
+**What it cannot see.** The "``TiffFile(`` and ``.asarray()``" rule is decided inside one function. A file opened in
+one function and decoded in another is invisible to it: ``pipeline/ome_explode.py`` (about line 1256, where a page
+read happens away from the ``TiffFile`` that owns it) and ``pipeline/zstack.py`` itself (``open_stack`` opens,
+``StackSource.plane`` decodes) are exactly that shape, which is why neither needs a roster entry and why a new
+reader written that way would pass. A ``tifffile.imread`` call is caught wherever it is, and so is a TiffFile
+imported under another name; a reader split across two functions is for review to notice.
 """
 
 from __future__ import annotations
@@ -69,22 +76,26 @@ def _is_reader_import(module: str) -> bool:
     return module.split(".")[0] in _READER_PACKAGES
 
 
-def _import_bindings(tree: ast.AST) -> tuple[set[str], set[str]]:
-    """``(names bound to imread, aliases bound to a reader package or one of its submodules)`` in *tree*."""
+def _import_bindings(tree: ast.AST) -> tuple[set[str], set[str], set[str]]:
+    """``(names bound to imread, aliases bound to a reader package or one of its submodules, names bound to
+    TiffFile)`` in *tree*."""
     imread_names: set[str] = set()
     package_aliases: set[str] = set()
+    tiff_file_names: set[str] = {"TiffFile"}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module and _is_reader_import(node.module):
             for alias in node.names:
                 if alias.name == "imread":
                     imread_names.add(alias.asname or alias.name)
+                elif alias.name == "TiffFile":
+                    tiff_file_names.add(alias.asname or alias.name)
                 else:
                     package_aliases.add(alias.asname or alias.name)
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 if _is_reader_import(alias.name):
                     package_aliases.add(alias.asname or alias.name.split(".")[0])
-    return imread_names, package_aliases
+    return imread_names, package_aliases, tiff_file_names
 
 
 def _dotted(node: ast.AST) -> str:
@@ -112,6 +123,10 @@ def _own_nodes(function: ast.AST):
 def _scopes(tree: ast.Module):
     """``(qualname, node)`` for the module (``"<module>"``) and every function in it."""
     yield "<module>", tree
+    # A lambda is a scope of its own (``_own_nodes`` stops at it), so a read written as one is found here.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Lambda):
+            yield f"<lambda>@{node.lineno}", node
 
     def walk(body, prefix: str):
         for node in body:
@@ -147,7 +162,7 @@ def _is_imread_call(call: ast.Call, imread_names: set[str], package_aliases: set
 
 def reader_functions(tree: ast.Module) -> list[str]:
     """The qualified names of the functions in *tree* that read an image without the shared reader."""
-    imread_names, package_aliases = _import_bindings(tree)
+    imread_names, package_aliases, tiff_file_names = _import_bindings(tree)
     found: list[str] = []
     for qual, scope in _scopes(tree):
         opens = decodes = False
@@ -159,7 +174,7 @@ def reader_functions(tree: ast.Module) -> list[str]:
                 hit = True
                 break
             func = node.func
-            if (isinstance(func, ast.Name) and func.id == "TiffFile") or (
+            if (isinstance(func, ast.Name) and func.id in tiff_file_names) or (
                 isinstance(func, ast.Attribute) and func.attr == "TiffFile"
             ):
                 opens = True

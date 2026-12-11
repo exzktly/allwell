@@ -7356,6 +7356,11 @@ IMAGE_READER_VIOLATIONS = {
     "written_out": ("import tifffile\n\n\ndef read(x):\n    with tifffile.TiffFile(x) as tif:\n"
                     "        return tif.series[0].asarray()\n"),
     "in_a_method": "from tifffile import imread\n\n\nclass A:\n    def read(self, x):\n        return imread(x)\n",
+    # `TiffFile` imported under another name, then opened and decoded in one function.
+    "aliased_tifffile_class": ("from tifffile import TiffFile as TF\n\n\ndef read(x):\n    with TF(x) as t:\n"
+                               "        return t.asarray()\n"),
+    # A module-level lambda is a scope of its own, not part of the module's statements.
+    "module_level_lambda": "import tifffile\n\nREAD = lambda x: tifffile.imread(x)\n",
     "nested": ("from tifffile import imread\n\n\ndef outer():\n    def inner(x):\n        return imread(x)\n"
                "    return inner\n"),
 }

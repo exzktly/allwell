@@ -175,10 +175,14 @@ class TokenPicker(MultiSelectButton):
             self.blockSignals(False)
         self.setToolTip(self._pick_tip)
 
+    def _as_key(self, datum):
+        """The key an item's data stands for (a subclass whose keys are not what the menu hands back converts here)."""
+        return datum
+
     def _on_ticks_changed(self) -> None:
         if self._settled:
             return
-        checked = list(self.checkedData())
+        checked = [self._as_key(d) for d in self.checkedData()]
         if not checked:
             self._subset = None
         elif (self._keys and len(checked) == len(self._keys)
@@ -202,6 +206,9 @@ class TimepointPicker(TokenPicker):
                      "ticked ones. Each kept timepoint keeps its own name."))
         self.setObjectName("TimepointPicker")
 
+    def _as_key(self, datum):
+        return str(datum)
+
     def source_tokens(self) -> list[str]:
         return list(self._keys)
 
@@ -212,16 +219,3 @@ class TimepointPicker(TokenPicker):
     def set_source_tokens(self, tokens) -> None:
         """List *tokens*, keeping the current selection (the timepoint name of ``set_source_keys``)."""
         self.set_source_keys(str(t) for t in tokens)
-
-    def _on_ticks_changed(self) -> None:
-        # Tokens are strings whatever the item data came back as.
-        if self._settled:
-            return
-        checked = [str(d) for d in self.checkedData()]
-        keys = set(self._keys)
-        if not checked:
-            self._subset = None
-        elif keys and len(checked) == len(keys) and set(checked) == keys:
-            self._subset = ()
-        else:
-            self._subset = tuple(checked)

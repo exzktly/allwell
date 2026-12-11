@@ -294,3 +294,16 @@ def test_a_queued_job_keeps_the_pick_and_the_stride(fmt, tmp_path):
     assert params.z_plane_indices == (0, 2), params.z_plane_indices
     assert params.z_plane_stride == 2
     assert shown.collect_spec()["params"]["z_plane_indices"] == [0, 2]
+
+
+def test_the_rows_hide_again_when_the_next_source_is_flat(fmt, tmp_path):
+    """The same page, a stack and then a source of one plane: all three Z captions and controls go away again."""
+    ctrl = fmt.build()
+    page = ctrl.page
+    fmt.drive(page, fmt.make(tmp_path, 3), tmp_path / "dest_stack")
+    for label, control in _rows(page):
+        assert label.isVisibleTo(page) and control.isVisibleTo(page), f"{label.text()!r} not shown for a stack"
+    fmt.drive(page, fmt.make(tmp_path, 1), tmp_path / "dest_flat")
+    for label, control in _rows(page):
+        assert not label.isVisibleTo(page), f"{label.text()!r} caption stays after a flat source"
+        assert not control.isVisibleTo(page), f"{label.text()!r} control stays after a flat source"

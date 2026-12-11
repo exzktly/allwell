@@ -504,11 +504,15 @@ def test_an_ordinary_refresh_leaves_the_threshold_tip_the_quick_edit_wrote():
     assert not stepper.isEnabled() and stepper.toolTip() == THRESHOLD_LOOK_ONLY
     ctx.state.image_view.set_z_view(ZView.MEASURED)
     R.apply_look_only(ctx)
-    assert stepper.isEnabled() and stepper.toolTip() != THRESHOLD_LOOK_ONLY
+    from review.core.channel_state_controller import ON_INTENSITY_TIP
+
+    assert stepper.isEnabled() and stepper.toolTip() == ON_INTENSITY_TIP
 
 
-def test_the_tools_are_greyed_on_a_refresh_that_returns_early():
-    """No well is selected, so the refresh returns before it draws anything: the tools still follow the view."""
+def test_a_refresh_that_returns_early_greys_the_stepper_and_leaves_the_tools_as_they_were():
+    """No well is selected, so the refresh returns before it draws anything: the stepper follows the view; the tools,
+    which depend on the frame's label map that was never read, keep the state they had (here: disabled stays disabled,
+    enabled stays enabled)."""
     from review.features.image_browser.review_image import renderer as R
 
     buttons = _tool_buttons()
@@ -516,11 +520,15 @@ def test_the_tools_are_greyed_on_a_refresh_that_returns_early():
     ctx.state.preview.selected_well = None
     ctx.runtime.review_image.label = QLabel()
     ctx.runtime.review_image.refresh_in_progress = False
+    tools = ("_review_image_delete_btn", "_review_image_crop_btn", "_review_image_edit_btn")
+    buttons["_review_image_crop_btn"].setEnabled(False)
+    buttons["_review_image_crop_btn"].setToolTip("no label map")       # a state an earlier frame left
     ctx.state.image_view.set_z_view(PLANE_2)
     R.refresh_review_image_ctx(ctx)
-    for name, btn in buttons.items():
-        assert not btn.isEnabled(), name
-    assert buttons["_review_image_edit_btn"].toolTip() == EDIT_LOOK_ONLY
+    stepper = buttons["_review_thresh_frac_stepper"]
+    assert not stepper.isEnabled() and stepper.toolTip() == THRESHOLD_LOOK_ONLY
+    assert [buttons[n].isEnabled() for n in tools] == [True, False, True]
+    assert buttons["_review_image_crop_btn"].toolTip() == "no label map"
 
 
 def test_a_phase_tile_names_the_plane_it_drew():
@@ -532,7 +540,7 @@ def test_a_phase_tile_names_the_plane_it_drew():
     # The segmentation channel of the same field is unchanged, and so is a plane the user chose on the phase channel.
     assert label_token(ZView.MEASURED, z_block=FOCUS_BLOCK, field_record=record) == "Z:focus 4/11"
     assert label_token(PLANE_6, z_block=MAX_BLOCK, field_record=record, phase=True) == "Z:6/11"
-    assert label_token(ZView.MEASURED, z_block=MAX_BLOCK, field_record={}, phase=True) == ""
+    assert label_token(ZView.MEASURED, z_block=MAX_BLOCK, field_record={}, phase=True) == "Z:focus"
     assert chip_text(ZView.MEASURED, z_block=MAX_BLOCK, field_record={}, phase=True) == "Phase channel's plane not recorded"
 
 
@@ -577,7 +585,28 @@ def test_the_panel_built_under_a_plane_view_starts_greyed_and_follows_changes(qt
     edit = ctx.widgets.get("_review_image_edit_btn")
     assert not stepper.isEnabled() and stepper.toolTip() == THRESHOLD_LOOK_ONLY
     assert not edit.isEnabled() and edit.toolTip() == EDIT_LOOK_ONLY
+    from review.core.channel_state_controller import ON_INTENSITY_TIP
+
     ctx.state.image_view.set_z_view(ZView.MEASURED)           # the listener, with no redraw in between
-    assert stepper.isEnabled() and stepper.toolTip() != THRESHOLD_LOOK_ONLY
+    assert stepper.isEnabled() and stepper.toolTip() == ON_INTENSITY_TIP
     ctx.state.image_view.set_z_view(ZView("max"))
     assert not stepper.isEnabled() and stepper.toolTip() == THRESHOLD_LOOK_ONLY
+
+
+def test_the_identity_label_of_a_phase_cell_names_the_plane_drawn(monkeypatch):
+    from review.data import frame_load
+
+    monkeypatch.setattr(frame_load, "field_record", lambda *_a: {"phase_plane_index": 6})
+    ctx = _label_ctx(MAX_BLOCK)
+    ctx.state.dataset.pipeline_info["execution_options"] = {"phase_token": "Phase"}
+    phase = _identity(ctx, {"well": "A01", "chan": "phase", "tp": "0", "fov": "1"})
+    gfp = _identity(ctx, {"well": "A01", "chan": "gfp", "tp": "0", "fov": "1"})
+    assert phase.endswith("FOV:1  Z:7/11"), phase
+    assert gfp.endswith("FOV:1  Z:max"), gfp
+    # An overlay tile that includes the phase channel is a composite of measured images: it keeps the run's handling.
+    from review.features.image_browser.image_table.state import OVERLAY_CHAN
+
+    overlay = _identity(ctx, {"well": "A01", "chan": OVERLAY_CHAN, "tp": "0", "fov": "1"})
+    assert overlay.endswith("FOV:1  Z:max"), overlay
+    monkeypatch.setattr(frame_load, "field_record", lambda *_a: {})
+    assert _identity(ctx, {"well": "A01", "chan": "phase", "tp": "0", "fov": "1"}).endswith("FOV:1  Z:focus")

@@ -9030,7 +9030,8 @@ channel for every well).
   handy for a single-panel figure where the axis strips don't apply.
   On a dataset measured from Z stacks the label ends with a **Z token** saying which image the
   picture is: `Z:max` or `Z:mean` for a projection, `Z:6/11` for plane 6 of 11, `Z:focus 4/11` for a
-  best-focus field whose sharpest plane was 4 of 11. The token is present when the picture is the
+  best-focus field whose sharpest plane was 4 of 11. A phase-channel image from a max, mean or best-focus
+  run was drawn on one plane, so it carries that plane (`Z:7/11`). The token is present when the picture is the
   measured image too, so a label with no token only ever means "no stack". The same label is
   burned into exported figures and movies and written into the PowerPoint text boxes.
 - **Dragging a display range** — between each LUT row's **min** and **max** sits a slider whose track spans

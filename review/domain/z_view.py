@@ -314,7 +314,8 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
         return f"Z:1{'/' + str(total) if total else ''}"
     if phase and handling in ("max", "mean", "best_focus"):
         index = _phase_plane(handling, field_record)       # one plane was drawn: the token names it, never "Z:max"
-        return "" if index is None else f"Z:{_number(index)}{'/' + str(total) if total else ''}"
+        # No plane recorded for this phase field: "Z:focus", as its segmentation-channel twin reads without a record.
+        return "Z:focus" if index is None else f"Z:{_number(index)}{'/' + str(total) if total else ''}"
     if handling == "volume":
         raise NotImplementedError("Review does not yet label a whole-volume run's frame (the V rows of the Z-stack tracker).")
     if handling in ("max", "mean"):

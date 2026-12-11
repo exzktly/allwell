@@ -307,9 +307,10 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
 
     widgets = ctx.widgets
     state = ctx.state
-    # First, so every early return below leaves the tools and the stepper right for the shown view; the frame's own
-    # label-map state refines the tools further down.
-    apply_look_only(ctx)
+    # First, so every early return below leaves the stepper right for the shown view. The cell tools are left as they
+    # were until a frame is drawn: whether they can act depends on the frame's label map, which an early return never
+    # reads.
+    apply_threshold_look_only(ctx)
     well = state.preview.selected_well
     status = widgets.get_or_none("_review_image_status")
     if well is None:

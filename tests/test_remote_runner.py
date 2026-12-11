@@ -151,10 +151,10 @@ def test_required_tokens_skips_empty():
 
 
 def test_member_matches_simple():
-    assert _member_matches("Exp_NIR_A01_F001.tif", {"NIR"}) is True
-    assert _member_matches("Exp_GFP_A01_F001.tif", {"NIR"}) is False
+    assert _member_matches("Exp_NIR_A01_F001.tif", {"NIR"}, channel_idx=None, sep="_") is True
+    assert _member_matches("Exp_GFP_A01_F001.tif", {"NIR"}, channel_idx=None, sep="_") is False
     # Path-prefixed names too.
-    assert _member_matches("subfolder/Exp_NIR_A01.tif", {"NIR"}) is True
+    assert _member_matches("subfolder/Exp_NIR_A01.tif", {"NIR"}, channel_idx=None, sep="_") is True
 
 
 def test_stage_local_zips_with_fluor_filter_preserves_user_input(tmp_path):

@@ -5811,8 +5811,11 @@ average intensity of the ON cells and there are none to average.
   too small to see.
 - **Remote runs: what the log shows while it stages** — before anything uploads,
   a remote run reads your input archives and builds the smaller set it is
-  actually going to send (only the channels you selected, and with **incremental**
-  only the fields not already processed). The log narrates it: `scanning input`,
+  actually going to send (only the channels you selected — chosen by the filename
+  schema's channel position exactly as the run groups them, so a file whose
+  experiment name or channel merely contains a channel's text, such as `eGFP` for
+  `GFP`, is not sent — and with **incremental** only the fields not already
+  processed). The log narrates it: `scanning input`,
   `planning N well archive(s)`, then one `staged (i/N)` line per well that had to
   be rebuilt. A well with nothing new to process is skipped entirely, and a well
   whose archive is already exactly what would be sent is uploaded from your input

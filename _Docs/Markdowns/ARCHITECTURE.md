@@ -24396,9 +24396,13 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   with 5). Measured with the plane `edge_focus` rates sharpest as truth: this score is right on
   19 of 20 CHO frames (sequences 01 and 02, t000-t009) with the floor kept and with 3 and 5 grey
   levels removed, and on 14 of 14 synthetic stacks with and without a camera offset (a gain
-  change on one plane, a dim noisy plane, a tilted field). Known limit: one CHO frame still picks
+  change on one plane, a dim noisy plane, a tilted field). Known limits: one CHO frame still picks
   the dim plane; and sigma 3 is a nucleus-scale measure, so it does not rank pixel-scale texture
-  by blur. `tests/test_zstack_public_data.py` holds the CHO measurement. **Phase and brightfield
+  by blur and, on nuclei under about 10 px across, can pick a defocused plane (synthetic discs,
+  true plane 2: 4 px picked planes 4,0,0,0,0; 6 px picked 3,1,1,1,3; 8 px picked 2,2,1,2,3; 10 to
+  60 px always picked 2). That is below the smallest nuclei the app targets: a 10x objective on a
+  6.25 um camera pixel is 0.625 um per image pixel, so a nucleus of 10 um or more spans about 16 px
+  or more. `tests/test_zstack_public_data.py` holds the CHO measurement. **Phase and brightfield
   (`phase=True`, passed by `pipeline/io.py`) keep the previous score**, gradient energy over mean
   squared, because their contrast is least at true focus; that is measured separately and the
   decision is pending. `field_quality.edge_focus` is not reused: it needs a nucleus mask and best

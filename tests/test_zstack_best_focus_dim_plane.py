@@ -119,3 +119,18 @@ def test_a_phase_plane_with_no_positive_mean_scores_zero():
     stack = np.stack([blurred, -sharp])
     assert stack[1].mean() < 0
     assert zstack.best_focus_index(stack, [0, 1], phase=True) == 0
+
+
+def test_nuclei_sixteen_pixels_across_pick_the_true_plane():
+    """The smallest nuclei the app targets (10 um on a 0.625 um pixel) are about 16 px across; the scale is
+    documented as unreliable only under about 10 px."""
+    yy, xx = np.mgrid[0:128, 0:128]
+    rng = np.random.default_rng(3)
+    centres = [(rng.integers(20, 108), rng.integers(20, 108)) for _ in range(12)]
+    discs = np.zeros((128, 128))
+    for cy, cx in centres:
+        discs[(yy - cy) ** 2 + (xx - cx) ** 2 < 8 ** 2] = 1.0  # radius 8: 16 px across
+    true = 2
+    planes = [ndimage.gaussian_filter(discs, 0.7 + 1.5 * abs(k - true)) * 800 for k in range(5)]
+    stack = np.array(planes) + 5 + np.random.default_rng(4).normal(0, 2, (5, 128, 128))
+    assert zstack.best_focus_index(stack, ALL) == true

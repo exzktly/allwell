@@ -480,8 +480,13 @@ def best_focus_index(stack, planes: Sequence[int], *, phase: bool = False) -> in
     Measured, with plane 0 the sharpest by ``edge_focus``: CHO sequences 01 and 02,
     frames t000-t009, 19 of 20 with the floor kept and with 3 and 5 grey levels
     removed; 14 of 14 synthetic stacks (defocus V, dim noisy plane, a plane at twice
-    the gain, a tilted field), with and without a camera offset. Known limit: one
-    CHO frame still picks the dim plane.
+    the gain, a tilted field), with and without a camera offset. Known limits: one
+    CHO frame still picks the dim plane; and sigma 3 is a nucleus-scale measure, so on
+    nuclei under about 10 px across it can pick a defocused plane (measured on synthetic
+    discs whose true plane is 2: 4 px picked planes 4,0,0,0,0; 6 px picked 3,1,1,1,3; 8 px
+    picked 2,2,1,2,3; 10 to 60 px always picked 2). That is below the smallest nuclei the app
+    targets: the minimum setup is a 10x objective on a 6.25 um camera pixel, 0.625 um per image
+    pixel, so a nucleus of 10 um or more spans about 16 px or more.
 
     **Phase and brightfield (``phase=True``) keep the earlier score**,
     ``mean(sobel_x**2 + sobel_y**2) / mean(plane)**2``: their contrast is least at

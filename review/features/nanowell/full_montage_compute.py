@@ -39,6 +39,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pipeline.nanowell_tiles import read_native
 from review.features.nanowell.image_compute import _member_for
 
 #: Levels this coarse and coarser (1/4 resolution, 1/8, …) are kept for every tile once it is read.
@@ -138,7 +139,9 @@ def _tile_shape(archive: Path, member: str) -> tuple[int, int] | None:
 
     try:
         with zipfile.ZipFile(archive) as zf, tifffile.TiffFile(io.BytesIO(zf.read(member))) as tif:
-            shape = tif.pages[0].shape
+            # The page's own size: a planar-colour page's `shape` leads with its colour planes.
+            page = tif.pages[0]
+            shape = (page.imagelength, page.imagewidth)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError):
         return None
     return int(shape[0]), int(shape[1])
@@ -187,10 +190,8 @@ class TileStore:
         self.cancelled = False
 
     def _read(self, tile: PlacedTile) -> np.ndarray:
-        import tifffile
-
         with zipfile.ZipFile(self.source.archive) as zf:
-            return np.asarray(tifffile.imread(io.BytesIO(zf.read(tile.member))))
+            return read_native(zf.read(tile.member))
 
     def load(self, names, *, level: int | None = None) -> None:
         """Read *names* (tile ids): their coarse levels and, with *level* finer than those, that level too.

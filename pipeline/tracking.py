@@ -501,14 +501,53 @@ def _header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...], np.
 
 
 def _read_2d(archive: zipfile.ZipFile, member: str, shape: tuple[int, ...]) -> np.ndarray:
-    import tifffile
+    """A label image of the archive as one 2-D plane of *shape*.
 
-    pixels = tifffile.imread(io.BytesIO(archive.read(member)))
-    if pixels.ndim != 2:
-        raise FieldSkipped(f"{member} is not a 2-D image")
+    Opened by the shared reader without decoding anything: a member that holds several pages (a volume run's
+    label stack) or a colour image is refused here, naming the member, before a pixel is read. Tracking in 3-D
+    is not built, so a label stack is not reduced to one of its planes.
+    """
+    from pipeline.tiff_codecs import MissingCodecError
+    from pipeline.zstack import open_stack
+
+    try:
+        with open_stack(archive.read(member)) as stack:
+            if stack.kind != "plane":
+                raise FieldSkipped(f"{member} is not a 2-D image")
+            pixels = stack.plane(0)
+    except MissingCodecError:
+        raise                       # an install problem, said as one, not a field to skip
+    except ValueError as exc:       # the reader would not guess at this file (axes it cannot read): say why
+        raise FieldSkipped(f"{member}: {exc}") from exc
     if pixels.shape != shape:
         raise FieldSkipped(f"{member} is {pixels.shape}, the field's other frames are {shape}")
     return pixels
+
+
+def _read_raw_plane(archive: zipfile.ZipFile, member: str, shape: tuple[int, ...]) -> np.ndarray:
+    """A raw nuclear image of the archive as the one plane the pipeline measures: plane 0, in the member's dtype.
+
+    A member of several pages gives its first (decoded alone), so a plate measured from page 0 is tracked on
+    the same plane; a colour image whose planes are equal is its grey plane, and one whose planes differ is
+    refused. The shape check against the field's other frames is :func:`_read_2d`'s.
+    """
+    from pipeline.io import ColourImageError, first_2d_plane
+    from pipeline.tiff_codecs import MissingCodecError
+    from pipeline.zstack import read_plane
+
+    try:
+        plane = read_plane(archive.read(member), 0)
+        if plane.ndim == 3:
+            plane = first_2d_plane(plane, member, axes="YXS")
+    except MissingCodecError:
+        raise                       # an install problem, said as one, not a field to skip
+    except ColourImageError as exc:
+        raise FieldSkipped(str(exc)) from exc
+    except ValueError as exc:       # the reader would not guess at this file (axes it cannot read): say why
+        raise FieldSkipped(f"{member}: {exc}") from exc
+    if plane.shape != shape:
+        raise FieldSkipped(f"{member} is {plane.shape}, the field's other frames are {shape}")
+    return plane
 
 
 def _as_int32(pixels: np.ndarray, member: str) -> np.ndarray:
@@ -569,7 +608,7 @@ def read_field_stacks(
                 "(ALLWELL_TRACK_MAX_STACK_GB)"
             )
         label_stack = np.stack([_as_int32(_read_2d(labels_zip, f.member, shape), f.member) for f in members])
-        images = [_read_2d(raw_zip, member, shape) for member in raw_members]
+        images = [_read_raw_plane(raw_zip, member, shape) for member in raw_members]
     dtypes = {image.dtype for image in images}
     image_stack = np.stack(images) if len(dtypes) == 1 else np.stack(images).astype(np.float32)
     return FieldStacks(

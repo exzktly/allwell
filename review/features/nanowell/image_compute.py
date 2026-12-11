@@ -32,6 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pipeline.nanowell_tiles import read_native
 from review.features.nanowell.collect import cell_positions
 
 log = logging.getLogger("review")
@@ -366,7 +367,7 @@ def _owner_tile(zf, names, data, well, tp, owner, tifffile, channel: str = "") -
     if member is None:
         return None
     try:
-        return np.asarray(tifffile.imread(io.BytesIO(zf.read(member))))
+        return read_native(zf.read(member))
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError) as exc:
         log.warning("Nanowells: could not read %s for a crop: %s", member, exc)
         return None

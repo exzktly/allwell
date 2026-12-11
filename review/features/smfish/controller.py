@@ -6,7 +6,6 @@ Holds the image-reference dataclass, member classifier, and zip scanning so
 
 from __future__ import annotations
 
-import io
 import logging
 
 import numpy as np
@@ -29,10 +28,10 @@ def read_image_arrays(sm_ref: SmfishImgRef, mk_ref: SmfishImgRef) -> tuple | Non
     mk_raw = read_member_bytes(zip_path=mk_ref.zip_path, member=mk_ref.zip_member, logger=logger)
     if sm_raw is None or mk_raw is None:
         return None
-    from tifffile import imread
+    from pipeline.zstack import read_plane
 
-    log_img = imread(io.BytesIO(sm_raw)).astype(np.float32)
-    labels = imread(io.BytesIO(mk_raw))
+    log_img = read_plane(sm_raw, 0).astype(np.float32)
+    labels = read_plane(mk_raw, 0)
     vals = log_img[labels > 0]
     sorted_vals = np.sort(vals) if vals.size else np.array([], dtype=np.float32)
     return log_img, labels, sorted_vals

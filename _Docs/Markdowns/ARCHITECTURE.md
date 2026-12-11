@@ -24258,22 +24258,26 @@ quietly wrong.
 ### 6.6c Displayed against measured: the look-only rules
 
 Anything but the image the run measured is look-only, and each rule lives in one place. The words are Qt-free in
-`review/domain/z_view.py`: `chip_text(view, z_block=, field_record=, stage=, well=, phase=)` (`As measured · max of 11 planes`,
+`review/domain/z_view.py`: `chip_text(view, z_block=, field_record=, stage=, well=, phase=, numbers=, source_total=, depth=)` (`As measured · max of 11 planes`,
 `Plane 6 of 11 · measured on max projection`, `Raw · plane 6 of 11 · measured on max projection`; `""` for a dataset with no
 Z handling, and `NotImplementedError` for a whole-volume run, as `resolve` raises), `label_token(..., well=, phase=)` (`Z:max`, `Z:mean`, `Z:6/11`,
 `Z:focus 4/11`), `is_look_only(view)`, `STAGE_NAMES` (the Stage control's labels and the chip's `Raw ·` prefix read the one
 mapping) and the reasons `EDIT_LOOK_ONLY`, `BINARY_LOOK_ONLY`, `THRESHOLD_LOOK_ONLY` and `STAGE_LOOK_ONLY_TIP`.
-`review/core/z_bar_view.update_chip(chip, ctx, field_record, stage=, well=, phase=)` writes the words onto a `StatusChip` and hides it
+`review/core/z_bar_view.update_chip(chip, ctx, field_record, stage=, well=, phase=, numbers=, source_total=, depth=)` writes the words onto a `StatusChip` and hides it
 when there are none; a viewer places the chip.
 
 **A plane the run did not measure** is a third state, beside *measured* and *look-only*. `measured_planes(z_block, field_record=,
 well=)` is the one reading of which planes of the file a run measured (a `plane` run's `plane_index`; a `max` or `mean` run's
-`plane_indices`, exactly, so the planes a stride left between them are not measured; a best-focus field's recorded plane; the
-first page only for a dataset with no `z` block and for a `page0_wells` well), and `None` where the block cannot say (a best-focus
-field with no record, a `max` block with no plane list, a whole-volume run), which `is_measured_plane(index, z_block, ...)` reads
+`plane_indices`, exactly, so the planes a stride left between them are not measured; a best-focus field's recorded plane, or with
+no record the run's own `plane_indices` (the planes the field could have been measured on, so a best-focus run given a range or
+a stride has every plane outside it unmeasured in every field); the first page only for a dataset with no `z` block and for a `page0_wells` well), and `None` where the block cannot say (a best-focus
+field with no record on a block that lists no planes, a `max` block with no plane list, a whole-volume run), which `is_measured_plane(index, z_block, ...)` reads
 as measured: a plane is called unmeasured only when the run's own record says it was not. Only a *plane* view can be unmeasured;
-a projection is look-only and stays dashed. `chip_text` then reads `Plane 1 of 11 · not measured` (`NOT_MEASURED`), also for a
-dataset with no `z` block. The Segmentation renderer's `z_frame` sets `ZFrame.unmeasured` and `draw_review_image(..., unmeasured=)`
+a projection is look-only and stays dashed. `chip_text` then reads `Plane 1 of 11 · not measured` (`NOT_MEASURED`), followed by where the cells are on a `plane` or
+`best_focus` run (`_where_measured`: ` (measured on plane 2)`, ` (measured on best-focus plane 4)`, nothing for a best-focus
+field with no record). A stacked dataset with no `z` block (`handling` `None`) always has a chip, given `depth=` (the bar's
+depth, which is its total): `As measured · plane 1 of 11` on its first plane, `Plane 6 of 11 · not measured` elsewhere; with no
+depth (2-D) it has none. The Segmentation renderer's `z_frame` sets `ZFrame.unmeasured` and `draw_review_image(..., unmeasured=)`
 paints no outline of any kind (kept, excluded, size class or focused cell), draws no legend, leaves `label._mask_arr` unset so the
 hover and a click find no cell, and writes `UNMEASURED_PLANE_STATUS`; the cell tools stay greyed with `EDIT_LOOK_ONLY`.
 
@@ -24281,10 +24285,14 @@ hover and a click find no cell, and writes `UNMEASURED_PLANE_STATUS`; the cell t
 and `z_planes`, and `original_numbers(kept, depth)` turns them into the number of each page of a file that holds only some of the
 acquired planes (`None`, so the file's own numbering from 1, when there is no cut or the record does not describe a file of that
 depth). `plane_options(ctx)` labels with those numbers and appends `NOT_MEASURED_SUFFIX` to each plane `measured_planes` says was
-not measured (no plane of a best-focus run, whose plane differs by field). `ZFrame.numbers` / `total` carry the same to
+not measured (of a best-focus run, whose plane differs by field, only the planes outside its `plane_indices`). The label is
+display text only: nothing stores or parses it (a caller keeps the plane *index*, the second element of the pair). `ZFrame.numbers` / `total` carry the same to
 `ZBar.set_planes(count, measured_index=, numbers=, total=)`, so the readout of a cut file's first page is `3 / 11`; the record is
-read once per dataset (`ReviewImageState.source_planes`, dropped with the other per-dataset caches). The chip and the identity
-label's `Z:` token still number from the file's own first page.
+read once per dataset through `dataset_dims.source_numbering(ctx, depth)` (`ReviewImageState.source_planes`, dropped with the other
+per-dataset caches). `chip_text(..., numbers=, source_total=, depth=)` and `label_token(..., numbers=, source_total=)` take the same
+numbers and total (`update_chip` passes `ZFrame.numbers`, `ZFrame.total`, `ZFrame.depth`; the image table's `cell_z_token` asks
+`source_numbering` itself), so on a cut file the readout, the chip and the label's `Z:` token agree: `3 / 11`, `plane 3 of 11`,
+`Z:3/11`.
 
 **A dataset that mixes wells an earlier version measured at page 0 with re-run wells** says so in three Qt-free places that
 share one list. `review/domain/z_view.mixed_wells(z_block, wells_with_results)` is the page-0 wells (`z.page0_wells`) that have

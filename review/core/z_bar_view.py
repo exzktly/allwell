@@ -73,18 +73,20 @@ SLIDER_GREYED_TIP = "Showing {show}. Step with \u2039 \u203a (keys , and .) to p
 
 
 def update_chip(chip, ctx, field_record: dict | None, *, stage: str | None = None, well: str | None = None,
-                phase: bool = False) -> None:
+                phase: bool = False, numbers: tuple[int, ...] | None = None, source_total: int | None = None,
+                depth: int | None = None) -> None:
     """Say on *chip* what the viewer shows against what the run measured, and hide it when there is nothing to say.
 
     The words are :func:`review.domain.z_view.chip_text` for the shared view (``ctx.state.image_view.z_view``), the
     dataset's ``z`` block and the shown field's quality record *field_record* (``None`` when the run recorded none).
     *stage* is the Stage's name when the viewer is not on its default (``Raw``). A dataset with no Z handling has no
-    chip, so a 2-D dataset draws nothing. *phase* says the shown channel is the phase channel. A block the decode door
+    chip, so a 2-D dataset draws nothing. *numbers*, *source_total* and *depth* are the frame's (``ZFrame``): the acquisition's
+    numbering of a cut file, and the shown channel's plane count, which a dataset from before the ``z`` block uses as its total. *phase* says the shown channel is the phase channel. A block the decode door
     refuses (a ``plane`` run with no ``plane_index``) gives no chip and a logged reason, as the frame gives none."""
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     try:
         text = chip_text(ctx.state.image_view.z_view, z_block=info.get("z"), field_record=field_record, stage=stage,
-                         well=well, phase=phase)
+                         well=well, phase=phase, numbers=numbers, source_total=source_total, depth=depth)
     except ValueError as exc:
         _logger.warning("Z chip not drawn: %s", exc)
         text = ""

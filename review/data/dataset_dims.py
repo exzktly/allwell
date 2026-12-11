@@ -205,6 +205,22 @@ def original_numbers(kept: tuple[int, ...] | None, depth: int) -> tuple[int, ...
     return tuple(plane_number(i) for i in kept)
 
 
+def source_numbering(ctx, depth: int) -> tuple[tuple[int, ...] | None, int | None]:
+    """``(numbers, total)`` for a raw member of *depth* pages: the acquisition's number of each page and the acquired stack's
+    plane count, ``(None, None)`` when the file's own numbering is the acquisition's. The acquisition record is read once per
+    dataset (``ReviewImageState.source_planes``), so the Segmentation frame, its chip and the image table's identity label
+    ask the one question the one way."""
+    ri = getattr(getattr(ctx, "state", None), "review_image", None)
+    cached = getattr(ri, "source_planes", None)
+    if cached is None:
+        cached = source_planes(ctx)
+        if ri is not None:
+            ri.source_planes = cached
+    kept, total = cached
+    numbers = original_numbers(kept, depth)
+    return numbers, (total if numbers is not None else None)
+
+
 def plane_options(ctx) -> list[tuple[str, int]]:
     """The planes of the dataset's stacks as ``(label, plane index)``, the label being the plane *number*.
 
@@ -215,7 +231,8 @@ def plane_options(ctx) -> list[tuple[str, int]]:
     The numbers are the acquisition's own: from 1 for a file holding the whole stack, and the source's numbers
     (``z_plane_indices_kept``) for a cut one, so a file holding source planes 3 to 9 is listed ``3`` to ``9``, never ``1`` to ``7``
     (:func:`source_planes`). A plane the run did not measure carries ``" (not measured)"``: the planes a range or a stride left
-    out. A best-focus run measured a different plane in each field, so no plane of it is marked here.
+    out. A best-focus run measured a different plane in each field, so a plane is marked only when no field could have been measured
+    on it: one outside the run's range or stride (``plane_indices``).
     """
     from pipeline.zstack import plane_number
     from review.domain.z_view import NOT_MEASURED_SUFFIX, measured_planes

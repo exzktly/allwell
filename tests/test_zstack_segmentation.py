@@ -51,16 +51,35 @@ CHIP_CASES = [
     ("max view on a mean run", ZView("max"), MEAN_BLOCK, None, None,
      "Max of 11 planes · measured on mean projection"),
     ("plane on a best-focus run", PLANE_6, FOCUS_BLOCK, FOCUS_RECORD, None,
-     "Plane 6 of 11 · not measured"),                              # the field was measured on plane 4, not 6
+     "Plane 6 of 11 · not measured (measured on best-focus plane 4)"),          # the field was measured on plane 4, not 6
+    ("plane on a plane run", PLANE_2, PLANE_BLOCK, None, None, "Plane 2 of 11 · not measured (measured on plane 6)"),
+    ("plane on a plane run, its own plane", PLANE_6, PLANE_BLOCK, None, None, "Plane 6 of 11 · measured on plane 6"),
     ("raw stage under a plane", PLANE_6, MAX_BLOCK, None, "Raw",
      "Raw · plane 6 of 11 · measured on max projection"),
-    ("legacy dataset", ZView.MEASURED, LEGACY, None, None, ""),
-    # A dataset from before the z block was measured on its first page; any other plane of it is a look at an image the
-    # run did not measure, and the chip says so (its total is unknown without the block).
-    ("legacy dataset, a plane", PLANE_6, LEGACY, None, None, "Plane 6 · not measured"),
-    ("legacy dataset, its first plane", ZView("plane", 0), LEGACY, None, None, ""),
+    # A dataset that is not known to be a stack (no depth given) has no chip while it shows what it measured.
+    ("legacy dataset, depth unknown", ZView.MEASURED, LEGACY, None, None, ""),
+    ("legacy dataset, a plane, depth unknown", PLANE_6, LEGACY, None, None, "Plane 6 · not measured"),
     ("no z block at all", ZView.MEASURED, None, None, None, ""),
 ]
+
+# A stacked dataset from before the Z handling was recorded (§8a Q76): measured on its first plane, and the chip is always
+# shown, the bar's depth being the total. Each case has the depth the bar read.
+LEGACY_STACK_CASES = [
+    ("measured", ZView.MEASURED, LEGACY, 11, None, "As measured · plane 1 of 11"),
+    ("measured, no z block at all", ZView.MEASURED, None, 11, None, "As measured · plane 1 of 11"),
+    ("its first plane", ZView("plane", 0), LEGACY, 11, None, "As measured · plane 1 of 11"),
+    ("another plane", PLANE_6, LEGACY, 11, None, "Plane 6 of 11 · not measured"),
+    ("another plane, no z block at all", PLANE_6, None, 11, None, "Plane 6 of 11 · not measured"),
+    ("a projection", ZView("max"), LEGACY, 11, None, "Max of 11 planes · measured on plane 1"),
+    ("raw stage under another plane", PLANE_6, LEGACY, 11, "Raw", "Raw · plane 6 of 11 · not measured"),
+    ("a one-plane channel", ZView.MEASURED, LEGACY, 1, None, ""),
+    ("a 2-D dataset", ZView.MEASURED, None, None, None, ""),
+]
+
+
+@pytest.mark.parametrize("name,view,block,depth,stage,expected", LEGACY_STACK_CASES, ids=[c[0] for c in LEGACY_STACK_CASES])
+def test_a_stacked_legacy_dataset_always_has_a_chip(name, view, block, depth, stage, expected):
+    assert chip_text(view, z_block=block, field_record=None, stage=stage, depth=depth) == expected
 
 
 @pytest.mark.parametrize("name,view,block,record,stage,expected", CHIP_CASES, ids=[c[0] for c in CHIP_CASES])
@@ -815,7 +834,7 @@ def test_pressing_period_shows_the_next_plane(world):
     world.wait_for_frame()
     assert world.ctx.state.image_view.z_view == ZView("plane", 2)
     assert world.centre_pixel() == _grey(30), "plane 3's disc, not the measured plane's 20 or page 0's 10"
-    assert world.chip.text() == "Raw · plane 3 of 5 · not measured"
+    assert world.chip.text() == "Raw · plane 3 of 5 · not measured (measured on plane 2)"
     assert world.ctx.state.review_image.image_source == "raw"           # the corrected image exists only as measured
     assert world.chip.isVisible()
 
@@ -828,7 +847,7 @@ def test_stage_follows_a_step_and_comes_back(world):
     world.press(Qt.Key_Period)
     world.wait_for_frame()
     assert ri.image_source == "raw" and ri.stage_before_look == "flatfield"
-    assert world.chip.text() == "Raw · plane 3 of 5 · not measured"
+    assert world.chip.text() == "Raw · plane 3 of 5 · not measured (measured on plane 2)"
     world.bar.show_combo.setCurrentIndex(0)                              # Show: As measured
     world.bar.flush()
     world.wait_for_frame()

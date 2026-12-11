@@ -324,6 +324,17 @@ def test_plane_options_are_numbers_from_one_for_the_files_depth(tmp_path):
     assert options == [("1", 0), ("2", 1), ("3", 2), ("4", 3), ("5", 4)]
 
 
+def test_a_dataset_with_no_z_block_takes_its_depth_from_its_first_image(tmp_path):
+    """No ``z`` block: the page count of the first image is the depth (``_first_image_depth``), and the dataset, measured on its
+    first plane, marks every other plane ``(not measured)``."""
+    ctx = _plate(tmp_path, 5)
+    assert "z" not in ctx.state.dataset.pipeline_info
+    options = dataset_dims.plane_options(ctx)
+    assert options == [("1", 0), ("2 (not measured)", 1), ("3 (not measured)", 2), ("4 (not measured)", 3),
+                       ("5 (not measured)", 4)]
+    assert dataset_dims.dataset_has_stacks(ctx) is True
+
+
 def test_plane_options_prefer_the_runs_recorded_depth(tmp_path):
     ctx = _plate(tmp_path, 5)
     ctx.state.dataset.pipeline_info["z"] = {"handling": "max", "planes_total": 3}

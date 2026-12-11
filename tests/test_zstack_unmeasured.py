@@ -27,6 +27,11 @@ STRIDE = {"handling": "max", "planes_total": 5, "plane_indices": [1, 3], "page0_
 STRIDE_11 = {"handling": "max", "planes_total": 11, "plane_indices": [1, 3, 5, 7], "page0_wells": []}
 
 
+# A best-focus run over a range and a stride of an 11-plane stack: only indexes 1, 3, 5, 7 (planes 2, 4, 6, 8) were searched.
+BEST_FOCUS_RANGE = {"handling": "best_focus", "planes_total": 11, "plane_indices": [1, 3, 5, 7], "range_index": [1, 7],
+                    "step_every": 2, "page0_wells": []}
+
+
 # ── which planes a run measured ─────────────────────────────────────────────────────────────────────────────────────
 
 IS_MEASURED = [
@@ -42,6 +47,12 @@ IS_MEASURED = [
     ("no z block at all: index 1", 1, None, None, None, False),
     ("a well kept from an earlier version: index 0", 0, {**STRIDE_11, "page0_wells": ["A01"]}, None, "A01", True),
     ("a well kept from an earlier version: a stride plane", 3, {**STRIDE_11, "page0_wells": ["A01"]}, None, "A01", False),
+    # A best-focus run given a range and a stride only searched those planes: the others are unmeasured in every field.
+    ("best focus with a range: a plane outside it, no record", 0, BEST_FOCUS_RANGE, None, None, False),
+    ("best focus with a range: a plane outside it, with a record", 3, BEST_FOCUS_RANGE, {"best_focus_plane_index": 5}, None, False),
+    ("best focus with a range: the recorded plane", 5, BEST_FOCUS_RANGE, {"best_focus_plane_index": 5}, None, True),
+    ("best focus with a range: a plane inside it, no record", 3, BEST_FOCUS_RANGE, None, None, True),
+    ("best focus with a range: a plane inside it, another recorded", 3, BEST_FOCUS_RANGE, {"best_focus_plane_index": 5}, None, False),
     # Undefined is not zero: nothing says these planes were not measured, so they are not called so.
     ("best focus with no record: cannot say", 5, {"handling": "best_focus", "planes_total": 11}, None, None, True),
     ("max with no plane list: cannot say", 5, {"handling": "max", "planes_total": 11}, None, None, True),
@@ -115,8 +126,7 @@ def test_the_chip_says_not_measured(qtbot, tmp_path):
     _show(world, ZView("plane", 0))
     assert world.chip.isVisible() and world.chip.text() == "Raw · plane 1 of 5 · not measured"
     _show(world, ZView("plane", 1))
-    assert world.chip.text() == "Raw · plane 2 of 5 · measured on max of planes 2–4 of 5" or \
-        world.chip.text().startswith("Raw · plane 2 of 5 · measured on")
+    assert world.chip.text() == "Raw · plane 2 of 5 · measured on max projection"
     assert "not measured" not in world.chip.text()
     # Text, without a widget: the stage leads, and a projection is never called unmeasured.
     assert chip_text(ZView("plane", 2), z_block=STRIDE_11, field_record=None) == "Plane 3 of 11 · not measured"
@@ -154,9 +164,22 @@ def test_plane_options_mark_the_planes_a_stride_left_out():
     assert [label for label, _i in options if not label.endswith(NOT_MEASURED_SUFFIX)] == ["2", "4", "6", "8"]
 
 
-def test_a_best_focus_run_marks_no_plane_in_the_list():
+def test_a_best_focus_run_over_every_plane_marks_none_in_the_list():
     options = dataset_dims.plane_options(_ctx({"handling": "best_focus", "planes_total": 4}))
     assert options == [("1", 0), ("2", 1), ("3", 2), ("4", 3)]       # each field has its own; the list is the dataset's
+
+
+def test_a_best_focus_run_marks_the_planes_outside_its_range():
+    options = dataset_dims.plane_options(_ctx(BEST_FOCUS_RANGE))
+    marked = [label for label, _i in options if label.endswith(NOT_MEASURED_SUFFIX)]
+    assert marked == [f"{n}{NOT_MEASURED_SUFFIX}" for n in (1, 3, 5, 7, 9, 10, 11)]
+    assert [label for label, _i in options if not label.endswith(NOT_MEASURED_SUFFIX)] == ["2", "4", "6", "8"]
+    # The task's own block, whose indexes are the 1-based numbers 2, 4, 6, 8 read as indexes: indexes 0, 1, 3, 5, 7, 9, 10 marked.
+    block = {"handling": "best_focus", "planes_total": 11, "plane_indices": [2, 4, 6, 8], "range_index": [2, 8], "step_every": 2}
+    options = dataset_dims.plane_options(_ctx(block))
+    assert [i for label, i in options if label.endswith(NOT_MEASURED_SUFFIX)] == [0, 1, 3, 5, 7, 9, 10]
+    assert is_measured_plane(0, block) is False
+    assert is_measured_plane(2, block) is True
 
 
 def test_plane_options_use_original_numbers_for_a_cut_dataset(tmp_path):
@@ -193,3 +216,89 @@ def test_the_readout_of_an_uncut_file_is_the_files_own(qtbot, tmp_path):
     world = _World(qtbot, tmp_path, block={"handling": "max", "planes_total": 5, "plane_indices": list(range(5)),
                                             "page0_wells": []})
     assert world.bar.scrubber.readout.text() == "1 / 5"
+
+
+def test_the_chip_on_a_best_focus_run_says_where_the_cells_are(qtbot, tmp_path, monkeypatch):
+    from review.data import frame_load
+
+    block = {"handling": "best_focus", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "page0_wells": []}
+    monkeypatch.setattr(frame_load, "field_record", lambda *_a: {"best_focus_plane_index": 1})
+    world = _World(qtbot, tmp_path, block=block)
+    _show(world, ZView("plane", 3))
+    assert world.chip.text() == "Raw · plane 4 of 5 · not measured (measured on best-focus plane 2)"
+    assert _outline_pixels(world) == 0 and world.label._mask_arr is None
+    _show(world, ZView("plane", 1))                    # the field's own plane: the image it measured, look-only
+    assert world.chip.text() == "Raw · plane 2 of 5 · measured on best-focus plane 2"
+
+
+def test_a_best_focus_field_with_no_record_keeps_the_look_only_fallback(qtbot, tmp_path, monkeypatch):
+    from review.data import frame_load
+
+    block = {"handling": "best_focus", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4], "page0_wells": []}
+    monkeypatch.setattr(frame_load, "field_record", lambda *_a: {})
+    world = _World(qtbot, tmp_path, block=block)
+    _show(world, ZView("plane", 3))
+    assert world.chip.text() == "Raw · plane 4 of 5 · measured on best-focus plane"      # not called unmeasured: nothing says so
+    assert 0 < _outline_pixels(world), "dashed look-only outlines, as before"
+    assert world.label._mask_arr is not None
+
+
+def test_a_best_focus_plane_outside_the_range_is_unmeasured_without_a_record(qtbot, tmp_path, monkeypatch):
+    from review.data import frame_load
+
+    block = {"handling": "best_focus", "planes_total": 5, "plane_indices": [1, 3], "range_index": [1, 3], "step_every": 2,
+             "page0_wells": []}
+    monkeypatch.setattr(frame_load, "field_record", lambda *_a: {})
+    world = _World(qtbot, tmp_path, block=block)
+    _show(world, ZView("plane", 2))
+    assert world.chip.text() == "Raw · plane 3 of 5 · not measured"
+    assert _outline_pixels(world) == 0
+
+
+def test_a_plane_run_names_its_own_plane_on_an_unmeasured_one(qtbot, tmp_path):
+    block = {"handling": "plane", "planes_total": 5, "plane_index": 1, "plane_indices": [1], "page0_wells": []}
+    world = _World(qtbot, tmp_path, block=block)
+    _show(world, ZView("plane", 2))
+    assert world.chip.text() == "Raw · plane 3 of 5 · not measured (measured on plane 2)"
+    assert _outline_pixels(world) == 0
+
+
+def test_a_stacked_legacy_dataset_shows_the_chip_with_the_bars_depth(qtbot, tmp_path, monkeypatch):
+    # The panel's shell has no wells to count a file's depth from, so the one fallback that answers it is told 5.
+    monkeypatch.setattr(dataset_dims, "_first_image_depth", lambda _ctx: 5)
+    world = _World(qtbot, tmp_path, block=None, depth=5)
+    assert world.chip.isVisible() and world.chip.text() == "As measured · plane 1 of 5"
+    _show(world, ZView("plane", 2))
+    assert world.chip.text() == "Raw · plane 3 of 5 · not measured"
+    assert _outline_pixels(world) == 0 and world.label._mask_arr is None
+    _show(world, ZView("plane", 0))
+    assert world.chip.text() == "Raw · as measured · plane 1 of 5"
+
+
+def test_chip_label_and_readout_agree_on_a_cut_file(qtbot, tmp_path):
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    _write_cut_record(tmp_path, kept=range(2, 9), total=11)
+    block = {"handling": "max", "planes_total": 7, "plane_indices": list(range(7)), "page0_wells": []}
+    world = _World(qtbot, tmp_path, block=block, depth=7)
+    world.ctx.state.review_image.source_planes = None                 # the record was written after the first refresh
+    view = ZView("plane", 0)
+    _show(world, view)
+    cell = {"chan": "gfp", "well": "A01", "fov": "F001", "tp": "0"}
+    assert world.bar.scrubber.readout.text() == "3 / 11"
+    assert world.chip.text() == "Raw · plane 3 of 11 · measured on max projection"
+    assert cell_z_token(world.ctx, cell, view) == "Z:3/11"
+    _show(world, ZView.MEASURED)
+    assert world.chip.text() == "As measured · max of planes 3–9 of 11"
+
+
+def test_the_text_of_a_cut_file_uses_the_source_numbers():
+    numbers = tuple(range(3, 10))
+    block = {"handling": "plane", "planes_total": 7, "plane_index": 1, "plane_indices": [1]}
+    kw = {"numbers": numbers, "source_total": 11}
+    assert chip_text(ZView("plane", 4), z_block=block, field_record=None, **kw) == "Plane 7 of 11 · not measured (measured on plane 4)"
+    assert chip_text(ZView.MEASURED, z_block=block, field_record=None, **kw) == "As measured · plane 4 of 11"
+    from review.domain.z_view import label_token
+
+    assert label_token(ZView("plane", 0), z_block=block, field_record=None, **kw) == "Z:3/11"
+    assert label_token(ZView.MEASURED, z_block=block, field_record=None, **kw) == "Z:4/11"

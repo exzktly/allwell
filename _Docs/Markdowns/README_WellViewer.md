@@ -8782,13 +8782,19 @@ Such a plane reads `Plane 1 of 11 · not measured` in the chip (`Raw · plane 1 
 Corrected), and, unlike the other look-only views, it has **no outlines at all** (dashed outlines there would suggest the plane
 had been segmented), no cell values in the hover, and a click finds no cell; the status line under the image says why, and
 **Delete cell**, **Crop cells** and **Edit** stay greyed. A plane the run did measure but that is not the image it measured on
-(a plane of a maximum-projection run, say) still shows its outlines dashed. A dataset written before Z handling was recorded was
-measured on its first plane, so its other planes read `not measured`. A best-focus field was measured on the plane its own
-record names, so every other plane of that field reads `not measured`.
+(a plane of a maximum-projection run, say) still shows its outlines dashed. On a run that measured one plane, the chip says where
+the cells are: `Raw · plane 3 of 5 · not measured (measured on plane 2)`, and for a best-focus field
+`Plane 6 of 11 · not measured (measured on best-focus plane 4)`, once the field's best-focus plane is recorded for it (a field with
+no record cannot say which plane it was measured on, so only the planes outside the run's range or stride read `not measured`, and
+the others keep the dashed look-only outlines and the chip names the handling). A best-focus run given a range or a stride
+searched only those planes, so the others read `not measured` in every field. A stacked dataset written before Z handling was
+recorded was measured on its first plane: its chip is always shown, reading `As measured · plane 1 of 11` on plane 1 and
+`Plane 6 of 11 · not measured` on the others (the total is the depth of the stack on the bar).
 
 Plane lists use the numbers the acquisition gave its planes. A dataset converted with a plane cut holds only some of the
 acquired planes (source planes 3 to 9 of 11, say): the readout of its first plane is `3 / 11` and its list starts at `3`, not
-`1 / 7`, because the numbers come from the acquisition record's kept planes and the total from its plane count. Where a plane
+`1 / 7`, because the numbers come from the acquisition record's kept planes and the total from its plane count; the chip and the
+image label (`Z:3/11`) use the same numbers. Where a plane
 list names the planes of a run that measured only some of them (every 2nd plane, a range), each plane the run left out carries
 `(not measured)` after its number.
 

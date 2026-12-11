@@ -660,19 +660,6 @@ def _has_stacks(ctx) -> bool:
     return ri.has_stacks
 
 
-def _source_numbering(ctx, depth: int) -> tuple[tuple[int, ...] | None, int | None]:
-    """``(numbers, total)`` for a raw member of *depth* pages: the acquisition record is read once per dataset
-    (``ReviewImageState.source_planes``)."""
-    from review.data.dataset_dims import original_numbers, source_planes
-
-    ri = ctx.state.review_image
-    if ri.source_planes is None:
-        ri.source_planes = source_planes(ctx)
-    kept, total = ri.source_planes
-    numbers = original_numbers(kept, depth)
-    return numbers, (total if numbers is not None else None)
-
-
 def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFrame:
     """Resolve the Z handling of the shown field: the read the door is given, the depth the bar steps through, and what stands
     in the image's place when the view cannot be shown.
@@ -717,7 +704,9 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
             placeholder = ragged_text(plane_number(view.plane_index), chan.upper(), depth)
     unmeasured = (not placeholder and depth > 0 and view.kind == "plane"
                   and not is_measured_plane(view.plane_index, z_block, field_record=record, well=well))
-    numbers, total = _source_numbering(ctx, depth) if depth > 1 else (None, None)
+    from review.data.dataset_dims import source_numbering
+
+    numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
     return ZFrame(read, depth, measured_index, record, phase, True, placeholder, unmeasured, numbers, total)
 
 
@@ -760,7 +749,8 @@ def update_z_chip(ctx, zf: ZFrame, *, well: str, fov_raw: str, tp_raw: str) -> N
     chip = ctx.widgets.get_or_none("_review_image_z_chip")
     if chip is None:
         return
-    update_chip(chip, ctx, zf.record, stage=stage_word(ctx), well=well, phase=zf.phase)
+    update_chip(chip, ctx, zf.record, stage=stage_word(ctx), well=well, phase=zf.phase, numbers=zf.numbers,
+                source_total=zf.total, depth=zf.depth)
     place_z_chip(chip)
 
 

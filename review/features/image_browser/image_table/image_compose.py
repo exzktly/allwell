@@ -1564,6 +1564,7 @@ def cell_z_token(ctx, cell, view=None) -> str:
     A cell that carries its own ``z_token`` is labelled with that, which is how a view other than the measured one
     reaches the label."""
     from core.safe import swallowed
+    from review.data.dataset_dims import source_numbering
     from review.data.frame_load import base_channel, field_record, phase_channel
     from review.domain.z_view import ZView, label_token
 
@@ -1577,8 +1578,11 @@ def cell_z_token(ctx, cell, view=None) -> str:
     phase = base_channel(cell.get("chan")).lower() == phase_channel(info)
     record = (field_record(ctx, well, cell.get("fov"), cell.get("tp"))
               if block.get("handling") in ("best_focus", "max", "mean") else None)
+    depth = block.get("planes_total")
+    numbers, source_total = (source_numbering(ctx, int(depth)) if depth and int(depth) > 1 else (None, None))
     try:
-        return label_token(view or ZView.MEASURED, z_block=block, field_record=record, well=well, phase=phase)
+        return label_token(view or ZView.MEASURED, z_block=block, field_record=record, well=well, phase=phase,
+                           numbers=numbers, source_total=source_total)
     except ValueError:
         swallowed()          # a malformed z block: the frame itself refuses to decode, so the label says nothing
         return ""

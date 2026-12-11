@@ -74,7 +74,9 @@ class SubsetController(DestinationToolController):
         tps = None if self.page.all_timepoints_selected() else frozenset(self.page.selected_timepoints())
         fovs = None if self.page.all_fovs_selected() else frozenset(self.page.selected_fovs())
         channels = None if self.page.all_channels_selected() else frozenset(self.page.selected_channels())
-        filt = SubsetFilter(wells=wells or None, timepoint_labels=tps, fovs=fovs, channels=channels)
+        planes = None if self.page.all_planes_selected() else frozenset(self.page.selected_plane_indices())
+        filt = SubsetFilter(wells=wells or None, timepoint_labels=tps, fovs=fovs, channels=channels,
+                            plane_indices=planes)
         in_place = self.page.in_place()
         schema, separator = self.page.typed_schema(), self.page.typed_separator()
         if self.page.interrupted_edit() is not None:
@@ -133,6 +135,8 @@ class SubsetController(DestinationToolController):
             "fovs": None if self.page.all_fovs_selected() else self.page.selected_fovs(),
             # The three below apply to a source holding only in/; on an analysed one they are empty.
             "channels": None if self.page.all_channels_selected() else self.page.selected_channels(),
+            # Original 0-based indices, as the filter holds them (the page's boxes read plane numbers).
+            "plane_indices": None if self.page.all_planes_selected() else sorted(self.page.selected_plane_indices()),
             "schema": self.page.typed_schema(),
             "separator": self.page.typed_separator(),
             "in_place": self.page.in_place(),
@@ -152,6 +156,7 @@ class SubsetController(DestinationToolController):
         self.page.set_selected_timepoints(spec.get("timepoint_labels"))
         self.page.set_selected_fovs(spec.get("fovs"))
         self.page.set_selected_channels(spec.get("channels"))
+        self.page.set_selected_plane_indices(spec.get("plane_indices"))
         self.page.set_in_place(bool(spec.get("in_place")))
 
     def set_pending_inputs(self, pending: dict, projection: dict | None = None) -> None:
@@ -161,6 +166,16 @@ class SubsetController(DestinationToolController):
 
     def start_from_queue(self, spec: dict) -> None:
         self.show_job(spec)
+        planes = spec.get("plane_indices")
+        refusal = self.page.plane_refusal() if planes is not None else ""
+        if refusal:
+            # An analysed source has no Z-plane boxes, so the filter built from the page would carry no cut and
+            # the job would run as a plain copy that looks complete.
+            self.page.append_log(f"✗ {refusal}")
+            self.page.dashboard.set_headline(refusal)
+            self.page.dashboard.setVisible(True)
+            self.jobFinished.emit(False, refusal, "")
+            return
         shortfall = missing_from_source(
             wells=spec.get("wells"),
             timepoints=spec.get("timepoint_labels"),
@@ -170,6 +185,8 @@ class SubsetController(DestinationToolController):
             source_fovs=self.page.available_fovs(),
             channels=spec.get("channels"),
             source_channels=self.page.available_channels(),
+            plane_indices=planes,
+            source_plane_indices=self.page.available_plane_indices() if self.page.is_raw_source() else None,
         )
         if shortfall:
             # Running would keep less than the job names and look complete.

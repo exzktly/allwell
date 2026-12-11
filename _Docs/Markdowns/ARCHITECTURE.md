@@ -22415,7 +22415,7 @@ run-row ordering (primary action, then "Add to queue", then any tool-specific
 secondary actions).
 
 **Subset / Split Dataset** (`datasets/subset/`) copies a filtered slice of a
-dataset — chosen wells, timepoints, and/or FOVs — into a fresh destination,
+dataset — chosen wells, timepoints, FOVs and/or Z-planes — into a fresh destination,
 leaving the source untouched. It deliberately **keeps every kept row's
 original timepoint hours** (no re-basing): a subset of 24h–72h stays
 labelled 24h–72h. That single decision is what keeps the feature small — the
@@ -22491,6 +22491,24 @@ per-member short-stack notes (`read_gap_record`, `read_gap_notes`; written whole
 removed well loses its notes with its count and a record left with nothing is removed, in place and in a copy), with a log
 line saying the record still describes the source when a timepoint, FOV or channel was removed. A well whose kept members
 hold no image is not written.
+
+**The page and the queue cut Z-planes through one section.** `SubsetPage` builds **Z-planes** after FOVs like the other
+pickers (heading, hint, `FlowLayout` of checkboxes), but keys its boxes by the plane's 0-based **index** and labels each
+with `plane_number(index)`: `selected_plane_indices()` reads the index off the box, never `int(box.text())`, so a stack a
+cut left holding planes 2, 4 and 6 offers boxes `2 4 6` and a filter holding `{1, 3, 5}`. The section is shown only when
+an in-only source lists more than one plane (`available_plane_indices` of `RawSource.info`), says
+`Pick a source dataset to preview Z-planes.` before a source is chosen, and for an analysed source whose `z` block states
+stacks (`planes_total` above one, or `page0_wells`) builds no boxes and shows `subset_compute.analysed_plane_refusal`
+as its hint, so the reason is on the page before anything is pressed. None ticked blocks the run and the queue button with
+`Tick at least one Z-plane.` in the foot row's reason. Over a queued job's output nothing is projected
+(`datasets/job_queue/projection.py` is untouched): how many planes a converter job writes is the source file's depth,
+read when it starts, so the hint says `All Z-planes — how many the earlier job writes is known only when it runs.` and an
+edited job's own planes stay offered, as its timepoints do. The job spec's key is `plane_indices` (a sorted list, or `None`
+for every plane; absent in an older spec, which restores as every plane). `SubsetController.start_from_queue` refuses a
+job whose planes the source lacks (`missing_from_source(plane_indices=, source_plane_indices=)`, in numbers: `Z-planes
+7, 8 (the source has planes 1 to 6)`, a source listing no planes included) and a job cutting planes from an analysed
+source (with `analysed_plane_refusal`), since the page has no boxes for either and the job would otherwise run as a
+plain copy that looks complete.
 
 **Editing in place** (`SubsetPlan.in_place`, in-only sources only — on an analysed one the `out/` tables would go on
 describing the images removed) cuts the source's own archives. Each kept well whose members are not all kept is

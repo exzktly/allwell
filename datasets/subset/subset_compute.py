@@ -14,6 +14,7 @@ rewritten at all**. Filtering is a pure predicate over what's already there.
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -50,6 +51,7 @@ from datasets.core.raw_dataset import is_raw_dataset, raw_paths
 from datasets.subset.raw_compute import (
     RawSchemaError,
     RawSource,
+    _plane_words,
     refuse_unheld_planes,
     require_axes,
     resolve_raw_source,
@@ -513,6 +515,8 @@ def missing_from_source(
     source_fovs: list[str],
     channels: list[str] | None = None,
     source_channels: list[str] = (),
+    plane_indices: list[int] | None = None,
+    source_plane_indices: Collection[int] | None = None,
 ) -> list[str]:
     """What a queued Subset names that its source does not hold, as phrases.
 
@@ -527,6 +531,11 @@ def missing_from_source(
     ``None`` for a choice means "all", which nothing can be missing from. A
     dimension the source does not list (an empty *source_…*) cannot be
     judged and is skipped; the run reports on it as it always has.
+
+    Z-planes are the exception to that last rule: *plane_indices* are original 0-based indices and *source_plane_indices*
+    the ones the source holds (``None`` for a source that cannot be judged, such as an analysed one, which the
+    caller refuses with :func:`analysed_plane_refusal`). A source holding none at all is named too, because a job
+    that cuts planes from a source with no stacks would otherwise run as a copy that cuts nothing.
     """
     out: list[str] = []
 
@@ -543,6 +552,13 @@ def missing_from_source(
     check("timepoints", timepoints, source_timepoints, lambda t: t.strip())
     check("FOVs", fovs, source_fovs, lambda f: normalize_fov(f.strip()))
     check("channels", channels, source_channels, lambda c: c.strip().lower())
+    if plane_indices and source_plane_indices is not None:
+        held = set(source_plane_indices)
+        gone = sorted(set(plane_indices) - held)
+        if gone:
+            numbers = ", ".join(str(plane_number(i)) for i in gone)
+            has = _plane_words(held) if held else "no Z-planes listed"
+            out.append(f"Z-planes {numbers} (the source has {has})")
     return out
 
 

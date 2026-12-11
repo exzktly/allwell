@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from datasets.core.tool_page import cards, foot_row, tool_page
+from datasets.core.tool_page import cards, fields_reason, foot_row, tool_page
 from ui import theme
 from datasets.core.log_panel import LogPanelMixin
 from util.timepoint import sort_key as tp_sort_key
@@ -45,7 +45,13 @@ from widgets.well_plate_selector import WellPlateSelector
 from datasets.subset.dashboard import SubsetDashboard
 from datasets.subset.controls import DESTINATION, IN_PLACE, OPEN, SCHEMA, SEPARATOR, SOURCE, SubsetStore
 from datasets.subset.state import SubsetState
-from datasets.subset.subset_compute import SubsetFilter, describe_in_place_marker, read_in_place_marker
+from datasets.subset.subset_compute import (
+    SubsetFilter,
+    analysed_plane_refusal,
+    describe_in_place_marker,
+    read_in_place_marker,
+)
+from pipeline.zstack import plane_number
 from ui.controls import spec as k
 from ui.controls.binding import Binder
 from ui.controls.build import build_control, render_actions
@@ -69,10 +75,17 @@ _ONLY_THESE_TIMEPOINTS = (
 _ONLY_THESE_FOVS = (
     "The FOVs this job keeps. Which others the earlier job writes is known "
     "only when it runs; untick all to keep every FOV.")
+_Z_PICK_SOURCE = "Pick a source dataset to preview Z-planes."
+_Z_UNKNOWN = ("All Z-planes — how many the earlier job writes is known only "
+              "when it runs.")
+_ONLY_THESE_PLANES = (
+    "The Z-planes this job keeps. How many others the earlier job writes is "
+    "known only when it runs; untick all to keep every Z-plane.")
+_NO_PLANE_TICKED = "Tick at least one Z-plane."
 _FOV_UNKNOWN = ("All FOVs — which ones the earlier job writes is known only "
                 "when it runs.")
 _IN_PLACE_WARNING = (
-    "Edit in place removes every unticked well, timepoint, FOV and channel from this dataset's own "
+    "Edit in place removes every unticked well, timepoint, FOV, channel and Z-plane from this dataset's own "
     "archives. Nothing removed is kept anywhere, and it cannot be undone. Each well is rewritten on its "
     "own, so it needs only that well's room on disk.")
 _RUN_LABEL = "Subset"
@@ -98,6 +111,12 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._tp_checks: dict[str, QCheckBox] = {}
         self._fov_checks: dict[str, QCheckBox] = {}
         self._ch_checks: dict[str, QCheckBox] = {}
+        # One box per Z-plane the source offers, keyed by the plane's 0-based index (what a filter holds); the
+        # box is labelled with the plane's number (``pipeline.zstack.plane_number``).
+        self._z_checks: dict[int, QCheckBox] = {}
+        # An analysed source's ``pipeline_info.json``, for the sentence that refuses a plane cut from it; empty for
+        # any other source.
+        self._analysed_info: dict = {}
         # Whether the source holds only in/ (``self._raw``, on the state) — the controls for one are shown only then.
         self._source_wells: list[str] = []
         # What the queued job writing a pending source is expected to hold
@@ -157,9 +176,10 @@ class SubsetPage(LogPanelMixin, QWidget):
         # analyze/tab.py already uses for its own form panel.
         scroll, outer = tool_page(
             self, "Subset / Split",
-            "Copy a filtered slice of a dataset — chosen wells, timepoints "
-            "and/or FOVs — into a new folder, leaving the source untouched. "
-            "Timepoints keep their original hours; nothing is relabelled.")
+            "Copy a filtered slice of a dataset — chosen wells, timepoints, "
+            "FOVs and/or Z-planes — into a new folder, leaving the source untouched. "
+            "Timepoints keep their original hours and planes their original numbers; "
+            "nothing is relabelled.")
 
         self._src_field = self._spec_widget(SOURCE, path_state="source")
         self._src_field.changed.connect(self._on_source_changed)
@@ -206,6 +226,16 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._fov_flow = FlowLayout(self._fov_host)
         outer.addWidget(self._fov_host)
 
+        self._z_heading = QLabel("Z-planes", self)
+        outer.addWidget(self._z_heading)
+        self._z_hint = QLabel(_Z_PICK_SOURCE, self)
+        self._z_hint.setProperty("textRole", "help")
+        self._z_hint.setWordWrap(True)
+        outer.addWidget(self._z_hint)
+        self._z_host = QWidget(self)
+        self._z_flow = FlowLayout(self._z_host)
+        outer.addWidget(self._z_host)
+
         # Only an in-only source can be cut by channel: an analysed one's tables are per channel.
         self._ch_heading = QLabel("Channels", self)
         outer.addWidget(self._ch_heading)
@@ -223,7 +253,7 @@ class SubsetPage(LogPanelMixin, QWidget):
                                     on_queue=self.queueRequested, queue_tip="Add this run to the Job Queue instead of running it now.")
         outer.addWidget(self._action_row)
         # The page's rows in cards, as the design language's tool page has them (datasets/core/tool_page.py).
-        cards(outer, ("Folders", 1, 3), ("What to copy", 4, 15))
+        cards(outer, ("Folders", 1, 3), ("What to copy", 4, 18))
 
         self._build_status_section(outer)
 
@@ -317,6 +347,27 @@ class SubsetPage(LogPanelMixin, QWidget):
     def available_channels(self) -> list[str]:
         return list(self._ch_checks)
 
+    def available_plane_indices(self) -> list[int]:
+        """Every Z-plane the page offers (original 0-based indices), ticked or not; empty for a source that holds no
+        stacks, an analysed one, and a queued job's output."""
+        return list(self._z_checks)
+
+    def selected_plane_indices(self) -> list[int]:
+        """The ticked Z-planes, as the original 0-based indices a filter holds (never the numbers the boxes read)."""
+        return [index for index, cb in self._z_checks.items() if cb.isChecked()]
+
+    def all_planes_selected(self) -> bool:
+        """Whether the cut keeps every plane (so no cut at all). A page with no boxes keeps them all; so does a
+        queued job's list with every box unticked, which says "these planes" for none of them."""
+        if self._only_from_job("planes"):
+            return not self.selected_plane_indices()
+        return len(self.selected_plane_indices()) == len(self._z_checks)
+
+    def plane_refusal(self) -> str:
+        """The sentence refusing a Z-plane cut from the source, or ``""``: an analysed source's results were measured
+        on its planes (:func:`~datasets.subset.subset_compute.analysed_plane_refusal`)."""
+        return analysed_plane_refusal(self._analysed_info) if self._analysed_info else ""
+
     def all_channels_selected(self) -> bool:
         return len(self.selected_channels()) == len(self._ch_checks)
 
@@ -377,6 +428,17 @@ class SubsetPage(LogPanelMixin, QWidget):
         wanted = {label.lower() for label in labels}
         for label, cb in self._ch_checks.items():
             cb.setChecked(label.lower() in wanted)
+
+    def set_selected_plane_indices(self, indices: list[int] | None) -> None:
+        """Tick exactly *indices* (``None``: leave every plane ticked). Remembered as asked, like the timepoints: a
+        queued job's source has no boxes yet, and an edit must not lose the job's choice."""
+        self._requested["planes"] = [int(i) for i in indices] if indices is not None else None
+        if indices is None:
+            return
+        self._requested["raw"] = True
+        wanted = {int(i) for i in indices}
+        for index, cb in self._z_checks.items():
+            cb.setChecked(index in wanted)
 
     def wells_for_spec(self) -> list[str] | None:
         """The selected wells, or ``None`` for "every well".
@@ -541,10 +603,12 @@ class SubsetPage(LogPanelMixin, QWidget):
                                    self.all_timepoints_selected, self.selected_timepoints)
         fovs = self._current_choice("fovs", self._fov_checks,
                                     self.all_fovs_selected, self.selected_fovs)
+        planes = self._current_choice("planes", self._z_checks,
+                                      self.all_planes_selected, self.selected_plane_indices)
         apply_pending({"source": self._src_field}, pending)
         self._projection = dict(projection or {}) if self.has_pending_inputs() else {}
         self._job_only_choices = (
-            {"timepoints": list(tps or []), "fovs": list(fovs or [])}
+            {"timepoints": list(tps or []), "fovs": list(fovs or []), "planes": list(planes or [])}
             if self.has_pending_inputs() else {})
         self._reload_source_metadata()
         if wells:
@@ -553,6 +617,7 @@ class SubsetPage(LogPanelMixin, QWidget):
             self._plate.setSelectedWellIds(list(wells))
         self.set_selected_timepoints(tps)
         self.set_selected_fovs(fovs)
+        self.set_selected_plane_indices(planes)
         self._refresh_run_enabled()
         self._update_status_preview()
 
@@ -579,6 +644,7 @@ class SubsetPage(LogPanelMixin, QWidget):
             asked = self._requested.get("channels")
             self._raw = bool(self._requested.get("raw"))
             self._interrupted = None                    # a folder not written yet holds no interrupted edit
+            self._analysed_info = {}
             self._raw_box.setVisible(self._raw)
             self._schema_note.setText("")
             self._show_channels(list(asked or []) if self._raw else None)
@@ -593,6 +659,7 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._raw = bool(src) and is_raw_dataset(src)
         self._raw_box.setVisible(self._raw)
         self._interrupted = read_in_place_marker(src) if self._raw else None
+        self._analysed_info = {}
         if self._raw:
             info = self._raw_info(src)
         elif src:
@@ -602,7 +669,9 @@ class SubsetPage(LogPanelMixin, QWidget):
                     info = json.loads(info_path.read_text())
                 except (OSError, json.JSONDecodeError):
                     info = {}
+                self._analysed_info = info
         self._show_channels(info.get("available_channels") or [] if self._raw else None)
+        self._show_source_planes(src, info)
 
         wells = []
         if src:
@@ -628,6 +697,40 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._rebuild_checks(self._fov_flow, self._fov_checks, fovs, self._fov_hint)
         self._apply_interrupted_state()
         self._on_in_place_toggled(self._state.in_place)
+
+    def _show_source_planes(self, src: str, info: dict) -> None:
+        """The Z-planes section for a real source: a box per plane an in-only source holds (more than one), the
+        refusal sentence for an analysed source with stacks, the pick-a-source hint before there is one, and nothing
+        for a source that holds no stacks."""
+        if not src:
+            self._show_planes([], hint=_Z_PICK_SOURCE, shown=True)
+        elif self._raw:
+            held = list(info.get("available_plane_indices") or [])
+            self._show_planes(held if len(held) > 1 else [], hint="", shown=len(held) > 1)
+        elif _analysed_has_stacks(info):
+            self._show_planes([], hint=analysed_plane_refusal(info), shown=True)
+        else:
+            self._show_planes([], hint="", shown=False)
+
+    def _show_planes(self, indices: list[int], *, hint: str, shown: bool) -> None:
+        """Rebuild the Z-plane boxes from *indices* (all ticked); *hint* is shown when there are none to tick."""
+        while self._z_flow.count():
+            item = self._z_flow.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        self._z_checks.clear()
+        for index in indices:
+            cb = QCheckBox(str(plane_number(index)), self._z_host)
+            cb.setChecked(True)
+            cb.toggled.connect(self._on_input_changed)
+            self._z_flow.addWidget(cb)
+            self._z_checks[index] = cb
+        self._z_hint.setText(hint)
+        self._z_hint.setVisible(shown and not indices)
+        self._z_heading.setVisible(shown)
+        self._z_host.setVisible(shown and bool(indices))
 
     def _apply_interrupted_state(self) -> None:
         """Show the page for an interrupted in-place edit, or give the controls back once there is none.
@@ -656,7 +759,7 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._binder.refresh()          # the schema, separator and Edit in place are locked while finishing
         if not self._running:
             self._plate.setEnabled(not finishing)
-        for checks in (self._tp_checks, self._fov_checks, self._ch_checks):
+        for checks in (self._tp_checks, self._fov_checks, self._ch_checks, self._z_checks):
             for cb in checks.values():
                 cb.setEnabled(not finishing)
 
@@ -669,6 +772,8 @@ class SubsetPage(LogPanelMixin, QWidget):
                                    (self._ch_checks, filt.channel_tokens, str.lower)):
             for label, cb in checks.items():
                 cb.setChecked(kept is None or norm(label) in kept)
+        for index, cb in self._z_checks.items():
+            cb.setChecked(filt.plane_indices is None or index in filt.plane_indices)
 
     def _raw_info(self, src: str) -> dict:
         """The pickers' values for an in-only source, and the schema note saying where they came from.
@@ -756,6 +861,13 @@ class SubsetPage(LogPanelMixin, QWidget):
         fovs = set(proj.get("fovs") or []) | set(own.get("fovs") or [])
         self._fov_hint.setText(_FOV_UNKNOWN)
         self._rebuild_checks(self._fov_flow, self._fov_checks, sorted(fovs), self._fov_hint)
+        # A queued job's output depth is known only when the job runs (a converter's is its source file's), so
+        # nothing is projected: the section says so, and offers only the planes an edited job already names.
+        asked = sorted(self._job_only_choices.get("planes") or [])
+        self._show_planes(asked, hint=_Z_UNKNOWN, shown=True)
+        if asked:
+            self._z_hint.setText(_ONLY_THESE_PLANES)
+            self._z_hint.setVisible(True)
         if self._only_from_job("timepoints"):
             self._tp_hint.setText(_ONLY_THESE_TIMEPOINTS)
             self._tp_hint.setVisible(True)
@@ -794,6 +906,7 @@ class SubsetPage(LogPanelMixin, QWidget):
             and bool(self.selected_timepoints() or not self._tp_checks)
             and bool(self.selected_fovs() or not self._fov_checks)
             and bool(self.selected_channels() or not self._ch_checks)
+            and bool(self.selected_plane_indices() or not self._z_checks)
         )
 
     def _on_input_changed(self, *_args) -> None:
@@ -806,6 +919,10 @@ class SubsetPage(LogPanelMixin, QWidget):
         self._run_btn.setToolTip(RUN_WAITS if pending else "")
         # Not queued: a queued job is rebuilt from the pickers, and finishing must use the recorded filter.
         self._queue_btn.setEnabled(self._inputs_ready() and self.interrupted_edit() is None)
+        # After the buttons: enabling one re-reads the fields' reason (datasets.core.tool_page), which knows nothing
+        # of the planes.
+        none_ticked = bool(self._z_checks) and not self.selected_plane_indices()
+        self._action_row.setDisabledReason(fields_reason(self) or (_NO_PLANE_TICKED if none_ticked else ""))
 
     def _update_status_preview(self) -> None:
         # The status strip (no plate map of its own — see SubsetDashboard's
@@ -840,3 +957,13 @@ class SubsetPage(LogPanelMixin, QWidget):
         else:
             self.dashboard.set_headline(f"Ready — {len(wells)} well(s) selected.")
         self.dashboard.setVisible(True)
+
+
+def _analysed_has_stacks(info: dict) -> bool:
+    """Whether an analysed dataset's ``z`` block says its images are stacks: a depth above one, or wells kept from
+    an earlier version that were measured on page 0 of each stack."""
+    block = info.get("z")
+    if not isinstance(block, dict):
+        return False
+    total = block.get("planes_total")
+    return (isinstance(total, int) and total > 1) or bool(block.get("page0_wells"))

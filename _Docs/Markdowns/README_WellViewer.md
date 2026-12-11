@@ -11589,7 +11589,7 @@ it would hand Analyze a dataset whose settings had just proved unreadable.
 ### Subset / Split Dataset
 
 Use this to copy part of a dataset — some wells, some timepoints, some
-FOVs — into a new folder, without re-running the pipeline. Useful for
+FOVs, some Z-planes — into a new folder, without re-running the pipeline. Useful for
 sharing one condition with a collaborator, dropping a contaminated well, or
 trimming a drifted tail of timepoints.
 
@@ -11611,6 +11611,14 @@ trimming a drifted tail of timepoints.
    with a ✓, or as a plain `!` well if nothing in it matched your filter. A
    well you kept whole is the exception: it is copied as a single file, so it
    goes straight from empty to full with nothing to report in between.
+
+**Z-planes.** When the source is a dataset that has not been analysed and its images are Z-stacks, a **Z-planes**
+row lists one box per plane, numbered as you read them (1, 2, 3 …), all ticked. Unticking planes keeps only the ticked
+ones in the copy; each plane keeps its original number, so cutting a stack that was already cut again keeps the planes
+you see ticked. Untick every plane and Subset and Add to queue stay disabled, with "Tick at least one Z-plane." beside
+them. For a dataset that has been analysed the row only says why planes cannot be cut. For a source that is another
+queued job's output the row says how many planes it will hold is known only when that job runs; a queued Subset that
+names planes its source does not hold is refused, naming them.
 
 Subsetting copies files rather than rebuilding them, so it runs at roughly
 the speed of copying the archives yourself in Finder or Explorer. Narrowing

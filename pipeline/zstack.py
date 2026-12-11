@@ -1,0 +1,443 @@
+"""Count, read, reduce and write a Z-stack: the one place the pipeline knows what a stack is.
+
+A microscope's TIFF member is one of three things, and the pixels alone do not
+say which: a single plane ``YX``, a colour image (``YXS`` interleaved, or ``SYX``
+planar), or a stack of planes ``ZYX``. A ``(3, H, W)`` array is a three-plane
+stack *and* a planar-RGB page, and tifffile itself writes a 3- or 4-plane array
+as one planar-RGB page unless it is given ``photometric='minisblack'``. So the
+rule here is **metadata first, shape second**: the series axes tifffile reports
+decide (see :func:`colour_or_stack`), and a file whose metadata says ``Z`` while
+its only page is photometric RGB is refused, never guessed at.
+
+What lives here:
+
+* :class:`ZSpec` -- what the user asked of the Z axis (``--z_handling`` and its
+  companions), validated once, with :meth:`ZSpec.planes` the plane indices that
+  result. A plane *index* is 0-based and is what code and records store; a plane
+  *number* is ``index + 1`` and is what a person reads (:func:`plane_number`,
+  :func:`plane_index`).
+* :func:`open_stack` -- a stack opened without decoding its pixels, which
+  :func:`page_count`, :func:`read_plane` and the streamed :func:`reduce_stack`
+  share.
+* :func:`read_stack`, :func:`read_plane`, :func:`reduce_stack`,
+  :func:`best_focus_index` -- the readers and the reductions (``max``, ``mean``,
+  ``best_focus``, ``plane``).
+* :func:`write_stack` -- the one writer of a ``ZYX`` TIFF, which passes
+  ``photometric='minisblack'`` for the reason above.
+
+Qt-free, and numpy and tifffile are the only imports at module scope (scipy is
+imported inside :func:`best_focus_index`): the remote worker imports this module,
+so it is in ``services/remote_manifest.py``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import tifffile
+
+#: The reductions that turn a stack into one 2-D image.
+REDUCTIONS = ("max", "mean", "best_focus", "plane")
+#: The handlings that keep every plane (they are not reductions).
+EVERY_PLANE = ("volume",)
+
+#: The TIFF compression :func:`write_stack` uses. ``None``: a stack member is
+#: stored uncompressed inside a ``ZIP_STORED`` zip member, because measured
+#: (tracker M1) a stored member's page is reached in 100-240 ms and deflate is 4-5
+#: times slower on every path, so a compressed member costs more than the bytes it
+#: saves.
+MEMBER_COMPRESSION: str | None = None
+
+
+class ColourImageError(ValueError):
+    """An input image holds colour, and the pipeline measures one grey plane."""
+
+
+_UNDECIDABLE = "Cannot tell a 3-plane stack from a color image. Re-convert this dataset."
+
+
+def plane_number(index: int) -> int:
+    """The number a person reads for a 0-based plane ``index``."""
+    if index < 0:
+        raise ValueError(f"A plane index starts at 0, not {index}.")
+    return index + 1
+
+
+def plane_index(number: int) -> int:
+    """The 0-based index of the plane a person calls ``number``."""
+    if number < 1:
+        raise ValueError(f"A plane number starts at 1, not {number}.")
+    return number - 1
+
+
+def _not_in_stack(index: int, depth: int) -> str:
+    return f"Plane {plane_number(index)} is not in this stack ({depth} plane{'' if depth == 1 else 's'})."
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# What the user asked for
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def _parse_range(text: str) -> tuple[int, int]:
+    parts = str(text).split(":")
+    try:
+        if len(parts) != 2:
+            raise ValueError
+        return int(parts[0]), int(parts[1])
+    except ValueError:
+        raise ValueError(f"A Z range is written A:B, two plane indices; got {text!r}.") from None
+
+
+@dataclass(frozen=True)
+class ZSpec:
+    """The Z axis as asked for: how to measure a stack, which planes to consider.
+
+    ``handling`` is ``None`` (today's behaviour: page 0), one of
+    :data:`REDUCTIONS`, or one of :data:`EVERY_PLANE`. ``range_index`` is
+    ``(first, last)`` inclusive and 0-based; ``step_every`` takes every *n*th
+    plane of it starting at its first.
+    """
+
+    handling: str | None = None
+    plane_index: int | None = None
+    range_index: tuple[int, int] | None = None
+    step_every: int = 1
+
+    def __post_init__(self) -> None:
+        if self.handling == "planes":
+            raise ValueError("--z_handling planes is reserved; not built.")
+        if self.handling is not None and self.handling not in REDUCTIONS + EVERY_PLANE:
+            raise ValueError(f"Unknown Z handling {self.handling!r}; expected one of {REDUCTIONS + EVERY_PLANE}.")
+        if self.handling == "plane" and self.plane_index is None:
+            raise ValueError("Z handling 'plane' needs the plane to measure on (a plane index).")
+        if self.plane_index is not None and self.handling != "plane":
+            raise ValueError("A plane index is only for Z handling 'plane'.")
+        if self.plane_index is not None and self.plane_index < 0:
+            raise ValueError(f"A plane index starts at 0, not {self.plane_index}.")
+        if self.step_every < 1:
+            raise ValueError(f"Every n-th plane needs n of at least 1, not {self.step_every}.")
+        if self.range_index is not None:
+            first, last = self.range_index
+            if first < 0 or last < 0:
+                raise ValueError(f"A Z range cannot start or end below plane index 0: {first}:{last}.")
+            if first > last:
+                raise ValueError(f"A Z range runs from its first plane to a later one, not {first}:{last}.")
+
+    @classmethod
+    def from_args(cls, args) -> ZSpec:
+        """Read ``z_handling``, ``z_plane_index``, ``z_range_index`` (``"A:B"``) and ``z_step_every`` from a namespace.
+
+        A namespace from before those flags existed reads as all-``None``.
+        """
+        rng = getattr(args, "z_range_index", None)
+        step = getattr(args, "z_step_every", None)
+        return cls(
+            handling=getattr(args, "z_handling", None),
+            plane_index=getattr(args, "z_plane_index", None),
+            range_index=_parse_range(rng) if isinstance(rng, str) else (tuple(rng) if rng is not None else None),
+            step_every=1 if step is None else int(step),
+        )
+
+    def planes(self, depth: int) -> list[int]:
+        """The plane indices this spec considers in a stack of ``depth`` planes, in order.
+
+        A range or a plane index past the stack is refused with plane *numbers*,
+        never clipped: clipping measures a different set from the one asked for.
+        """
+        if self.plane_index is not None and self.plane_index >= depth:
+            raise ValueError(_not_in_stack(self.plane_index, depth))
+        if self.range_index is None:
+            return list(range(0, depth, self.step_every))
+        first, last = self.range_index
+        if last >= depth:
+            raise ValueError(_not_in_stack(last, depth))
+        return list(range(first, last + 1, self.step_every))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Colour or stack
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def _more_than_one_axis(axes: str) -> str:
+    return (
+        f"This image has more than one axis besides Y and X (axes {axes}); "
+        "it cannot be read as one plane or one stack."
+    )
+
+
+def _classify(axes: str, shape: Sequence[int]) -> tuple[str, list[int]]:
+    """``("plane" | "colour" | "stack", the indices of the axes besides Y, X, S longer than 1)`` from metadata alone."""
+    if len(axes) != len(shape):
+        raise ValueError(
+            f"This image's axes ({axes}) do not match its shape {tuple(shape)}; it cannot be read as one plane or one stack."
+        )
+    others = [i for i, ax in enumerate(axes) if ax not in "YXS" and shape[i] > 1]
+    if "S" in axes:
+        if shape[axes.index("S")] > 4:
+            raise ValueError(_UNDECIDABLE)
+        if len(others) > 1:
+            raise ValueError(_more_than_one_axis(axes))
+        return "colour", others
+    if len(others) > 1:
+        raise ValueError(_more_than_one_axis(axes))
+    return ("stack" if others else "plane"), others
+
+
+def colour_or_stack(arr: np.ndarray, axes: str | None = None) -> tuple[str, np.ndarray]:
+    """Say whether an array read from an image file is one plane, a colour image, or a stack.
+
+    Returns ``("plane", YX)``, ``("colour", YXS)`` or ``("stack", ZYX)``.
+
+    Metadata first, shape second. ``axes`` is the series axes tifffile reports
+    for the file (``"YX"``, ``"ZYX"``, ``"SYX"`` for a planar-RGB page,
+    ``"YXS"`` for an interleaved one, ``"QYX"`` or ``"IYX"`` for pages with no
+    metadata). Shape alone cannot tell a three-plane stack from a planar-RGB
+    page — both are ``(3, H, W)`` — and tifffile itself writes a 3- or 4-plane
+    array as one planar-RGB page unless ``photometric='minisblack'`` is passed,
+    so with ``axes`` the answer is read from the file instead of guessed:
+
+    * ``S`` among the axes: colour, with ``S`` moved last. An ``S`` longer than
+      4 cannot be colour and raises :class:`ValueError`.
+    * exactly one other axis besides ``Y`` and ``X`` longer than 1 (``Z``,
+      ``Q``, ``I``, ``C``, ``T``): a stack along it, moved first.
+    * two or more such axes: :class:`ValueError` naming the axes.
+
+    With ``axes=None`` (a decoded PNG, an array from ``imageio``) the shape rule
+    applies, as it always has: a trailing axis of 3 or 4 counts as colour only
+    when the other two are both longer than 4, and any other 3-D array is a
+    stack. Leading axes beyond three are dropped to their first index.
+    """
+    a = np.asarray(arr)
+    if axes is None:
+        while a.ndim > 3:
+            a = a[0]
+        if a.ndim == 3 and a.shape[-1] in (3, 4) and min(a.shape[:2]) > 4:
+            return "colour", a
+        if a.ndim == 3:
+            return "stack", a
+        return "plane", a
+    kind, others = _classify(axes, a.shape)
+    if kind == "colour":
+        # One other axis (a multi-page colour file): its first page, as before.
+        a = a[tuple(0 if i in others else slice(None) for i in range(a.ndim))]
+        left = [ax for i, ax in enumerate(axes) if i not in others]
+        keep = [i for i, ax in enumerate(left) if ax in "YXS"]
+        a = a.reshape([a.shape[i] for i in keep])
+        return "colour", np.moveaxis(a, keep.index(left.index("S")), -1)
+    keep = [i for i, ax in enumerate(axes) if ax in "YX" or i in others]
+    a = a.reshape([a.shape[i] for i in keep])
+    return kind, a
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Opening a stack
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+class StackSource:
+    """A TIFF opened for its planes: what it is, how deep, and one plane at a time. Made by :func:`open_stack`."""
+
+    def __init__(self, tif: tifffile.TiffFile, name: object) -> None:
+        self._tif = tif
+        self.name = name
+        series = tif.series[0]
+        self._series = series
+        self.axes: str = series.axes
+        self.shape: tuple[int, ...] = tuple(series.shape)
+        z_and_c = [ax for ax in "ZC" if ax in self.axes and self.shape[self.axes.index(ax)] > 1]
+        if len(z_and_c) == 2 and "S" not in self.axes:
+            raise ValueError(
+                f"This image has a Z axis and a channel axis (axes {self.axes}). Split the channels into separate files."
+            )
+        self.kind, others = _classify(self.axes, self.shape)
+        if self.kind == "stack":
+            if tif.pages[0].photometric == tifffile.PHOTOMETRIC.RGB:
+                raise ValueError(_UNDECIDABLE)
+        self.depth: int = self.shape[others[0]] if self.kind == "stack" else 1
+
+    def plane(self, index: int) -> np.ndarray:
+        """Plane ``index`` decoded alone (``YX``; ``YXS`` for a colour image's only plane)."""
+        if not 0 <= index < self.depth:
+            raise IndexError(_not_in_stack(max(index, 0), self.depth))
+        if self.kind == "stack":
+            pages = self._series.pages
+            if len(pages) == self.depth:
+                return np.asarray(pages[index].asarray())
+            # A contiguous ImageJ series keeps one IFD: decode the series and take the plane.
+            return colour_or_stack(self._series.asarray(), self.axes)[1][index]
+        return colour_or_stack(self._series.asarray(), self.axes)[1]
+
+    def all_planes(self) -> Iterator[np.ndarray]:
+        for i in range(self.depth):
+            yield self.plane(i)
+
+
+def _as_tiff_input(source):
+    if isinstance(source, (bytes, bytearray, memoryview)):
+        return io.BytesIO(bytes(source)), "<bytes>"
+    if hasattr(source, "read"):
+        return source, getattr(source, "name", "<file>")
+    return str(source), source
+
+
+@contextlib.contextmanager
+def open_stack(source) -> Iterator[StackSource]:
+    """Open a path, an open binary file or bytes as a stack, decoding no pixels.
+
+    Raises :class:`ValueError` for a file this module will not guess at: a
+    ``Z`` axis over a photometric-RGB page, a stack with a channel axis, two
+    extra axes.
+    """
+    handle, name = _as_tiff_input(source)
+    with tifffile.TiffFile(handle) as tif:
+        yield StackSource(tif, name)
+
+
+def page_count(source) -> int:
+    """How many planes ``source`` holds, without decoding any pixel. 1 for a 2-D member and for a colour image."""
+    if isinstance(source, StackSource):
+        return source.depth
+    with open_stack(source) as st:
+        return st.depth
+
+
+def read_stack(source) -> np.ndarray:
+    """Every plane of ``source``: ``ZYX``, or ``YX`` for a 2-D member. A colour image is refused, never read as a stack."""
+    if isinstance(source, np.ndarray):
+        return source
+    with open_stack(source) as st:
+        if st.kind == "colour":
+            raise ColourImageError(
+                f"{st.name} is a color image (axes {st.axes}). "
+                "The pipeline measures one grey plane per channel; export each channel as its own greyscale image."
+            )
+        if st.kind == "plane":
+            return st.plane(0)
+        return np.stack(list(st.all_planes()))
+
+
+def read_plane(source, index: int) -> np.ndarray:
+    """Plane ``index`` of ``source``, decoding that page alone. A colour image's plane 0 comes back ``YXS``."""
+    if isinstance(source, StackSource):
+        return source.plane(index)
+    with open_stack(source) as st:
+        return st.plane(index)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Reducing
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def _depth_of(stack) -> int:
+    if isinstance(stack, StackSource):
+        return stack.depth
+    return 1 if np.ndim(stack) == 2 else int(np.shape(stack)[0])
+
+
+def _plane_of(stack, index: int) -> np.ndarray:
+    if isinstance(stack, StackSource):
+        return stack.plane(index)
+    return np.asarray(stack) if np.ndim(stack) == 2 else np.asarray(stack[index])
+
+
+def reduce_stack(stack, spec: ZSpec, *, focus_index: int | None = None) -> np.ndarray:
+    """One ``YX`` image from a stack (an ``ndarray`` or an :func:`open_stack` source) as ``spec`` asks.
+
+    ``max`` keeps the dtype and ``mean`` returns float32; both walk the planes of
+    ``spec.planes(depth)`` one at a time, so a source is never held whole.
+    ``plane`` returns that plane; ``best_focus`` returns ``focus_index`` (which
+    the caller chose with :func:`best_focus_index` and records); no handling
+    returns plane 0, as the pipeline always has. A depth-1 stack returns its one
+    plane for every reduction.
+    """
+    if spec.handling in EVERY_PLANE:
+        raise ValueError(f"{spec.handling} keeps every plane; it is not a reduction")
+    depth = _depth_of(stack)
+    if spec.handling is None or depth == 1:
+        return _plane_of(stack, 0)
+    if spec.handling == "plane":
+        spec.planes(depth)
+        return _plane_of(stack, spec.plane_index)
+    if spec.handling == "best_focus":
+        if focus_index is None:
+            raise ValueError("best_focus needs the chosen plane (focus_index); choose it with best_focus_index.")
+        if not 0 <= focus_index < depth:
+            raise ValueError(_not_in_stack(max(focus_index, 0), depth))
+        return _plane_of(stack, focus_index)
+    planes = spec.planes(depth)
+    if not planes:
+        raise ValueError("No planes are left to reduce.")
+    if spec.handling == "max":
+        acc = _plane_of(stack, planes[0]).copy()
+        for i in planes[1:]:
+            np.maximum(acc, _plane_of(stack, i), out=acc)
+        return acc
+    total = _plane_of(stack, planes[0]).astype(np.float64)
+    for i in planes[1:]:
+        total += _plane_of(stack, i)
+    return (total / len(planes)).astype(np.float32)
+
+
+def best_focus_index(stack, planes: Sequence[int]) -> int:
+    """The plane of ``planes`` that is sharpest: the largest ``mean(sobel_x**2 + sobel_y**2) / var(plane)``.
+
+    Gradient energy over image variance (the normalised Tenengrad of
+    ``pipeline/field_quality.py``'s module docstring) is unchanged by gain and by
+    a pedestal, so a plane that is merely brighter or blurrier-and-amplified does
+    not win. That docstring rejects it *between fields* because it moves with cell
+    count and nucleus size; between the planes of **one** field the cells are the
+    same cells, so neither confound exists and its defocus signal is what is
+    wanted. Computed in float64; a flat plane scores 0; ties go to the lowest index.
+    """
+    from scipy import ndimage
+
+    if len(planes) == 0:
+        raise ValueError("No planes to choose a best focus from.")
+    best_index, best_score = None, None
+    for i in sorted(planes):
+        p = _plane_of(stack, i).astype(np.float64)
+        var = float(p.var())
+        score = 0.0
+        if var > 0.0:
+            gx = ndimage.sobel(p, axis=1)
+            gy = ndimage.sobel(p, axis=0)
+            score = float(np.mean(gx * gx + gy * gy)) / var
+        if best_score is None or score > best_score:
+            best_index, best_score = i, score
+    assert best_index is not None
+    return int(best_index)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Writing
+# ---------------------------------------------------------------------------------------------------------------------
+
+
+def write_stack(path_or_buffer, stack: np.ndarray, *, z_step_um: float | None) -> None:
+    """Write ``stack`` (``ZYX``) as a multi-page TIFF, one page per plane, with ``axes='ZYX'`` in its metadata.
+
+    ``photometric='minisblack'`` is not optional: tifffile stores a ``(3, H, W)`` or
+    ``(4, H, W)`` array as one planar-RGB page by default, and metadata naming the
+    axes ``ZYX`` does not stop it, which produces exactly the file this module
+    refuses to read.
+    """
+    arr = np.asarray(stack)
+    if arr.ndim != 3:
+        raise ValueError(f"write_stack writes a ZYX stack; got an array of shape {arr.shape}.")
+    if isinstance(path_or_buffer, Path):
+        path_or_buffer = str(path_or_buffer)
+    tifffile.imwrite(
+        path_or_buffer,
+        arr,
+        photometric="minisblack",
+        metadata={"axes": "ZYX", "z_step_um": z_step_um},
+        compression=MEMBER_COMPRESSION,
+    )

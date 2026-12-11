@@ -49,6 +49,10 @@ from util.state_dir import (
 from util.image_exts import GROUP_IMAGE_EXTS
 from util.zip_write import atomic_zip, fsync_path, staging_path
 
+# The colour-or-stack rule lives with the rest of the Z-stack code; first_2d_plane applies it, and callers
+# have always imported both names from here.
+from pipeline.zstack import ColourImageError, colour_or_stack  # noqa: F401
+
 # Disk-capacity accounting (what the run needs, what is left, and how to say so
 # when a volume fills anyway) lives in its own Qt-free module. The preflight
 # names are re-exported because ``process_microscopy`` and the tests reach for
@@ -76,76 +80,6 @@ log = logging.getLogger("process_microscopy")
 # own files in would be destructive. Everything below it is transient per-run
 # working state (it is NOT a cache — deleting it mid-run discards the per-FOV
 # checkpoints a restart resumes from).
-
-
-class ColourImageError(ValueError):
-    """An input image holds colour, and the pipeline measures one grey plane."""
-
-
-def colour_or_stack(arr: np.ndarray, axes: str | None = None) -> tuple[str, np.ndarray]:
-    """Say whether an array read from an image file is one plane, a colour image, or a stack.
-
-    Returns ``("plane", YX)``, ``("colour", YXS)`` or ``("stack", ZYX)``.
-
-    Metadata first, shape second. ``axes`` is the series axes tifffile reports
-    for the file (``"YX"``, ``"ZYX"``, ``"SYX"`` for a planar-RGB page,
-    ``"YXS"`` for an interleaved one, ``"QYX"`` or ``"IYX"`` for pages with no
-    metadata). Shape alone cannot tell a three-plane stack from a planar-RGB
-    page — both are ``(3, H, W)`` — and tifffile itself writes a 3- or 4-plane
-    array as one planar-RGB page unless ``photometric='minisblack'`` is passed,
-    so with ``axes`` the answer is read from the file instead of guessed:
-
-    * ``S`` among the axes: colour, with ``S`` moved last. An ``S`` longer than
-      4 cannot be colour and raises :class:`ValueError`.
-    * exactly one other axis besides ``Y`` and ``X`` longer than 1 (``Z``,
-      ``Q``, ``I``, ``C``, ``T``): a stack along it, moved first.
-    * two or more such axes: :class:`ValueError` naming the axes.
-
-    With ``axes=None`` (a decoded PNG, an array from ``imageio``) the shape rule
-    applies, as it always has: a trailing axis of 3 or 4 counts as colour only
-    when the other two are both longer than 4, and any other 3-D array is a
-    stack. Leading axes beyond three are dropped to their first index.
-    """
-    a = np.asarray(arr)
-    if axes is None:
-        while a.ndim > 3:
-            a = a[0]
-        if a.ndim == 3 and a.shape[-1] in (3, 4) and min(a.shape[:2]) > 4:
-            return "colour", a
-        if a.ndim == 3:
-            return "stack", a
-        return "plane", a
-    if len(axes) != a.ndim:
-        raise ValueError(
-            f"This image's axes ({axes}) do not match its shape {a.shape}; it cannot be read as one plane or one stack."
-        )
-    others = [i for i, ax in enumerate(axes) if ax not in "YXS" and a.shape[i] > 1]
-    if "S" in axes:
-        s_at = axes.index("S")
-        if a.shape[s_at] > 4:
-            raise ValueError("Cannot tell a 3-plane stack from a color image. Re-convert this dataset.")
-        if len(others) > 1:
-            raise ValueError(_more_than_one_axis(axes))
-        # One other axis (a multi-page colour file): its first page, as before.
-        a = a[tuple(0 if i in others else slice(None) for i in range(a.ndim))]
-        left = [ax for i, ax in enumerate(axes) if i not in others]
-        keep = [i for i, ax in enumerate(left) if ax in "YXS"]
-        a = a.reshape([a.shape[i] for i in keep])
-        return "colour", np.moveaxis(a, keep.index(left.index("S")), -1)
-    if len(others) > 1:
-        raise ValueError(_more_than_one_axis(axes))
-    keep = [i for i, ax in enumerate(axes) if ax in "YX" or i in others]
-    a = a.reshape([a.shape[i] for i in keep])
-    if others:
-        return "stack", a
-    return "plane", a
-
-
-def _more_than_one_axis(axes: str) -> str:
-    return (
-        f"This image has more than one axis besides Y and X (axes {axes}); "
-        "it cannot be read as one plane or one stack."
-    )
 
 
 def first_2d_plane(img: np.ndarray, name: object = "", *, axes: str | None = None) -> np.ndarray:

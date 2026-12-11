@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from datasets.core.packed_form import Z_IMPORT_TIP
+from datasets.core.packed_form import Z_IMPORT_TIP, Z_STRIDE_TIP
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -71,6 +71,10 @@ def build_specs(*, pick_source: Callable, pick_dest: Callable, dest_rule: Callab
                     options=(Option("kept", "Keep all planes"), Option("max_projection", "Max projection only")),
                     disabled=_locked, visible=lambda store: bool(store.read("ome.z_offered")),
                     tooltip=Z_IMPORT_TIP),
+        ControlSpec(id="ome_z_stride", kind=k.TEXT, label="Keep every nth Z-plane", place=how, bind="ome.z_stride",
+                    placeholder="all", disabled=_locked,
+                    visible=lambda store: bool(store.read("ome.z_offered")), tooltip=Z_STRIDE_TIP,
+                    extra={"sample": "2"}),
         ControlSpec(id="ome_frame_order", kind=k.CHOICE, label="Frame order", place=how, bind="ome.frame_order",
                     options=FRAME_ORDERS, disabled=_locked,
                     visible=lambda store: bool(store.read("ome.frame_order_offered")),

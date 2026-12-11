@@ -587,6 +587,23 @@ def plan_conversion(source: CziSet, params: ConversionParams) -> ConversionPlan:
     )
 
 
+def plane_listing(source: CziSet) -> tuple[int, tuple[int, ...]]:
+    """``(depth, partial)`` for the Z-plane picker: the deepest stack in the set, and the plane indices some
+    channel or file lacks.
+
+    A channel of one plane (a brightfield image beside a fluorescence stack) is kept whole whatever is picked, so
+    it does not make the deeper planes "not in every channel"; only a channel that is itself a shorter stack does.
+    """
+    layouts = source.layouts or [source.layout]
+    depth = max((lay.size_z for lay in layouts), default=1)
+    stacked = []
+    for lay in layouts:
+        stacked.extend(d for d in (lay.z_planes_by_channel.values() or [lay.size_z]) if d > 1)
+    if depth <= 1:
+        return 0, ()
+    return depth, tuple(range(min(stacked), depth)) if stacked else ()
+
+
 def resolved_params(params: ConversionParams, source: CziSet) -> ConversionParams:
     """*params* with the Z choice a run on *source* will actually make.
 

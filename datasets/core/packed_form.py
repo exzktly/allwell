@@ -26,6 +26,9 @@ RUNNING = "A conversion is running."
 #: The tooltip of the *Z stacks* row, which the OME-TIFF page shows too (``datasets.ome_import.controls``).
 Z_IMPORT_TIP = ("Keep all planes stores the whole stack, so Analyze can choose how to combine it. Max projection only "
                 "keeps one image per stack and cannot be undone.")
+#: The tooltip of the *Keep every nth Z-plane* row, shared with the OME-TIFF page.
+Z_STRIDE_TIP = ("Leave blank to keep every plane. Set 2 to keep the first and every second plane after it; "
+                "the planes keep their own numbers.")
 
 
 @dataclass
@@ -49,6 +52,8 @@ class PackedFormState:
     z_import: str = "kept"
     #: Whether the last scan found a stack (more than one plane), which is when the *Z stacks* row is shown.
     z_offered: bool = False
+    #: "Keep every nth Z-plane" as typed; blank keeps every plane. Read only while ``z_offered`` is set.
+    z_stride: str = ""
     workers: str = ""
     running: bool = False
     #: The destination of the last successful conversion, which *Open dataset in Analyze* opens.
@@ -99,6 +104,10 @@ def packed_specs(*, source_label: str, pick_source: Callable, source_rule: Calla
                     options=(Option("kept", "Keep all planes"), Option("max_projection", "Max projection only")),
                     disabled=_locked, visible=lambda store: bool(store.read("packed.z_offered")),
                     tooltip=Z_IMPORT_TIP),
+        ControlSpec(id="packed_z_stride", kind=k.TEXT, label="Keep every nth Z-plane", place=options,
+                    bind="packed.z_stride", placeholder="all", disabled=_locked,
+                    visible=lambda store: bool(store.read("packed.z_offered")), tooltip=Z_STRIDE_TIP,
+                    extra={"sample": "2"}),
         ControlSpec(id="packed_workers", kind=k.TEXT, label="Worker threads", place=options, bind="packed.workers",
                     placeholder="auto", disabled=_locked, extra={"sample": "2"}),
         ControlSpec(id="packed_open", kind=k.ACTION, label="Open dataset in Analyze", button=k.DEFAULT,

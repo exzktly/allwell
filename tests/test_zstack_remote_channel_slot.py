@@ -104,3 +104,15 @@ def test_no_schema_keeps_the_substring_rule(tmp_path):
     )
     assert zero == []
     assert [p.keep for p in plans] == [None]  # nothing dropped: staged whole
+
+
+def test_the_plan_reads_a_middle_channel_slot_with_a_dash_separator(tmp_path):
+    zp = _write_zip(tmp_path / "C01.zip", [
+        "exp-GFP-C01-F001.tif", "exp-eGFP-C01-F002.tif",
+    ])
+    plans, _uptodate, zero = _plan_staging(
+        (zp,), keep_tokens={"GFP"}, filename_schema="experiment:channel:well:fov",
+        filename_sep="-",
+    )
+    assert zero == []
+    assert [p.keep for p in plans] == [("exp-GFP-C01-F001.tif",)]

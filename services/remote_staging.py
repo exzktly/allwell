@@ -681,8 +681,8 @@ def _member_matches(
     member: str,
     keep_tokens: set[str],
     *,
-    channel_idx: int | None = None,
-    sep: str = "_",
+    channel_idx: int | None,
+    sep: str,
 ) -> bool:
     """A zip member is kept if it is one of the channels the run measures.
 

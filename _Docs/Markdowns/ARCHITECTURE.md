@@ -24509,7 +24509,7 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   time, so a source is never held whole; `plane`; `best_focus`, which returns the plane the
   caller chose with `best_focus_index` and recorded; no handling is plane 0, as the
   pipeline has always read it.
-- `best_focus_index(stack, planes, *, phase=False)` picks, for fluorescence, the plane that
+- `best_focus_index(stack, planes)` picks, for every channel kind, the plane that
   maximises the variance of the Laplacian of Gaussian at sigma `FOCUS_LOG_SIGMA` = 3 px divided
   by the plane's variance (float, a zero-variance plane scores 0, ties go to the lowest index).
   Both terms scale with the square of gain and the Laplacian ignores a constant, so the score is
@@ -24527,9 +24527,19 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   60 px always picked 2). That is below the smallest nuclei the app targets: a 10x objective on a
   6.25 um camera pixel is 0.625 um per image pixel, so a nucleus of 10 um or more spans about 16 px
   or more. `tests/test_zstack_public_data.py` holds the CHO measurement. **Phase and brightfield
-  (`phase=True`, passed by `pipeline/io.py`) keep the previous score**, gradient energy over mean
-  squared, because their contrast is least at true focus; that is measured separately and the
-  decision is pending. `field_quality.edge_focus` is not reused: it needs a nucleus mask and best
+  channels are scored by this same function through the same code path** (`pipeline/io.py`'s
+  `phase` argument decides that such a channel takes its own best-focus plane under a projection
+  and that a blank's phase channel is scored rather than given the middle plane, never how a plane
+  is scored). The comparison behind this choice ran on real brightfield as well as fluorescence and
+  synthetic stacks: BBBC034, a thick brightfield colony (truth taken as the plane of largest
+  nuclear-mask area, a proxy), where this score was 3.0 planes off the truth on average against 3.4
+  for guessing the middle plane; and CCCID, 1,159 stained-brightfield stacks (truth the
+  vendor-centred plane, good to about 1 plane), where it was 1.53 planes off. No real
+  phase-contrast stack was tested: no public phase-contrast Z stack with a known focus plane was
+  found. `tests/test_zstack_best_focus_dim_plane.py` holds a seven-plane stack on which raw
+  gradient energy, LoG variance alone, plain variance, gradient energy over variance and this
+  score each pick a different plane, and the loader's phase read must equal this score's pick.
+  `field_quality.edge_focus` is not reused: it needs a nucleus mask and best
   focus is chosen before segmentation.
 - `write_stack(path_or_buffer, stack, *, z_step_um)` writes a `ZYX` multi-page TIFF with
   `axes='ZYX'` in its metadata and always `photometric='minisblack'`, for the reason above.

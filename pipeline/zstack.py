@@ -458,10 +458,10 @@ def reduce_stack(stack, spec: ZSpec, *, focus_index: int | None = None) -> np.nd
 FOCUS_LOG_SIGMA = 3.0
 
 
-def best_focus_index(stack, planes: Sequence[int], *, phase: bool = False) -> int:
+def best_focus_index(stack, planes: Sequence[int]) -> int:
     """The plane of ``planes`` that is sharpest.
 
-    **Fluorescence (the default): the variance of the Laplacian of Gaussian at
+    **Every channel kind, fluorescence, phase and brightfield alike: the variance of the Laplacian of Gaussian at
     sigma = 3 px, divided by the plane's variance.** Both terms scale with the
     square of gain, so the ratio is unchanged by it; the Laplacian is zero on a
     constant, so a camera offset adds nothing to the numerator, and the variance
@@ -488,13 +488,12 @@ def best_focus_index(stack, planes: Sequence[int], *, phase: bool = False) -> in
     targets: the minimum setup is a 10x objective on a 6.25 um camera pixel, 0.625 um per image
     pixel, so a nucleus of 10 um or more spans about 16 px or more.
 
-    **Phase and brightfield (``phase=True``) keep the earlier score**,
-    ``mean(sobel_x**2 + sobel_y**2) / mean(plane)**2``: their contrast is least at
-    true focus, so a sharpness score has to be measured on them separately.
-    Decision pending; until then they are not changed.
+    **Phase and brightfield channels use this same score**, through this same code path. Its comparison
+    ran on real stained-brightfield stacks (BBBC034, CCCID) as well as fluorescence and synthetic stacks,
+    but no real phase-contrast stack was tested: no public phase-contrast Z stack with a known focus
+    plane was found.
 
-    Computed in float; a plane with zero variance scores 0 (and, for phase, one
-    whose mean is not positive); ties go to the lowest index.
+    Computed in float; a plane with zero variance scores 0; ties go to the lowest index.
     """
     from scipy import ndimage
 
@@ -507,19 +506,11 @@ def best_focus_index(stack, planes: Sequence[int], *, phase: bool = False) -> in
             raise ValueError(_not_in_stack(i, depth))
         p = _plane_of(stack, i)
         score = 0.0
-        if phase:
-            p = p.astype(np.float64)
-            mean = float(p.mean())
-            if mean > 0.0 and float(p.var()) > 0.0:
-                gx = ndimage.sobel(p, axis=1)
-                gy = ndimage.sobel(p, axis=0)
-                score = float(np.mean(gx * gx + gy * gy)) / (mean * mean)
-        else:
-            p = p.astype(np.float32)
-            var = float(p.var(dtype=np.float64))
-            if var > 0.0:
-                log = ndimage.gaussian_laplace(p, sigma=FOCUS_LOG_SIGMA)
-                score = float(log.var(dtype=np.float64)) / var
+        p = p.astype(np.float32)
+        var = float(p.var(dtype=np.float64))
+        if var > 0.0:
+            log = ndimage.gaussian_laplace(p, sigma=FOCUS_LOG_SIGMA)
+            score = float(log.var(dtype=np.float64)) / var
         if best_score is None or score > best_score:
             best_index, best_score = i, score
     assert best_index is not None

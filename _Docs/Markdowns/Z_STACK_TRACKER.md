@@ -474,6 +474,35 @@ server, so its first run on a real server is itself unproven. M7 needs a display
 | M11 | Registering each plane of one stack on its own: do the per-pair offsets agree across planes to well under a pitch? | Confirms that one registration on the geometry image serves every plane (G1, G2) | this container |
 | M12 | With a best-focus plane chosen per tile, how often neighbouring tiles differ in plane, and whether the registration's content decisions degrade | Informs §8a Q15 | this container |
 
+**M1 result (measured).** Commit `f75e4f1`, this container: 4 CPUs (Xeon 2.1 GHz), 15 GB RAM, Python 3.11.18,
+tifffile 2023.9.26, numpy 1.24.4, no imagecodecs. A synthetic 11 × 2048 × 2048 uint16 stack (600 nuclei blurred
+with distance from their focal plane, plus noise; seed 20260101; script
+`/tmp/claude-0/s/965629431244/scratchpad/m1/m1_plane_cost.py`, not kept in the repository). Every figure is
+warm-cache: `drop_caches` was accepted but a 92 MB read took 85 ms after it against 50 ms before, so the host
+caches the disk, and cold spinning or network volumes are not measured. Median of 5 fresh subprocesses per case;
+memory is RSS over a 36 MB import-only baseline (tracemalloc beside it where it differs). Planes k = 0 / 5 / 10.
+
+| Member | Today's path (`ZipMemberReader` + `imread`) | One page from the member's bytes | One page through the archive | Page count only |
+|---|---|---|---|---|
+| Deflate level 1 (53 MB) | 606 / 612 / 635 ms, 227 MB | 580–616 ms, 227 MB | 625 / 1,441 / 1,633 ms, 66 MB | 1,081 ms |
+| Deflate level 6 (51 MB) | 626 / 589 / 597 ms, 225 MB | 556–580 ms, 225 MB | 579 / 1,350 / 1,625 ms, 66 MB | 1,069 ms |
+| Stored (92 MB) | 137 / 124 / 122 ms, 176 MB | 103 / 116 / 113 ms, 96 MB | 112 / 194 / 238 ms, 24–32 MB | 154 ms |
+| Stored, zlib-compressed TIF inside (52 MB) | 392 / 392 / 384 ms, 157 MB | 97 / 98 / 89 ms, 67 MB | 90 / 130 / 155 ms, 18–40 MB | 101 ms |
+| Loose file on disk | 93 / 94 / 90 ms, 176 MB | 59 ms, 96 MB | 5 / 9 / 7 ms, 8 MB | 1 ms |
+| A 2-D stored member today (baseline) | 15 ms, 16 MB | 18 ms | 26 ms | 11 ms |
+
+What it settles. Neither branch of the threshold above holds: one plane of a stored member through the archive
+is 112–238 ms (rising with the plane, because `ZipExtFile` seeks forward by reading) and holds 24–32 MB, not
+under 100 ms and one plane; and not every path costs the whole member. Deflated members are 4–5 times slower on
+every path. So: **members stay `ZIP_STORED` (`MEMBER_COMPRESSION = None`); R1 caches a stack member's raw bytes
+under `review/data/memory_budget.py` and decodes the requested plane from them (about 100 ms the first time, a
+page decode after), with a small LRU of decoded planes, and does not cache decoded stacks; N2 reads a member's
+bytes once per tile set, not once per tile.** A zlib-compressed TIF inside a stored member saves 44% of the
+bytes at no per-plane cost over stored, but needs `photometric='minisblack'` and nothing here writes it yet; it
+is noted as an option for S1, not chosen. The noise in the synthetic stack makes its compression ratio
+pessimistic; real images would compress further.
+
+
 ## 4a. The public data the work is built and tested against
 
 Synthetic fixtures (row T1) prove rules; they cannot prove that the feature works on a file somebody else's

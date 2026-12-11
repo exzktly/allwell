@@ -6709,7 +6709,15 @@ laid out as the two questions it answers, in the order the app applies them:
    (`qc.finish_recompute`, the CDF figure, the redraw) on the GUI thread.
    It is the only write path; a restored or loaded selection goes through
    `persistence/cell_gating.apply_gating_block`.
-   A save never writes over a `cell_gating` block it has not seen: `CellGatingState.sidecar_seen` is the block Review last read or wrote, and `persistence/cell_gating.save_to_pipeline_info` compares the sidecar with it first. When an Analyze run that was not handed to Review (it failed, or was suspended, so `_on_analyze_pipeline_complete` never reloaded) has rewritten the block, the save writes nothing, re-reads the file into the slice (`restore_gating_block`), and the status line says the edit was not kept. Writing the stale slice back would have made the run's automatic thresholds the user's and hidden Home's Z-setting notice.
+   A save never writes over a `cell_gating` block it has not seen: `CellGatingState.sidecar_seen` is the block Review
+   last read or wrote, and `persistence/cell_gating.save_to_pipeline_info` compares the sidecar with it first. When an
+   Analyze run that was not handed to Review (it failed, or was suspended, so `_on_analyze_pipeline_complete` never
+   reloaded) has rewritten the block, the save writes nothing, takes the block it just read into the slice
+   (`restore_gating_block`, after recording it as seen), and posts a neutral notice that the gating changed on disk and
+   the last edit was not saved. The restore kicks a gating pass whose own status lines would replace the notice, so it
+   is also held in `CellGatingState.notice_after_pass` and posted again when that pass ends
+   (`_cell_gating_on_finished` / `_cell_gating_on_failed`). Writing the stale slice back would have made the run's
+   automatic thresholds the user's and hidden Home's Z-setting notice.
    With no selection set, the status-line repaint reads nothing but the slice.
    The selection is
    `CellGatingState.fov_selection` and reaches the data as the `FOV_Pass`

@@ -103,4 +103,72 @@ def test_a_save_tells_the_user_why_it_was_not_made(viewer_app, mini_dataset):
     viewer_app._ctx.notify.set_status = seen.append
     _a_run_rewrites_the_sidecar(mini_dataset)
     _cell_gating_persist_params(viewer_app._ctx)
-    assert len(seen) == 1 and seen[0].startswith("An Analyze run changed this dataset's cell gating"), seen
+    assert len(seen) == 1 and seen[0].startswith("This dataset's cell gating changed on disk"), seen
+
+
+def test_the_refusal_notice_is_what_remains_after_the_gating_pass_it_kicks(viewer_app, mini_dataset, qtbot):
+    """The restore starts a gating pass whose own status lines ("Applying cell gating", "Cell gating applied.")
+    replaced the notice within a second. Driven through the handler a typed threshold reaches."""
+    from review.features.home.cell_gating.controller import cell_gating_on_threshold_frac_on_change
+    from review.persistence.cell_gating import SIDECAR_MOVED_NOTICE
+
+    _open_on_a_first_run(viewer_app, mini_dataset)
+    ctx = viewer_app._ctx
+    seen: list[str] = []
+    original = ctx.notify.set_status
+
+    def record(message):
+        seen.append(message)
+        original(message)
+
+    ctx.notify.set_status = record
+    _a_run_rewrites_the_sidecar(mini_dataset)
+    ctx.runtime.cell_gating.thresh_frac_edits["gfp"].setText("300")
+    cell_gating_on_threshold_frac_on_change(ctx)
+    qtbot.waitUntil(lambda: ctx.runtime.cell_gating.worker is None or not ctx.runtime.cell_gating.worker.isRunning(),
+                    timeout=20000)
+    qtbot.wait(1500)
+    assert seen[-1] == SIDECAR_MOVED_NOTICE, seen
+    assert "Cell gating applied." in seen, seen        # the pass did run and end, and the notice came after it
+    assert seen.index("Cell gating applied.") < len(seen) - 1
+    assert ctx.state.cell_gating.notice_after_pass is None
+
+
+def _edit_through_the_handler(ctx, value):
+    from review.features.home.cell_gating.controller import cell_gating_on_threshold_frac_on_change
+
+    ctx.runtime.cell_gating.thresh_frac_edits["gfp"].setText(str(value))
+    cell_gating_on_threshold_frac_on_change(ctx)
+
+
+def test_ordinary_edits_are_never_refused(viewer_app, mini_dataset, qtbot):
+    """Three edits in a row, an edit after Reset analysis, and an edit after an unrelated key of pipeline_info.json
+    was rewritten all land, with no refusal. Each save must record the block it wrote."""
+    from review.persistence.cell_gating import SIDECAR_MOVED_NOTICE, clear_from_pipeline_info
+
+    _open_on_a_first_run(viewer_app, mini_dataset)
+    ctx = viewer_app._ctx
+    seen: list[str] = []
+    original = ctx.notify.set_status
+
+    def record(message):
+        seen.append(message)
+        original(message)
+
+    ctx.notify.set_status = record
+    for value in (110.0, 120.0, 130.0):
+        _edit_through_the_handler(ctx, value)
+        assert _sidecar(mini_dataset)["cell_gating"]["thresh_frac_on"]["gfp"] == value
+
+    clear_from_pipeline_info(ctx)
+    assert "cell_gating" not in _sidecar(mini_dataset)
+    _edit_through_the_handler(ctx, 140.0)
+    assert _sidecar(mini_dataset)["cell_gating"]["thresh_frac_on"]["gfp"] == 140.0
+
+    info = _sidecar(mini_dataset)
+    info["notes"] = "an unrelated writer"
+    (mini_dataset / "pipeline_info.json").write_text(json.dumps(info, indent=4))
+    _edit_through_the_handler(ctx, 150.0)
+    assert _sidecar(mini_dataset)["cell_gating"]["thresh_frac_on"]["gfp"] == 150.0
+    qtbot.wait(300)
+    assert SIDECAR_MOVED_NOTICE not in seen, seen

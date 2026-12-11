@@ -61,12 +61,24 @@ def save_to_pipeline_info(ctx) -> None:
     _note_sidecar_block(ctx)
 
 
-def _note_sidecar_block(ctx) -> None:
-    """Record the sidecar's ``cell_gating`` block as Review now holds it (see ``CellGatingState.sidecar_seen``)."""
+SIDECAR_MOVED_NOTICE = (
+    "This dataset's cell gating changed on disk after it was opened here. Review now shows the saved values and "
+    "your last edit was not saved; make it again if you still want it."
+)
+
+
+def _note_sidecar_block(ctx, block: dict | None = None) -> None:
+    """Record the sidecar's ``cell_gating`` block as Review now holds it (see ``CellGatingState.sidecar_seen``).
+
+    *block* is the block the caller has just read and is about to apply; passing it records exactly that block, so no
+    second read can see a file a run rewrote in between. Without it the file is read here (after Review's own write).
+    """
     import copy
     from review.domain.gating_state import read_gating_params
 
-    ctx.state.cell_gating.sidecar_seen = copy.deepcopy(read_gating_params(ctx.state.dataset.data_dir) or {})
+    if block is None:
+        block = read_gating_params(ctx.state.dataset.data_dir)
+    ctx.state.cell_gating.sidecar_seen = copy.deepcopy(block or {})
 
 
 def _sidecar_moved_under_review(ctx) -> bool:
@@ -90,11 +102,14 @@ def _sidecar_moved_under_review(ctx) -> bool:
         return False
     _logger.info("cell_gating in %s changed since Review read it; re-reading it instead of saving over it",
                  ctx.state.dataset.data_dir)
+    # Recorded before the restore, from the block the restore applies: the restore kicks a gating pass whose own
+    # status lines would otherwise race this, and a second read could see a newer file than the one applied.
+    _note_sidecar_block(ctx, on_disk)
     restore_gating_block(ctx, on_disk)
-    _note_sidecar_block(ctx)
-    ctx.notify.set_status(
-        "An Analyze run changed this dataset's cell gating after it was opened here. Review now shows the run's "
-        "values and your last edit was not saved; make it again if you still want it.")
+    ctx.notify.set_status(SIDECAR_MOVED_NOTICE)
+    # The pass the restore kicks overwrites the status line ("Applying cell gating", "Cell gating applied."), so the
+    # notice is posted again when that pass ends (``_cell_gating_on_finished`` / ``_cell_gating_on_failed``).
+    cg.notice_after_pass = SIDECAR_MOVED_NOTICE
     return True
 
 
@@ -117,7 +132,7 @@ def load_from_pipeline_info(ctx) -> bool:
         return False
     from review.domain.gating_state import read_gating_params
     block = read_gating_params(state.dataset.data_dir)
-    _note_sidecar_block(ctx)
+    _note_sidecar_block(ctx, block)
     if not block:
         return False
     return apply_gating_block(ctx, block)

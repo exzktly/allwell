@@ -2222,6 +2222,14 @@ def _recompute_now_on_this_thread(ctx) -> bool:
     return True
 
 
+def _post_notice_owed_after_pass(ctx) -> None:
+    """Show the message a refused save left for the end of the pass, once (``CellGatingState.notice_after_pass``)."""
+    cg = ctx.state.cell_gating
+    notice, cg.notice_after_pass = cg.notice_after_pass, None
+    if notice:
+        ctx.notify.set_status(notice)
+
+
 def _cell_gating_on_finished(ctx) -> None:
     bar = ctx.widgets.get_or_none("_progress_bar")
     if bar is not None:
@@ -2237,6 +2245,7 @@ def _cell_gating_on_finished(ctx) -> None:
     cell_gating_refresh_included_count(ctx)
     if getattr(ctx.state.dataset, "read_listener", None) is None:   # not mid-load
         ctx.notify.set_status("Cell gating applied.")
+    _post_notice_owed_after_pass(ctx)
     # A pass the load started holds every plot (``core/plot_hold.py``): lifting
     # that hold draws the whole plate once. Any other pass redraws as before.
     from review.core.plot_hold import release_after_gating
@@ -2266,6 +2275,7 @@ def _cell_gating_on_failed(ctx, msg: str) -> None:
         ctx.notify.set_status(f"Cell gating failed: {msg}")
     except Exception:
         logger.exception("failed to display gating-error status")
+    _post_notice_owed_after_pass(ctx)
 
 
 def _cell_gating_persist_params(ctx) -> None:

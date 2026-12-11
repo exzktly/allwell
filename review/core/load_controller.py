@@ -326,6 +326,7 @@ def _reset_gating_state(ctx) -> None:
     # until a pass runs on it.
     cg.applied_gating = None
     cg.sidecar_seen = None
+    cg.notice_after_pass = None
     # The gate *values* leak the same way as the scatter-gate config: the
     # cell_gating loader merges them in additively and early-returns for a
     # dataset with no gating block, so a stale fluor gate / ThreshFracOn would

@@ -344,3 +344,16 @@ def test_the_hover_of_a_measured_grid_has_no_measured_prefix(tmp_path, monkeypat
     read, _lbl = _hover(monkeypatch, ctx, tmp_path)
     text = read()
     assert "(6, 5) = 20" in text and text.endswith("  MFI:12.5") and "measured:" not in text
+
+
+def test_a_dataset_swap_forgets_the_drawn_plane_and_the_restore_clamp():
+    """``clear_caches`` runs on every dataset load. Without its two resets, a clamp said on dataset A would be repeated on
+    dataset B's Generate whenever B draws the same ``plane:<n>`` token, and B's labels would describe A's drawn plane."""
+    table = ImageTableState()
+    table.drawn_plane = "plane:2"
+    table.plane_clamp = ("plane:2", "Plane 4 is not in this stack (3 planes). Using 3.")
+    table.clear_caches()
+    assert table.drawn_plane is None
+    assert table.plane_clamp is None
+    ctx = SimpleNamespace(state=SimpleNamespace(image_table=table))
+    assert IC.plane_clamp_clause(ctx) == ""

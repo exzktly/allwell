@@ -10559,6 +10559,29 @@ count and counts kept timepoints separately — rebinding it reads the wrong fra
 for every position after the first, with the member names and the archive sizes
 all still right.
 
+**All three converters offer one *Z stacks* choice.** The row — *Keep all planes* or *Max projection only*,
+with the tooltip "Keep all planes stores the whole stack, so Analyze can choose how to combine it. Max projection
+only keeps one image per stack and cannot be undone." — is a spec on each page's own state: `packed_z_import`
+(`datasets/core/packed_form.py`, bound to `PackedFormState.z_import`, shared by Convert CZI and Convert ND2) and
+`ome_z_import` (`datasets/ome_import/controls.py`, bound to `OmeImportState.z_import`), both visible on a
+`z_offered` flag the page sets from what it read. The row exists only for a source that holds a stack
+(`size_z > 1`, for OME the deepest position, for a CZI set any file); for a source of one plane it is hidden
+and `raw_fields()` passes `z_import=None`, so a two-dimensional run writes no `z_import` key and an interrupted one
+still resumes. The stored choice and the offer are separate on purpose: `PackedFormState.z_import` keeps what the
+person picked while `z_offered` decides whether it counts. A queued job that carries a choice sets `z_offered`
+itself (`set_params`), because the queue shows a job and launches it before the page's scan has read the file
+again, and a choice read as `None` then would resolve to *kept* and silently undo *Max projection only*. Until
+the scan of the current source has landed, the destination rule judges the folder with the choice left unset, as
+the page does for every other value that follows the file. Convert CZI's scan key carries whether the set is read
+as projected (`CziImportPage._scan_key_now`), because a split set whose files differ in depth is refused when kept
+and joined when projected: choosing between the two reads the files again, and the refusal's own sentence names the
+control ("…or set Z stacks to Max projection only."). The readout states the cost before Convert is pressed:
+`ConversionPlan.z_planes` and `z_import` (resolved) feed `explode_common.z_cost_phrase`, which ends each plan's
+summary with `11 Z-planes, kept · about 11× the size` or `11 Z-planes, max projection` (`3 to 5 Z-planes, …` when
+OME positions differ in depth), and says nothing for a source of one plane. The choice reaches a job through
+`ConversionParams.z_import`, which `asdict` carries into the job spec; `services/job_recipes.DROPPED` does not list
+it, so a saved recipe keeps it.
+
 **The file already knows most of the layout.** An OME-TIFF's `<Plane>`
 elements carry `PositionX`/`PositionY` — where on the stage each image was taken
 — and `read_ome_layout` collects them into `OmeLayout.stage_positions` from **both**
@@ -11051,7 +11074,7 @@ In a split-scene set the Z depth of **each channel** joins the files' agreement 
 (`czi_set._disagreement`) unless the choice is `"max_projection"`: kept, files whose depths
 differ in any channel would put members of different depth under one filename schema (and a
 stack short against its own file's depth would never be counted short), so the set is refused
-with a sentence naming both files' per-channel depths and offering Max projection; projected,
+with a sentence naming both files' per-channel depths and the page's *Z stacks* choice that joins them; projected,
 depth is collapsed away and the files join.
 
 

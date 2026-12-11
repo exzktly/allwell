@@ -173,7 +173,7 @@ def test_a_split_set_of_different_depth_is_refused_when_kept_and_joined_when_pro
     folder = _split_set(tmp_path)
     kept = read_czi_set(folder, z_import="kept")
     assert "disagree about the number of Z-planes per channel: GFP 4 against GFP 3" in kept.problem
-    assert "convert with Max projection" in kept.problem
+    assert "set Z stacks to Max projection only" in kept.problem
     assert read_czi_set(folder, z_import="max_projection").problem == ""
     # The unresolved choice keeps a stacked source, so it is compared too.
     assert "number of Z-planes" in read_czi_set(folder, z_import=None).problem
@@ -210,7 +210,7 @@ def test_a_split_set_of_different_per_channel_depth_is_refused_when_kept(tmp_pat
     _depth_file(folder, "b_A02.czi", "A02", second)
     problem = read_czi_set(folder, z_import="kept").problem
     assert f"disagree about the number of Z-planes per channel: {want}" in problem, problem
-    assert "convert with Max projection" in problem
+    assert "set Z stacks to Max projection only" in problem
     assert "number of Z-planes" in read_czi_set(folder, z_import=None).problem
     assert read_czi_set(folder, z_import="max_projection").problem == ""
     with pytest.raises(ValueError, match="per channel"):

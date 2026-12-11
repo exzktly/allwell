@@ -25,7 +25,7 @@ from pathlib import Path
 
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
-from pipeline.explode_common import resolve_z_import, timepoint_plan, wells_to_convert
+from pipeline.explode_common import resolve_z_import, timepoint_plan, wells_to_convert, z_cost_phrase
 from pipeline.nd2_explode import WELL_SOURCES, resolve_well_map, timepoint_tokens
 from pipeline.nd2_read import Nd2Layout, Nd2ReadError, read_nd2_layout
 from util.channel_roles import (  # noqa: F401 (re-export for the view)
@@ -160,6 +160,10 @@ class ConversionPlan:
     selected_wells: list[str] = field(default_factory=list)
     #: True when ``well_labels`` came from the positions' own names.
     from_file: bool = False
+    #: Planes in each image the file holds, and the Z choice (resolved) the run will make with them: what the
+    #: readout's cost sentence is made from. ``z_planes`` of 0 or 1 says nothing.
+    z_planes: int = 0
+    z_import: str | None = None
 
     @property
     def n_wells(self) -> int:
@@ -221,10 +225,13 @@ class ConversionPlan:
         wells_phrase = (f"{self.n_wells} well(s){span}" if not self.selected_wells
                         else f"{n_writing} of {self.n_wells} well(s){span}, "
                              f"selected")
+        z_phrase = z_cost_phrase(self.z_planes, self.z_import)
+        z_tail = f" {z_phrase}" if z_phrase else ""
         return (
             f"{wells_phrase} ({source}) × "
             f"{self.fovs_per_well} FOV(s) × {self.timepoint_phrase} × "
             f"{len(self.channels)} channel(s) ({channels}) — {images} image(s)."
+            f"{z_tail}"
         )
 
 
@@ -278,6 +285,10 @@ class RawFields:
     #: refused by `explode_common.wells_to_convert` with a message naming it,
     #: which is where the plate's real labels are known.
     well_subset: tuple[str, ...] = ()
+    #: The Z choice the form made: ``"kept"`` or ``"max_projection"``, or ``None`` when the source holds one plane
+    #: (the form is not offered the choice) — what keeps a two-dimensional source's run marker free of a key no
+    #: earlier marker had.
+    z_import: str | None = None
 
     def problems(self) -> list[str]:
         """Everything wrong with the fields as they stand, in reading order."""
@@ -323,6 +334,7 @@ class RawFields:
             experiment=self.experiment.strip(),
             well_subset=tuple(self.well_subset),
             timepoint_subset=tuple(self.timepoint_subset),
+            z_import=self.z_import,
             workers=workers or 0,
         )
 
@@ -425,6 +437,8 @@ def plan_conversion(source: Nd2Layout, params: ConversionParams) -> ConversionPl
         channels=list(source.channel_names),
         selected_wells=selected_labels,
         from_file=well_map.from_file,
+        z_planes=source.size_z,
+        z_import=resolve_z_import(params.z_import, source.size_z),
     )
 
 

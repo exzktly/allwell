@@ -145,6 +145,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_phone_layout.py": "phone layout's rules, type tokens and rescale pass",
     "test_phone_layout_app.py": "phone layout through the real window",
     "test_phone_fit.py": "a desk-shaped form narrowed to a phone",
+    "test_zstack_converter_form_fits_a_phone.py": "the converters' pages, with the Z stacks row shown, narrowed to a phone",
     "test_phone_datasets_shell.py": "phone shell fits the Datasets pages",
     "test_phone_form_swipe.py": "form pages scroll by a drag on a phone",
     "test_phone_plot_swipe.py": "a swipe on a plot scrolls its page",

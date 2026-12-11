@@ -21,6 +21,7 @@ QSS and theme tokens — nothing hardcoded (CLAUDE.md §5).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QSignalBlocker, Signal
@@ -39,7 +40,7 @@ from datasets.core.import_form import FormStore, follow
 from datasets.core.packed_form import PackedFormState
 from datasets.czi_import.controls import build_specs
 from ui.controls import spec as k
-from ui.controls.binding import Binder
+from ui.controls.binding import Binder, bound_of
 from ui.controls.build import build_control, render_actions
 from datasets.core.dataset_fields import promote_open_button
 from datasets.core.log_panel import LogPanelMixin
@@ -197,8 +198,8 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             "Turn a Zeiss <tt>.czi</tt> plate scan into a dataset folder: one "
             "TIF per channel, well, field and timepoint, grouped into one "
             "archive per well — the layout Analyze reads.",
-            more="Z stacks are "
-            "max-projected and mosaic tiles are kept as separate fields, never "
+            more="Z stacks are kept whole unless you choose Max projection "
+            "only, and mosaic tiles are kept as separate fields, never "
             "stitched. Wells normally come from the scene names inside the "
             "file; a file that does not name its scenes can be laid over a "
             "plate grid instead. ZEN saves a plate either as one file holding "
@@ -320,6 +321,10 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._timepoint_pick = TimepointPicker(options)
         self._timepoint_pick.changed.connect(self._on_readout_input_changed)
         options.add_row("Timepoints", self._timepoint_pick)
+        # Shown once a scan finds a stack (``z_offered``): a source of one plane has no choice to make.
+        self._z_import_cb = self._spec_widget("packed_z_import")
+        self._z_label = options.add_row("Z stacks", self._z_import_cb)
+        self._binder.attach_group(self._z_label, [bound_of(self._z_import_cb)])
         self._workers_edit = self._spec_widget("packed_workers", width=_FIELD_W)
         options.add_row("Worker threads", self._workers_edit)
         outer.addWidget(options)
@@ -549,6 +554,9 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             experiment=self._state.experiment,
             well_subset=tuple(self._dashboard.selected_wells()),
             use_folder=self.use_folder(),
+            # Only a stacked source is asked: a two-dimensional one carries no choice into its params, so its run
+            # marker has no key an earlier marker lacks and an interrupted run still resumes.
+            z_import=self._state.z_import if self._state.z_offered else None,
         )
 
     def params(self) -> ConversionParams:
@@ -572,6 +580,10 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._put("direction", params.direction)
         self._put("serpentine", bool(params.serpentine))
         self._put("experiment", params.experiment or "")
+        # A job that carries a Z choice came from a stacked source, so the choice stands before the scan has read
+        # the files again (a queued job is shown and launched back to back).
+        self._set_z_offered(params.z_import is not None)
+        self._put("z_import", params.z_import or "kept")
         self._dashboard.set_selected_wells(params.well_subset)
         # A spec's answer is an answer, so it sticks the way a click does.
         self._folder_touched = True
@@ -656,6 +668,23 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         promote_open_button(self._open_btn, self._run_btn)
 
     # ── readout ──────────────────────────────────────────────────────────────
+    def _set_z_offered(self, offered: bool) -> None:
+        """Show the *Z stacks* row when the files hold a stack, hide it when they do not."""
+        if self._state.z_offered != offered:
+            self._state.z_offered = offered
+            self._binder.refresh()
+
+    def _scan_key_now(self) -> tuple:
+        """What a scan is of: the source, whether the folder was widened, and whether the set is read as projected.
+
+        The last part is the one choice that changes what the read says: a split set whose files differ in depth is
+        refused when kept and joined when projected (``pipeline.czi_set._disagreement``), so choosing between the two
+        reads the files again. ``None`` and ``"kept"`` read the same and share a key, which is what stops the row
+        appearing (unset to kept) from costing a second scan.
+        """
+        projected = self.raw_fields().z_import == "max_projection"
+        return (self.source_path(), self.use_folder(), projected)
+
     def _dest_rule(self, root) -> str:
         """The destination rule *with* the run in view, so a resume is not a problem."""
         src = self.source_path()
@@ -664,8 +693,11 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         params = self.params()
         # Only the read of the source the page is now on: a set left from the previous source
         # (or widened folder) would resolve the Z choice against the wrong depth.
-        if self._czi_set is not None and self._scan_key == (src, self.use_folder()):
+        if self._czi_set is not None and self._scan_key == self._scan_key_now():
             params = resolved_params(params, self._czi_set)
+        else:
+            # The row was offered for the previous source: its choice says nothing about this one until the scan lands.
+            params = replace(params, z_import=None)
         return destination_problem(root, src, params)
 
     def is_scanning(self) -> bool:
@@ -821,6 +853,9 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             return
         self._scanning = False
         self._czi_set = czi_set
+        # Read from every file, not the first: a set whose first file is flat and a later one stacked is refused
+        # for it, and the refusal names the choice that joins them.
+        self._set_z_offered(any(layout.size_z > 1 for layout in czi_set.layouts))
         # The destination rule resolves the Z choice against this read, so it is asked again
         # now that the read is in: before it landed the rule judged the folder against the
         # unresolved choice and disagreed with the hint drawn below.
@@ -838,6 +873,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             return
         self._scanning = False
         self._czi_set = None
+        self._set_z_offered(False)
         # The key is deliberately **kept**. Clearing it here looks like the fix
         # for "a share that blinked leaves the page stuck", and it is a worse
         # bug: with no key, the next ``refresh_readout`` — which a keystroke in
@@ -876,6 +912,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if not src:
             self._scan_key = None
             self._czi_set = None
+            self._set_z_offered(False)
             self.stop_scanning()
             self._timepoint_pick.set_reading(False)
             self._readout.setText(
@@ -886,8 +923,11 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._update_run_gate(False)
             return
 
-        key = (src, self.use_folder())
+        key = self._scan_key_now()
         if key != self._scan_key:
+            if self._scan_key is None or key[:2] != self._scan_key[:2]:
+                # Another source: the previous files' depth says nothing about these; the scan that lands decides.
+                self._set_z_offered(False)
             self._scan_key = key
             self._czi_set = None
             self._begin_scan(src)
@@ -920,7 +960,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # whose scenes name no wells) is one the user fixes *on this page* —
         # with the picker empty they could not see what the source held.
         self._timepoint_pick.set_source_tokens(czi_set.timepoint_tokens)
-        details = czi_set.describe() + "\n" + source_metadata_summary(czi_set)
+        details = czi_set.describe(self.params().z_import) + "\n" + source_metadata_summary(czi_set)
         if self._dashboard.outcome() == "done":
             details += "\n" + recorded_metadata_summary(self.destination_path())
         self._readout.setText(details)

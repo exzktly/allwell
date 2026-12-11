@@ -26,6 +26,10 @@ class OmeImportState:
     snake: bool = True
     fovs: str = ""
     stride: str = ""
+    #: What the page does with a Z stack: ``"kept"`` or ``"max_projection"``; read only while ``z_offered`` is set.
+    z_import: str = "kept"
+    #: Whether the *Z stacks* row is offered: only for a file whose deepest position holds more than one plane.
+    z_offered: bool = False
     frame_order: str = "single"
     workers: str = ""
     #: Which way the stage's axes run against the plate (``stage_layout.mirrored``): the person's answer.

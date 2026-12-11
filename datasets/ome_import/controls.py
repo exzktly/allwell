@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from datasets.core.packed_form import Z_IMPORT_TIP
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -66,6 +67,10 @@ def build_specs(*, pick_source: Callable, pick_dest: Callable, dest_rule: Callab
                              "third one after it, which is how a densely-sampled timelapse is converted at a coarser "
                              "resolution without re-exporting it. The kept timepoints keep their own names, so a "
                              "four-hourly run gives 0h, 12h, 24h."), extra={"sample": "2"}),
+        ControlSpec(id="ome_z_import", kind=k.CHOICE, label="Z stacks", place=how, bind="ome.z_import",
+                    options=(Option("kept", "Keep all planes"), Option("max_projection", "Max projection only")),
+                    disabled=_locked, visible=lambda store: bool(store.read("ome.z_offered")),
+                    tooltip=Z_IMPORT_TIP),
         ControlSpec(id="ome_frame_order", kind=k.CHOICE, label="Frame order", place=how, bind="ome.frame_order",
                     options=FRAME_ORDERS, disabled=_locked,
                     visible=lambda store: bool(store.read("ome.frame_order_offered")),

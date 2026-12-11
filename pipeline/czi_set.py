@@ -562,7 +562,7 @@ def _disagreement(first: CziLayout, first_path: Path,
             f"against {_z_depths(other) or other.size_z}. Kept, each image holds "
             f"every plane it has, so wells of different depth would sit under one "
             f"filename schema. Convert them separately, re-export them with matching "
-            f"settings, or convert with Max projection."
+            f"settings, or set Z stacks to Max projection only."
         )
     return ""
 

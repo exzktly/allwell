@@ -29,6 +29,7 @@ from pipeline.czi_explode import WELL_SOURCES, resolve_well_map
 from pipeline.czi_read import CziReadError
 from pipeline.explode_common import (
     resolve_z_import,
+    z_cost_phrase,
     timepoint_plan,
     uneven_fields_note,
     wells_to_convert,
@@ -196,6 +197,10 @@ class ConversionPlan:
     #: lets the readout say so rather than describe the plate by its biggest
     #: well and leave it there.
     field_counts: list[int] = field(default_factory=list)
+    #: Planes in the deepest channel's stacks, and the Z choice (resolved) the run will make with them: what the
+    #: readout's cost sentence is made from. ``z_planes`` of 0 or 1 says nothing.
+    z_planes: int = 0
+    z_import: str | None = None
 
     @property
     def n_wells(self) -> int:
@@ -242,11 +247,13 @@ class ConversionPlan:
         fov_phrase = (f"{self.fovs_per_well} FOV(s)" if not uneven
                       else f"up to {self.fovs_per_well} FOV(s)")
         tail = f" {uneven}" if uneven else ""
+        z_phrase = z_cost_phrase(self.z_planes, self.z_import)
+        z_tail = f" {z_phrase}" if z_phrase else ""
         return (
             f"{wells_phrase} ({source}){held} × "
             f"{fov_phrase} × {self.timepoint_phrase} × "
             f"{len(self.channels)} channel(s) ({channels}) — {images} image(s)."
-            f"{tail}"
+            f"{tail}{z_tail}"
         )
 
     @property
@@ -343,6 +350,10 @@ class RawFields:
     #: refused by `explode_common.wells_to_convert` with a message naming it,
     #: which is where the plate's real labels are known.
     well_subset: tuple[str, ...] = ()
+    #: The Z choice the form made: ``"kept"`` or ``"max_projection"``, or ``None`` when the source holds one plane
+    #: (the form is not offered the choice) — what keeps a two-dimensional source's run marker free of a key no
+    #: earlier marker had.
+    z_import: str | None = None
 
     def problems(self) -> list[str]:
         """Everything wrong with the fields as they stand, in reading order."""
@@ -389,6 +400,7 @@ class RawFields:
             well_subset=tuple(self.well_subset),
             timepoint_subset=tuple(self.timepoint_subset),
             timepoint_stride=stride or 1,
+            z_import=self.z_import,
             workers=workers or 0,
         )
 
@@ -540,6 +552,8 @@ def plan_conversion(source: CziSet, params: ConversionParams) -> ConversionPlan:
         channels=list(source.layout.channel_names),
         selected_wells=selected_labels,
         from_file=well_map.from_file,
+        z_planes=source.layout.size_z,
+        z_import=resolve_z_import(params.z_import, source.layout.size_z),
     )
 
 

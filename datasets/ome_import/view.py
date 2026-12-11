@@ -189,7 +189,8 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             "De-interleave a single packed OME-TIFF (every well, channel, "
             "z-plane and timepoint in one file) into a normal dataset folder of "
             "per-well images.",
-            more="Enter the imaged well grid so each serpentine stage "
+            more="Z stacks are kept whole unless you choose Max projection "
+            "only. Enter the imaged well grid so each serpentine stage "
             "position gets its well label, then open the result in Analyze to "
             "process it.")
 
@@ -390,6 +391,10 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._timepoint_pick.changed.connect(
             lambda: self.refresh_readout())
         row2.add_row("Timepoints", self._timepoint_pick)
+        # Shown once the file holds a stack (``z_offered``): a file of one plane has no choice to make.
+        self._z_import_cb = self._spec_widget("ome_z_import")
+        self._z_label = row2.add_row("Z stacks", self._z_import_cb)
+        self._binder.attach_group(self._z_label, [bound_of(self._z_import_cb)])
         self._frame_order_cb = self._spec_widget("ome_frame_order")
         self._order_label = row2.add_row("Frame order", self._frame_order_cb)
         self._binder.attach_group(self._order_label, [bound_of(self._frame_order_cb)])
@@ -678,6 +683,9 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             direction=str(self._state.direction or "row"),
             serpentine=self._state.snake,
             frame_order=str(self._state.frame_order or "single"),
+            # Only a stacked file is asked: a flat one carries no choice into its params, so its run marker has no
+            # key an earlier marker lacks and an interrupted run still resumes.
+            z_import=self._state.z_import if self._state.z_offered else None,
             well_order=tuple(plate.order()) if hand_drawn else (),
             well_subset=tuple(self.selected_wells()),
         )
@@ -698,6 +706,10 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if params.frame_order in ("single", "pos_in_time", "time_in_pos"):
             self._put("frame_order", params.frame_order)
         self._put("workers", str(params.workers) if params.workers else "")
+        # A job that carries a Z choice came from a stacked file, so the choice stands whatever the next readout says
+        # (a queued job is shown and launched back to back).
+        self._state.z_offered = params.z_import is not None
+        self._put("z_import", params.z_import or "kept")
         self._put("stride", "" if params.timepoint_stride in (0, 1) else str(params.timepoint_stride))
         self._timepoint_pick.set_subset(params.timepoint_subset)
         if params.well_order:
@@ -810,6 +822,20 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._binder.refresh()
         promote_open_button(self._open_btn, self._run_btn)
 
+    def _offer_z_choice(self) -> None:
+        """Show the *Z stacks* row when the file's deepest position holds a stack, from the file itself.
+
+        Before the form is read, because ``raw_fields`` carries the choice only while it is offered. A file that
+        cannot be read leaves the row as it was (a queued job shown ahead of its file keeps its choice); no source
+        hides it.
+        """
+        src = self._state.source if hasattr(self, "_src_field") else ""
+        layout = self._read_layout(src) if src else None
+        if not src:
+            self._state.z_offered = False
+        elif layout is not None:
+            self._state.z_offered = layout.z_depths()[1] > 1
+
     def refresh_readout(self) -> None:
         """Recompute the readout, the live/dead field state and the Run gate."""
         # Keep the plate a live serpentine preview of the grid until the user
@@ -821,6 +847,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if self._running:
             return
         self._reposition_file_order()
+        self._offer_z_choice()
         fields = self.raw_fields()
         self._apply_order_source(fields.hand_drawn)
         if not self._plate.is_dirty():

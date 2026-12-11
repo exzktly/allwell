@@ -367,6 +367,24 @@ def resolve_z_import(z_import: str | None, size_z: int) -> str | None:
     return z_import
 
 
+def z_cost_phrase(z_planes: int, z_import: str | None, *, shallowest: int = 0) -> str:
+    """The readout's statement of what a stack costs, or ``""`` for a source of one plane.
+
+    ``"11 Z-planes, kept \u00b7 about 11\u00d7 the size"`` when every plane is kept, ``"11 Z-planes, max
+    projection"`` when one image per stack is. *z_import* is the resolved choice
+    (:func:`resolve_z_import`); ``None`` on a stacked source reads as kept, as the run does.
+    *shallowest* is set when positions differ in depth (``"3 to 5 Z-planes"``); the multiple
+    is then the deepest stack's, the most a position can cost.
+    """
+    if z_planes <= 1:
+        return ""
+    planes = (f"{z_planes} Z-planes" if not shallowest or shallowest == z_planes
+              else f"{shallowest} to {z_planes} Z-planes")
+    if z_import == "max_projection":
+        return f"{planes}, max projection"
+    return f"{planes}, kept \u00b7 about {z_planes}\u00d7 the size"
+
+
 def encode_stack(stack: np.ndarray, *, z_step_um: float | None = None,
                  plane_indices: list[int] | None = None) -> bytes:
     """Encode a stack member in memory: the sibling of :func:`encode_tiff` for ``ZYX``.

@@ -31,6 +31,7 @@ QSS and theme tokens — nothing hardcoded (CLAUDE.md §5).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Signal
@@ -49,7 +50,7 @@ from datasets.core.import_form import FormStore, follow
 from datasets.core.packed_form import PackedFormState
 from datasets.nd2_import.controls import build_specs
 from ui.controls import spec as k
-from ui.controls.binding import Binder
+from ui.controls.binding import Binder, bound_of
 from ui.controls.build import build_control, render_actions
 from datasets.core.dataset_fields import promote_open_button
 from datasets.core.log_panel import LogPanelMixin
@@ -191,8 +192,8 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             "Turn a Nikon <tt>.nd2</tt> plate scan into a dataset folder: one "
             "TIF per channel, well, field and timepoint, grouped into one "
             "archive per well — the layout Analyze reads.",
-            more="Z stacks are "
-            "max-projected and each stage position is kept as its own field, "
+            more="Z stacks are kept whole unless you choose Max projection "
+            "only, and each stage position is kept as its own field, "
             "never stitched. Wells normally come from the position names "
             "NIS-Elements saved with the acquisition; a file whose positions "
             "are unnamed can be laid over a plate grid instead.", rich=True)
@@ -289,6 +290,10 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._timepoint_pick = TimepointPicker(options)
         self._timepoint_pick.changed.connect(self._on_readout_input_changed)
         options.add_row("Timepoints", self._timepoint_pick)
+        # Shown once a scan finds a stack (``z_offered``): a source of one plane has no choice to make.
+        self._z_import_cb = self._spec_widget("packed_z_import")
+        self._z_label = options.add_row("Z stacks", self._z_import_cb)
+        self._binder.attach_group(self._z_label, [bound_of(self._z_import_cb)])
         self._workers_edit = self._spec_widget("packed_workers", width=_FIELD_W)
         options.add_row("Worker threads", self._workers_edit)
         outer.addWidget(options)
@@ -443,6 +448,9 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             serpentine=self._state.serpentine,
             experiment=self._state.experiment,
             well_subset=tuple(self._dashboard.selected_wells()),
+            # Only a stacked source is asked: a two-dimensional one carries no choice into its params, so its run
+            # marker has no key an earlier marker lacks and an interrupted run still resumes.
+            z_import=self._state.z_import if self._state.z_offered else None,
         )
 
     def params(self) -> ConversionParams:
@@ -466,6 +474,10 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._put("direction", params.direction)
         self._put("serpentine", bool(params.serpentine))
         self._put("experiment", params.experiment or "")
+        # A job that carries a Z choice came from a stacked source, so the choice stands before the scan has read
+        # the file again (a queued job is shown and launched back to back).
+        self._set_z_offered(params.z_import is not None)
+        self._put("z_import", params.z_import or "kept")
         self._dashboard.set_selected_wells(params.well_subset)
         self._grid_host.setVisible(self.well_source() == "grid")
         self.refresh_readout()
@@ -530,6 +542,12 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         promote_open_button(self._open_btn, self._run_btn)
 
     # ── readout ──────────────────────────────────────────────────────────────
+    def _set_z_offered(self, offered: bool) -> None:
+        """Show the *Z stacks* row when the file holds a stack, hide it when it does not."""
+        if self._state.z_offered != offered:
+            self._state.z_offered = offered
+            self._binder.refresh()
+
     def _dest_rule(self, root) -> str:
         """The destination rule *with* the run in view, so a resume is not a problem."""
         src = self.source_path()
@@ -540,6 +558,9 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # source would resolve the Z choice against the wrong depth.
         if self._layout is not None and self._scan_key == src:
             params = resolved_params(params, self._layout)
+        else:
+            # The row was offered for the previous file: its choice says nothing about this one until the scan lands.
+            params = replace(params, z_import=None)
         return destination_problem(root, src, params)
 
     def is_scanning(self) -> bool:
@@ -639,6 +660,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             return
         self._scanning = False
         self._layout = layout
+        self._set_z_offered(layout.size_z > 1)
         # The destination rule resolves the Z choice against this layout, so it is read
         # again now that the layout is in: before the scan landed it judged the folder
         # against the unresolved choice and disagreed with the hint drawn below.
@@ -658,6 +680,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             return
         self._scanning = False
         self._layout = None
+        self._set_z_offered(False)
         # The key is deliberately **kept**. Clearing it here looks like the fix
         # for "a share that blinked leaves the page stuck", and it is a worse
         # bug: with no key, the next ``refresh_readout`` — which a keystroke in
@@ -693,6 +716,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if not src:
             self._scan_key = None
             self._layout = None
+            self._set_z_offered(False)
             self.stop_scanning()
             self._timepoint_pick.set_reading(False)
             self._readout.setText("Choose an ND2 file to see what it holds.")
@@ -705,6 +729,8 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if src != self._scan_key:
             self._scan_key = src
             self._layout = None
+            # The previous file's depth says nothing about this one; the scan that lands decides.
+            self._set_z_offered(False)
             self._begin_scan(src)
             return
         if self._layout is None:
@@ -801,7 +827,6 @@ def _describe(layout: Nd2Layout) -> str:
     shape = " × ".join([
         f"{layout.n_positions} position(s)",
         f"{max(1, layout.size_t)} timepoint(s)",
-        f"{max(1, layout.size_z)} Z-plane(s)",
         f"{max(1, layout.size_c)} channel(s)",
     ])
     line = f"{shape} — {layout.width}×{layout.height} px, {layout.dtype}."

@@ -5,7 +5,7 @@ timepoint the source holds by its own token (``t0``, ``24h``), with the one
 piece of meaning the three converter pages share on top of it: **everything
 ticked is the default and is reported as no selection at all**, so a page left
 alone converts the whole timelapse and writes the same resume marker it always
-did (``convert_marker.OMITTED_WHEN_EMPTY``).
+did (``convert_marker.OMITTED_AT``).
 
 The selection is held here as a value rather than read back from the ticks,
 because the list is rebuilt whenever the source changes and the restored

@@ -27,7 +27,6 @@ edited cell's count is blank), and a frame whose smFISH image is not in the arch
 
 from __future__ import annotations
 
-import io
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -101,7 +100,7 @@ class Overlay:
         not be counted in this frame to why (no smFISH image for it in the archive, one that cannot be read, one of
         another size than the label image). A column is in exactly one of the two.
         """
-        from tifffile import imread
+        from pipeline.zstack import read_plane
 
         counts: dict[str, dict[int, int]] = {}
         reasons: dict[str, str] = {}
@@ -116,7 +115,7 @@ class Overlay:
             if raw is None:
                 reasons[column] = f"the {channel} smFISH image for {where} could not be read"
                 continue
-            image = imread(io.BytesIO(raw))
+            image = read_plane(raw, 0)
             if image.shape != labels.shape:
                 reasons[column] = (f"the {channel} smFISH image for {where} is {image.shape} but the label image is "
                                    f"{labels.shape}")

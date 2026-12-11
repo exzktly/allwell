@@ -322,9 +322,7 @@ def timepoint_order(record: dict, well: str) -> list[str]:
 def _read_tif(path):
     """A tile as float32, from a path or from an open binary file (a member read out of the well's archive in
     place, :class:`pipeline.zip_members.ZipMemberReader`)."""
-    import tifffile
-
-    return np.asarray(tifffile.imread(path if hasattr(path, "read") else str(path)), dtype=np.float32)
+    return np.asarray(read_native(path), dtype=np.float32)
 
 
 def _placing_record(record: dict | None, well: str, pattern: dict | None) -> dict | None:
@@ -371,7 +369,8 @@ def _pattern_record(well: str, zip_path, index: dict, pattern: dict) -> dict:
         members = {Path(name).name: name for name in zf.namelist()}
         for tp, name in first.items():
             with tifffile.TiffFile(io.BytesIO(zf.read(members[name]))) as tif:
-                height, width = tif.pages[0].shape[:2]
+                # The page's own size: a planar-colour page's `shape` leads with its colour planes.
+                height, width = tif.pages[0].imagelength, tif.pages[0].imagewidth
             sizes[tp] = (width, height)
     log.info("Well %s has no acquisition record: tiles placed from a %s grid, scan %s, %s%% overlap, %s um per "
              "pixel, fields in the order of their names", well, "x".join(map(str, pattern["grid"])),

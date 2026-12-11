@@ -23,7 +23,6 @@ nothing downstream can tell the cache is there except by the time it takes. Stdl
 
 from __future__ import annotations
 
-import io
 import logging
 import os
 import shutil
@@ -39,7 +38,9 @@ import numpy as np
 from pipeline.node_disk import (  # noqa: F401 — re-exported: callers and tests read them here
     MEMORY_FILESYSTEMS, NETWORK_FILESYSTEMS, NODE_SCRATCH_MOUNT, _unescape, filesystem_type, is_network)
 from pipeline.file_lock import exclusive_file_lock
+from pipeline.io import first_2d_plane
 from pipeline.zip_members import ZipMemberReader
+from pipeline.zstack import read_plane
 
 log = logging.getLogger("process_microscopy")
 
@@ -198,8 +199,15 @@ class WellTiles:
         self.copy = None
 
 
-def read_native(fileobj) -> np.ndarray:
-    """A TIF from an open binary file, in its own dtype (what ``nanowell_task._read_tif`` converts to float32)."""
-    import tifffile
+def read_native(source) -> np.ndarray:
+    """One tile as a 2-D plane in its own dtype, from an open binary file, bytes or a path (what
+    ``nanowell_task._read_tif`` converts to float32).
 
-    return tifffile.imread(fileobj if hasattr(fileobj, "read") else io.BytesIO(fileobj))
+    Read by the shared reader (:func:`pipeline.zstack.read_plane`): a member of several pages gives its first, so
+    a tile is never a ``(Z, H, W)`` array in the detector's hands; a colour image whose planes are equal is its
+    grey plane, and one whose planes differ is refused with :class:`pipeline.zstack.ColourImageError`.
+    """
+    plane = read_plane(source, 0)
+    if plane.ndim == 3:
+        return first_2d_plane(plane, getattr(source, "name", "a nanowell tile"), axes="YXS")
+    return plane

@@ -23952,22 +23952,47 @@ page unless `photometric='minisblack'` is passed, so the readers that decode a w
 file (`load_2d_gray_with_ceiling`, Review's decoder) pass the first series' axes
 (`series[0].axes`), and so does the auto-threshold pass
 (`pipeline.auto_threshold._read_one_plane`, which reads each member through
-`tifffile.TiffFile` and does not cast, so labels stay integer): a planar colour pair is
-a counted decode failure, not a sample at the red plane. `S` among the axes is colour (moved last; an `S` longer
+`pipeline.zstack.read_plane` and does not cast, so labels stay integer): a planar colour pair is
+a counted decode failure, not a sample at the red plane. The first such refusal per channel is
+kept with the archive it came from and quoted by the end-of-run warning (and, when every pair
+failed, by `no_threshold_reason`), so a colour frame in the *input* archive no longer sends the
+user to the `*_out.zip` members. `S` among the axes is colour (moved last; an `S` longer
 than 4 raises "Cannot tell a 3-plane stack from a color image. Re-convert this
 dataset."; one other axis longer than 1 — a multi-page colour file — contributes its
 first page), exactly one other axis longer than 1 (`Z`, `Q`, `I`, `C`, `T`) is a
 stack, and two raise a `ValueError` naming the axes. Axes whose length differs from
 the array's dimensions raise too. `first_2d_plane(arr,
 name, *, axes=None)` takes the same keyword; without it the shape rule above is
-unchanged, for callers that hold only an array. `load_2d_gray_with_ceiling` reads
-through `tifffile.TiffFile` and passes the axes, so a planar-RGB page whose channels
+unchanged, for callers that hold only an array. `load_2d_gray_with_ceiling` opens the
+member with `pipeline.zstack.open_stack` and decodes page 0 alone, so a planar-RGB page whose channels
 differ is refused (`ColourImageError`) rather than measured at its red plane.
 Review's decoder (`review/data/zip_members.py::open_imgref_as_array`) applies the
 same rule: a stack decodes to page 0, the plane the pipeline measures, unless the
 caller passes a Z read naming another plane or a max or mean (see `data/image_discovery.py`), never the
 mean over its pages or a strip; a colour page decodes as colour; a file with two
 extra axes decodes to `None`. `tests/test_zstack_decode_rule.py`.
+
+**Every read of an input or output image member goes through `pipeline.zstack`.** A member is a plane, a
+colour image or a stack and its pixels alone do not say which, so a reader that calls `tifffile.imread` takes
+whatever array comes back: a `(3, H, W)` array reached the nanowell detector, a planar-colour page was measured at
+its red plane, and a compressed member with no decoder raised tifffile's bare `ValueError`. The pipeline's readers
+(`load_2d_gray_with_ceiling`, the auto-threshold sampler, the nanowell tile readers `nanowell_tiles.read_native`
+and `nanowell_task._read_tif`, tracking's `_read_raw_plane` and `_read_2d`) and Review's (the nanowell crop,
+Array-view and playground tile readers, the smFISH reader, worker and Tracking overlay) read plane 0 through
+`read_plane` / `open_stack`; where a colour image is possible the plane then goes through
+`pipeline.io.first_2d_plane` with the axes `YXS`, so a grey image exported as colour is its grey plane and a
+colour one is refused. A tile's size is read from its page (`imagelength`, `imagewidth`), never from a planar page's
+`shape`, which leads with its colour planes. Tracking's label reader keeps its refusal: a label member of several
+pages is a volume run's output and tracking in 3-D is not built. `tests/test_one_image_reader.py` walks every
+package root and the entry-point modules and names each function that calls `imread` bound from `tifffile`,
+`skimage` or `imageio` (by name, alias, attribute or a module carried on an object) or opens a `TiffFile` and calls
+`.asarray()`; each must be in its `ALLOWED` roster with a reason written for that site, and
+`test_the_allowed_roster_is_live` fails an entry that no longer names such a function. What the roster allows:
+the GPU measurement tool's `load_cho` (one file sent alone to a host, so it imports nothing from the repository
+and reads whole volumes), `effective_mask.read_label_frame` (labels, refuses non-2-D), the Tracking bundle's own
+`TYX` files, and the run's PNG montages. Review's decode door (`zip_members.open_imgref_as_array`) already
+reads through `open_stack`, so it needs no entry. `tests/test_zstack_readers_read_one_plane.py` hands each
+rerouted site a three-page member and a planar-colour page.
 
 **`pipeline/zstack.py` is the one module that knows what a stack is.** Qt-free; numpy and
 tifffile at module scope, scipy imported inside `best_focus_index` only; it is in the

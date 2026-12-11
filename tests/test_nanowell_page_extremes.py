@@ -103,7 +103,7 @@ def test_the_block_size_is_held_to_what_the_view_can_draw():
 
 # ── one pass over the input archive ──────────────────────────────────────────
 def test_many_nanowells_are_cut_as_one_at_a_time_cuts_them_reading_each_owner_tile_once(tmp_path, monkeypatch):
-    import tifffile
+    from pipeline import zstack
 
     from tests.test_nanowell_page_views import _crop_data, _tif
 
@@ -113,8 +113,8 @@ def test_many_nanowells_are_cut_as_one_at_a_time_cuts_them_reading_each_owner_ti
     metrics = metrics._append(second, ignore_index=True)
     one_by_one = {site: ic.site_crops(data, metrics, site) for site in (("A01", 0, 0), ("A01", 1, 0))}
     reads = []
-    real = tifffile.imread
-    monkeypatch.setattr(tifffile, "imread", lambda *a, **k: reads.append(1) or real(*a, **k))
+    real = zstack.StackSource.plane          # the one place a tile's pixels are decoded (pipeline.zstack, H7)
+    monkeypatch.setattr(zstack.StackSource, "plane", lambda self, i: reads.append(1) or real(self, i))
     together = ic.crops_for_sites(data, metrics, [("A01", 0, 0), ("A01", 1, 0)])
     assert len(reads) == 1                                         # one decode for both nanowells
     assert set(together) == set(one_by_one)

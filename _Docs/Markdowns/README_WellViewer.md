@@ -2630,7 +2630,9 @@ recently. The log line for a folder the automatic clean-up kept says the same.
   running. The log streams the pipeline's stdout/stderr live.
 - A well whose images hold several Z-planes, run with no Z handling, is measured on plane 1 of each image. The
   log warns once per well, in the warning colour: `Well C01: 2 images hold 3 Z-planes each; this run measured
-  plane 1 of each and ignored the rest.` (`hold 3 to 5 Z-planes each` when the counts differ). Home ▸ Pipeline
+  plane 1 of each and ignored the rest.` (`hold 3 to 5 Z-planes each` when the counts differ). The plate map
+  marks such a well partial (`!`), and its hover text says it was measured on plane 1 of its Z stacks and the
+  other planes were ignored. Home ▸ Pipeline
   Info lists those wells under **Measured on** once the run is loaded.
 - The **plate map** above the log colors each well by the stage it has reached.
   The colors are warm grey (pending), gold (uploaded, remote runs only), plum

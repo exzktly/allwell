@@ -297,6 +297,9 @@ _PARTIAL_MARKERS: tuple[tuple[re.Pattern, str], ...] = (
     # A nanowell well counts timepoints, and says how many came out with no rows.
     (re.compile(r"Well (\S+)\s+\S+\s+done\. (?P<n>\d+) timepoint\(s\), (?P<k>[1-9]\d*) without rows"),
      "{k} of {n} timepoint(s) without rows"),
+    # A well whose images are Z stacks, read at page 0 only (``pipeline.run_report.page0_sentence``).
+    (re.compile(r"Well (\S+): (?:1 image holds|\d+ images hold) .+ Z-planes.*ignored the rest"),
+     "measured on plane 1 of its Z stacks; the other planes were ignored"),
 )
 # "No image groups" is the one partial marker no "— done." follows: the task
 # returns before writing anything, so it is the well's terminal marker too.

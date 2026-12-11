@@ -98,6 +98,11 @@ ROSTER: dict[str, list[tuple]] = {
     "--incremental once it is fixed.": [((W, "3 consecutive I/O failures"), "E", "partial", "storage")],
     "Well %s — SUSPENDED part way: %d of %d FOV-group(s) not reached; resuming processes them.":
         [((W, 5, 12), "W", "partial", "5 of 12 FOV-group(s) not reached before the suspend")],
+    # a well whose Z stacks were read at plane 1 only (pipeline.run_report.page0_sentence)
+    "Well {}: 1 image holds {} Z-planes; this run measured plane 1 of it and ignored the rest.":
+        [((W, "5"), "W", "partial", "measured on plane 1 of its Z stacks; the other planes were ignored")],
+    "Well {}: {} images hold {} Z-planes each; this run measured plane 1 of each and ignored the rest.":
+        [((W, 3, "2 to 5"), "W", "partial", "measured on plane 1 of its Z stacks; the other planes were ignored")],
     "Well %s: no records produced; CSV not written.": [((W,), "W", "partial", "no records produced")],
     "Well %s: no records produced; CSV not updated.": [((W,), "W", "partial", "no records produced")],
     # terminal on its own: no "— done." follows it

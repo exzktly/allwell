@@ -320,7 +320,7 @@ jobs:
           python scripts/junit_gate.py .pytest-remote.xml
 
   public-data:
-    # The Z-stack work's tests on the two public datasets (tests/_lanes.py PUBLIC_DATA_FILES; short forms only).
+    # The Z-stack work's tests on the two public datasets (tests/_lanes.py PUBLIC_DATA_FILES).
     # The archives (about 217 MB) are restored from actions/cache keyed on the file that holds their URLs, sizes
     # and hashes, so a run that reaches this lane fetches nothing on a cache hit and fetches once per change to
     # that manifest on a miss; a pull request that reaches no public-data test starts no download at all. Its gate,

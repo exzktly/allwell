@@ -26973,7 +26973,7 @@ you're in before you type the command.
     rsync, the remote runner and its batches, Slurm, the bootstrap, the Remotes
     dialogs; about 100 s. Marked `remote_lane`; **`scripts/test.sh --remote`**.
   - **Public data** (`PUBLIC_DATA_FILES`): the Z-stack work's tests on two public
-    datasets (§10.9), the short forms only. Marked `public_data`;
+    datasets (§10.9), today the archives' shape checks. Marked `public_data`;
     **`scripts/test.sh --public-data`**. Its archives come from a download cache
     outside the tree, so its one difference from the other lanes is what a test
     does when the cache is empty and the network refuses (§10.9).

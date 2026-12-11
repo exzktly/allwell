@@ -16,8 +16,8 @@ Five rosters, each a lane of its own and each marked by the collection hook:
     ssh, rsync, the remote runner, batches, Slurm, the bootstrap, the Remotes
     dialogs.
 ``PUBLIC_DATA_FILES`` (``public_data``, ``--public-data``)
-    The Z-stack work's tests on the two public datasets (``scripts/fetch_public_data.py``): short forms only, from
-    a download cache outside the tree. A fetch the network refuses skips the test, except under
+    The Z-stack work's tests on the two public datasets (``scripts/fetch_public_data.py``), today the
+    archives' shape checks, from a download cache outside the tree. A fetch the network refuses skips the test, except under
     ``ALLWELL_PUBLIC_DATA_REQUIRED=1``, which CI sets.
 ``UI_LANE_FILES`` (``ui_lane``)
     GUI layout and appearance. Part of the *local* fast lane; CI leaves them
@@ -360,7 +360,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
 }
 
 #: Tests that read the public datasets of the Z-stack work (Fluo-N3DH-CHO, tubhiswt-4D). ``scripts/test.sh
-#: --public-data``. Only short forms run here; a full form is also marked ``slow`` and is run by hand.
+#: --public-data``. Today these are the archives' shape checks.
 PUBLIC_DATA_FILES: dict[str, str] = {
     "test_zstack_public_data.py": "The two public archives are the ones the tracker describes: file counts, page counts, shapes, dtype, compression and OME axes, read with tifffile directly",
 }

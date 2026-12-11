@@ -11953,7 +11953,9 @@ you save it, because every use of it would write into that one folder.
 What belongs to one acquisition rather than to the protocol is worked out when
 each job runs instead of being saved: a conversion's experiment name is taken
 from the new file's name, its timepoint selection by name is cleared (each
-file names its own timepoints; the every-Nth-timepoint setting is kept), and an
+file names its own timepoints; the every-Nth-timepoint setting is kept), its
+ticked Z-planes are cleared (each file holds its own planes; the every-Nth
+Z-plane setting and the Z stacks choice are kept), and an
 Analyze job reads its filename schema and channels from its input when it
 starts, as **Detect schema & channels at run time** does. Analyze's list of
 wells to redo and its Force re-run are left out. The well selection, the plate

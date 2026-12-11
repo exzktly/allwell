@@ -20,6 +20,7 @@ import logging
 from pathlib import Path
 
 from review.domain.qc_params import QCParams, default_exclude_border_cells, default_exclude_soft_nanowells
+from pipeline.zstack_record import FOCUS_CUT_STAMP_KEY, setting_differs, setting_words, z_setting
 from review.persistence import _doc
 
 _logger = logging.getLogger("review")
@@ -69,13 +70,42 @@ def save_to_data_dir(ctx) -> None:
     # they would have wanted anyway.
     if payload.get("focus_min") == run_recorded_cut(ctx):
         payload.pop("focus_min", None)
+    if payload.get("focus_min") is not None:
+        # The Z setting the cut was set against: the loader drops it once the output is measured on another.
+        payload[FOCUS_CUT_STAMP_KEY] = z_setting(block=(ctx.state.dataset.pipeline_info or {}).get("z") or {})
     _doc.set_section(ctx, _SECTION, payload)
+
+
+def _drop_a_stale_focus_cut(ctx, data: dict) -> None:
+    """Forget the focus cut the user set when the output has since been measured on another Z setting.
+
+    The cut is on the focus measure of the earlier pixels (§8a Q42), so the run's own recorded cut applies instead. The
+    setting it was set on is the stamp saved beside it, or for a cut saved before stamps existed the sidecar's
+    ``z_previous`` (the setting before the last run that changed it). The cut and its stamp are removed from the cached
+    document and written back at once (Review is the document's one writer); ``ctx.state.qc.focus_cut_reset_from`` carries the earlier setting's words for Home's notice, for
+    this session. Only Review writes this document, so a run in Analyze can never put the old cut back through a stale
+    cache.
+    """
+    if data.get("focus_min") is None:
+        return
+    info = ctx.state.dataset.pipeline_info or {}
+    stamp = data.get(FOCUS_CUT_STAMP_KEY)
+    earlier = stamp if isinstance(stamp, dict) else info.get("z_previous")
+    if not setting_differs(earlier, info.get("z")):
+        return
+    del data["focus_min"]
+    data.pop(FOCUS_CUT_STAMP_KEY, None)
+    ctx.state.qc.focus_cut_reset_from = setting_words(z_setting(block=earlier))
+    _doc.set_section(ctx, _SECTION, data)          # Review is the document's one writer: the cut leaves the file now
+    _logger.info("Z setting changed from %s to %s: the focus cut you set was removed, so the default applies.",
+                 ctx.state.qc.focus_cut_reset_from, setting_words(z_setting(block=info.get("z"))))
 
 
 def load_from_data_dir(ctx) -> None:
     app = ctx.window  # transitional bridge (B4)
     if not app._app_state.dataset.data_dir:
         return
+    ctx.state.qc.focus_cut_reset_from = None
     data = _doc.get_section(ctx, _SECTION)
     if data is None:
         data = _absorb_legacy_sidecar(app)
@@ -89,6 +119,7 @@ def load_from_data_dir(ctx) -> None:
         # is what lets ``persistence`` stay data-only (see test_layering).
         app._app_state.qc.params = None
         return
+    _drop_a_stale_focus_cut(ctx, data)
     params = QCParams.from_dict(data)
     if "focus_min" not in data:
         # Not overridden (see ``save_to_data_dir``) -- so the run's own

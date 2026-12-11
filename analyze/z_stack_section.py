@@ -195,6 +195,7 @@ class ZStackSection:
         shown = bool(self._z_notes) and self._z_notes_of == self._z_settings_now()
         self._z_restore_lbl.setText(" ".join(self._z_notes) if shown else "")
         self._z_restore_lbl.setVisible(shown)
+        self._preflight_z_changed()         # the pre-flight strip compares this card with the folder's earlier output
         # The boxes show the whole stack while none is chosen (the state holds None, which a box cannot show).
         if stacks and stacks > 1 and state.z_range is None:
             widget = self._z_range_control

@@ -1288,7 +1288,7 @@ on:
 
 - **Measure on.** **Max projection** (the default: each pixel is its brightest value through the stack), **Mean
   projection**, **Best-focus plane** (for each field and timepoint, the sharpest plane of the segmentation channel, so
-  fields and frames may sit at different depths) or **One plane**.
+  fields and frames may sit at different depths) or **One plane**. For a fluorescence channel the sharpest plane is the one whose cell outlines show the most structure at nucleus scale after the plane's overall brightness is divided out, so a dim, nearly empty plane is not chosen just because it is noisy (it assumes nuclei at least about 10 pixels across, which a 10x objective on a 6.25 micrometre camera pixel gives for any nucleus of 10 micrometres or more); a phase or label-free channel is judged separately and its rule is not final.
 - **Plane.** Only for **One plane**: the plane to measure on, counted from 1 (the box says `1 to 11`). A plane outside the
   stack is refused before the run starts.
 - **Planes.** The first and last plane to consider, counted from 1, and by default the whole stack. Hidden for **One
@@ -1307,6 +1307,27 @@ they recorded: a plane beyond the stack is put on its last plane and the card sa
 (11 planes). Using 11.`; a range beyond the stack, a recorded value that cannot be read and a handling the card does not offer yet are said the same way). A dataset whose import kept only some of the acquired planes says that plane numbers count the planes it kept. If the input holds no stacks, or was projected when it was converted, a restored setting is shown
 with every row greyed and the reason (`This input has no Z stacks.` / `This dataset was projected when it was converted.`),
 and the run does not carry it. In a nanowell run **Measure on** applies to the cells and the fluorescence; the wells themselves are always located on each tile's sharpest phase plane (see *Nanowell arrays*). Home's *Run parameters* card has a **Measured on** row with what the run used.
+
+**Running again on another Z setting.** Maximum, mean and a single plane give different intensities for the same
+cell, so a number set on the output of one is on another scale after a re-run on another. The same is true of a different
+plane under **One plane**, a different range of planes, or a different stride. When the output folder holds stacks
+measured on one setting and the card now says another, the strip above the form (the one that says what the folder
+already holds) adds, naming what was measured before (`Max projection`, `plane 2`, `Max projection of planes 3 to 9`,
+`Mean projection, every 2nd plane`): `This output was measured on Max projection. Thresholds you set and gates were set on
+those intensities; check them after this run. Automatic thresholds are estimated again and the focus cut is reset.` A
+clause that does not apply is left out: the automatic thresholds clause when **Auto-threshold** is off, the focus cut
+clause when no focus cut is set. The sentence follows the card. A folder written before the Z setting was recorded is taken
+to have been measured on plane 1 when the input holds stacks. What happens to each setting:
+
+- **Automatic thresholds** (the ON cut-offs the run wrote itself) are estimated again on the new intensities, and each
+  records which setting it was estimated on. One you have typed or edited in Cell Gating is yours and is never changed;
+  under the same setting an automatic value is kept, so it does not drift from run to run.
+- **Thresholds you set and drawn gates** are kept. Home's notice (`Z setting changed.`, button **Check them**, which
+  opens Cell Gating) says they were set when the output was measured on the earlier setting, until you save them again.
+- **The focus cut** you set in the QC view is dropped when Review next opens the dataset (including a cut saved by an earlier version), so
+  the default applies, and Home's notice says so for that session, with a button to the QC controls on Cell Gating. Review opens the dataset again when you open it or press Reload; a run that finishes into a
+  dataset Review already has open does not reload it by itself.
+- **Colour ranges** saved with heat-map layouts are display settings, and nothing is said about them.
 
 ### 4. Segmentation
 
@@ -9033,6 +9054,12 @@ channel for every well).
   a Well Label, or the variables it holds), with the same
   which-cell / in-image-corner / color / background-box controls as the scale bar —
   handy for a single-panel figure where the axis strips don't apply.
+  On a dataset measured from Z stacks the label ends with a **Z token** saying which image the
+  picture is: `Z:max` or `Z:mean` for a projection, `Z:6/11` for plane 6 of 11, `Z:focus 4/11` for a
+  best-focus field whose sharpest plane was 4 of 11. A phase-channel image from a max, mean or best-focus
+  run was drawn on one plane, so it carries that plane (`Z:7/11`). The token is present when the picture is the
+  measured image too, so a label with no token only ever means "no stack". The same label is
+  burned into exported figures and movies and written into the PowerPoint text boxes.
 - **Dragging a display range** — between each LUT row's **min** and **max** sits a slider whose track spans
   that channel's data in the last Generate. Drag either end and the numbers follow; let go and the table is
   marked *edited — press Generate*, the same as typing a number. Type into a field for an exact value. Before the

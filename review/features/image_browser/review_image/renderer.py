@@ -18,6 +18,9 @@ from PySide6.QtGui import QImage, QPixmap
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
 from review.data.mask_source import edit_frame_mask, mask_signature
+from review.domain.z_view import (
+    EDIT_LOOK_ONLY, STAGE_NAMES, THRESHOLD_LOOK_ONLY, is_look_only,
+)
 # collect.py is the (Qt-free) data half of this feature and never imports the
 # renderer, so these resolve at module scope — no deferred cycle-break needed.
 from review.features.image_browser.review_image.collect import (
@@ -304,6 +307,10 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
 
     widgets = ctx.widgets
     state = ctx.state
+    # First, so every early return below leaves the stepper right for the shown view. The cell tools are left as they
+    # were until a frame is drawn: whether they can act depends on the frame's label map, which an early return never
+    # reads.
+    apply_threshold_look_only(ctx)
     well = state.preview.selected_well
     status = widgets.get_or_none("_review_image_status")
     if well is None:
@@ -337,7 +344,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
                 "No image for the selected FOV / timepoint"
                 + ("" if mask_ref is None else " (a label map exists, but nothing to draw it over)") + "."
             )
-        set_cell_editing(ctx, True)
+        apply_look_only(ctx)
         if channel_switch_debug:
             _logger.debug(
                 "[RI-CHSW step 6] refresh_review_image missing refs fluor_ref=%r mask_ref=%r",
@@ -437,7 +444,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
     state.review_image.mfi_by_nid = review_build_mfi_map(ctx, center, well, fov, tp)
 
     above_by_nid: dict[int, bool] | None = None
-    if bool(state.review_image.binary_mask):
+    if binary_wanted(ctx):
         fluor_gates = get_all_fluor_gates(ctx)
         # Part of the cache key, so it has to be the cutoff
         # ``review_build_threshold_map`` will actually apply — otherwise a
@@ -468,7 +475,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         above_by_nid=above_by_nid, exclusion_reasons=reasons_by_nid,
         size_classes=size_classes,
     )
-    set_cell_editing(ctx, not no_mask)
+    apply_look_only(ctx, has_label_map=not no_mask)
     if no_mask:
         _draw_without_label_map(ctx, status, well, fov_raw, tp_raw)
 
@@ -480,10 +487,15 @@ NO_LABEL_MAP = "No label map for this frame: the image is shown without outlines
 OVERLAYS_NOT_IN_BUILD = " Nanowell overlays are not in this build."
 
 
-def set_cell_editing(ctx, enabled: bool) -> None:
+#: Why Delete cell, Crop cells and Edit are off when the frame has no label map. Switching Show cannot fix it, so it wins
+#: over :data:`~review.domain.z_view.EDIT_LOOK_ONLY` when both hold.
+NO_LABEL_MAP_REASON = "This frame has no label map, so there are no outlined cells to act on."
+
+
+def set_cell_editing(ctx, enabled: bool, why: str | None = None) -> None:
     """Enable or disable Delete cell, Crop cells and Edit ▾ — they act on outlined cells, and a frame with no
-    label map has none. A disabled one says why in its tooltip."""
-    why = "This frame has no label map, so there are no outlined cells to act on."
+    label map has none. A disabled one says why in its tooltip: *why*, or the no-label-map reason."""
+    why = why or NO_LABEL_MAP_REASON
     for name in ("_review_image_delete_btn", "_review_image_crop_btn", "_review_image_edit_btn"):
         btn = ctx.widgets.get_or_none(name)
         if btn is None:
@@ -496,6 +508,70 @@ def set_cell_editing(ctx, enabled: bool) -> None:
             btn.setProperty("enabledToolTip", btn.toolTip())
             base = btn.toolTip()
         btn.setToolTip(base if enabled else why)
+
+
+def apply_threshold_look_only(ctx) -> None:
+    """Grey the ON-threshold stepper, with its reason, while the view is a plane or a projection; put it back after.
+
+    The tooltip is touched only here: it is written when this function greys the stepper, and on the way back it is
+    recomputed as ``refresh_thresh_frac_quick_edit`` writes it (the count tip or the intensity tip, which follow the
+    selected Property) rather than restored from a copy taken earlier, so an ordinary refresh under *As measured* leaves
+    whatever the quick-edit last wrote."""
+    from review.core.channel_state_controller import ON_COUNT_TIP, ON_INTENSITY_TIP, quick_edit_cutoff_is_count
+
+    stepper = ctx.widgets.get_or_none("_review_thresh_frac_stepper")
+    if stepper is None:
+        return
+    look_only = is_look_only(ctx.state.image_view.z_view)
+    greyed = bool(stepper.property("lookOnlyGreyed"))
+    if look_only:
+        stepper.setProperty("lookOnlyGreyed", True)
+        stepper.setEnabled(False)
+        stepper.setToolTip(THRESHOLD_LOOK_ONLY)
+    elif greyed:
+        stepper.setProperty("lookOnlyGreyed", False)
+        stepper.setEnabled(True)
+        stepper.setToolTip(ON_COUNT_TIP if quick_edit_cutoff_is_count(ctx) else ON_INTENSITY_TIP)
+
+
+def apply_look_only(ctx, *, has_label_map: bool = True) -> None:
+    """Put the controls that act on the measured image in the state the shown view allows (\u00a76.4 rule 3): the cell tools
+    and the ON-threshold stepper are greyed, with the reason, while the view is a plane or a projection. A frame with no
+    label map keeps its own reason, which switching Show would not fix."""
+    look_only = is_look_only(ctx.state.image_view.z_view)
+    if not has_label_map:
+        set_cell_editing(ctx, False)
+    elif look_only:
+        set_cell_editing(ctx, False, EDIT_LOOK_ONLY)
+    else:
+        set_cell_editing(ctx, True)
+    apply_threshold_look_only(ctx)
+
+
+def couple_stage_to_z_view(ctx, view) -> None:
+    """Stage and Z are one decision (§6.4 rule 4): Corrected and Flat-field images exist only as measured, so a plane or a
+    projection reads the raw image. Leaving *As measured* forces the stage to ``raw`` and keeps the user's stage in
+    ``stage_before_look``; returning to it puts that stage back. The caller redraws; this changes the state only, and
+    drops the channel's brightness range as a change of stage does (the ranges differ between stages)."""
+    ri = ctx.state.review_image
+    before = ri.image_source
+    if is_look_only(view):
+        if ri.image_source != "raw":
+            if ri.stage_before_look is None:
+                ri.stage_before_look = ri.image_source
+            ri.image_source = "raw"
+    elif ri.stage_before_look is not None:
+        ri.image_source = ri.stage_before_look
+        ri.stage_before_look = None
+    if ri.image_source != before:
+        chan = str(ctx.state.channel.active_image_channel or "").lower()
+        ctx.state.image_view.lut_by_channel.pop(chan, None)
+
+
+def stage_word(ctx) -> str | None:
+    """The Stage's name when it is not the default, for the chip (``Raw``); ``None`` on the default (Corrected)."""
+    source = str(ctx.state.review_image.image_source)
+    return None if source == "corrected" else STAGE_NAMES.get(source)
 
 
 def _draw_without_label_map(ctx, status, well, fov_raw, tp_raw) -> None:
@@ -603,6 +679,22 @@ def _scan_shortfall_suffix(ctx) -> str:
     )
 
 
+def look_only_dash_mask(h: int, w: int):
+    """Where a look-only view's outlines are painted: the pixels on every other diagonal band, so an outline of any
+    direction is broken into dashes. The dash length is derived from the image size as the crop rectangle's is
+    (``_draw_crop_outline``), long enough never to subsample into a solid line at low zoom."""
+    t = max(2, int(round(min(h, w) / 200)))
+    dash = max(2 * t, int(round(min(h, w) / 25)))
+    yy, xx = _np.indices((h, w))
+    return ((yy + xx) // dash) % 2 == 0
+
+
+def binary_wanted(ctx) -> bool:
+    """Whether the binary threshold render is asked for *and* allowed: the switch is on and the view is the measured one.
+    The threshold is a gate set on the measured pixels (§6.4 rule 3)."""
+    return bool(ctx.state.review_image.binary_mask) and not is_look_only(ctx.state.image_view.z_view)
+
+
 def draw_review_image(
     ctx,
     fluor_arr,
@@ -668,8 +760,14 @@ def draw_review_image(
     # is a measurement. So the binary view is declined instead: the ordinary
     # intensity image is drawn and the status line says the threshold is
     # unmeasured, which nothing can mistake for a plate of negative cells.
-    threshold_unmeasured = bool(state.review_image.binary_mask) and above_by_nid is None
-    binary_mask_mode = bool(state.review_image.binary_mask) and not threshold_unmeasured
+    # While the view is a plane or a projection the threshold is not drawn at all, whatever the switch holds: a
+    # stale ``True`` would paint a map of numbers no gate was set on (``binary_wanted``).
+    threshold_unmeasured = binary_wanted(ctx) and above_by_nid is None
+    binary_mask_mode = binary_wanted(ctx) and not threshold_unmeasured
+    # A plane or a projection is a look at the image, not the one the outlines were measured on: they are dashed.
+    dash = look_only_dash_mask(h, w) if is_look_only(state.image_view.z_view) else None
+    if dash is not None:
+        boundary = boundary & dash
     sel_nid = _focused_nucleus_here(ctx)
 
     if binary_mask_mode:
@@ -728,7 +826,8 @@ def draw_review_image(
     # in either mode, which the branched version also had to get right twice.
     if sel_nid is not None:
         sel_color = _np.asarray(state.review_image.selected_color, dtype=_np.uint8)
-        rgb[focused_outline(boundary, center, int(sel_nid))] = sel_color
+        focus = focused_outline(boundary, center, int(sel_nid))
+        rgb[focus if dash is None else focus & dash] = sel_color
 
     _draw_crop_outline(ctx, rgb)
     ctx.runtime.review_image.base_rgb = _np.ascontiguousarray(rgb)

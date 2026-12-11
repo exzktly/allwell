@@ -24,6 +24,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pipeline import completeness
+from pipeline.zstack_record import (
+    HANDLING_WORDS, Z_SETTING_STAMP_KEY, setting_differs, setting_words, z_setting)
 from review.core.lazy import lazy
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
@@ -691,8 +693,7 @@ def run_parameters(ctx) -> list:
     return rows
 
 
-_Z_HANDLING_WORDS = {"max": "Max projection", "mean": "Mean projection", "best_focus": "Best-focus plane",
-                     "plane": "One plane"}
+_Z_HANDLING_WORDS = HANDLING_WORDS
 
 
 def _plane_numbers(indices) -> list[int] | None:
@@ -1027,6 +1028,43 @@ def wells_named_on_figures(ctx) -> int:
                if well_display_label_and_source(ctx, well)[1] != LABEL_FROM_TOKEN)
 
 
+def z_rescale_notice(ctx) -> dict | None:
+    """The next step that says what the user saved was set on another intensity scale, or ``None``.
+
+    The dataset's ``z`` block records the Z setting the output was last measured on; the stamp beside the saved gates and
+    thresholds (``cell_gating.z_setting_at_save``) records the one they were saved against. When it differs, and the
+    output holds stacks, what the user set is on other intensities than the plots now show. A focus cut the user set is
+    dropped when Review loads the dataset (``persistence.qc_params``), which leaves the earlier setting's words on
+    ``ctx.state.qc.focus_cut_reset_from`` for this session, and the notice says the cut was reset. A document saved before
+    the stamps existed has none, and is never told anything.
+    """
+    from pathlib import Path
+
+    from review.domain.gating_state import read_gating_params
+
+    dataset = ctx.state.dataset
+    z = (dataset.pipeline_info or {}).get("z")
+    block = None
+    if dataset.data_dir and isinstance(z, dict):
+        with swallow("reading the saved gates for the Z setting stamp"):
+            block = read_gating_params(Path(dataset.data_dir))
+    gates = isinstance(block, dict) and setting_differs(block.get(Z_SETTING_STAMP_KEY), z)
+    cut_was = getattr(getattr(ctx.state, "qc", None), "focus_cut_reset_from", None)
+    if not (gates or cut_was) or not isinstance(z, dict):
+        return None
+    now = setting_words(z_setting(block=z))
+    if gates:
+        was = setting_words(z_setting(block=block[Z_SETTING_STAMP_KEY]))
+        text = (f"Thresholds you set and gates were set when this output was measured on {was}; it is now measured on "
+                f"{now}. Check them.")
+    else:
+        was, text = cut_was, f"This output is now measured on {now}, not {cut_was}."
+    if cut_was:
+        text += " The focus cut you set was reset, so the default applies."
+    return {"severity": "warn", "lead": "Z setting changed.", "text": text,
+            "action": "gating" if gates else "qc", "label": "Check them" if gates else "Open QC"}
+
+
 def next_step(ctx) -> dict:
     """The one contextual action, chosen by what most needs doing.
 
@@ -1086,6 +1124,10 @@ def next_step(ctx) -> dict:
                          if run_ended_early(ctx) else
                          f"{unstarted} well(s) were staged and never processed."),
                 "action": "complete", "label": "Finish this run"}
+
+    rescaled = z_rescale_notice(ctx)
+    if rescaled is not None:
+        return rescaled
 
     work = {row["key"]: row["count"] for row in your_work(ctx)}
     # **Both rungs ask what the plate has, not which tab it was typed on.**

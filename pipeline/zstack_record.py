@@ -55,6 +55,177 @@ def page0_settings_key(opts: dict) -> str:
     return settings_key_for({**opts, **{k: None for k in Z_KEYS}})
 
 
+#: ``cell_gating``'s record of the values the auto-threshold pass wrote itself: ``{channel: {"value", "z_setting"}}``.
+#: A value in ``thresh_frac_on`` that equals its record is the pass's, and is estimated again when a run measures on
+#: another Z handling; one with no record, or one the user has edited since (so it no longer equals it), is the
+#: user's and is never touched. Review's writer drops a channel's record when the user changes its value.
+AUTO_THRESHOLD_KEY = "thresh_frac_on_auto"
+#: ``cell_gating``'s stamp of the Z setting (see :func:`z_setting`) of the output the user's gates and thresholds were
+#: last saved against, or that the pipeline found them against when a run changed the setting: Home says so when the
+#: output has since been measured on another.
+Z_SETTING_STAMP_KEY = "z_setting_at_save"
+#: The same stamp, beside ``qc_params.focus_min`` in Review's ``persistence.json``: Review's loader drops the focus cut
+#: when it no longer matches the output's ``z`` block. Only Review writes that document.
+FOCUS_CUT_STAMP_KEY = "focus_min_z_setting"
+
+
+def is_auto_value(value, record) -> bool:
+    """Whether *value* is still the number the auto-threshold pass wrote (*record* is its ``AUTO_THRESHOLD_KEY`` entry)."""
+    if not isinstance(record, dict) or isinstance(record.get("value"), bool):
+        return False
+    try:
+        return float(value) == float(record["value"])
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+#: The handling's name as a person reads it: the Analyze card's options, the Home receipt's *Measured on* row, and the
+#: sentences of the re-run warning (:func:`handling_changed`). ``None`` is a run that read page 0 of each stack.
+HANDLING_WORDS = {"max": "Max projection", "mean": "Mean projection", "best_focus": "Best-focus plane",
+                  "plane": "One plane"}
+PAGE0_WORDS = "Plane 1 (earlier version)"
+
+
+def handling_words(handling) -> str:
+    """*handling* (a ``--z_handling`` value, or ``None`` for a run that predates the choice) as a person reads it."""
+    if not handling:
+        return PAGE0_WORDS
+    return HANDLING_WORDS.get(str(handling), str(handling).replace("_", " "))
+
+
+def _int_or_none(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def z_setting(*, block: dict | None = None, opts: dict | None = None) -> dict:
+    """What decides which pixels a measurement is made on, from a ``z`` block or from a run's options.
+
+    ``{"handling", "plane_index", "range_index", "step_every"}``: the handling (``None`` for page 0), the plane (only
+    under *One plane*), the range as ``[first, last]`` indices or ``None``, and the stride (1 for every plane). A change
+    of any of the four moves the intensity scale, so the re-run warning compares all of them.
+    """
+    if block is not None:
+        handling, plane, span, step = (block.get("handling"), block.get("plane_index"), block.get("range_index"),
+                                       block.get("step_every"))
+    else:
+        o = opts or {}
+        handling, plane, span, step = o.get("z_handling"), o.get("z_plane_index"), o.get("z_range_index"), \
+            o.get("z_step_every")
+        if isinstance(span, str):
+            with swallow("reading the Z range of the run's options"):
+                span = parse_range(span)
+    handling = handling or None
+    span = [int(span[0]), int(span[1])] if isinstance(span, (list, tuple)) and len(span) == 2 else None
+    step = _int_or_none(step) or 1
+    return {"handling": handling, "plane_index": _int_or_none(plane) if handling == "plane" else None,
+            "range_index": span if handling else None, "step_every": step if handling else 1}
+
+
+def _ordinal(n: int) -> str:
+    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def setting_words(setting: dict) -> str:
+    """*setting* (:func:`z_setting`) as a person reads it: ``Max projection``, ``plane 2``, ``Max projection of planes 3
+    to 9``, ``Mean projection, every 2nd plane``."""
+    handling = setting.get("handling")
+    if handling == "plane" and setting.get("plane_index") is not None:
+        return f"plane {setting['plane_index'] + 1}"
+    words = handling_words(handling)
+    span = setting.get("range_index")
+    if span:
+        words += f" of planes {span[0] + 1} to {span[1] + 1}"
+    step = setting.get("step_every") or 1
+    if step > 1:
+        words += f", every {_ordinal(step)} plane"
+    return words
+
+
+def setting_differs(stamp, block: dict | None) -> bool:
+    """Whether a stamped Z setting is not the one the output's ``z`` block records now.
+
+    False when the block states no stacks (``planes_total`` of 1 or none: every handling reads the same pixels) or the
+    stamp is not a setting (a document written before it existed).
+    """
+    depth = _int_or_none((block or {}).get("planes_total"))
+    if not isinstance(stamp, dict) or not depth or depth <= 1:
+        return False
+    return z_setting(block=stamp) != z_setting(block=block)
+
+
+def read_prior_z_block(info_path) -> dict:
+    """:func:`read_z_block`, and for a sidecar that exists but holds no ``z`` block (written before Z handling was
+    recorded) ``{"handling": None, "no_z_block": True}``, which :func:`handling_changed` reads as page 0 when the input
+    holds stacks. A missing or unreadable sidecar carries no marker: nothing is known about what was measured."""
+    block = read_z_block(info_path)
+    with swallow(f"reading the sidecar {info_path}"):
+        info = json.loads(Path(info_path).read_text())
+        if isinstance(info, dict):
+            if block.get("handling") is None and len(block) == 1 and not isinstance(info.get("z"), dict):
+                block["no_z_block"] = True
+            if isinstance(info.get("z_previous"), dict):        # the setting before the last change, carried
+                block["z_previous"] = info["z_previous"]
+    return block
+
+
+def handling_changed(prior_block: dict | None, current_opts: dict | None, *, input_depth: int | None = None) -> str | None:
+    """The earlier output's Z setting in words, when a run with *current_opts* would measure on another; else ``None``.
+
+    *prior_block* is the output folder's ``z`` block (:func:`read_prior_z_block`) and *current_opts* the run's options.
+    The intensity scale moves with the handling, the plane under *One plane*, the range and the stride (maximum, mean
+    and a single plane give different intensities for the same cell), so thresholds, gates and the focus cut set on the
+    earlier output are on another scale. Nothing is said for an output that holds no stacks: its block states
+    ``planes_total`` of 1, or none, and for a sidecar with no ``z`` block *input_depth* (the planes of the input the run
+    reads) decides, the earlier output being taken to have read page 0.
+    """
+    block = prior_block if isinstance(prior_block, dict) else {}
+    depth = _int_or_none(block.get("planes_total"))
+    if depth is None and block.get("no_z_block"):
+        depth = input_depth
+    if not depth or depth <= 1:
+        return None
+    prior = z_setting(block=block)
+    return None if prior == z_setting(opts=current_opts) else setting_words(prior)
+
+
+def rescale_sentence(prior_words: str, *, auto_thresholds: bool = True, focus_cut: bool = True) -> str:
+    """The pre-flight sentence that says the saved settings were made on another intensity scale (§8a Q45).
+
+    A clause that does not apply is left out: the automatic thresholds are estimated again only when the run's
+    auto-threshold is on, and the focus cut is reset only when one is set.
+    """
+    out = (f"This output was measured on {prior_words}. Thresholds you set and gates were set on those intensities; "
+           "check them after this run.")
+    if auto_thresholds and focus_cut:
+        return out + " Automatic thresholds are estimated again and the focus cut is reset."
+    if auto_thresholds:
+        return out + " Automatic thresholds are estimated again."
+    if focus_cut:
+        return out + " The focus cut is reset."
+    return out
+
+
+def focus_cut_override_set(output_dir) -> bool:
+    """Whether Review's ``persistence.json`` in *output_dir* holds a focus cut the user set (read only)."""
+    found = False
+    with swallow(f"reading the focus cut of {output_dir}"):
+        doc = json.loads((Path(output_dir) / "persistence.json").read_text(encoding="utf-8"))
+        section = doc.get("qc_params") if isinstance(doc, dict) else None
+        found = isinstance(section, dict) and section.get("focus_min") is not None
+    return found
+
+
+def has_user_gating(cell_gating: dict | None) -> bool:
+    """Whether a ``cell_gating`` block holds a value the user set: a gate, a count cut, a drawn gate, or an ON threshold
+    that is not still the automatic pass's own."""
+    cg = cell_gating if isinstance(cell_gating, dict) else {}
+    if cg.get("fluor_gates") or cg.get("thresh_count_on") or cg.get("scatter_gates"):
+        return True
+    records = cg.get(AUTO_THRESHOLD_KEY) if isinstance(cg.get(AUTO_THRESHOLD_KEY), dict) else {}
+    return any(not is_auto_value(v, records.get(ch)) for ch, v in (cg.get("thresh_frac_on") or {}).items())
+
+
 def read_z_block(info_path) -> dict:
     """The sidecar's ``z`` block, or ``{"handling": None}`` when it is absent or unreadable (a dataset written before
     Z handling existed)."""
@@ -182,7 +353,8 @@ def recorded_depth(info: dict) -> int | None:
 
 
 def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: dict | None = None,
-                  planes_total: int | None = None, z_step_um: float | None = None, fallbacks=()) -> None:
+                  planes_total: int | None = None, z_step_um: float | None = None, fallbacks=(),
+                  prior_block: dict | None = None) -> None:
     """Write this run's ``z`` block into the sidecar (:func:`z_block_for_run`), and keep ``page0_wells`` right.
 
     ``planes_total`` is the deepest ``z_planes`` among the sidecar's field records (:func:`recorded_depth`; the
@@ -197,6 +369,12 @@ def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: d
     is rewritten at the start of the run, which drops the block. Nothing is written for a run with no handling, no
     page-0 well to carry and no stack on its input (*planes_total* of 1 or unknown), so a 2-D run's sidecar is
     unchanged; a run with no handling on a stack input writes the depth and ``handling: null``, which says what it did.
+
+    *prior_block* is the earlier ``z`` block (:func:`read_prior_z_block`, read before the rewrite). When this run's Z
+    setting differs from it, the earlier setting is recorded beside the block as the sidecar's ``z_previous`` (and
+    carried by a later run on the same setting), which is how Review knows a focus cut it saved before stamps existed was
+    set on another setting; and when the sidecar's ``cell_gating`` holds values the user set but no stamp, it is
+    stamped there too (:data:`Z_SETTING_STAMP_KEY`), so Home can say they were set on another one.
     """
     path = Path(info_path)
     handling = opts.get("z_handling")
@@ -211,8 +389,21 @@ def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: d
     carried = set(_wells_of(prior_page0)) - set(_wells_of(measured))
     listed = sorted(set(_wells_of(z.get("page0_wells"))) | carried | set(keep))
     planes_total = recorded_depth(info) or planes_total
-    if handling is None and not listed and "page0_wells" not in z and (planes_total or 1) <= 1:
+    stamp = None
+    cg = info.get("cell_gating")
+    previous = None
+    if handling_changed(prior_block, opts, input_depth=planes_total):
+        previous = z_setting(block=prior_block)
+        if has_user_gating(cg) and Z_SETTING_STAMP_KEY not in cg:
+            stamp = previous
+    elif isinstance((prior_block or {}).get("z_previous"), dict):
+        previous = prior_block["z_previous"]
+    if previous is None and handling is None and not listed and "page0_wells" not in z and (planes_total or 1) <= 1:
         return
+    if stamp is not None:
+        cg[Z_SETTING_STAMP_KEY] = stamp
+    if previous is not None:
+        info["z_previous"] = previous
     info["z"] = {**z_block_for_run(opts, planes_total=planes_total, z_step_um=z_step_um, fallbacks=fallbacks),
                  "page0_wells": listed}
     with swallow(f"writing the z block into {path}"):

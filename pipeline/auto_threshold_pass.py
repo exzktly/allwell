@@ -27,7 +27,16 @@ from pathlib import Path
 from pipeline.auto_threshold import estimate_thresholds_from_outputs, no_threshold_reason
 from pipeline.threshold_optimize import estimate_thresholds_from_controls
 from pipeline.zstack import ZSpec
+from pipeline.zstack_record import (
+    AUTO_THRESHOLD_KEY, Z_KEYS, is_auto_value, setting_words, z_setting)
 from util.json_write import write_json_atomic
+
+
+def _estimated_on(record: dict) -> dict:
+    """The Z setting an automatic value's record says it was estimated on (a record written with only a ``z_handling`` names
+    only the handling)."""
+    return z_setting(block=record["z_setting"]) if isinstance(record.get("z_setting"), dict) \
+        else z_setting(opts={"z_handling": record.get("z_handling")})
 
 
 def _sidecar_path(output_dir: Path) -> Path | None:
@@ -42,9 +51,17 @@ def _apply_thresholds_to_pipeline_info(
     output_dir: Path,
     thresholds: dict[str, float],
     log: logging.Logger,
+    z_handling: str | None = None,
+    z_options: dict | None = None,
 ) -> dict[str, float]:
     """Merge ``thresholds`` into ``output_dir/pipeline_info.json`` under
     ``cell_gating.thresh_frac_on``. User-set values are preserved.
+
+    Each value written is recorded in ``cell_gating.thresh_frac_on_auto`` with the whole Z setting it was estimated on
+    (``z_setting``: handling, plane, range, stride) built from *z_options* (the run's four Z
+    options). A value this pass wrote earlier (still equal to its record) on another setting is replaced, because it was
+    measured on other intensities; under the same setting it is kept, so it does not drift from run to run. A value
+    with no record, or one that no longer equals it, is the user's.
     """
     if not thresholds:
         return {}
@@ -66,14 +83,33 @@ def _apply_thresholds_to_pipeline_info(
 
     cell_gating = dict(existing.get("cell_gating") or {})
     tfo = dict(cell_gating.get("thresh_frac_on") or {})
+    auto = {ch: dict(rec) for ch, rec in (cell_gating.get(AUTO_THRESHOLD_KEY) or {}).items() if isinstance(rec, dict)}
+    now = z_setting(opts=z_options if z_options is not None else {"z_handling": z_handling})
     written: dict[str, float] = {}
+    replaced: list[str] = []
+    recorded = False
     for ch, thr in thresholds.items():
-        if ch in tfo:  # never overwrite a user-set value
-            continue
+        if ch in tfo:
+            record = auto.get(ch)
+            if not is_auto_value(tfo[ch], record) or _estimated_on(record) == now:
+                continue                # the user's value, or this pass's own on the same setting
+            replaced.append(f"{ch.upper()} (estimated on {setting_words(_estimated_on(record))})")
+        unchanged = ch in tfo and float(tfo[ch]) == float(thr)
         tfo[ch] = float(thr)
-        written[ch] = float(thr)
-    if not written:
+        auto[ch] = {"value": float(thr), "z_setting": now}
+        recorded = True
+        if not unchanged:
+            written[ch] = float(thr)
+    if replaced:
+        log.info("Auto-threshold: estimated again on %s for %s.", setting_words(now), ", ".join(replaced))
+    for ch, record in auto.items():
+        if (ch not in thresholds and ch in tfo and is_auto_value(tfo[ch], record)
+                and _estimated_on(record) != now):
+            log.warning("Auto-threshold: %s keeps the value estimated on %s, because no new estimate was made on %s.",
+                        ch.upper(), setting_words(_estimated_on(record)), setting_words(now))
+    if not recorded:
         return {}
+    cell_gating[AUTO_THRESHOLD_KEY] = auto
     cell_gating["thresh_frac_on"] = tfo
     existing["cell_gating"] = cell_gating
     try:
@@ -172,7 +208,9 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
         estimated = sorted(thresholds)
         for tok in seg_tokens:
             thresholds[tok] = 0.0
-        written = _apply_thresholds_to_pipeline_info(output_dir, thresholds, log)
+        written = _apply_thresholds_to_pipeline_info(output_dir, thresholds, log,
+                                                     z_handling=getattr(args, "z_handling", None) or None,
+                                                     z_options={k: getattr(args, k, None) for k in Z_KEYS})
         # Estimating nothing for every readout channel is a failure, and it has
         # to be reported on its own terms rather than as part of the
         # what-got-written summary: the segmentation channel's unconditional

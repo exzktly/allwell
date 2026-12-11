@@ -4529,11 +4529,25 @@ dataset.
 Read the schema + channel tokens + FOVs + timepoints the dataset was built with.
 It is read-only — it reports what the run recorded, not something you set here.
 
-When a run met multi-plane (Z-stack) images and was given no way to treat them, it measured
-plane 1 of each and ignored the rest. The run log says so, one warning per well (for example
-*Well C01: 2 images hold 3 Z-planes each; this run measured plane 1 of each and ignored the
-rest.*), and the **Acquisition** section here gains a **Measured on** row, *plane 1 (earlier
-version)*, naming those wells. A plate of single-plane images has neither.
+The **Acquisition** section ends with the Z rows. Each reads *not recorded* where the run's files do not say; a
+dataset written before the Z handling existed reads *not recorded* on every one, and a row never reads 1 for a value
+nobody recorded.
+
+- **Z planes**: how many planes each image of the run held.
+- **Measured on**: what the run measured. *Max projection*, *Mean projection* or *Best-focus plane* (each field's
+  own sharpest plane); *Plane 6* for a run given one plane (the number you read, counting from 1); *Whole volume
+  (3-D)*. *Plane 1 (earlier version)* is a run made before there was a choice, which measured plane 1 of each stack and
+  ignored the rest; the run log says so, one warning per well (for example *Well C01: 2 images hold 3 Z-planes each;
+  this run measured plane 1 of each and ignored the rest.*). *max projection at import (11 planes)* is a dataset
+  whose stacks were collapsed when it was converted, so the run saw one plane per image.
+- **Planes used**: the planes the run considered, as plane numbers: *3, 5, 7, 9 of 11* for a range with every second
+  plane, *all 11* for every plane. Numbers are the acquisition's, never counted again from 1 after a stride.
+- **Z step**: the distance between planes, such as *0.5 µm*, from the run's record or, when it recorded none, the
+  dataset's acquisition record.
+- **Nanowells located on**: *each tile's best-focus phase plane*, shown only for a nanowell run that located its
+  wells that way. A folder located before the rule was recorded shows no such row.
+
+A plate of single-plane images has no Z block, so its rows read *not recorded*.
 
 #### QC Triage
 

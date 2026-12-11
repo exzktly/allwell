@@ -1,0 +1,159 @@
+"""Home > Pipeline info names what a run did to Z (Z_STACK_TRACKER row R12).
+
+``pipeline_info_z_rows`` is driven with the blocks the run's own writer makes (``z_block_for_run``, so the fixture
+carries every key a real sidecar does), and the tree is built through the real ``build_pipeline_info_subtab``.
+"""
+
+from __future__ import annotations
+
+import json
+import types
+
+import pytest
+
+from pipeline.zstack_record import z_block_for_run
+from review.domain.z_view import pipeline_info_z_rows
+from ui.text_roles import NOT_RECORDED
+
+
+def _block(handling=None, *, total=11, step=None, rng=None, every=None, plane=None, page0=()):
+    block = z_block_for_run({"z_handling": handling, "z_range_index": rng, "z_step_every": every,
+                             "z_plane_index": plane}, planes_total=total, z_step_um=step)
+    block["page0_wells"] = list(page0)
+    return block
+
+
+def _record(z_import, z_planes=11, step=None):
+    from util.acquisition_record import new_record, new_timepoint
+
+    record = new_record()
+    record["timepoints"]["0h"] = {**new_timepoint(), "z_import": z_import, "z_planes": z_planes, "z_step_um": step}
+    record["tiles"] = [{"well": "A01", "field": "F001", "timepoint": "0h", "mosaic_xy_px": [0, 0],
+                        "stage_xy_um": [0.0, 0.0]}]
+    return record
+
+
+def _values(rows):
+    return dict(rows)
+
+
+@pytest.mark.parametrize("case, block, record, expected", [
+    # Planes 3, 5, 7, 9 of 11 (indices 2, 4, 6, 8): the stride case. Numbers, never the stored indices.
+    ("stride", _block("max", rng="2:8", every=2), None,
+     {"Z planes": 11, "Measured on": "Max projection", "Planes used": "3, 5, 7, 9 of 11", "Z step": None}),
+    ("every plane", _block("mean"), None,
+     {"Z planes": 11, "Measured on": "Mean projection", "Planes used": "all 11", "Z step": None}),
+    ("best focus", _block("best_focus", rng="0:4"), None,
+     {"Z planes": 11, "Measured on": "Best-focus plane", "Planes used": "1, 2, 3, 4, 5 of 11", "Z step": None}),
+    # Index 5 is plane 6 as a person reads it.
+    ("one plane", _block("plane", plane=5), None,
+     {"Z planes": 11, "Measured on": "Plane 6", "Planes used": "6 of 11", "Z step": None}),
+    ("with a step", _block("max", step=0.5), None,
+     {"Z planes": 11, "Measured on": "Max projection", "Planes used": "all 11", "Z step": "0.5 µm"}),
+    # The run recorded no step; the acquisition record's is shown rather than "not recorded".
+    ("step from the acquisition", _block("max"), _record("kept", step=0.25),
+     {"Z planes": 11, "Measured on": "Max projection", "Planes used": "all 11", "Z step": "0.25 µm"}),
+    # Stacks the converter collapsed: the run saw 2-D images, so it has no block; the acquisition record says why.
+    ("import projection", None, _record("max_projection"),
+     {"Z planes": None, "Measured on": "max projection at import (11 planes)", "Planes used": None, "Z step": None}),
+    # A dataset written before the block existed: nothing recorded, and above all never "1".
+    ("legacy", None, None,
+     {"Z planes": None, "Measured on": None, "Planes used": None, "Z step": None}),
+    ("legacy with its handling None", {"handling": None}, None,
+     {"Z planes": None, "Measured on": None, "Planes used": None, "Z step": None}),
+    # Every well was kept at page 0 by an earlier version.
+    ("page 0", _block(None, total=3, page0=["C01", "C02"]), None,
+     {"Z planes": 3, "Measured on": "Plane 1 (earlier version)", "Planes used": None, "Z step": None}),
+])
+def test_z_rows(case, block, record, expected):
+    rows = pipeline_info_z_rows(block, record)
+    assert [name for name, _ in rows] == ["Z planes", "Measured on", "Planes used", "Z step"]
+    assert _values(rows) == expected
+
+
+def test_import_projection_is_read_from_the_timepoint_not_the_top_level():
+    # The record holds z_import per timepoint; a key at the top level is not where the converter writes it.
+    top_level = {"z_import": "max_projection", "z_planes": 11, "timepoints": {}}
+    assert _values(pipeline_info_z_rows(None, top_level))["Measured on"] is None
+
+
+def test_located_on_row_only_with_the_rule():
+    from pipeline.nanowell_tiles import GEOMETRY_IMAGE_KEY, GEOMETRY_PAGE0, GEOMETRY_PHASE_BEST_FOCUS
+
+    block = _block("max")
+    rule = {GEOMETRY_IMAGE_KEY: GEOMETRY_PHASE_BEST_FOCUS}
+    names = lambda grids: [n for n, _ in pipeline_info_z_rows(block, None, grids)]          # noqa: E731
+    assert names([{"status": "ok"}, rule]) == ["Z planes", "Measured on", "Planes used", "Z step",
+                                              "Nanowells located on"]
+    assert _values(pipeline_info_z_rows(block, None, [rule]))["Nanowells located on"] == \
+        "each tile's best-focus phase plane"
+    # A block with no rule key (a folder made before the rule was recorded), the page-0 rule, and no grids at all.
+    assert "Nanowells located on" not in names([{"status": "ok"}])
+    assert "Nanowells located on" not in names([{GEOMETRY_IMAGE_KEY: GEOMETRY_PAGE0}])
+    assert "Nanowells located on" not in names(None)
+
+
+def _stub_ctx(data_dir):
+    ctx = types.SimpleNamespace()
+    ctx.state = types.SimpleNamespace(dataset=types.SimpleNamespace(data_dir=data_dir, pipeline_info={}))
+    reg: dict = {}
+
+    def _register(name, widget):
+        reg[name] = widget
+        setattr(ctx, name, widget)
+        return widget
+
+    ctx.widgets = types.SimpleNamespace(register=_register, get_or_none=reg.get)
+    ctx.runtime = types.SimpleNamespace(pipeline_info=types.SimpleNamespace())
+    return ctx
+
+
+def _acquisition_items(ctx):
+    tree = ctx._pipeline_info_tree
+    node = next(tree.topLevelItem(i) for i in range(tree.topLevelItemCount()) if tree.topLevelItem(i).text(0) == "Acquisition")
+    return {node.child(i).text(0): node.child(i) for i in range(node.childCount())}
+
+
+def _build(tmp_path):
+    from PySide6.QtWidgets import QWidget
+    from review.features.home.pipeline_info.tab_view import build_pipeline_info_subtab
+
+    ctx = _stub_ctx(tmp_path / "out")
+    host = QWidget()
+    build_pipeline_info_subtab(ctx, host)
+    return ctx, host
+
+
+def test_the_tree_shows_not_recorded_for_a_legacy_dataset(qapp, tmp_path):
+    from tests._page_datasets import image_plate
+    from PySide6.QtGui import QColor
+    from ui import theme
+    from ui.text_roles import UNSET_INK
+
+    image_plate(tmp_path)          # two wells, 2-D, a sidecar with no z block
+    ctx, _host = _build(tmp_path)
+    items = _acquisition_items(ctx)
+    for name in ("Z planes", "Measured on", "Planes used", "Z step"):
+        assert items[name].text(1) == NOT_RECORDED, name
+        assert items[name].foreground(1).color() == QColor(getattr(theme.Colors, UNSET_INK)), name
+
+
+def test_the_tree_reads_the_run_the_acquisition_record_and_the_grids(qapp, tmp_path):
+    from tests._page_datasets import image_plate
+    from pipeline.nanowell_tiles import GEOMETRY_IMAGE_KEY, GEOMETRY_PHASE_BEST_FOCUS
+
+    image_plate(tmp_path)
+    out = tmp_path / "out"
+    info = json.loads((out / "pipeline_info.json").read_text())
+    info["z"] = _block("max", rng="2:8", every=2)
+    (out / "pipeline_info.json").write_text(json.dumps(info))
+    (tmp_path / "in" / "acquisition.json").write_text(json.dumps(_record("kept", step=0.5)))
+    (out / "nanowells").mkdir()
+    (out / "nanowells" / "A01_grid.json").write_text(json.dumps(
+        {"timepoints": {"0h": {GEOMETRY_IMAGE_KEY: GEOMETRY_PHASE_BEST_FOCUS}}}))
+    ctx, _host = _build(tmp_path)
+    shown = {name: item.text(1) for name, item in _acquisition_items(ctx).items()}
+    assert {k: shown[k] for k in ("Z planes", "Measured on", "Planes used", "Z step", "Nanowells located on")} == {
+        "Z planes": "11", "Measured on": "Max projection", "Planes used": "3, 5, 7, 9 of 11", "Z step": "0.5 µm",
+        "Nanowells located on": "each tile's best-focus phase plane"}
+

@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 from tifffile import imwrite
 
+from ui.text_roles import NOT_RECORDED
 from tests._pipeline_plate import SCHEMA, run_main, stubbed_segmenter  # noqa: F401 (fixture)
 
 pytest.importorskip("PySide6")
@@ -150,8 +151,8 @@ def _rows(tree):
 
 
 @pytest.mark.parametrize("wells, expected", [
-    (["C01", "C02"], [("Measured on", "plane 1 (earlier version) — wells C01, C02")]),
-    ([], []),
+    (["C01", "C02"], "Plane 1 (earlier version)"),
+    ([], NOT_RECORDED),
 ])
 def test_pipeline_info_shows_measured_on(qapp, tmp_path, wells, expected):
     from PySide6.QtWidgets import QWidget
@@ -163,7 +164,7 @@ def test_pipeline_info_shows_measured_on(qapp, tmp_path, wells, expected):
     host = QWidget()
     build_pipeline_info_subtab(ctx, host)
     # Only the curated Acquisition section: the raw dump below it lists the key by its own name.
-    assert [r for r in _rows(ctx._pipeline_info_tree) if r[0] == "Measured on"] == expected
+    assert [r for r in _rows(ctx._pipeline_info_tree) if r[0] == "Measured on"] == [("Measured on", expected)]
 
 
 def test_a_well_that_failed_before_its_report_does_not_leave_its_count_to_the_next(

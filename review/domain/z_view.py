@@ -362,3 +362,72 @@ def rest_handling_words(z_block: dict | None) -> str:
     """What the dataset's other wells were measured on, lower-cased for the middle of a sentence (``max projection``)."""
     from pipeline.zstack_record import setting_words, z_setting
     return setting_words(z_setting(block=z_block or {})).lower()
+
+
+# ── Home ▸ Pipeline info: the Z rows ──────────────────────────────────────────────────────────────────────────────
+#: What the Pipeline info row ``Nanowells located on`` says when the grid record carries the phase best-focus rule.
+LOCATED_ON_WORDS = "each tile's best-focus phase plane"
+
+
+def _planes_used(block: dict, handling: str | None) -> str | None:
+    """``3, 5, 7, 9 of 11`` (plane numbers, never the 0-based indices the record stores), ``all 11`` when every plane,
+    ``None`` when the run took no handling or the block records no planes."""
+    indices = block.get("plane_indices")
+    if handling is None or not indices:
+        return None
+    planes = sorted(int(i) for i in indices)
+    total = block.get("planes_total")
+    total = int(total) if total else None
+    if total is not None and planes == list(range(total)):
+        return f"all {total}"
+    shown = ", ".join(str(_number(i)) for i in planes)
+    return f"{shown} of {total}" if total else shown
+
+
+def _measured_on_row(block: dict, handling: str | None, import_state: dict) -> str | None:
+    """The Pipeline info row ``Measured on``: the handling in the Analyze card's words, ``Plane 6`` for a ``plane`` run,
+    ``Plane 1 (earlier version)`` for a run that read page 0 of each stack, ``max projection at import (11 planes)`` for
+    stacks the converter collapsed, and ``None`` (not recorded) otherwise."""
+    from pipeline.zstack_record import PAGE0_WORDS, handling_words
+    if handling is None:
+        if block.get("page0_wells"):
+            return PAGE0_WORDS
+        if import_state.get("z_import") == "max_projection":
+            depth = import_state.get("z_planes")
+            return "max projection at import" + (f" ({int(depth)} planes)" if depth else "")
+        return None
+    if handling == "volume":
+        return "Whole volume (3-D)"
+    if handling == "plane" and block.get("plane_index") is not None:
+        return f"Plane {_number(block['plane_index'])}"
+    return handling_words(handling)
+
+
+def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=None) -> list[tuple[str, object]]:
+    """The Z rows of Home's Pipeline info, ``(name, value)``, a ``None`` value being ``not recorded``.
+
+    ``Z planes``, ``Measured on``, ``Planes used`` and ``Z step`` always; ``Nanowells located on`` only when a grid block
+    carries the rule that locates each tile on its phase best-focus plane. *z_block* is ``pipeline_info["z"]`` (``None``
+    for a dataset written before the block existed, which reads ``Z planes: not recorded`` and never ``1``);
+    *acquisition* is the dataset's acquisition record (the import's ``z_import`` and ``z_planes`` are per timepoint
+    there); *grids* is an iterable of the nanowell grid records' timepoint blocks, read only until one carries the rule.
+    """
+    block = z_block if isinstance(z_block, dict) else {}
+    handling = block.get("handling")
+    from util.acquisition_record import dataset_z
+    imported = dataset_z(acquisition)
+    total = block.get("planes_total")
+    step = block.get("z_step_um")
+    if step is None:
+        step = imported.get("z_step_um")        # a dataset whose run recorded no step still has the acquisition's
+    rows: list[tuple[str, object]] = [
+        ("Z planes", int(total) if total else None),
+        ("Measured on", _measured_on_row(block, handling, imported)),
+        ("Planes used", _planes_used(block, handling)),
+        ("Z step", None if step is None else f"{float(step):g} µm"),
+    ]
+    if grids is not None:
+        from pipeline.nanowell_tiles import GEOMETRY_IMAGE_KEY, GEOMETRY_PHASE_BEST_FOCUS
+        if any(isinstance(g, dict) and g.get(GEOMETRY_IMAGE_KEY) == GEOMETRY_PHASE_BEST_FOCUS for g in grids):
+            rows.append(("Nanowells located on", LOCATED_ON_WORDS))
+    return rows

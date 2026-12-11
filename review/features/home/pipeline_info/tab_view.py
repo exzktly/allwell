@@ -75,6 +75,32 @@ def _raw_pipeline_info(ctx) -> dict:
     return dict(getattr(ds, "pipeline_info", {}) or {}) if ds is not None else {}
 
 
+def _acquisition_record(ctx) -> dict | None:
+    """The dataset's acquisition record (the Z import's ``z_import`` and ``z_planes`` live in its timepoints), or ``None``."""
+    data_dir = getattr(getattr(ctx.state, "dataset", None), "data_dir", None)
+    if not data_dir:
+        return None
+    from review.domain.acquisition_time import read_acquisition_record
+    return read_acquisition_record(data_dir)[0]
+
+
+def _grid_blocks(ctx):
+    """Each timepoint block of the run's nanowell grid records (``nanowells/<well>_grid.json``), one file at a time so a
+    reader that stops at the first match reads one file. Nothing when the folder or a file is absent or unreadable."""
+    data_dir = getattr(getattr(ctx.state, "dataset", None), "data_dir", None)
+    if not data_dir:
+        return
+    from review.domain.viewer_state import resolve_pipeline_info_path
+    folder = resolve_pipeline_info_path(Path(data_dir)).parent / "nanowells"
+    for path in sorted(folder.glob("*_grid.json")):
+        try:
+            blocks = json.loads(path.read_text(encoding="utf-8")).get("timepoints")
+        except (OSError, ValueError, AttributeError):
+            continue          # an unreadable record is the Nanowells page's to report; this row is simply absent
+        if isinstance(blocks, dict):
+            yield from blocks.values()
+
+
 # A value the run's record does not hold says so in the design language's words for it, ``not recorded``, in the
 # disabled ink: a dash read as a value of its own, and a pair of unset bounds printed the literal "None, None".
 # Not "not set" (#1385 review row F11e): nobody was asked for these; the pipeline did not write them.
@@ -164,12 +190,9 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
             ("Filename schema", info.get("schema") or info.get("schema_fields")),
             ("Separator", info.get("separator")),
         ]
-        z_block = info.get("z")
-        page0_wells = z_block.get("page0_wells") if isinstance(z_block, dict) else None
-        if page0_wells:
-            # A run that gave no Z handling measured plane 1 of each multi-plane image (Z_STACK_TRACKER §8 Q5).
-            acquisition_rows.append(
-                ("Measured on", "plane 1 (earlier version) — wells " + ", ".join(str(w) for w in page0_wells)))
+        # The Z rows join Acquisition (§6.3 names them "Pipeline info rows", not a section of their own).
+        from review.domain.z_view import pipeline_info_z_rows
+        acquisition_rows.extend(pipeline_info_z_rows(info.get("z"), _acquisition_record(ctx), _grid_blocks(ctx)))
         section("Acquisition", acquisition_rows)
         section("Channels", [
             ("Nuclear", info.get("nuclear_token")),

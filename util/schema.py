@@ -27,7 +27,7 @@ from __future__ import annotations
 # The field names a schema token may take. Anything else parses to "ignore",
 # which is what keeps an older schema string forward-compatible when a new
 # field name is added later.
-SCHEMA_FIELDS = ("experiment", "channel", "well", "fov", "timepoint", "ignore")
+SCHEMA_FIELDS = ("experiment", "channel", "well", "fov", "timepoint", "z", "ignore")
 
 DEFAULT_SCHEMA = "experiment:channel:well:fov:timepoint"
 DEFAULT_SEP = "_"
@@ -70,6 +70,8 @@ def validate_schema(schema: list[str],
     not use.
     """
     errors: list[str] = []
+    if schema.count("z") > 1:
+        errors.append(f'"z" may appear at most once in the schema (found {schema.count("z")}).')
     for field in required:
         count = schema.count(field)
         if count != 1:

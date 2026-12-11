@@ -12,8 +12,10 @@ __all__ = ["schema_index_block"]
 def schema_index_block(filename_schema: str) -> dict:
     """``schema_fields`` and the four ``*_index`` entries for a ``:``-separated *filename_schema*."""
     fields = [f.strip() for f in filename_schema.split(":")]
+    names = [("well", "well"), ("channel", "channel"), ("fov", "fov"), ("tp", "timepoint")]
+    if "z" in fields:
+        names.append(("z", "z"))    # only a schema that names z gains the entry, so every other sidecar is unchanged
     return {
         "schema_fields": fields,
-        **{f"{name}_index": fields.index(token) if token in fields else -1
-           for name, token in (("well", "well"), ("channel", "channel"), ("fov", "fov"), ("tp", "timepoint"))},
+        **{f"{name}_index": fields.index(token) if token in fields else -1 for name, token in names},
     }

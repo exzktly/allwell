@@ -1155,20 +1155,24 @@ the button, the separator box, the dropdowns and the schema string all start at
 one left edge.
 
 When a filename position holds Z-plane tokens (`z00`, `z01`, ... or `z1`, `z2`, ...), the guess never offers
-it as the channel, leaves it as `ignore`, and the detection sentence says so: `Position 5 reads as a Z-plane
+it as the channel, labels it `z`, and the detection sentence says so: `Position 5 reads as a Z-plane
 (z00 to z10), not a channel.`
 
 The Datasets pane's [Zip Loose Folder](#zip-loose-folder) tool asks for the
 schema with this same control, since the archives it builds are what Analyze
 reads next.
 
-Recognised field names: `experiment`, `channel`, `well`, `fov`, `timepoint`,
+Recognised field names: `experiment`, `channel`, `well`, `fov`, `timepoint`, `z`,
 `ignore`.
 
 - `channel` and `well` are **required** and must appear exactly once.
 - `fov` is optional — single-FOV acquisitions work fine without it.
 - `ignore` consumes a token without using it (e.g. an experiment-version
   prefix).
+- `z` marks a position that numbers the Z-planes of one image (`z00`, `z01`, ...). It may appear at most once,
+  and it is **Z plane** in the Position dropdowns. A run refuses per-plane files: stack them first with
+  Datasets → Zip loose folder. The picker offers five positions; a sixth position for `z` is typed into the
+  `Schema string` field. `z` never becomes a column of the results.
 
 The well token is normalised: `A1` and `A01` mean the same well.
 
@@ -12871,6 +12875,8 @@ recognised field names and worked examples.
 
 `pipeline_info.json` records the schema you ran the pipeline with, so the
 viewer doesn't need you to re-enter it.
+
+A schema that names `z` also records `z_index`; every other schema's record is unchanged.
 
 **A lower-case `f` followed by digits is read as a field, never as row F.** When
 Review has to find a well's images in a folder whose filenames it cannot parse

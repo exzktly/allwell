@@ -50,7 +50,7 @@ def test_a_z_slot_is_never_the_channel(case):
         return
     assert guess.z_slot == z_pos
     assert guess.fields[chan_pos] == "channel"
-    assert guess.fields[z_pos] == "ignore"
+    assert guess.fields[z_pos] == "z"
     assert guess.channels == list(channels)
 
 

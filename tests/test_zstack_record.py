@@ -176,7 +176,7 @@ def test_planes_total_is_the_deepest_field_when_the_first_image_is_flat(tmp_path
 
 
 def test_the_step_reader_reads_equal_steps_and_refuses_a_disagreement(tmp_path):
-    from util.acquisition_record import RECORD_FILENAME, new_record, new_timepoint, write_record
+    from util.acquisition_record import new_record, new_timepoint, write_record
 
     def _write(steps):
         folder = tmp_path / f"p{'-'.join(map(str, steps))}"

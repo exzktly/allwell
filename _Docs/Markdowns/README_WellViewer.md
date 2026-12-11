@@ -8722,6 +8722,26 @@ as the red round the other cells, whenever its field is on screen, and the
 Scatter plot rings its point. If the field opens but the cell is not in its
 segmentation, the status line says so. Opening another dataset clears it.
 
+**The Z bar.** When the dataset holds Z stacks, a bar sits on its own row directly under the image, above the tool row:
+**‹ ›** step buttons, a number readout and a slider, one position for each plane of the field on screen. Press **.** for the next
+plane and **,** for the previous one (click the image first so it has the keys), or hold **Shift** and scroll over the image
+(the plain wheel still zooms). The ends stop; nothing wraps. The bar opens on **As measured**, the image the run measured, and
+says so in a chip over the corner of the image (`As measured · max of 11 planes`, `Plane 3 of 5 · measured on plane 2`, and
+`Raw · plane 3 of 5 · measured on plane 2` once Stage is not Corrected). On a phone, **Show** (As measured, a plane, Max
+projection, Mean projection) is in the Controls sheet; at the desk it is the bar's own list. The phone's Show is greyed with
+the bar's reason where the bar is, and a dataset with no stacks shows no bar, no chip and no Show, and its image is
+unchanged.
+
+Anything other than As measured is a look at the raw input, not what was measured, so Segmentation says so everywhere:
+outlines are drawn dashed, the binary render is off, the ON threshold stepper is greyed, **Delete cell**, **Crop cells** and
+**Edit** are greyed, and **Stage** is forced to Raw (your own Stage comes back when you return to As measured). Each greyed
+control carries its reason as a tooltip. The cell values in the hover read `measured: …` because they belong to the measured
+image, while the pixel value is the one on screen. The first time a field's planes are read the bar says `Loading planes…`; the
+neighbouring planes are then read ahead so stepping is quick. When a plane cannot be shown, the image area says why instead of
+showing another image: the plane the channel does not have, a file that is corrupt or truncated, a compression this
+installation cannot decode, a field whose input folder is missing (`Planes need the dataset's in/ folder.`), or a field stored as one
+page (the bar is greyed with that reason).
+
 - **Needs** — a loaded well with image ZIPs; pick the FOV / timepoint / channel
   from the in-tab pickers.
 - **Navigational controls** — click a nucleus to **flag / unflag** it for

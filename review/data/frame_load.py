@@ -557,7 +557,7 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
     # raise, not read as a frame that failed to decode.
     z = None
     if not is_nuc_seg(chan_upper):
-        z = _read_for_field(ctx, z_view, well, chan_lower, tp, fov)
+        z = read_for_field(ctx, z_view, well, chan_lower, tp, fov)
         if z is False:
             if frame_notes is not None:
                 frame_notes[(well, str(tp), str(fov))] = NO_FOCUS_RECORD
@@ -568,7 +568,14 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
         # Overlay PNGs are RGB — load them in colour so the segmentation
         # outline survives. Fluor channels load greyscale as before.
         greyscale = not is_nuc_seg(chan_upper)
-        return open_imgref_as_array(ref, greyscale=greyscale, z=z)
+        arr = open_imgref_as_array(ref, greyscale=greyscale, z=z)
+        if arr is None:
+            # The door answers a member it cannot decode (a corrupt TIFF) with ``None`` for a page-0 read, so the frame
+            # is a failure and not an absence: say so, as for one that raises.
+            logger.debug("frame_load: %r did not decode: skipping tile", ref)
+            if decode_errors is not None:
+                decode_errors.add((well, str(tp), str(fov)))
+        return arr
     except Exception:
         # A corrupt/undecodable image renders as "no tile". Leave a breadcrumb
         # so it's diagnosable rather than silently blank (audit E15).
@@ -591,7 +598,7 @@ def field_record(ctx, well: str, fov, tp) -> dict | None:
     return None
 
 
-def _read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> ZRead | None | bool:
+def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> ZRead | None | bool:
     """The :class:`ZRead` to decode this field with: ``None`` for page 0 (so a 2-D dataset's cache keys are
     unchanged), a read, or ``False`` when a best-focus field has no recorded plane. A whole-volume run or a
     malformed ``z`` block raises (``NotImplementedError`` / ``ValueError``) from :func:`resolve`."""

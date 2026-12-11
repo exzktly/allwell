@@ -99,6 +99,16 @@ class ReviewImageState:
     #: plane or a projection the stage is forced to ``raw`` (Corrected and Flat-field images exist only as measured);
     #: ``None`` when no look-only view has displaced a stage. Session-only, and dropped by :meth:`clear_caches`.
     stage_before_look: str | None = None
+    #: Whether this dataset's images are stacks, so the Z bar is worth showing (``dataset_dims.dataset_has_stacks``). Asked once
+    #: per dataset, because answering it for a dataset with no recorded depth opens an image; ``None`` until asked.
+    has_stacks: bool | None = None
+    #: The members (``ImgRef.full_path_str``) the Z step's worker has already decoded a plane of. The first decode of a field
+    #: shows ``Loading planes…`` on the bar, and later steps in it do not.
+    z_warm: set = field(default_factory=set)
+    #: Which Z step's decode is the newest; a result that comes back for an older one is not drawn (a newer one will be).
+    z_decode_seq: int = 0
+    #: The bridges of the Z step's workers still running. A garbage-collected bridge never delivers, so they are held here.
+    z_bridges: list = field(default_factory=list)
     # Per-(channel, flatfield-mode) cache of the recomputed mean-1 flat-field
     # field for the "flatfield" view, so the (possibly multi-image) estimate is
     # computed once per channel. Cleared on dataset load / rescan.
@@ -144,7 +154,13 @@ class ReviewImageState:
         self.threshold_map_cache.clear()
         self.size_class_cache.clear()
         self.flatfield_field_cache.clear()
+        # The Stage the user chose before a plane or projection forced Raw is theirs: a dataset swap resets the Z view to
+        # *As measured*, so it comes back with it rather than leaving the new dataset on a Raw nobody chose.
+        if self.stage_before_look is not None:
+            self.image_source = self.stage_before_look
         self.stage_before_look = None
+        self.has_stacks = None
+        self.z_warm.clear()
 
 
 @dataclass

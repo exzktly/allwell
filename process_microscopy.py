@@ -846,6 +846,7 @@ def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None, 
         fluor_raws.append(img)
         log.info("  load fluor:  %.1f s  %s", time.perf_counter() - _t, fp.name)
     acquisition.update(loader.planes_record())
+    _field_quality.note_end_plane(acquisition, z_spec)
     return nir_raw, fluor_raws, acquisition, ceilings
 
 

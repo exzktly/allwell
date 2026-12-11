@@ -468,6 +468,35 @@ def field_metrics(nuclear_image, *, labels=None, dtype_max: float | None = None,
     }
 
 
+def focus_on_end_plane(plane_index: int | None, plane_indices: list[int] | None) -> bool | None:
+    """Whether a best-focus plane is the first or last of the planes that were measured.
+
+    ``None`` when either argument is missing (the run chose no best-focus plane, or the field has no recorded set) or
+    when the set holds a single plane, where an end is no evidence of anything. Otherwise ``True`` when
+    *plane_index* is ``plane_indices[0]`` or ``plane_indices[-1]``.
+
+    *plane_indices* is the set the run considered, so with a stride the ends are the strided set's ends: the range's
+    first plane and the last plane the stride reaches. That is the plane that was actually measured, and so the one
+    that can have missed focus; it equals the range's own last plane whenever the range length is a multiple of the
+    stride plus one. Keyed on the recorded index and not on any focus score, so a change to the score cannot move it.
+    """
+    if plane_index is None or not plane_indices or len(plane_indices) < 2:
+        return None
+    return plane_index == plane_indices[0] or plane_index == plane_indices[-1]
+
+
+def note_end_plane(acquisition: dict, z_spec) -> None:
+    """Set ``acquisition["best_focus_edge"]`` from the plane the group's loader recorded, when there is one.
+
+    Reads ``best_focus_plane_index`` and ``z_planes`` that ``GroupLoader.planes_record`` put in *acquisition*; a group
+    with no best-focus plane, or one whose set has a single plane, gets no key (:func:`focus_on_end_plane` says ``None``).
+    """
+    index, depth = acquisition.get("best_focus_plane_index"), acquisition.get("z_planes")
+    edge = focus_on_end_plane(index, z_spec.planes(depth) if index is not None and depth else None)
+    if edge is not None:
+        acquisition["best_focus_edge"] = edge
+
+
 def record_areas(records) -> list[float]:
     """Every quantified cell's area in pixels, for :func:`group_record`'s median.
 

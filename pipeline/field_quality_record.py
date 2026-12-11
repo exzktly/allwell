@@ -50,6 +50,12 @@ from util.json_write import write_json_atomic
 #: property of the *imaging* rather than of the cell.
 FOCUS_COLUMN = "qc_edge_focus"
 
+#: The field record's key for the plane a ``--z_handling best_focus`` run measured on (0-based, an acquisition index,
+#: never renumbered after a stride or a range). Spelled here once: the run writes it (``pipeline.zstack_load``'s
+#: ``GroupLoader.planes_record``), and the focus-edge flag and Review's plane chip read it through
+#: :func:`focus_planes`.
+FOCUS_PLANE_KEY = "best_focus_plane_index"
+
 #: The largest value the estimator can return, for anything.
 #:
 #: ``edge_focus`` is the reciprocal of a transition width measured on a profile
@@ -145,6 +151,22 @@ def write_well_field_quality(output_dir, well_label: str, *, fields: list[dict],
     except OSError:
         # A run that cannot write its own bookkeeping must still produce data.
         return None
+
+
+def focus_planes(block) -> dict[tuple[str, str, str], int]:
+    """The plane each field was measured on, from a collected ``field_quality`` block: ``{(well, fov, timepoint):
+    plane_index}``.
+
+    Only a field whose record holds :data:`FOCUS_PLANE_KEY` is listed, so a field of a run with another handling (or
+    none) is absent rather than guessed, and a caller that gets no answer for a field says so instead of reading page 0.
+    """
+    planes: dict[tuple[str, str, str], int] = {}
+    for well, record in ((block or {}).get("wells") or {}).items():
+        for field in ((record or {}).get("fields") or []):
+            if isinstance(field, dict) and isinstance(field.get(FOCUS_PLANE_KEY), int) \
+                    and not isinstance(field.get(FOCUS_PLANE_KEY), bool):
+                planes[(str(well), str(field.get("fov", "")), str(field.get("timepoint", "")))] = field[FOCUS_PLANE_KEY]
+    return planes
 
 
 def well_is_partial(record: dict) -> bool:

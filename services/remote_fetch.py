@@ -1542,7 +1542,7 @@ class FetchedOutputVerifier:
                 "the existing pipeline_info field_quality.\n")
         # The host's own registration folder and flags, recorded as this computer's (services.remote_registration).
         localize_recorded_registration(info_path, run.registration_dir, run.registration_named)
-        restore_prior_blocks(info_path, prior_blocks, run.local_output_dir, log)
+        restore_prior_blocks(info_path, prior_blocks, run.local_output_dir, log, measured_wells=run.expected_wells)
 
         # Per-failure tracebacks. The pipeline writes them remotely and nothing
         # pulled them back, so on a remote run they stayed on the remote host —

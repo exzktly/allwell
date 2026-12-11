@@ -87,7 +87,10 @@ def test_the_count_starts_again_for_each_well(tmp_path, monkeypatch, stubbed_seg
     assert "page0_members" not in _info(plate)["run_report"]["wells"]["C02"]
 
 
-def test_an_existing_z_block_survives_the_merge(tmp_path, monkeypatch, stubbed_segmenter):
+def test_the_run_s_own_record_replaces_an_existing_z_block(tmp_path, monkeypatch, stubbed_segmenter):
+    """A block already in the sidecar when the run's record is merged is replaced by the run's own: every key of the
+    block describes this run (handling, depth, planes), so a stale ``handling: "max"`` seeded here must not survive.
+    The wells that read page 0 are still listed, because they come from the run report and not from the old block."""
     from pipeline import run_report
 
     plate = _plate(tmp_path)
@@ -96,14 +99,15 @@ def test_an_existing_z_block_survives_the_merge(tmp_path, monkeypatch, stubbed_s
 
     def _seed_then_finalize(output_dir, info_path_, **kw):
         current = json.loads(info_path.read_text())
-        current["z"] = {"handling": "max", "planes_total": 3}
+        current["z"] = {"handling": "max", "planes_total": 99}
         info_path.write_text(json.dumps(current))
         return real_finalize(output_dir, info_path_, **kw)
 
     import process_microscopy as pm
     monkeypatch.setattr(pm, "finalize_run_report", _seed_then_finalize)
     run_main(monkeypatch, plate)
-    assert _info(plate)["z"] == {"handling": "max", "planes_total": 3, "page0_wells": ["C01"]}
+    z = _info(plate)["z"]
+    assert (z["handling"], z["planes_total"], z["page0_wells"]) == (None, 3, ["C01"])
 
 
 def test_review_reads_a_legacy_sidecar_as_handling_none(tmp_path):

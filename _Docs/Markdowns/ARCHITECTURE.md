@@ -24237,6 +24237,19 @@ mapping) and the reasons `EDIT_LOOK_ONLY`, `BINARY_LOOK_ONLY`, `THRESHOLD_LOOK_O
 `review/core/z_bar_view.update_chip(chip, ctx, field_record, stage=, well=, phase=)` writes the words onto a `StatusChip` and hides it
 when there are none; a viewer places the chip.
 
+**A dataset that mixes wells an earlier version measured at page 0 with re-run wells** says so in three Qt-free places that
+share one list. `review/domain/z_view.mixed_wells(z_block, wells_with_results)` is the page-0 wells (`z.page0_wells`) that have
+results, and only when at least one other well with results is not page-0 (`()` for an all-page-0 dataset, and a name listed
+for a well that is not loaded is not counted). `chip_text(..., well=)` reads such a well under *As measured* as `Plane 1 of 11
+\u00b7 measured by an earlier version`. Home's `next_step` has a rung, `collect.z_mixed_notice`, after the run's shortfalls
+(failure, partial, no measurements, not processed) and the Z-setting notice and before the sample-label rungs: its text is
+`mixed_sentence(n_old, n_total, handling_words)` and its action is `show_wells`; the notice dict carries no wells, and
+`controller.run_home_action("show_wells")` recomputes `collect.z_mixed_wells(ctx)` and passes it to
+`selection_controller.set_selected_wells`, so the count in the sentence and the selection come from the same function. The tone is
+`warn`, which the notice paints as its attention severity. `review/core/z_note.mixed_line(ctx, wells)` is the same statement
+restricted to the wells a figure draws (`1 of the 2 wells shown was measured on plane 1 by an earlier version.`), `""` when the
+figure holds none of the old wells.
+
 **A phase channel** (`phase=True`) under *As measured* of a `max`, `mean` or `best_focus` run was drawn on one plane, the field's
 `phase_plane_index`, so its token is `Z:{n}/{total}` (the plane drawn) and its chip reads `Plane {n} of {total} · phase channel's
 best-focus plane`; with no plane recorded the token is `Z:focus` and the chip `Phase channel's plane not recorded`. A plane or

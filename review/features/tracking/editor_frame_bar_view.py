@@ -73,7 +73,8 @@ class FrameBar(QWidget):
         lay.setSpacing(theme.Spacing.sm)
         # The step buttons, the readout and the slider are the shared scrubber's (``widgets.step_scrubber``), the same parts
         # the Z bar is built from; what stays here is the lineage band's axis and the jump row.
-        self.scrubber = StepScrubber(self, back_tip="Previous frame. Key: \u2190.", forward_tip="Next frame. Key: \u2192.")
+        self.scrubber = StepScrubber(self, back_tip="Previous frame. Key: \u2190.", forward_tip="Next frame. Key: \u2192.",
+                                    wheel_steps=False)
         self.scrubber.stepRequested.connect(self.stepRequested)
         self.scrubber.positionChosen.connect(self.positionChosen)
         self.back_button, self.forward_button = self.scrubber.back_button, self.scrubber.forward_button

@@ -59,14 +59,14 @@ SHOW_OPTIONS = (("As measured", "measured"), ("One plane", "plane"), ("Max proje
 #: in the bar's own store; the bar reads a user's choice from the store's write.
 SHOW = control_spec.ControlSpec(
     id="z_bar_show", kind=control_spec.CHOICE, label="Show", place=control_spec.Placement(control_spec.DETAIL),
-    bind="show", options=tuple(control_spec.Option(kind, label) for label, kind in SHOW_OPTIONS), tooltip="Show")
+    bind="show", options=tuple(control_spec.Option(kind, label) for label, kind in SHOW_OPTIONS))
 BACK_TIP = "Previous plane. Key: ,"
 FORWARD_TIP = "Next plane. Key: ."
 LOADING_TEXT = "Loading planes…"
 ONE_PLANE = "This field has one plane."
 NEEDS_IN_FOLDER = "Planes need the dataset's in/ folder."
 #: Why the slider is greyed, in the tooltip of the slider and nowhere else.
-SLIDER_GREYED_TIP = "Showing {show}. Choose One plane, or press , or ., to pick a plane."
+SLIDER_GREYED_TIP = "Showing {show}. Step with \u2039 \u203a (keys , and .) to pick a plane."
 
 
 class ZBar(QWidget):
@@ -88,7 +88,6 @@ class ZBar(QWidget):
         self._field: tuple | None = None                # what set_planes last saw, to tell a new field from a refresh
         self._loading = False
         self._reason = ""
-        self._saved_tips: dict[QWidget, str] = {}
         self._wheel = WheelStepper()
         self._shortcuts: list[QShortcut] = []
 
@@ -160,11 +159,8 @@ class ZBar(QWidget):
         """Disable the bar and put *reason* in the tooltip of each of its parts (the bar stays in place, §6.5)."""
         self._clear_unavailable()
         self._reason = reason
-        for w in (self, self.show_combo, self.scrubber, self.scrubber.back_button, self.scrubber.forward_button,
-                  self.scrubber.slider, self.scrubber.readout):
-            self._saved_tips[w] = w.toolTip()
-            w.setToolTip(reason)
         self.setEnabled(False)
+        self._apply_reason()
 
     def unavailable_reason(self) -> str:
         return self._reason
@@ -195,6 +191,12 @@ class ZBar(QWidget):
             self._step(1 if steps > 0 else -1)
         event.accept()
         return True
+
+    def set_view(self, view: ZView) -> None:
+        """Choose *view* from outside the bar (a host's Controls sheet, a page-local bar's owner): the bar shows it and the
+        choice is made at once, as a Show choice is."""
+        self._choose(view)
+        self.flush()
 
     def flush(self) -> None:
         """Make a waiting choice now (the slider was released, or Show was chosen)."""
@@ -284,6 +286,7 @@ class ZBar(QWidget):
         on_plane = self._view.kind == "plane"
         label = self.show_combo.currentText()
         self.scrubber.set_slider_enabled(on_plane, SLIDER_GREYED_TIP.format(show=label))
+        self._apply_reason()
         self._ink()
 
     def _ink(self) -> None:
@@ -295,12 +298,27 @@ class ZBar(QWidget):
             label.style().unpolish(label)
             label.style().polish(label)
 
+    def _reason_parts(self) -> tuple[QWidget, ...]:
+        sc = self.scrubber
+        return (self, self.show_combo, sc, sc.back_button, sc.forward_button, sc.slider, sc.readout)
+
+    def _apply_reason(self) -> None:
+        """While unavailable, the reason is every part's tooltip, whatever else was just written to them."""
+        if self._reason:
+            for w in self._reason_parts():
+                w.setToolTip(self._reason)
+
     def _clear_unavailable(self) -> None:
-        for w, tip in self._saved_tips.items():
-            w.setToolTip(tip)
-        self._saved_tips.clear()
+        if not self._reason:
+            return
         self._reason = ""
+        for w in self._reason_parts():
+            w.setToolTip("")
+        sc = self.scrubber
+        sc.back_button.setToolTip(BACK_TIP)
+        sc.forward_button.setToolTip(FORWARD_TIP)
         self.setEnabled(True)
+        self._refresh()
 
     # ── phone ───────────────────────────────────────────────────────────────────────────────────────────────
 

@@ -199,7 +199,7 @@ def test_the_wheel_over_the_slider_is_one_plane_a_notch(qtbot):
     _wheel(bar.scrubber.slider, 0, 120)
     bar.flush()
     assert ctx.state.image_view.z_view == ZView("plane", 1)
-    _wheel(bar.scrubber.slider, 120, 0)
+    _wheel(bar.scrubber.slider, -120, 0)
     bar.flush()
     assert ctx.state.image_view.z_view == ZView("plane", 2)
 
@@ -216,6 +216,70 @@ def test_steps_are_throttled(qtbot):
     qtbot.wait(2 * z_bar_view.THROTTLE_MS)
     assert chosen == [ZView("plane", 10)]
     assert ctx.state.image_view.z_view == ZView("plane", 10)
+
+
+def test_a_held_key_commits_while_it_is_held(qtbot):
+    """A throttle commits during continuous stepping; a debounce would wait for it to stop."""
+    ctx, bar, page = _bar(qtbot, count=21)
+    chosen: list[ZView] = []
+    bar.viewChosen.connect(chosen.append)
+    for _ in range(8):                                                # 8 steps, 40 ms apart: 320 ms of stepping
+        QTest.keyClick(page.focus_button, Qt.Key_Period)
+        qtbot.wait(40)
+    assert len(chosen) >= 2, chosen
+    assert chosen[-1] != chosen[0] and chosen[-1].plane_index > chosen[0].plane_index
+    qtbot.wait(2 * z_bar_view.THROTTLE_MS)
+    assert chosen[-1] == ZView("plane", 8) and ctx.state.image_view.z_view == ZView("plane", 8)
+
+
+def test_releasing_the_slider_chooses_at_once(qtbot):
+    ctx, bar, _page = _bar(qtbot)
+    bar.show_combo.setCurrentIndex(bar.show_combo.findText("One plane"))
+    bar.scrubber.slider.setValue(6)                                   # a drag in progress: the choice waits
+    assert ctx.state.image_view.z_view == ZView("plane", 0)
+    bar.scrubber.slider.sliderReleased.emit()
+    assert ctx.state.image_view.z_view == ZView("plane", 6)
+
+
+def test_set_view_shows_and_chooses(qtbot):
+    heard: list[ZView] = []
+    ctx, bar, _page = _bar(qtbot, shared=False, on_view=heard.append)
+    bar.set_view(ZView("plane", 4))
+    assert (_shown(bar), bar.show_combo.currentText(), heard) == ("5 / 11", "One plane", [ZView("plane", 4)])
+    bar.set_view(ZView("mean"))
+    assert (bar.show_combo.currentText(), heard[-1]) == ("Mean projection", ZView("mean"))
+
+
+def test_the_slider_wheel_follows_qsliders_signs(qtbot):
+    """Vertical up is forward, horizontal is the other way (-x), natural scrolling (inverted) flips, one plane a notch."""
+    ctx, bar, _page = _bar(qtbot, count=11)
+    bar.show_combo.setCurrentIndex(bar.show_combo.findText("One plane"))
+    bar.set_view(ZView("plane", 5))
+
+    def notch(x, y, inverted=False):
+        ev = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(x, y), Qt.NoButton, Qt.NoModifier,
+                         Qt.NoScrollPhase, inverted)
+        QApplication.sendEvent(bar.scrubber.slider, ev)
+        bar.flush()
+        return ctx.state.image_view.z_view.plane_index
+
+    assert notch(0, 120) == 6
+    assert notch(0, -120) == 5
+    assert notch(120, 0) == 4
+    assert notch(-120, 0) == 5
+    assert notch(0, 120, True) == 4
+
+
+def test_an_unavailable_bar_keeps_its_reason_when_another_viewer_changes_the_view(qtbot):
+    for later in (ZView("max"), ZView("plane", 3)):
+        ctx, bar, _page = _bar(qtbot)
+        bar.set_unavailable(z_bar_view.ONE_PLANE)
+        ctx.state.image_view.set_z_view(later)
+        for w in (bar, bar.show_combo, bar.scrubber.back_button, bar.scrubber.forward_button, bar.scrubber.slider):
+            assert w.toolTip() == z_bar_view.ONE_PLANE, (later, w)
+        assert not bar.isEnabled()
+        bar.set_planes(11)
+        assert bar.scrubber.back_button.toolTip().startswith("Previous plane") and bar.show_combo.toolTip() == ""
 
 
 def test_the_readout_is_in_the_secondary_ink_until_its_choice_is_made(qtbot):
@@ -275,10 +339,35 @@ def test_unavailable_says_why(qtbot):
         bar.flush()
         assert ctx.state.image_view.z_view == ZView.MEASURED
     bar.set_planes(11)
-    assert bar.isEnabled() and bar.show_combo.toolTip() == "Show" and bar.scrubber.back_button.toolTip().startswith("Previous plane")
+    assert bar.isEnabled() and bar.show_combo.toolTip() == "" and bar.scrubber.back_button.toolTip().startswith("Previous plane")
 
 
 # ── Tracking's frame bar is built on the same parts ─────────────────────────────────────────────────────────
+
+def test_tracking_frame_bar_keeps_the_sliders_own_wheel(qtbot):
+    """What the frame slider did with a wheel notch before the scrubber: three frames, Qt's signs. Measured on the
+    pre-extraction code at frame 5 of 12."""
+    from review.features.tracking.editor_frame_bar_view import FrameBar
+
+    def after(x, y, inverted=False):
+        fb = FrameBar()
+        qtbot.addWidget(fb)
+        fb.resize(500, 40)
+        fb.show()
+        fb.set_position(5, 12, "05h00m")
+        chosen: list[int] = []
+        fb.positionChosen.connect(chosen.append)
+        ev = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(x, y), Qt.NoButton, Qt.NoModifier,
+                         Qt.NoScrollPhase, inverted)
+        QApplication.sendEvent(fb.slider, ev)
+        return chosen
+
+    assert after(0, 120) == [8]
+    assert after(120, 0) == [2]
+    assert after(-120, 0) == [8]
+    assert after(0, 120, True) == [2]
+    assert after(0, 40) == [6]
+
 
 def test_tracking_frame_bar_still_steps(qtbot):
     from review.features.tracking.editor_frame_bar_view import FrameBar, readout_words

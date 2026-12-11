@@ -47,10 +47,18 @@ class WheelStepper:
     def __init__(self) -> None:
         self._carry = 0
 
-    def feed(self, event) -> int:
-        """The whole steps *event* adds up to (0 when the delta has not reached a notch yet)."""
+    def feed(self, event, *, qslider_sign: bool = False) -> int:
+        """The whole steps *event* adds up to (0 when the delta has not reached a notch yet).
+
+        With *qslider_sign* the sign follows ``QAbstractSlider``: a horizontal delta counts the other way (``-x``) and an
+        inverted (natural-scrolling) event flips. Without it the vertical delta, else the horizontal, as delivered."""
         delta = event.angleDelta()
-        d = delta.y() or delta.x()
+        if qslider_sign:
+            d = delta.y() or -delta.x()
+            if event.inverted():
+                d = -d
+        else:
+            d = delta.y() or delta.x()
         if d == 0:
             return 0
         if self._carry and (self._carry > 0) != (d > 0):
@@ -67,8 +75,10 @@ class StepScrubber(QWidget):
     stepRequested = Signal(int)
     positionChosen = Signal(int)
 
-    def __init__(self, parent: QWidget | None = None, *, back_tip: str = "Previous", forward_tip: str = "Next") -> None:
+    def __init__(self, parent: QWidget | None = None, *, back_tip: str = "Previous", forward_tip: str = "Next",
+                 wheel_steps: bool = True) -> None:
         super().__init__(parent)
+        self._wheel_steps = bool(wheel_steps)
         self._count = 0
         self._index = -1
         self._stacked = False
@@ -156,8 +166,8 @@ class StepScrubber(QWidget):
     # ── the wheel over the slider ───────────────────────────────────────────────────────────────────────────
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802 — Qt naming
-        if watched is self.slider and event.type() == QEvent.Wheel:
-            steps = self._wheel.feed(event)
+        if self._wheel_steps and watched is self.slider and event.type() == QEvent.Wheel:
+            steps = self._wheel.feed(event, qslider_sign=True)
             for _ in range(abs(steps)):
                 self.step(1 if steps > 0 else -1)
             event.accept()

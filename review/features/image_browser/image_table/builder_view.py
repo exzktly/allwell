@@ -43,7 +43,8 @@ from widgets.flow_layout import FlowLayout
 from widgets.stepper import Stepper
 from widgets.lut_cmaps import resolve_channel_tint
 from review.features.image_browser.image_table.state import (
-    Axis, ChannelSpec, plate_overlays, spec_from_state, transpose_spec,
+    FIXED_ONLY_DIMS, PLANE_MEASURED, ROOT_LABEL, _ROOT_DIMS, Axis, ChannelSpec, plane_token,
+    plate_overlays, spec_from_state, transpose_spec,
 )
 from review.features.image_browser.image_table.build_layout import (
     _ctrl, image_table_apply_spec,
@@ -71,8 +72,6 @@ _Z_MIN_H = 96
 _FIXED_COMBO_MIN_CHARS = 3
 
 _MIME = "application/x-aw-imgtable-token"
-_ROOT_DIMS = ("well", "timepoint", "fov")
-_ROOT_LABEL = {"well": "Well", "timepoint": "Timepoint", "fov": "FOV"}
 _RENDER_MODES = [("corrected", "corrected"), ("raw", "raw"),
                  ("mask", "cell mask"), ("threshold", "> threshold")]
 _RENDER_SHORT = {"corrected": "corr", "raw": "raw", "mask": "mask", "threshold": ">thr"}
@@ -123,7 +122,24 @@ def _root_values(ctx, dim: str) -> list[str]:
         return _timepoint_options(ctx)
     if dim == "fov":
         return _fov_options(ctx)
+    if dim == "plane":
+        return [label for label, _token in _plane_choices(ctx)]
     return []
+
+
+def _plane_choices(ctx) -> list[tuple[str, str]]:
+    """The Plane chip's choices as ``(label, stored token)``: the Show strings of the Z bar, then each plane by its
+    *number* (from 1) with the 0-based index in the token."""
+    from review.data.dataset_dims import plane_options
+
+    return ([("As measured", PLANE_MEASURED), ("Max projection", "max"), ("Mean projection", "mean")]
+            + [(label, plane_token("plane", index)) for label, index in plane_options(ctx)])
+
+
+def _plane_label(ctx, token) -> str:
+    """The label a stored plane token reads as, ``As measured`` for a token naming no choice the dataset offers."""
+    choices = _plane_choices(ctx)
+    return next((label for label, tok in choices if tok == token), choices[0][0])
 
 
 def _default_value(ctx, dim: str) -> str:
@@ -131,6 +147,8 @@ def _default_value(ctx, dim: str) -> str:
     first of its options. For FOV that is the first FOV in the run, which is what
     the fresh-tab default pins so the opening grid shows one field of view rather
     than multiplying by all of them."""
+    if dim in FIXED_ONLY_DIMS:
+        return PLANE_MEASURED
     vals = _root_values(ctx, dim)
     return vals[0] if vals else ""
 
@@ -180,8 +198,16 @@ def _default_spec(ctx):
     return spec
 
 
-def _fixed_dims(spec) -> list[str]:
-    return [d for d in _ROOT_DIMS if spec.rows.root != d and spec.cols.root != d]
+def _fixed_dims(spec, ctx=None) -> list[str]:
+    """The dimensions held under Fixed: each root not on an axis, and, given *ctx*, ``plane`` on a dataset of stacks
+    (a 2-D dataset's Fixed area is exactly what it always was)."""
+    dims = [d for d in _ROOT_DIMS if spec.rows.root != d and spec.cols.root != d]
+    if ctx is not None and FIXED_ONLY_DIMS:
+        from review.data.dataset_dims import dataset_has_stacks
+
+        if dataset_has_stacks(ctx):
+            dims += list(FIXED_ONLY_DIMS)
+    return dims
 
 
 # ── spec mutations ──────────────────────────────────────────────────────────
@@ -489,7 +515,7 @@ class _Chip(QFrame):
         super().mouseReleaseEvent(e)
 
     def mouseMoveEvent(self, e) -> None:
-        if self._press is None:
+        if self._press is None or self._token in FIXED_ONLY_DIMS:      # a plane is pinned here and never dragged
             return
         if (e.position().toPoint() - self._press).manhattanLength() < QApplication.startDragDistance():
             return
@@ -1151,14 +1177,15 @@ def _refresh_shape(ctx, spec) -> None:
     def axis_txt(ax):
         parts = []
         if ax.root:
-            parts.append(_ROOT_LABEL[ax.root])
+            parts.append(ROOT_LABEL[ax.root])
         if ax.channels:
             names = ",".join(c.channel for c in ax.channels)
             parts.append(("overlay [" if ax.overlay else "[") + names + "]")
         return " › ".join(parts)
 
     r, c = axis_txt(spec.rows), axis_txt(spec.cols)
-    fx = ", ".join(f"{_ROOT_LABEL[d]}={spec.fixed.get(d, '')}" for d in _fixed_dims(spec))
+    fx = ", ".join(f"{ROOT_LABEL[d]}={_plane_label(ctx, spec.fixed.get(d)) if d == 'plane' else spec.fixed.get(d, '')}"
+                   for d in _fixed_dims(spec, ctx))
     bits = []
     if r:
         bits.append(f"<b>{r}</b> ↓")
@@ -1211,7 +1238,7 @@ def _root_pill(ctx, spec, axis: str, dim: str) -> QFrame:
     if dim == "well":
         # Wells come from the plate: there is no filter to open, so this is a
         # label and nothing else.
-        lbl = _text(_ROOT_LABEL[dim], "ITBRootLbl")
+        lbl = _text(ROOT_LABEL[dim], "ITBRootLbl")
         lbl.setToolTip("Wells come from the plate")
     else:
         # A button, not a label that happens to take a press: it reads as
@@ -1219,7 +1246,7 @@ def _root_pill(ctx, spec, axis: str, dim: str) -> QFrame:
         # opens the values as a page of ticks in the inspector.
         lbl = buttons.tool_button(pill, buttons.QUIET)
         lbl.setObjectName("ITBRootBtn")
-        lbl.setText(f"{_ROOT_LABEL[dim]} ›")
+        lbl.setText(f"{ROOT_LABEL[dim]} ›")
         lbl.setAutoRaise(True)
         lbl.setCursor(Qt.PointingHandCursor)
         lbl.setToolTip("Choose which values appear on this axis")
@@ -1301,7 +1328,7 @@ def movie_timepoint_caption(ctx) -> str:
     all_vals, checked = root_filter_values(ctx, "timepoint")
     n_all, n_on = len(all_vals), len(checked)
     count = f"all {n_all}" if n_on == n_all else f"{n_on} of {n_all}"
-    return f"▶ {_ROOT_LABEL['timepoint']} · {count} ›"
+    return f"▶ {ROOT_LABEL['timepoint']} · {count} ›"
 
 
 def _movie_timepoint_button(ctx, chip: QWidget) -> QWidget:
@@ -1321,20 +1348,23 @@ def _build_fixed(ctx, spec) -> None:
     body = getattr(_rt(ctx), "fixed_panel_body")
     _clear(body)
     lay = body.layout()
-    dims = _fixed_dims(spec)
+    dims = _fixed_dims(spec, ctx)
     if not dims:
         lay.addWidget(_text("every dimension is on an axis", "ITBHint"))
         lay.addStretch(1)
         return
     for dim in dims:
-        chip = _Chip(dim, on_tap=lambda c: _open_chip_moves(ctx, c))
+        pinned_only = dim in FIXED_ONLY_DIMS
+        chip = _Chip(dim, on_tap=None if pinned_only else (lambda c: _open_chip_moves(ctx, c)))
         chip.setObjectName("ITBChip")
         cl = QHBoxLayout(chip)
         cl.setContentsMargins(theme.Spacing.sm, theme.Spacing.xs, theme.Spacing.sm, theme.Spacing.xs)
         cl.setSpacing(theme.Spacing.sm)
-        cl.addWidget(_grip())
+        if not pinned_only:
+            cl.addWidget(_grip())
         cl.addWidget(_swatch(_DIM_SWATCH.get(dim, theme.Colors.text_secondary)))
-        chip.setToolTip("Drag onto Rows or Columns to make it vary, or press it to choose")
+        chip.setToolTip("Which plane of a stack every cell shows: As measured, a projection, or one plane"
+                        if pinned_only else "Drag onto Rows or Columns to make it vary, or press it to choose")
         if dim == "timepoint" and getattr(ctx.state.image_table, "output", "table") == "movie":
             # Movie output plays the timepoints rather than pinning one: the chip
             # says so and opens the same tick list an axis root opens, which is
@@ -1342,7 +1372,7 @@ def _build_fixed(ctx, spec) -> None:
             cl.addWidget(_movie_timepoint_button(ctx, chip))
             lay.addWidget(chip)
             continue
-        cl.addWidget(_text(_ROOT_LABEL[dim], "ITBFixLbl"))
+        cl.addWidget(_text(ROOT_LABEL[dim], "ITBFixLbl"))
         cl.addWidget(_text("=", "ITBEq"))
         combo = QComboBox(chip)
         combo.setObjectName("ITBCombo")
@@ -1350,14 +1380,21 @@ def _build_fixed(ctx, spec) -> None:
         # thumb on a phone. A longer value still sizes it by itself.
         combo.setMinimumContentsLength(_FIXED_COMBO_MIN_CHARS)
         vals = _root_values(ctx, dim)
-        combo.addItems(vals)
-        cur = spec.fixed.get(dim) or (vals[0] if vals else "")
-        if cur and combo.findText(cur) >= 0:
-            combo.setCurrentText(cur)
-        spec.fixed[dim] = combo.currentText()
+        if dim == "plane":
+            # Labels are what a person reads; the stored value is the token, so a restore pins the same plane.
+            for label, token in _plane_choices(ctx):
+                combo.addItem(label, token)
+            combo.setCurrentText(_plane_label(ctx, spec.fixed.get(dim)))
+            spec.fixed[dim] = combo.currentData()
+        else:
+            combo.addItems(vals)
+            cur = spec.fixed.get(dim) or (vals[0] if vals else "")
+            if cur and combo.findText(cur) >= 0:
+                combo.setCurrentText(cur)
+            spec.fixed[dim] = combo.currentText()
 
         def _changed(_i, d=dim, cb=combo):
-            spec.fixed[d] = cb.currentText()
+            spec.fixed[d] = cb.currentData() if d == "plane" else cb.currentText()
             # Like every other edit, a Fixed-value change leaves the grid stale
             # until Generate — flag it so the header cues that (a full
             # builder_refresh would tear down this combo mid-selection, so just

@@ -8977,6 +8977,19 @@ channel for every well).
 - **Fixed panel** — every root dimension **not** on an axis is listed under
   **Fixed**, pinned to a single value you choose. Drag a root out of Fixed onto an
   axis to make it vary; click the **×** on a root to drop it back to Fixed.
+  On a dataset whose images are Z-stacks the Fixed area also offers **Plane**,
+  which every cell is drawn at: *As measured* (the image the run measured, the
+  default), *Max projection*, *Mean projection*, or one plane by its number from 1.
+  A plane or projection is a look at the data, not what was measured, so the
+  outlines the table draws over it are dashed and the hover's cell value reads
+  `measured: MFI…`. Plane is pinned only; it has no grip and cannot go on Rows or
+  Columns. The choice is saved with the table's layout, and a layout saved on a
+  deeper stack than the open dataset holds is pinned to its last plane with the
+  status line saying so (`Plane 4 is not in this stack (3 planes). Using 3.`).
+  Every label the table writes (burned into a cell, a PNG's titles, a movie frame, a
+  PowerPoint slide) ends with a `Z:` token (`Z:max`, `Z:6/11`, `Z:focus 4/11`),
+  for *As measured* too, so a stack's image is never unmarked; a dataset of 2-D
+  images shows no Plane and no token.
 - **Press a chip instead of dragging it** — pressing any chip (a root, a nested
   channel, a Fixed root or a channel in the tray) opens a menu of where it can go:
   *Move to Rows / Columns / Fixed*, *Nest under Rows / Columns*, or *Back to

@@ -252,6 +252,7 @@ def _archive_depth(archive: Path) -> int | None:
         with zipfile.ZipFile(archive) as zf:
             member = next((i for i in zf.infolist()
                            if is_run_input_member(i.filename)
+                           # aw-image-exts-ok: only a TIFF can hold several planes; this counts planes, it does not group input
                            and i.filename.lower().endswith((".tif", ".tiff"))), None)
             if member is None:
                 return None

@@ -99,6 +99,9 @@ ROSTER: dict[str, list[tuple]] = {
     "Well %s — SUSPENDED part way: %d of %d FOV-group(s) not reached; resuming processes them.":
         [((W, 5, 12), "W", "partial", "5 of 12 FOV-group(s) not reached before the suspend")],
     # a well whose Z stacks were read at plane 1 only (pipeline.run_report.page0_sentence)
+    # The whole-run refusal of per-plane files (pipeline.input_layout.planes_as_files_sentence): raised before any
+    # well starts, so it names wells as examples of the input's fault and changes nothing on the plate.
+    "Well {} holds one file per Z-plane ({} files for {}, field {}).": [((W, 11, "DAPI", "F1"), "E", "note", "")],
     "Well {}: 1 image holds {} Z-planes; this run measured plane 1 of it and ignored the rest.":
         [((W, "5"), "W", "partial", "measured on plane 1 of its Z stacks; the other planes were ignored")],
     "Well {}: {} images hold {} Z-planes each; this run measured plane 1 of each and ignored the rest.":

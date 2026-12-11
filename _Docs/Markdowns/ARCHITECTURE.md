@@ -15435,6 +15435,24 @@ read in one worker fetch (`_fetch(…, deliver=…)` merges the result into `st.
 reads) through `image_compute.crops_for_sites`; a failed read stores its reason under `""`, which each panel
 of those rows prints. Batch Export does not offer this view, since it reads the input archives.
 
+**The raw-tile readers and Z.** The two readers of raw input tiles on the Nanowells page — `image_compute._owner_tile`
+(the crops of Extremes, the window views and the site detail) and `full_montage_compute.TileStore._read` (the Array
+view's Full resolution layer and the Image Table's `MONTAGE <CH>` frame, `table_frame_compute.channel_frame`) — read
+through Review's decode door (`ImageRepository.array(ImgRef(zip_path, zip_member), z=…, cache=False)`, via
+`image_compute.read_tile`), never `tifffile`, and never into Review's decode cache: the tile store and the crop cut hold
+their own pixels. Which plane a tile is read at is `image_compute.tile_read(data, well, tp, tile, channel, view)`,
+a `ZRead` or `None`. For a `measured` view it is page 0 with no Z handling (and for a well in the `z` block's
+`page0_wells`); for the phase image, the plane the tile's wells were **located** on, which the grid block records per
+tile (`geometry_plane_index`, `pipeline.nanowell_tiles.GEOMETRY_PLANE_KEY`); for a fluorescence channel, the run's own
+handling through `z_view.resolve`, where under `best_focus` the tile's located plane stands in for the field record
+(`TileReads.channel` follows the same plane when it measures). A run with a handling whose tile has no recorded
+located plane gives `None`, and the reader says `the plane the wells were located on is not recorded for tile F1`
+(a crop's note, `TileStore.failed`) rather than reading page 0. `NanowellData.z_block` carries the sidecar's `z` block
+to these readers; `TileStore(source, view, data)` takes the view and the dataset. The sentence that says it,
+`z_view.nanowell_z_sentence(z_block, channel)` (`Wells located on each tile's best-focus phase plane; GFP measured on
+max projection (11 planes).`, `""` for a 2-D dataset), is appended to the Full resolution status line, to the Extremes
+and window crop notes, and to the Details notes of the Distribution view and of the Rare responders test.
+
 **The Distribution window** (`window_compute`, `_window_controller`, `_window_render`, `window_view`) selects
 nanowells by where their values fall on the Distribution figure and shows them in the pop-out. `window_compute` is
 Qt-free: a `DistributionWindow` is a metric column, an axis, a tuple of column *keys* (`column_key`: the timepoint

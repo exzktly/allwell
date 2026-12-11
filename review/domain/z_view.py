@@ -412,6 +412,37 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     return f"Z:{_number(_plane_index(block), numbers)}{'/' + str(total) if total else ''}"
 
 
+def nanowell_z_sentence(z_block: dict | None, channel: str) -> str:
+    """What a Nanowells image or figure is of along Z, for a dataset run with a Z handling: where the wells were
+    located and what *channel* was measured on, e.g. ``Wells located on each tile's best-focus phase plane; GFP
+    measured on max projection (11 planes).`` ``""`` for a dataset with no handling, whose wells were located and
+    measured on page 0 as before. With no *channel* (the phase image) it says only where the wells were located,
+    which is the plane the phase image is shown at.
+
+    Every handling locates on each tile's sharpest phase plane (the geometry rule of ``pipeline.nanowell_tiles``), so
+    the first clause is the same for all of them.
+    """
+    block = z_block or {}
+    handling = block.get("handling")
+    if handling is None:
+        return ""
+    located = "Wells located on each tile's best-focus phase plane"
+    if not channel:
+        return located + "."
+    indices, total = block.get("plane_indices"), block.get("planes_total")
+    if handling in ("max", "mean"):
+        used = len(indices) if indices else total
+        count = "" if not used else (f" ({used} planes)" if not total or used == int(total) else f" ({used} of {total} planes)")
+        measured = f"{handling} projection{count}"
+    elif handling == "best_focus":
+        measured = "each tile's best-focus plane"
+    elif handling == "plane":
+        measured = f"plane {_plane_index(block) + 1}{_of(total)}"
+    else:
+        measured = "the whole volume"
+    return f"{located}; {channel} measured on {measured}."
+
+
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
     """The wells an earlier version measured at page 0, when the dataset also holds wells it did not (§6.12).
 

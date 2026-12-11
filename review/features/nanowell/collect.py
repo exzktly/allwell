@@ -128,6 +128,9 @@ class NanowellData:
     schema: str = ""
     separator: str = ""
     phase_token: str = ""
+    #: The dataset's ``pipeline_info.json`` ``z`` block (``{}`` for a run from before Z handling): what the readers of
+    #: the raw tiles need to tell which plane each image is.
+    z_block: dict = field(default_factory=dict)
     #: Every well with a nanowell table in the folder, read or not: the tables are read only for the wells asked
     #: for (:func:`load_nanowell_data`), and this is what tells a well that was not read from one with no table.
     available: list = field(default_factory=list)
@@ -543,6 +546,7 @@ def _assemble(data_dir: Path, folder: Path, sidecar: dict, parts: list, availabl
                         schema=str(options.get("filename_schema") or sidecar.get("schema") or ""),
                         separator=str(options.get("filename_sep") or sidecar.get("separator") or ""),
                         phase_token=str(options.get("phase_token") or sidecar.get("phase_token") or ""),
+                        z_block=dict(sidecar["z"]) if isinstance(sidecar.get("z"), dict) else {},
                         channels=channels, image_channels=image_channels, unmeasured_channels=unmeasured,
                         problems=problems, roster_rules=roster_rules, fluor_backgrounds=backgrounds,
                         empty_well=str(((sidecar.get("nanowell") or {}).get("settings") or {}).get("empty_well")

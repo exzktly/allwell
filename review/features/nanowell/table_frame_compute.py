@@ -201,7 +201,7 @@ def channel_frame(data, well: str, timepoint: str, channel: str, geometry) -> Na
     source, why = fmc.montage_source(data, well, timepoint, spelled)
     if source is None:
         return NanowellFrame(None, scale, note=why)
-    store = fmc.TileStore(source)
+    store = fmc.TileStore(source, data=data)
     level = fmc.level_for(scale / source.pixel_size_um)
     names = [t.tile for t in source.tiles]
     store.load(names, level=level if level < fmc.KEEP_FROM_LEVEL else None)

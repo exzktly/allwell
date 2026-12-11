@@ -865,6 +865,14 @@ def page_channel(ctx) -> str | None:
     return match_channel(page_channel_name(ctx), st.data.channels)
 
 
+def z_sentence(data, channel: str) -> str:
+    """What the page's images are of along Z (``z_view.nanowell_z_sentence``), ``""`` for a dataset with no Z
+    handling, so a 2-D dataset's sentences and footers are unchanged."""
+    from review.domain.z_view import nanowell_z_sentence
+
+    return nanowell_z_sentence(getattr(data, "z_block", None), channel)
+
+
 def page_image_channel(st) -> str:
     """The channel the page's pictures are of: ``""`` for the phase image, or one of the run's fluorescence channels
     spelled as the data spells it. A saved choice the dataset does not have falls back to phase."""
@@ -1141,6 +1149,9 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
                                decoration=decoration,
                                sizes=sizes)
     model.starting = subset.start_bounds()
+    z_note = z_sentence(data, channel)
+    if z_note:
+        model.notes.append(z_note)                       # how to read the figure: which plane each image was read at
     if model.axis == TIME:
         model.identity_marks = {(w, tp): v for w in wells for tp, v in timepoint_marks(data, w).items()}
         legend = marks_legend(model.identity_marks.values())
@@ -1177,6 +1188,7 @@ def _compose_statistics(fig, metrics, data, *, groups: dict, metric: str, channe
                           moving=moving if averaged else 0, baseline_moving=baseline_moving if averaged else 0,
                           moving_centred=moving_centred, cohort=cohort, unit_set=stats_unit != sc.WELLS, stamped=stamped,
                           column=metric_column(metric, channel), value_label=_label(metric, channel, data, sizes),
+                          z_note=z_sentence(data, channel),
                           **(rare or {"store": None, "request": None}))
     # The moving average too: the samples are the dots Distribution draws Along x: Wells (tracker M9).
     model = distribution_model(metrics, metric, channels=data.channels, backgrounds=data.fluor_backgrounds,
@@ -1457,7 +1469,7 @@ def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
     if st.tile_key is None:
         st.tile_key = (well, timepoint, channel)
         source, st.tile_why = fmc.montage_source(st.data, well, timepoint, channel)
-        st.tile_store = fmc.TileStore(source) if source is not None else None
+        st.tile_store = fmc.TileStore(source, data=st.data) if source is not None else None
         if source is not None:
             _load_tiles(ctx, [t.tile for t in source.tiles], level=None)
     store = st.tile_store
@@ -1469,6 +1481,9 @@ def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
     said = [f"Full resolution, {channel or 'phase'}, from the raw tiles in {source.archive.name}"
             + (f", on the display range {store.display[0]:.4g} to {store.display[1]:.4g}."
                if store.display is not None else ".")]
+    z_said = z_sentence(st.data, channel)
+    if z_said:
+        said.append(z_said)
     if read + len(failed) < total:
         said.append(f"Reading tiles: {read} of {total}…")
     placed = {str(t.get("tile")) for t in ((st.data.grids.get(well) or {}).get(timepoint) or {}).get("tiles") or []}
@@ -2124,8 +2139,9 @@ def _draw_extremes(ctx, st, fig, canvas, *, metric: str, channel: str | None, we
                deliver=deliver)
     st.extreme_axes = render_extremes(fig, model, {site: gated_crops(st, site, st.crops[site]) for site in model.sites()
                                                    if site in st.crops},
-                                      label=_label(metric, channel, st.data), note=note, cells=st.crop_cells,
-                                      image_channel=image_channel, numbers=st.crop_metrics,
+                                      label=_label(metric, channel, st.data),
+                                      note=" ".join(filter(None, [note, z_sentence(st.data, image_channel)])),
+                                      cells=st.crop_cells, image_channel=image_channel, numbers=st.crop_metrics,
                                       display_range=display_range(ctx),
                                       timepoints=extremes_columns(model.timepoints, model.timepoint, st.extremes_tps),
                                       metrics=crop_metrics(st, model.sites(), channel), tp_names=timepoint_names(st))

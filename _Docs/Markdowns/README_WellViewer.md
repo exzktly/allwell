@@ -11596,6 +11596,12 @@ by well only is the fastest case — nothing inside those wells' archives has
 to be touched at all — and narrowing by timepoint or FOV costs roughly in
 proportion to how much you keep.
 
+**What an analysed dataset can be cut by.** Wells, timepoints and FOVs (FOVs not on a dataset with nanowell results).
+Not channels, not editing in place, and not Z-planes: asked to cut a stack down to some of its planes, Subset refuses
+and says how the results were measured ("These results were measured on a max projection of planes 1 to 11. Planes
+cannot be removed from under them. Subset the unanalysed dataset, or re-run after cutting."), because the measurements
+describe planes the cut would remove.
+
 #### A dataset that has not been analysed yet
 
 The source can also be a dataset with only an `in` folder — a plate written by
@@ -11628,12 +11634,6 @@ Analyze has run on it. The page then shows three more things:
   refuses to copy from the half-edited folder. Edit in place is not
   offered for an analysed dataset, whose results would go on describing the
   images removed.
-- **Z-planes.** Cutting a stack down to some of its planes is likewise only for
-  a plate that has not been analysed. Asked of an analysed dataset, Subset
-  refuses and says how the results were measured ("These results were measured
-  on a max projection of planes 1 to 11. Planes cannot be removed from under
-  them. Subset the unanalysed dataset, or re-run after cutting."). An analysed
-  dataset can still be cut by wells, timepoints and FOVs.
 
 A subset of an unanalysed plate is itself an unanalysed plate: an `in` folder
 and no `out` folder, so there is nothing to open in Review until Analyze has

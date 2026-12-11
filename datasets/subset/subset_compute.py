@@ -26,6 +26,7 @@ from domain.image_identity import (
 )
 from domain.tp_match import tp_close
 from datasets.core.dataset_paths import (
+    PAGE0_WELLS_NAMED,
     make_dataset_api,
     DatasetPaths,
     dataset_wells,
@@ -297,9 +298,19 @@ def analysed_plane_refusal(info: dict) -> str:
         step = z.get("step_every")
         if isinstance(step, int) and step > 1:
             span += f", every {_ordinal(step)}"
-        kind = {"max": "a max projection of", "mean": "a mean projection of",
-                "best_focus": "the best-focus plane of"}.get(str(handling), f"{handling} of")
-        what = f"on {kind} {span}"
+        kinds = {"max": "a max projection of", "mean": "a mean projection of",
+                 "best_focus": "the best-focus plane of"}
+        if handling in kinds:
+            what = f"on {kinds[handling]} {span}"
+        else:
+            what = "on a Z setting this version does not name"
+        page0 = [str(w) for w in (z.get("page0_wells") or [])]
+        if page0 and handling in kinds:
+            named = ", ".join(page0[:PAGE0_WELLS_NAMED])
+            if len(page0) > PAGE0_WELLS_NAMED:
+                named += f" and {len(page0) - PAGE0_WELLS_NAMED} more"
+            noun = "1 well" if len(page0) == 1 else f"{len(page0)} wells"
+            what += f", with {noun} ({named}) still measured on the first plane of each stack"
     return (f"These results were measured {what}. Planes cannot be removed from under them. "
             "Subset the unanalysed dataset, or re-run after cutting.")
 
@@ -673,6 +684,7 @@ __all__ = [
     "SubsetError",
     "SubsetFilter",
     "SubsetPlan",
+    "analysed_plane_refusal",
     "build_subset_plan",
     "describe_in_place_marker",
     "destination_has_marker",
@@ -684,7 +696,6 @@ __all__ = [
     "out_zips",
     "read_in_place_marker",
     "read_info",
-    "analysed_plane_refusal",
     "resolve_dataset",
     "ROW_DROP",
     "ROW_KEEP",

@@ -27,6 +27,11 @@ CASES = [
     ("volume", _z(handling="volume"), "as a whole volume"),
     ("stepped", _z(range_index=[0, 10], step_every=2), "on a max projection of planes 1 to 11, every 2nd"),
     ("page0", {"handling": None, "page0_wells": ["A01"]}, "on the first plane of each stack (earlier version)"),
+    ("plane_unnumbered", {"handling": "plane"}, "on one plane"),
+    ("max_no_range", {"handling": "max", "planes_total": None}, "on a max projection of all planes"),
+    ("unknown", _z(handling="planes"), "on a Z setting this version does not name"),
+    ("page0_mixed", _z(range_index=[0, 10], page0_wells=["A01", "B02"]),
+     "on a max projection of planes 1 to 11, with 2 wells (A01, B02) still measured on the first plane of each stack"),
     ("legacy", {"handling": None}, "on one plane per image"),
     ("no_block", None, "on one plane per image"),
 ]

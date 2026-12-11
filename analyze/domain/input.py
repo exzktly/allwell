@@ -425,3 +425,4 @@ class AnalyzeInputMixin:
             return
         self._z_probe, self._z_probe_folder = probe, folder
         self._paint_layout_label()
+        self._on_z_probe_changed(probe)

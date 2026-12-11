@@ -1273,6 +1273,36 @@ Any string  preserved as-is and sorted lexicographically
   same channel is refused before the run starts, with a message naming the
   channel.
 
+### 3a. Z stack — how a stack is measured
+
+The **Z stack** card sits between Channels and Segmentation and appears only when the input scan (the line under the
+input folder says `Z stacks: 11 planes`) found that the wells hold Z stacks. A plate of single images never shows it, and
+its runs are exactly what they were. Each row is one decision about turning a stack into the one image a field is measured
+on:
+
+- **Measure on.** **Max projection** (the default: each pixel is its brightest value through the stack), **Mean
+  projection**, **Best-focus plane** (for each field and timepoint, the sharpest plane of the segmentation channel, so
+  fields and frames may sit at different depths) or **One plane**.
+- **Plane.** Only for **One plane**: the plane to measure on, counted from 1 (the box says `1 to 11`). A plane outside the
+  stack is refused before the run starts.
+- **Planes.** The first and last plane to consider, counted from 1, and by default the whole stack. Hidden for **One
+  plane**.
+- **Use every nth plane.** Blank means every plane; `2` takes every second plane of **Planes**, starting at its first.
+  Hidden for **One plane**. When **Planes** or this box narrows the set, a line under the rows lists the planes that
+  result (`6 of 11 planes: 1, 3, 5, 7, 9, 11`).
+
+A **Phase** channel measured on a projection or on the best-focus plane uses its own best-focus plane whatever
+**Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`). Whole volume and each plane
+separately are not offered yet.
+
+When the card is folded its title carries what it holds (`Max projection · 11 planes`, `One plane · 6 of 11`,
+`Best-focus plane · planes 3 to 9`). **Copy from a run**, a preset and a queued job's **Edit** restore the card from what
+they recorded: a plane beyond the stack is put on its last plane and the card says so (`Plane 14 is not in this stack
+(11 planes). Using 11.`; a range beyond the stack, a recorded value that cannot be read and a handling the card does not offer yet are said the same way). A dataset whose import kept only some of the acquired planes says that plane numbers count the planes it kept. If the input holds no stacks, or was projected when it was converted, a restored setting is shown
+with every row greyed and the reason (`This input has no Z stacks.` / `This dataset was projected when it was converted.`),
+and the run does not carry it. **Measure on** is not combined with **Track cells** or nanowell arrays yet; Analyze says so
+before the run starts. Home's *Run parameters* card has a **Measured on** row with what the run used.
+
 ### 4. Segmentation
 
 The **Method**, with a one-line note under it saying when to use it (it turns

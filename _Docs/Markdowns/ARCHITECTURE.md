@@ -1825,6 +1825,10 @@ allwell/
 │   │                              interval; remote-only, unavailable for a nanowell run, its run
 │   │                              problems and its restore
 │   ├── tracking_controls.py    ← the section's boxes as control specs on the typed state
+│   ├── z_stack_section.py      ← the Z stack card (between Channels and Segmentation): Measure on, Plane,
+│   │                              Planes, Use every nth plane, the planes readout and the phase note; its run
+│   │                              options, run problems and restore. Not a profile feature, so no hook
+│   ├── z_stack_controls.py     ← the card's rows as control specs on the typed state
 │   ├── qc_section.py           ← the Image correction section (the pixel
 │   │                              corrections) and Measurements & filters
 │   │                              (shape metrics, debris gate, per-cell focus)
@@ -9823,6 +9827,38 @@ archive answers `planes=None` rather than raising. Run-time detection applies th
 `resolve_detection` (which `start_run` calls on the GUI thread) probes one well, not three, and skips the probe when the job's opts already carry a `z_handling`; it gives a job over stacks `z_handling = "max"` only when its own opts carry none (any falsy value counts as none), so a queued job
 chained after an import measures the max projection while one that chose a handling keeps it; a flat plate's opts
 are untouched.
+
+**The Z stack card.** `analyze/z_stack_section.py::ZStackSection` (a mixin of the form, with its specs in `analyze/z_stack_controls.py`)
+builds the card between Channels and Segmentation. `_on_z_probe` hands each accepted `ZProbe` to `_on_z_probe_changed`, which
+writes the depth of the plate's stacks (`z_stacks`: `1` for none, `None` until a scan has answered) and whether it was
+projected at conversion (`z_projected`) into the form's state, narrows the *Planes* boxes to that depth and puts a restored
+plane beyond the stack on its last plane, saying so. The card is shown while the depth is above 1, or while it holds a
+restored setting an input with no stacks would drop (`z_setting_dropped`, greyed with the reason); until the first scan
+answers it stays as it was. The rows offer the four 2-D handlings (`max`, `mean`, `best_focus`, `plane`) under one caption;
+*Plane* is visible only for *One plane*, *Planes* and *Use every nth plane* for the others, and all are greyed with a reason on an input with no
+stacks. Plane numbers are 1-based on screen and 0-based in the options, converted only by `pipeline.zstack.plane_number` /
+`plane_index`. `_z_option_values` always carries the four keys `z_handling`, `z_plane_index`, `z_range_index` (`"A:B"`, only when it
+narrows the stack) and `z_step_every` (above 1), all `None` on an input with no stacks and while no scan has answered and the
+card is as a fresh form has it, so those runs' argv and settings digest are unchanged; a setting restored before the scan
+answers (a queued job being edited) is kept. `_z_validation_error` is one of the form's section checks (`analyze/run_problems.py`):
+a plane outside the stack, a reversed range, a stride that is not a whole number, and `Z_NOT_YET_WITH` while tracking or nanowell
+mode is on. `_apply_z_settings` restores from a sidecar's `execution_options`, a preset or a job's opts: a missing key leaves the card
+alone, a present empty one puts it back to a fresh form's. `services/pipeline_service._emit_z_flags` turns the options into
+`--z_handling`, `--z_plane_index`, `--z_range_index` and `--z_step_every`, and nothing without a `z_handling`. Home's *Run parameters*
+receipt has a *Measured on* row (`review/features/home/collect._measured_on_row`) read from the sidecar's `z` block and failing that
+from `execution_options`. The row reads "Plane 1 (earlier version)" for
+a stack plate whose record holds no handling.
+
+The whole stack is held in the state as no range (`z_range` is `None`), never as `(1, depth)`, so it follows an input of another depth
+and a flat plate leaves no setting behind; boxes the person sets back to the stack's ends count as the whole stack too
+(`z_range_is_whole`, `ZStackSection._z_is_whole`). A restore that cannot be done as recorded is said in the card's restore label, in
+either order (before or after the scan answers): a range beyond the stack is clamped, a malformed range or a non-integer plane
+index is reported, and a handling the card does not offer (`volume`, `planes`, anything else) is replaced by Max projection with a
+sentence naming it. The notes are held with the settings they were said of and disappear when one changes. The input scan does no
+GUI-thread I/O for the card: `ZProbe.planes_kept` (the acquisition indices every timepoint of the record kept) and
+`ZProbe.planes_subset` (any timepoint kept only some planes) are read by the probe's worker from the acquisition record, and
+`planes_subset` shows the card's note that plane numbers count the planes the import kept, until the mapping to acquisition
+planes is built.
 
 **One decision is not enough if the rule inside it is stated somewhere else.**
 What a plan refuses is `pipeline.input_layout.non_zip_input`'s verdict — the

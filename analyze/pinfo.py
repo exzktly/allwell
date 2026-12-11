@@ -331,6 +331,7 @@ class AnalyzePipelineInfoMixin:
         self._apply_focus_settings(d, chk)
         self._apply_nanowell_settings(d)
         self._apply_tracking_settings(d)
+        self._apply_z_settings(d)
         s("_tophat_radius_nir_edit", d.get("tophat_radius_nir"))
         s("_tophat_radius_fluor_edit", d.get("tophat_radius_fluor"))
         chk("_no_tophat_nir_cb", d.get("no_tophat_nir"))

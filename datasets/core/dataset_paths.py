@@ -25,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from pipeline.zstack import plane_number
 from util.aw_safe import swallow
 from util.csv_gz import csv_stem, glob_csvs
 from util.dir_scan import zip_files_in
@@ -572,6 +573,80 @@ COMPAT_KEYS = (
 )
 
 
+def z_measurement(info: dict) -> tuple:
+    """What a result was measured on in Z: the key two analysed datasets must share to be combined.
+
+    Derived from the sidecar's ``z`` block, not the block itself, and not added to :data:`COMPAT_KEYS`: the block
+    also holds what only narrows a measurement (the planes' range, the stride, the depth, the Z step), and two
+    plates measured on the max projection of planes 1 to 11 and of planes 1 to 9 are measured the same way. Those
+    differences are warned about where the datasets are joined, never refused here.
+
+    ``("none",)`` for a dataset with no ``z`` block, or one with no handling and no page-0 wells (a 2-D plate, or
+    one analysed before Z handling was recorded); ``("max",)``, ``("mean",)`` or ``("best_focus",)``;
+    ``("plane", plane_index)``, because plane 3 and plane 4 are different measurements; ``("volume",
+    volume_method)``. Wells kept from a run that read the first page of a stack (``page0_wells``) are a different
+    measurement from the rest of the plate, so a plate holding some is keyed ``("page0",)`` followed by the key of
+    its own handling (``("page0", "max")``): it joins only a plate with the same handling and the same kind of
+    leftover. ``("page0",)`` alone is a plate with no handling at all, every well of it read at page 0.
+    """
+    block = info.get("z") if isinstance(info, dict) else None
+    if not isinstance(block, dict):
+        return ("none",)
+    handling = block.get("handling")
+    if handling is None:
+        base: tuple = ()
+    elif handling == "plane":
+        base = ("plane", block.get("plane_index"))
+    elif handling == "volume":
+        base = ("volume", block.get("volume_method"))
+    else:
+        base = (str(handling),)
+    if block.get("page0_wells"):
+        return ("page0", *base)
+    return base or ("none",)
+
+
+def z_measurement_phrase(key: tuple) -> str:
+    """:func:`z_measurement`'s key in the words a person reads, with plane numbers (never indices)."""
+    if key[0] == "page0" and len(key) > 1:
+        return f"{z_measurement_phrase(key[1:])}, with some wells still measured on the first plane of each stack"
+    kind = key[0]
+    if kind == "plane":
+        return "one plane" if key[1] is None else f"plane {plane_number(int(key[1]))}"
+    if kind == "volume":
+        return {"3d": "whole volume (3-D)", "linked": "whole volume (linked planes)"}.get(key[1], "whole volume")
+    return {
+        "none": "one plane per image",
+        "page0": "the first plane of each stack (earlier version)",
+        "max": "max projection",
+        "mean": "mean projection",
+        "best_focus": "best focus",
+    }.get(kind, str(kind).replace("_", " "))
+
+
+def z_measurement_description(info: dict, *, planes: str = "") -> str:
+    """What this dataset was measured on, for a person: :func:`z_measurement_phrase`, naming the page-0 wells of a mixed plate.
+
+    *planes* (``"planes 1 to 11"``) is put after the handling and before the page-0 clause. At most
+    :data:`PAGE0_WELLS_NAMED` wells are named, then "and N more", so a full plate stays one readable sentence.
+    """
+    key = z_measurement(info)
+    suffix = f" of {planes}" if planes else ""
+    if key[0] != "page0" or len(key) == 1:
+        return z_measurement_phrase(key) + suffix
+    wells = [str(w) for w in info["z"]["page0_wells"]]
+    noun = "1 well" if len(wells) == 1 else f"{len(wells)} wells"
+    named = ", ".join(wells[:PAGE0_WELLS_NAMED])
+    if len(wells) > PAGE0_WELLS_NAMED:
+        named += f" and {len(wells) - PAGE0_WELLS_NAMED} more"
+    return (f"{z_measurement_phrase(key[1:])}{suffix}, with {noun} ({named}) "
+            "still measured on the first plane of each stack")
+
+
+#: How many page-0 wells a description names before it says "and N more".
+PAGE0_WELLS_NAMED = 8
+
+
 def check_compatible(info1: dict, info2: dict, *, error_cls: type[Exception]) -> None:
     """Raise *error_cls* if the two sidecars were not produced the same way.
 
@@ -585,11 +660,21 @@ def check_compatible(info1: dict, info2: dict, *, error_cls: type[Exception]) ->
         for key in COMPAT_KEYS
         if info1.get(key) != info2.get(key)
     ]
+    z_sentence = None
+    if z_measurement(info1) != z_measurement(info2):
+        z_sentence = (
+            "These datasets were measured differently: "
+            f"Dataset 1 on {z_measurement_description(info1)}, Dataset 2 on {z_measurement_description(info2)}. "
+            "Re-run one so they match."
+        )
     if diffs:
         raise error_cls(
             "The two datasets were not analysed the same way, so their "
             "measurements can't be concatenated:\n" + "\n".join(diffs)
+            + (("\n" + z_sentence) if z_sentence else "")
         )
+    if z_sentence:
+        raise error_cls(z_sentence)
 
 
 def known_channel_tokens(*infos: dict) -> tuple[str, ...]:

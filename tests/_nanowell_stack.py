@@ -46,10 +46,10 @@ def fluor_stack(shape, depth: int = 5, seed: int = 0) -> np.ndarray:
     return stack
 
 
-def focus_plane_of(stack, planes=None, *, phase: bool = False) -> int:
-    """The plane the pipeline's own best-focus choice takes on *stack* (what a run records for the tile); *phase* is
-    how a run scores a phase channel, which is a different measure from a fluorescence channel's."""
-    return best_focus_index(stack, list(range(len(stack))) if planes is None else planes, phase=phase)
+def focus_plane_of(stack, planes=None) -> int:
+    """The plane the pipeline's own best-focus choice takes on *stack* (what a run records for the tile); every channel
+    kind, phase included, is scored the same way."""
+    return best_focus_index(stack, list(range(len(stack))) if planes is None else planes)
 
 
 def write_stack_archive(path, phase: dict, *, well="A01", fluor: dict | None = None, timepoint="0h",

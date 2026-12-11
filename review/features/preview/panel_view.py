@@ -20,6 +20,7 @@ from review.core.inspector_panels import refresh as _refresh_panel_button
 import weakref
 
 import shiboken6
+from review.core.z_bar_view import SHOW_OPTIONS, ZBar
 from review.core.ui_helpers import (
     add_menu_action, btn_secondary,
     make_action_menu_button,
@@ -40,7 +41,8 @@ from ui.controls.build import ColumnRows, adopt, render_rows
 from widgets.color_mark import ColorButton
 from widgets.stepper import Stepper
 from widgets.labeled_combo import unlabelled
-from widgets import touch_glyph
+from widgets import form_registry, touch_glyph
+from widgets.status_chip import StatusChip
 from functools import partial
 from core.safe import swallowed
 from review.core.lazy import lazy as _lazy
@@ -63,7 +65,9 @@ pick_review_image_color = _lazy(_RI_CTRL, "pick_review_image_color")
 refresh_review_image_ctx = _lazy(_RI_RENDER, "refresh_review_image_ctx")
 render_review_image_display = _lazy(_RI_RENDER, "render_review_image_display")
 apply_look_only = _lazy(_RI_RENDER, "apply_look_only")
-apply_threshold_look_only = _lazy(_RI_RENDER, "apply_threshold_look_only")
+on_z_view_changed = _lazy(_RI_RENDER, "on_z_view_changed")
+sync_phone_show = _lazy(_RI_RENDER, "sync_phone_show")
+place_z_chip = _lazy(_RI_RENDER, "place_z_chip")
 # ctx-native review-image callbacks the builder wires to Qt signals (A8 teardown:
 # the whole callback web is ctx now, so the builder names no god-object).
 apply_review_image_cursor = _lazy(_RI_RENDER, "apply_review_image_cursor")
@@ -408,19 +412,33 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     rt.label = label
     label.setAlignment(Qt.AlignCenter)
     label.setMouseTracking(True)
+    label.setFocusPolicy(Qt.ClickFocus)                  # a click on the image puts the Z bar's keys (, and .) in this page
     canvas.setWidget(label)
     il.addWidget(canvas, 1)
+
+    # The Z bar: its own row directly under the image, above the tool row (the tool row is an OverflowRow, which would move a
+    # stretching slider into its ⋯ menu). Hidden until a refresh finds the dataset holds stacks, so a dataset of 2-D images
+    # looks as it always did. What the image shows against what the run measured is the chip over its top-left corner.
+    z_bar = reg.register("_review_image_z_bar", ZBar(ctx, inner))
+    z_bar.setContentsMargins(theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)
+    z_bar.hide()
+    z_bar.install_keys(inner)
+    il.addWidget(z_bar)
     il.addWidget(tools_row)
+    z_chip = reg.register("_review_image_z_chip", StatusChip("", canvas.viewport()))
+    z_chip.setAttribute(Qt.WA_TransparentForMouseEvents)
+    z_chip.hide()
+    _add_phone_show(ctx, ctrl, z_bar)
 
-    # The tools and the ON-threshold stepper follow the shared Z view: right at build (the view may already be a plane) and
-    # on every change after (the stepper has no redraw of its own to follow). The listener holds the stepper weakly.
+    # What follows the shared Z view: Stage (forced to Raw while it is a plane or a projection), the chip, the tools and the
+    # ON-threshold stepper, and the image itself, through the renderer. The listener holds the page's label weakly.
     apply_look_only(ctx)
-    _stepper_ref = weakref.ref(thresh_stepper)
+    _label_ref = weakref.ref(label)
 
-    def _z_view_changed(_view) -> None:
-        stepper = _stepper_ref()
-        if stepper is not None and shiboken6.isValid(stepper):
-            apply_threshold_look_only(ctx)
+    def _z_view_changed(view) -> None:
+        page_label = _label_ref()
+        if page_label is not None and shiboken6.isValid(page_label):
+            on_z_view_changed(ctx, view)
 
     ctx.state.image_view.add_z_view_listener(_z_view_changed)
 
@@ -436,11 +454,14 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     def _on_review_image_canvas_resize(ev) -> None:
         _orig_canvas_resize(ev)
         render_review_image_display(ctx)
+        place_z_chip(z_chip)
 
     canvas.resizeEvent = _on_review_image_canvas_resize
 
     # Install wheel + mouse hooks for zoom / drag
     def _wheel(event):
+        if z_bar.scrub_from_wheel(event):                    # Shift + wheel steps a plane; the plain wheel zooms
+            return
         delta = event.angleDelta().y()
         if delta > 0:
             review_image_zoom_step(ctx, +1)
@@ -462,6 +483,49 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # (ForbiddenCursor when remove-cell mode is active).
     apply_review_image_cursor(ctx)
     binder.refresh()
+
+def _add_phone_show(ctx, band, z_bar) -> None:
+    """The Show choice in this page's Controls sheet, for a phone, where the Z bar has no room for it (§6.7).
+
+    The band has no item that is shown on a phone only, so the choice is a scope control whose form is declared here: hidden
+    at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
+    (so every rule of the bar applies once, to one control) and follows the shared view, whoever changed it."""
+    from widgets.labeled_combo import unlabelled
+
+    box = unlabelled("Show")
+    for text, _kind in SHOW_OPTIONS:
+        box.addItem(text)
+    item = band.add_scope("Show", box)
+    item.hide()
+    kinds = [kind for _text, kind in SHOW_OPTIONS]
+    bar_ref, item_ref, box_ref = weakref.ref(z_bar), weakref.ref(item), weakref.ref(box)
+
+    def chosen(index: int) -> None:
+        bar = bar_ref()
+        if bar is not None and shiboken6.isValid(bar):
+            bar.show_combo.setCurrentIndex(index)
+
+    box.currentIndexChanged.connect(chosen)
+
+    def follow(view) -> None:
+        shown = box_ref()
+        index = kinds.index(view.kind)
+        if shown is not None and shiboken6.isValid(shown) and shown.currentIndex() != index:
+            blocked = shown.blockSignals(True)
+            shown.setCurrentIndex(index)
+            shown.blockSignals(blocked)
+
+    def apply(phone: bool) -> None:
+        shown = item_ref()
+        if shown is not None and shiboken6.isValid(shown):
+            shown.setProperty("phoneForm", bool(phone))
+            sync_phone_show(ctx)                  # shown only on a phone and only for a dataset that holds stacks
+
+    ctx.widgets.register("_review_image_phone_show", item)
+    form_registry.register(item, apply)
+    follow(ctx.state.image_view.z_view)
+    ctx.state.image_view.add_z_view_listener(follow)
+
 
 # ``refresh_fov_btn_state`` moved to ``review.core.plot_toggles`` (A8
 # enabler E3) alongside the SEM/FOV toggles it pairs with, so any feature can

@@ -19,7 +19,9 @@ import json
 import logging
 from pathlib import Path
 
-from review.domain.qc_params import QCParams, default_exclude_border_cells, default_exclude_soft_nanowells
+from review.domain.qc_params import (
+    QCParams, default_exclude_border_cells, default_exclude_soft_nanowells, recorded_cut_is_stale, recorded_cut_setting,
+)
 from pipeline.zstack_record import FOCUS_CUT_STAMP_KEY, setting_differs, setting_words, z_setting
 from review.persistence import _doc
 
@@ -101,11 +103,20 @@ def _drop_a_stale_focus_cut(ctx, data: dict) -> None:
                  ctx.state.qc.focus_cut_reset_from, setting_words(z_setting(block=info.get("z"))))
 
 
+def _note_a_recorded_cut_not_seeded(ctx) -> None:
+    """A cut the run recorded for another Z setting than the one it measured on is not seeded (``QCParams.from_pipeline_info``);
+    Home's notice says so with the setting it was set on, as for a cut the user set."""
+    info = ctx.state.dataset.pipeline_info or {}
+    if recorded_cut_is_stale(info):
+        ctx.state.qc.focus_cut_reset_from = setting_words(recorded_cut_setting(info))
+
+
 def load_from_data_dir(ctx) -> None:
     app = ctx.window  # transitional bridge (B4)
     if not app._app_state.dataset.data_dir:
         return
     ctx.state.qc.focus_cut_reset_from = None
+    _note_a_recorded_cut_not_seeded(ctx)
     data = _doc.get_section(ctx, _SECTION)
     if data is None:
         data = _absorb_legacy_sidecar(app)

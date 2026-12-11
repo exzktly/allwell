@@ -147,7 +147,7 @@ def pipeline_argv_digest(
 #: folder named is deliberately not found — its address did not say which folder its results came from.
 _DIGEST_SKIP_VALUE = frozenset({
     "--input_dir", "--output_dir", "--incremental_prior_dir", "--nanowell_registration_identity",
-    "--workers", "--tf_threads", "--focus_min",
+    "--workers", "--tf_threads", "--focus_min", "--focus_min_z_setting",
     "--phase_output", "--tophat_dtype",
     # The host's own interpreter path. The address is computed from the local argument list, which never carries it,
     # so this only makes the rule hold if that ever changes. --track, --track_model, --track_no_drift and

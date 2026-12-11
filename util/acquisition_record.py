@@ -142,6 +142,32 @@ def _z_issues(metadata) -> list[str]:
     return issues
 
 
+def effective_z_step(acquired_um, kept) -> "tuple[float | None, str | None]":
+    """``(step, reason)``: the spacing between adjacent **stored** planes once only *kept* are stored.
+
+    *acquired_um* is the source's own spacing between adjacent planes (``None`` when it states none) and *kept*
+    the original 0-based indices of the planes that were kept, ascending (``None`` or all of them: no cut). The
+    step is ``acquired x d`` when the kept indices are evenly spaced by ``d`` planes. Otherwise it is ``None``
+    and the reason says why, so a reader can tell "the source never said" from "the kept planes have no one
+    spacing": a pick of planes 1, 2 and 5 is spaced 1 and then 3, and either number would be wrong for part of
+    the stack. A single kept plane has no spacing at all. The one rule for the converters' record
+    (``pipeline.converter_record``, ``pipeline.czi_acquisition``) and for a later cut of a converted dataset.
+    """
+    if acquired_um is None:
+        return None, "the source states no Z step"
+    indices = None if kept is None else [int(i) for i in kept]
+    if indices is None:
+        return acquired_um, None
+    if len(indices) <= 1:
+        return None, "one plane kept"
+    gaps = {b - a for a, b in zip(indices, indices[1:])}
+    if len(gaps) != 1:
+        planes = ", ".join(str(i + 1) for i in indices)
+        return None, f"the kept planes are not evenly spaced (planes {planes})"
+    # Rounded, so that 0.3 µm kept every 3rd plane reads 0.9 and not 0.8999999999999999 in the JSON.
+    return round(float(acquired_um) * gaps.pop(), 9), None
+
+
 def dataset_z(record) -> dict:
     """The dataset-level reading of a record's Z, for every consumer of it.
 
@@ -448,6 +474,47 @@ def filter_record_to_paths(paths, payload, *, schema=DEFAULT_SCHEMA, sep=DEFAULT
     validation = validate_record_paths(paths, result, schema=schema, sep=sep)
     if not validation.ok:
         raise AcquisitionRecordError("; ".join(validation.issues))
+    return result
+
+
+def filter_record_to_planes(record, kept) -> dict:
+    """*record* cut to the Z-planes *kept* (original 0-based indices), as a copy.
+
+    Only a timepoint whose stacks are stored as stacks (``z_import`` ``"kept"``) holds planes to cut; a
+    projected one holds one image per field whatever was cut, and one with no Z is untouched. For each such
+    timepoint ``z_plane_indices_kept`` becomes the intersection of what it held (``None`` is every plane,
+    ``range(z_planes)``) with *kept*, and ``z_step_um`` / ``z_step_reason`` are recomputed by
+    :func:`effective_z_step` from ``z_step_acquired_um``, the source's own spacing, which the cut leaves
+    alone. Because *kept* and what a timepoint held are both original indices, cutting a cut record again
+    composes: the second cut removes only what is still held, and a cut that removes nothing changes nothing
+    (``None`` stays ``None``). A cut that leaves a timepoint no plane is refused.
+    """
+    import copy
+    wanted = {int(i) for i in kept}
+    result = copy.deepcopy(record)
+    for token, metadata in (result.get("timepoints") or {}).items():
+        if metadata.get("z_import") != "kept":
+            continue
+        held = metadata.get("z_plane_indices_kept")
+        if held is None:
+            depth = metadata.get("z_planes")
+            if type(depth) is not int:
+                continue
+            held = list(range(depth))
+        now = [i for i in held if i in wanted]
+        if now == held:
+            continue
+        if not now:
+            raise AcquisitionRecordError(
+                f"The Z-planes kept ({', '.join(str(i + 1) for i in sorted(wanted))}) leave timepoint {token!r} "
+                "no plane: it holds planes " + ", ".join(str(i + 1) for i in held) + ".")
+        acquired = metadata.get("z_step_acquired_um")
+        if acquired is None and metadata.get("z_plane_indices_kept") is None:
+            # An uncut record states one spacing, the source's own, and has nothing yet in the acquired key.
+            acquired = metadata.get("z_step_um")
+        metadata["z_step_acquired_um"] = acquired
+        metadata["z_plane_indices_kept"] = now
+        metadata["z_step_um"], metadata["z_step_reason"] = effective_z_step(acquired, now)
     return result
 
 

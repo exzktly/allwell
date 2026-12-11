@@ -22225,7 +22225,7 @@ labelled 24h–72h. That single decision is what keeps the feature small — the
 four coupled timepoint-derived values §6b documents for Concatenate (the
 `timepoint` label, the numeric `timepoint_hours` column, the `filename`
 column, and the zip member's own name) never diverge here because nothing
-about a kept row or member is rewritten at all; filtering is a pure predicate
+about a kept row or member is rewritten at all (a Z-plane cut, below, is the one exception, and only for a raw source); filtering is a pure predicate
 (`subset_compute.member_matches` / `row_verdict`) over what's already there.
 
 **An in-only source** — `in/` and no analysis output, `datasets.core.raw_dataset.is_raw_dataset`, the plate a
@@ -22249,6 +22249,32 @@ labels ticked before trying hours, because a raw plate's picker offers its token
 read as no hours at all. `_build_raw_plan` also checks each axis's ticked values against what the archives hold,
 so a filter that keeps no timepoint, FOV or channel is refused before anything is written.
 
+**Z-planes are the one axis that rewrites members.** `SubsetFilter.plane_indices` (`None`: every plane; `cuts_planes`)
+names the original 0-based plane indices to keep, which a person reads as plane numbers (`index + 1`); nothing is
+renumbered after a cut. Only an in-only source can be cut by plane. Every other filter decides which members are
+kept; this one decides what a kept stack holds, so `apply_raw._cut_planes` passes `copy_container_members(...,
+rewrite=...)` a per-member byte transform. With a `rewrite` the whole-archive copy (tier 1) is skipped and every
+kept member is read; a member the transform returns unchanged (the same object) is moved exactly as it would be
+without one, and any other bytes are stored uncompressed (`ZIP_STORED`), since a rewritten member is a TIFF stack.
+A stack is cut **by the original indices it records**, never by position: `pipeline.zstack.write_stack(...,
+plane_indices=)` writes them into the member's TIFF metadata beside `z_step_um` and `read_plane_indices` reads them
+back (`None`: every plane is its own index), so cutting a cut stack again selects the same planes, and a member that
+already holds exactly the planes asked for is returned unchanged and the archive comes out identical. A two-dimensional
+member (a brightfield channel) is never rewritten. The step a cut stack records is
+`util.acquisition_record.effective_z_step` of its old step over the kept page positions. The acquisition record follows
+(`filter_record_to_planes`, applied after `filter_record_to_archives`): for each timepoint whose stacks were kept as
+stacks (`z_import == "kept"`) `z_plane_indices_kept` becomes what it held intersected with what is kept, and `z_step_um` /
+`z_step_reason` are recomputed from `z_step_acquired_um`, the source's own spacing, so a second cut composes with the
+first and a cut that removes nothing changes nothing. `raw_compute.resolve_raw_source` adds `available_plane_indices`,
+`plane_indices_by_channel` and `plane_indices_sampled` to `RawSource.info`: from the record when it states one depth for
+every timepoint, else from one member per channel of the first archive (a sample, so a plate whose wells differ in
+depth is judged by its first well; a well that turns out shallower is refused when it is reached, before anything is
+changed in it). `refuse_unheld_planes` refuses at plan time, by plane number, no plane ticked, a dataset holding no
+stacks, a plane no member holds, and a channel the ticked planes would leave empty. The in-place marker gains a
+`plane_indices` key only when planes are cut, so a marker written without it is still read exactly (`from_json`
+accepts the four keys, or the four plus a non-empty list of non-negative integers), and the `.aw_converted` marker is
+removed for a plane cut as for any other axis. An analysed source's plane cut is a separate refusal.
+
 A raw subset stays raw: `in/` and no `out/` (no sidecar, no provenance log — a file under `out/` would make the
 folder read as a broken analysed dataset), and the page shows no *Open in Review*. Its sidecars are cut to the
 images kept: the acquisition record through `filter_record_to_archives`, which reads the archives as written; the
@@ -22262,7 +22288,7 @@ hold no image is not written.
 describing the images removed) cuts the source's own archives. Each kept well whose members are not all kept is
 copied, kept members only, to a hidden `.<WELL>.zip.subset-staging` in `in/` (`durable=True`) and renamed over the
 archive, so the space an edit needs at any moment is that of the wells being rewritten then — never a second copy
-of the dataset — and nothing removed is kept anywhere. A well every member of which is kept is not touched; one left
+of the dataset — and nothing removed is kept anywhere. A well every member of which is kept is not touched (unless planes are cut, above); one left
 with no image, and every well not chosen, is deleted. Folder-form wells (`in/<WELL>/`) are refused, and so is an
 edit that would remove nothing. `IN_PLACE_MARKER` (`.aw_subset_in_place`) is written first with the schema and the
 filter and removed last: while it is there a copy from the folder is refused, and the same edit run again resumes

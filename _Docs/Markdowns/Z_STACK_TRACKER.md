@@ -5997,7 +5997,7 @@ would enter.
 **Files.** `review/data/cell_crop.py`, `review/domain/z_view.py` (`tiles_note`),
 `review/features/scatter/cell_viewer_view.py`, `review/features/image_browser/cell_browser/worker.py`,
 `review/features/image_browser/cell_browser/tab_view.py`, `tests/test_zstack_cell_tiles.py` (new),
-`_Docs/Markdowns/README_WellViewer.md`, `_Docs/Markdowns/ARCHITECTURE.md`.
+`_Docs/Markdowns/README_WellViewer.md`, `_Docs/Markdowns/ARCHITECTURE.md`. Amended by the orchestrator after review: `review/features/image_browser/cell_browser/controller.py` (`_update_count` sets the label text).
 
 #### R8 — Playground: the Z bar under its canvas
 

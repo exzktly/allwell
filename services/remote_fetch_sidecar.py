@@ -41,7 +41,7 @@ def restore_prior_blocks(info_path: Path, prior: PriorBlocks, local_output_dir: 
                          log_fn: Callable[[str], None], *, measured_wells=()) -> None:
     """Put *prior* back into the fetched sidecar, and say what was put back.
 
-    *measured_wells* are the wells this run sent to the host: the earlier ``z`` block's page-0 wells are kept except
+    *measured_wells* are the wells the host reported finished: the earlier ``z`` block's page-0 wells are kept except
     for those (``pipeline.zstack_record.merge_fetched_z_block``).
     """
     if merge_fetched_z_block(info_path, prior.z, measured_wells=measured_wells):

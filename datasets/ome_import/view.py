@@ -61,7 +61,9 @@ from datasets.ome_import.ome_import_compute import (
     destination_problem,
     infer_layout,
     oriented,
+    resolved_params,
     resume_state,
+    z_planes_phrase,
     stage_path_cycles,
     stage_path_for,
     suggest_layout,
@@ -848,10 +850,14 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if layout is not None and not layout.single_image:
             self._timepoint_pick.set_source_tokens(layout.timepoint_tokens)
         problems = fields.problems()
-        dest_problem = destination_problem(
-            self._state.destination, src, fields.to_params())
+        # The Z choice resolved against this file, as the run resolves it: the destination
+        # verdict and the resume hint then judge the folder by what the run would write.
+        run_params = fields.to_params()
+        if layout is not None:
+            run_params = resolved_params(run_params, layout)
+        dest_problem = destination_problem(self._state.destination, src, run_params)
         resume = (
-            resume_state(self._state.destination, src, fields.to_params())
+            resume_state(self._state.destination, src, run_params)
             if src and self._state.destination else None
         )
         if src and layout is None:
@@ -868,6 +874,9 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
                 f"single image: {layout.n_frames} frame(s)"
                 if single else f"{layout.n_positions} position(s)"
             ) + f" · {layout.size_c} channel(s)"
+            z_phrase = z_planes_phrase(layout)
+            if z_phrase:
+                head += f" · {z_phrase}"
             # Metadata-derived target: how many wells to place (read on load,
             # before any grid is entered) so the user is guided, not just
             # error-checked at the end.
@@ -952,7 +961,14 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         source = self._state.source if hasattr(self, "_src_field") else ""
         if not source:
             return destination_problem(root)
-        return destination_problem(root, source, self.raw_fields().to_params())
+        params = self.raw_fields().to_params()
+        # Resolved against the file this source names (the layout cache is keyed on the path,
+        # so it is never another file's), so the field and the verdict beside it judge an
+        # interrupted stacked folder alike.
+        layout = self._read_layout(source)
+        if layout is not None:
+            params = resolved_params(params, layout)
+        return destination_problem(root, source, params)
 
     def _log_metadata_sample(self, layout) -> None:
         """Put the file's own metadata keys in the log, once per file.

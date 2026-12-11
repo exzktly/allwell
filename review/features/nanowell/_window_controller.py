@@ -20,6 +20,7 @@ from dataclasses import replace
 
 from review.features.nanowell import array_hover_compute as ahc
 from review.features.nanowell import composite_compute as cc
+from review.features.nanowell import gate_compute as gc
 from review.features.nanowell import size_class_compute as scc
 from review.features.nanowell import controller as _controller
 from review.features.nanowell import subset_compute as ss
@@ -238,11 +239,31 @@ def _window_gate_sites(subset) -> tuple:
 
 
 def _drop_window_gate(ctx, st) -> bool:
-    """Take the window condition out of the page's Subset (and redraw); whether there was one."""
+    """Take the window condition out of the page's Subset (and redraw); whether there was one. A new box is being
+    drawn, so the old one is not drawn again."""
     kept = _without_window_gate(st.subset)
     if len(kept.conditions) == len(st.subset.conditions):
         return False
-    return bool(_nwc().set_subset(ctx, kept))
+    return bool(_nwc().set_subset(ctx, kept, release_boxes=False))
+
+
+def release_gate_boxes(st) -> list[str]:
+    """Draw again the box of each window the Subset no longer holds, however it left — the Subset editor's ×, *All
+    nanowells*, a saved subset or a preset chosen in its place — as **Remove from subset** does (design review D9);
+    the names whose box came back. A box goes back only to a slot with none in it (a box drawn there since stays),
+    and every window the Subset no longer holds is forgotten from ``gate_windows`` either way."""
+    held = {c.values[0] for c in st.subset.conditions if ss.is_window(c.field) and c.values}
+    released = []
+    for name, window in list(st.gate_windows.items()):
+        if name in held:
+            continue
+        del st.gate_windows[name]
+        key = wc.window_key(window.column, window.axis)
+        if st.windows.get(key) is None:
+            st.windows[key] = window
+            st.window_page = 0
+            released.append(name)
+    return released
 
 
 def _window_name(subset) -> str:
@@ -270,10 +291,10 @@ def use_window_as_subset(ctx) -> None:
     if had_gate:
         # The window's members are read off the figure drawn without the old gate, or replacing it would keep only
         # what both hold — stacking by another name. (A window kept for another metric can come back under a gate.)
-        nwc.set_subset(ctx, subset)
+        nwc.set_subset(ctx, subset, release_boxes=False)
         window, result = current(st)
         if window is None:
-            nwc.set_subset(ctx, before)
+            nwc.set_subset(ctx, before, release_boxes=False)
             return
     sites = tuple(result.sites())
     if not sites:
@@ -290,7 +311,7 @@ def use_window_as_subset(ctx) -> None:
         refusal = ""
     if refusal:
         if had_gate:
-            nwc.set_subset(ctx, before)                  # refused: the Subset is put back as it was
+            nwc.set_subset(ctx, before, release_boxes=False)  # refused: the Subset is put back as it was
         ctx.notify.set_status(refusal)
         return
     name = _window_name(subset)
@@ -298,15 +319,63 @@ def use_window_as_subset(ctx) -> None:
     key = wc.window_key(st.window_model.column, st.window_model.axis)
     st.windows.pop(key, None)
     st.window_page = 0
-    if nwc.set_subset(ctx, ss.Subset(subset.conditions + (condition,), "all")):
+    # The box is kept beside the Subset, so Remove from subset draws it again as it was (``gate_compute``); only the
+    # names the Subset still holds are kept.
+    st.gate_windows = {n: w for n, w in st.gate_windows.items()
+                       if any(ss.is_window(c.field) and c.values and c.values[0] == n for c in subset.conditions)}
+    st.gate_windows[name] = window
+    if nwc.set_subset(ctx, ss.Subset(subset.conditions + (condition,), "all"), release_boxes=False):
         ctx.notify.set_status(f"“{name}” is now part of the Subset: {len(sites):,} nanowells kept."
                               + (" It replaces the earlier window." if had_gate else ""))
+        # The undo offered where the action happened (design review D5), for a moment; its page in Detail keeps it.
+        ctx.notify.toast(f"“{name}” is now the Subset", kind="success", msec=UNDO_TOAST_MSEC,
+                         action=(UNDO_TEXT, lambda: remove_window_gate(ctx, name)))
     else:
         st.windows[key] = window                         # not a subset after all: the window stays as it was
+        st.gate_windows.pop(name, None)
     nwc._call(ctx, "_nw_window_refresh")
     nwc._call(ctx, "_nw_status_refresh")
     nwc._call(ctx, "_nw_popout_window_refresh")
     nwc.draw_popout(ctx)
+    if not st.windows.get(key):
+        # The box and its Window page have gone; the window's page in Detail is where it is now, and where it is
+        # removed from (``gate_view``) — opened, as the Window page was when the box was drawn.
+        reveal = ctx.widgets.get_or_none("_nw_reveal_gate")
+        if callable(reveal):
+            reveal()
+
+
+#: The toast after *Use as subset*: its one action, and how long it offers it.
+UNDO_TEXT = "Undo"
+UNDO_TOAST_MSEC = 6000
+
+
+def remove_window_gate(ctx, only: str | None = None) -> None:
+    """**Remove from subset**: take the window condition out of the Subset and draw its box again as it was drawn,
+    when the box was kept (``NanowellState.gate_windows``) — the undo of *Use as subset*. The Subset's other
+    conditions stay. *only*: the window's name, from the toast's Undo — a Subset that no longer holds that window
+    (edited, or another window used since) is left alone, since undoing an action already undone or replaced would
+    take out something the user did not press Undo on."""
+    st = _state(ctx)
+    condition = gc.window_condition(st.subset) if st is not None else None
+    if condition is None or (only is not None and gc.condition_name(condition) != only):
+        if only is not None:
+            ctx.notify.set_status(f"“{only}” is no longer in the Subset, so there is nothing to undo.")
+        return
+    name = gc.condition_name(condition)
+    window = st.gate_windows.pop(name, None)
+    if window is not None:
+        st.windows[wc.window_key(window.column, window.axis)] = window
+        st.window_page = 0
+    kept = ss.Subset(tuple(c for c in st.subset.conditions if c is not condition), st.subset.match)
+    if not _nwc().set_subset(ctx, kept, release_boxes=False):
+        if window is not None:                           # not removed after all: put the box back in the Subset
+            st.gate_windows[name] = window
+            st.windows.pop(wc.window_key(window.column, window.axis), None)
+        return
+    ctx.notify.set_status(f"“{name}” was taken out of the Subset"
+                          + (": its box is drawn again." if window is not None else "."))
+    _nwc()._call(ctx, "_nw_status_refresh")
 
 
 # ── the pop-out ──────────────────────────────────────────────────────────────

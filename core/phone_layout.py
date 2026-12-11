@@ -175,6 +175,8 @@ PHONE_MAX_SHORT_SIDE = 1300
 #: ``core.app_settings`` keys.
 KEY_ON = "ui/phone_layout"
 KEY_TEXT_SIZE = "ui/phone_text_size"
+#: Whether the inspector is pinned beside the page on a phone held sideways (``ui.phone_shell``).
+KEY_INSPECTOR_PINNED = "ui/phone_inspector_pinned"
 
 _state = {"on": False, "switching": 0}
 _listeners: list[Callable[[bool], None]] = []

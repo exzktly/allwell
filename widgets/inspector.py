@@ -32,6 +32,9 @@ Two things about lending are easy to get wrong, and both are handled here:
 
 The inspector never closes itself. **Close** emits :attr:`closeRequested` and
 its host — a column beside the page, a sheet over it — decides what closing is.
+A host that can keep it beside the page rather than over it offers **Pin**
+(:meth:`setPinOffered`), a checkable pin left of Close; pressed, it emits
+:attr:`pinToggled` and the host decides what pinning is. Hidden unless offered.
 A page pushed with ``large=True`` asks the host for its full height through
 :attr:`sizeWanted`, and so does a tab's first page lent with ``large=True`` (a
 panel that scrolls its own long column of settings, whose size says nothing of
@@ -77,6 +80,11 @@ CRUMB_SEPARATOR = " › "
 
 #: What the ✕ at a panel's top right says in its tooltip and accessible name.
 CLOSE_NAME = "Close"
+#: What Pin is called while the inspector is not pinned, and while it is.
+PIN_NAME = "Pin beside the page"
+UNPIN_NAME = "Unpin"
+#: ✕ while pinned: it hides the column and leaves the pin in, which a bare "Close" read as Unpin (design review D7).
+HIDE_PINNED_NAME = "Hide (stays pinned)"
 
 
 @dataclass
@@ -231,6 +239,8 @@ class Inspector(QWidget):
     #: What the page on show holds laid out again (a control in it grew, a row
     #: was shown): a host that sizes itself to its content measures again.
     contentResized = Signal()
+    #: Pin was pressed: whether it is now pinned. The host docks or undocks the inspector (``setPinOffered``).
+    pinToggled = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -297,6 +307,12 @@ class Inspector(QWidget):
         from widgets.icon_button import IconButton
         # Not renamed: an IconButton is flat by the rules that select its own name, and renamed it matched none and
         # drew as a boxed button.
+        # Pin, left of Close, offered by a host that can keep the inspector beside the page (``setPinOffered``).
+        self.pin_button = IconButton("pin", head, tooltip=PIN_NAME, checkable=True)
+        self.pin_button.setAccessibleName(PIN_NAME)
+        self.pin_button.toggled.connect(self.pinToggled.emit)
+        self.pin_button.hide()
+        row.addWidget(self.pin_button)
         self.close_button = IconButton("x", head, tooltip=CLOSE_NAME)
         self.close_button.setProperty("inspectorClose", True)
         self.close_button.setAccessibleName(CLOSE_NAME)
@@ -453,6 +469,29 @@ class Inspector(QWidget):
         self._show_top()
         if changed:
             self.tabChanged.emit(tab)
+
+    def setPinOffered(self, offered: bool) -> None:
+        """Show **Pin** in the header, or hide it (a host that cannot dock the inspector offers none)."""
+        self.pin_button.setVisible(bool(offered))
+
+    def isPinOffered(self) -> bool:
+        return not self.pin_button.isHidden()
+
+    def setPinned(self, pinned: bool) -> None:
+        """Press Pin in, or let it out, without emitting :attr:`pinToggled`: the host saying what it did."""
+        was = self.pin_button.blockSignals(True)
+        try:
+            self.pin_button.setChecked(bool(pinned))
+        finally:
+            self.pin_button.blockSignals(was)
+        self.pin_button.setToolTip(UNPIN_NAME if pinned else PIN_NAME)
+        self.pin_button.setAccessibleName(UNPIN_NAME if pinned else PIN_NAME)
+        close = HIDE_PINNED_NAME if pinned else CLOSE_NAME
+        self.close_button.setToolTip(close)
+        self.close_button.setAccessibleName(close)
+
+    def isPinned(self) -> bool:
+        return self.pin_button.isChecked()
 
     def popPage(self) -> bool:
         """Leave the page on show for the one under it. ``False`` on a tab's

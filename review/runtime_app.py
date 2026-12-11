@@ -768,7 +768,7 @@ class ReviewApp(QWidget):
     def _set_status(self, msg: str) -> None:
         self._status_lbl.setText(msg)
 
-    def _toast(self, msg: str, *, kind = 'info', msec = 3500) -> None: return toast(self._ctx, msg, kind=kind, msec=msec)
+    def _toast(self, msg: str, *, kind = 'info', msec = 3500, action = None) -> None: return toast(self._ctx, msg, kind=kind, msec=msec, action=action)
 
     def _show_progress(self, maximum: int, msg: str = '') -> None: return show_progress(self._ctx, maximum, msg)
 

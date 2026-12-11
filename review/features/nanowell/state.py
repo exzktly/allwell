@@ -227,6 +227,9 @@ class NanowellState:
     #: The Distribution windows, ``window_compute.window_key(column, axis) -> DistributionWindow`` (one per metric
     #: and axis; the strip and the pop-out read the one for what is drawn).
     windows: dict = field(default_factory=dict)
+    #: The box each window condition of the Subset was made from, ``condition name -> DistributionWindow``, so
+    #: **Remove from subset** draws it again as it was (``gate_compute``). Only names still in the Subset are kept.
+    gate_windows: dict = field(default_factory=dict)
     #: What the pop-out shows: the selected nanowell, or the nanowells inside the window.
     popout_source: str = "selected"
     #: How the pop-out lays out the window's nanowells: rows of crops over time, or the hex composite.
@@ -471,6 +474,7 @@ class NanowellState:
                 "popout_channels": list(self.popout_channels),
                 "popout_grid": self.popout_grid, "popout_cols": self.popout_cols, "popout_rows": self.popout_rows,
                 "windows": {k: w.to_config() for k, w in self.windows.items()},
+                "gate_windows": {k: w.to_config() for k, w in self.gate_windows.items()},
                 "popout_source": self.popout_source, "popout_layout": self.popout_layout,
                 "composite_colour": self.composite_colour, "composite_sort": self.composite_sort,
                 "composite_desc": self.composite_desc, "composite_label": self.composite_label,
@@ -534,6 +538,7 @@ class NanowellState:
                             and 1 <= cols <= POPOUT_MAX_COLS else fresh.popout_cols)
         self.popout_rows = clamp_rows(config.get("popout_rows"))
         self.windows = _windows_from(config.get("windows"))
+        self.gate_windows = _windows_from(config.get("gate_windows"))
         self.popout_source = _choice(config.get("popout_source"), POPOUT_SOURCES, fresh.popout_source)
         self.popout_layout = _choice(config.get("popout_layout"), POPOUT_LAYOUTS, fresh.popout_layout)
         self.composite_colour = _text(config.get("composite_colour"), fresh.composite_colour)

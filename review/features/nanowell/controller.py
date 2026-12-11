@@ -2764,9 +2764,11 @@ def set_starting_cells(ctx, lo, hi) -> None:
     set_subset(ctx, subset)
 
 
-def set_subset(ctx, subset) -> bool:
+def set_subset(ctx, subset, *, release_boxes: bool = True) -> bool:
     """Make *subset* the page's *Subset* and redraw; ``False`` (and nothing changed) when it is not one — a range
-    whose lower bound is above its upper, a tile condition with no tile chosen."""
+    whose lower bound is above its upper, a tile condition with no tile chosen. A Distribution window the new Subset
+    no longer holds has its box drawn again (``_window_controller.release_gate_boxes``), unless *release_boxes* is
+    false: the window controller's own changes, which place the boxes themselves."""
     st = _state(ctx)
     if st is None:
         return False
@@ -2779,10 +2781,14 @@ def set_subset(ctx, subset) -> bool:
         _call(ctx, "_nw_refresh_controls")
         return True
     st.subset = subset
+    released = wnc.release_gate_boxes(st) if release_boxes else []
     _save_soon(ctx)
     _call(ctx, "_nw_refresh_controls")
     _saved_cells_changed(ctx)
     redraw(ctx)
+    if released:
+        _call(ctx, "_nw_window_refresh")
+        _call(ctx, "_nw_status_refresh")
     return True
 
 

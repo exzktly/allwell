@@ -173,6 +173,10 @@ _GLYPHS: dict[str, str] = {
     "panel-right-close": ('<rect x="3" y="3" width="18" height="18" rx="2"/>'
                           '<line x1="15" y1="3" x2="15" y2="21"/>'
                           '<polyline points="10 9 13 12 10 15"/>'),
+    # Lucide "pin" — the inspector's Pin, which docks it beside the page on a phone held sideways.
+    "pin":               ('<line x1="12" y1="17" x2="12" y2="22"/>'
+                          '<path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 '
+                          '0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/>'),
     "panel-right-open":  ('<rect x="3" y="3" width="18" height="18" rx="2"/>'
                           '<line x1="15" y1="3" x2="15" y2="21"/>'
                           '<polyline points="13 9 10 12 13 15"/>'),

@@ -62,14 +62,19 @@ class NotificationService:
             # No notebook yet (a message during construction or a load): owned by nobody, cleared by nothing.
             return None
 
-    def toast(self, message: str, *, kind: str = "info", msec: int = 3500) -> None:
+    def toast(self, message: str, *, kind: str = "info", msec: int = 3500, action=None) -> None:
         """Show a transient notification toast (no-op if unavailable).
 
         A self-dismissing popup announcing an action's outcome (import/export
-        success, a failure), distinct from the persistent status line."""
+        success, a failure), distinct from the persistent status line. *action*: ``(text, callback)``, one button on
+        the toast — an Undo, offered where the action happened; whatever it undoes must have a way back on the page
+        too, since the toast is gone in seconds."""
         fn = getattr(self._ctx.window, "_toast", None)
         if callable(fn):
-            fn(message, kind=kind, msec=msec)
+            if action is None:
+                fn(message, kind=kind, msec=msec)
+            else:
+                fn(message, kind=kind, msec=msec, action=action)
 
 
 def report_released_wells(ctx) -> str:

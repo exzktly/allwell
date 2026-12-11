@@ -7458,7 +7458,7 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   High edit the newest box; *every | any timepoint* and **This panel only** apply to them all.
 - **Open in pop-out** shows the nanowells inside the window in the pop-out (see *Nanowell crops*).
 - **Use as subset** keeps only the nanowells inside the window: they are added to the page's **Subset** as a
-  condition, *Distribution window: inside “Window 1” (N nanowells)*, applied at once, so the Distribution — and every view
+  condition, *inside “Window 1” · N nanowells*, applied at once, so the Distribution — and every view
   the Subset governs — loses the others. The window is then cleared. **The Subset holds one window at a time**: drawing
   another box takes the earlier window out of the Subset first (the status bar says so), so the new box selects from
   every nanowell rather than from what the last one kept, and pressing the button again replaces it. **Hold Shift**
@@ -7468,6 +7468,17 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
   the window afterwards. It cannot narrow a Subset that keeps nanowells meeting *any* of several conditions — the strip
   says so; set the Subset to *all* first. The Subset's editor lists each window as a row you can switch between
   *inside* and *outside* or remove (**×**, then **Apply**), which brings the other nanowells back.
+- Once a window is in the Subset, the inspector's **Detail** tab shows it (and opens on it when you press **Use as
+  subset**): how many nanowells it keeps and from which wells, then **Remove from subset**, then the metric, range and
+  timepoints it was drawn over, and the nanowells themselves with the values the Distribution plotted for each — tap one to see its own detail, and **Clear selection** brings you back. **Remove from
+  subset** there undoes **Use as subset**: the window leaves the Subset, the other nanowells come back, and its box is
+  drawn on the Distribution again exactly as it was, so you can adjust it or clear it. The box comes back however the
+  window leaves the Subset — removed in the Subset's editor, or **All nanowells** or a saved subset chosen instead.
+  While you look at one of its nanowells, the top of that nanowell's detail reads *In “Window 1”* with the same
+  **Remove from subset**. For six seconds after **Use as
+  subset** a message at the bottom right also offers **Undo**, which does the same. The Subset chip in the line under
+  the figure (on a phone, in the bottom bar) is the last thing there to give way to a narrow screen: it shortens to
+  **Subset ›** before it goes into the **⋯**, and tapping it opens the Subset's conditions.
 
 **The other views**
 
@@ -12140,9 +12151,17 @@ to fit when you turn the phone or switch layouts.
 Holding the phone sideways, the top bar is slimmer, the page menu, **Wells**,
 **⚙ Controls** and **Share** stay in the bar at the bottom, the sidebar is a
 narrower panel, and **Wells** and **⚙ Controls** open as a panel on the right.
+**Pin** (the pin beside the panel's ✕) keeps that panel beside the page instead of over it: the page moves left to
+make room, so the plot stays in view while you change its controls or read its **Detail** tab, and the panel stays
+open as you move from page to page. Pressing ✕ closes it until **⚙ Controls** opens it again; press the pin again to
+unpin it (while pinned, ✕ reads *Hide (stays pinned)*, and **⚙ Controls** looks pressed exactly while the panel
+shows). The choice is remembered, and comes back whenever you turn the phone sideways. Upright the panel rises from
+the bottom over the plot, and has no pin; nor does a phone too narrow on its side to keep the panel at full width
+beside the page (under 750 points across, such as an iPhone SE), where the panel stays over the page.
 On a page with a row of its own under the figure — Nanowells' **Subset**,
 **Excluded** and **Details** — that row joins the bottom bar after **Share**, in
-any orientation; what does not fit is in its **⋯** (upright, usually all of it). Plots keep a
+any orientation; what does not fit is in its **⋯** (upright, usually all but the Subset, which shortens to
+**Subset ›** first). Plots keep a
 readable height and the page scrolls, rather than squashing several plots into
 the screen's height.
 

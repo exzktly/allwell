@@ -1010,6 +1010,12 @@ class _PhoneEventFilter(QObject):
         return False
 
 
+def _is_dock(form) -> bool:
+    """Whether a sheet's ``_aw_form`` is a docked column's (``"dock-left"`` / ``"dock-right"``) rather than an
+    overlay's (``False`` upright, ``True`` sideways)."""
+    return isinstance(form, str) and form.startswith("dock")
+
+
 def fitted_rect(rect: QRect, avail: QRect) -> QRect:
     """*rect* moved — and shrunk only if it must be — to lie inside *avail*."""
     w = min(rect.width(), avail.width())
@@ -1125,6 +1131,10 @@ SHORT_SCREEN_PT = 500
 #: change and Display — needed 353 px of its 330 and scrolled sideways.
 DOCKED_SHEET_PT = 300
 DOCKED_PAGE_MIN_PT = 360
+#: The narrowest screen, across, that offers **Pin**: room for the column at the sideways panel's own width beside the
+#: page at its least. Narrower (an iPhone SE on its side, 667 pt) the column would be 307 pt, under the 390 the panel was
+#: widened to because controls overflowed at 360, so the panel stays over the page (design review D6).
+PIN_MIN_ACROSS_PT = LANDSCAPE_SHEET_PT + DOCKED_PAGE_MIN_PT
 #: How often the side rail's status line follows the status bar while out,
 #: and the Wells button its count while the Wells sheet is open.
 _RAIL_STATUS_MS = 400
@@ -1195,6 +1205,9 @@ class PhoneShell(QObject):
         #: On an unfolded foldable, whether the docked Controls column is
         #: wanted: ⚙ Controls hides and shows it, and it follows the page.
         self._dock_wanted = True
+        #: On a phone held sideways, whether the inspector is pinned: a column docked right of the page rather than
+        #: a panel over it (the inspector's Pin, ``is_pinned_dock``). Saved, so it holds from launch to launch.
+        self._pinned = False
         self._build_controls()
         self._load_settings()
         self._listen_for_declarations()
@@ -1239,6 +1252,7 @@ class PhoneShell(QObject):
         try:
             self._text_size = phone_layout.parse_text_size(
                 s.value(phone_layout.KEY_TEXT_SIZE, phone_layout.DEFAULT_TEXT_SIZE))
+            self._pinned = phone_layout.parse_bool(s.value(phone_layout.KEY_INSPECTOR_PINNED, False))
         except Exception:
             swallowed()
 
@@ -1286,22 +1300,86 @@ class PhoneShell(QObject):
         return self.screen_points()[0] >= WIDE_SCREEN_PT
 
     def is_docked(self) -> bool:
-        """Phone layout on a foldable's inner screen, opened: the Controls sheet
-        is a column docked left of the page (``widgets/docked_panel``) rather than an
-        overlay, and stays open from page to page."""
+        """The Controls sheet is a column docked beside the page (``widgets/docked_panel``) rather than an overlay,
+        and stays open from page to page: on a foldable's inner screen, opened (left of the page), and on a phone held
+        sideways with the inspector pinned (right of it, :meth:`is_pinned_dock`)."""
+        return self._unfolded_dock() or self.is_pinned_dock()
+
+    def _unfolded_dock(self) -> bool:
         a = self._avail()
         return (phone_layout.is_on() and self._h.centre_split is not None
                 and phone_layout.is_unfolded(a.width(), a.height()))
 
+    def pin_offered(self) -> bool:
+        """Whether the inspector offers **Pin**: phone layout on a phone held sideways — the shape whose Controls
+        sheet is a panel over the right of the page, and has the width for a column beside it — with a page to dock
+        beside. Upright the sheet rises from the foot over half the plot, and an unfolded foldable docks already. A
+        phone too narrow for the column at the panel's own width beside the page (``PIN_MIN_ACROSS_PT``) offers none."""
+        return (phone_layout.is_on() and self._h.centre_split is not None and self.is_landscape()
+                and not self._unfolded_dock() and self.screen_points()[0] >= PIN_MIN_ACROSS_PT)
+
+    def is_pinned_dock(self) -> bool:
+        """Pinned, on a screen that offers Pin: the inspector is a column docked right of the page."""
+        return self._pinned and self.pin_offered()
+
+    def is_pinned(self) -> bool:
+        return self._pinned
+
+    def set_pinned(self, pinned: bool) -> None:
+        """**Pin**: dock the inspector right of the page, or put it back over the page, keeping whatever it shows —
+        the sheet is moved, never closed, because closing gives every page it holds back to its owner. Saved."""
+        pinned = bool(pinned)
+        insp = self._wired_inspector
+        if pinned != self._pinned:
+            self._pinned = pinned
+            self._save(phone_layout.KEY_INSPECTOR_PINNED, pinned)
+            self._dock_wanted = True
+            sheet = self._sheet
+            if sheet is not None and sheet.isOpen() and self.pin_offered():
+                self._move_sheet()
+        if insp is not None:
+            insp.setPinned(self._pinned)
+
+    def _move_sheet(self) -> None:
+        """Build the sheet for the present shape and move the inspector into it, the open one's content staying
+        lent: its ``closed`` (which gives everything back) is cut before it goes."""
+        old = self._sheet
+        try:
+            old.closed.disconnect()
+        except (RuntimeError, TypeError):
+            swallowed()  # nothing connected
+        sheet = self._ensure_sheet()
+        if sheet is old:
+            return
+        insp = self._inspector()
+        phone_inspector.mount(sheet._aw_mount, insp)
+        sheet.open()
+        fit = getattr(sheet, "_aw_fit", None)
+        if fit is not None:
+            fit.refit_now()
+        self._offer_pin()
+        self._chrome.note(controls_open=True)
+
+    def _offer_pin(self) -> None:
+        insp = self._wired_inspector
+        if insp is not None:
+            insp.setPinOffered(self.pin_offered())
+            insp.setPinned(self._pinned)
+
+    def _dock_side(self) -> str:
+        return "right" if self.is_pinned_dock() else "left"
+
     def _docked_width(self) -> int:
-        """The docked Controls column's width: ``DOCKED_SHEET_PT``, less what
-        the page beside it needs to keep ``DOCKED_PAGE_MIN_PT``."""
+        """The docked Controls column's width: ``DOCKED_SHEET_PT`` on a foldable, ``LANDSCAPE_SHEET_PT`` pinned on a
+        phone — as wide as its panel over the page was — less what the page beside it needs to keep
+        ``DOCKED_PAGE_MIN_PT``."""
         across = self.screen_points()[0]
+        wanted = LANDSCAPE_SHEET_PT if self.is_pinned_dock() else DOCKED_SHEET_PT
         split = self._h.centre_split
         # The splitter's handle sits between the column and the page, and
         # comes out of the column: the page keeps all of its minimum.
         handle = split.handleWidth() if split is not None else 0
-        return max(1, self.pt(max(0.0, min(DOCKED_SHEET_PT, across - DOCKED_PAGE_MIN_PT))) - handle)
+        return max(1, self.pt(max(0.0, min(wanted, across - DOCKED_PAGE_MIN_PT))) - handle)
 
     def is_short(self) -> bool:
         """Held sideways and less than ``SHORT_SCREEN_PT`` tall: a phone on its
@@ -2396,15 +2474,15 @@ class PhoneShell(QObject):
         """The Controls sheet, built for the screen's present shape: docked
         on an unfolded foldable, an overlay otherwise."""
         land = self.is_landscape()
-        form = "dock" if self.is_docked() else land
+        form = ("dock-" + self._dock_side()) if self.is_docked() else land
         if self._sheet is not None and getattr(self._sheet, "_aw_form", None) == form:
             return self._sheet
         if self._sheet is not None:
             self._sheet.closeNow()
             phone_inspector.unmount(self._inspector())   # it outlives the sheet
             self._sheet.deleteLater()
-        self._sheet = self._build_sheet(land, self._give_band_back, docked=form == "dock",
-                                        inspector=self._inspector())
+        self._sheet = self._build_sheet(land, self._give_band_back, docked=_is_dock(form),
+                                        inspector=self._inspector(), side=self._dock_side())
         self._sheet._aw_form = form
         return self._sheet
 
@@ -2423,10 +2501,14 @@ class PhoneShell(QObject):
             insp.sizeWanted.connect(self._on_inspector_resized)
             insp.contentResized.connect(self._on_inspector_resized)
             insp.pageChanged.connect(self._on_inspector_page)
+            insp.pinToggled.connect(self.set_pinned)
         return insp
 
     def _on_inspector_close(self) -> None:
         if phone_layout.is_on():
+            if self.is_pinned_dock():
+                # Its ✕ closes a pinned column until ⚙ Controls opens it again, rather than until the next page.
+                self._dock_wanted = False
             self.close_controls()
 
     def _on_inspector_resized(self, *_a) -> None:
@@ -2461,12 +2543,12 @@ class PhoneShell(QObject):
             return 0
         return max(0, self._win.height() - strip.mapTo(self._win, strip.rect().topLeft()).y())
 
-    def _build_sheet(self, land: bool, on_closed, *, docked: bool = False, inspector=None):
+    def _build_sheet(self, land: bool, on_closed, *, docked: bool = False, inspector=None, side: str = "left"):
         """A sheet phone layout lends a page's widgets to: a bottom drawer
         upright, rising from above the strip, as tall as what it holds up to
         ``SHEET_HEIGHT_SHARE`` of the window; a right-hand panel sideways; and
-        *docked*, a ``DOCKED_SHEET_PT`` column left of the page
-        (``widgets.docked_panel.DockedPanel``) on an unfolded foldable."""
+        *docked*, a column at *side* of the page (``widgets.docked_panel.DockedPanel``): left on an unfolded
+        foldable, right on a phone held sideways with the inspector pinned."""
         from PySide6.QtWidgets import QScrollArea
         from widgets.drawer import Drawer
         band = self._h.band
@@ -2495,7 +2577,7 @@ class PhoneShell(QObject):
         # and a dimmed plot is one the user cannot judge the change by.
         if docked:
             from widgets.docked_panel import DockedPanel
-            sheet = DockedPanel(self._h.centre_split, self._docked_width)
+            sheet = DockedPanel(self._h.centre_split, self._docked_width, side=side)
         elif land:
             sheet = Drawer(self._win, edge="right", width_hint=lambda: self.pt(LANDSCAPE_SHEET_PT),
                            margin=0, top_inset=_below_band, scrim=0.0)
@@ -2636,7 +2718,7 @@ class PhoneShell(QObject):
         docked = self.is_docked()
         if self._sheet is not None and self._sheet.isOpen():
             if self._sheet_band is band and getattr(self._sheet, "_aw_form", None) == (
-                    "dock" if docked else self.is_landscape()):
+                    "dock-" + self._dock_side() if docked else self.is_landscape()):
                 return True
             self.close_controls(now=True)   # another page's, or another shape's
         if not docked:
@@ -2668,6 +2750,7 @@ class PhoneShell(QObject):
             band.show()
         self._fill_inspector()
         insp.showTab("data")
+        self._offer_pin()
         scope = getattr(band, "_scope", None)       # a ControlBand's flow
         if scope is not None:
             scope.setSpacing(self.pt(phone_layout.TOUCH_GAP_PT))
@@ -2697,6 +2780,7 @@ class PhoneShell(QObject):
         sheet = self._ensure_sheet()
         phone_inspector.mount(sheet._aw_mount, self._inspector())
         self._fill_inspector()
+        self._offer_pin()
         sheet.open()
         self._chrome.note(controls_open=True)
         return True
@@ -2916,7 +3000,7 @@ class PhoneShell(QObject):
         docked column — lent when the page changes, the column opened when the
         screen became one — unless ⚙ Controls hid it."""
         if not self.is_docked():
-            if getattr(self._sheet, "_aw_form", None) == "dock" and self._sheet.isOpen():
+            if _is_dock(getattr(self._sheet, "_aw_form", None)) and self._sheet.isOpen():
                 self.close_controls(now=True)     # the phone folded
             return
         band = self._current_band()

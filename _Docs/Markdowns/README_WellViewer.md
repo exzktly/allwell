@@ -9453,6 +9453,16 @@ Operates on **one well at a time** (spot detection is per-frame).
   slider beneath them, which spans the frame on screen. On the right: **Apply Global
   Threshold** to push one threshold across the whole dataset, **Refresh**,
   **Hide Overlays**, and **This frame CDF**.
+- **A dataset of Z stacks.** Spots are counted on the **measured** image: the
+  run's LoG-filtered output, which exists only as the run measured it (one
+  plane, or one projection, per field). A **Show** choice and a plane scrubber
+  under the image (keys `,` and `.`, Shift + wheel; the plain wheel still
+  zooms) offer the channel's raw *input* at another plane or as a projection
+  instead. That image has no spots to draw, so the outlines are drawn dashed,
+  **Threshold**, **Show overlays**, **This frame CDF** and **Apply Global
+  Threshold** are greyed with "Switch Show to As measured to count spots.", and
+  the status line says what is shown against what the run measured. A dataset
+  of 2-D images has no bar.
 - **Apply to All progress** — the run counts spots in every well, then writes
   the counts into the per-well CSVs. Both passes drive the progress bar in the
   status row at the bottom of the window — the same bar a dataset load uses —

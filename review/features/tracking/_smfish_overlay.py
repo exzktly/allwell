@@ -99,6 +99,10 @@ class Overlay:
         *counts* maps a column to ``{label: spots}`` for every label in the image; *reasons* maps a column that could
         not be counted in this frame to why (no smFISH image for it in the archive, one that cannot be read, one of
         another size than the label image). A column is in exactly one of the two.
+
+        The smFISH image counted is plane 0 of the run's measured output, and a stage-1 run writes one plane per field, so
+        plane 0 is the whole image. It needs no Z view and has no control: the outlines and the counts belong to the
+        measured image whatever the Z bar of the viewers shows.
         """
         from pipeline.zstack import read_plane
 

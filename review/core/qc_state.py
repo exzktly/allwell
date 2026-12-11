@@ -38,3 +38,7 @@ class QcState:
     """
 
     params: QCParams | None = None
+    #: The earlier Z setting, in words, when the loader dropped a focus cut the user had set because the output has been
+    #: measured on another one; ``None`` otherwise. Session only: the next load sets it afresh and it is never written.
+    #: Home's notice reads it to say the cut was reset.
+    focus_cut_reset_from: str | None = None

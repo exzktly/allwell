@@ -27,6 +27,13 @@ nucleus reads sharper (up to 1.45x when the ceiling cuts well into the
 interior), and chromatin texture reaches 1.14x. The number itself comes from
 the run's own sidecar or from the user, never from this module.
 
+**Absolute within one Z handling, not across them.** Measured on a max or mean projection the column still orders
+cells sharp to soft, but on another scale than on a plane (in-focus cells read about 0.5 to 0.8 of their plane value
+under max and 0.3 to 0.75 under mean, depending on the stack), so a cut set on a plane run misjudges a projection run.
+The column is therefore kept under every handling and labelled with what it was measured on
+(:func:`focus_measured_on`, read from the dataset's own ``z`` record), and a cut is tied to the Z setting it was set
+on (``review.persistence.qc_params``, which stamps and resets it).
+
 **Three things this refuses to do, each because the alternative is a silent
 substitution.**
 
@@ -83,6 +90,38 @@ def gate_is_on(ctx) -> bool:
     """Whether the focus cut is switched on **and** has a number to apply."""
     params = focus_params(ctx)
     return bool(params is not None and params.focus_gate_is_active)
+
+
+#: The two handlings under which each pixel of the measured frame comes from several planes, so the per-cell focus
+#: value is read on a projection: ``--z_handling`` values, keyed to the words a label uses.
+_PROJECTION_WORDS = {"max": "max projection", "mean": "mean projection"}
+
+
+def focus_measured_on(ctx) -> str:
+    """What the focus column was measured on, when that is a projection: ``"on the max projection"``, else ``""``.
+
+    Read from the dataset's own record, ``pipeline_info["z"]`` (never from Analyze's form, which may since have been
+    set to another handling): a projection run and a plane run write the same column on different scales (in-focus
+    cells read about 0.5 to 0.8 of their plane value under max and 0.3 to 0.75 under mean, depending on the stack),
+    though under both it still orders cells sharp to soft. A plane run, a best-focus run, a dataset that predates the
+    record and a dataset whose input held no stacks (``planes_total`` of 1: a projection of one plane is that plane)
+    are unqualified, because the column is what it has always been there.
+    """
+    info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None)
+    block = info.get("z") if isinstance(info, dict) else None
+    if not isinstance(block, dict):
+        return ""
+    words = _PROJECTION_WORDS.get(str(block.get("handling")))
+    depth = block.get("planes_total")
+    if words is None or (isinstance(depth, int) and not isinstance(depth, bool) and depth <= 1):
+        return ""
+    return f"on the {words}"
+
+
+def focus_label(ctx) -> str:
+    """``"Focus"``, or ``"Focus (on the max projection)"`` when the column was measured on a projection."""
+    measured_on = focus_measured_on(ctx)
+    return f"Focus ({measured_on})" if measured_on else "Focus"
 
 
 def focus_values(df) -> "pd.Series | None":
@@ -310,6 +349,12 @@ def _cells(n: int) -> str:
     return f"{n:,} cell" if n == 1 else f"{n:,} cells"
 
 
+def _qualified(label: str) -> str:
+    """*label* as the lead of a sentence that does not begin with it (``"Focus (on the max projection): "``), or
+    nothing when the label is the plain ``"Focus"``: an unqualified sentence reads as it always did."""
+    return f"{label}: " if label != "Focus" else ""
+
+
 def _carry(n: int) -> tuple[str, str]:
     """``(carry, are)`` agreeing with *n*.
 
@@ -357,20 +402,21 @@ def focus_status(ctx) -> tuple[str, str]:
     soft, unmeasurable, total = plate_focus_counts(ctx)
     if not total:
         return ("", REGISTER_MUTED)
+    label = focus_label(ctx)
     if params is None or params.focus_min is None:
         # One line at the panel's width. The first version ran to two dense
         # lines of muted text under a control, which is where the reader's eye
         # is least willing to go; the control's own tooltip carries the rest.
-        base = (f"Focus measured for {_cells(total - unmeasurable)}. No "
+        base = (f"{label} measured for {_cells(total - unmeasurable)}. No "
                 f"threshold set — the Image Playground draws the "
                 f"distribution.")
         register = REGISTER_PLAIN
     elif not soft:
-        base = (f"All {_cells(total - unmeasurable)} measured are at or above "
+        base = (f"{_qualified(label)}All {_cells(total - unmeasurable)} measured are at or above "
                 f"{params.focus_min:g}.")
         register = REGISTER_PLAIN
     else:
-        base = (f"{_cells(soft)} of {total:,} read below {params.focus_min:g}.")
+        base = (f"{_qualified(label)}{_cells(soft)} of {total:,} read below {params.focus_min:g}.")
         register = REGISTER_PLAIN
     if unmeasurable:
         # Said whether or not anything is below the cut, and said as a problem:
@@ -577,5 +623,8 @@ def well_focus_distribution(ctx, well: str):
     if "fov" in df.columns:
         n_fields = int(df["fov"].astype(str).nunique())
     where = f"{well} \u00b7 {n_fields} field(s)" if n_fields else str(well)
+    measured_on = focus_measured_on(ctx)
+    if measured_on:
+        where = f"{where} \u00b7 focus {measured_on}"
     return distribution_from_values(
         [None if v != v else float(v) for v in vals], cut=cut, subject=where)

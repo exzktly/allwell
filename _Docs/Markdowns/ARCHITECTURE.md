@@ -6842,6 +6842,16 @@ through the same key resolution. Editing either cutoff
 replots the CDFs; a ThreshFracOn edit used to leave its own line where the old
 value was, on the panel the user was looking at to choose it.
 
+**The focus column and the Z handling.** `qc_edge_focus` is written under every `--z_handling`; it is measured on the
+frame the run segmented, and on a max or mean projection it keeps ordering cells sharp to soft but sits on another scale
+than on a plane (measured: in-focus cells read about 0.5 to 0.8 of their plane value under max, 0.3 to 0.75 under mean).
+So `review/data/focus_gate.py::focus_measured_on` reads the dataset's own `pipeline_info["z"]` record (never Analyze's
+form) and `focus_label` / `focus_status` / `well_focus_distribution` say `Focus (on the max projection)` (or mean)
+for those runs and nothing for a plane, best-focus, page-0 or no-stack dataset. The cut is tied to the Z setting it was set
+on by the same stamp the other Z-dependent settings use (`FOCUS_CUT_STAMP_KEY`, written and reset by
+`review/persistence/qc_params.py`), so a projection run and a plane run never silently share a cut.
+`tests/test_zstack_focus_column.py` holds it.
+
 The QC block's last switch, **Exclude cells touching the image border**, is
 MATLAB's `imclearborder` applied post-hoc. The pipeline emits a per-cell
 `qc_touches_border` flag unconditionally, beside `qc_region_area`:

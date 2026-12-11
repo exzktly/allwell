@@ -218,7 +218,9 @@ def test_a_plain_rerun_that_skips_every_well_keeps_the_page0_list(
     assert _info(plate)["z"]["page0_wells"] == ["C01"]
     assert run_main(monkeypatch, plate, serial_pool=False) == 0     # no handling: every well stands as it is
     assert _skipping_pool == []
-    assert _info(plate)["z"]["page0_wells"] == ["C01"], "C01's output is still page-0 data; a skip does not measure it"
+    info = _info(plate)
+    assert "z" in info and info["z"].get("page0_wells") == ["C01"], (
+        "C01's output is still page-0 data; a skip does not measure it", info.get("z"))
 
 
 def test_only_wells_keeps_the_other_wells_page0_entry(tmp_path, monkeypatch, stubbed_segmenter, _skipping_pool):

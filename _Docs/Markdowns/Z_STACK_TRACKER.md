@@ -12169,6 +12169,8 @@ Each list is the writer's, reconciled by the orchestrator where noted in §10.17
 | H2 | Files list | `pipeline/zip_members.py::ZipMemberReader.open` must name the `BytesIO` it returns (`.name = member`), or a member read twice (the nuclear member read again as a fluor channel) is counted twice. Accepted at review: the same pattern is at `pipeline/empty_well.py:101`, and every reader of `.name` uses it only for display. |
 | H2 | `z` joins the raw catch-all's known-keys set | No such set exists: `review/features/pipeline_info/tab_view.py` renders every key of the raw `pipeline_info.json`, so nothing needs adding. |
 
+- **I3 (review round 1).** The spec's Break-it edit (`range(len(depths))` in `read_stack`) fails with `KeyError`/`CziReadError`, not with the stated plane-index message, because planes are read by their real index. The edit that produces the stated assertion is `z_indices` returning `range(len(...))`; reviewers use that one. I3 does not touch `pipeline/czi_acquisition.py`: I5 takes the per-channel depth from `ExplodeResult.z_planes_by_channel`. Ruled for all converters: a one-plane coordinate is written 2-D only when its channel's depth is 1; a remnant of a deeper channel keeps its plane index through `encode_stack(..., plane_indices=[z])`; and a short stack is recorded in `INCOMPLETE_WELLS.txt` (planes present, of the channel's depth), not only in the log. A kept split set must agree on each channel's depth, not only on `size_z`.
+
 ### 10.17 Decisions the specifications left to the user
 
 All were answered on 2026-12-10 and are recorded in §8a as Q52–Q66; where an answer differs from what a

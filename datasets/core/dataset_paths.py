@@ -624,15 +624,27 @@ def z_measurement_phrase(key: tuple) -> str:
     }.get(kind, str(kind).replace("_", " "))
 
 
-def z_measurement_description(info: dict) -> str:
-    """What this dataset was measured on, for a person: :func:`z_measurement_phrase`, naming the page-0 wells of a mixed plate."""
+def z_measurement_description(info: dict, *, planes: str = "") -> str:
+    """What this dataset was measured on, for a person: :func:`z_measurement_phrase`, naming the page-0 wells of a mixed plate.
+
+    *planes* (``"planes 1 to 11"``) is put after the handling and before the page-0 clause. At most
+    :data:`PAGE0_WELLS_NAMED` wells are named, then "and N more", so a full plate stays one readable sentence.
+    """
     key = z_measurement(info)
+    suffix = f" of {planes}" if planes else ""
     if key[0] != "page0" or len(key) == 1:
-        return z_measurement_phrase(key)
+        return z_measurement_phrase(key) + suffix
     wells = [str(w) for w in info["z"]["page0_wells"]]
     noun = "1 well" if len(wells) == 1 else f"{len(wells)} wells"
-    return (f"{z_measurement_phrase(key[1:])}, with {noun} ({', '.join(wells)}) "
+    named = ", ".join(wells[:PAGE0_WELLS_NAMED])
+    if len(wells) > PAGE0_WELLS_NAMED:
+        named += f" and {len(wells) - PAGE0_WELLS_NAMED} more"
+    return (f"{z_measurement_phrase(key[1:])}{suffix}, with {noun} ({named}) "
             "still measured on the first plane of each stack")
+
+
+#: How many page-0 wells a description names before it says "and N more".
+PAGE0_WELLS_NAMED = 8
 
 
 def check_compatible(info1: dict, info2: dict, *, error_cls: type[Exception]) -> None:

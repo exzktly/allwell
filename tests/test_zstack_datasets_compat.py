@@ -197,7 +197,20 @@ def test_validate_states_the_depth_of_each_channel_when_they_differ(tmp_path):
 def test_validate_names_the_page_zero_wells_of_a_mixed_plate(tmp_path):
     found = _validated(tmp_path, z=_z("max", page0=["A01"], total=3))
     assert [f.message for f in found] == [
-        "Z: measured on max projection, with 1 well (A01) still measured on the first plane of each stack."]
+        "Z: measured on max projection of planes 1 to 3, with 1 well (A01) still measured on the first plane of each stack."]
+
+
+def test_validate_keeps_the_plane_range_of_a_mixed_plate(tmp_path):
+    found = _validated(tmp_path, z=_z("max", page0=["A01"], indices=[2, 3, 4], total=11))
+    assert [f.message for f in found] == [
+        "Z: measured on max projection of planes 3 to 5, with 1 well (A01) still measured on the first plane of each stack."]
+
+
+def test_a_long_list_of_page_zero_wells_is_cut_to_eight_and_a_count():
+    wells = [f"A{n:02d}" for n in range(1, 11)]
+    assert dp.z_measurement_description({"z": _z("max", page0=wells)}) == (
+        "max projection, with 10 wells (A01, A02, A03, A04, A05, A06, A07, A08 and 2 more) "
+        "still measured on the first plane of each stack")
 
 
 # ── Subset ───────────────────────────────────────────────────────────────────────────────────────────────────────

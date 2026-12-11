@@ -1228,10 +1228,12 @@ def _z_record_findings(record, info) -> list[Finding]:
     block = (info or {}).get("z")
     key = z_measurement(info or {})
     if isinstance(block, dict) and key != ("none",):
-        text = f"measured on {z_measurement_description(info)}"
         indices = block.get("plane_indices")
-        if key[0] in ("max", "mean", "best_focus") and isinstance(indices, list) and indices:
-            text += f" of {_planes_text(indices)}"
+        handling_key = key[1:] if key[0] == "page0" else key       # a mixed plate keeps its handling's range
+        planes = ""
+        if handling_key and handling_key[0] in ("max", "mean", "best_focus") and isinstance(indices, list) and indices:
+            planes = _planes_text(indices)
+        text = f"measured on {z_measurement_description(info, planes=planes)}"
         parts.append(text)
     if not parts:
         return []

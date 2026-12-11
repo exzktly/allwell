@@ -28032,6 +28032,34 @@ same nuclei centres, with the kind (`nuclear` / `fluor` / `cytoplasm` / `phase`)
 picking disk radius and intensities, so cytoplasm and phase channels are
 registered with the nuclei the way a real acquisition is.
 
+Z-stack tests take their files from two modules beside it, `tests/fixtures/zstack_stacks.py` and
+`tests/fixtures/zstack_plate.py`; neither imports `pipeline`, `review`, `analyze`, `datasets` or `services`
+(`tests/test_zstack_fixtures.py` checks the imports), so a fixture cannot agree with the application by
+construction. `zstack_stacks` has one small function per way a real file is awkward, each returning a frozen
+`StackFile` that states the pages, series axes and photometric interpretation tifffile must report for it, and
+`test_zstack_fixtures.py` checks those statements against tifffile alone: a minisblack `ZYX` stack, a bare
+multi-page file with no shape description (tifffile reports `IYX`, as for the Cell Tracking Challenge files), an
+ImageJ hyperstack and an OME-TIFF that carry a Z step, an LZW-compressed file, a one-page image, a one-plane
+stack, and the colour traps — an interleaved and a planar RGB page, and three- and four-plane stacks that look
+like colour by shape (`tifffile.imwrite` stores a `(3, H, W)` array as one planar-RGB page unless it is given
+`photometric="minisblack"`, which every stack writer here passes). Each takes `uint8`, `uint16` or `float32`.
+Plane *k* holds `10 * (k + 1)` inside a centred disc and `k` outside it, so page 0, a wrong plane, a maximum and
+a mean all differ, and so does the background. `well_archive` writes a well zip of stack members with a different
+depth per channel and, unless told not to, the entries a real archive carries that are not images (a directory
+entry, `.DS_Store`, a `__MACOSX/._` sidecar, a text note); `per_plane_files` writes loose per-plane files whose
+`z` numbers are unpadded, so `z10` sorts before `z2`, and can leave a plane out to make a short stack.
+
+`render_plate` renders a two-well, two-field, two-timepoint plate of DAPI, GFP and BF stacks under
+`in/<well>.zip`, with its acquisition record, and returns `PlateAnswers`: no public dataset is multi-field,
+multi-channel, a Z stack and a time lapse at once. Four nuclei per field sit at known centres. DAPI is sharp at a
+focal plane that differs between the two fields of a well and moves by one plane between the two timepoints, and
+is blurred in proportion to the distance from it; GFP is a flat disc per nucleus of value `g * f(k)` with
+`f = (1, 3, 7, 4, 2)`, so each cell's mean is exact whatever the mask's edge and page 0, one chosen plane, the
+maximum, the mean and the best focus give five different numbers; BF has three planes (ragged against the other
+two) and its own sharp plane. The answers are computed in the fixture with numpy from those values. They hold for
+a run whose measured intensity is the raw one: `--background none --flatfield none --no_tophat_fluor
+--no_tophat_nir` (`zstack_plate.RUN_FLAGS`).
+
 Skips and cost. The module is marked `slow` (each test loads a segmentation
 model), so the fast lane never picks it up; run it on its own:
 `scripts/test.sh tests/test_segmentation_e2e.py -m ""`. The StarDist tests need

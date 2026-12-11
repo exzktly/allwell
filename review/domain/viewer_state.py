@@ -162,8 +162,9 @@ def read_pipeline_info(
         "acquisition": (dict(data["acquisition"])
                         if isinstance(data.get("acquisition"), dict) else None),
         # How the run treated a Z-stack (``handling``, ``page0_wells``, ...; Z_STACK_TRACKER §10.1). A sidecar
-        # written before Z handling existed reads as ``{"handling": None}``. Read by Pipeline Info's
-        # "Measured on" row.
+        # written before Z handling existed reads as ``{"handling": None}``, which is also what a run on a flat
+        # input writes. Read by the decode door (``review.domain.z_view.resolve``), Pipeline Info's "Measured on"
+        # row, the Home receipt, the Playground (P7) and the re-run warning (P9).
         "z": dict(data["z"]) if isinstance(data.get("z"), dict) else {"handling": None},
     }
 

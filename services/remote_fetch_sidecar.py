@@ -17,6 +17,7 @@ from typing import NamedTuple
 
 from pipeline.sidecar import read_user_blocks, restore_user_blocks
 from pipeline.tracking_launch import carry_tracking_block_into, read_tracking_block
+from pipeline.zstack_record import merge_fetched_z_block, read_z_block
 
 __all__ = ["PriorBlocks", "read_prior_blocks", "restore_prior_blocks"]
 
@@ -26,16 +27,25 @@ class PriorBlocks(NamedTuple):
 
     user: dict
     tracking: dict | None
+    #: The ``z`` block, whose ``page0_wells`` names wells the host's run cannot know about (``{"handling": None}``
+    #: when there was none).
+    z: dict = {"handling": None}
 
 
 def read_prior_blocks(info_path: Path) -> PriorBlocks:
     """Read the blocks of the local sidecar, before the fetch replaces it."""
-    return PriorBlocks(read_user_blocks(info_path), read_tracking_block(info_path))
+    return PriorBlocks(read_user_blocks(info_path), read_tracking_block(info_path), read_z_block(info_path))
 
 
 def restore_prior_blocks(info_path: Path, prior: PriorBlocks, local_output_dir: Path,
-                         log_fn: Callable[[str], None]) -> None:
-    """Put *prior* back into the fetched sidecar, and say what was put back."""
+                         log_fn: Callable[[str], None], *, measured_wells=()) -> None:
+    """Put *prior* back into the fetched sidecar, and say what was put back.
+
+    *measured_wells* are the wells this run sent to the host: the earlier ``z`` block's page-0 wells are kept except
+    for those (``pipeline.zstack_record.merge_fetched_z_block``).
+    """
+    if merge_fetched_z_block(info_path, prior.z, measured_wells=measured_wells):
+        log_fn("[remote] kept the wells of the local pipeline_info z block that this run did not measure.\n")
     restored = restore_user_blocks(info_path, prior.user)
     if restored:
         log_fn(f"[remote] restored local pipeline_info block(s) the fetched "

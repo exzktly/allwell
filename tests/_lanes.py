@@ -374,6 +374,7 @@ PUBLIC_DATA_FILES: dict[str, str] = {
 REMOTE_FILES: dict[str, str] = {
     "test_zstack_incremental_refusal_remote.py": "An incremental remote run, or one the app made incremental by recovery, never adds to a well measured here with other settings (tracker row P12)",
     "test_zstack_stacked_planes_refused_remote.py": "Remote staging refuses an archive of one file per Z-plane before it uploads anything (tracker S3)",
+    "test_zstack_record_fetch.py": "A remote fetch keeps the z block's page-0 wells that the host did not measure (tracker row P3)",
     "test_zstack_remote.py": "A remote run carries the Z options: the argv digest, the post-batch threshold pass's whitelist, the batch argv, the upload estimate, and the incremental refusal's page-0 key (tracker row P6)",
     "test_zstack_remote_channel_slot.py": "Remote staging keeps a member by the schema's channel slot",
     "test_track_launch.py": "The pipeline starts the tracking step for each finished well, and the flags reach it through the remote command (tracker D1)",

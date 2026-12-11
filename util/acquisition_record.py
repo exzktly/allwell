@@ -65,6 +65,17 @@ def new_timepoint(*, started_at=None) -> dict:
         # holds per image; ``None`` is "not stated" (or, for the depth, "tiles disagree"), never zero.
         "z_step_um": None,
         "z_planes": None,
+        # What the conversion did to Z: ``"kept"`` (every stored image is a stack), ``"max_projection"`` (each
+        # stack was collapsed to one plane) or ``None`` (no Z stack was seen, which is also what every record
+        # written before this field reads as). ``z_planes`` is always the *acquired* depth, so a projected
+        # plate still says how deep the stacks it came from were.
+        "z_import": None,
+        # The original 0-based indices of the planes kept after a stride or a cut, ascending; ``None`` is all.
+        "z_plane_indices_kept": None,
+        # Why ``z_step_um`` is ``None`` when the kept planes are unevenly spaced; set only beside a ``null`` step.
+        "z_step_reason": None,
+        # The source's own spacing, kept so a later cut can recompute the effective step.
+        "z_step_acquired_um": None,
         "objective": None,
         "declared_overlap_percent": {"x": None, "y": None},
     }
@@ -96,6 +107,62 @@ def _position(value):
                              and all(_number(v) for v in value))
 
 
+Z_IMPORT_VALUES = (None, "kept", "max_projection")
+
+
+def _z_issues(metadata) -> list[str]:
+    """What is wrong with a timepoint's Z keys (every one optional, so an older record reads clean)."""
+    issues = []
+    z_import = metadata.get("z_import")
+    if z_import not in Z_IMPORT_VALUES or (z_import is not None and type(z_import) is not str):
+        issues.append(f"Invalid z_import: {z_import!r}")
+    planes = metadata.get("z_planes")
+    kept = metadata.get("z_plane_indices_kept")
+    if kept is not None:
+        ok = (isinstance(kept, list) and all(type(i) is int and i >= 0 for i in kept)
+              and all(a < b for a, b in zip(kept, kept[1:])))
+        if ok and type(planes) is int:
+            ok = all(i < planes for i in kept)
+        if not ok:
+            issues.append(f"Invalid z_plane_indices_kept: {kept!r}")
+    reason = metadata.get("z_step_reason")
+    if reason is not None:
+        if not _text(reason):
+            issues.append(f"Invalid z_step_reason: {reason!r}")
+        elif metadata.get("z_step_um") is not None:
+            issues.append("z_step_reason is set beside a z_step_um number; it explains a null step only")
+    acquired = metadata.get("z_step_acquired_um")
+    if acquired is not None and not (_number(acquired) and acquired > 0):
+        issues.append(f"Invalid z_step_acquired_um: {acquired!r}")
+    by_channel = metadata.get("z_planes_by_channel")
+    if by_channel is not None and not (
+            isinstance(by_channel, dict) and by_channel
+            and all(_text(k) and type(v) is int and v >= 1 for k, v in by_channel.items())):
+        issues.append(f"Invalid z_planes_by_channel: {by_channel!r}")
+    return issues
+
+
+def dataset_z(record) -> dict:
+    """The dataset-level reading of a record's Z, for every consumer of it.
+
+    Each of ``z_import``, ``z_planes``, ``z_step_um`` and ``z_plane_indices_kept`` is the value every
+    timepoint states, or ``None`` where they disagree; ``agreed`` is ``False`` then. A record that predates
+    the Z keys (or has no timepoints) reads as ``z_import=None`` and agreed, which is "no Z stack was seen".
+    """
+    timepoints = [m for m in ((record or {}).get("timepoints") or {}).values() if isinstance(m, dict)]
+    out: dict = {}
+    agreed = True
+    for key in ("z_import", "z_planes", "z_step_um", "z_plane_indices_kept"):
+        values = {json.dumps(m.get(key)) for m in timepoints}
+        if len(values) > 1:
+            out[key] = None
+            agreed = False
+        else:
+            out[key] = timepoints[0].get(key) if timepoints else None
+    out["agreed"] = agreed
+    return out
+
+
 def _timepoints(payload, issues):
     timepoints = payload.get("timepoints")
     if not isinstance(timepoints, dict):
@@ -113,6 +180,7 @@ def _timepoints(payload, issues):
             local_issues.append(f"Invalid z_step_um: {metadata['z_step_um']!r}")
         if metadata.get("z_planes") is not None and (type(metadata["z_planes"]) is not int or metadata["z_planes"] < 1):
             local_issues.append(f"Invalid z_planes: {metadata['z_planes']!r}")
+        local_issues.extend(_z_issues(metadata))
         if "objective" not in metadata or (metadata["objective"] is not None and not _text(metadata["objective"])):
             local_issues.append("objective must be a nonempty name or null")
         if "start_reason" not in metadata or (metadata["start_reason"] is not None and not _text(metadata["start_reason"])):

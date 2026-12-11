@@ -156,7 +156,8 @@ def convert(
     # decide whether this dataset may be topped up, so anything added to
     # it changes that answer. And a record of what is missing belongs
     # where somebody opening the folder will see it.
-    write_gap_record(dest, result.images_missing, result.wells, result.gap_notes)
+    write_gap_record(dest, result.images_missing, result.wells, result.gap_notes,
+                     unreadable=result.images_unreadable)
     clear_run_marker(dest)
     channels = ", ".join(result.channels) if result.channels else "?"
     kept = (f" ({len(result.wells_resumed)} kept from an interrupted run)"

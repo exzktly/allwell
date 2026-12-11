@@ -10403,7 +10403,10 @@ An OME-TIFF or ND2 conversion also writes `in/acquisition.json`: each tile's
 stage position in µm where the file states one with a unit, the pixel size where
 the file states a calibration, and the tile size. Anything the file does not
 state is left unknown rather than guessed (an ND2 that was never calibrated
-records no pixel size). The log says how many tiles got a stage position. A
+records no pixel size). For a stacked source the record also says whether the
+Z-stacks were kept or max-projected at import, and how many planes each stack
+had, so a folder of projections is never mistaken for one the microscope took in
+one plane. The log says how many tiles got a stage position. A
 destination that already holds well archives from a different conversion (or
 from another file converted with the same settings) gets no record, and the log
 says which archive is in the way. Every Analyze run checks the record against the
@@ -10529,7 +10532,8 @@ on the plate rather than supplying it.
    hand you: the page says it before you start, the log names each skipped
    image as it goes, the closing line repeats it, and a file called
    `INCOMPLETE_WELLS.txt` is written beside the data listing each well and how
-   many images it is short. It used to refuse the whole plate instead, which
+   many images it is short; its first line says whether those images were missing
+   from the source, could not be read, or both. It used to refuse the whole plate instead, which
    on a split export meant losing ninety-five good wells because of one — and
    it only said so after reading everything.
 

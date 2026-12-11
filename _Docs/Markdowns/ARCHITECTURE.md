@@ -11090,7 +11090,12 @@ counts). An image whose planes differ in shape or pixel type is skipped with tha
 (`ExplodeResult.images_unreadable`) in either Z mode, and the closing summary then says some
 images "could not be read" instead of "had no data": "some because they had no data in the
 source and N because they could not be read" when both happened, and "were skipped because they
-could not be read" when every skipped image was unreadable. A coordinate holding one plane of a
+could not be read" when every skipped image was unreadable. The first line of `INCOMPLETE_WELLS.txt` says the
+same: "Some images were missing from the source and were skipped." when none was unreadable, "Some images could
+not be read from the source and were skipped." when all were, and "...were missing from the source and some
+could not be read; all were skipped." when both happened. How many of a well's images were unreadable is written
+after its count (`A01<TAB>3<TAB>2 unreadable`, `write_gap_record`'s `unreadable`, read by `read_gap_unreadable`)
+and is kept or replaced per well like the counts, so a top-up run and Subset keep the header true. A coordinate holding one plane of a
 deeper channel reads "plane 4 only, of 4", not "planes 4 of 4".
 
 A resumed conversion records the wells it kept too. An interrupted run wrote no record, and a
@@ -11229,7 +11234,8 @@ the plate's names. Values are metres according to ZEISS libCZI's `ScalingInfo`;
 nullable, and invalid or conflicting declarations are not filled from its peer.
 The `Id="Z"` distance, read by the same rule (metres, positive, a conflict is null),
 is `CziLayout.z_step_um` and `_PlateMetadata.z_step_um`; the record's `z_planes` is
-the layout's `size_z`, or `null` when the channels hold different depths. A cached
+the layout's deepest channel (`czi_acquisition._stated_depth`); when the channels differ in depth the timepoint
+also carries `z_planes_by_channel` (`{channel name: depth}`, only then). A cached
 scan written before these fields existed is dropped (`scan_cache.PARSER_VERSION` and
 `FORMAT_VERSION` are 3), since an old body would load with the Z step defaulted to
 `null` and look like a file that states none.
@@ -12215,6 +12221,24 @@ calibration when the file flags that axis calibrated, otherwise the Z-stack loop
 (`nd2_read.read_stage_calibration`'s third value, which does not depend on the X/Y calibration being
 present), with the layout's `size_z`; and a CZI's Z distance (above). `_CALIBRATION_KEYS` in
 `util/acquisition_record.py` does not list the Z keys, so two plates whose timepoints differ in a Z key are refused by Merge Plates with the general "acquisition metadata conflicts" message, not the calibration one; whether they should merge is decided where Merge Plates reads the record.
+
+**What the conversion did to Z, in the record.** Each timepoint carries `z_import` (`"kept"`, `"max_projection"` or
+`null`), beside `z_planes` (always the *acquired* depth, so a projected plate still says how deep its stacks were)
+and `z_step_um`. `null` means no Z stack was seen: a source of one plane records `null` whatever was asked, and
+so does every record written before these keys existed (all are optional on read, so `FORMAT_VERSION` stays 1).
+A projection is recorded as `"max_projection"` and never left `null`, because a `null` would make a projected
+plate indistinguishable from a 2-D one. The same timepoint holds three keys later rows write: `z_plane_indices_kept`
+(the original 0-based indices kept after a stride or a cut, ascending, each below `z_planes`; `null` is all),
+`z_step_acquired_um` (the source's own spacing, so a cut can recompute the effective step) and `z_step_reason`
+(non-empty text, allowed only beside a `null` `z_step_um`); `validate_record` checks all of them
+(`util.acquisition_record._z_issues`). `util.acquisition_record.dataset_z(record)` is the one reader every
+consumer uses: `z_import`, `z_planes`, `z_step_um` and `z_plane_indices_kept`, each the value every timepoint states or
+`null` where they disagree, plus `agreed`. All three converters write the keys: `TileSource.z_import` through
+`converter_record.build_record` for ND2 and OME-TIFF (the resolved choice of `explode_common.resolve_z_import`,
+passed into each `_publish_record`), and `czi_acquisition.RecordBuilder(z_import=...)` for CZI, which does not go
+through `build_record`. `convert_marker.z_import_of(dest)` reads the same choice from a folder's done marker, for a
+folder with no record. The `publish_record` log line ends "Z: 11 planes kept" or "Z: max projection of 11 planes"
+for a stacked plate.
 
 **The OME-TIFF and ND2 acquisition records** (`pipeline/converter_record.py`).
 Both exploders remove any `in/acquisition.json` before writing their first

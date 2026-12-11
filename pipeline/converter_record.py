@@ -40,7 +40,7 @@ from pathlib import Path
 
 from pipeline.explode_common import expected_members, well_is_complete
 from util.acquisition_record import (
-    AcquisitionRecordError, RECORD_FILENAME, new_record, new_timepoint, validate_record, write_record_file,
+    AcquisitionRecordError, RECORD_FILENAME, dataset_z, new_record, new_timepoint, validate_record, write_record_file,
 )
 from util.well_token import canonical_well_label, well_archives
 
@@ -62,6 +62,9 @@ class TileSource:
     #: not state it. Defaulted so a source that knows neither is still built from the three fields above.
     z_step_um: float | None = None
     z_planes: int | None = None
+    #: What the conversion did to Z (``"kept"`` / ``"max_projection"`` / ``None``: no stack), the same for
+    #: every tile of one conversion.
+    z_import: str | None = None
 
 
 def _agreed(values):
@@ -92,6 +95,8 @@ def build_record(source_name: str, tiles: dict) -> dict:
         z_planes = _agreed(s.z_planes for s in sources)
         meta["z_step_um"] = float(z_step) if z_step is not None else None
         meta["z_planes"] = int(z_planes) if z_planes is not None else None
+        meta["z_import"] = _agreed(s.z_import for s in sources)
+        meta["z_step_acquired_um"] = meta["z_step_um"]
         record["timepoints"][tp] = meta
     return record
 
@@ -150,8 +155,19 @@ def publish_record(out_in_dir: Path, source_name: str, plan: dict, *, experiment
     calibrated = sum(m["pixel_size_um"]["x"] is not None for m in record["timepoints"].values())
     _say(f"[record] Wrote {RECORD_FILENAME} for {len(complete)} well(s): {placed} of {len(record['tiles'])} "
          f"tile(s) with a stage position, {calibrated} of {len(record['timepoints'])} timepoint(s) with a "
-         "pixel size.")
+         f"pixel size{z_phrase(record)}.")
     return True
+
+
+def z_phrase(record: dict) -> str:
+    """``"; Z: 11 planes kept"``, ``"; Z: max projection of 11 planes"``, or nothing for a plate with no stack."""
+    z = dataset_z(record)
+    if z["z_import"] == "kept":
+        return f"; Z: {z['z_planes']} planes kept" if z["z_planes"] else "; Z: planes kept"
+    if z["z_import"] == "max_projection":
+        return (f"; Z: max projection of {z['z_planes']} planes" if z["z_planes"]
+                else "; Z: max projection")
+    return ""
 
 
 def discard_record(out_in_dir: Path, source_name: str) -> set[str]:

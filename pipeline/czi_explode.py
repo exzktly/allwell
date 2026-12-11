@@ -586,7 +586,7 @@ def explode_czi(
 
     acquisition = prepare_publication(out_in_dir, czi_set, well_map, tp_plan,
                                       exp_tok, source_stamps, selected,
-                                      report=StageReporter(log_fn, status_fn))
+                                      report=StageReporter(log_fn, status_fn), z_import=z_choice)
 
     # Wells a previous attempt already finished. Each archive is published
     # atomically, so one that exists holding every member these settings call

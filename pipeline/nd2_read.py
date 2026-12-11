@@ -611,9 +611,16 @@ class Nd2Reader:
         """
         if self._handle is None:      # pragma: no cover — guarded by callers
             raise Nd2ReadError("read_stack on a reader that is not open")
-        planes = [np.array(self._read_z_plane(position, t, z, channel), copy=True)
-                  for z in range(max(1, self._layout.size_z))]
-        return np.stack(planes, axis=0)
+        depth = max(1, self._layout.size_z)
+        out: np.ndarray | None = None
+        for z in range(depth):
+            plane = self._read_z_plane(position, t, z, channel)
+            if out is None:
+                # Allocated once at the stack's size, each plane copied straight into it:
+                # collecting copies and stacking them would hold the stack twice at its peak.
+                out = np.empty((depth, *plane.shape), dtype=plane.dtype)
+            out[z] = plane
+        return out
 
     def _read_z_plane(self, position: int, t: int, z: int, channel: int) -> np.ndarray:
         """One channel's plane at one Z index: a view into the memory map, not a copy."""

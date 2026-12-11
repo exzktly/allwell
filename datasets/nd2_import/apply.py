@@ -22,6 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from datasets.core.containers import WellFraction
+from datasets.core.dataset_paths import named_in_problem
 from datasets.nd2_import.nd2_import_compute import (
     ConversionParams,
     Nd2ImportError,
@@ -60,6 +61,10 @@ def convert(
     """
     src, dest = Path(src), Path(dest)
 
+    # The source-independent refusal first: it must come before the source is even read.
+    named_in = named_in_problem(dest)
+    if named_in:
+        raise Nd2ImportError(f"{dest}: {named_in}")
     # The Z choice this run makes, resolved against the file's depth: the markers record
     # what was done ("kept" for a stack nobody chose for), never the unset ``None``, and
     # the destination and resume checks compares the same value the run writes.

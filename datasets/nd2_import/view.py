@@ -536,7 +536,9 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if not src:
             return destination_problem(root)
         params = self.params()
-        if self._layout is not None:
+        # Only the layout of the file the page is now on: a layout left from the previous
+        # source would resolve the Z choice against the wrong depth.
+        if self._layout is not None and self._scan_key == src:
             params = resolved_params(params, self._layout)
         return destination_problem(root, src, params)
 
@@ -637,6 +639,10 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             return
         self._scanning = False
         self._layout = layout
+        # The destination rule resolves the Z choice against this layout, so it is read
+        # again now that the layout is in: before the scan landed it judged the folder
+        # against the unresolved choice and disagreed with the hint drawn below.
+        self._dest_field.revalidate()
         self._render(layout)
 
     def _on_scan_failed(self, generation: int, message: str) -> None:

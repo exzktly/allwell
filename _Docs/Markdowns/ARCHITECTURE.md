@@ -26965,9 +26965,9 @@ you're in before you type the command.
   `--timeout=90` CI applies and runs the gated lanes below as well.
   Re-count rather than trusting the figure when it matters, with the marker
   expression `scripts/test.sh` uses (`MARK` there):
-  `python -m pytest tests -m "not slow and not nanowell_e2e and not nanowell_feature and not remote_lane" -q --collect-only | tail -1`
+  `python -m pytest tests -m "not slow and not nanowell_e2e and not nanowell_feature and not remote_lane and not public_data" -q --collect-only | tail -1`
   prints the split in a few seconds.
-- **Gated lanes** (`tests/_lanes.py`). Three rosters run outside the fast lane,
+- **Gated lanes** (`tests/_lanes.py`). Four rosters run outside the fast lane,
   each as a lane of its own, and only when a change can reach them:
   - **Nanowell end-to-end** (`NANOWELL_E2E_FILES`, ~410 tests; `conftest.py`
     re-exports the roster). Each renders synthetic tiles and runs the real
@@ -26996,11 +26996,17 @@ you're in before you type the command.
   - **Remote / HPC** (`REMOTE_FILES`, ~800 tests in sixty-eight files): ssh,
     rsync, the remote runner and its batches, Slurm, the bootstrap, the Remotes
     dialogs; about 100 s. Marked `remote_lane`; **`scripts/test.sh --remote`**.
+  - **Public data** (`PUBLIC_DATA_FILES`): the Z-stack work's tests on two public
+    datasets (§10.9), today the archives' shape checks. Marked `public_data`;
+    **`scripts/test.sh --public-data`**. Its archives come from a download cache
+    outside the tree, so its one difference from the other lanes is what a test
+    does when the cache is empty and the network refuses (§10.9).
 
   `GATES` in the same module names one gate per lane — `nanowell-e2e`,
-  `nanowell-features` and `remote` — each with its roster and the harness paths
+  `nanowell-features`, `remote` and `public-data` — each with its roster and the harness paths
   that run it whole (`scripts/test.sh`, `tests/requirements-dev.txt`,
-  `.github/workflows/ci.yml`). `scripts/lane_needed.py <gate> [--base REF]`
+  `.github/workflows/ci.yml`; the public-data gate adds
+  `scripts/fetch_public_data.py`, which holds its manifest). `scripts/lane_needed.py <gate> [--base REF]`
   answers which of the lane's test files a change reaches — `--files` prints
   them one per line, or `ALL`, for `scripts/test.sh` to run — and every trigger
   but the harness is computed rather than listed:
@@ -27063,8 +27069,8 @@ you're in before you type the command.
     loads (a `tests/_lanes.py` that does not import), so `scripts/test.sh`,
     `scripts/preflight.sh` and CI's gate steps read 3 as "skip" and any other
     failure as "run the whole lane", and CI's `ruff` and fast-lane scope steps
-    read a failing `scripts/change_scope.py` as `code`. `scripts/test.sh --nanowell`, `--nanowell-features`
-    and `--remote` ask the gate themselves and say on stderr how many files
+    read a failing `scripts/change_scope.py` as `code`. `scripts/test.sh --nanowell`, `--nanowell-features`,
+    `--remote` and `--public-data` ask the gate themselves and say on stderr how many files
     they run and why; `ALLWELL_FULL_LANE=1`, or naming test files, runs exactly
     what was asked. `scripts/preflight.sh` computes each lane's selection once
     and hands the files to `scripts/test.sh`. In CI each gate step asks its own
@@ -28052,6 +28058,41 @@ named `ssh` or `rsync`.
 
 ---
 
+
+### 10.9 The public datasets (`scripts/fetch_public_data.py`, `tests/_public_data.py`)
+
+The Z-stack work is tested on two datasets other people's software wrote, because a synthetic fixture proves a
+rule and cannot prove the feature works on a real file. Neither is committed to the repository or redistributed
+from it: each is fetched from its own host into a cache outside the tree and checked before any test reads it.
+Each dataset's terms are its host's own (`celltrackingchallenge.net` for the Cell Tracking Challenge data, the
+Open Microscopy Environment's downloads page for the OME sample), and the URL in the manifest is the public
+download link of each.
+
+- **The manifest** is `DATASETS` in `scripts/fetch_public_data.py`, a dict of frozen `PublicDataset(name, url,
+  filename, size, sha256)`: `cho` is `Fluo-N3DH-CHO.zip` (108,592,002 bytes: two fields, 92 timepoints, five
+  LZW-compressed planes each) and `tubhiswt` is `tubhiswt-4D.zip` (108,469,270 bytes: 86 OME-TIFF files, two
+  channels, 43 timepoints, ten planes). The script is standard library only, so CI can run it before the test
+  stack is installed and every guard that reads `scripts/` reads it.
+- **The cache** is `$ALLWELL_PUBLIC_DATA_DIR`, else `~/.cache/allwell-zstack-data`. `fetch(name)` returns the
+  archive's path. A file with a `<file>.verified` stamp (`"<sha256> <size> <mtime_ns>"`) whose size and modification
+  time still match is returned without being hashed. Any other cached file is hashed, stamped when it is right and
+  deleted when it is wrong. A download streams into `<file>.part` while hashing, is checked for size and then for the
+  hash, and is renamed into place only when both match, so a partial or wrong file is never returned.
+- **Two errors, kept apart.** `PublicDataUnavailable` is the network's doing (refused, timed out, a non-200 answer);
+  its message names the host and the error. `PublicDataCorrupt` is the bytes' (size or SHA-256 differ); its message
+  names both values and the file is deleted. A test never treats one as the other.
+- **The helper** is `tests/_public_data.py`. `require(name)` returns the verified path; when the fetch is
+  unavailable it skips the test with the reason, or fails it when `ALLWELL_PUBLIC_DATA_REQUIRED=1`, which CI sets so
+  that a lane which could not download reads as failed and not as run. A corrupt file always fails.
+  `extract(zip_path, members, dest)` extracts only the named members, never the archive. Only the files in
+  `PUBLIC_DATA_FILES` call `require` (`tests/test_zstack_public_fetch.py` holds that).
+- **CI** runs one job, `public-data`, written like the remote job: it asks `scripts/lane_needed.py public-data` and
+  runs only what the change reaches, and it runs whole on a push to `main` and under the `full-ci` label. Before the
+  run it restores `~/.cache/allwell-zstack-data` with `actions/cache`, keyed on `hashFiles('scripts/fetch_public_data.py')`,
+  the file that holds the URLs, sizes and hashes: a cache hit downloads nothing, a miss downloads about 217 MB once
+  per change to the manifest, and a pull request that reaches no public-data test starts no download.
+- **What runs.** `tests/test_zstack_public_data.py`, which checks each archive's shape (member counts, page counts,
+  dimensions, dtype, compression, OME sizes) by reading it with `zipfile` and `tifffile` directly.
 
 ## 11. How-to guides
 

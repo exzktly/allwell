@@ -603,7 +603,7 @@ def test_a_test_that_lists_its_own_temporary_directory_is_narrowed_as_usual(lane
 
 def test_the_fast_lane_is_every_test_file_in_no_gated_roster(lane):
     fast = {f"tests/{name}" for name in lane._fast_roster(ROOT)}
-    gated = set().union(*(lane.roster_files(g) for g in ("nanowell-e2e", "nanowell-features", "remote")))
+    gated = set().union(*(lane.roster_files(g) for g in ("nanowell-e2e", "nanowell-features", "remote", "public-data")))
     assert fast and not fast & gated
     assert fast | gated == {p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").glob("test_*.py")}
 

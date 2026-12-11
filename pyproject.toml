@@ -30,6 +30,7 @@ markers = [
     "nanowell_e2e: nanowell end-to-end test on rendered tiles; runs in its own lane (scripts/test.sh --nanowell), see tests/conftest.py NANOWELL_E2E_FILES",
     "nanowell_feature: nanowell test outside the end-to-end roster; own lane (scripts/test.sh --nanowell-features), gated — see tests/_lanes.py",
     "remote_lane: remote / HPC test; own lane (scripts/test.sh --remote), gated — see tests/_lanes.py",
+    "public_data: test that reads the public datasets of the Z-stack work; own lane (scripts/test.sh --public-data), gated — see tests/_lanes.py",
     "ui_lane: GUI layout / appearance test; part of the local fast lane, left out of CI (scripts/test.sh --no-ui) — see tests/_lanes.py",
     "wells: the dataset a fixture builds — {well_token: path}; unmarked tests get a default plate",
 ]

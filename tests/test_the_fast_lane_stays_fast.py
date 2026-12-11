@@ -417,6 +417,7 @@ _ROSTER_MARKS = {
     "NANOWELL_E2E_FILES": ("nanowell_e2e", "--nanowell"),
     "NANOWELL_FEATURE_FILES": ("nanowell_feature", "--nanowell-features"),
     "REMOTE_FILES": ("remote_lane", "--remote"),
+    "PUBLIC_DATA_FILES": ("public_data", "--public-data"),
     "UI_LANE_FILES": ("ui_lane", "--ui"),
 }
 
@@ -527,7 +528,7 @@ def test_the_script_runs_each_roster_in_its_own_lane_only():
     root = Path(__file__).resolve().parents[1]
     script = (root / "scripts" / "test.sh").read_text()
     fast = script.split('FAST="', 1)[1].split('"', 1)[0]
-    for mark in ("nanowell_e2e", "nanowell_feature", "remote_lane"):
+    for mark in ("nanowell_e2e", "nanowell_feature", "remote_lane", "public_data"):
         assert f"not {mark}" in fast, f"the fast lane runs the {mark} tests"
     assert "ui_lane" not in fast, "the local fast lane no longer runs the UI tests"
     assert 'MARK="$FAST"' in script
@@ -541,12 +542,12 @@ def test_ci_runs_every_gated_lane_behind_its_gate_and_never_the_ui_tests():
     workflow = (root / ".github" / "workflows" / "ci.yml").read_text()
     assert "scripts/test.sh --no-ui --junitxml=" in workflow, "CI's fast lane runs the UI tests"
     assert "scripts/test.sh --ui" not in workflow, "a CI job runs the UI tests"
-    for flag in ("--nanowell", "--nanowell-features", "--remote"):
+    for flag in ("--nanowell", "--nanowell-features", "--remote", "--public-data"):
         assert f"scripts/test.sh {flag} --junitxml=" in workflow, f"CI no longer runs {flag}"
-    for gate in ("nanowell-e2e", "nanowell-features", "remote"):
+    for gate in ("nanowell-e2e", "nanowell-features", "remote", "public-data"):
         assert f"python scripts/lane_needed.py {gate} --base" in workflow, f"CI skips the {gate} gate"
-    assert workflow.count("full-ci") >= 4, "a job no longer runs whole under the full-ci label"
-    assert workflow.count("python scripts/junit_gate.py") >= 4, \
+    assert workflow.count("full-ci") >= 5, "a job no longer runs whole under the full-ci label"
+    assert workflow.count("python scripts/junit_gate.py") >= 5, \
         "a CI test run is not gated on its JUnit report"
 
 
@@ -556,7 +557,7 @@ def test_preflight_runs_every_gated_lane_behind_its_gate():
     root = Path(__file__).resolve().parents[1]
     preflight = (root / "scripts" / "preflight.sh").read_text()
     for flag, gate in (("--nanowell", "nanowell-e2e"), ("--nanowell-features", "nanowell-features"),
-                       ("--remote", "remote")):
+                       ("--remote", "remote"), ("--public-data", "public-data")):
         assert re.search(rf'gated_lane "[^"]+" {flag} {gate}\n', preflight), f"preflight skips {flag}"
 
 
@@ -579,9 +580,10 @@ def test_each_gate_sees_its_tests_helpers_and_the_files_its_tests_name():
     assert lane.path_reason("nanowell-features", "tests/test_nanowell_form.py") == "a test file in this lane"
     assert lane.path_reason("nanowell-e2e", "tests/test_nanowell_form.py") == ""
     assert lane.path_reason("remote", "tests/test_nanowell_form.py") == ""
-    for gate in ("nanowell-e2e", "nanowell-features", "remote"):
+    for gate in ("nanowell-e2e", "nanowell-features", "remote", "public-data"):
         assert lane.path_reason(gate, "scripts/test.sh").startswith("lane surface"), gate
-        assert "process_microscopy.py" in lane.named_files(gate, tracked), gate
+        if gate != "public-data":   # its files read archives; the ones that run the pipeline (E2) join it later
+            assert "process_microscopy.py" in lane.named_files(gate, tracked), gate
         for path in ("startup/mpl_bootstrap.py", "services/acquisition_transport.py", "pipeline/czi_read.py",
                      "scripts/lane_needed.py", "scripts/change_scope.py"):
             assert lane.path_reason(gate, path) == "", (gate, path)

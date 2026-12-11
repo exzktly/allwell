@@ -11628,6 +11628,12 @@ Analyze has run on it. The page then shows three more things:
   refuses to copy from the half-edited folder. Edit in place is not
   offered for an analysed dataset, whose results would go on describing the
   images removed.
+- **Z-planes.** Cutting a stack down to some of its planes is likewise only for
+  a plate that has not been analysed. Asked of an analysed dataset, Subset
+  refuses and says how the results were measured ("These results were measured
+  on a max projection of planes 1 to 11. Planes cannot be removed from under
+  them. Subset the unanalysed dataset, or re-run after cutting."). An analysed
+  dataset can still be cut by wells, timepoints and FOVs.
 
 A subset of an unanalysed plate is itself an unanalysed plate: an `in` folder
 and no `out` folder, so there is nothing to open in Review until Analyze has

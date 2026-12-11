@@ -59,7 +59,9 @@ def test_encode_stack_records_the_original_plane_indices():
 
 def test_resolve_z_import():
     assert resolve_z_import(None, 11) == "kept"
-    assert resolve_z_import(None, 1) == "kept"
+    assert resolve_z_import(None, 1) is None
+    assert resolve_z_import(None, 2) == "kept"
+    assert resolve_z_import("kept", 1) == "kept"
     assert resolve_z_import("max_projection", 11) == "max_projection"
     assert resolve_z_import("kept", 11) == "kept"
     assert Z_IMPORT_CHOICES == ("kept", "max_projection")

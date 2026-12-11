@@ -11834,6 +11834,23 @@ every one of those checks depend on the package being installed. A missing
 command and the OME-TIFF converter as the way round it, rather than as an
 `ImportError` at startup.
 
+**A Z stack is kept by default, and the reader has two paths.** Z is a coordinate axis in
+ND2 — a frame never holds a stack — so `Nd2Reader` gathers a stack across sequence
+indices, one `read_frame` per Z. `read_projection` reduces them as they arrive (two
+planes in memory, however deep); `read_stack` returns the whole `(Z, Y, X)` array,
+so its peak memory is one stack (one array preallocated at the stack's size, each plane copied straight into it), and it copies each plane out of the memory map for
+the same reason `read_projection` does (a view dies with the handle). `explode_nd2`'s
+`z_import` picks the path through `pipeline.explode_common.resolve_z_import`:
+`"kept"` writes each image as one multi-page member through `encode_stack`,
+`"max_projection"` writes the one projected plane, and an unset choice resolves to
+`"kept"` for a stacked source and stays unset for a one-plane source, which writes the
+same bytes either way and so writes no `z_import` key into its markers. The page, the
+destination check and `datasets/nd2_import/apply.py` all resolve through
+`nd2_import_compute.resolved_params`, so the marker holds what was done and the
+page's resume hint compares the value the run writes. The progress unit stays one
+image per member however many planes it holds.
+A kept member is written with no Z step in its metadata: the file's Z spacing arrives with the acquisition record, not with this converter.
+
 **The adapter's boundary is the whole layout read, not just the open.** `nd2`
 parses lazily: `ND2File(path)` succeeds on a file carrying the right magic
 bytes and a broken header, and the `ValueError` for that header comes out of

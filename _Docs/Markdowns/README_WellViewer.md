@@ -9152,6 +9152,13 @@ actually looks like at the single-cell level.
   crops are drawn: **Brightness**, **Boundaries** and **Spot counts**. Each
   channel's **Brightness** page has a slider under its *min* and *max* spanning
   that channel's pixels in the cells on the page, once a page has been drawn.
+- **Z stacks.** On a dataset measured from Z stacks, every thumbnail is the image the
+  run measured, never a plane or projection chosen elsewhere in Review, and the count
+  label says so on a second line, for example "Tiles show the measured image (max of
+  11 planes)." A tile that cannot be drawn (for example a best-focus field with no recorded
+  plane) is counted under the count with the reason, such as "1 tile not shown: No
+  best-focus plane is recorded for this field." There is no Z control on the Cell Browser. The Scatter cell popup cuts
+  its crop from the same measured image.
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a
@@ -10194,9 +10201,19 @@ the layout Analyze processes. Do this first, then open the result in Analyze.
 **Z stacks.** When the source holds a stack, a **Z stacks** row appears among the conversion options (a source of one
 plane has no such row). **Keep all planes**, the default, stores every plane of each image as one multi-page file
 inside the well's archive, so Analyze can choose how to combine them; the readout says what that costs before you
-press Convert, for example `11 Z-planes, kept · about 11× the size`. **Max projection only** stores one
+press Convert, for example `11 Z-planes, kept · about 11× the size`; with *Keep every nth Z-plane* or a pick of Z-planes it also says how many are kept and how far apart they then sit (`11 Z-planes, every 2nd kept (6) · about 6× the size · planes 1 µm apart`), or that the source states no Z step. **Max projection only** stores one
 maximum-intensity image per stack, reads `11 Z-planes, max projection`, and cannot be undone: the other planes are
 not kept. The choice travels with a job you add to the queue and with a saved recipe.
+
+Two more rows appear with it. **Keep every nth Z-plane** keeps the first plane and every nth plane after it (leave it
+blank to keep every plane; `2` keeps planes 1, 3, 5 and so on). **Z-planes** lists the source's planes by the
+number they were acquired at, all ticked; untick the ones you do not want. A pick and a stride together keep every
+nth of the ticked planes, counting from the first ticked one. Ticking none is refused. A kept plane keeps its original
+number, so the second of a stride of 2 over planes 1 to 11 is still plane 3, never renumbered; the dataset's
+acquisition record states which planes were kept and, only when the kept planes are evenly spaced, the Z step between
+them. Both rows stay available under **Max projection only**, where they choose which planes are projected. A plane
+that only some channels hold is marked `(not in every channel)`, and a plane restored from a queued job that the
+source does not hold is marked `(not in this source)` and refused until you untick it. Both travel with a queued job.
 
 The readout shows how the file splits into wells × FOVs × timepoints and lists the
 channel names (a Z stack is kept whole unless you choose **Max projection only**; labels stay within
@@ -10486,9 +10503,19 @@ not the image the microscope took.
 **Z stacks.** When the source holds a stack, a **Z stacks** row appears among the conversion options (a source of one
 plane has no such row). **Keep all planes**, the default, stores every plane of each image as one multi-page file
 inside the well's archive, so Analyze can choose how to combine them; the readout says what that costs before you
-press Convert, for example `11 Z-planes, kept · about 11× the size`. **Max projection only** stores one
+press Convert, for example `11 Z-planes, kept · about 11× the size`; with *Keep every nth Z-plane* or a pick of Z-planes it also says how many are kept and how far apart they then sit (`11 Z-planes, every 2nd kept (6) · about 6× the size · planes 1 µm apart`), or that the source states no Z step. **Max projection only** stores one
 maximum-intensity image per stack, reads `11 Z-planes, max projection`, and cannot be undone: the other planes are
 not kept. The choice travels with a job you add to the queue and with a saved recipe.
+
+Two more rows appear with it. **Keep every nth Z-plane** keeps the first plane and every nth plane after it (leave it
+blank to keep every plane; `2` keeps planes 1, 3, 5 and so on). **Z-planes** lists the source's planes by the
+number they were acquired at, all ticked; untick the ones you do not want. A pick and a stride together keep every
+nth of the ticked planes, counting from the first ticked one. Ticking none is refused. A kept plane keeps its original
+number, so the second of a stride of 2 over planes 1 to 11 is still plane 3, never renumbered; the dataset's
+acquisition record states which planes were kept and, only when the kept planes are evenly spaced, the Z step between
+them. Both rows stay available under **Max projection only**, where they choose which planes are projected. A plane
+that only some channels hold is marked `(not in every channel)`, and a plane restored from a queued job that the
+source does not hold is marked `(not in this source)` and refused until you untick it. Both travel with a queued job.
 
 **Where the wells come from is the one thing this page asks that the OME-TIFF
 page asks differently.** A packed OME-TIFF records stage coordinates and leaves
@@ -10881,9 +10908,19 @@ position is kept as its own field of view, never stitched.
 **Z stacks.** When the source holds a stack, a **Z stacks** row appears among the conversion options (a source of one
 plane has no such row). **Keep all planes**, the default, stores every plane of each image as one multi-page file
 inside the well's archive, so Analyze can choose how to combine them; the readout says what that costs before you
-press Convert, for example `11 Z-planes, kept · about 11× the size`. **Max projection only** stores one
+press Convert, for example `11 Z-planes, kept · about 11× the size`; with *Keep every nth Z-plane* or a pick of Z-planes it also says how many are kept and how far apart they then sit (`11 Z-planes, every 2nd kept (6) · about 6× the size · planes 1 µm apart`), or that the source states no Z step. **Max projection only** stores one
 maximum-intensity image per stack, reads `11 Z-planes, max projection`, and cannot be undone: the other planes are
 not kept. The choice travels with a job you add to the queue and with a saved recipe.
+
+Two more rows appear with it. **Keep every nth Z-plane** keeps the first plane and every nth plane after it (leave it
+blank to keep every plane; `2` keeps planes 1, 3, 5 and so on). **Z-planes** lists the source's planes by the
+number they were acquired at, all ticked; untick the ones you do not want. A pick and a stride together keep every
+nth of the ticked planes, counting from the first ticked one. Ticking none is refused. A kept plane keeps its original
+number, so the second of a stride of 2 over planes 1 to 11 is still plane 3, never renumbered; the dataset's
+acquisition record states which planes were kept and, only when the kept planes are evenly spaced, the Z step between
+them. Both rows stay available under **Max projection only**, where they choose which planes are projected. A plane
+that only some channels hold is marked `(not in every channel)`, and a plane restored from a queued job that the
+source does not hold is marked `(not in this source)` and refused until you untick it. Both travel with a queued job.
 
 **Where the wells come from is the same question the CZI page asks.**
 NIS-Elements normally names each stage position after the well it scanned, so
@@ -11916,7 +11953,9 @@ you save it, because every use of it would write into that one folder.
 What belongs to one acquisition rather than to the protocol is worked out when
 each job runs instead of being saved: a conversion's experiment name is taken
 from the new file's name, its timepoint selection by name is cleared (each
-file names its own timepoints; the every-Nth-timepoint setting is kept), and an
+file names its own timepoints; the every-Nth-timepoint setting is kept), its
+ticked Z-planes are cleared (each file holds its own planes; the every-Nth
+Z-plane setting and the Z stacks choice are kept), and an
 Analyze job reads its filename schema and channels from its input when it
 starts, as **Detect schema & channels at run time** does. Analyze's list of
 wells to redo and its Force re-run are left out. The well selection, the plate

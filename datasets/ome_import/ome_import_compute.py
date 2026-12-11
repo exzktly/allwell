@@ -18,7 +18,7 @@ from pathlib import Path
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
 
-from pipeline.explode_common import resolve_z_import, timepoint_plan, z_cost_phrase
+from pipeline.explode_common import plan_z_phrase, planes_kept, resolve_z_import, timepoint_plan
 from pipeline.ome_explode import (
     FRAME_ORDERS,
     OmeLayout,
@@ -169,6 +169,14 @@ class ConversionPlan:
     z_planes: int = 0
     z_planes_shallowest: int = 0
     z_import: str | None = None
+    #: The Z-plane cut the run makes (tracker I10b): the original indices kept (``None``: every plane), the
+    #: stride and the number of planes picked that chose them, and the source's own spacing between adjacent
+    #: planes (``None`` when it states none). The readout states them so a run that keeps part of a stack never
+    #: reads like one that keeps all of it.
+    z_kept: "list[int] | None" = None
+    z_plane_stride: int = 1
+    z_picked: int = 0
+    z_acquired_step_um: float | None = None
 
     @property
     def n_wells(self) -> int:
@@ -191,7 +199,7 @@ class ConversionPlan:
         # user's clicks or from the file's own coordinates, and calling the
         # second one clicked describes something that did not happen.
         source = " (explicit path)" if self.hand_drawn else " (from the grid)"
-        z_phrase = z_cost_phrase(self.z_planes, self.z_import, shallowest=self.z_planes_shallowest)
+        z_phrase = plan_z_phrase(self, shallowest=self.z_planes_shallowest)
         z_tail = f" · {z_phrase}" if z_phrase else ""
         return (
             f"{self.n_wells} well(s){span}{source} × {self.fovs_per_well} FOV(s) × "
@@ -881,6 +889,10 @@ def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPl
         z_planes=deepest_z,
         z_planes_shallowest=shallowest_z,
         z_import=resolve_z_import(params.z_import, deepest_z),
+        z_kept=planes_kept(deepest_z, params.z_plane_stride, params.z_plane_indices),
+        z_plane_stride=params.z_plane_stride,
+        z_picked=len(params.z_plane_indices),
+        z_acquired_step_um=getattr(layout, "z_step_um", None),
     )
 
 

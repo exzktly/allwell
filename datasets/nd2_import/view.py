@@ -55,6 +55,7 @@ from ui.controls.build import build_control, render_actions
 from datasets.core.dataset_fields import promote_open_button
 from datasets.core.log_panel import LogPanelMixin
 from datasets.core.timepoint_picker import TimepointPicker
+from datasets.core.z_plane_picker import ZPlanePicker, show_while_offered
 from datasets.nd2_import.dashboard import Nd2ImportDashboard
 from datasets.nd2_import.nd2_import_compute import (
     ConversionParams,
@@ -294,6 +295,14 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._z_import_cb = self._spec_widget("packed_z_import")
         self._z_label = options.add_row("Z stacks", self._z_import_cb)
         self._binder.attach_group(self._z_label, [bound_of(self._z_import_cb)])
+        self._z_stride_edit = self._spec_widget("packed_z_stride", width=_FIELD_W)
+        self._z_stride_label = options.add_row("Keep every nth Z-plane", self._z_stride_edit)
+        self._binder.attach_group(self._z_stride_label, [bound_of(self._z_stride_edit)])
+        # Planes are listed by number; the params carry their 0-based indices.
+        self._plane_pick = ZPlanePicker(options)
+        self._plane_pick.changed.connect(self._on_readout_input_changed)
+        self._plane_label = options.add_row("Z-planes", self._plane_pick)
+        show_while_offered(self._binder, lambda: self._state.z_offered, self._plane_label, self._plane_pick)
         self._workers_edit = self._spec_widget("packed_workers", width=_FIELD_W)
         options.add_row("Worker threads", self._workers_edit)
         outer.addWidget(options)
@@ -451,7 +460,16 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             # Only a stacked source is asked: a two-dimensional one carries no choice into its params, so its run
             # marker has no key an earlier marker lacks and an interrupted run still resumes.
             z_import=self._state.z_import if self._state.z_offered else None,
+            **self._plane_fields(),
         )
+
+    def _plane_fields(self) -> dict:
+        """The plane stride and pick, carried only while the *Z stacks* rows are offered (a flat source has none)."""
+        if not self._state.z_offered:
+            return {}
+        pick = self._plane_pick.subset()
+        return {"z_plane_stride": self._state.z_stride, "z_plane_indices": pick or (),
+                "z_planes_ticked": pick is not None}
 
     def params(self) -> ConversionParams:
         return self.raw_fields().to_params()
@@ -478,6 +496,8 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # the file again (a queued job is shown and launched back to back).
         self._set_z_offered(params.z_import is not None)
         self._put("z_import", params.z_import or "kept")
+        self._put("z_stride", "" if params.z_plane_stride in (0, 1) else str(params.z_plane_stride))
+        self._plane_pick.set_subset(params.z_plane_indices)
         self._dashboard.set_selected_wells(params.well_subset)
         self._grid_host.setVisible(self.well_source() == "grid")
         self.refresh_readout()
@@ -502,11 +522,11 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._dashboard.clear_outcome()
 
     def set_progress(self, done: int, total: int) -> None:
-        """Report the run's plane count — as text, deliberately not as the bar.
+        """Report the run's image count — as text, deliberately not as the bar.
 
         The dashboard's bar counts **wells**: that is what its plate draws and
         what its rail tallies, and it is what every other Datasets dashboard
-        puts there. The worker reports *planes*, which is a finer and more
+        puts there. The worker reports *images*, which is a finer and more
         useful number but a different unit, and writing both to one bar is two
         writers with two denominators on one widget. Both numbers are worth
         having, so each goes where it means something.
@@ -514,7 +534,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if total <= 0:
             self._dashboard.set_status("")
             return
-        self._dashboard.set_status(f"{done:,} of {total:,} image(s)")
+        self._dashboard.set_status(f"{done:,} of {total:,} images")
 
     def set_running(self, running: bool) -> None:
         self._running = bool(running)
@@ -525,7 +545,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._state.dest_root = ""
             set_variant(self._run_btn, "primary")
         # The form's boxes are specs and say so through their disabled reasons; these are what the page built.
-        for widget in (self._timepoint_pick,):
+        for widget in (self._timepoint_pick, self._plane_pick):
             widget.setEnabled(not running)
         self._state.running = bool(running)
         self._binder.refresh()
@@ -542,6 +562,11 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         promote_open_button(self._open_btn, self._run_btn)
 
     # ── readout ──────────────────────────────────────────────────────────────
+    def _set_reading(self, reading: bool) -> None:
+        """Tell both pickers the source is being read (or no longer is)."""
+        self._timepoint_pick.set_reading(reading)
+        self._plane_pick.set_reading(reading)
+
     def _set_z_offered(self, offered: bool) -> None:
         """Show the *Z stacks* row when the file holds a stack, hide it when it does not."""
         if self._state.z_offered != offered:
@@ -609,7 +634,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._scan_bridges.pop(key, None)
             self._scan_delivered.discard(key)
         self._readout.setText("Reading the file…")
-        self._timepoint_pick.set_reading(True)
+        self._set_reading(True)
         self._set_verdict("", "muted")
         self._update_run_gate(False)
 
@@ -689,7 +714,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # fails, which clears it again: one scan per character typed. Recovery
         # is re-picking the source, which always rescans.
         self._readout.setText("")
-        self._timepoint_pick.set_reading(False)
+        self._set_reading(False)
         self._set_verdict(f"Could not read the file: {message}", "error")
         self._dashboard.set_wells([])
         self._update_run_gate(False)
@@ -719,7 +744,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._layout = None
             self._set_z_offered(False)
             self.stop_scanning()
-            self._timepoint_pick.set_reading(False)
+            self._set_reading(False)
             self._readout.setText("Choose an ND2 file to see what it holds.")
             self._set_verdict("", "muted")
             self._rebuild_channels([])
@@ -745,7 +770,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         unreadable = layout.warnings and not layout.n_positions
         if unreadable:
             self._readout.setText("")
-            self._timepoint_pick.set_reading(False)
+            self._set_reading(False)
             self._set_verdict(layout.warnings[0], "error")
             self._rebuild_channels([])
             self._dashboard.set_wells([])
@@ -758,6 +783,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # mapping refused below is fixed on this page, and an empty picker
         # hid what the file held while the user did it.
         self._timepoint_pick.set_source_tokens(timepoint_tokens(layout)[0])
+        self._plane_pick.set_source_keys(range(layout.size_z) if layout.size_z > 1 else ())
         if problems:
             self._set_verdict(" ".join(problems), "error")
             self._dashboard.set_wells([])

@@ -38,7 +38,9 @@ def _chain(root="/scope/run7") -> list[JobSpec]:
         "source": f"{root}/run7.nd2",
         "destination": f"{os.path.dirname(root)}/run7_dataset",
         "params": {"experiment": "run7", "timepoint_subset": ["0h", "24h"],
-                   "timepoint_stride": 2, "well_subset": ["A01"], "grid_rows": 8},
+                   "timepoint_stride": 2, "well_subset": ["A01"], "grid_rows": 8,
+                   "z_import": "max_projection", "z_plane_stride": 2,
+                   "z_plane_indices": [0, 2]},
         "channel_roles": [["DAPI", "nuclear"], ["GFP", "fluor"]],
         "planned_wells": ["A01", "A02"],
     }))
@@ -79,6 +81,9 @@ def test_what_belongs_to_one_acquisition_is_left_out_and_said():
     assert "planned_wells" not in convert
     # Settings that describe the protocol rather than the acquisition stay.
     assert convert["params"]["timepoint_stride"] == 2
+    assert convert["params"]["z_plane_indices"] == []
+    assert convert["params"]["z_plane_stride"] == 2
+    assert convert["params"]["z_import"] == "max_projection"
     assert convert["params"]["well_subset"] == ["A01"]
     assert convert["channel_roles"] == [["DAPI", "nuclear"], ["GFP", "fluor"]]
     assert analyze["opts"]["force_wells"] == []

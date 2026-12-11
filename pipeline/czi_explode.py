@@ -556,8 +556,8 @@ def explode_czi(
     with its own read handle and its own disjoint set of wells, so no two
     threads touch one archive and none of them contend on a file position.
 
-    *progress_fn* receives ``(planes_written, total_planes)``; *well_progress_fn*
-    receives ``(well, planes_written_for_that_well, planes_per_well)``, once per
+    *progress_fn* receives ``(images_written, total_images)``; *well_progress_fn*
+    receives ``(well, images_written_for_that_well, images_per_well)``, once per
     plane and deliberately unthrottled — how often is often enough to repaint is
     a question about a UI, so the quantising belongs to the caller that owns one
     (``datasets.czi_import.apply``).
@@ -568,7 +568,7 @@ def explode_czi(
     written and no well changes then, yet each can take minutes on a large plate (``czi_acquisition.StageReporter``).
     Each pass also logs a line as it starts and ends.
 
-    *should_abort* is polled per plane and raises :class:`CziExplodeCancelled`;
+    *should_abort* is polled per image and raises :class:`CziExplodeCancelled`;
     each in-flight well's staged archive is discarded, so no partial
     ``<WELL>.zip`` is ever published. Raises ``ValueError`` for an unsound
     source or a mapping that cannot be resolved — both before anything is
@@ -644,9 +644,9 @@ def explode_czi(
     # denominated by the whole plate reports a complete conversion as a
     # fraction of one.
     n_selected = len(selected)
-    planes_in = {index: field_counts[index] * n_kept_t * layout.size_c
+    images_in = {index: field_counts[index] * n_kept_t * layout.size_c
                  for index in selected}
-    total = sum(planes_in.values())
+    total = sum(images_in.values())
     n_workers = pick_workers(workers, n_selected)
     source = "the file's scene names" if well_map.from_file else "the plate grid"
     held_in = (f"{czi_set.n_files} file(s)" if czi_set.n_files > 1
@@ -720,7 +720,7 @@ def explode_czi(
                 if _abort():
                     raise CziExplodeCancelled()
                 label = well_map.wells[index]
-                planes_per_well = max(1, planes_in[index])
+                images_per_well = max(1, images_in[index])
                 if label in resumable:
                     # Reported full rather than silently absent: the plate map
                     # this drives would otherwise show a finished well as one
@@ -729,12 +729,12 @@ def explode_czi(
                     _kept_well_gaps(gaps, readers, well_map.positions[index], label, tp_plan,
                                     acquisition.tokens, layout, keep_planes, _log, z_kept)
                     if well_progress_fn:
-                        well_progress_fn(label, planes_per_well, planes_per_well)
-                    for _ in range(planes_per_well):
+                        well_progress_fn(label, images_per_well, images_per_well)
+                    for _ in range(images_per_well):
                         _bump()
                     continue
                 well_written = 0
-                well_total = publishing_total(planes_per_well)
+                well_total = publishing_total(images_per_well)
                 with atomic_zip(out_in_dir / f"{label}.zip",
                                 compression=zipfile.ZIP_STORED) as archive:
                     for fov, position in enumerate(well_map.positions[index]):
@@ -791,7 +791,7 @@ def explode_czi(
                                 well_written += 1
                                 _bump(label, well_written, well_total)
                 # Only now is the archive on disk under its own name — see
-                # ``publishing_total`` for why the last plane is not the end.
+                # ``publishing_total`` for why the last image is not the end.
                 if well_progress_fn:
                     well_progress_fn(label, well_total, well_total)
                 converted.append(label)
@@ -833,7 +833,7 @@ def explode_czi(
     _log(
         f"[czi] Wrote {result.images_written} image(s) for "
         f"{len(result.wells)} well(s){kept} into {out_in_dir.name}/ in "
-        f"{wall:.1f}s ({rate:.0f} planes/s; read {read_total:.1f}s, write "
+        f"{wall:.1f}s ({rate:.0f} images/s; read {read_total:.1f}s, write "
         f"{write_total:.1f}s summed across {n_workers} worker(s)).\n"
     )
     if result.images_missing:

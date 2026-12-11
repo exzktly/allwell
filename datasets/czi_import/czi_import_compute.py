@@ -29,7 +29,7 @@ from pipeline.czi_explode import WELL_SOURCES, plan_planes, resolve_well_map
 from pipeline.czi_read import CziReadError
 from pipeline.explode_common import (
     resolve_z_import,
-    z_cost_phrase,
+    plan_z_phrase,
     timepoint_plan,
     uneven_fields_note,
     wells_to_convert,
@@ -209,6 +209,18 @@ class ConversionPlan:
     z_planes: int = 0
     z_planes_shallowest: int = 0
     z_import: str | None = None
+    #: The Z-plane cut the run makes (tracker I10b): the original indices kept (``None``: every plane), the
+    #: stride and the number of planes picked that chose them, and the source's own spacing between adjacent
+    #: planes (``None`` when it states none). The readout states them so a run that keeps part of a stack never
+    #: reads like one that keeps all of it.
+    z_kept: "list[int] | None" = None
+    z_plane_stride: int = 1
+    z_picked: int = 0
+    z_acquired_step_um: float | None = None
+    #: Channels that hold one plane in a source whose other channels are stacks (a brightfield beside a
+    #: fluorescence stack). A cut leaves them whole, so the readout says so: the run log said it alone, and a
+    #: plate whose brightfield was never thinned is not one the user can tell from the readout.
+    z_flat_channels: list[str] = field(default_factory=list)
 
     @property
     def n_wells(self) -> int:
@@ -255,8 +267,13 @@ class ConversionPlan:
         fov_phrase = (f"{self.fovs_per_well} FOV(s)" if not uneven
                       else f"up to {self.fovs_per_well} FOV(s)")
         tail = f" {uneven}" if uneven else ""
-        z_phrase = z_cost_phrase(self.z_planes, self.z_import, shallowest=self.z_planes_shallowest)
+        z_phrase = plan_z_phrase(self, shallowest=self.z_planes_shallowest)
         z_tail = f" {z_phrase}" if z_phrase else ""
+        if z_phrase and self.z_flat_channels:
+            names = ", ".join(self.z_flat_channels)
+            one = len(self.z_flat_channels) == 1
+            z_tail += (f"; {names} {'has' if one else 'have'} one plane and "
+                       f"{'is' if one else 'are'} kept whole")
         return (
             f"{wells_phrase} ({source}){held} × "
             f"{fov_phrase} × {self.timepoint_phrase} × "
@@ -561,11 +578,20 @@ def plan_conversion(source: CziSet, params: ConversionParams) -> ConversionPlan:
         raise CziImportError(str(exc), source_timepoint_tokens=source.timepoint_tokens) from exc
     # Every file's depth, not the first file's: a split set can join files of different depth when projected.
     depths = [lay.size_z for lay in source.layouts] or [source.layout.size_z]
+    z_kept = None
+    z_flat: list[str] = []
     if max(depths) > 1:
         try:
-            plan_planes(source, params.z_plane_stride, params.z_plane_indices)
+            cut = plan_planes(source, params.z_plane_stride, params.z_plane_indices)
         except ValueError as exc:
             raise CziImportError(str(exc)) from exc
+        z_kept = None if len(cut) >= max(depths) else cut
+        layout = source.layout
+        z_flat = [name for index, name in enumerate(layout.channel_names)
+                  if layout.z_planes_by_channel.get(index, 1) <= 1]
+    # Agreed over the stacked files only: a file of one plane has no spacing to state.
+    steps = {lay.z_step_um for lay in (source.layouts or [source.layout]) if lay.size_z > 1}
+    acquired = next(iter(steps)) if len(steps) == 1 else None
     return ConversionPlan(
         n_scenes=source.n_scenes,
         field_counts=[len(block) for block in well_map.positions],
@@ -584,7 +610,29 @@ def plan_conversion(source: CziSet, params: ConversionParams) -> ConversionPlan:
         z_planes=max(depths),
         z_planes_shallowest=min(depths),
         z_import=resolve_z_import(params.z_import, max(depths)),
+        z_kept=z_kept,
+        z_plane_stride=params.z_plane_stride,
+        z_picked=len(params.z_plane_indices) if max(depths) > 1 else 0,
+        z_acquired_step_um=acquired,
+        z_flat_channels=z_flat if z_kept is not None else [],
     )
+
+
+def plane_listing(source: CziSet) -> tuple[int, tuple[int, ...]]:
+    """``(depth, partial)`` for the Z-plane picker: the deepest stack in the set, and the plane indices some
+    channel or file lacks.
+
+    A channel of one plane (a brightfield image beside a fluorescence stack) is kept whole whatever is picked, so
+    it does not make the deeper planes "not in every channel"; only a channel that is itself a shorter stack does.
+    """
+    layouts = source.layouts or [source.layout]
+    depth = max((lay.size_z for lay in layouts), default=1)
+    stacked = []
+    for lay in layouts:
+        stacked.extend(d for d in (lay.z_planes_by_channel.values() or [lay.size_z]) if d > 1)
+    if depth <= 1:
+        return 0, ()
+    return depth, tuple(range(min(stacked), depth)) if stacked else ()
 
 
 def resolved_params(params: ConversionParams, source: CziSet) -> ConversionParams:

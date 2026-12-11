@@ -89,6 +89,7 @@ DROPPED = {
     "converter": {
         "experiment": "the experiment name, which is re-derived from each file's name",
         "timepoint_subset": "the timepoints picked by name, which each file names for itself",
+        "z_plane_indices": "the Z-planes picked, which each file holds for itself",
     },
     "analyze": {
         "force_wells": "the wells to redo, which describe one dataset's repair",

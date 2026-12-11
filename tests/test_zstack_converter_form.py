@@ -27,6 +27,7 @@ from tests._nd2_fixture import write_nd2  # noqa: E402
 DEPTH = 11
 SIDE = 6
 TAIL_KEPT = f"{DEPTH} Z-planes, kept · about {DEPTH}× the size"
+NO_STEP = " · Z step not recorded in the source"
 TAIL_PROJECTED = f"{DEPTH} Z-planes, max projection"
 
 
@@ -159,7 +160,8 @@ def test_the_choice_reaches_the_params(fmt, tmp_path):
 def test_the_readout_states_planes_and_cost(fmt, tmp_path):
     page = _open(fmt, tmp_path, DEPTH).page
     verdict = page._verdict.text()
-    assert verdict.endswith(TAIL_KEPT), verdict
+    # The ND2 fixture states its Z step; the CZI and OME ones do not, and a kept stack at no stated step says so.
+    assert verdict.endswith(TAIL_KEPT if fmt.name == "nd2" else TAIL_KEPT + NO_STEP), verdict
     _choose(page, "max_projection")
     verdict = page._verdict.text()
     assert verdict.endswith(TAIL_PROJECTED), verdict

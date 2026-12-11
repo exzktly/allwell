@@ -1211,9 +1211,12 @@ def read_ome_layout(ome_path: Path | str) -> OmeLayout:
 
 
 def _agreed_z_step(ome_xml) -> "float | None":
-    """The one Z step every image of the XML states, or ``None`` when any lacks it or two disagree."""
+    """The one Z step every **stacked** image of the XML states, or ``None`` when any lacks it or two disagree.
+
+    An image of one plane has no spacing to state, so it neither agrees nor disagrees.
+    """
     from pipeline.ome_acquisition import ome_tile_sources
-    steps = {s.z_step_um for s in ome_tile_sources(ome_xml).values()}
+    steps = {s.z_step_um for s in ome_tile_sources(ome_xml).values() if (s.z_planes or 1) > 1}
     return next(iter(steps)) if len(steps) == 1 else None
 
 
@@ -1342,6 +1345,15 @@ def check_planes(layout: OmeLayout, stride: int, subset) -> None:
     deepest = max(depths)
     ragged = len({d for d in depths if d > 1}) > 1 and not layout.single_image
     problems: list[str] = []
+    tail = " Clear the selection to convert every plane."
+    if ragged:
+        # A plane no image holds is stated once, for the file; only planes some images lack are named per image.
+        beyond = sorted({int(i) for i in (subset or ()) if int(i) >= deepest})
+        if beyond:
+            numbers = ", ".join(str(i + 1) for i in beyond)
+            problems.append(f"The Z-planes to convert include {numbers}, which no image in this file holds: "
+                            f"the deepest has planes 1 to {deepest}.{tail}")
+            subset = [i for i in subset if int(i) < deepest]
     for depth in sorted({d for d in depths if d > 1}):
         # Every image of this depth is named, not the first: a pick beyond the shallower stacks is missing from
         # all of them, and a refusal that names one sends the user round once per image.
@@ -1351,7 +1363,6 @@ def check_planes(layout: OmeLayout, stride: int, subset) -> None:
         except ValueError as exc:
             problems.append(str(exc))
     if len(problems) > 1:
-        tail = " Clear the selection to convert every plane."
         raise ValueError(" ".join(p.removesuffix(tail) if i < len(problems) - 1 else p
                                   for i, p in enumerate(problems)))
     if problems:
@@ -1493,11 +1504,11 @@ def explode_ome_tiff(
     *well_progress_fn* receives ``(well, images_written_for_that_well,
     images_per_well)`` — the same work split per well, so a caller can draw one
     well's share of the conversion rather than only the run's total. It fires
-    once per plane and is deliberately not throttled here: what counts as "often
+    once per image and is deliberately not throttled here: what counts as "often
     enough to be worth a repaint" is a UI question, so the quantising belongs to
     the caller that owns a UI (``datasets.ome_import.apply``), not to the
     pipeline.
-    *should_abort*, polled per plane, raises :class:`OmeExplodeCancelled` when it
+    *should_abort*, polled per image, raises :class:`OmeExplodeCancelled` when it
     returns True -- each in-flight well's staged archive is discarded, so no
     partial ``<WELL>.zip`` is left (a re-run overwrites cleanly). Raises
     ``ValueError`` on any grid / FOVs / frame-order inconsistency, a grid that
@@ -1623,7 +1634,7 @@ def explode_ome_tiff(
     # writes the same number, so this is the denominator of each well's share.
     images_per_well = max(1, fovs * n_kept_t * layout.size_c)
 
-    # Each plane is reported out of one more than the well holds; the last
+    # Each image is reported out of one more than the well holds; the last
     # step is the archive's publish, reported after ``atomic_zip`` exits.
     well_total = publishing_total(images_per_well)
 
@@ -1634,7 +1645,7 @@ def explode_ome_tiff(
             d = done
             if progress_fn:
                 progress_fn(d, total)
-        # The plane count is reported under the lock, so the counts arrive in order and the last one is the total:
+        # The image count is reported under the lock, so the counts arrive in order and the last one is the total:
         # reported after it, a thread holding count 2 could report after another had reported 3 and 4, and the page,
         # which keeps the last count, ended a four-image run on "2 of 4". The per-well report stays outside: each
         # call names its own well, so interleaving is harmless.

@@ -568,7 +568,7 @@ def explode_czi(
     written and no well changes then, yet each can take minutes on a large plate (``czi_acquisition.StageReporter``).
     Each pass also logs a line as it starts and ends.
 
-    *should_abort* is polled per plane and raises :class:`CziExplodeCancelled`;
+    *should_abort* is polled per image and raises :class:`CziExplodeCancelled`;
     each in-flight well's staged archive is discarded, so no partial
     ``<WELL>.zip`` is ever published. Raises ``ValueError`` for an unsound
     source or a mapping that cannot be resolved — both before anything is

@@ -11391,7 +11391,7 @@ keeps the larger number honest: it names the wells that hold fewer and how many
 they hold, in the page's readout (`ConversionPlan.summary`) and in the run log,
 because "96 well(s) × 7 FOV(s)" over a plate where four wells hold five is
 indistinguishable from one where all ninety-six hold seven. Everything that
-counts planes — the progress denominator, the per-well progress total, and the
+counts images — the progress denominator, the per-well progress total, and the
 member set `expected_members` builds for a resume check — counts from the well's
 own field count rather than from that nominal.
 
@@ -20996,7 +20996,7 @@ a click would edit the very order being converted — and each well fills as a
 dial. `explode_ome_tiff` takes a `well_progress_fn(well, done, total)` beside
 its run-wide `progress_fn`, ticking once per image written (a stack counts once) with that well's own
 share. The run-wide count is reported while the converter still holds the lock it
-counts planes under, in all three converters, so the counts arrive in order and the
+counts images under, in all three converters, so the counts arrive in order and the
 last is the total: reported after the lock, two wells' threads could deliver 3 and
 4 before 2, and the page — which keeps the last count and re-shows it when the run
 ends — read `2 of 4 images` at the end of a run that wrote four

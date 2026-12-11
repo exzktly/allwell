@@ -27,24 +27,27 @@ SHAPES = {
     "projected-all": (dict(z_import="max_projection"), "11 Z-planes, max projection"),
     "picked": (dict(z_plane_indices=(1, 2, 3, 4)),
                "11 Z-planes, 4 picked, kept · about 4× the size · planes 0.5 µm apart"),
+    "one-plane-pick": (dict(z_plane_indices=(3,)), "11 Z-planes, 1 picked, kept · about 1× the size"),
     "uneven-pick": (dict(z_plane_indices=(0, 1, 4)),
                     "11 Z-planes, 3 picked, kept · about 3× the size · "
                     "no single Z step: the kept planes are not evenly spaced (planes 1, 2, 5)"),
 }
 
 
-def _nd2_plan(tmp_path, monkeypatch, **cut):
+def _nd2_plan(tmp_path, monkeypatch, step=STEP, **cut):
     import pipeline.nd2_read as nd2_read
     from datasets.nd2_import.nd2_import_compute import ConversionParams, plan_conversion, read_source
 
     real = nd2_read.read_stage_calibration
-    monkeypatch.setattr(nd2_read, "read_stage_calibration", lambda path: (*real(path)[:2], STEP))
+    monkeypatch.setattr(nd2_read, "read_stage_calibration", lambda path: (*real(path)[:2], step))
     src = write_nd2(tmp_path / "s.nd2", n_pos=2, n_t=1, n_c=1, n_z=DEPTH, well_names=["A01", "A02"],
                     channel_names=["DAPI"], loop_order="PTZ")
     return plan_conversion(read_source(src), ConversionParams(**cut))
 
 
 def _czi_xml(channels, z_um=STEP):
+    if z_um is None:
+        return plate_metadata_xml(scene_wells={0: "A01", 1: "A02"}, channels=channels)
     xml = plate_metadata_xml(scene_wells={0: "A01", 1: "A02"}, channels=channels)
     scaling = (f'<Scaling><Items><Distance Id="X"><Value>1.6e-7</Value></Distance>'
                f'<Distance Id="Y"><Value>1.6e-7</Value></Distance>'
@@ -52,25 +55,27 @@ def _czi_xml(channels, z_um=STEP):
     return xml.replace("</Metadata>", scaling + "</Metadata>")
 
 
-def _czi_plan(tmp_path, monkeypatch, **cut):
+def _czi_plan(tmp_path, monkeypatch, step=STEP, **cut):
     from datasets.czi_import.czi_import_compute import ConversionParams, plan_conversion
     from pipeline.czi_set import read_czi_set
 
     tiles = plate_tiles(wells=2, fovs=1, timepoints=1, channels=1, z=DEPTH)
-    path = write_czi(tmp_path / "s.czi", tiles, xml=_czi_xml(["GFP"]))
+    path = write_czi(tmp_path / "s.czi", tiles, xml=_czi_xml(["GFP"], step))
     params = ConversionParams(**cut)
     return plan_conversion(read_czi_set(path), params)
 
 
-def _ome_plan(tmp_path, monkeypatch, **cut):
+def _ome_plan(tmp_path, monkeypatch, step=STEP, **cut):
     from datasets.ome_import.ome_import_compute import ConversionParams, plan_conversion
     from pipeline.ome_explode import read_ome_layout
 
     path = tmp_path / "s.ome.tif"
+    meta = {"axes": "TCZYX", "Channel": {"Name": ["DAPI"]}}
+    if step is not None:
+        meta["PhysicalSizeZ"] = step
     with tifffile.TiffWriter(str(path), ome=True) as tw:
         for _pos in range(2):
-            tw.write(np.zeros((1, 1, DEPTH, SIDE, SIDE), np.uint16), photometric="minisblack",
-                     metadata={"axes": "TCZYX", "Channel": {"Name": ["DAPI"]}, "PhysicalSizeZ": STEP})
+            tw.write(np.zeros((1, 1, DEPTH, SIDE, SIDE), np.uint16), photometric="minisblack", metadata=meta)
     return plan_conversion(read_ome_layout(path), ConversionParams(grid_rows=1, grid_cols=2, **cut))
 
 
@@ -83,6 +88,17 @@ def test_summary_tails(tool, shape, tmp_path, monkeypatch):
     cut, tail = SHAPES[shape]
     summary = PLANNERS[tool](tmp_path, monkeypatch, **cut).summary()
     assert summary.endswith(tail), f"expected {tail!r} at the end of {summary!r}"
+
+
+@pytest.mark.parametrize("tool", PLANNERS)
+def test_a_kept_uncut_stack_with_no_step_says_so(tool, tmp_path, monkeypatch):
+    summary = PLANNERS[tool](tmp_path, monkeypatch, step=None).summary()
+    assert summary.endswith("11 Z-planes, kept · about 11× the size · Z step not recorded in the source"), summary
+    assert summary.count("Z step") == 1
+    # A projection has no spacing to state.
+    projected = PLANNERS[tool](tmp_path / "p", monkeypatch, step=None, z_import="max_projection").summary() \
+        if (tmp_path / "p").mkdir() is None else ""
+    assert projected.endswith("11 Z-planes, max projection"), projected
 
 
 def test_a_source_without_a_step_says_so_once(tmp_path, monkeypatch):
@@ -128,6 +144,56 @@ def test_ome_a_pick_beyond_the_shallow_images_names_every_one_of_them(tmp_path):
         "to 3 (the deepest image has 1 to 5). Clear the selection to convert every plane.")
 
 
+def test_ome_a_pick_beyond_the_deepest_image_is_stated_once(tmp_path):
+    from datasets.ome_import.ome_import_compute import ConversionParams, OmeImportError, plan_conversion
+    from pipeline.ome_explode import read_ome_layout
+    from tests.test_zstack_ome_convert import _write_multi
+
+    src = _write_multi(tmp_path / "s.ome.tif", depths=(5, 3, 3, 5, 3), n_t=1)
+    params = ConversionParams(grid_rows=1, grid_cols=1, fovs_per_well=5, z_plane_indices=(5,))
+    with pytest.raises(OmeImportError) as excinfo:
+        plan_conversion(read_ome_layout(src), params)
+    assert str(excinfo.value) == (
+        "The Z-planes to convert include 6, which no image in this file holds: the deepest has planes 1 to 5. "
+        "Clear the selection to convert every plane.")
+
+
+def test_ome_a_flat_image_does_not_hide_the_step_of_a_stack(tmp_path):
+    from datasets.ome_import.ome_import_compute import ConversionParams, plan_conversion
+    from pipeline.ome_explode import read_ome_layout
+
+    path = tmp_path / "mixed.ome.tif"
+    with tifffile.TiffWriter(str(path), ome=True) as tw:
+        for depth, extra in ((DEPTH, {"PhysicalSizeZ": STEP}), (1, {})):
+            tw.write(np.zeros((1, 1, depth, SIDE, SIDE), np.uint16), photometric="minisblack",
+                     metadata={"axes": "TCZYX", "Channel": {"Name": ["DAPI"]}, **extra})
+    layout = read_ome_layout(path)
+    assert layout.z_step_um == STEP
+    plan = plan_conversion(layout, ConversionParams(grid_rows=1, grid_cols=1, fovs_per_well=2, z_plane_stride=2))
+    assert plan.summary().endswith(
+        "11 Z-planes, every 2nd kept (6) · about 6× the size · planes 1 µm apart"), plan.summary()
+
+
+def test_czi_a_flat_file_does_not_hide_the_step_of_a_stack(tmp_path):
+    from datasets.czi_import.czi_import_compute import ConversionParams, plan_conversion
+    from datasets.czi_import.metadata_readout import source_metadata_summary
+    from pipeline.czi_set import read_czi_set
+
+    def xml(well, z):
+        text = plate_metadata_xml(scene_wells={0: well}, channels=["GFP"])
+        if z is None:
+            return text
+        scaling = (f'<Scaling><Items><Distance Id="Z"><Value>{z * 1e-6}</Value></Distance></Items></Scaling>')
+        return text.replace("</Metadata>", scaling + "</Metadata>")
+
+    write_czi(tmp_path / "a.czi", plate_tiles(wells=1, fovs=1, timepoints=1, channels=1, z=DEPTH), xml=xml("A01", STEP))
+    write_czi(tmp_path / "b.czi", plate_tiles(wells=1, fovs=1, timepoints=1, channels=1, z=1), xml=xml("A02", None))
+    source = read_czi_set(tmp_path, z_import="max_projection")
+    plan = plan_conversion(source, ConversionParams(z_import="max_projection", use_folder=True))
+    assert plan.z_acquired_step_um == STEP
+    assert "Z 0.5 µm" in source_metadata_summary(source)
+
+
 def test_ome_header_states_z(fmt, tmp_path):
     if fmt.name != "ome":
         pytest.skip("the OME page's header")
@@ -144,6 +210,16 @@ def test_progress_states_images(fmt, tmp_path):
         text = page._dashboard._status.text()
     assert text == "1,240 of 5,280 images", text
     assert "plane" not in text
+
+
+def test_ome_a_failed_run_does_not_keep_the_image_count(fmt, tmp_path):
+    if fmt.name != "ome":
+        pytest.skip("the OME page's progress bar")
+    page = _open(fmt, tmp_path, DEPTH).page
+    page.set_progress(1240, 5280)
+    assert page._progress.format() == "1,240 of 5,280 images"
+    page.set_outcome("failed", "boom")
+    assert page._progress.format() == "%p%"
 
 
 def test_czi_metadata_readout_states_the_step(tmp_path):
@@ -179,12 +255,21 @@ def test_no_identifier_or_log_calls_an_image_a_plane():
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
-    banned = re.compile(r"planes_per_well|\bplanes_in\b|planes/s|planes_written|\btotal_planes\b(?!.*declare)")
+    banned = re.compile(r"planes_per_well|\bplanes_in\b|planes/s|planes_written|\btotal_planes\b")
+    # By site, not by pattern: OmeLayout.total_planes counts the planes the OME metadata declares, which are
+    # pages of the file and not images written.
+    declared_pages = {
+        "total_planes: int = 0         # image planes the metadata declares, all series",
+        'f"{self.first_missing_plane} of {self.total_planes}.")',
+        'f"{subject}: its OME metadata declares {self.total_planes} image "',
+        "total_planes = sum(len(s.pages) for s in series)",
+        "total_planes=total_planes,",
+    }
     offenders = []
-    for rel in ("pipeline/nd2_explode.py", "pipeline/czi_explode.py", "datasets/core/packed_convert.py",
-                "pipeline/explode_common.py"):
+    for rel in ("pipeline/nd2_explode.py", "pipeline/czi_explode.py", "pipeline/ome_explode.py",
+                "datasets/core/packed_convert.py", "pipeline/explode_common.py"):
         for number, line in enumerate((root / rel).read_text().splitlines(), 1):
-            if banned.search(line):
+            if banned.search(line) and not (rel == "pipeline/ome_explode.py" and line.strip() in declared_pages):
                 offenders.append(f"{rel}:{number}: {line.strip()}")
     assert not offenders, offenders
 

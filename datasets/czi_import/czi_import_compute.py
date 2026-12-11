@@ -589,7 +589,8 @@ def plan_conversion(source: CziSet, params: ConversionParams) -> ConversionPlan:
         layout = source.layout
         z_flat = [name for index, name in enumerate(layout.channel_names)
                   if layout.z_planes_by_channel.get(index, 1) <= 1]
-    steps = {lay.z_step_um for lay in (source.layouts or [source.layout])}
+    # Agreed over the stacked files only: a file of one plane has no spacing to state.
+    steps = {lay.z_step_um for lay in (source.layouts or [source.layout]) if lay.size_z > 1}
     acquired = next(iter(steps)) if len(steps) == 1 else None
     return ConversionPlan(
         n_scenes=source.n_scenes,

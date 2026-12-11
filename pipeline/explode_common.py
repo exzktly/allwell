@@ -464,6 +464,8 @@ def z_cut_step(acquired_um, kept) -> "tuple[float | None, str | None]":
     evenly spaced says so, since that is a different thing to fix.
     """
     from util.acquisition_record import effective_z_step
+    if kept is not None and len(kept) <= 1:
+        return None, ""             # one plane has no spacing, so there is nothing to state
     step, reason = effective_z_step(acquired_um, kept)
     if step is not None:
         return step, None
@@ -513,7 +515,8 @@ def z_cost_phrase(z_planes: int, z_import: str | None, *, shallowest: int = 0, k
             return f"{planes}, max projection"
         return f"{planes}, max projection of {len(kept)} ({how})"
     if not cut:
-        return f"{planes}, kept \u00b7 about {z_planes}\u00d7 the size"
+        tail = f"{planes}, kept \u00b7 about {z_planes}\u00d7 the size"
+        return f"{tail} \u00b7 {step_reason}" if step_reason else tail
     if n_picked > 0 and stride > 1:
         head = f"{planes}, {n_picked} picked, every {stride}{_ordinal_suffix(stride)} kept ({len(kept)})"
     elif n_picked > 0:
@@ -523,6 +526,8 @@ def z_cost_phrase(z_planes: int, z_import: str | None, *, shallowest: int = 0, k
     tail = f"{head} \u00b7 about {len(kept)}\u00d7 the size"
     if step_um is not None:
         return f"{tail} \u00b7 planes {_step_text(step_um)} apart"
+    if step_reason == "":
+        return tail
     return f"{tail} \u00b7 {step_reason or 'Z step not recorded in the source'}"
 
 
@@ -535,7 +540,14 @@ def plan_z_phrase(plan, *, shallowest: int = 0) -> str:
     """
     kept = plan.z_kept
     cut = kept is not None and 0 < len(kept) < plan.z_planes
-    step, words = z_cut_step(plan.z_acquired_step_um, kept) if cut else (None, None)
+    if cut:
+        step, words = z_cut_step(plan.z_acquired_step_um, kept)
+    else:
+        # Nothing cut: the step is the source's own and is not restated, but a stack kept whole whose source
+        # states none says so, since a kept stack at an unstated step cannot be measured in 3-D.
+        step = None
+        words = ("Z step not recorded in the source"
+                 if plan.z_acquired_step_um is None and plan.z_import != "max_projection" else None)
     return z_cost_phrase(plan.z_planes, plan.z_import, shallowest=shallowest, kept=kept,
                          stride=plan.z_plane_stride, n_picked=plan.z_picked, step_um=step, step_reason=words)
 

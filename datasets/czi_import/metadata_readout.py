@@ -11,7 +11,7 @@ def source_metadata_summary(source):
         axes.append(f'{axis.upper()} {value:g} µm/px' if value is not None
                     else f'{axis.upper()} unknown')
     if any(layout.size_z > 1 for layout in source.layouts):
-        steps = {layout.z_step_um for layout in source.layouts}
+        steps = {layout.z_step_um for layout in source.layouts if layout.size_z > 1}
         step = next(iter(steps)) if len(steps) == 1 else None
         axes.append(f'Z {step:g} µm' if step is not None else 'Z step unknown')
     return ('Pixel size: ' + ', '.join(axes) + '. Positions and shared acquisition starts '

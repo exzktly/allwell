@@ -196,11 +196,11 @@ def explode_nd2(
 
     *progress_fn* receives ``(images_written, total_images)``; *well_progress_fn*
     receives ``(well, images_written_for_that_well, images_per_well)``, once
-    per plane and deliberately unthrottled — how often is often enough to
+    per image and deliberately unthrottled — how often is often enough to
     repaint is a question about a UI, so the quantising belongs to the caller
     that owns one (``datasets.nd2_import.apply``).
 
-    *should_abort* is polled per plane and raises :class:`Nd2ExplodeCancelled`;
+    *should_abort* is polled per image and raises :class:`Nd2ExplodeCancelled`;
     each in-flight well's staged archive is discarded, so no partial
     ``<WELL>.zip`` is ever published. Raises ``ValueError`` for an unsound
     source or a mapping that cannot be resolved — both before anything is
@@ -301,7 +301,7 @@ def explode_nd2(
     done = 0
     images_per_well = max(1, fovs * n_kept_t * layout.size_c)
 
-    # Each plane is reported out of one more than the well holds; the last
+    # Each image is reported out of one more than the well holds; the last
     # step is the archive's publish, reported after ``atomic_zip`` exits.
     well_total = publishing_total(images_per_well)
 

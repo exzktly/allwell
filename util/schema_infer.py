@@ -594,7 +594,7 @@ def infer_schema(stems, *, default_sep: str = DEFAULT_SEP) -> InferredSchema | N
         return None
     best: InferredSchema | None = None
     best_score = (-1, -1)
-    best_ctx: tuple[str, int, list[str], dict, int | None, tuple[str, ...]] | None = None
+    best_ctx: tuple[str, int, list[str], dict] | None = None
     for sep in _SEP_CANDIDATES:
         splits = [s.split(sep) for s in stems]
         counts = Counter(len(p) for p in splits)
@@ -609,7 +609,7 @@ def infer_schema(stems, *, default_sep: str = DEFAULT_SEP) -> InferredSchema | N
         score = ((well_i is not None) + (chan_i is not None), freq)
         if score > best_score:
             best_score = score
-            best_ctx = (sep, k, fields, checks, z_i, z_tokens)
+            best_ctx = (sep, k, fields, checks)
             best = InferredSchema(
                 separator=sep, fields=fields, channels=channels,
                 confident=well_i is not None and chan_i is not None,
@@ -620,7 +620,7 @@ def infer_schema(stems, *, default_sep: str = DEFAULT_SEP) -> InferredSchema | N
     # change to which schema is proposed, and this row only adds a statement
     # about the schema already being proposed.
     if best is not None and best_ctx is not None:
-        sep, k, fields, checks, _z_i, _z_tokens = best_ctx
+        sep, k, fields, checks = best_ctx
         best.matched, best.misses, best.well_misses = _match_report(
             stems, sep, k, fields, checks)
     return best

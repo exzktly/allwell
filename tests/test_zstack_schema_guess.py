@@ -63,13 +63,16 @@ def test_the_summary_names_the_z_tokens():
     assert "Position 5 reads as a Z-plane (z1 to z11), not a channel." in guess.summary()
 
 
-def test_a_channel_starting_with_z_is_still_a_channel():
-    guess = infer_schema(_names(("Az488", "Zs488", "z488x"), ("p",)))
+@pytest.mark.parametrize("channels", [("z488x", "z561x"), ("Az488", "Bz561")], ids=["end_anchor", "start_anchor"])
+def test_a_channel_that_only_resembles_a_z_token_is_still_a_channel(channels):
+    """Every value in the slot is a near miss: ``z488x`` matches ``^z\\d+`` (end anchor dropped), ``Az488`` and
+    ``Bz561`` match an unanchored ``search``."""
+    guess = infer_schema(_names(channels, ("p",)))
     assert guess is not None
     assert guess.z_slot is None
     assert guess.z_tokens == ()
     assert guess.fields[3] == "channel"
-    assert guess.channels == ["Az488", "Zs488", "z488x"]
+    assert guess.channels == list(channels)
     assert "Z-plane" not in guess.summary()
 
 
@@ -80,11 +83,35 @@ def test_a_slot_mixing_a_z_token_with_a_name_is_still_a_channel():
     assert guess.channels == ["z1", "GFP"]
 
 
-def test_no_z_slot_leaves_the_guess_unchanged():
-    stems = [f"exp_{c}_{w}_{fv}_t0" for w in WELLS for fv in FOVS for c in ("DAPI", "GFP")]
+def _default(channels=("DAPI", "GFP"), tps=("t0",), experiment="exp"):
+    return [f"{experiment}_{c}_{w}_{fv}_{t}" for w in WELLS for fv in FOVS for t in tps for c in channels]
+
+
+# (stems, fields, channels, confident, separator): what the guesser produced before Z handling existed, run on the
+# base commit; the first three are the examples of tests/test_schema_infer.py.
+UNCHANGED = {
+    "default": (_default(), ["experiment", "channel", "well", "fov", "timepoint"], ["DAPI", "GFP"], True, "_"),
+    "dash": ([s.replace("_", "-") for s in _default()],
+             ["experiment", "channel", "well", "fov", "timepoint"], ["DAPI", "GFP"], True, "-"),
+    "no_experiment_no_fov": ([f"{c}_{w}_{t}" for w in ("A01", "B02") for t in ("t0", "t1") for c in ("DAPI", "GFP")],
+                             ["channel", "well", "timepoint"], ["DAPI", "GFP"], True, "_"),
+    "no_well": ([f"exp_{c}_{t}" for t in ("t0", "t1") for c in ("DAPI", "GFP")],
+                ["experiment", "channel", "timepoint"], ["DAPI", "GFP"], False, "_"),
+    "two_prefixes_3ch": (_default(("PHASE", "GFP", "RFP"), ("t0",), "expA") + _default(("PHASE", "GFP", "RFP"), ("t1",), "expB"),
+                         ["ignore", "channel", "well", "fov", "timepoint"], ["PHASE", "GFP", "RFP"], True, "_"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(UNCHANGED))
+def test_no_z_slot_leaves_the_guess_unchanged(case):
+    stems, fields, channels, confident, sep = UNCHANGED[case]
     guess = infer_schema(stems)
     assert guess is not None
-    assert guess.fields == ["experiment", "channel", "well", "fov", "timepoint"]
-    assert guess.channels == ["DAPI", "GFP"]
-    assert guess.z_slot is None
-    assert guess.summary() == "Detected experiment:channel:well:fov:timepoint, separator '_'. All 8 filenames sampled matched."
+    assert guess.fields == fields
+    assert guess.channels == channels
+    assert guess.confident is confident
+    assert guess.separator == sep
+    assert guess.matched == guess.sampled == len(stems)
+    assert guess.z_slot is None and guess.z_tokens == ()
+    assert guess.summary() == (f"Detected {':'.join(fields)}, separator {sep!r}. "
+                               f"All {len(stems):,} filenames sampled matched.")

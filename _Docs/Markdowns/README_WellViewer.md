@@ -11480,8 +11480,8 @@ A subset of an unanalysed plate is itself an unanalysed plate: an `in` folder
 and no `out` folder, so there is nothing to open in Review until Analyze has
 run on it. The acquisition record and any nanowell anchors set by hand are cut
 to the images kept. If the plate has an `INCOMPLETE_WELLS.txt`, it keeps the
-lines of the wells kept; after removing timepoints, FOVs or channels, its counts
-still describe the source and the log says so.
+lines of the wells kept, both the counts and the notes on short Z stacks; after removing timepoints, FOVs or
+channels, it still describes the source and the log says so. A record left with no well is removed.
 
 A well archive need not be flat. One made with Finder's **Compress**, which
 holds each image inside a folder named for the well beside macOS's hidden

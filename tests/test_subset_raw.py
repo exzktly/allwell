@@ -12,7 +12,7 @@ import zipfile
 
 import pytest
 
-from datasets.core.convert_marker import DONE_MARKER, read_gap_record, write_gap_record
+from datasets.core.convert_marker import GAP_RECORD, DONE_MARKER, read_gap_notes, read_gap_record, write_gap_record
 from datasets.subset.apply import execute_plan
 from datasets.subset.apply_raw import STAGING_SUFFIX
 from datasets.subset.raw_compute import FROM_INFERRED, FROM_RECORD, FROM_TYPED
@@ -168,6 +168,54 @@ def test_anchors_and_the_short_well_record_follow_the_wells_and_timepoints_kept(
                                               timepoint_labels=frozenset({"24h", "48h"})))
     assert set(read_anchors(anchors_path(tmp_path / "dest" / "in"))) == {("A01", "24h")}
     assert read_gap_record(tmp_path / "dest") == {"A01": 2}
+
+
+# ── the short-stack notes of INCOMPLETE_WELLS.txt ────────────────────────────
+# What a CZI conversion with a short Z stack writes: counts of missing images, then per-member notes (as
+# ``ExplodeResult.gap_notes`` words them). Written here with ``write_gap_record``, the call ``apply.convert`` makes.
+_A01_NOTES = ["GFP, field 0, 0h: planes 1, 2, 4 of 4", "DAPI, field 1, 24h: skipped - the planes differ in shape"]
+_A02_NOTES = ["GFP, field 1, 48h: plane 3 of 4"]
+_B01_NOTES = ["GFP, field 0, 0h: planes 1, 2 of 4"]
+
+
+def _short_stack_source(root, *, counts=True):
+    src = _raw(root)
+    write_gap_record(src, {"A01": 2, "B01": 1} if counts else {},
+                     notes={"A01": _A01_NOTES, "A02": _A02_NOTES, "B01": _B01_NOTES})
+    return src
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_subset_keeps_the_notes_of_the_wells_kept_and_drops_those_of_the_wells_removed(tmp_path, in_place):
+    src = _short_stack_source(tmp_path / "src")
+    _run(src, "" if in_place else tmp_path / "dest", SubsetFilter(wells=frozenset({"A01", "A02"})),
+         in_place=in_place)
+    out = src if in_place else tmp_path / "dest"
+    assert read_gap_record(out) == {"A01": 2}
+    assert read_gap_notes(out) == {"A01": _A01_NOTES, "A02": _A02_NOTES}   # B01's note went with B01
+    assert "B01" not in (out / GAP_RECORD).read_text(encoding="utf-8")
+    if not in_place:        # the source's own record is not touched by a copy
+        assert read_gap_notes(src) == {"A01": _A01_NOTES, "A02": _A02_NOTES, "B01": _B01_NOTES}
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_a_record_of_notes_alone_is_cut_to_the_wells_kept_too(tmp_path, in_place):
+    src = _short_stack_source(tmp_path / "src", counts=False)
+    assert read_gap_record(src) == {}
+    _run(src, "" if in_place else tmp_path / "dest", SubsetFilter(wells=frozenset({"A01"})), in_place=in_place)
+    out = src if in_place else tmp_path / "dest"
+    assert read_gap_notes(out) == {"A01": _A01_NOTES}
+    assert read_gap_record(out) == {}
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["copy", "in_place"])
+def test_no_record_is_left_when_no_well_with_a_note_is_kept(tmp_path, in_place):
+    src = _raw(tmp_path / "src")
+    write_gap_record(src, {}, notes={"B01": _B01_NOTES})
+    _run(src, "" if in_place else tmp_path / "dest", SubsetFilter(wells=frozenset({"A01", "A02"})),
+         in_place=in_place)
+    out = src if in_place else tmp_path / "dest"
+    assert not (out / GAP_RECORD).exists()
 
 
 # ── in place ─────────────────────────────────────────────────────────────────

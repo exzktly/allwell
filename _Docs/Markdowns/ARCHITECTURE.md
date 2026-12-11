@@ -22188,8 +22188,10 @@ so a filter that keeps no timepoint, FOV or channel is refused before anything i
 A raw subset stays raw: `in/` and no `out/` (no sidecar, no provenance log — a file under `out/` would make the
 folder read as a broken analysed dataset), and the page shows no *Open in Review*. Its sidecars are cut to the
 images kept: the acquisition record through `filter_record_to_archives`, which reads the archives as written; the
-hand-set nanowell anchors by well and timepoint (`carry_anchors`); and `INCOMPLETE_WELLS.txt` by well, with a log
-line saying its counts are the source's when a timepoint, FOV or channel was removed. A well whose kept members
+hand-set nanowell anchors by well and timepoint (`carry_anchors`); and `INCOMPLETE_WELLS.txt` by well, both its counts and its
+per-member short-stack notes (`read_gap_record`, `read_gap_notes`; written whole through `write_gap_record`, so a
+removed well loses its notes with its count and a record left with nothing is removed, in place and in a copy), with a log
+line saying the record still describes the source when a timepoint, FOV or channel was removed. A well whose kept members
 hold no image is not written.
 
 **Editing in place** (`SubsetPlan.in_place`, in-only sources only — on an analysed one the `out/` tables would go on

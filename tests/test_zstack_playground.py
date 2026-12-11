@@ -12,6 +12,7 @@ run's recorded plane (40), page 0 (10) and the max (50) are three different numb
 from __future__ import annotations
 
 import io
+import json
 import types
 import zipfile
 
@@ -25,6 +26,7 @@ from review.core.dataset_state import DatasetState
 from review.core.widget_registry import WidgetRegistry
 from review.data import frame_load
 from review.data import image_discovery as D
+from review.domain.viewer_state import read_pipeline_info
 from review.features.image_browser.playground import controller as C
 from review.features.image_browser.playground.state import PlaygroundState
 from services import frame_preview
@@ -121,6 +123,18 @@ def _dataset_member(tmp_path):
     return D.ImgRef(zip_path=zp, zip_member="A01_GFP_F001_0.tif"), stack
 
 
+def _load_info(ctx, tmp_path, z, plane_index=None):
+    """The dataset's pipeline_info as Review reads it: written as the run writes it, loaded by the real loader."""
+    info = {"fluor_tokens": ["GFP"], "z": z}
+    if plane_index is not None:
+        info["field_quality"] = {"wells": {"A01": {"fields": [
+            {"fov": "F001", "timepoint": "0", "best_focus_plane_index": plane_index}]}}}
+    out = tmp_path / "out"
+    out.mkdir(exist_ok=True)
+    (out / "pipeline_info.json").write_text(json.dumps(info))
+    ctx.state.dataset.pipeline_info = read_pipeline_info(out, check_parent=False)[3]
+
+
 def _select(ctx):
     st = ctx.state.playground
     st.well, st.channel, st.timepoint, st.fov = "A01", "GFP", "0", "F001"
@@ -131,10 +145,7 @@ def test_a_dataset_frame_is_the_run_s_measured_frame(ctx, tmp_path, monkeypatch)
     monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {("F001", "0"): ref})
     # This channel is sharpest on another plane; the run chose plane 3 on the segmentation channel and recorded it.
     assert best_focus_index(stack, [0, 1, 2, 3, 4]) != 3     # re-choosing on this channel would read another plane
-    ctx.state.dataset.pipeline_info = {
-        "z": {"handling": "best_focus", "planes_total": 5},
-        "field_quality": {"wells": {"A01": {"fields": [
-            {"fov": "F001", "timepoint": "0", "best_focus_plane_index": 3}]}}}}
+    _load_info(ctx, tmp_path, {"handling": "best_focus", "planes_total": 5}, 3)
     _select(ctx)
     raw, label, key = C._resolve_frame(ctx)
     assert label == "A01 GFP t0 fovF001"
@@ -146,7 +157,7 @@ def test_a_dataset_frame_is_the_run_s_measured_frame(ctx, tmp_path, monkeypatch)
 def test_a_best_focus_field_without_a_record_says_so_rather_than_showing_page_zero(ctx, tmp_path, monkeypatch):
     ref, _stack = _dataset_member(tmp_path)
     monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {("F001", "0"): ref})
-    ctx.state.dataset.pipeline_info = {"z": {"handling": "best_focus", "planes_total": 5}}
+    _load_info(ctx, tmp_path, {"handling": "best_focus", "planes_total": 5})
     _select(ctx)
     raw, label, key = C._resolve_frame(ctx)
     assert raw is None and key is None
@@ -156,10 +167,7 @@ def test_a_best_focus_field_without_a_record_says_so_rather_than_showing_page_ze
 def test_a_recorded_plane_the_archive_lacks_is_named_not_a_missing_image(ctx, tmp_path, monkeypatch):
     ref, _stack = _dataset_member(tmp_path)        # five planes; the record names plane 7
     monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {("F001", "0"): ref})
-    ctx.state.dataset.pipeline_info = {
-        "z": {"handling": "best_focus", "planes_total": 5},
-        "field_quality": {"wells": {"A01": {"fields": [
-            {"fov": "F001", "timepoint": "0", "best_focus_plane_index": 7}]}}}}
+    _load_info(ctx, tmp_path, {"handling": "best_focus", "planes_total": 5}, 7)
     _select(ctx)
     raw, label, key = C._resolve_frame(ctx)
     assert raw is None and key is None
@@ -169,7 +177,7 @@ def test_a_recorded_plane_the_archive_lacks_is_named_not_a_missing_image(ctx, tm
 def test_a_whole_volume_run_is_named_not_raised(ctx, tmp_path, monkeypatch):
     ref, _stack = _dataset_member(tmp_path)
     monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {("F001", "0"): ref})
-    ctx.state.dataset.pipeline_info = {"z": {"handling": "volume", "planes_total": 5}}
+    _load_info(ctx, tmp_path, {"handling": "volume", "planes_total": 5})
     _select(ctx)
     raw, label, key = C._resolve_frame(ctx)
     assert raw is None and key is None

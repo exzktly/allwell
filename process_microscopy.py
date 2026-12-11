@@ -2817,7 +2817,7 @@ def main() -> None:
     # decided from the plate's own well list alone. A run that cannot say what
     # corrects one of its wells should not first spend a model build per blank.
     well_zips = find_well_zips(input_dir)
-    refuse_non_zip_input(input_dir, well_zips)
+    refuse_non_zip_input(input_dir, well_zips, schema=schema, sep=sep)
     prepare_nanowell_run(nanowell, args, well_zips, parser.error, input_dir,
                          output_dir / PIPELINE_INFO_FILENAME)
     refuse_uncovered_wells(blank_groups, well_zips)

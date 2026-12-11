@@ -126,3 +126,51 @@ def ragged_text(number: int, channel: str, depth: int) -> str:
     """The placeholder a viewer draws in place of a frame when the shown channel has no plane *number* (1-based, the
     number a person reads): ``(no plane 9 · GFP has 7)``. Channels of one dataset may hold different numbers of planes."""
     return f"(no plane {number} · {channel} has {depth})"
+
+
+def _subset_text(handling: str, indices: list[int] | None, total: int | None) -> str:
+    """``max of 11 planes``, or ``max of planes 3–9 of 11`` (1-based) when the run used a run of the stack's planes."""
+    if not indices:
+        return f"{handling} of {total} planes" if total else handling
+    planes = sorted(int(i) for i in indices)
+    if total is not None and planes == list(range(int(total))):
+        return f"{handling} of {len(planes)} planes"
+    first, last = planes[0], planes[-1]
+    if planes == list(range(first, last + 1)):
+        span = f"plane {first + 1}" if first == last else f"planes {first + 1}\u2013{last + 1}"
+        return f"{handling} of {span}" + (f" of {total}" if total else "")
+    return f"{handling} of {len(planes)} of {total} planes" if total else f"{handling} of {len(planes)} planes"
+
+
+def tiles_note(z_block: dict | None) -> str:
+    """The sentence under a cell surface's count saying its tiles are the measured image; ``""`` for a 2-D dataset.
+
+    Cell tiles are always as measured (the outline and the measurement belong to that image), so the sentence
+    names what the run measured: ``max of 11 planes`` (``max of planes 3\u20139 of 11`` for a subset), each field's
+    best-focus plane, or one plane. Wells a run kept from an earlier version (``page0_wells``) were measured on
+    plane 1, and the sentence says so: alone for a dataset with no handling, after the handling sentence as
+    ``; N wells on plane 1 (earlier version)`` otherwise. A dataset written before the ``z`` block existed and a
+    whole-volume run (whose tiles are a later row's) give ``""``.
+    """
+    block = z_block or {}
+    handling = block.get("handling")
+    page0 = len(block.get("page0_wells") or [])
+    if handling is None:
+        return "Tiles show plane 1 of each stack (measured by an earlier version)." if page0 else ""
+    if handling not in ("max", "mean", "best_focus", "plane"):
+        return ""
+    total = block.get("planes_total")
+    if handling in ("max", "mean"):
+        if not block.get("plane_indices") and not total:
+            text = "Tiles show the measured image"          # no count recorded: say no more than is known
+        else:
+            text = f"Tiles show the measured image ({_subset_text(handling, block.get('plane_indices'), total)})"
+    elif handling == "best_focus":
+        text = "Tiles show the measured image (each field's best-focus plane)"
+    else:
+        index = block.get("plane_index")
+        text = ("Tiles show the measured image" if index is None or not total
+                else f"Tiles show the measured image (plane {int(index) + 1} of {int(total)})")
+    if page0:
+        text += f"; {page0} {'well' if page0 == 1 else 'wells'} on plane 1 (earlier version)"
+    return text + "."

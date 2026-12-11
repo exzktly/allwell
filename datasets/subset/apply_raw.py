@@ -28,7 +28,7 @@ from pathlib import Path
 
 from datasets.core.concurrency import pick_workers
 from datasets.core.containers import WellFraction, clear_destination, copy_container_members
-from datasets.core.convert_marker import DONE_MARKER, read_gap_record, write_gap_record
+from datasets.core.convert_marker import DONE_MARKER, read_gap_notes, read_gap_record, write_gap_record
 from datasets.core.nanowell_anchors_carry import AnchorSource, carry_anchors
 from datasets.subset.subset_compute import (
     IN_PLACE_MARKER,
@@ -130,11 +130,17 @@ def _carry_sidecars(plan: SubsetPlan, record, kept_wells: set[str], emit: Callab
     if plan.in_place and had_anchors and not carried:
         anchors_path(plan.dest.in_dir).unlink(missing_ok=True)
     gaps = read_gap_record(plan.src.root)
-    if gaps:
-        write_gap_record(plan.dest.root, {w: n for w, n in gaps.items() if w in kept_wells})
-        if plan.filt.axes:
-            emit("Note: INCOMPLETE_WELLS.txt still counts the images each well was short of before the subset; "
-                 "some of them may have been in what was removed.")
+    notes = read_gap_notes(plan.src.root)
+    if not gaps and not notes:
+        return
+    # The counts and the per-member notes are both cut to the wells kept. The record is written whole
+    # (``converted`` unset), so a well the subset removed loses its notes as well as its count, and an empty
+    # result removes the file: in place that is the source's own record, in a copy there is none to leave.
+    write_gap_record(plan.dest.root, {w: n for w, n in gaps.items() if w in kept_wells},
+                     notes={w: lines for w, lines in notes.items() if w in kept_wells})
+    if plan.filt.axes:
+        emit("Note: INCOMPLETE_WELLS.txt still describes what each well was short of before the subset; "
+             "some of it may have been in what was removed.")
 
 
 def execute_raw_plan(

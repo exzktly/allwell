@@ -24431,13 +24431,28 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   time, so a source is never held whole; `plane`; `best_focus`, which returns the plane the
   caller chose with `best_focus_index` and recorded; no handling is plane 0, as the
   pipeline has always read it.
-- `best_focus_index(stack, planes)` maximises `mean(sobel_x**2 + sobel_y**2) / var(plane)`
-  in float64 (a flat plane scores 0, ties go to the lowest index). This is the normalised
-  Tenengrad that `pipeline/field_quality.py`'s docstring tables as unchanged by gain and
-  pedestal and rejects *between fields*, because it moves with cell count and nucleus
-  size. Between the planes of one field the cells are the same cells, so neither confound
-  exists and its defocus signal is what is wanted. `field_quality.edge_focus` is not
-  reused: it needs a nucleus mask and best focus is chosen before segmentation.
+- `best_focus_index(stack, planes, *, phase=False)` picks, for fluorescence, the plane that
+  maximises the variance of the Laplacian of Gaussian at sigma `FOCUS_LOG_SIGMA` = 3 px divided
+  by the plane's variance (float, a zero-variance plane scores 0, ties go to the lowest index).
+  Both terms scale with the square of gain and the Laplacian ignores a constant, so the score is
+  unchanged by gain and by a camera offset. The simpler scores each fail on a real stack:
+  gradient energy over variance is won by a dim, noise-dominated plane (the public CHO stack's
+  near-empty plane, 9 of 10 frames), and gradient energy over mean squared is right only while
+  the camera floor stays in the mean (10 of 20 CHO frames with 3 grey levels removed, 0 of 20
+  with 5). Measured with the plane `edge_focus` rates sharpest as truth: this score is right on
+  19 of 20 CHO frames (sequences 01 and 02, t000-t009) with the floor kept and with 3 and 5 grey
+  levels removed, and on 14 of 14 synthetic stacks with and without a camera offset (a gain
+  change on one plane, a dim noisy plane, a tilted field). Known limits: one CHO frame still picks
+  the dim plane; and sigma 3 is a nucleus-scale measure, so it does not rank pixel-scale texture
+  by blur and, on nuclei under about 10 px across, can pick a defocused plane (synthetic discs,
+  true plane 2: 4 px picked planes 4,0,0,0,0; 6 px picked 3,1,1,1,3; 8 px picked 2,2,1,2,3; 10 to
+  60 px always picked 2). That is below the smallest nuclei the app targets: a 10x objective on a
+  6.25 um camera pixel is 0.625 um per image pixel, so a nucleus of 10 um or more spans about 16 px
+  or more. `tests/test_zstack_public_data.py` holds the CHO measurement. **Phase and brightfield
+  (`phase=True`, passed by `pipeline/io.py`) keep the previous score**, gradient energy over mean
+  squared, because their contrast is least at true focus; that is measured separately and the
+  decision is pending. `field_quality.edge_focus` is not reused: it needs a nucleus mask and best
+  focus is chosen before segmentation.
 - `write_stack(path_or_buffer, stack, *, z_step_um)` writes a `ZYX` multi-page TIFF with
   `axes='ZYX'` in its metadata and always `photometric='minisblack'`, for the reason above.
   `MEMBER_COMPRESSION` is `None`: measured, a stored zip member's page is reached in
@@ -27630,7 +27645,7 @@ you're in before you type the command.
     rsync, the remote runner and its batches, Slurm, the bootstrap, the Remotes
     dialogs; about 100 s. Marked `remote_lane`; **`scripts/test.sh --remote`**.
   - **Public data** (`PUBLIC_DATA_FILES`): the Z-stack work's tests on two public
-    datasets (§10.9), today the archives' shape checks. Marked `public_data`;
+    datasets (§10.9), today the archives' shape checks and the best-focus score on CHO. Marked `public_data`;
     **`scripts/test.sh --public-data`**. Its archives come from a download cache
     outside the tree, so its one difference from the other lanes is what a test
     does when the cache is empty and the network refuses (§10.9).

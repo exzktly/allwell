@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from pipeline.cli_args import (
-    Z_NOT_YET_WITH, Z_VOLUME_NOT_BUILT, build_parser, settings_key_from_argv, z_options_from_args)
+    Z_VOLUME_NOT_BUILT, build_parser, settings_key_from_argv, z_options_from_args)
 
 BASE = ["--input_dir", "a", "--output_dir", "b"]
 
@@ -87,12 +87,15 @@ def test_planes_and_volume_are_refused_with_their_sentences():
     assert str(volume.value) == Z_VOLUME_NOT_BUILT
 
 
-def test_z_with_nanowell_is_refused():
-    with pytest.raises(Refused) as nano:
-        _parsed("--z_handling", "max", "--nanowell_format", "100um", "--phase_token", "BF")
-    assert str(nano.value) == Z_NOT_YET_WITH == "Z handling is not yet available with nanowell runs."
-    # The refusal does not reach a run that sets no handling.
-    assert _parsed("--nanowell_format", "100um", "--phase_token", "BF").z_handling is None
+def test_nanowell_with_a_z_handling_is_accepted():
+    args = _parsed("--z_handling", "max", "--nanowell_format", "100um", "--phase_token", "BF")
+    assert (args.z_handling, args.nanowell_format) == ("max", "100um")
+    plane = _parsed("--z_handling", "plane", "--z_plane_index", "2", "--nanowell_format", "100um", "--phase_token", "BF")
+    assert (plane.z_handling, plane.z_plane_index) == ("plane", 2)
+    # The whole-volume refusal is not this row's: it stays.
+    with pytest.raises(Refused) as volume:
+        _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF")
+    assert str(volume.value) == Z_VOLUME_NOT_BUILT
 
 
 def test_z_with_track_is_accepted():
@@ -126,6 +129,6 @@ def test_settings_key_from_argv_applies_the_z_validation():
     assert settings_key_from_argv([*BASE, "--z_handling", "plane"]) is None
     assert settings_key_from_argv([*BASE, "--z_handling", "volume"]) is None
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--nanowell_format", "100um",
-                                   "--phase_token", "BF"]) is None
+                                   "--phase_token", "BF"])
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--track", "greedy"])
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--z_range_index", "8:2"]) is None

@@ -694,8 +694,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 #: The sentence for ``--z_handling volume`` until the volume path exists (a V row deletes it).
 Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
-#: The sentence for ``--z_handling`` with a nanowell run, whose readers do not reduce a stack yet (N1 deletes it).
-Z_NOT_YET_WITH = "Z handling is not yet available with nanowell runs."
 
 
 def z_options_from_args(args, error) -> None:
@@ -738,8 +736,6 @@ def z_options_from_args(args, error) -> None:
             error("--z_step_every must be 1 or more.")
         if args.z_step_every == 1:
             args.z_step_every = None
-    if args.nanowell_format is not None:
-        error(Z_NOT_YET_WITH)
 
 
 def tracking_options_from_args(args, error) -> dict | None:

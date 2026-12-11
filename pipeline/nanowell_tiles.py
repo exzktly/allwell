@@ -31,6 +31,7 @@ import threading
 import time
 import zipfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -38,9 +39,9 @@ import numpy as np
 from pipeline.node_disk import (  # noqa: F401 — re-exported: callers and tests read them here
     MEMORY_FILESYSTEMS, NETWORK_FILESYSTEMS, NODE_SCRATCH_MOUNT, _unescape, filesystem_type, is_network)
 from pipeline.file_lock import exclusive_file_lock
-from pipeline.io import first_2d_plane
+from pipeline.io import first_2d_plane, load_2d_reduced
 from pipeline.zip_members import ZipMemberReader
-from pipeline.zstack import read_plane
+from pipeline.zstack import ZSpec, read_plane
 
 log = logging.getLogger("process_microscopy")
 
@@ -211,3 +212,170 @@ def read_native(source) -> np.ndarray:
     if plane.ndim == 3:
         return first_2d_plane(plane, getattr(source, "name", "a nanowell tile"), axes="YXS")
     return plane
+
+
+# ── Geometry is split from measurement (a Z-stack run) ───────────────────────────────────────────────────────────────
+#: The grid block's key naming the image the wells were located on, and its two values. Written only when a Z handling
+#: is set (a 2-D run's record is unchanged), so an absent key means ``page0``.
+GEOMETRY_IMAGE_KEY = "geometry_image"
+GEOMETRY_PAGE0 = "page0"
+GEOMETRY_PHASE_BEST_FOCUS = "phase_best_focus"
+#: Each tile row of the grid block's ``tiles``: the stored plane (0-based, ``_index`` as everywhere) its phase image was
+#: located on, and whether that is the first or last of the planes the run considered.
+GEOMETRY_PLANE_KEY = "geometry_plane_index"
+GEOMETRY_EDGE_KEY = "geometry_plane_edge"
+
+
+def geometry_rule(z_spec) -> str:
+    """The image every tile is located on: page 0 with no Z handling, else the phase channel's best-focus plane.
+
+    Every handling locates on the best-focus plane, ``plane`` included: one rule for every handling is what lets a
+    located well be compared with another run's, and reused, at all.
+    """
+    return GEOMETRY_PAGE0 if getattr(z_spec, "handling", None) is None else GEOMETRY_PHASE_BEST_FOCUS
+
+
+def geometry_spec(z_spec) -> ZSpec | None:
+    """The ``ZSpec`` the geometry read takes: best focus among the planes the run was asked to consider (its range and
+    its stride), or ``None`` with no handling."""
+    if getattr(z_spec, "handling", None) is None:
+        return None
+    return ZSpec("best_focus", None, z_spec.range_index, z_spec.step_every)
+
+
+def tile_read_key(z_spec, *, phase: bool, focus_index: int | None) -> tuple:
+    """What a tile cache key holds after the timepoint and the member: everything that makes two reads of one member
+    different images, and nothing else, so two reads that give the same image share one entry.
+
+    A phase read under ``max``, ``mean`` and ``best_focus`` is the geometry read (the phase channel takes its own best
+    plane under all three), so its key is the geometry read's by construction; under ``plane`` it is the named plane.
+    A fluorescence read is keyed on its reduction and, under ``best_focus``, on the plane the phase tile chose.
+    """
+    handling = getattr(z_spec, "handling", None)
+    if handling is None:
+        return (GEOMETRY_PAGE0,)
+    window = (z_spec.range_index, z_spec.step_every)
+    if phase:
+        return ("phase", "plane", z_spec.plane_index, *window) if handling == "plane" else ("phase", "geometry", *window)
+    if handling == "plane":
+        return ("channel", "plane", z_spec.plane_index, *window)
+    if handling == "best_focus":
+        return ("channel", "best_focus", focus_index, *window)
+    return ("channel", handling, *window)
+
+
+@dataclass(frozen=True)
+class GeometrySource:
+    """What ``run_well`` locates on: ``load(timepoint, tile)`` the geometry image and ``stamp(timepoint, grid)`` the
+    grid block with the rule and the tile's plane written into it."""
+
+    load: Callable
+    stamp: Callable
+
+
+class TileReads:
+    """Which plane of each tile every read takes: one place, so the run's locating and measuring cannot disagree.
+
+    *index* is ``(timepoint, fov) -> (phase member, [fluorescence members])`` (``nanowell_task._tile_index``). Locating
+    reads :meth:`geometry`, each tile's sharpest phase plane among the planes the run considers; measuring reads
+    :meth:`phase` (the same image under a projection, the named plane under ``plane``) and :meth:`channel` (the
+    fluorescence, which follows the phase tile's plane under ``best_focus``: the plane is chosen once, on the
+    segmentation channel, which a nanowell run's phase channel is). With no handling every read is page 0, as it was.
+    A plane the stack does not have raises :class:`pipeline.io.PlaneRequestError` naming the member, so the well fails
+    with its traceback rather than a tile going missing as if it had not been acquired.
+    """
+
+    def __init__(self, tiles: WellTiles, index: dict, z_spec=None):
+        self.tiles, self.index, self.z_spec = tiles, index, z_spec
+        self.handling = getattr(z_spec, "handling", None)
+        self.planes: dict = {}                 # (timepoint, tile) -> stored plane index the geometry read took
+        self.edges: dict = {}                  # (timepoint, tile) -> whether it is the first or last considered plane
+
+    # -- reads ---------------------------------------------------------------------------------------------------
+    def _member(self, tp, tile, which: int | None) -> str | None:
+        found = self.index.get((tp, tile))
+        if found is None:
+            return None
+        if which is None:
+            return found[0]
+        return found[1][which] if which < len(found[1]) else None
+
+    def _tile(self, tp, member, spec, *, phase: bool, focus_index: int | None = None, record: tuple | None = None):
+        """The tile read under *spec*, cached under the key of that read (so the geometry read, which is a best-focus
+        read, never answers for the named plane a ``plane`` run measures the phase on)."""
+        key = (tp, Path(member).name, *tile_read_key(spec, phase=phase, focus_index=focus_index))
+
+        def read(source):
+            frame = load_2d_reduced(source, spec, phase=phase, focus_index=focus_index, name=member)
+            if record is not None:
+                self._record(record, frame)
+            return frame.image
+
+        return self.tiles.tile(key, member, read)
+
+    def _record(self, tile_key, frame) -> None:
+        considered = geometry_spec(self.z_spec).planes(frame.planes_total) if frame.planes_total > 1 else [0]
+        plane = frame.plane_index if frame.plane_index is not None else 0
+        self.planes[tile_key] = plane
+        self.edges[tile_key] = frame.planes_total > 1 and plane in (considered[0], considered[-1])
+
+    def geometry(self, tp, tile) -> np.ndarray | None:
+        """The image the tile is located on: page 0 with no handling, else its sharpest phase plane."""
+        member = self._member(tp, tile, None)
+        if member is None:
+            return None
+        if self.handling is None:
+            return self.tiles.tile((tp, Path(member).name, *tile_read_key(None, phase=True, focus_index=None)),
+                                   member, read_native)
+        return self._tile(tp, member, geometry_spec(self.z_spec), phase=True, record=(tp, tile))
+
+    def phase(self, tp, tile) -> np.ndarray | None:
+        """The phase image the tile is measured on (§8 Q9): the geometry image under a projection and ``best_focus``
+        (one read), the named plane under ``plane``."""
+        if self.handling != "plane":
+            return self.geometry(tp, tile)
+        member = self._member(tp, tile, None)
+        return None if member is None else self._tile(tp, member, self.z_spec, phase=True)
+
+    def plane_of(self, tp, tile) -> int | None:
+        """The plane the tile was located on, reading the geometry image first when it is not yet known."""
+        if (tp, tile) not in self.planes and self.handling is not None:
+            self.geometry(tp, tile)
+        return self.planes.get((tp, tile))
+
+    def channel(self, position: int) -> Callable:
+        """The loader of fluorescence channel *position*: ``f(timepoint, tile) -> image | None``."""
+        def load(tp, tile) -> np.ndarray | None:
+            member = self._member(tp, tile, position)
+            if member is None:
+                return None
+            if self.handling is None:
+                return self.tiles.tile((tp, Path(member).name, *tile_read_key(None, phase=False, focus_index=None)),
+                                       member, read_native)
+            if member == self._member(tp, tile, None):
+                # The phase channel quantified as a channel of its own (``PHASE_integrated``...) is read as the phase
+                # image the tile is measured on, never reduced as fluorescence: a projection of brightfield is not an
+                # image anyone reads (§8 Q9, ``pipeline.io.load_2d_reduced``'s phase rule), and it is the same read.
+                return self.phase(tp, tile)
+            follow = self.plane_of(tp, tile) if self.handling == "best_focus" else None
+            return self._tile(tp, member, self.z_spec, phase=False, focus_index=follow)
+        return load
+
+    # -- the record ----------------------------------------------------------------------------------------------
+    def stamp(self, tp, grid: dict) -> dict:
+        """*grid* with the rule at block level and each tile row's plane and edge flag, written in place and returned.
+
+        A run with no handling, and a grid with nothing in it (a timepoint that was not located: ``run_well`` tells it
+        by the empty dict), come back unchanged.
+        """
+        if self.handling is None or not grid:
+            return grid
+        grid[GEOMETRY_IMAGE_KEY] = geometry_rule(self.z_spec)
+        for row in grid.get("tiles") or ():
+            key = (tp, row.get("tile"))
+            row[GEOMETRY_PLANE_KEY] = self.planes.get(key)
+            row[GEOMETRY_EDGE_KEY] = self.edges.get(key)
+        return grid
+
+    def geometry_source(self) -> GeometrySource:
+        return GeometrySource(self.geometry, self.stamp)

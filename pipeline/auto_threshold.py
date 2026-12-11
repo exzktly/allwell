@@ -17,6 +17,7 @@ pipeline-must-be-standalone contract.
 from __future__ import annotations
 
 import contextlib
+import io
 import logging
 import random
 import zipfile
@@ -26,7 +27,7 @@ from pathlib import Path
 import numpy as np
 from skimage.filters import threshold_otsu
 
-from pipeline.io import ColourImageError, first_2d_plane
+from pipeline.io import ColourImageError, first_2d_plane, load_2d_reduced
 from pipeline.zstack import read_plane
 from pipeline.threshold_optimize import round_stored_threshold
 from util.image_exts import is_group_image
@@ -291,7 +292,7 @@ def _archive_name(zf) -> str:
 
 def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
                      attempted, decode_failed, cap, rng, log,
-                     input_zf=None, input_frames=None, first_refusal=None) -> None:
+                     input_zf=None, input_frames=None, first_refusal=None, z_spec=None) -> None:
     """Accumulate per-cell + background samples for one archive, in place.
 
     A ``(ch, fov, tp)`` with no archived ``_tophat`` is read from *input_zf*
@@ -302,6 +303,10 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
     *first_refusal*, when given, collects per channel the sentence of the first colour image refused, with the
     archive it came from: a refusal is counted in *decode_failed* like any failed read, but unlike a corrupt
     member it has a reason the user can act on, and the end-of-run warning quotes it.
+
+    *z_spec* is the run's Z handling: a frame read from the input archive is a referenced phase frame, and the run
+    measured the plane its handling chose on it (its best-focus plane, or the named one), so it is reduced the same way
+    here (:func:`pipeline.io.load_2d_reduced`, ``phase=True``). Archived ``_tophat`` and ``_labels`` members are 2-D.
     """
     input_frames = input_frames or {}
     for (fov, tp), label_name in labels.items():
@@ -326,7 +331,12 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
                 # its red plane. Integer labels stay integer.
                 labels_arr = _read_one_plane(zf.read(label_name), label_name)
                 reading = fluor_zf
-                fluor_arr = _read_one_plane(fluor_zf.read(fluor_name), fluor_name)
+                if fluor_zf is input_zf and getattr(z_spec, "handling", None) is not None:
+                    data = io.BytesIO(fluor_zf.read(fluor_name))
+                    data.name = fluor_name
+                    fluor_arr = load_2d_reduced(data, z_spec, phase=True).image
+                else:
+                    fluor_arr = _read_one_plane(fluor_zf.read(fluor_name), fluor_name)
             except Exception as exc:
                 decode_failed[ch] += 1
                 if first_refusal is not None and isinstance(exc, ColourImageError):
@@ -483,6 +493,7 @@ def estimate_thresholds_from_outputs(
     input_dir: Path | None = None,
     referenced_channels: Iterable[str] = (),
     first_refusal: dict[str, str] | None = None,
+    z_spec=None,
 ) -> dict[str, float]:
     """Otsu per-channel thresholds sampled from a run's ``*_out.zip`` archives.
 
@@ -502,6 +513,9 @@ def estimate_thresholds_from_outputs(
     the phase image does not cost that channel its threshold. An archived
     ``_tophat`` still wins. A well whose input archive is not there says so and
     contributes no input samples for those channels.
+
+    *z_spec* is the run's Z handling; the referenced input frames are reduced as the run reduced them (see
+    :func:`_sample_one_well`).
 
     *first_refusal*, when given, is filled with each channel's first refused colour image (the sentence, naming
     the archive it was read from), for a caller that has to say why nothing could be estimated.
@@ -580,7 +594,7 @@ def estimate_thresholds_from_outputs(
                     zf, labels, tophats, channels=channels, picked_tps=picked_tps,
                     per_channel=per_channel, attempted=attempted,
                     decode_failed=decode_failed, cap=cells_per_image_cap,
-                    rng=rng, log=log, input_zf=in_zf, first_refusal=refused,
+                    rng=rng, log=log, input_zf=in_zf, first_refusal=refused, z_spec=z_spec,
                     input_frames=(_index_input_frames(in_zf, reader, referenced)
                                   if in_zf is not None else None))
         log.info("Auto-threshold: completed well %d/%d (%s)",

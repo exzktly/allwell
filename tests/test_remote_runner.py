@@ -1854,6 +1854,7 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/nanowell_pattern_record.py",
         "pipeline/nanowell_preview.py",
         "pipeline/zstack.py",
+        "pipeline/zstack_load.py",
         "pipeline/zstack_record.py",
         "pipeline/run_settings_log.py",
         "pipeline/tiff_codecs.py",

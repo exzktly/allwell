@@ -421,11 +421,27 @@ def _focus_edge_detail(rec: dict, z: dict) -> str:
         return "Best focus on an end plane. The stack may have missed focus."
     first = index == considered[0]
     where = f"({plane_number(index)} of {depth})"
-    outside = considered[0] > 0 if first else considered[-1] < depth - 1
+    end = "first" if first else "last"
+    if first:
+        outside = considered[0] > 0
+        advice = (f"Focus may lie outside planes {plane_number(considered[0])} to {plane_number(considered[-1])}; "
+                  "try a wider range.")
+    else:
+        # A stride starts at the range's first plane, so only the last end can be the stride's doing.
+        range_last = rng[1] if rng else depth - 1
+        by_range, by_stride = range_last < depth - 1, considered[-1] < range_last
+        outside = by_range or by_stride
+        if by_range and by_stride:
+            advice = (f"Focus may lie on planes skipped after it or outside planes {plane_number(considered[0])} to "
+                      f"{plane_number(range_last)}; try a wider range or a smaller plane stride.")
+        elif by_stride:
+            advice = "Focus may lie on planes skipped after it; try a smaller plane stride."
+        else:
+            advice = (f"Focus may lie outside planes {plane_number(considered[0])} to "
+                      f"{plane_number(considered[-1])}; try a wider range.")
     if outside:
-        return (f"Best focus on the {'first' if first else 'last'} plane measured {where}. Focus may lie outside "
-                f"planes {plane_number(considered[0])} to {plane_number(considered[-1])}; try a wider range.")
-    return f"Best focus on the {'first' if first else 'last'} plane {where}. The stack may have missed focus."
+        return f"Best focus on the {end} plane measured {where}. {advice}"
+    return f"Best focus on the {end} plane {where}. The stack may have missed focus."
 
 
 def _focus_edge_rows(ctx) -> list[TriageRow]:

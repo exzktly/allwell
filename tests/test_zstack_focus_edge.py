@@ -147,6 +147,33 @@ def test_a_strided_set_names_its_first_and_last_measured_planes(tmp_path):
                          "Focus may lie outside planes 3 to 9; try a wider range.")]
 
 
+def test_a_stride_alone_names_the_stride(tmp_path):
+    # planes 1, 4, 7 and 10 of 11 are measured; the stack's 11th plane was skipped
+    got = _details(tmp_path, [_edge_field("1", 9, depth=11, step=3)], z=_z(11, None, 3))
+    assert got == [("1", "Best focus on the last plane measured (10 of 11). "
+                         "Focus may lie on planes skipped after it; try a smaller plane stride.")]
+
+
+def test_a_range_and_a_stride_that_both_cut_the_end_name_both(tmp_path):
+    # range 3 to 10 of 11, then every third plane: 3, 6 and 9 are measured, so plane 10 is skipped and 11 is out of range
+    got = _details(tmp_path, [_edge_field("1", 8, depth=11, range_index=(2, 9), step=3)], z=_z(11, [2, 9], 3))
+    assert got == [("1", "Best focus on the last plane measured (9 of 11). Focus may lie on planes skipped after it "
+                         "or outside planes 3 to 10; try a wider range or a smaller plane stride.")]
+
+
+def test_a_range_to_the_stack_end_with_a_stride_blames_the_stride_only(tmp_path):
+    # range 3 to 11 reaches the stack's last plane; every third plane stops at 9
+    got = _details(tmp_path, [_edge_field("1", 8, depth=11, range_index=(2, 10), step=3)], z=_z(11, [2, 10], 3))
+    assert got == [("1", "Best focus on the last plane measured (9 of 11). "
+                         "Focus may lie on planes skipped after it; try a smaller plane stride.")]
+
+
+def test_a_stride_that_reaches_the_range_end_blames_the_range_only(tmp_path):
+    got = _details(tmp_path, [_edge_field("1", 8, depth=11, range_index=(2, 8), step=3)], z=_z(11, [2, 8], 3))
+    assert got == [("1", "Best focus on the last plane measured (9 of 11). "
+                         "Focus may lie outside planes 3 to 9; try a wider range.")]
+
+
 def test_a_shallower_field_is_worded_with_its_own_depth(tmp_path):
     # the plate's deepest field has 11 planes; this one has 5 and focused on its last
     got = _details(tmp_path, [_edge_field("1", 4, depth=5)], z=_z(11))

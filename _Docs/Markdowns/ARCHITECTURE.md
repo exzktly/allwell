@@ -4736,7 +4736,7 @@ block's `range_index` and `step_every` rebuild the set it considered (`ZSpec.pla
 says `(5 of 5)` for a five-plane field whatever the deepest field holds. On the whole stack it reads `Best focus on
 the last plane (11 of 11). The stack may have missed focus.`; when the range or stride leaves planes unmeasured past
 that end it reads `Best focus on the last plane measured (9 of 11). Focus may lie outside planes 3 to 9; try a wider
-range.` (`first plane measured` at the other end, planes 3 to 9 being the first and last measured). When the set
+range.` (`first plane measured` at the other end, planes 3 to 9 being the first and last measured). A stride starts at the range's first plane, so only the last end can be the stride's doing: when the stride alone leaves planes after it the advice is `Focus may lie on planes skipped after it; try a smaller plane stride.`, and when the range and the stride both cut that end it is `Focus may lie on planes skipped after it or outside planes 3 to 10; try a wider range or a smaller plane stride.` (the range's own planes). When the set
 cannot be rebuilt it says `Best focus on an end plane.` and names neither end. `row_state` treats the kind like a
 flagged field, so an excluded field reads excluded, and `_exclusion_rows` does not add a second row for it.
 

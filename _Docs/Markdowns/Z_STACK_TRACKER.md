@@ -1506,6 +1506,8 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q78 | Review's load warning when a nanowell run left timepoints unaddressed (no anchor yet) | **Worded separately from failures**: failed FOV-groups keep the incomplete-wells warning; unaddressed timepoints get their own line, `2 timepoint(s) not addressed — see QC Triage`; both are shown when both apply | P16 |
 | Q79 | A Cell Gating edit made in Review after the sidecar's gating was rewritten under it (an Analyze run ending in error or Suspend, a remote fetch, another window) | **Refuse and reload**: the edit is not saved, Review re-reads the file's gating, and a notice that outlasts the gating pass says the edit was not saved and why | P15 |
 | Q80 | Pipeline info's `Z planes` row for a dataset a converter projected at import | **The acquired plane count** from the dataset's acquisition record (the same count `Measured on` names), not `not recorded` | R12 |
+| Q81 | Where each plot page's `Measured on` line sits | **In the help row under the Plotting band** on every plot page, at the desk and on the phone page; not inside the phone Controls sheet | R13 |
+| Q82 | Whether the per-cell CSV export's `#` header also says what the data was measured on | **Yes**: a `# Measured on: …` line beside the existing scope lines, from the same sentence as the plot line | R13 |
 
 ## 9. Later work, not in this tracker
 

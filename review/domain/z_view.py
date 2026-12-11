@@ -122,28 +122,47 @@ def resolve(view: ZView, *, z_block: dict, field_record: dict | None, phase: boo
     raise ValueError(f"Unknown Z handling {handling!r} in the dataset's z block.")
 
 
+def _subset_text(handling: str, indices: list[int] | None, total: int | None) -> str:
+    """``max of 11 planes``, or ``max of planes 3–9 of 11`` (1-based) when the run used a run of the stack's planes."""
+    if not indices:
+        return f"{handling} of {total} planes" if total else handling
+    planes = sorted(int(i) for i in indices)
+    if total is not None and planes == list(range(int(total))):
+        return f"{handling} of {len(planes)} planes"
+    first, last = planes[0], planes[-1]
+    if planes == list(range(first, last + 1)):
+        span = f"plane {first + 1}" if first == last else f"planes {first + 1}\u2013{last + 1}"
+        return f"{handling} of {span}" + (f" of {total}" if total else "")
+    return f"{handling} of {len(planes)} of {total} planes" if total else f"{handling} of {len(planes)} planes"
+
+
 def tiles_note(z_block: dict | None) -> str:
     """The sentence under a cell surface's count saying its tiles are the measured image; ``""`` for a 2-D dataset.
 
     Cell tiles are always as measured (the outline and the measurement belong to that image), so the sentence
-    names what the run measured: ``max of 11 planes``, ``mean of 11 planes``, each field's best-focus plane, or
-    one plane. A dataset written before the ``z`` block existed (``handling`` ``None``) and a whole-volume run
-    (whose tiles are a later row's) give ``""``.
+    names what the run measured: ``max of 11 planes`` (``max of planes 3\u20139 of 11`` for a subset), each field's
+    best-focus plane, or one plane. Wells a run kept from an earlier version (``page0_wells``) were measured on
+    plane 1, and the sentence says so: alone for a dataset with no handling, after the handling sentence as
+    ``; N wells on plane 1 (earlier version)`` otherwise. A dataset written before the ``z`` block existed and a
+    whole-volume run (whose tiles are a later row's) give ``""``.
     """
     block = z_block or {}
     handling = block.get("handling")
+    page0 = len(block.get("page0_wells") or [])
+    if handling is None:
+        return "Tiles show plane 1 of each stack (measured by an earlier version)." if page0 else ""
     if handling not in ("max", "mean", "best_focus", "plane"):
         return ""
-    indices = block.get("plane_indices")
     total = block.get("planes_total")
-    used = len(indices) if indices else total
     if handling in ("max", "mean"):
-        if not used:
-            return "Tiles show the measured image."
-        return f"Tiles show the measured image ({handling} of {used} planes)."
-    if handling == "best_focus":
-        return "Tiles show the measured image (each field's best-focus plane)."
-    index = block.get("plane_index")
-    if index is None or not total:
-        return "Tiles show the measured image."
-    return f"Tiles show the measured image (plane {int(index) + 1} of {int(total)})."
+        detail = _subset_text(handling, block.get("plane_indices"), total)
+        text = f"Tiles show the measured image ({detail})"
+    elif handling == "best_focus":
+        text = "Tiles show the measured image (each field's best-focus plane)"
+    else:
+        index = block.get("plane_index")
+        text = ("Tiles show the measured image" if index is None or not total
+                else f"Tiles show the measured image (plane {int(index) + 1} of {int(total)})")
+    if page0:
+        text += f"; {page0} {'well' if page0 == 1 else 'wells'} on plane 1 (earlier version)"
+    return text + "."

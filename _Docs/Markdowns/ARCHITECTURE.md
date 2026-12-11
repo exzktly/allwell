@@ -2465,7 +2465,8 @@ review/
 │   ├── channel_roles.py              ← which channel is phase: listed last, never the default plot channel
 │   ├── z_view.py                     ← ZView (what the user chose along Z), ZRead (the concrete, hashable read the decode
 │   │                                    door performs, and its cache key), resolve (the one place a z block + field record
-│   │                                    + phase flag become a plane)
+│   │                                    + phase flag become a plane), tiles_note (the sentence under a
+│   │                                    cell surface's count saying its tiles are the measured image)
 │   ├── observation.py                ← cells | nanowells, the observation-table contract, well medians,
 │   │                                    the "Observations: …" footer line (§6.2l)
 │   ├── multivariate_compute.py       ← PCA/correlation/clustering/faceting math (Qt-free)

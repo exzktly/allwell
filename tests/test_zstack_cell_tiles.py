@@ -19,10 +19,10 @@ from review.core.image_view_state import ImageViewState
 from review.data import frame_load
 from review.data import image_discovery as D
 from review.data.cell_crop import load_cell
-from review.domain.z_view import ZView, tiles_note
-from review.features.image_browser.cell_browser import controller as cb_controller
+from review.domain.z_view import NO_FOCUS_RECORD, ZView, tiles_note
 from review.features.image_browser.cell_browser import worker
 from review.features.image_browser.cell_browser.collect import CellDescriptor
+from tests.test_tracking_edited_cells_are_stated_on_image_pages import world  # noqa: E402,F401
 
 H, W = 40, 50
 DISC = (slice(15, 22), slice(20, 28))
@@ -56,7 +56,8 @@ def ctx(tmp_path, monkeypatch):
                             {"fov": "F001", "timepoint": "0", "best_focus_plane_index": 3}]}}}}
     view = ImageViewState()
     view.set_z_view(ZView("plane", 1))          # the shared viewers look at plane 2; tiles must not follow
-    yield SimpleNamespace(state=SimpleNamespace(dataset=ds, image_view=view))
+    features = SimpleNamespace(service=lambda *_a, **_k: None, query=lambda *_a, default=None, **_k: default)
+    yield SimpleNamespace(state=SimpleNamespace(dataset=ds, image_view=view), features=features)
     D.invalidate_decode_cache()
 
 
@@ -80,20 +81,56 @@ def test_the_cell_browser_reads_the_measured_plane(ctx):
     ({"handling": "max", "planes_total": 11, "plane_indices": list(range(11))},
      "Tiles show the measured image (max of 11 planes)."),
     ({"handling": "mean", "planes_total": 11, "plane_indices": [2, 4, 6]},
-     "Tiles show the measured image (mean of 3 planes)."),
+     "Tiles show the measured image (mean of 3 of 11 planes)."),
     ({"handling": "best_focus", "planes_total": 11},
      "Tiles show the measured image (each field's best-focus plane)."),
     ({"handling": "plane", "plane_index": 5, "planes_total": 11},
      "Tiles show the measured image (plane 6 of 11)."),
+    ({"handling": "max", "planes_total": 11, "plane_indices": [2, 3, 4, 5, 6, 7, 8]},
+     "Tiles show the measured image (max of planes 3\u20139 of 11)."),
+    ({"handling": "max", "planes_total": 11, "plane_indices": [4]},
+     "Tiles show the measured image (max of plane 5 of 11)."),
     ({"handling": None}, ""),
     (None, ""),
+    # Wells kept from a run that read page 0 were measured on plane 1; a note that ignores page0_wells fails these.
+    ({"handling": None, "page0_wells": ["A01", "A02"]},
+     "Tiles show plane 1 of each stack (measured by an earlier version)."),
+    ({"handling": "max", "planes_total": 11, "plane_indices": list(range(11)), "page0_wells": ["A01", "B02"]},
+     "Tiles show the measured image (max of 11 planes); 2 wells on plane 1 (earlier version)."),
+    ({"handling": "best_focus", "planes_total": 11, "page0_wells": ["A01"]},
+     "Tiles show the measured image (each field's best-focus plane); 1 well on plane 1 (earlier version)."),
 ])
 def test_tiles_note(block, expected):
     assert tiles_note(block) == expected
 
 
-def test_the_cell_browser_count_line_carries_the_note_on_a_stack_only(ctx):
+def test_a_best_focus_field_with_no_record_is_named_not_called_a_missing_image(ctx):
+    ctx.state.dataset.pipeline_info["field_quality"] = {"wells": {}}
+    crops = load_cell(ctx, well="A01", fov="F001", tp="0", nucleus_id=NUCLEUS, channels=["gfp"])
+    assert crops.missing == {"gfp": NO_FOCUS_RECORD}
+
+
+def test_the_popup_crop_is_the_measured_plane_whatever_the_shared_view(ctx, qtbot, monkeypatch):
+    """Drives ``ScatterCellViewer.reload`` itself (the call that passes the view), the off-thread hop run inline."""
+    from core import worker_bridge
+    from review.features.scatter import cell_viewer_view as cv
+
+    monkeypatch.setattr(worker_bridge, "run_off_thread",
+                        lambda fn, on_done, on_failed=None, **_k: on_done(fn()))
+    monkeypatch.setattr(cv, "popup_channels", lambda _ctx: ["gfp"])
+    viewer = cv.ScatterCellViewer(None, ctx)
+    qtbot.addWidget(viewer)
+    viewer.address = SimpleNamespace(well="A01", fov="F001", tp="0", nucleus_id=NUCLEUS)
+    viewer.reload()
+    crop = viewer._crops.crops["gfp"]
+    assert float(crop.max()) == 40.0        # the shared view says plane 1 (20)
+
+
+def test_the_real_cell_browser_page_prints_the_note_under_its_count(qtbot, world):
+    from tests.test_tracking_edited_cells_are_stated_on_image_pages import _count_label, _page
+
+    ctx = _page(qtbot, world, "Cell Browser")
     ctx.state.dataset.pipeline_info["z"] = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11))}
-    assert cb_controller._tiles_note_line(ctx) == "\nTiles show the measured image (max of 11 planes)."
+    assert _count_label(ctx) == "Showing 1 / 1 cells\nTiles show the measured image (max of 11 planes)."
     ctx.state.dataset.pipeline_info["z"] = {"handling": None}
-    assert cb_controller._tiles_note_line(ctx) == ""
+    assert _count_label(ctx) == "Showing 1 / 1 cells"

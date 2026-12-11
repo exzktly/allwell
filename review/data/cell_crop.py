@@ -113,7 +113,7 @@ class CellCrops:
 
 def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
               channels: list[str], use_tophat: bool = False,
-              z_view: ZView = ZView.MEASURED) -> CellCrops:
+              z_view: ZView = ZView.MEASURED, frame_notes: dict | None = None) -> CellCrops:
     """Crop *nucleus_id* out of its field for each of *channels*.
 
     Cell tiles are always the image the run measured (*z_view* is ``ZView.MEASURED``, passed explicitly to every
@@ -131,9 +131,10 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
 
     cache: dict = {}
     scan_misses: set = set()
+    notes: dict = {} if frame_notes is None else frame_notes
     arrays = {ch: load_frame_array(ctx, cache, well, str(ch).upper(), tp, fov,
                                    use_tophat=use_tophat, scan_misses=scan_misses,
-                                   z_view=z_view)
+                                   z_view=z_view, frame_notes=notes)
               for ch in channels}
     mask = load_mask_array(ctx, cache, well, tp, fov)
     if mask is not None:
@@ -151,7 +152,7 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
     missing: dict[str, str] = {}
     for ch, arr in arrays.items():
         if arr is None:
-            missing[ch] = f"no {ch} image for this field and timepoint"
+            missing[ch] = notes.get((well, tp, fov)) or f"no {ch} image for this field and timepoint"
             continue
         arr = np.asarray(arr)
         if arr.ndim != 2 or arr.shape[:2] != mask.shape[:2]:

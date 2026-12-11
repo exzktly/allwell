@@ -47,7 +47,8 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
                      tint_by_channel: dict[str, tuple] | None = None,
                      use_tophat: bool = False,
                      scan_misses: set | None = None,
-                     extents: dict | None = None) -> np.ndarray | None:
+                     extents: dict | None = None,
+                     frame_notes: dict | None = None) -> np.ndarray | None:
     """Multi-channel composite RGB (uint8) of one cell, or None if unrenderable.
 
     *cache* is a per-page dict so each FOV's mask + channel arrays load once.
@@ -82,7 +83,7 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     chan_arrays = [
         load_frame_array(ctx, cache, desc.well, ch, desc.tp_token, desc.fov,
                          use_tophat=use_tophat, scan_misses=scan_misses,
-                         z_view=ZView.MEASURED)
+                         z_view=ZView.MEASURED, frame_notes=frame_notes)
         for ch in channels
     ]
     mask_full = load_mask_array(ctx, cache, desc.well, desc.tp_token, desc.fov)

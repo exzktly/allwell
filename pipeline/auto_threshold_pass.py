@@ -33,7 +33,8 @@ from util.json_write import write_json_atomic
 
 
 def _estimated_on(record: dict) -> dict:
-    """The Z setting an automatic value's record says it was estimated on (an older record names only the handling)."""
+    """The Z setting an automatic value's record says it was estimated on (a record written with only a ``z_handling`` names
+    only the handling)."""
     return z_setting(block=record["z_setting"]) if isinstance(record.get("z_setting"), dict) \
         else z_setting(opts={"z_handling": record.get("z_handling")})
 
@@ -56,8 +57,8 @@ def _apply_thresholds_to_pipeline_info(
     """Merge ``thresholds`` into ``output_dir/pipeline_info.json`` under
     ``cell_gating.thresh_frac_on``. User-set values are preserved.
 
-    Each value written is recorded in ``cell_gating.thresh_frac_on_auto`` with the *z_handling* it was estimated on, and
-    the whole Z setting (``z_setting``: handling, plane, range, stride) built from *z_options* (the run's four Z
+    Each value written is recorded in ``cell_gating.thresh_frac_on_auto`` with the whole Z setting it was estimated on
+    (``z_setting``: handling, plane, range, stride) built from *z_options* (the run's four Z
     options). A value this pass wrote earlier (still equal to its record) on another setting is replaced, because it was
     measured on other intensities; under the same setting it is kept, so it does not drift from run to run. A value
     with no record, or one that no longer equals it, is the user's.
@@ -95,7 +96,7 @@ def _apply_thresholds_to_pipeline_info(
             replaced.append(f"{ch.upper()} (estimated on {setting_words(_estimated_on(record))})")
         unchanged = ch in tfo and float(tfo[ch]) == float(thr)
         tfo[ch] = float(thr)
-        auto[ch] = {"value": float(thr), "z_handling": z_handling, "z_setting": now}
+        auto[ch] = {"value": float(thr), "z_setting": now}
         recorded = True
         if not unchanged:
             written[ch] = float(thr)

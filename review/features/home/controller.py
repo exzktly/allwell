@@ -887,7 +887,8 @@ _ACTION_PAGE = {
 }
 
 #: Actions that land on a tab of this page rather than on another page.
-_ACTION_SUBTAB = {"samples": "Sample Map", "gating": "Cell Gating"}
+_ACTION_SUBTAB = {"samples": "Sample Map", "gating": "Cell Gating",
+                  "qc": "Cell Gating"}      # the QC controls, focus cut included, sit on the Cell Gating tab
 
 
 def run_home_action(ctx, action: str) -> None:

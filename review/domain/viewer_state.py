@@ -166,6 +166,9 @@ def read_pipeline_info(
         # input writes. Read by the decode door (``review.domain.z_view.resolve``), Pipeline Info's "Measured on"
         # row, the Home receipt, the Playground (P7) and the re-run warning (P9).
         "z": dict(data["z"]) if isinstance(data.get("z"), dict) else {"handling": None},
+        # The Z setting the output was measured on before the last run that changed it (``pipeline.zstack_record``), or
+        # None: Review's QC loader drops a focus cut saved before stamps existed when it differs from ``z``.
+        "z_previous": dict(data["z_previous"]) if isinstance(data.get("z_previous"), dict) else None,
     }
 
     if fov_idx >= 0 and tp_idx >= 0 and fov_idx == tp_idx:

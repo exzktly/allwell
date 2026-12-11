@@ -1319,8 +1319,8 @@ to have been measured on plane 1 when the input holds stacks. What happens to ea
   under the same setting an automatic value is kept, so it does not drift from run to run.
 - **Thresholds you set and drawn gates** are kept. Home's notice (`Z setting changed.`, button **Check them**, which
   opens Cell Gating) says they were set when the output was measured on the earlier setting, until you save them again.
-- **The focus cut** you set in the QC view is dropped when Review next opens the dataset, so the default applies, and
-  Home's notice says so. Review opens the dataset again when you open it or press Reload; a run that finishes into a
+- **The focus cut** you set in the QC view is dropped when Review next opens the dataset (including a cut saved by an earlier version), so
+  the default applies, and Home's notice says so for that session, with a button to the QC controls on Cell Gating. Review opens the dataset again when you open it or press Reload; a run that finishes into a
   dataset Review already has open does not reload it by itself.
 - **Colour ranges** saved with heat-map layouts are display settings, and nothing is said about them.
 

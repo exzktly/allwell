@@ -55,7 +55,7 @@ def page0_settings_key(opts: dict) -> str:
     return settings_key_for({**opts, **{k: None for k in Z_KEYS}})
 
 
-#: ``cell_gating``'s record of the values the auto-threshold pass wrote itself: ``{channel: {"value", "z_handling"}}``.
+#: ``cell_gating``'s record of the values the auto-threshold pass wrote itself: ``{channel: {"value", "z_setting"}}``.
 #: A value in ``thresh_frac_on`` that equals its record is the pass's, and is estimated again when a run measures on
 #: another Z handling; one with no record, or one the user has edited since (so it no longer equals it), is the
 #: user's and is never touched. Review's writer drops a channel's record when the user changes its value.
@@ -159,11 +159,13 @@ def read_prior_z_block(info_path) -> dict:
     recorded) ``{"handling": None, "no_z_block": True}``, which :func:`handling_changed` reads as page 0 when the input
     holds stacks. A missing or unreadable sidecar carries no marker: nothing is known about what was measured."""
     block = read_z_block(info_path)
-    if block.get("handling") is None and len(block) == 1:
-        with swallow(f"reading the sidecar {info_path}"):
-            info = json.loads(Path(info_path).read_text())
-            if isinstance(info, dict) and not isinstance(info.get("z"), dict):
+    with swallow(f"reading the sidecar {info_path}"):
+        info = json.loads(Path(info_path).read_text())
+        if isinstance(info, dict):
+            if block.get("handling") is None and len(block) == 1 and not isinstance(info.get("z"), dict):
                 block["no_z_block"] = True
+            if isinstance(info.get("z_previous"), dict):        # the setting before the last change, carried
+                block["z_previous"] = info["z_previous"]
     return block
 
 
@@ -369,8 +371,10 @@ def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: d
     unchanged; a run with no handling on a stack input writes the depth and ``handling: null``, which says what it did.
 
     *prior_block* is the earlier ``z`` block (:func:`read_prior_z_block`, read before the rewrite). When this run's Z
-    setting differs from it and the sidecar's ``cell_gating`` holds values the user set but no stamp, the earlier setting
-    is stamped there (:data:`Z_SETTING_STAMP_KEY`), so Home can say they were set on another one.
+    setting differs from it, the earlier setting is recorded beside the block as the sidecar's ``z_previous`` (and
+    carried by a later run on the same setting), which is how Review knows a focus cut it saved before stamps existed was
+    set on another setting; and when the sidecar's ``cell_gating`` holds values the user set but no stamp, it is
+    stamped there too (:data:`Z_SETTING_STAMP_KEY`), so Home can say they were set on another one.
     """
     path = Path(info_path)
     handling = opts.get("z_handling")
@@ -387,13 +391,19 @@ def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: d
     planes_total = recorded_depth(info) or planes_total
     stamp = None
     cg = info.get("cell_gating")
-    if handling_changed(prior_block, opts, input_depth=planes_total) and has_user_gating(cg) \
-            and Z_SETTING_STAMP_KEY not in cg:
-        stamp = z_setting(block=prior_block)
-    if stamp is None and handling is None and not listed and "page0_wells" not in z and (planes_total or 1) <= 1:
+    previous = None
+    if handling_changed(prior_block, opts, input_depth=planes_total):
+        previous = z_setting(block=prior_block)
+        if has_user_gating(cg) and Z_SETTING_STAMP_KEY not in cg:
+            stamp = previous
+    elif isinstance((prior_block or {}).get("z_previous"), dict):
+        previous = prior_block["z_previous"]
+    if previous is None and handling is None and not listed and "page0_wells" not in z and (planes_total or 1) <= 1:
         return
     if stamp is not None:
         cg[Z_SETTING_STAMP_KEY] = stamp
+    if previous is not None:
+        info["z_previous"] = previous
     info["z"] = {**z_block_for_run(opts, planes_total=planes_total, z_step_um=z_step_um, fallbacks=fallbacks),
                  "page0_wells": listed}
     with swallow(f"writing the z block into {path}"):

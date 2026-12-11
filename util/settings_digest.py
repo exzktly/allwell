@@ -153,6 +153,12 @@ KEYED_ON: dict[str, str] = {
     "nanowell_overlap_percent":    "the described grid's tile spacing, the same",
     "nanowell_pixel_size_um":      "the described grid's pixel size, which scales every distance "
                                    "and area measured",
+    # ── which pixels every measurement is made on (a multi-page image) ──────
+    "z_handling":                  "a projection, a chosen plane and the first plane are different pixels, so every "
+                                   "measurement",
+    "z_plane_index":               "which plane 'one plane' measures on",
+    "z_range_index":               "which planes every handling considers",
+    "z_step_every":                "which planes of the range every handling considers",
     # ── how a filename is read ──────────────────────────────────────────────
     "filename_schema":             "decides which token is the well, fov, timepoint",
     "filename_sep":                "the same, and a wrong one groups nothing",

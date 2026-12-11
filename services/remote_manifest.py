@@ -156,6 +156,11 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/nanowell_preview.py",
     # The Z-stack reader, reducer and writer; pipeline/io.py imports it.
     "pipeline/zstack.py",
+    # What a run records about its Z handling, and the page-0 key the whole-well skip accepts; standard library only,
+    # so the remote client reads it too (services/remote_finished_wells.py).
+    "pipeline/zstack_record.py",
+    # The settings a run states in its log before it starts (process_microscopy.main).
+    "pipeline/run_settings_log.py",
     # What a compressed TIF whose decoder is not installed says; pipeline/io.py and pipeline/zstack.py raise it.
     "pipeline/tiff_codecs.py",
     # The tables a tracked well is made of: the derived track columns, the per-track table, the files

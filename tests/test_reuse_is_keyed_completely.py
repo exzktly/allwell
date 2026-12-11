@@ -73,6 +73,15 @@ REUSE_CONTRACTS = {
     # a second copy would be a second definition of what makes two runs
     # interchangeable, and the reason each key is in it is written there.
     "settings_record.well_settings_allow_reuse": dict(KEYED_ON),
+    # The whole-well skip's page-0 path (`well_skip.finished_output`, `page0=`): a well recorded under the key of a
+    # build that had no Z handling is kept when the run sets one. The four Z keys are the keys it deliberately
+    # ignores, and only there: the incremental path and the field checkpoints never accept that key. The decision
+    # is not "every key declines alone": for these four it accepts by design, so it is registered as the keys it
+    # ignores, each with the reason it may (§8 Q5 — such a well keeps its numbers until Redo it).
+    "well_skip.finished_output (page-0 path)": {
+        key: ("ignored on purpose: a well measured before Z handling existed was measured at page 0 of each stack, "
+              "and keeps its numbers until Redo it (--force / --force_wells); the run lists it in z.page0_wells")
+        for key in ("z_handling", "z_plane_index", "z_range_index", "z_step_every")},
     # The packed-file converters' resume markers. A conversion publishes
     # each `<dest>/in/<WELL>.zip` atomically, so a cancelled run leaves whole,
     # correct wells and only the rest to do — worth hours on a plate. What

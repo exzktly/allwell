@@ -38,7 +38,9 @@ THRESHOLD = 40
 # 682 -> 681: one allowlisted function lost a point of complexity in the page-render fixes (the ratchet reports
 # only the total, so no single function is named here).
 # 676 -> 674: Batch Export's Bar ``_run_batch`` reads its display mode through ``_display_choice``.
-TOTAL_ALLOWLISTED_CC_BUDGET = 543
+# 543 -> 501: process_microscopy.main (42 -> 40) left the allowlist when the run's settings log moved to
+# pipeline.run_settings_log (the Z-stack flags' row needed the lines).
+TOTAL_ALLOWLISTED_CC_BUDGET = 501
 
 _DECISION = (
     ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler,
@@ -136,7 +138,6 @@ ALLOWLIST = {
     # per Properties section over a module-level _SectionGrid; coordinator
     # CC 2, the largest builder (Statistics) 32. Removed from the allowlist.
     "review/persistence/view_state.py::restore",
-    "process_microscopy.py::main",
     # A5 DONE: redraw_line_plots (was CC 69) decomposed — the per-series painter
     # (_paint_series) and the legend/CDF finalizer (_finalize_line_axes) were
     # extracted; the function is now CC 28. Removed from the allowlist.

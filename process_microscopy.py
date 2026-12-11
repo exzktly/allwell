@@ -66,8 +66,11 @@ from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
     DEFAULT_SEGMENTATION_METHOD,
     apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args,
-    tracking_options_from_args,
+    tracking_options_from_args, z_options_from_args,
 )
+from pipeline.run_settings_log import STARDIST_METHODS, log_segmentation_settings
+from pipeline.zstack import ZSpec
+from pipeline.zstack_record import Page0Reuse, merge_z_block, read_z_block
 from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
 from pipeline.tracking_launch import set_tracking_block, track_finished_well, tracking_block_from_options
@@ -119,7 +122,7 @@ from pipeline.stardist import (
 # 'cellpose_labelfree' preset is the only label-free method (it remaps the
 # nuclear slot onto the phase channel in main()). classical_threshold is also a
 # general routine (Otsu + watershed on the chosen channel).
-_STARDIST_METHODS = ("stardist_nuclei", "stardist_seeded_watershed_cell")
+_STARDIST_METHODS = STARDIST_METHODS
 _CELLPOSE_METHODS = ("cellpose", "cellpose_labelfree")
 _LABELFREE_METHODS = LABELFREE_METHODS              # one definition: util.channel_roles
 
@@ -769,7 +772,7 @@ from pipeline.output_policy import (
 # the orchestrator reads as correct -> segment -> write -> quantify.
 
 
-def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None):
+def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None, z_spec=None):
     """Load the nuclear frame + every fluor channel; verify shape consistency.
 
     Returns ``(nir_raw, fluor_raws, acquisition, ceilings)``. *ceilings* is
@@ -1183,6 +1186,7 @@ def process_image_group(
     phase_output: str = DEFAULT_PHASE_OUTPUT,
     tophat_dtype: str = DEFAULT_TOPHAT_DTYPE,
     open_image=None,
+    z_spec=None,
 ) -> tuple[list[dict], dict]:
     """
     Process one nuclear image together with an arbitrary number of fluorescent
@@ -1208,12 +1212,13 @@ def process_image_group(
                            integer type where that is lossless up to rounding.
     *open_image*         : path -> file to read; a zip-mode well reads its
                            members in place (``pipeline.zip_members``).
+    *z_spec*             : the run's ``ZSpec``; accepted and not yet acted on.
 
     Output CSV columns for each fluor channel are prefixed with the lower-cased
     token, e.g. "gfp_total_intensity", "mcherry_mean_intensity".
     """
     nir_raw, fluor_raws, acquisition, ceilings = _load_image_group(
-        nuclear_path, fluor_paths, fluor_tokens, open_image)
+        nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec)
 
     nir_raw, fluor_raws, nir_corr, fluor_tophat, fluor_corr = _correct_image_group(
         nir_raw, fluor_raws, nuclear_path=nuclear_path, nuclear_token=nuclear_token,
@@ -2348,6 +2353,7 @@ def process_well_zips(
     settings_key: str = "",
     reanchor_only: bool = False,
     prior_records: dict | None = None,
+    page0=None,
 ) -> list[str]:
     """
     Dispatch one worker process per well zip — none with *reanchor_only*, a batched nanowell run's final pass,
@@ -2395,7 +2401,8 @@ def process_well_zips(
         # File existence alone answered "already done" whatever the run was configured to compute, and whether or not
         # the well had finished: a changed segmenter kept the old numbers, a well wound down part way kept its partial
         # ones (`well_skip.finished_output`); a nanowell well read against another reference, its stale confluence.
-        output_exists=lambda well: (finished_output(output_dir, well, csv_prefix, settings_key, records=prior_records)
+        output_exists=lambda well: (finished_output(output_dir, well, csv_prefix, settings_key, records=prior_records,
+                                                    page0=page0)
                                     and confluence_reference_current(output_dir, well, shared_kwargs_template)),
         submit_task=_submit,
     )
@@ -2666,6 +2673,7 @@ def main() -> None:
             )
     nanowell = nanowell_options_from_args(args, parser.error)
     tracking = tracking_options_from_args(args, parser.error)      # after the nanowell call: it moves nuclear_token
+    z_options_from_args(args, parser.error)
     log.info("Schema   : %s  (sep=%r)", args.filename_schema, sep)
     check_acquisition_inputs(input_dir, args.filename_schema, sep)
 
@@ -2683,6 +2691,7 @@ def main() -> None:
     prior_report = (read_run_report_block(output_dir / PIPELINE_INFO_FILENAME)
                     if args.only_wells else None)
     prior_records = recorded_completeness(output_dir)     # what the skip asks of an unsealed well's output
+    prior_z = read_z_block(output_dir / PIPELINE_INFO_FILENAME)       # the rewrite below drops it
     try:
         info_path = write_pipeline_info(
             output_dir,
@@ -2743,23 +2752,7 @@ def main() -> None:
     tophat_radius_fluor = [args.tophat_radius_fluor] * n_fluor
     fft_small_fluor     = [args.fft_small_fluor] * n_fluor
 
-    log.info("Segmentation method : %s", args.segmentation_method)
-    if args.segmentation_method in _STARDIST_METHODS:
-        # A nucleus count is only interpretable next to the thresholds that
-        # produced it, so the run states them even when they are the defaults.
-        _prob = _stardist.parse_threshold(args.stardist_prob_thresh)
-        _nms = _stardist.parse_threshold(args.stardist_nms_thresh)
-        log.info("StarDist thresholds : prob=%s, nms=%s",
-                 "model default" if _prob is None else f"{_prob:g}",
-                 "model default" if _nms is None else f"{_nms:g}")
-    if args.segmentation_method == "stardist_seeded_watershed_cell":
-        log.info("Cytoplasm token     : %s", args.cytoplasm_token)
-        log.info("Min nucleus area px : %d", args.min_nucleus_area_px)
-    log.info("Fluor channels : %s", ", ".join(fluor_tokens_for_quant))
-    log.info("Tophat fluor   : radius=%d, enabled=%s",
-             args.tophat_radius_fluor, not args.no_tophat_fluor)
-    log.info("Save tophat    : %s  (storage=%s, phase=%s)", not args.no_save_tophat,
-             args.tophat_dtype, args.phase_output)
+    log_segmentation_settings(args, fluor_tokens_for_quant, log)
 
     # kwargs forwarded to every process_image_group call.
     shared_kwargs = dict(
@@ -2801,6 +2794,7 @@ def main() -> None:
         cellpose_flow_threshold=args.cellpose_flow_threshold,
         cellpose_cellprob_threshold=args.cellpose_cellprob_threshold,
         cellpose_nuclei_channel=args.cellpose_nuclei_channel,
+        z_spec=ZSpec.from_args(args),
         _nanowell=nanowell,
         _track=tracking,         # private like _nanowell: read by process_well_zip_task only
         # Private (leading _) so it's filtered out of the process_image_group
@@ -2902,6 +2896,7 @@ def main() -> None:
     # Derived from the parsed arguments rather than from the raw argv, so the
     # same plate computed locally and on a worker host produces the same key.
     settings_key = settings_key_for(vars(args))
+    page0 = Page0Reuse.for_run(vars(args))      # the key a build without Z handling recorded, for the whole-well skip
 
     failed_wells: list[str] = []
     log.info("Zip mode: %d well zip(s) detected.", len(well_zips))
@@ -2928,6 +2923,7 @@ def main() -> None:
         settings_key=settings_key,
         reanchor_only=reanchor_only_run(nanowell, args),     # a batched run's final pass processes no well
         prior_records=prior_records,
+        page0=page0,
     )
     nanowell_endgame(nanowell, output_dir, well_zips, shared_kwargs, args.nuclear_token,
                      fluor_tokens_for_quant, args.csv_prefix, schema, sep, settings_key,
@@ -2943,6 +2939,8 @@ def main() -> None:
         atomic_writer=_safe_atomic_text_write, log=log, prior_block=prior_report,
         ran_wells=ran_wells,
     )
+    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"),
+                  measured=[w for w, _p in well_zips if w not in page0.stood], kept={w: dict(well_zips)[w] for w in page0.kept})
 
     # And each well's per-field quality metrics, the same way and for a
     # related reason: without the block a defocused field is indistinguishable

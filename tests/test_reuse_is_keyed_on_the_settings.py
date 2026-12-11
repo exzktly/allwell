@@ -121,6 +121,10 @@ OTHER = {
     "nanowell_overlap_percent": 25.0,
     "nanowell_pixel_size_um": 1.3,
     "nanowell_registration_from": "/data/an_earlier_run",
+    "z_handling": "max",
+    "z_plane_index": 3,
+    "z_range_index": "2:8",
+    "z_step_every": 2,
 }
 
 

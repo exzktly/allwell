@@ -170,6 +170,22 @@ def mixed_incremental_refusal(wells: list[str], *, prior_opts: dict | None, curr
         it_them="them" if plural else "it", what=what)
 
 
+def _page0_key_when_nothing_differs(options: dict, input_dir: Path) -> str:
+    """The key of the same run with the Z options unset, when the plate holds no stack — else ``""``.
+
+    A well measured before Z handling existed was measured at page 0 of each member. On an input whose first image
+    holds one plane every handling reads the same pixels, so an incremental run may add to that well; with stacks it
+    may not, and the refusal stands (the rows it added would be projections beside plane-0 rows).
+    """
+    if not options.get("z_handling"):
+        return ""
+    from pipeline.input_layout import find_well_zips
+    from pipeline.zstack_record import first_member_depth, page0_settings_key
+
+    first = next(iter(find_well_zips(Path(input_dir))), None)
+    return page0_settings_key(options) if first is not None and first_member_depth(first[1]) == 1 else ""
+
+
 def refuse_mixed_incremental(args, input_dir: Path, output_dir: Path, error) -> None:
     """Call *error* (the parser's, so the run exits 2) when an incremental run would add to a mixed well.
 
@@ -190,7 +206,8 @@ def refuse_mixed_incremental(args, input_dir: Path, output_dir: Path, error) -> 
     forced = _canonical_force_wells(args.force_wells)
     wells = [w for w in wells if w not in forced]
     prior_dir = Path(args.incremental_prior_dir) if args.incremental_prior_dir else Path(output_dir)
-    mixed = mixed_incremental_wells(prior_dir, output_dir, wells, key, csv_prefix=args.csv_prefix)
+    mixed = mixed_incremental_wells(prior_dir, output_dir, wells, key, csv_prefix=args.csv_prefix,
+                                    also_accepted=_page0_key_when_nothing_differs(options, input_dir))
     if not mixed:
         return
     prior_opts = None

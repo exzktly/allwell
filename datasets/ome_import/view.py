@@ -763,6 +763,8 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             # page still claiming work is happening. Land it empty and still.
             self._progress.setRange(0, 1)
             self._progress.setValue(0)
+            # The last run's "N of M images" would otherwise stay painted over an empty bar.
+            self._progress.resetFormat()
 
     def clear_outcome(self) -> None:
         """Drop the previous run's verdict — a new run has not ended yet."""
@@ -774,9 +776,13 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
     def set_progress(self, done: int, total: int) -> None:
         if total <= 0:
             self._progress.setRange(0, 0)  # indeterminate
+            self._progress.resetFormat()
             return
         self._progress.setRange(0, total)
         self._progress.setValue(done)
+        # Spelled out, not Qt's `%v`, which does not group digits: the count of images written reads the same
+        # on all three converters' pages.
+        self._progress.setFormat(f"{done:,} of {total:,} images")
 
     def set_running(self, running: bool) -> None:
         self._running = bool(running)

@@ -194,13 +194,13 @@ def explode_nd2(
     with its own read handle and its own disjoint set of wells, so no two
     threads touch one archive and none of them contend on a file position.
 
-    *progress_fn* receives ``(planes_written, total_planes)``; *well_progress_fn*
-    receives ``(well, planes_written_for_that_well, planes_per_well)``, once
-    per plane and deliberately unthrottled — how often is often enough to
+    *progress_fn* receives ``(images_written, total_images)``; *well_progress_fn*
+    receives ``(well, images_written_for_that_well, images_per_well)``, once
+    per image and deliberately unthrottled — how often is often enough to
     repaint is a question about a UI, so the quantising belongs to the caller
     that owns one (``datasets.nd2_import.apply``).
 
-    *should_abort* is polled per plane and raises :class:`Nd2ExplodeCancelled`;
+    *should_abort* is polled per image and raises :class:`Nd2ExplodeCancelled`;
     each in-flight well's staged archive is discarded, so no partial
     ``<WELL>.zip`` is ever published. Raises ``ValueError`` for an unsound
     source or a mapping that cannot be resolved — both before anything is
@@ -299,11 +299,11 @@ def explode_nd2(
 
     lock = threading.Lock()
     done = 0
-    planes_per_well = max(1, fovs * n_kept_t * layout.size_c)
+    images_per_well = max(1, fovs * n_kept_t * layout.size_c)
 
-    # Each plane is reported out of one more than the well holds; the last
+    # Each image is reported out of one more than the well holds; the last
     # step is the archive's publish, reported after ``atomic_zip`` exits.
-    well_total = publishing_total(planes_per_well)
+    well_total = publishing_total(images_per_well)
 
     def _bump(well: "str | None" = None, well_done: int = 0) -> None:
         nonlocal done
@@ -338,8 +338,8 @@ def explode_nd2(
                     # that never ran.
                     resumed.append(label)
                     if well_progress_fn:
-                        well_progress_fn(label, planes_per_well, planes_per_well)
-                    for _ in range(planes_per_well):
+                        well_progress_fn(label, images_per_well, images_per_well)
+                    for _ in range(images_per_well):
                         _bump()
                     continue
                 well_written = 0
@@ -369,7 +369,7 @@ def explode_nd2(
                                 well_written += 1
                                 _bump(label, well_written)
                 # Only now is the archive on disk under its own name — see
-                # ``publishing_total`` for why the last plane is not the end.
+                # ``publishing_total`` for why the last image is not the end.
                 if well_progress_fn:
                     well_progress_fn(label, well_total, well_total)
                 converted.append(label)
@@ -405,7 +405,7 @@ def explode_nd2(
     _log(
         f"[nd2] Wrote {result.images_written} image(s) for "
         f"{len(result.wells)} well(s){kept} into {out_in_dir.name}/ in "
-        f"{wall:.1f}s ({rate:.0f} planes/s; read {read_total:.1f}s, write "
+        f"{wall:.1f}s ({rate:.0f} images/s; read {read_total:.1f}s, write "
         f"{write_total:.1f}s summed across {n_workers} worker(s)).\n"
     )
     _publish_record(nd2_path, out_in_dir, layout, well_map, exp_tok, tp_plan, _log, written=result.wells,

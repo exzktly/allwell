@@ -502,11 +502,11 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._dashboard.clear_outcome()
 
     def set_progress(self, done: int, total: int) -> None:
-        """Report the run's plane count — as text, deliberately not as the bar.
+        """Report the run's image count — as text, deliberately not as the bar.
 
         The dashboard's bar counts **wells**: that is what its plate draws and
         what its rail tallies, and it is what every other Datasets dashboard
-        puts there. The worker reports *planes*, which is a finer and more
+        puts there. The worker reports *images*, which is a finer and more
         useful number but a different unit, and writing both to one bar is two
         writers with two denominators on one widget. Both numbers are worth
         having, so each goes where it means something.
@@ -514,7 +514,7 @@ class Nd2ImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if total <= 0:
             self._dashboard.set_status("")
             return
-        self._dashboard.set_status(f"{done:,} of {total:,} image(s)")
+        self._dashboard.set_status(f"{done:,} of {total:,} images")
 
     def set_running(self, running: bool) -> None:
         self._running = bool(running)

@@ -30,7 +30,8 @@ from pipeline.explode_common import (
     resolve_z_import,
     timepoint_plan,
     wells_to_convert,
-    z_cost_phrase,
+    plan_z_phrase,
+    planes_kept,
 )
 from pipeline.nd2_explode import WELL_SOURCES, resolve_well_map, timepoint_tokens
 from pipeline.nd2_read import Nd2Layout, Nd2ReadError, read_nd2_layout
@@ -179,6 +180,14 @@ class ConversionPlan:
     #: readout's cost sentence is made from. ``z_planes`` of 0 or 1 says nothing.
     z_planes: int = 0
     z_import: str | None = None
+    #: The Z-plane cut the run makes (tracker I10b): the original indices kept (``None``: every plane), the
+    #: stride and the number of planes picked that chose them, and the source's own spacing between adjacent
+    #: planes (``None`` when it states none). The readout states them so a run that keeps part of a stack never
+    #: reads like one that keeps all of it.
+    z_kept: "list[int] | None" = None
+    z_plane_stride: int = 1
+    z_picked: int = 0
+    z_acquired_step_um: float | None = None
 
     @property
     def n_wells(self) -> int:
@@ -240,7 +249,7 @@ class ConversionPlan:
         wells_phrase = (f"{self.n_wells} well(s){span}" if not self.selected_wells
                         else f"{n_writing} of {self.n_wells} well(s){span}, "
                              f"selected")
-        z_phrase = z_cost_phrase(self.z_planes, self.z_import)
+        z_phrase = plan_z_phrase(self)
         z_tail = f" {z_phrase}" if z_phrase else ""
         return (
             f"{wells_phrase} ({source}) × "
@@ -454,9 +463,11 @@ def plan_conversion(source: Nd2Layout, params: ConversionParams) -> ConversionPl
                               params.timepoint_subset)
     except ValueError as exc:
         raise Nd2ImportError(str(exc), source_timepoint_tokens=tokens) from exc
+    z_kept = None
     if source.size_z > 1:
         try:
             plane_plan(source.size_z, params.z_plane_stride, params.z_plane_indices)
+            z_kept = planes_kept(source.size_z, params.z_plane_stride, params.z_plane_indices)
         except ValueError as exc:
             raise Nd2ImportError(str(exc)) from exc
     return ConversionPlan(
@@ -473,6 +484,10 @@ def plan_conversion(source: Nd2Layout, params: ConversionParams) -> ConversionPl
         from_file=well_map.from_file,
         z_planes=source.size_z,
         z_import=resolve_z_import(params.z_import, source.size_z),
+        z_kept=z_kept,
+        z_plane_stride=params.z_plane_stride,
+        z_picked=len(params.z_plane_indices) if source.size_z > 1 else 0,
+        z_acquired_step_um=getattr(source, "z_step_um", None),
     )
 
 

@@ -10201,7 +10201,7 @@ the layout Analyze processes. Do this first, then open the result in Analyze.
 **Z stacks.** When the source holds a stack, a **Z stacks** row appears among the conversion options (a source of one
 plane has no such row). **Keep all planes**, the default, stores every plane of each image as one multi-page file
 inside the well's archive, so Analyze can choose how to combine them; the readout says what that costs before you
-press Convert, for example `11 Z-planes, kept · about 11× the size`. **Max projection only** stores one
+press Convert, for example `11 Z-planes, kept · about 11× the size`; with *Keep every nth Z-plane* or a pick of Z-planes it also says how many are kept and how far apart they then sit (`11 Z-planes, every 2nd kept (6) · about 6× the size · planes 1 µm apart`), or that the source states no Z step. **Max projection only** stores one
 maximum-intensity image per stack, reads `11 Z-planes, max projection`, and cannot be undone: the other planes are
 not kept. The choice travels with a job you add to the queue and with a saved recipe.
 
@@ -10493,7 +10493,7 @@ not the image the microscope took.
 **Z stacks.** When the source holds a stack, a **Z stacks** row appears among the conversion options (a source of one
 plane has no such row). **Keep all planes**, the default, stores every plane of each image as one multi-page file
 inside the well's archive, so Analyze can choose how to combine them; the readout says what that costs before you
-press Convert, for example `11 Z-planes, kept · about 11× the size`. **Max projection only** stores one
+press Convert, for example `11 Z-planes, kept · about 11× the size`; with *Keep every nth Z-plane* or a pick of Z-planes it also says how many are kept and how far apart they then sit (`11 Z-planes, every 2nd kept (6) · about 6× the size · planes 1 µm apart`), or that the source states no Z step. **Max projection only** stores one
 maximum-intensity image per stack, reads `11 Z-planes, max projection`, and cannot be undone: the other planes are
 not kept. The choice travels with a job you add to the queue and with a saved recipe.
 
@@ -10888,7 +10888,7 @@ position is kept as its own field of view, never stitched.
 **Z stacks.** When the source holds a stack, a **Z stacks** row appears among the conversion options (a source of one
 plane has no such row). **Keep all planes**, the default, stores every plane of each image as one multi-page file
 inside the well's archive, so Analyze can choose how to combine them; the readout says what that costs before you
-press Convert, for example `11 Z-planes, kept · about 11× the size`. **Max projection only** stores one
+press Convert, for example `11 Z-planes, kept · about 11× the size`; with *Keep every nth Z-plane* or a pick of Z-planes it also says how many are kept and how far apart they then sit (`11 Z-planes, every 2nd kept (6) · about 6× the size · planes 1 µm apart`), or that the source states no Z step. **Max projection only** stores one
 maximum-intensity image per stack, reads `11 Z-planes, max projection`, and cannot be undone: the other planes are
 not kept. The choice travels with a job you add to the queue and with a saved recipe.
 

@@ -5717,6 +5717,8 @@ with its reason (§6.4 rule 4).
 
 #### R5 — Segmentation: the Z bar under the image
 
+**From R2's review.** `ImageViewState.reset_for_new_dataset` sets `z_view` back to As measured without calling the listeners, because it runs mid-swap before the image caches are invalidated. This viewer, and the Z bar's displayed position, re-read `ctx.state.image_view.z_view` on the refresh that follows a dataset load rather than trusting a cached value; a test swaps datasets with a plane chosen and requires the bar and the image to read As measured.
+
 **From E0's review.** `review/data/zip_members.open_imgref_as_array` returns `None` for any decode failure it catches (a corrupt TIFF, a missing codec), and `frame_load` records `decode_errors` only when the door raises, so such a frame shows "(no image)" with the reason only in the log. The first R row that draws a frame's status (R5) makes a swallowed decode failure reach `decode_errors` with its sentence, so a missing codec or a corrupt file is named on the frame, and tests both.
 
 Must land first: **R2**, **R3**, **R4** (and so R1, P3).
@@ -5991,6 +5993,8 @@ would enter.
 
 #### R8 — Playground: the Z bar under its canvas
 
+**From R2's review.** `ImageViewState.reset_for_new_dataset` sets `z_view` back to As measured without calling the listeners, because it runs mid-swap before the image caches are invalidated. This viewer, and the Z bar's displayed position, re-read `ctx.state.image_view.z_view` on the refresh that follows a dataset load rather than trusting a cached value; a test swaps datasets with a plane chosen and requires the bar and the image to read As measured.
+
 Must land first: **P7** (the dataset branch through R1's door with `ZView.MEASURED`, the loose stack read as max with
 cache key `("loose", path, "max")`, the preview's 2-D guard), **R2**, **R3**, **R4**. And one **question for the
 user** before the row is handed out (below, Change point 4), per CLAUDE.md §7.11: whether the Playground's live
@@ -6074,6 +6078,8 @@ That no new loose `app._*` attribute is added (`test_guardrails`): register the 
 `_Docs/Markdowns/README_WellViewer.md`, `_Docs/Markdowns/ARCHITECTURE.md`.
 
 #### R9 — smFISH, and the Tracking page's smFISH overlay
+
+**From R2's review.** `ImageViewState.reset_for_new_dataset` sets `z_view` back to As measured without calling the listeners, because it runs mid-swap before the image caches are invalidated. This viewer, and the Z bar's displayed position, re-read `ctx.state.image_view.z_view` on the refresh that follows a dataset load rather than trusting a cached value; a test swaps datasets with a plane chosen and requires the bar and the image to read As measured.
 
 Must land first: **H7** (the smFISH readers go through `pipeline.zstack.read_plane(…, 0)` and leave
 `tifffile.imread`), **R1**, **R2**, **R3**, **R4**. The overlay half needs only H7.

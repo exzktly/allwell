@@ -20,6 +20,10 @@ because there is nothing left to project.
 top-hat alone, never from the masks. So the count of a cell an edit did not touch is the one the CSV holds, in any label
 image: the neighbours of an edit are left as the run counted them, and only reshaped and created cells are counted here.
 
+**Which plane it counts.** A multi-page output archive member would be counted at plane 0 (``count`` reads plane 0 through
+``pipeline.zstack.read_plane(raw, 0)``), and nothing here refuses it: the run writes one plane of LoG output per field, and rejecting a multi-page output is the
+whole-volume rows' job (the tracker's Z-stack work), not this module's.
+
 Qt-free and ``ctx``-free; it runs wherever the plan is built (a worker, through ``_mask_projector.prepare``). Which
 channels are counted is whatever the sidecar holds a threshold for; a channel with none is left exactly as before (the
 edited cell's count is blank), and a frame whose smFISH image is not in the archive is named, never counted as zero.
@@ -99,6 +103,10 @@ class Overlay:
         *counts* maps a column to ``{label: spots}`` for every label in the image; *reasons* maps a column that could
         not be counted in this frame to why (no smFISH image for it in the archive, one that cannot be read, one of
         another size than the label image). A column is in exactly one of the two.
+
+        The smFISH image counted is plane 0 of the run's measured output, and a stage-1 run writes one plane per field, so
+        plane 0 is the whole image. It needs no Z view and has no control: the outlines and the counts belong to the
+        measured image whatever the Z bar of the viewers shows.
         """
         from pipeline.zstack import read_plane
 

@@ -68,6 +68,7 @@ from pipeline.explode_common import (
     worker_groups,
 )
 from pipeline.converter_record import discard_record
+from pipeline.io import first_2d_plane
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels, normalize_well_order
 from util.zip_write import atomic_zip
@@ -1191,65 +1192,6 @@ def read_ome_layout(ome_path: Path | str) -> OmeLayout:
     )
 
 
-def _extract_plane(arr: np.ndarray, axes: str, t: int, c: int) -> np.ndarray:
-    """Return the 2-D (Y, X) plane at timepoint *t*, channel *c*, Z max-projected.
-
-    Indexes the T and C axes (when present), keeps Y/X/Z, and takes index 0 of
-    any other axis (e.g. a sample axis). Z is collapsed by maximum projection;
-    any residual leading axes are defensively reduced to leave a 2-D result.
-
-    An out-of-range *t* or *c* **raises**, as :func:`_packed_plane` already does
-    for a page it cannot find. It used to clamp with ``min(…, shape - 1)``, and
-    the caller asks for ``t`` in ``range(layout.size_t)`` where ``size_t`` is
-    read from **series[0] only** — so a position that legitimately holds fewer
-    timepoints (an acquisition stopped early at one well) had its last frame
-    written out again under every later timepoint's name. Quantified as a real
-    second timepoint, that is a fold-change over time of exactly 1.000, and
-    nothing distinguishes it from a measured null. A series with no T axis at
-    all was worse: every timepoint got the same frame.
-    """
-    axes = axes.upper()
-    sl: list = [slice(None)] * arr.ndim
-    for pos, ax in enumerate(axes):
-        if ax == "T":
-            if t >= arr.shape[pos]:
-                raise ValueError(
-                    f"timepoint {t} requested from a series that holds "
-                    f"{arr.shape[pos]} (axes {axes!r})")
-            sl[pos] = t
-        elif ax == "C":
-            if c >= arr.shape[pos]:
-                raise ValueError(
-                    f"channel {c} requested from a series that holds "
-                    f"{arr.shape[pos]} (axes {axes!r})")
-            sl[pos] = c
-        elif ax in ("Z", "Y", "X"):
-            continue
-        else:
-            sl[pos] = 0
-    # A series with no T (or C) axis at all reaches neither branch above, so
-    # every timepoint would resolve to the same single plane — the same silent
-    # duplication by a different route.
-    if t and "T" not in axes:
-        raise ValueError(
-            f"timepoint {t} requested from a series with no T axis "
-            f"(axes {axes!r})")
-    if c and "C" not in axes:
-        raise ValueError(
-            f"channel {c} requested from a series with no C axis "
-            f"(axes {axes!r})")
-    sub = arr[tuple(sl)]
-
-    remaining = [ax for pos, ax in enumerate(axes) if isinstance(sl[pos], slice)]
-    if "Z" in remaining:
-        sub = np.max(sub, axis=remaining.index("Z"))
-        remaining.pop(remaining.index("Z"))
-    sub = np.asarray(sub)
-    while sub.ndim > 2:
-        sub = sub[0]
-    return sub
-
-
 def _series_page(series, axes: str, idx: dict[str, int]):
     """The page of *series* at the leading-axis coordinates *idx*, or a stated failure.
 
@@ -1265,7 +1207,8 @@ def _series_page(series, axes: str, idx: dict[str, int]):
     from a measured null. An axis the series does not have accepts only index 0.
     """
     axes = axes.upper()
-    leading = [a for a in axes if a not in "YX"]
+    page_axes = _page_axes(series)
+    leading = [a for a in axes if a not in page_axes]
     sizes = {a: int(series.shape[axes.index(a)]) for a in leading}
     for axis, value in idx.items():
         if axis not in sizes:
@@ -1292,6 +1235,14 @@ def _series_page(series, axes: str, idx: dict[str, int]):
     return page
 
 
+def _page_axes(series) -> str:
+    """The axes one page holds (``"YX"``, ``"YXS"`` for an interleaved colour page, ``"SYX"`` for a
+    planar one), from the series' key page. Only the axes *outside* a page index its pages: counting
+    the sample axis as one multiplies the flat index by the sample count and reads the wrong page."""
+    keyframe = getattr(series, "keyframe", None)
+    return str(getattr(keyframe, "axes", "YX")).upper()
+
+
 def _series_depth(series, axes: str) -> int:
     """How many Z-planes *series* holds (1 when it has no Z axis)."""
     axes = axes.upper()
@@ -1299,10 +1250,11 @@ def _series_depth(series, axes: str) -> int:
 
 
 def _read_page(series, axes: str, t: int, c: int, z: int) -> np.ndarray:
-    plane = np.asarray(_series_page(series, axes, {"T": t, "C": c, "Z": z}).asarray())
-    while plane.ndim > 2:
-        plane = plane[0]
-    return plane
+    """One page as one 2-D plane. A colour page whose planes are equal (grey saved as RGB) is that
+    plane; one whose planes differ is refused (``ColourImageError``), never read as its first channel."""
+    page = _series_page(series, axes, {"T": t, "C": c, "Z": z})
+    return first_2d_plane(page.asarray(), f"OME-TIFF plane (T {t}, C {c}, Z {z})",
+                          axes=_page_axes(series))
 
 
 def _series_stack(series, axes: str, t: int, c: int) -> np.ndarray:

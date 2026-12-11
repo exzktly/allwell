@@ -26,13 +26,14 @@ from datasets.ome_import.ome_import_compute import (
     OmeImportError,
     clear_run_marker,
     destination_problem,
+    read_layout,
     resolved_params,
     resume_state,
     strip_ome_suffix,
     write_done_marker,
     write_run_marker,
 )
-from pipeline.ome_explode import explode_ome_tiff, read_ome_layout
+from pipeline.ome_explode import explode_ome_tiff
 
 
 def convert(
@@ -64,7 +65,7 @@ def convert(
     # The Z choice this run makes, resolved against the file's deepest position: the markers
     # record what was done ("kept" for a stack nobody chose for), never the unset ``None``,
     # and the destination and resume checks compare the same value the run writes.
-    params = resolved_params(params, read_ome_layout(src))
+    params = resolved_params(params, read_layout(src))
 
     # Checked here rather than only in the page, because the page is one of two
     # ways in: a queued job reaches ``convert`` through ``start_from_queue``

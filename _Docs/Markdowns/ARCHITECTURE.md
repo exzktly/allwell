@@ -10832,7 +10832,7 @@ dimension:
   timepoints at 2048² is ~40 GB. `_series_stack(series, axes, t, c)` fills one
   preallocated `(Z, Y, X)` array from the `Z` pages of that timepoint and channel
   (peak: one stack), and `_series_plane` is the running maximum of the same pages
-  (peak: two planes); no code path calls `series.asarray()`. Each position is read
+  (peak: two planes); no code path reads a series or the file whole (`series.asarray()`, `TiffFile.asarray`, `imread`). Only the axes *outside* a page index its pages (`_page_axes`, from the series' key page): the sample axis of a colour page is inside it. A page reduces to one plane through `pipeline.io.first_2d_plane`, so grey stored as RGB converts and colour planes that differ are refused (`ColourImageError`), never read as channel 0. Each position is read
   for **its own depth**, so positions of different depth (per-position autofocus)
   convert to members of those depths; `OmeLayout.z_depths()` reports the shallowest
   and deepest, the log and the page's readout state them (`3 to 5 Z-planes`), and

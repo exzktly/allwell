@@ -161,10 +161,13 @@ def test_a_position_is_never_loaded_whole(tmp_path, monkeypatch, path_kind, z_im
         src = _write_packed(tmp_path / "p.ome.tif", axes="TCZYX")
         kwargs = dict(grid_rows=1, grid_cols=1, fovs_per_well=2, frame_order="pos_in_time")
 
-    def _refuse(self, *args, **kwargs):
-        raise AssertionError("a whole series was read with TiffPageSeries.asarray()")
+    def _refuse(*args, **kwargs):
+        raise AssertionError("a whole series was read through a whole-array reader")
 
+    # Every way tifffile offers to read a series (or the file) whole.
     monkeypatch.setattr(tifffile.TiffPageSeries, "asarray", _refuse)
+    monkeypatch.setattr(tifffile.TiffFile, "asarray", _refuse)
+    monkeypatch.setattr(tifffile, "imread", _refuse)
     explode_ome_tiff(src, tmp_path / "out", experiment="E", z_import=z_import, **kwargs)
     assert (tmp_path / "out" / "A01.zip").is_file()
 
@@ -197,6 +200,51 @@ def test_reading_a_stack_holds_one_stack_not_a_position(tmp_path):
         f"(the position holds {n_t * n_c}x that)")
     assert plane_peak <= 4 * plane_bytes + 64 * 1024, (
         f"_series_plane peaked at {plane_peak / plane_bytes:.1f} planes; expected a few")
+
+
+def _write_rgb(path, *, planes, n_t=2, depth=3, same=True):
+    """Two positions of TZYXS colour pages; page (t, z) holds ``pos*50 + t*10 + z`` in every colour plane
+    (``same``) or that number in red and ``+1`` in the others."""
+    with tifffile.TiffWriter(str(path), ome=True) as tw:
+        for pos in range(planes):
+            arr = np.zeros((n_t, depth, SIDE, SIDE, 3), np.uint8)
+            for t in range(n_t):
+                for z in range(depth):
+                    arr[t, z] = pos * 50 + t * 10 + z
+                    if not same:
+                        arr[t, z, ..., 1:] += 1
+            tw.write(arr, photometric="rgb", metadata={"axes": "TZYXS"})
+    return path
+
+
+def test_grey_stored_as_colour_pages_converts_with_the_right_planes(tmp_path):
+    """The sample axis is inside a page: counting it as a page axis multiplies the page index by 3."""
+    src = _write_rgb(tmp_path / "rgb.ome.tif", planes=2)
+    explode_ome_tiff(src, tmp_path / "out", grid_rows=1, grid_cols=2, experiment="E",
+                     z_import="kept", timepoint_subset=("t1",))
+    for well, pos in (("A01", 0), ("A02", 1)):
+        (name, data), = _members(tmp_path / "out" / f"{well}.zip").items()
+        assert [int(p.flat[0]) for p in _pages(data)] == [pos * 50 + 10 + z for z in range(3)], name
+        assert _pages(data)[0].ndim == 2
+
+
+def test_a_long_colour_series_reads_the_pages_in_order(tmp_path):
+    """Ten timepoints: a sample axis counted as a page axis lands on pages 0, 10, 20, not 0, 1, 2."""
+    src = _write_rgb(tmp_path / "rgb.ome.tif", planes=2, n_t=10)
+    explode_ome_tiff(src, tmp_path / "out", grid_rows=1, grid_cols=2, experiment="E",
+                     z_import="kept", timepoint_subset=("t0",))
+    (name, data), = _members(tmp_path / "out" / "A01.zip").items()
+    assert [int(p.flat[0]) for p in _pages(data)] == [0, 1, 2], name
+
+
+def test_colour_pages_that_differ_are_refused_not_read_as_their_first_channel(tmp_path):
+    from pipeline.io import ColourImageError
+
+    src = _write_rgb(tmp_path / "rgb.ome.tif", planes=2, same=False)
+    for choice in ("kept", "max_projection"):
+        with pytest.raises(ColourImageError, match="color image"):
+            explode_ome_tiff(src, tmp_path / choice, grid_rows=1, grid_cols=2, experiment="E",
+                             z_import=choice)
 
 
 def test_a_page_the_series_cannot_hold_is_refused(tmp_path):
@@ -288,9 +336,19 @@ def test_the_choice_resolves_against_the_deepest_position(tmp_path):
     assert depths == {"A01": {1}, "A02": {4}}
 
 
-def test_a_destination_named_in_is_refused_before_the_source_is_read(tmp_path):
+def test_a_missing_source_is_an_ome_import_error(tmp_path):
     with pytest.raises(OmeImportError):
-        apply.convert(tmp_path / "does-not-exist.ome.tif", tmp_path / "in", _params())
+        apply.convert(tmp_path / "does-not-exist.ome.tif", tmp_path / "dest", _params())
+
+
+def test_a_destination_named_in_is_refused_before_the_source_is_read(tmp_path):
+    from datasets.core.dataset_paths import named_in_problem
+
+    dest = tmp_path / "in"
+    with pytest.raises(OmeImportError) as exc:
+        apply.convert(tmp_path / "does-not-exist.ome.tif", dest, _params())
+    # The folder's own refusal, not the unreadable source's.
+    assert named_in_problem(dest) in str(exc.value)
 
 
 def test_a_flat_conversion_interrupted_before_this_work_resumes_through_apply(tmp_path):

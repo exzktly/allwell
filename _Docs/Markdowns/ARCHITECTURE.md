@@ -17212,7 +17212,27 @@ parent process supervises the per-well worker pool:
   shortfall; `core/load_controller._report_incomplete_wells` names the affected
   wells in the status line, a toast and the log at dataset load. One file per
   well, written atomically and never appended to, so the worker pool cannot
-  interleave two wells into a corrupt record. **`run_report` describes one
+  interleave two wells into a corrupt record.
+  **A well that read page 0 of a stack says so.**
+  A run given no Z handling measures the first plane of a multi-page TIFF member and ignores
+  the rest; `pipeline.io.load_2d_gray_with_ceiling` notes each such member (by the shared
+  stack rule of `pipeline.zstack.colour_or_stack`, so a planar-RGB page is not counted as
+  planes) with `run_report.note_page0_read`, a lock-guarded process-local recorder that
+  `process_well_zip_task` clears with `begin_page0_reads` before the well's first group loads
+  (groups load on a thread pool in that process). `write_well_report` drains it into the
+  well's record as `page0_members` and `page0_pages` (the largest page count), only when a
+  member was noted, so a 2-D run's records are unchanged, and logs one WARNING per well
+  (`Well C01: 2 images hold 3 Z-planes each; this run measured plane 1 of each and ignored
+  the rest.`). `finalize_run_report` and `merge_fetched_run_report` derive
+  `z.page0_wells` from the merged records and write it into `pipeline_info.json`'s `z`
+  block by reading the block and setting the one key, because `merge_into_pipeline_info`
+  replaces whole top-level keys. `read_pipeline_info` carries `z` (`{"handling": None}` for a
+  sidecar without one) and Home > Pipeline Info's Acquisition section shows *Measured on*
+  when the list is non-empty. The record covers what `load_2d_gray_with_ceiling` reads: a
+  well whose groups were all skipped by an incremental run re-reads nothing and notes
+  nothing (it keeps its record only through an `--only_wells` run's `prior_block`), and a
+  nanowell run reads through `pipeline/nanowell_task.py::_read_tif` and is not recorded
+  until that reader goes through the shared one. **`run_report` describes one
   invocation, not the dataset** — it is cleared at the start of every run,
   merged back wholesale, and written only by wells the run actually processed,
   so an incremental run that adds a timepoint leaves a block naming the handful

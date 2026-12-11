@@ -186,7 +186,7 @@ from pipeline.well_skip import (
     finished_output,
 )
 from pipeline.run_report import (
-    clear_run_report, recorded_completeness,
+    begin_page0_reads, clear_run_report, recorded_completeness,
     finalize_run_report, read_run_report_block,
     record_well_completeness, seal_well_complete, withdraw_seal,
 )
@@ -2006,6 +2006,7 @@ def process_well_zip_task(
         remove_directory(tmp_extract)
 
     prepare_staging_dir(tmp_images, well_label)
+    begin_page0_reads()
 
     try:
         try:

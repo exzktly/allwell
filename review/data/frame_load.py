@@ -64,6 +64,7 @@ from pathlib import Path
 from review.data import nanowell_images as _nanowell_images
 from review.data.image_resolver import normalize_numeric_token
 from review.domain.channel_roles import phase_channel as _phase_channel
+from review.domain.z_view import NO_FOCUS_RECORD, ZRead, ZView, needs_field_record, resolve
 from domain.tp_match import tp_close
 
 logger = logging.getLogger(__name__)
@@ -449,8 +450,16 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
                      raw_fallbacks: set | None = None,
                      scan_misses: set | None = None,
                      partial_scans: set | None = None,
-                     decode_errors: set | None = None) -> np.ndarray | None:
+                     decode_errors: set | None = None,
+                     z_view: ZView = ZView.MEASURED,
+                     frame_notes: dict | None = None) -> np.ndarray | None:
     """Load the float32 array for one (well, channel, timepoint, fov).
+
+    *z_view* is which plane of a stack to show. ``ZView.MEASURED`` (the default) is the frame the run measured,
+    resolved per field by :func:`review.domain.z_view.resolve` from the dataset's ``z`` block and the field's
+    quality record; any other view reads the **raw input member** at that plane (the corrected image exists only
+    as measured), so ``use_tophat`` is ignored under it. A best-focus field with no recorded plane returns
+    ``None`` and says so in *frame_notes* (``(well, tp, fov) -> sentence``) rather than showing page 0.
 
     A ``None`` return does not say why. A caller that must tell "the dataset holds no such frame" from "it could not be
     read just now" passes *scan_misses* and *partial_scans* (a scan that raised, was cut short, or searched a folder that
@@ -491,6 +500,8 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
         return _load_nanowell_frame(ctx, cache, well, chan_upper, tp, scan_misses)
     chan_lower = base_channel(chan_upper).strip().lower()
     is_overlay = chan_lower == NUC_SEG_TOKEN.lower()
+    if z_view.kind != "measured":
+        use_tophat = False
     fluor = load_well_channel(ctx, cache, well, chan_lower,
                               use_tophat=use_tophat, scan_misses=scan_misses,
                               partial_scans=partial_scans)
@@ -547,7 +558,15 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
         # Overlay PNGs are RGB — load them in colour so the segmentation
         # outline survives. Fluor channels load greyscale as before.
         greyscale = not is_nuc_seg(chan_upper)
-        return open_imgref_as_array(ref, greyscale=greyscale)
+        z = None
+        if not is_overlay:
+            z = _read_for_field(ctx, z_view, well, chan_lower, tp, fov)
+            if z is False:
+                if frame_notes is not None:
+                    frame_notes[(well, str(tp), str(fov))] = NO_FOCUS_RECORD
+                logger.info("frame_load: %s (well=%r tp=%r fov=%r)", NO_FOCUS_RECORD, well, tp, fov)
+                return None
+        return open_imgref_as_array(ref, greyscale=greyscale, z=z)
     except Exception:
         # A corrupt/undecodable image renders as "no tile". Leave a breadcrumb
         # so it's diagnosable rather than silently blank (audit E15).
@@ -555,6 +574,31 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
         if decode_errors is not None:
             decode_errors.add((well, str(tp), str(fov)))
         return None
+
+
+def _field_record(info: dict, well: str, fov, tp) -> dict | None:
+    """The field-quality record of one ``(well, fov, timepoint)``, or ``None`` when the run recorded none."""
+    block = (info.get("field_quality") or {}) if isinstance(info, dict) else {}
+    record = (block.get("wells") or {}).get(well) or {}
+    target = (norm_token(fov), norm_token(tp))
+    for field in record.get("fields") or ():
+        if isinstance(field, dict) and (norm_token(field.get("fov", "")), norm_token(field.get("timepoint", ""))) == target:
+            return field
+    return None
+
+
+def _read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> ZRead | None | bool:
+    """The :class:`ZRead` to decode this field with: ``None`` for page 0 (so a 2-D dataset's cache keys are
+    unchanged), a read, or ``False`` when a best-focus field has no recorded plane."""
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    z_block = info.get("z") or {"handling": None}
+    phase = chan_lower == phase_channel(info)
+    record = (_field_record(info, well, fov, tp)
+              if needs_field_record(z_view, z_block=z_block, phase=phase) else None)
+    read = resolve(z_view, z_block=z_block, field_record=record, phase=phase, well=well)
+    if read is None:
+        return False
+    return None if read == ZRead("plane", 0) else read
 
 
 def _frame_key(well: str, token: str, tp) -> tuple:

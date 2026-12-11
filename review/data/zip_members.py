@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import numpy as np
 
+    from review.domain.z_view import ZRead
+
 import io
 import re
 import zipfile
@@ -27,7 +29,7 @@ from collections.abc import Callable
 
 from core import debug_flags
 from core.safe import swallowed
-from pipeline.io import colour_or_stack
+from pipeline.zstack import ZSpec, open_stack, reduce_stack
 from review.data.image_resolver import classify_filename_kind
 
 
@@ -316,6 +318,27 @@ def scan_zip_members(
     return fluor, overlay, mask, tophat, smfish
 
 
+def _read_requested(stack, z: ZRead | None):
+    """The array ``z`` asks of an opened TIFF: page 0 for ``None``, and every one-page member whatever ``z`` says."""
+    if stack.depth == 1 or z is None:
+        return stack.plane(0)
+    if z.kind == "plane":
+        return stack.plane(z.plane_index)
+    return reduce_stack(stack, _spec_for(z, stack.depth))
+
+
+def _spec_for(z: ZRead, depth: int) -> ZSpec:
+    """The :class:`ZSpec` that reduces exactly the planes ``z`` names (every plane when it names none)."""
+    if z.planes is None:
+        return ZSpec(z.kind)
+    planes = list(z.planes)
+    step = planes[1] - planes[0] if len(planes) > 1 else 1
+    spec = ZSpec(z.kind, range_index=(planes[0], planes[-1]), step_every=step) if step >= 1 else None
+    if spec is None or spec.planes(depth) != planes:
+        raise ValueError(f"The planes {planes} are not an even stride, so they cannot be reduced as one range.")
+    return spec
+
+
 def open_imgref_as_array(
     *,
     ref,
@@ -329,8 +352,14 @@ def open_imgref_as_array(
     io_module,
     read_member_bytes_fn: Callable[[Path, str], bytes | None],
     logger,
+    z: ZRead | None = None,
 ) -> np.ndarray | None:
-    """Decode an image reference (disk path or zip member) into a numpy array."""
+    """Decode an image reference (disk path or zip member) into a numpy array.
+
+    A TIFF member of one page (a 2-D image, or a colour image) ignores ``z``. A stack decodes to the plane or
+    the reduction ``z`` names, one page at a time; ``z=None`` reads page 0, the plane the pipeline measures
+    when it was not told otherwise.
+    """
     if not np_available:
         return None
 
@@ -352,16 +381,12 @@ def open_imgref_as_array(
             src = str(disk_path) if disk_path else (io_module.BytesIO(raw_bytes) if raw_bytes else None)
             if src is None:
                 return None
-            # Metadata first, shape second (pipeline.io.colour_or_stack): the
-            # series axes tell a planar-RGB page from a three-plane stack, which
-            # share the shape (3, H, W). A stack decodes to the plane the
-            # pipeline measures (page 0); a file with two extra axes is
-            # refused by the rule's ValueError, which lands in the handler below.
-            with tifffile_module.TiffFile(src) as tif:
-                series = tif.series[0]
-                kind, arr = colour_or_stack(series.asarray(), series.axes)
-            if kind == "stack":
-                arr = arr[0]
+            # Metadata first, shape second (pipeline.zstack.colour_or_stack): the series axes tell a
+            # planar-RGB page from a three-plane stack, which share the shape (3, H, W). The planes are
+            # read through the shared reader one page at a time; a file with two extra axes is refused by
+            # its ValueError, which lands in the handler below.
+            with open_stack(src) as stack:
+                arr = _read_requested(stack, z)
             if greyscale:
                 if arr.ndim == 3:
                     arr = arr.mean(axis=2)

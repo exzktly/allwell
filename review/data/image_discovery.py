@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import numpy as np
 
+    from review.domain.z_view import ZRead
+
 import io
 import logging
 import os
@@ -220,7 +222,8 @@ class _DecodedArrayCache:
             return hit[0]
 
     def put(self, key: tuple, arr) -> None:
-        nbytes = int(getattr(arr, "nbytes", 0) or 0)
+        # A decoded array reports ``nbytes``; a stack member's raw bytes (see ``_STACK_BYTES_KEY``) their length.
+        nbytes = int(getattr(arr, "nbytes", None) or (len(arr) if isinstance(arr, bytes) else 0))
         # An array bigger than the whole budget can never fit; don't thrash on it.
         if nbytes > self._max_bytes:
             return
@@ -245,6 +248,10 @@ class _DecodedArrayCache:
                 freed += nb
         if freed:
             note_pressure("decoded-pixel cache", freed, wanted)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._store)
 
     def invalidate(self) -> int:
         """Drop every decoded array; return the bytes they held."""
@@ -281,19 +288,69 @@ def _source_mtime_ns(ref: ImgRef) -> int:
         return 0
 
 
-def open_imgref_as_array(ref: ImgRef, greyscale: bool = False) -> np.ndarray | None:
+#: Tag of a cache key that holds a stack member's raw bytes rather than a decoded frame. Measured (tracker M1):
+#: one plane of a stored 11 x 2048 x 2048 member costs 100-240 ms through the archive and about 100 ms from the
+#: member's bytes in memory, and 4-5 times that if the member is deflated, so stepping through planes re-reads the
+#: member once and decodes a page after that. The bytes share the decoded cache's one budget (the pixel share of
+#: ``memory_budget``), are evicted by the same LRU, and are dropped by the same invalidation; a decoded stack is
+#: never cached, only the bytes and the frames read from them.
+_STACK_BYTES_KEY = "stack-bytes"
+
+
+def _is_tiff_name(ref: ImgRef) -> bool:
+    return ref.name.lower().endswith((".tif", ".tiff"))
+
+
+def _is_stack_bytes(data: bytes) -> bool:
+    """Whether ``data`` is a TIFF of more than one plane (a page count, no pixels decoded)."""
+    from pipeline.zstack import page_count
+
+    try:
+        return page_count(data) > 1
+    except (ValueError, OSError) as exc:
+        _logger.debug("page count of a member failed (%s); its bytes are not cached", exc)
+        return False
+
+
+def _member_reader(ref: ImgRef, mtime: int, *, cache: bool):
+    """``read_member_bytes`` for ``ref`` that keeps the bytes of a stack member (and only of one) in the cache."""
+    if not cache or ref.zip_path is None or not ref.zip_member or not _is_tiff_name(ref):
+        return read_member_bytes
+    key = (_STACK_BYTES_KEY, ref.full_path_str, mtime)
+
+    def _read(zip_path, member):
+        hit = _DECODE_CACHE.get(key)
+        if hit is not None:
+            return hit
+        data = read_member_bytes(zip_path, member)
+        if data and _is_stack_bytes(data):
+            _DECODE_CACHE.put(key, data)
+        return data
+
+    return _read
+
+
+def open_imgref_as_array(ref: ImgRef, greyscale: bool = False, z: ZRead | None = None, *,
+                         cache: bool = True) -> np.ndarray | None:
     """Load an image as a numpy array at full native bit depth (memoized).
 
     Decoded arrays are cached in a bounded LRU keyed by the *resolved* image
     identity — all token normalization (``_match_image_ref``) happens upstream, so
     keying on the concrete ref avoids the ``"1.0"`` vs ``"1"`` pitfalls. A returned
-    array is shared by reference; **treat it as read-only** (see ``_DecodedArrayCache``)."""
+    array is shared by reference; **treat it as read-only** (see ``_DecodedArrayCache``).
+
+    ``z`` says which plane of a stack to decode, or a ``max`` / ``mean`` over its planes (``None``: page 0, and
+    a one-page member ignores it). It is part of the cache key, so two views of one member never share an
+    entry. ``cache=False`` serves a hit but stores nothing (a decoded frame, or a stack member's bytes): the
+    nanowell tile readers hold their own stores and must not evict Review's frames."""
     if ref is None:
         return None
     key = None
+    mtime = 0
     fps = ref.full_path_str
     if fps and fps != "unknown":
-        key = (fps, bool(greyscale), _source_mtime_ns(ref))
+        mtime = _source_mtime_ns(ref)
+        key = (fps, bool(greyscale), mtime, z)
         hit = _DECODE_CACHE.get(key)
         if hit is not None:
             return hit
@@ -307,12 +364,30 @@ def open_imgref_as_array(ref: ImgRef, greyscale: bool = False) -> np.ndarray | N
         pil_image_module=_PILImage if _PIL_AVAILABLE else None,
         np_module=_np,
         io_module=io,
-        read_member_bytes_fn=read_member_bytes,
+        read_member_bytes_fn=_member_reader(ref, mtime, cache=cache and key is not None),
         logger=_logger,
+        z=z,
     )
-    if key is not None and arr is not None:
+    if cache and key is not None and arr is not None:
         _DECODE_CACHE.put(key, arr)
     return arr
+
+
+def imgref_page_count(ref: ImgRef | None) -> int:
+    """How many planes ``ref``'s member holds, decoding no pixel: 1 for a 2-D or colour image, a PNG, a missing file."""
+    if ref is None or not _is_tiff_name(ref):
+        return 1
+    from pipeline.zstack import page_count
+
+    try:
+        if ref.disk_path is not None:
+            return page_count(str(ref.disk_path))
+        read = _member_reader(ref, _source_mtime_ns(ref), cache=True)
+        data = read(ref.zip_path, ref.zip_member) if ref.zip_path and ref.zip_member else None
+        return page_count(data) if data else 1
+    except (ValueError, OSError) as exc:
+        _logger.warning("Could not count the planes of %s: %s", ref.name, exc)
+        return 1
 
 
 def _default_fov_tp_extractor(stem: str) -> tuple[str, str]:

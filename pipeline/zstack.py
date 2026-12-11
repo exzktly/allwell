@@ -166,7 +166,7 @@ class ZSpec:
                 f"Plane {plane_number(self.plane_index)} is not among the planes asked for "
                 f"(plane numbers {', '.join(str(plane_number(i)) for i in chosen)})."
             )
-        return chosen
+        return [self.plane_index] if self.plane_index is not None else chosen
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -320,6 +320,11 @@ def page_count(source) -> int:
 def read_stack(source) -> np.ndarray:
     """Every plane of ``source``: ``ZYX``, or ``YX`` for a 2-D member. A colour image is refused, never read as a stack."""
     if isinstance(source, np.ndarray):
+        if source.ndim not in (2, 3):
+            raise ValueError(
+                f"An array of {source.ndim} dimensions (shape {source.shape}) cannot be read as one plane or one stack; "
+                "a stack is ZYX."
+            )
         kind, arr = colour_or_stack(source)
         if kind == "colour":
             raise ColourImageError(
@@ -422,7 +427,10 @@ def best_focus_index(stack, planes: Sequence[int]) -> int:
     if len(planes) == 0:
         raise ValueError("No planes to choose a best focus from.")
     best_index, best_score = None, None
+    depth = _depth_of(stack)
     for i in sorted(planes):
+        if not 0 <= i < depth:
+            raise ValueError(_not_in_stack(i, depth))
         p = _plane_of(stack, i).astype(np.float64)
         var = float(p.var())
         score = 0.0

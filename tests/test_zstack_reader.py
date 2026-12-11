@@ -313,3 +313,27 @@ def test_read_stack_of_an_array_applies_the_colour_rule():
     assert np.array_equal(zstack.read_stack(st), st)
     plane = st[0]
     assert np.array_equal(zstack.read_stack(plane), plane)
+
+
+def test_read_stack_of_a_four_dimensional_array_is_refused_not_cut():
+    h = np.zeros((2, 5, H, W), np.uint16)
+    h[1] = 7
+    with pytest.raises(ValueError, match=r"4 dimensions \(shape \(2, 5, 24, 32\)\)"):
+        zstack.read_stack(h)
+    with pytest.raises(ValueError, match="1 dimensions"):
+        zstack.read_stack(np.zeros(5))
+
+
+def test_best_focus_index_refuses_planes_outside_the_stack():
+    st = _stack(4)
+    with pytest.raises(ValueError, match=r"^Plane index -1 is not in this stack \(4 planes\)\.$"):
+        zstack.best_focus_index(st, [-1])
+    with pytest.raises(ValueError, match=r"^Plane 5 is not in this stack \(4 planes\)\.$"):
+        zstack.best_focus_index(st, [0, 4])
+
+
+def test_planes_of_the_plane_handling_is_that_plane_and_best_focus_keeps_the_range():
+    assert ZSpec("plane", plane_index=4, range_index=(2, 6), step_every=2).planes(11) == [4]
+    assert ZSpec("plane", plane_index=3).planes(11) == [3]
+    assert ZSpec("best_focus", range_index=(2, 6), step_every=2).planes(11) == [2, 4, 6]
+    assert ZSpec("max").planes(3) == [0, 1, 2]

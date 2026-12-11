@@ -23856,6 +23856,10 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   stack (11 planes)." in plane *numbers*, never clips: clipping would measure a different
   set of planes from the one asked for. Indices are 0-based everywhere code and records
   look (`plane_number` / `plane_index` convert); numbers are what a person reads.
+  `planes()` returns the range and stride's indices for every handling except `plane`, which
+  returns just `[plane_index]` (what the run records as the planes measured). A `plane_index`
+  the range and stride do not select is refused with "Plane N is not among the planes asked
+  for", and `reduce_stack` refuses a best-focus index outside `planes()` the same way.
 - `open_stack(source)` opens a path, an open file or bytes with `tifffile.TiffFile` and
   decides plane, colour or stack from the series axes and the first page's photometric
   interpretation without decoding a pixel. `page_count`, `read_plane` (one page decoded
@@ -23864,7 +23868,9 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   `photometric='minisblack'`; it is refused with "Cannot tell a 3-plane stack from a color
   image. Re-convert this dataset." A stack with a `Z` and a `C` axis is refused with
   "Split the channels into separate files." `read_stack` never returns a colour image as a
-  stack (`ColourImageError`).
+  stack (`ColourImageError`), and applies the same rule to an array it is handed; an array of other
+  than two or three dimensions is refused, never cut to its first index. `best_focus_index`
+  refuses a plane outside the stack with the same messages.
 - `reduce_stack(stack, spec, *, focus_index=None)` gives one `YX` image: `max` (dtype kept)
   and `mean` (float32, accumulated in float64) over `spec.planes(depth)` one plane at a
   time, so a source is never held whole; `plane`; `best_focus`, which returns the plane the

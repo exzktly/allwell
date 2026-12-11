@@ -488,9 +488,10 @@ def best_focus_index(stack, planes: Sequence[int]) -> int:
     targets: the minimum setup is a 10x objective on a 6.25 um camera pixel, 0.625 um per image
     pixel, so a nucleus of 10 um or more spans about 16 px or more.
 
-    **Phase and brightfield channels use this same score**, through this same code path. It has been
-    measured on fluorescence and on synthetic stacks only: no public phase-contrast Z stack with a known
-    focus plane exists, so it is untested on real phase contrast.
+    **Phase and brightfield channels use this same score**, through this same code path. Its comparison
+    ran on real stained-brightfield stacks (BBBC034, CCCID) as well as fluorescence and synthetic stacks,
+    but no real phase-contrast stack was tested: no public phase-contrast Z stack with a known focus
+    plane was found.
 
     Computed in float; a plane with zero variance scores 0; ties go to the lowest index.
     """

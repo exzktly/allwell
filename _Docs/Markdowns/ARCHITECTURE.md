@@ -24492,11 +24492,17 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   6.25 um camera pixel is 0.625 um per image pixel, so a nucleus of 10 um or more spans about 16 px
   or more. `tests/test_zstack_public_data.py` holds the CHO measurement. **Phase and brightfield
   channels are scored by this same function through the same code path** (`pipeline/io.py`'s
-  `phase` argument decides only that such a channel takes its own best-focus plane, never how the
-  plane is scored). The score has been measured on fluorescence and on synthetic stacks only;
-  no public phase-contrast Z stack with a known focus plane exists, so it is untested on real
-  phase contrast. `tests/test_zstack_best_focus_dim_plane.py` holds a brightfield-shaped stack on
-  which gradient energy over mean squared picks a dim plane and this score picks the sharp one.
+  `phase` argument decides that such a channel takes its own best-focus plane under a projection
+  and that a blank's phase channel is scored rather than given the middle plane, never how a plane
+  is scored). The comparison behind this choice ran on real brightfield as well as fluorescence and
+  synthetic stacks: BBBC034, a thick brightfield colony (truth taken as the plane of largest
+  nuclear-mask area, a proxy), where this score was 3.0 planes off the truth on average against 3.4
+  for guessing the middle plane; and CCCID, 1,159 stained-brightfield stacks (truth the
+  vendor-centred plane, good to about 1 plane), where it was 1.53 planes off. No real
+  phase-contrast stack was tested: no public phase-contrast Z stack with a known focus plane was
+  found. `tests/test_zstack_best_focus_dim_plane.py` holds a seven-plane stack on which raw
+  gradient energy, LoG variance alone, plain variance, gradient energy over variance and this
+  score each pick a different plane, and the loader's phase read must equal this score's pick.
   `field_quality.edge_focus` is not reused: it needs a nucleus mask and best
   focus is chosen before segmentation.
 - `write_stack(path_or_buffer, stack, *, z_step_um)` writes a `ZYX` multi-page TIFF with

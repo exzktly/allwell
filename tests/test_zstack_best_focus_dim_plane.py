@@ -95,19 +95,57 @@ def test_phase_and_brightfield_use_the_fluorescence_score():
     assert zstack.best_focus_index(stack, ALL) == 2
 
 
+def _scored_apart_stack() -> np.ndarray:
+    """Seven planes of one pattern, sharpest on plane 1 (blur 0.8 px, growing 1.5 px a plane away), each plane given
+    its own gain, offset and noise so that the rival scores disagree with one another and with the middle plane (3)."""
+    cells = _stack()[0] - 5
+    cells = cells / cells.max()
+    gains = [168, 88, 8, 101, 148, 102, 18]
+    noises = [4.0, 2.8, 1.0, 5.0, 8.6, 7.8, 6.8]
+    offsets = [254, 198, 67, 241, 110, 267, 98]
+    noise = np.random.default_rng(11).normal(0.0, 1.0, (7, 128, 128))
+    return np.array([g * ndimage.gaussian_filter(cells, 0.8 + 1.5 * abs(k - 1)) + o + n * noise[k]
+                     for k, (g, n, o) in enumerate(zip(gains, noises, offsets))]).astype(np.float32)
+
+
+def _winners(stack) -> dict[str, int]:
+    def gradient(p):
+        return _grad(p)
+
+    scores = {
+        "LoG variance / variance": lambda p: ndimage.gaussian_laplace(p, 3.0).var() / p.var(),
+        "raw gradient energy": gradient,
+        "LoG variance alone": lambda p: ndimage.gaussian_laplace(p, 3.0).var(),
+        "plain variance": lambda p: p.var(),
+        "gradient energy / variance": lambda p: gradient(p) / p.var(),
+    }
+    return {name: _winner(stack, f) for name, f in scores.items()}
+
+
 def test_the_loader_scores_a_phase_channel_with_the_same_score_as_a_fluorescence_one(tmp_path):
-    """``load_2d_reduced(phase=True)`` takes the plane the one score picks, under max and best_focus alike; the
-    earlier phase score would have taken plane 4 on this stack."""
+    """``load_2d_reduced(phase=True)`` takes exactly the plane ``best_focus_index`` picks, under max, mean and
+    best_focus, and that is the plane the fluorescence path picks.
+
+    On the stack of ``_scored_apart_stack`` each score picks its own plane, none of them the middle plane 3:
+    LoG variance / variance 1 (the sharp plane), raw gradient energy 4, LoG variance alone 0, plain variance 0,
+    gradient energy / variance 6. Scoring phase with any of the other four therefore returns another plane."""
     import tifffile
 
     from pipeline.io import load_2d_reduced
     from pipeline.zstack import ZSpec
 
+    stack = _scored_apart_stack()
+    assert _winners(stack) == {"LoG variance / variance": 1, "raw gradient energy": 4, "LoG variance alone": 0,
+                               "plain variance": 0, "gradient energy / variance": 6}
+    planes = list(range(7))
+    expected = zstack.best_focus_index(stack, planes)
+    assert expected == 1
     path = tmp_path / "bf.tif"
-    tifffile.imwrite(str(path), _brightfield_stack().astype(np.float32), photometric="minisblack")
-    for handling in ("max", "best_focus"):
-        assert load_2d_reduced(path, ZSpec(handling=handling), phase=True).plane_index == 2, handling
-    assert load_2d_reduced(path, ZSpec(handling="best_focus")).plane_index == 2
+    tifffile.imwrite(str(path), stack, photometric="minisblack")
+    fluorescence = load_2d_reduced(path, ZSpec(handling="best_focus")).plane_index
+    assert fluorescence == expected
+    for handling in ("max", "mean", "best_focus"):
+        assert load_2d_reduced(path, ZSpec(handling=handling), phase=True).plane_index == expected, handling
 
 
 def test_a_pedestal_on_the_sharpest_plane_alone_does_not_change_the_choice():

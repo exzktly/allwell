@@ -209,7 +209,7 @@ def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bo
     The first three are ``None`` when the record is absent or unreadable; *unreadable* is set only for a record that
     is there and could not be read.
     """
-    from util.acquisition_record import read_record
+    from util.acquisition_record import dataset_z, read_record
 
     dataset = input_dir.parent if input_dir.name.lower() == "in" else input_dir
     try:
@@ -219,7 +219,9 @@ def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bo
         return None, None, None, True
     if not record:
         return None, None, None, False
-    planes, step, imported = record.get("z_planes"), record.get("z_step_um"), record.get("z_import")
+    # Per timepoint in the record, so the dataset-level reading is the one that agrees across them.
+    z = dataset_z(record)
+    planes, step, imported = z["z_planes"], z["z_step_um"], z["z_import"]
     return (planes if isinstance(planes, int) and not isinstance(planes, bool) and planes >= 1 else None,
             float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0 else None,
             imported if imported in ("kept", "max_projection") else None, False)

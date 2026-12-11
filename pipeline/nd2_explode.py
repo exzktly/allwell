@@ -395,12 +395,12 @@ def explode_nd2(
         f"{write_total:.1f}s summed across {n_workers} worker(s)).\n"
     )
     _publish_record(nd2_path, out_in_dir, layout, well_map, exp_tok, tp_plan, _log, written=result.wells,
-                    earlier=earlier)
+                    earlier=earlier, z_import=resolve_z_import(z_import, layout.size_z))
     return result
 
 
 def _publish_record(nd2_path: Path, out_in_dir: Path, layout: Nd2Layout, well_map: WellMap, exp_tok: str,
-                    tp_plan, log_fn, *, written=(), earlier=()) -> None:
+                    tp_plan, log_fn, *, written=(), earlier=(), z_import: "str | None" = None) -> None:
     """Write ``in/acquisition.json`` from the position loop's stage points and the calibration (tracker I5).
 
     A tile's position is its stage position's loop point, the same at every timepoint: an ND2 position
@@ -411,11 +411,13 @@ def _publish_record(nd2_path: Path, out_in_dir: Path, layout: Nd2Layout, well_ma
 
     stages, pixel, z_step = read_stage_calibration(nd2_path)
     size = (layout.width, layout.height) if layout.width and layout.height else None
+    # A source of one plane has no Z to record, whatever the form asked for.
+    recorded_z = z_import if layout.size_z > 1 else None
 
     def locate(well_index: int, fov: int, _ti: int) -> TileSource:
         position = well_map.positions[well_index][fov]
         return TileSource(stages[position] if position < len(stages) else None, pixel, size,
-                          z_step, max(1, int(layout.size_z)))
+                          z_step, max(1, int(layout.size_z)), recorded_z)
 
     publish_record(out_in_dir, nd2_path.name, {label: i for i, label in enumerate(well_map.wells)},
                    experiment=exp_tok, channels=layout.channel_names, fovs=well_map.fovs_per_well,

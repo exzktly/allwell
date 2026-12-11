@@ -41,7 +41,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -1645,12 +1645,14 @@ def explode_ome_tiff(
         f"summed across {n_workers} worker(s)).\n"
     )
     _publish_record(ome_path, out_in_dir, layout, well_labels, exp_tok, fovs, tp_plan,
-                    (n_positions, n_timepoints, frame_order), _log, written=result.wells, earlier=earlier)
+                    (n_positions, n_timepoints, frame_order), _log, written=result.wells, earlier=earlier,
+                    z_import=resolve_z_import(z_import, deepest) if deepest > 1 else None)
     return result
 
 
 def _publish_record(ome_path: Path, out_in_dir: Path, layout: OmeLayout, well_labels, exp_tok: str,
-                    fovs: int, tp_plan, frames, log_fn, *, written=(), earlier=()) -> None:
+                    fovs: int, tp_plan, frames, log_fn, *, written=(), earlier=(),
+                    z_import: "str | None" = None) -> None:
     """Write ``in/acquisition.json`` from the OME-XML's stage positions and calibration (tracker I5).
 
     A multi-image file's tile is ``(Image pos, TheT ti)``; a single-image file's is frame
@@ -1676,8 +1678,11 @@ def _publish_record(ome_path: Path, out_in_dir: Path, layout: OmeLayout, well_la
     def locate(well_index: int, fov: int, ti: int):
         pos = well_index * fovs + fov
         if layout.single_image:
-            return tile_source(sources, 0, _frame_index(pos, ti, n_positions, n_timepoints, frame_order))
-        return tile_source(sources, pos, ti)
+            source = tile_source(sources, 0, _frame_index(pos, ti, n_positions, n_timepoints, frame_order))
+        else:
+            source = tile_source(sources, pos, ti)
+        # The choice is the conversion's, the same for every tile; a source with no stack records none.
+        return replace(source, z_import=z_import)
 
     publish_record(out_in_dir, ome_path.name, {label: i for i, label in enumerate(well_labels)},
                    experiment=exp_tok, channels=layout.channel_names, fovs=fovs, tp_plan=tp_plan,

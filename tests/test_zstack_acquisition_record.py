@@ -140,11 +140,12 @@ def test_the_written_czi_record_carries_z(tmp_path):
     assert (meta["z_step_um"], meta["z_planes"]) == (pytest.approx(0.5), 3)
 
 
-def test_a_czi_with_channels_of_different_depth_records_no_depth(tmp_path):
+def test_a_czi_with_channels_of_different_depth_records_the_deepest(tmp_path):
     source = _czi_stack_source(tmp_path, [3, 2], "5e-7")
     explode_czi(source, tmp_path / "out" / "in", workers=1)
     meta = next(iter(read_record_file(tmp_path / "out" / "in" / "acquisition.json")["timepoints"].values()))
-    assert meta["z_planes"] is None
+    assert meta["z_planes"] == 3
+    assert meta["z_planes_by_channel"] == {"c0": 3, "c1": 2}
     assert meta["z_step_um"] == pytest.approx(0.5)
 
 

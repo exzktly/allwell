@@ -152,7 +152,8 @@ GAP_RECORD = "INCOMPLETE_WELLS.txt"
 
 def write_gap_record(dest: Path | str, missing: dict,
                      converted: "list[str] | None" = None,
-                     notes: "dict[str, list[str]] | None" = None) -> None:
+                     notes: "dict[str, list[str]] | None" = None,
+                     unreadable: "dict[str, int] | None" = None) -> None:
     """Record which wells came out short, keeping what earlier runs recorded.
 
     *converted* names the wells **this** run wrote. Their entries are replaced
@@ -168,6 +169,11 @@ def write_gap_record(dest: Path | str, missing: dict,
     section of their own after the counts and kept or replaced by well exactly
     as the counts are. :func:`read_gap_record` ignores that section.
 
+    *unreadable* is ``{well: how many of that well's missing images were skipped because their read
+    failed rather than because the source held no plane}``. It is written after the well's count and
+    kept or replaced by well exactly as the counts are, and it decides the file's first line: a header
+    that says "missing from the source" over images that were present and could not be read is false.
+
     Passing no *converted* list replaces the record outright, which is what a
     caller that converted the whole plate means.
 
@@ -178,10 +184,13 @@ def write_gap_record(dest: Path | str, missing: dict,
     path = Path(dest) / GAP_RECORD
     kept = read_gap_record(dest) if converted is not None else {}
     kept_notes = read_gap_notes(dest) if converted is not None else {}
+    kept_unreadable = read_gap_unreadable(dest) if converted is not None else {}
     for well in (converted or ()):
         kept.pop(well, None)
         kept_notes.pop(well, None)
+        kept_unreadable.pop(well, None)
     kept.update(missing)
+    kept_unreadable.update({well: n for well, n in (unreadable or {}).items() if n})
     kept_notes.update({well: list(lines) for well, lines in (notes or {}).items() if lines})
     if not kept and not kept_notes:
         with swallow(f"remove stale {GAP_RECORD}"):
@@ -190,14 +199,25 @@ def write_gap_record(dest: Path | str, missing: dict,
     missing = kept
     lines = []
     if missing:
+        lost = sum(missing.values())
+        unread = sum(min(kept_unreadable.get(well, 0), count) for well, count in missing.items())
+        if unread == 0:
+            first = "Some images were missing from the source and were skipped."
+        elif unread >= lost:
+            first = "Some images could not be read from the source and were skipped."
+        else:
+            first = "Some images were missing from the source and some could not be read; all were skipped."
         lines += [
-            "Some images were missing from the source and were skipped.",
+            first,
             "",
             "These wells are present in this dataset and are NOT complete.",
-            "Each line is a well and the number of images it should have had.",
+            "Each line is a well and the number of images it should have had"
+            + (", then how many of those could not be read." if unread else "."),
             "",
         ]
-        lines += [f"{well}\t{count}" for well, count in sorted(missing.items())]
+        lines += [f"{well}\t{count}" + (f"\t{min(kept_unreadable[well], count)} unreadable"
+                                         if kept_unreadable.get(well) else "")
+                  for well, count in sorted(missing.items())]
         lines.append("")
     if kept_notes:
         lines += [_NOTES_HEADER, ""]
@@ -223,8 +243,27 @@ def read_gap_record(dest: Path | str) -> dict:
             if line == _NOTES_HEADER:
                 break
             well, _, count = line.partition("\t")
+            count = count.partition("\t")[0]
             if count.strip().isdigit():
                 out[well.strip()] = int(count)
+    return out
+
+
+def read_gap_unreadable(dest: Path | str) -> dict:
+    """``{well: images skipped because their read failed}`` recorded for *dest*, or ``{}``."""
+    path = Path(dest) / GAP_RECORD
+    if not path.is_file():
+        return {}
+    out: dict = {}
+    with swallow(f"read {GAP_RECORD}"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line == _NOTES_HEADER:
+                break
+            well, _, rest = line.partition("\t")
+            _count, _, extra = rest.partition("\t")
+            number = extra.partition(" ")[0]
+            if number.isdigit() and extra.strip().endswith("unreadable"):
+                out[well.strip()] = int(number)
     return out
 
 
@@ -256,6 +295,21 @@ def read_done_marker(dest: Path | str) -> dict | None:
     except (OSError, ValueError):
         return None
     return loaded if isinstance(loaded, dict) else None
+
+
+def z_import_of(dest: Path | str) -> str | None:
+    """``"kept"`` when the completed conversion in *dest* kept Z stacks, else ``None``.
+
+    ``None`` does **not** mean "2-D": ``OMITTED_AT`` leaves ``z_import`` out of the done marker at
+    ``"max_projection"`` (so a folder an older app projected still resumes), so a projected folder reads
+    ``None`` here exactly as a flat one and a folder with no done marker do. The marker therefore cannot tell
+    a projection from a plate taken in one plane; the acquisition record (``dataset_z``) can, and is the
+    reader to use wherever the record exists. ``"max_projection"`` is returned only for a marker that was
+    written with the key by hand.
+    """
+    marker = read_done_marker(dest)
+    value = (marker or {}).get("z_import")
+    return value if value in ("kept", "max_projection") else None
 
 
 def read_run_marker(dest: Path | str, marker: str) -> dict | None:

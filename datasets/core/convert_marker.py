@@ -151,7 +151,8 @@ GAP_RECORD = "INCOMPLETE_WELLS.txt"
 
 
 def write_gap_record(dest: Path | str, missing: dict,
-                     converted: "list[str] | None" = None) -> None:
+                     converted: "list[str] | None" = None,
+                     notes: "dict[str, list[str]] | None" = None) -> None:
     """Record which wells came out short, keeping what earlier runs recorded.
 
     *converted* names the wells **this** run wrote. Their entries are replaced
@@ -162,6 +163,11 @@ def write_gap_record(dest: Path | str, missing: dict,
     then hold a short well and a record saying every well is whole, which is
     worse than having no record at all.
 
+    *notes* is ``{well: [line, ...]}``: what a converter can say about each
+    short or skipped member (which one, which planes, why), written in a
+    section of their own after the counts and kept or replaced by well exactly
+    as the counts are. :func:`read_gap_record` ignores that section.
+
     Passing no *converted* list replaces the record outright, which is what a
     caller that converted the whole plate means.
 
@@ -171,25 +177,39 @@ def write_gap_record(dest: Path | str, missing: dict,
     """
     path = Path(dest) / GAP_RECORD
     kept = read_gap_record(dest) if converted is not None else {}
+    kept_notes = read_gap_notes(dest) if converted is not None else {}
     for well in (converted or ()):
         kept.pop(well, None)
+        kept_notes.pop(well, None)
     kept.update(missing)
-    if not kept:
+    kept_notes.update({well: list(lines) for well, lines in (notes or {}).items() if lines})
+    if not kept and not kept_notes:
         with swallow(f"remove stale {GAP_RECORD}"):
             path.unlink(missing_ok=True)
         return
     missing = kept
-    lines = [
-        "Some images were missing from the source and were skipped.",
-        "",
-        "These wells are present in this dataset and are NOT complete.",
-        "Each line is a well and the number of images it should have had.",
-        "",
-    ]
-    lines += [f"{well}\t{count}" for well, count in sorted(missing.items())]
-    lines.append("")
+    lines = []
+    if missing:
+        lines += [
+            "Some images were missing from the source and were skipped.",
+            "",
+            "These wells are present in this dataset and are NOT complete.",
+            "Each line is a well and the number of images it should have had.",
+            "",
+        ]
+        lines += [f"{well}\t{count}" for well, count in sorted(missing.items())]
+        lines.append("")
+    if kept_notes:
+        lines += [_NOTES_HEADER, ""]
+        lines += [f"{well}\t{text}" for well, texts in sorted(kept_notes.items()) for text in texts]
+        lines.append("")
     with swallow(f"write {GAP_RECORD}"):
         path.write_text("\n".join(lines), encoding="utf-8")
+
+
+#: Opens the per-member section of the gap record (``write_gap_record``'s *notes*).
+_NOTES_HEADER = ("Members that were kept short or skipped, one per line: well, then channel, field, "
+                 "timepoint and what happened (planes are numbered from 1).")
 
 
 def read_gap_record(dest: Path | str) -> dict:
@@ -200,9 +220,29 @@ def read_gap_record(dest: Path | str) -> dict:
     out: dict = {}
     with swallow(f"read {GAP_RECORD}"):
         for line in path.read_text(encoding="utf-8").splitlines():
+            if line == _NOTES_HEADER:
+                break
             well, _, count = line.partition("\t")
             if count.strip().isdigit():
                 out[well.strip()] = int(count)
+    return out
+
+
+def read_gap_notes(dest: Path | str) -> dict:
+    """``{well: [line, ...]}`` of the per-member section recorded for *dest*, or ``{}``."""
+    path = Path(dest) / GAP_RECORD
+    if not path.is_file():
+        return {}
+    out: dict = {}
+    with swallow(f"read {GAP_RECORD}"):
+        in_notes = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line == _NOTES_HEADER:
+                in_notes = True
+                continue
+            well, _, text = line.partition("\t")
+            if in_notes and text:
+                out.setdefault(well.strip(), []).append(text)
     return out
 
 

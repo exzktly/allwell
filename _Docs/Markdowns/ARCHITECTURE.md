@@ -1917,7 +1917,8 @@ allwell/
 │   │                              Also the header-only peek the page paints from
 │   │                              before the plate has been read
 │   ├── czi_explode.py          ← the CZI's per-well explode — scenes/tiles → wells,
-│   │                              Z max-projected, one atomic archive per well
+│   │                              Z kept as one multi-page member (or max-projected),
+│   │                              one atomic archive per well
 │   ├── nd2_read.py             ← the Nikon ND2 adapter: a file's layout, its frame
 │   │                              times, and one 2-D plane at a time. Reads through
 │   │                              the third-party `nd2` package, imported lazily so
@@ -10993,6 +10994,47 @@ re-exports `pick_workers` from here for the four copy tools, which used to carry
 a third copy of those three lines under a comment saying it mirrored the first.
 
 ### 6.2a The CZI converter
+
+**A Z stack is kept by default.** `CziReader.read_stack(scene, tile, t, c)` returns the
+`(Z, Y, X)` array of the planes that coordinate *has*, in Z order, and `z_indices(...)` the
+original indices of those planes. The array is allocated once at the stack's size and each
+decoded plane is written into it, so peak memory is one stack; `read_projection` is the
+maximum of `read_stack`. `explode_czi`'s `z_import` picks the path through
+`pipeline.explode_common.resolve_z_import`: `"kept"` writes each image as one multi-page
+member through `encode_stack` with its plane indices in the metadata, `"max_projection"`
+writes the one projected plane (the bytes it always wrote), and an unset choice resolves to
+`"kept"` for a stacked source and stays unset for a 2-D one, which writes no `z_import` key
+into its markers. The page, the destination check and `datasets/czi_import/apply.py` all
+resolve through `czi_import_compute.resolved_params`, against the read of the source the page
+is on (the page resolves only while its scan key names the current source, and revalidates
+the destination field when a scan lands), so the marker holds what was done.
+
+Depth is a property of a *channel*: a fluorescent channel imaged as a stack beside a
+single-plane brightfield is an ordinary acquisition. `CziLayout.z_planes_by_channel` records
+each channel's deepest stack, and `ExplodeResult.z_planes_by_channel` is filled when they
+differ. A coordinate with one plane is written 2-D only when its channel's depth is 1; the
+lone remnant of a deeper channel is written as a stack of one with its plane index. A
+coordinate holding some planes but not `range(depth of its channel)` is a **short stack**
+(`CziLayout.short_stacks`): it is written with the planes it has and their original indices,
+never padded, counted per well in `ExplodeResult.z_short`, and named in the run log and the
+closing summary. It is not a missing image: `missing_images` still counts only coordinates
+with no plane at all, whether Z is kept or projected.
+
+Short and skipped members are recorded in the artifact, not only the log:
+`ExplodeResult.gap_notes` holds one line per member (`GFP, field 0, 0h: planes 1, 2, 4 of 4`,
+planes numbered from 1; or `...: skipped — <the reader's own sentence>`), and
+`apply.convert` writes them into `INCOMPLETE_WELLS.txt` in a section of their own after the
+per-well counts (`convert_marker.write_gap_record`'s `notes`, replaced per well like the
+counts). An image whose planes differ in shape or pixel type is skipped with that reason
+(`ExplodeResult.images_unreadable`) in either Z mode, and the closing summary then says some
+images "could not be read" instead of "had no data".
+
+In a split-scene set the Z depth of **each channel** joins the files' agreement check
+(`czi_set._disagreement`) unless the choice is `"max_projection"`: kept, files whose depths
+differ in any channel would put members of different depth under one filename schema (and a
+stack short against its own file's depth would never be counted short), so the set is refused
+with a sentence naming both files' per-channel depths and offering Max projection; projected,
+depth is collapsed away and the files join.
 
 
 **Acquisition-record primitive.** `util/acquisition_record.py` is stdlib-only and

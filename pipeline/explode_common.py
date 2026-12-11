@@ -92,9 +92,22 @@ class ExplodeResult:
     z_planes: int = 1
     #: ``{channel: planes}``, filled only when channels differ in depth (I3).
     z_planes_by_channel: dict = field(default_factory=dict)
+    #: ``{well: coordinates written with fewer planes than their own channel holds elsewhere}``,
+    #: for the wells that had any (I3). Such a stack is kept as it is, with the plane indices it
+    #: has, and never padded; it is carried here, beside ``images_missing``, so the run log and
+    #: the closing summary can say which wells hold a short stack.
+    z_short: dict = field(default_factory=dict)
+    #: ``{well: ["GFP, field 0, 0h: planes 1, 2, 4 of 4", ...]}``: one line per member that came
+    #: out short or was skipped, with the reason, planes numbered as a person reads them (CZI).
+    #: Recorded beside the dataset (``INCOMPLETE_WELLS.txt``) so the shortfall is in the artifact.
+    gap_notes: dict = field(default_factory=dict)
+    #: ``{well: images skipped for a reason other than the source holding no plane}``: a subset
+    #: of ``images_missing`` (CZI), kept so the summary does not call a failed read "no data".
+    images_unreadable: dict = field(default_factory=dict)
 
 
-def shortfall_summary(missing: dict) -> str:
+def shortfall_summary(missing: dict, *,
+                      reason: str = "had no data in the source and were skipped") -> str:
     """One line naming the wells a conversion could not fill, or ``""``.
 
     Wells and counts, which is the granularity asked for: enough to know which
@@ -112,7 +125,7 @@ def shortfall_summary(missing: dict) -> str:
     named = ", ".join(f"{well} ({count})"
                       for well, count in sorted(missing.items()))
     total = sum(missing.values())
-    return (f"{total} image(s) had no data in the source and were skipped, in "
+    return (f"{total} image(s) {reason}, in "
             f"{len(missing)} well(s): {named}. Those wells are in the dataset "
             f"and are not complete.")
 

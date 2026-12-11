@@ -734,14 +734,19 @@ def full_field(timepoints, **kwargs) -> dict:
     entry.update(
         status="tracked", reason=None, drift_not_estimated=[], tiling=None, n_cells=0, n_unlinked=0,
         n_two_parent_conflicts=0, n_cells_shifted_out=0, labels_digest="0123456789abcdef0123",
+        z_planes=1, plane_index_by_timepoint=None,
     )
     return entry
+
+
+#: ``provenance["z"]`` of a run with no Z handling.
+NO_Z = {"handling": None, "plane_index": None, "range_index": None, "step_every": 1, "phase_plane": False}
 
 
 def make_provenance(**overrides) -> dict:
     out = {
         "mode": "ilp", "model": "ctc", "drift_correction": True, "weights_hash": "abc123",
-        "trackastra_version": "0.5.3", "frame_interval_min": None, "nuclear_token": "DAPI",
+        "trackastra_version": "0.5.3", "frame_interval_min": None, "nuclear_token": "DAPI", "z": dict(NO_Z),
     }
     return {**out, **overrides}
 
@@ -911,10 +916,10 @@ def test_nothing_is_published_under_its_final_name_when_a_write_fails(tmp_path, 
 
 def test_a_newer_record_is_refused_by_name(tmp_path):
     path = tmp_path / "A01_record.json"
-    path.write_text(json.dumps({"format_version": 2, "well": "A01"}))
+    path.write_text(json.dumps({"format_version": 3, "well": "A01"}))
     with pytest.raises(tt.TrackFormatTooNew) as err:
         tt.read_record(path)
-    assert (err.value.found, err.value.supported) == (2, 1)
+    assert (err.value.found, err.value.supported) == (3, 2)
     assert not isinstance(err.value, tt.TrackFormatError)
 
 
@@ -1002,27 +1007,29 @@ def test_build_record_names_a_missing_key():
 def test_the_record_has_exactly_the_documented_keys():
     record = make_record(_FILE_FIELDS)
     assert set(record) == {"format_version", "well", "timepoints", "provenance", "parameters", "columns", "fields"}
-    assert record["format_version"] == 1 and record["well"] == "A01" and record["timepoints"] == WELL_TIMEPOINTS
+    assert record["format_version"] == 2 and record["well"] == "A01" and record["timepoints"] == WELL_TIMEPOINTS
     assert set(record["provenance"]) == {
         "mode", "model", "drift_correction", "weights_hash", "trackastra_version", "frame_interval_min",
-        "nuclear_token",
+        "nuclear_token", "z",
     }
     assert set(record["parameters"]) == {
         "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "filename_schema", "filename_sep",
     }
     assert set(record["fields"]["001"]) == {
         "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling",
-        "n_cells", "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest",
+        "n_cells", "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest", "z_planes",
+        "plane_index_by_timepoint",
     }
     assert record["columns"] == tt.describe_columns()
-    assert (tt.RECORD_FORMAT_VERSION, tt.TILE_MAX_CELLS, tt.TRACKS_DIR) == (1, 400, "tracks")
+    assert (tt.RECORD_FORMAT_VERSION, tt.TILE_MAX_CELLS, tt.TRACKS_DIR) == (2, 400, "tracks")
     assert tt.FIELD_STATUSES == ("tracked", "skipped", "failed")
 
 
 def test_an_untracked_field_has_every_key_and_the_stated_values():
     keys = {
         "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling", "n_cells",
-        "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest",
+        "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest", "z_planes",
+        "plane_index_by_timepoint",
     }
     for status in ("skipped", "failed"):
         entry = tt.untracked_field(status, "the weights are not on this host")
@@ -1030,6 +1037,7 @@ def test_an_untracked_field_has_every_key_and_the_stated_values():
             "status": status, "reason": "the weights are not on this host", "timepoints": [], "gaps": [],
             "shape_px": None, "drift": {}, "drift_not_estimated": [], "tiling": None, "n_cells": 0,
             "n_unlinked": 0, "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": None,
+            "z_planes": None, "plane_index_by_timepoint": None,
         }
         assert set(entry) == keys
         assert make_record({"001": entry})["fields"]["001"] == entry
@@ -1222,14 +1230,14 @@ def _current_record(**overrides):
     record = {
         "fields": {"001": {"status": "tracked", "labels_digest": "d" * 20}},
         "provenance": {"mode": "ilp", "model": "ctc", "weights_hash": "abc", "trackastra_version": "0.5.3",
-                       "drift_correction": True},
+                       "drift_correction": True, "z": dict(NO_Z)},
         "parameters": {"tile_max_cells": 400},
     }
     return {**record, **overrides}
 
 
 _CURRENT = dict(labels_digest="d" * 20, mode="ilp", model="ctc", weights_hash="abc", trackastra_version="0.5.3",
-                drift_correction=True, tile_max_cells=400)
+                drift_correction=True, tile_max_cells=400, z=NO_Z)
 
 
 # --- F2: node ids -----------------------------------------------------------------------------------------
@@ -1284,6 +1292,30 @@ def test_a_failed_or_skipped_field_is_never_current_here_either():
         record = _current_record(fields={"001": {**_current_record()["fields"]["001"], "status": status}})
         assert not tt.labels_match(record, "001", "d" * 20)
         assert not tt.field_is_current(record, "001", **_CURRENT)
+
+
+def test_a_record_without_the_z_key_is_refused_naming_it():
+    provenance = make_provenance()
+    del provenance["z"]
+    with pytest.raises(tt.TrackFormatError) as err:
+        make_record(_FILE_FIELDS, provenance=provenance)
+    assert "'z'" in str(err.value) and "provenance" in str(err.value)
+
+
+def test_a_format_1_record_still_reads_and_has_no_z(tmp_path):
+    """A record an earlier build wrote (no ``provenance["z"]``, no ``z_planes``) is read, not refused."""
+    tracks_dir, *_ = written(tmp_path)
+    path = tt.record_path(tracks_dir, "A01")
+    record = json.loads(path.read_text())
+    record["format_version"] = 1
+    del record["provenance"]["z"]
+    for entry in record["fields"].values():
+        del entry["z_planes"], entry["plane_index_by_timepoint"]
+    path.write_text(json.dumps(record))
+    read = tt.read_record(path)
+    assert read["format_version"] == 1
+    assert "z" not in read["provenance"]
+    assert all("z_planes" not in entry for entry in read["fields"].values())
 
 
 def test_a_record_with_a_null_provenance_value_matches_nothing():

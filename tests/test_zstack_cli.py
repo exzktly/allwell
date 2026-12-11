@@ -87,14 +87,17 @@ def test_planes_and_volume_are_refused_with_their_sentences():
     assert str(volume.value) == Z_VOLUME_NOT_BUILT
 
 
-def test_z_with_track_or_nanowell_is_refused():
-    with pytest.raises(Refused) as tracked:
-        _parsed("--z_handling", "max", "--track", "greedy")
-    assert str(tracked.value) == Z_NOT_YET_WITH
+def test_z_with_nanowell_is_refused():
     with pytest.raises(Refused) as nano:
         _parsed("--z_handling", "max", "--nanowell_format", "100um", "--phase_token", "BF")
-    assert str(nano.value) == Z_NOT_YET_WITH
-    # Neither refusal reaches a run that sets no handling.
+    assert str(nano.value) == Z_NOT_YET_WITH == "Z handling is not yet available with nanowell runs."
+    # The refusal does not reach a run that sets no handling.
+    assert _parsed("--nanowell_format", "100um", "--phase_token", "BF").z_handling is None
+
+
+def test_z_with_track_is_accepted():
+    args = _parsed("--z_handling", "plane", "--z_plane_index", "2", "--z_range_index", "1:3", "--track", "greedy")
+    assert (args.z_handling, args.z_plane_index, args.z_range_index, args.track) == ("plane", 2, "1:3", "greedy")
     assert _parsed("--track", "greedy").z_handling is None
 
 
@@ -122,5 +125,7 @@ def test_each_z_flag_changes_the_digest_alone():
 def test_settings_key_from_argv_applies_the_z_validation():
     assert settings_key_from_argv([*BASE, "--z_handling", "plane"]) is None
     assert settings_key_from_argv([*BASE, "--z_handling", "volume"]) is None
-    assert settings_key_from_argv([*BASE, "--z_handling", "max", "--track", "greedy"]) is None
+    assert settings_key_from_argv([*BASE, "--z_handling", "max", "--nanowell_format", "100um",
+                                   "--phase_token", "BF"]) is None
+    assert settings_key_from_argv([*BASE, "--z_handling", "max", "--track", "greedy"])
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--z_range_index", "8:2"]) is None

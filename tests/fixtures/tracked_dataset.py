@@ -402,7 +402,7 @@ def build_tracked_dataset(
                 "drift_not_estimated": [], "tiling": None,
                 "n_cells": len(cells), "n_unlinked": n_unlinked,
                 "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0,
-                "labels_digest": digests[fov],
+                "labels_digest": digests[fov], "z_planes": 1, "plane_index_by_timepoint": None,
             }
             for c in cells:
                 link_rows.append((fov, tokens[c.index], c.nucleus,
@@ -442,6 +442,8 @@ def build_tracked_dataset(
             provenance={
                 "mode": "greedy", "model": "fixture", "weights_hash": "0" * 20, "trackastra_version": "0",
                 "drift_correction": True, "frame_interval_min": 30, "nuclear_token": NUCLEAR_TOKEN,
+                "z": {"handling": None, "plane_index": None, "range_index": None, "step_every": 1,
+                      "phase_plane": False},
             },
             parameters={
                 "edge_margin_px": tt.EDGE_MARGIN_PX, "tile_max_cells": tt.TILE_MAX_CELLS,

@@ -328,7 +328,10 @@ def write_bundle(
         Path(in_zip), Path(out_zip), schema=schema, sep=sep, nuclear_token=nuclear_token
     )
     try:
-        stacks = tracking.read_field_stacks(Path(in_zip), Path(out_zip), frames, fov)
+        # The frames the step linked: under a Z handling it reduced each stack, and sending page 0 as the nuclear
+        # image would show the editor a frame the linker never saw. A format-1 record reads as no handling.
+        z_spec, phase = tracking.z_spec_from_record(record)
+        stacks = tracking.read_field_stacks(Path(in_zip), Path(out_zip), frames, fov, z_spec=z_spec, phase=phase)
     except tracking.FieldSkipped as err:
         raise BundleRefused(str(err)) from err
     edited, mask_op_ids = _effective_labels(

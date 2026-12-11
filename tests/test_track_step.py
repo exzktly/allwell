@@ -2157,6 +2157,7 @@ def test_the_record_holds_what_the_step_was_asked_and_what_it_found(tmp_path, mo
     assert record["provenance"] == {
         "mode": "ilp", "model": "ctc", "drift_correction": False, "weights_hash": "0123456789abcdef0123",
         "trackastra_version": "0.5.3", "frame_interval_min": 7.5, "nuclear_token": "DAPI",
+        "z": {"handling": None, "plane_index": None, "range_index": None, "step_every": 1, "phase_plane": False},
     }
     assert record["parameters"] == {
         "edge_margin_px": 15, "tile_max_cells": 400, "node_id_base": 1_000_000,
@@ -2308,7 +2309,8 @@ def _skipped_entry(fov: str, reason: str, digest: str) -> dict:
     return {
         "status": "skipped", "reason": reason, "timepoints": list(wf.FIELD_TIMEPOINTS[fov]), "gaps": [],
         "shape_px": None, "drift": {}, "drift_not_estimated": [], "tiling": None, "n_cells": 0, "n_unlinked": 0,
-        "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": digest,
+        "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": digest, "z_planes": None,
+        "plane_index_by_timepoint": None,
     }
 
 
@@ -2674,7 +2676,7 @@ def test_a_size_in_a_message_is_megabytes_below_a_gigabyte_and_gigabytes_above()
 def test_the_refusal_names_each_figure_in_the_unit_that_does_not_round_it_to_zero(tmp_path, monkeypatch, need, limit, sentence):
     in_zip, out_zip = wf.build_well(tmp_path / "well")
     frames = trk.list_well_frames(in_zip, out_zip, schema=wf.SCHEMA, sep="_", nuclear_token=wf.TOKEN)
-    monkeypatch.setattr(trk, "field_memory_bytes", lambda *a: need)
+    monkeypatch.setattr(trk, "field_memory_bytes", lambda *a, **kw: need)
     with pytest.raises(trk.FieldSkipped) as err:
         trk.read_field_stacks(in_zip, out_zip, frames, "1", max_bytes=limit)
     assert str(err.value) == sentence

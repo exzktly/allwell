@@ -2672,8 +2672,8 @@ def main() -> None:
                 f"or use --segmentation_method=cellpose_labelfree."
             )
     nanowell = nanowell_options_from_args(args, parser.error)
+    z_options_from_args(args, parser.error)                        # before the tracking call: it reads the Z request
     tracking = tracking_options_from_args(args, parser.error)      # after the nanowell call: it moves nuclear_token
-    z_options_from_args(args, parser.error)
     log.info("Schema   : %s  (sep=%r)", args.filename_schema, sep)
     check_acquisition_inputs(input_dir, args.filename_schema, sep)
 

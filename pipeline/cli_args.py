@@ -694,9 +694,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 #: The sentence for ``--z_handling volume`` until the volume path exists (a V row deletes it).
 Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
-#: The sentence for ``--z_handling`` with tracking or a nanowell run, whose readers do not reduce a stack yet
-#: (K0 and N1 each delete their half of the condition).
-Z_NOT_YET_WITH = "Z handling is not yet available with tracking or nanowell runs."
+#: The sentence for ``--z_handling`` with a nanowell run, whose readers do not reduce a stack yet (N1 deletes it).
+Z_NOT_YET_WITH = "Z handling is not yet available with nanowell runs."
 
 
 def z_options_from_args(args, error) -> None:
@@ -739,7 +738,7 @@ def z_options_from_args(args, error) -> None:
             error("--z_step_every must be 1 or more.")
         if args.z_step_every == 1:
             args.z_step_every = None
-    if args.track is not None or args.nanowell_format is not None:
+    if args.nanowell_format is not None:
         error(Z_NOT_YET_WITH)
 
 
@@ -749,7 +748,9 @@ def tracking_options_from_args(args, error) -> dict | None:
     Validated here, in the self-sufficient entry point, because a remote run arrives as argv. *error* is
     ``parser.error``. Call it after :func:`nanowell_options_from_args`: ``nuclear_token`` is the one the
     pipeline segments on by then (a nanowell run's phase channel takes that slot), and the schema and separator are
-    what ``write_pipeline_info`` is given. The values are plain and picklable, so they cross the worker pool.
+    what ``write_pipeline_info`` is given. Call it after :func:`z_options_from_args` too: ``"z"`` carries the Z
+    request exactly as that call left it on *args* (the range in its canonical ``"A:B"`` form, a stride of 1 as
+    ``None``). The values are plain and picklable, so they cross the worker pool.
     """
     if args.track is None:
         return None
@@ -765,7 +766,10 @@ def tracking_options_from_args(args, error) -> dict | None:
     return {"mode": str(args.track), "model": str(args.track_model), "drift": not args.track_no_drift,
             "interval_min": None if interval is None else float(interval), "python": str(args.track_python or ""),
             "nuclear_token": str(args.nuclear_token), "schema": str(args.filename_schema),
-            "sep": str(args.filename_sep)}
+            "sep": str(args.filename_sep),
+            "z": {"handling": args.z_handling, "plane_index": args.z_plane_index,
+                  "range_index": args.z_range_index, "step_every": args.z_step_every},
+            "phase_token": str(args.phase_token or "")}
 
 
 def _count_thresholds(args, error) -> dict:

@@ -25,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from pipeline.zstack import plane_number
 from util.aw_safe import swallow
 from util.csv_gz import csv_stem, glob_csvs
 from util.dir_scan import zip_files_in
@@ -572,6 +573,50 @@ COMPAT_KEYS = (
 )
 
 
+def z_measurement(info: dict) -> tuple:
+    """What a result was measured on in Z: the key two analysed datasets must share to be combined.
+
+    Derived from the sidecar's ``z`` block, not the block itself, and not added to :data:`COMPAT_KEYS`: the block
+    also holds what only narrows a measurement (the planes' range, the stride, the depth, the Z step), and two
+    plates measured on the max projection of planes 1 to 11 and of planes 1 to 9 are measured the same way. Those
+    differences are warned about where the datasets are joined, never refused here.
+
+    ``("none",)`` for a dataset with no ``z`` block, or one with no handling and no page-0 wells (a 2-D plate, or
+    one analysed before Z handling was recorded); ``("page0",)`` when any well was kept from a run that read the
+    first page of a stack; ``("max",)``, ``("mean",)`` or ``("best_focus",)``; ``("plane", plane_index)``, because
+    plane 3 and plane 4 are different measurements; ``("volume", volume_method)``.
+    """
+    block = info.get("z") if isinstance(info, dict) else None
+    if not isinstance(block, dict):
+        return ("none",)
+    if block.get("page0_wells"):
+        return ("page0",)
+    handling = block.get("handling")
+    if handling is None:
+        return ("none",)
+    if handling == "plane":
+        return ("plane", block.get("plane_index"))
+    if handling == "volume":
+        return ("volume", block.get("volume_method"))
+    return (str(handling),)
+
+
+def z_measurement_phrase(key: tuple) -> str:
+    """:func:`z_measurement`'s key in the words a person reads, with plane numbers (never indices)."""
+    kind = key[0]
+    if kind == "plane":
+        return "one plane" if key[1] is None else f"plane {plane_number(int(key[1]))}"
+    if kind == "volume":
+        return {"3d": "whole volume (3-D)", "linked": "whole volume (linked planes)"}.get(key[1], "whole volume")
+    return {
+        "none": "one plane per image",
+        "page0": "the first plane of each stack (earlier version)",
+        "max": "max projection",
+        "mean": "mean projection",
+        "best_focus": "best focus",
+    }.get(kind, str(kind).replace("_", " "))
+
+
 def check_compatible(info1: dict, info2: dict, *, error_cls: type[Exception]) -> None:
     """Raise *error_cls* if the two sidecars were not produced the same way.
 
@@ -589,6 +634,13 @@ def check_compatible(info1: dict, info2: dict, *, error_cls: type[Exception]) ->
         raise error_cls(
             "The two datasets were not analysed the same way, so their "
             "measurements can't be concatenated:\n" + "\n".join(diffs)
+        )
+    key1, key2 = z_measurement(info1), z_measurement(info2)
+    if key1 != key2:
+        raise error_cls(
+            "These datasets were measured differently: "
+            f"Dataset 1 on {z_measurement_phrase(key1)}, Dataset 2 on {z_measurement_phrase(key2)}. "
+            "Re-run one so they match."
         )
 
 

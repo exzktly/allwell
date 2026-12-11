@@ -64,7 +64,8 @@ from pipeline.completeness import (
     reduce_csv_state,
 )
 from pipeline.incremental_keys import fov_keys_from_member_names
-from util.acquisition_record import AcquisitionRecordError, read_record, validate_against_archives
+from pipeline.zstack import plane_number
+from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, validate_against_archives
 from util.timepoint import parse_hours, sort_key as tp_sort_key
 from util.aw_safe import swallow
 from util.csv_gz import GZ_READ_ERRORS, csv_stem, glob_csvs, open_csv_text
@@ -81,6 +82,8 @@ from datasets.core.dataset_paths import (
     schema_values_from_stems,
     split_stem_well,
     well_spelling_collisions,
+    z_measurement,
+    z_measurement_phrase,
 )
 
 _TIMEPOINT_HOURS_COLUMN = "timepoint_hours"
@@ -1150,7 +1153,7 @@ def build_report(
     findings = [*collision_findings, *csv_findings, *well_findings,
                 *availability_findings, *override_findings]
 
-    findings.extend(_acquisition_findings(paths.root, schema_fields, sep))
+    findings.extend(_acquisition_findings(paths.root, schema_fields, sep, info))
     findings.extend(Finding(*f) for f in nanowell_findings(paths, in_containers(paths), schema_fields, sep))
     findings.extend(Finding(*f) for f in track_findings(
         paths.out_dir, [w.well for w in well_reports], schema_fields, sep))
@@ -1172,14 +1175,64 @@ def build_report(
     )
 
 
-def _acquisition_findings(root, schema, sep):
+def _acquisition_findings(root, schema, sep, info=None):
     try:
         record = read_record(root)
         if record is None:
-            return []
+            return _z_record_findings(None, info)
         validation = validate_against_archives(root, record, schema=":".join(schema), sep=sep)
     except (AcquisitionRecordError, OSError) as error:
         return [Finding("error", "acquisition_invalid", str(error))]
     if validation.ok:
-        return [Finding("info", "acquisition_present", "Acquisition record matches input archives")]
-    return [Finding("error", "acquisition_mismatch", issue) for issue in validation.issues]
+        findings = [Finding("info", "acquisition_present", "Acquisition record matches input archives")]
+    else:
+        findings = [Finding("error", "acquisition_mismatch", issue) for issue in validation.issues]
+    return [*findings, *_z_record_findings(record, info)]
+
+
+def _planes_text(indices) -> str:
+    """Plane indices as the plane numbers a person reads: ``planes 1 to 11``, ``planes 3, 5, 7``, ``plane 4``."""
+    numbers = [plane_number(int(i)) for i in indices]
+    if len(numbers) == 1:
+        return f"plane {numbers[0]}"
+    if numbers == list(range(numbers[0], numbers[0] + len(numbers))):
+        return f"planes {numbers[0]} to {numbers[-1]}"
+    return "planes " + ", ".join(str(n) for n in numbers)
+
+
+def _plane_count(n: int) -> str:
+    return f"{n} plane" + ("" if n == 1 else "s")
+
+
+def _z_record_findings(record, info) -> list[Finding]:
+    """One ``info`` finding stating the Z record: what the import kept and what the analysis measured on.
+
+    It states what the dataset's own records say and reads no image: whether the archives agree with the record is
+    the disk probe's question, not this one's. Nothing is said for a dataset whose records say nothing about Z (a
+    two-dimensional plate, or one made before Z was recorded), because a plate with no Z record is not a plate with
+    a Z problem.
+    """
+    z = dataset_z(record) if record else {}
+    parts = []
+    if z.get("z_import") and z.get("z_planes"):
+        depth = int(z["z_planes"])
+        kept = "kept" if z["z_import"] == "kept" else "projected"
+        text = f"{_plane_count(depth)} {kept} at import"
+        by_channel = z.get("z_planes_by_channel")
+        if by_channel:
+            text += " (" + ", ".join(f"{name} {_plane_count(int(n))}" for name, n in by_channel.items()) + ")"
+        step = z.get("z_step_um")
+        if isinstance(step, (int, float)) and not isinstance(step, bool):
+            text += f", {step:g} µm apart"
+        parts.append(text)
+    block = (info or {}).get("z")
+    key = z_measurement(info or {})
+    if isinstance(block, dict) and key != ("none",):
+        text = f"measured on {z_measurement_phrase(key)}"
+        indices = block.get("plane_indices")
+        if key[0] in ("max", "mean", "best_focus") and isinstance(indices, list) and indices:
+            text += f" of {_planes_text(indices)}"
+        parts.append(text)
+    if not parts:
+        return []
+    return [Finding("info", "z_record", "Z: " + "; ".join(parts) + ".")]

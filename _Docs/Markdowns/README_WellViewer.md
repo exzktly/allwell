@@ -11296,7 +11296,7 @@ What it does to the data:
 
 It refuses (with an explanation on the dashboard headline) when the two datasets
 weren't analysed the same way (different filename schema, channel positions, or
-segmentation method), when a timepoint can't be read as a time, when the gap is
+segmentation method, or results measured with different Z handling: *These datasets were measured differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run one so they match.*), when a timepoint can't be read as a time, when the gap is
 empty or can't be read (a single-timepoint dataset 1 no longer needs an
 interval: enter the gap), when a raw dataset's filename pattern can't be read
 with confidence, or when a dataset stores its QC images as per-well folders
@@ -11751,6 +11751,11 @@ time.
    2's wells differently as the merge progresses — dataset 2's wells also
    carry a small "2" marker so the two are distinguishable even without
    relying on color.
+
+Two plates analysed with different settings are refused, and that includes the Z handling: a plate measured on the max projection
+cannot be merged with one measured on the mean projection, or on another plane. The message names both (*These datasets were measured
+differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run one so they match.*). Plates measured the same way over
+different plane ranges are not refused.
 
 When nothing needs remapping, the merge is a pure copy — nothing about a
 well's images, measurements, or filenames is rewritten. When wells are

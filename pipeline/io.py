@@ -124,11 +124,14 @@ def colour_or_stack(arr: np.ndarray, axes: str | None = None) -> tuple[str, np.n
         s_at = axes.index("S")
         if a.shape[s_at] > 4:
             raise ValueError("Cannot tell a 3-plane stack from a color image. Re-convert this dataset.")
-        if others:
+        if len(others) > 1:
             raise ValueError(_more_than_one_axis(axes))
-        keep = [i for i, ax in enumerate(axes) if ax in "YXS"]
+        # One other axis (a multi-page colour file): its first page, as before.
+        a = a[tuple(0 if i in others else slice(None) for i in range(a.ndim))]
+        left = [ax for i, ax in enumerate(axes) if i not in others]
+        keep = [i for i, ax in enumerate(left) if ax in "YXS"]
         a = a.reshape([a.shape[i] for i in keep])
-        return "colour", np.moveaxis(a, keep.index(s_at), -1)
+        return "colour", np.moveaxis(a, keep.index(left.index("S")), -1)
     if len(others) > 1:
         raise ValueError(_more_than_one_axis(axes))
     keep = [i for i, ax in enumerate(axes) if ax in "YX" or i in others]

@@ -22,8 +22,17 @@ def _stack(depth: int) -> np.ndarray:
     return np.stack([np.full((H, W), 100 * (k + 1), dtype=np.uint16) for k in range(depth)])
 
 
-def _write_stack(path, depth: int):
-    tifffile.imwrite(path, _stack(depth), photometric="minisblack", metadata={"axes": "ZYX"})
+def _write_stack(path, depth: int, kind: str = "ZYX"):
+    """A stack of ``depth`` pages in one of the axis spellings a real file carries."""
+    stack = _stack(depth)
+    if kind == "ZYX":
+        tifffile.imwrite(path, stack, photometric="minisblack", metadata={"axes": "ZYX"})
+    elif kind == "IYX":  # pages written one by one with no metadata
+        with tifffile.TiffWriter(path) as tw:
+            for page in stack:
+                tw.write(page, photometric="minisblack", metadata=None)
+    else:  # an ImageJ hyperstack whose pages are channels
+        tifffile.imwrite(path, stack, imagej=True, metadata={"axes": "CYX"})
     return path
 
 
@@ -41,17 +50,22 @@ def _decode(ref, greyscale=True):
     return D.open_imgref_as_array(ref, greyscale=greyscale)
 
 
+KINDS = ["ZYX", "IYX", "CYX"]
+
+
+@pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("depth", [2, 3, 4, 5, 11])
-def test_review_decodes_a_stack_to_the_measured_plane(tmp_path, depth):
-    p = _write_stack(tmp_path / "A01_GFP_A01_1_1.tif", depth)
+def test_review_decodes_a_stack_to_the_measured_plane(tmp_path, depth, kind):
+    p = _write_stack(tmp_path / "A01_GFP_A01_1_1.tif", depth, kind)
     out = _decode(D.ImgRef(disk_path=p))
     assert out.shape == (H, W)
     assert float(out.max()) == 100.0 and float(out.min()) == 100.0
 
 
+@pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("depth", [2, 3, 4, 5, 11])
-def test_review_and_pipeline_read_the_same_plane(tmp_path, depth):
-    p = _write_stack(tmp_path / "A01_GFP_A01_1_1.tif", depth)
+def test_review_and_pipeline_read_the_same_plane(tmp_path, depth, kind):
+    p = _write_stack(tmp_path / "A01_GFP_A01_1_1.tif", depth, kind)
     measured = load_2d_gray_with_ceiling(p)[0]
     assert float(measured.max()) == 100.0
     loose = _decode(D.ImgRef(disk_path=p))
@@ -113,3 +127,42 @@ def test_no_axes_keeps_todays_shape_rule():
     # (3, H, W) without axes is a stack on today's rule: page 0.
     stack = np.stack([plane, plane + 1, plane + 2])
     assert np.array_equal(first_2d_plane(stack), plane)
+
+
+def test_the_spellings_really_carry_the_axes_the_rule_reads(tmp_path):
+    for kind, axes in (("ZYX", "ZYX"), ("IYX", "IYX"), ("CYX", "CYX")):
+        p = _write_stack(tmp_path / f"{kind}.tif", 3, kind)
+        with tifffile.TiffFile(p) as t:
+            assert t.series[0].axes == axes
+
+
+def test_axes_that_do_not_match_the_array_are_refused():
+    with pytest.raises(ValueError, match="do not match its shape"):
+        colour_or_stack(np.zeros((3, H, W)), "YX")
+
+
+def _multipage_colour(path, differing: bool):
+    arr = np.full((2, H, W, 3), 50, dtype=np.uint8)
+    if differing:
+        arr[..., 1] = 90
+    tifffile.imwrite(path, arr, photometric="rgb")
+    with tifffile.TiffFile(path) as t:
+        assert t.series[0].axes == "QYXS"
+    return path
+
+
+def test_a_multipage_colour_file_keeps_its_first_page_as_colour(tmp_path):
+    grey = _multipage_colour(tmp_path / "g.tif", differing=False)
+    measured = load_2d_gray_with_ceiling(grey)[0]
+    assert measured.shape == (H, W) and float(measured.max()) == 50.0
+    assert _decode(D.ImgRef(disk_path=grey), greyscale=False).shape == (H, W, 3)
+    col = _multipage_colour(tmp_path / "c.tif", differing=True)
+    with pytest.raises(ColourImageError):
+        load_2d_gray_with_ceiling(col)
+    out = _decode(D.ImgRef(disk_path=col), greyscale=False)
+    assert out.shape == (H, W, 3) and [int(out[0, 0, c]) for c in range(3)] == [50, 90, 50]
+
+
+def test_a_colour_file_with_two_other_axes_is_still_refused():
+    with pytest.raises(ValueError, match="more than one axis besides Y and X"):
+        colour_or_stack(np.zeros((2, 2, H, W, 3)), "TZYXS")

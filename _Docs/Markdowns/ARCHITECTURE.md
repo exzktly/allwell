@@ -23806,11 +23806,15 @@ unreadable one), and the Otsu sampler's input-archive frame in
 (`pipeline.io.colour_or_stack(arr, axes=None)` → `("plane" | "colour" | "stack", array)`).
 Shape alone cannot tell a three-plane stack from a planar-RGB page — both are
 `(3, H, W)` — and `tifffile` itself writes a 3- or 4-plane array as one planar-RGB
-page unless `photometric='minisblack'` is passed, so every reader that has a file
-passes the first series' axes (`series[0].axes`): `S` among them is colour (moved
-last; an `S` longer than 4 raises "Cannot tell a 3-plane stack from a color image.
-Re-convert this dataset."), exactly one other axis longer than 1 (`Z`, `Q`, `I`,
-`T`) is a stack, and two raise a `ValueError` naming the axes. `first_2d_plane(arr,
+page unless `photometric='minisblack'` is passed, so the readers that decode a whole
+file (`load_2d_gray_with_ceiling`, Review's decoder) pass the first series' axes
+(`series[0].axes`); `pipeline/auto_threshold.py` still hands `first_2d_plane` an array
+and so keeps the shape rule. `S` among the axes is colour (moved last; an `S` longer
+than 4 raises "Cannot tell a 3-plane stack from a color image. Re-convert this
+dataset."; one other axis longer than 1 — a multi-page colour file — contributes its
+first page), exactly one other axis longer than 1 (`Z`, `Q`, `I`, `C`, `T`) is a
+stack, and two raise a `ValueError` naming the axes. Axes whose length differs from
+the array's dimensions raise too. `first_2d_plane(arr,
 name, *, axes=None)` takes the same keyword; without it the shape rule above is
 unchanged, for callers that hold only an array. `load_2d_gray_with_ceiling` reads
 through `tifffile.TiffFile` and passes the axes, so a planar-RGB page whose channels

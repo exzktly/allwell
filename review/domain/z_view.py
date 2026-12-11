@@ -120,3 +120,9 @@ def resolve(view: ZView, *, z_block: dict, field_record: dict | None, phase: boo
             raise ValueError(f"The dataset's z block says {handling} but records no plane_indices.")
         return ZRead(handling, planes=tuple(int(i) for i in planes))
     raise ValueError(f"Unknown Z handling {handling!r} in the dataset's z block.")
+
+
+def ragged_text(number: int, channel: str, depth: int) -> str:
+    """The placeholder a viewer draws in place of a frame when the shown channel has no plane *number* (1-based, the
+    number a person reads): ``(no plane 9 · GFP has 7)``. Channels of one dataset may hold different numbers of planes."""
+    return f"(no plane {number} · {channel} has {depth})"

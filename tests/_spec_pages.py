@@ -804,6 +804,9 @@ WALK_EXEMPT = {
                                                       "editor's own window, not a Review page, so no page walk "
                                                       "reaches it; tests/test_tracking_editor_header.py presses it "
                                                       "through the real editor and checks the Link tool advances",
+    "review.core.z_bar_view": "one choice spec (Show) on the Z bar, which sits under three single-frame viewers and is "
+                              "built with each, not by a page walk; tests/test_zstack_bar.py chooses each entry "
+                              "through the real bar and reads the shared view and the slider it leaves",
     "review.features.review_csv.controls": "two action specs and no value; "
                                            "tests/test_review_csv_controls_are_specs.py presses both",
     "review.features.saved_plots.controls": "one action spec (Clear all) and no value; "

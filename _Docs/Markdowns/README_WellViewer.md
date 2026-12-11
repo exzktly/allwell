@@ -3214,6 +3214,9 @@ What this means in use:
   answer until an edit that changes which cells count, so a field drawn again
   (another channel, a LUT or zoom change, a new fraction-on threshold) reads
   nothing.
+- **A multi-page image shows its first plane.** Until Z viewing exists, the
+  image viewers show a stack's first plane, the same plane the pipeline
+  measures, not an average of its planes.
 - **Live counts say when they cover part of the plate.** QC's "flagged" count,
   the crop's status line and Cell Gating's "Included for analysis" are
   recalculated on every edit, so they count the wells in memory; when those are

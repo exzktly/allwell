@@ -27,6 +27,7 @@ from collections.abc import Callable
 
 from core import debug_flags
 from core.safe import swallowed
+from pipeline.io import colour_or_stack
 from review.data.image_resolver import classify_filename_kind
 
 
@@ -351,11 +352,16 @@ def open_imgref_as_array(
             src = str(disk_path) if disk_path else (io_module.BytesIO(raw_bytes) if raw_bytes else None)
             if src is None:
                 return None
-            arr = tifffile_module.imread(src)
-            while arr.ndim > 3:
+            # Metadata first, shape second (pipeline.io.colour_or_stack): the
+            # series axes tell a planar-RGB page from a three-plane stack, which
+            # share the shape (3, H, W). A stack decodes to the plane the
+            # pipeline measures (page 0); a file with two extra axes is
+            # refused by the rule's ValueError, which lands in the handler below.
+            with tifffile_module.TiffFile(src) as tif:
+                series = tif.series[0]
+                kind, arr = colour_or_stack(series.asarray(), series.axes)
+            if kind == "stack":
                 arr = arr[0]
-            if arr.ndim == 3 and arr.shape[0] in (1, 3, 4):
-                arr = np_module.moveaxis(arr, 0, -1)
             if greyscale:
                 if arr.ndim == 3:
                     arr = arr.mean(axis=2)

@@ -227,11 +227,15 @@ def test_a_file_with_no_plane_number_is_not_guessed_into_a_stack(tmp_path):
     assert [len(v) for v in groups.values()] == [3]
 
 
-def test_two_files_naming_one_plane_keep_the_first_and_report_the_other():
+def test_two_files_naming_one_plane_stay_in_the_group_for_the_run_to_refuse():
     paths = [Path("exp_GFP_A01_f0_t0_z3.tif"), Path("exp_GFP_A01_f0_t0_z03.tif"), Path("exp_GFP_A01_f0_t0_z4.tif")]
     groups, left_out = ilc.plane_groups(paths, parse_schema(SCHEMA), SEP)
-    assert groups == {"exp_GFP_A01_f0_t0.tif": [Path("exp_GFP_A01_f0_t0_z03.tif"), Path("exp_GFP_A01_f0_t0_z4.tif")]}
-    assert left_out == [Path("exp_GFP_A01_f0_t0_z3.tif")]
+    assert left_out == []
+    assert sorted(p.name for p in groups["exp_GFP_A01_f0_t0.tif"]) == [
+        "exp_GFP_A01_f0_t0_z03.tif", "exp_GFP_A01_f0_t0_z3.tif", "exp_GFP_A01_f0_t0_z4.tif"]
+    assert ilc.plane_conflicts(groups, parse_schema(SCHEMA), SEP) == [
+        "exp_GFP_A01_f0_t0_z03.tif and exp_GFP_A01_f0_t0_z3.tif both hold plane 3 of exp_GFP_A01_f0_t0.tif. "
+        "Remove or rename one so that each plane appears once."]
 
 
 def test_zero_based_planes_get_indices_from_zero(tmp_path):
@@ -265,3 +269,172 @@ def test_the_page_shows_the_refusal_and_keeps_run_dark(qapp, tmp_path):
     page._on_readout_input_changed()
     assert "Multi-page TIFs: 11 planes each" in page._readout.text()
     assert page._run_btn.isEnabled()
+
+
+# ── refusals: nothing is written and nothing is deleted ──────────────────────────────────────────────────────────
+
+_DUPLICATE = ("exp_GFP_A01_f0_t0_z03.tif and exp_GFP_A01_f0_t0_z3.tif both hold plane 3 of exp_GFP_A01_f0_t0.tif. "
+              "Remove or rename one so that each plane appears once.")
+
+
+def _duplicated(folder: Path) -> list[Path]:
+    _write_planes(folder, wells=("A01", "B01"), channels=("GFP",), depth=4)
+    tifffile.imwrite(folder / "exp_GFP_A01_f0_t0_z03.tif", np.full((6, 8), 99, np.uint16))
+    return sorted(folder.glob("*.tif"))
+
+
+def test_a_duplicated_plane_is_refused_by_the_preview_and_the_new_destination_run(tmp_path):
+    _duplicated(tmp_path / "loose")
+    preview = ilc.scan_folder(tmp_path / "loose", filename_schema=SCHEMA, filename_sep=SEP)
+    assert preview.problem() == _DUPLICATE
+    with pytest.raises(ValueError) as caught:
+        il_apply.convert_to_new_destination(
+            tmp_path / "loose", tmp_path / "dest", filename_schema=SCHEMA, filename_sep=SEP)
+    assert str(caught.value) == _DUPLICATE
+    assert not list((tmp_path / "dest").rglob("*.zip"))
+
+
+def test_a_duplicated_plane_is_refused_in_place_before_anything_moves(tmp_path):
+    before = _duplicated(tmp_path / "loose")
+    with pytest.raises(ValueError) as caught:
+        il_apply.convert_in_place(tmp_path / "loose", filename_schema=SCHEMA, filename_sep=SEP, move_source_tifs=True)
+    assert str(caught.value) == _DUPLICATE
+    assert sorted((tmp_path / "loose").glob("*.tif")) == before
+    assert not list((tmp_path / "loose").rglob("*.zip"))
+
+
+def test_a_duplicated_plane_in_a_well_folder_is_refused_before_any_archive_is_written(tmp_path):
+    before = _duplicated(tmp_path / "loose")
+    for f in before:
+        well = tmp_path / "loose" / f.name.split("_")[2]
+        well.mkdir(exist_ok=True)
+        f.rename(well / f.name)
+    with pytest.raises(ValueError) as caught:
+        il_apply._zip_well_folders(tmp_path / "loose", filename_schema=SCHEMA, filename_sep=SEP)
+    assert str(caught.value) == _DUPLICATE
+    assert len(list((tmp_path / "loose").rglob("*.tif"))) == len(before)
+    assert not list((tmp_path / "loose").rglob("*.zip"))
+
+
+def test_a_run_refuses_a_multipage_file_outside_the_preview_sample_before_zipping_any_well(tmp_path):
+    folder = tmp_path / "loose"
+    folder.mkdir()
+    wells = [f"{row}{col:02d}" for row in "ABCD" for col in range(1, 11)]        # 40 wells, one plane each
+    for well in wells:
+        tifffile.imwrite(folder / f"exp_GFP_{well}_f0_t0_z1.tif", np.zeros((6, 8), np.uint16))
+    odd = folder / "exp_GFP_A02_f0_t0_z1.tif"                                      # second in sorted order
+    tifffile.imwrite(odd, np.zeros((3, 6, 8), np.uint16), photometric="minisblack")
+    # The page's capped sample does not reach it ...
+    assert ilc.scan_folder(folder, filename_schema=SCHEMA, filename_sep=SEP, probe_pages=True).multipage_files == 0
+    # ... and the run, which looks at every file, still refuses it before the first well is written.
+    sentence = ("exp_GFP_A02_f0_t0_z1.tif already holds 3 planes, and the schema names a z slot. "
+                "Remove z from the schema to keep these files as they are.")
+    with pytest.raises(ValueError) as caught:
+        il_apply.convert_to_new_destination(folder, tmp_path / "dest", filename_schema=SCHEMA, filename_sep=SEP)
+    assert str(caught.value) == sentence
+    assert not list((tmp_path / "dest").rglob("*.zip"))
+    with pytest.raises(ValueError) as caught:
+        il_apply.convert_in_place(folder, filename_schema=SCHEMA, filename_sep=SEP, move_source_tifs=True)
+    assert str(caught.value) == sentence
+    assert len(list(folder.glob("*.tif"))) == 40 and not list(folder.rglob("*.zip"))
+
+
+# ── the in-place run's safety, and the numbering of planes ──────────────────────────────────────────────────────
+
+def test_in_place_leaves_a_file_with_no_plane_number_on_disk_and_keeps_its_folder(tmp_path):
+    folder = tmp_path / "loose"
+    _write_planes(folder, wells=("A01",), channels=("GFP",), depth=3)
+    stray = folder / "exp_GFP_A01_f0_t0_zx.tif"
+    tifffile.imwrite(stray, np.zeros((6, 8), np.uint16))
+    lines: list[str] = []
+    il_apply.convert_in_place(folder, filename_schema=SCHEMA, filename_sep=SEP, move_source_tifs=True, log=lines.append)
+    assert (folder / "A01" / stray.name).exists()
+    assert not list((folder / "A01").glob("*_z[0-9]*.tif"))
+    assert _member(folder / "in" / "A01.zip", "exp_GFP_A01_f0_t0.tif").shape[0] == 3
+    assert any("1 file(s) have no plane number in the z position and were left as they are: "
+               "exp_GFP_A01_f0_t0_zx.tif" in ln for ln in lines)
+
+
+def _a_well_without_plane_zero(folder: Path):
+    """A01 numbers its planes from 0 (z0..z2); B01 lacks z0 (z1..z2): one run, numbered from 0."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for k in (0, 1, 2):
+        tifffile.imwrite(folder / f"exp_GFP_A01_f0_t0_z{k}.tif", np.full((6, 8), 10 + k, np.uint16))
+    for k in (1, 2):
+        tifffile.imwrite(folder / f"exp_GFP_B01_f0_t0_z{k}.tif", np.full((6, 8), 20 + k, np.uint16))
+
+
+def test_one_numbering_serves_the_whole_run_new_destination(tmp_path):
+    _a_well_without_plane_zero(tmp_path / "loose")
+    preview = ilc.scan_folder(tmp_path / "loose", filename_schema=SCHEMA, filename_sep=SEP)
+    assert preview.plane_base == 0 and "planes numbered from 0" in preview.summary()
+    summary = il_apply.convert_to_new_destination(
+        tmp_path / "loose", tmp_path / "dest", filename_schema=SCHEMA, filename_sep=SEP)
+    assert _read_indices(tmp_path / "dest" / "in" / "A01.zip", "exp_GFP_A01_f0_t0.tif") == [0, 1, 2]
+    assert _read_indices(tmp_path / "dest" / "in" / "B01.zip", "exp_GFP_B01_f0_t0.tif") == [1, 2]
+    assert "Planes numbered from 0." in summary
+
+
+def test_one_numbering_serves_the_whole_run_in_place(tmp_path):
+    _a_well_without_plane_zero(tmp_path / "loose")
+    summary = il_apply.convert_in_place(
+        tmp_path / "loose", filename_schema=SCHEMA, filename_sep=SEP, move_source_tifs=True)
+    assert _read_indices(tmp_path / "loose" / "in" / "A01.zip", "exp_GFP_A01_f0_t0.tif") == [0, 1, 2]
+    assert _read_indices(tmp_path / "loose" / "in" / "B01.zip", "exp_GFP_B01_f0_t0.tif") == [1, 2]
+    assert "Planes numbered from 0." in summary
+
+
+def test_the_in_place_summary_counts_short_stacks_and_names_the_numbering(tmp_path):
+    _write_planes(tmp_path / "loose", skip={("A01", "GFP", 4)})
+    summary = il_apply.convert_in_place(
+        tmp_path / "loose", filename_schema=SCHEMA, filename_sep=SEP, move_source_tifs=True)
+    assert ("1 stack(s) hold fewer Z-planes than the others of their channel; none was padded. "
+            "Planes numbered from 1. Archives follow experiment:channel:well:fov:timepoint "
+            "(the z slot is now inside each file).") in summary
+
+
+def test_a_resumed_run_keeps_the_numbering_of_the_wells_an_earlier_attempt_zipped(tmp_path):
+    """z0 exists only in A01, which an earlier attempt already zipped; B01 (z1, z2) must still be numbered from 0."""
+    folder = tmp_path / "loose"
+    for k in (0, 1, 2):
+        (folder / "A01").mkdir(parents=True, exist_ok=True)
+        tifffile.imwrite(folder / "A01" / f"exp_GFP_A01_f0_t0_z{k}.tif", np.full((6, 8), 10 + k, np.uint16))
+    il_apply._zip_well_folders(folder, filename_schema=SCHEMA, filename_sep=SEP)
+    assert (folder / "A01.zip").exists()
+    (folder / "B01").mkdir()
+    for k in (1, 2):
+        tifffile.imwrite(folder / "B01" / f"exp_GFP_B01_f0_t0_z{k}.tif", np.full((6, 8), 20 + k, np.uint16))
+    stats: dict = {}
+    il_apply._zip_well_folders(folder, filename_schema=SCHEMA, filename_sep=SEP, stats=stats)
+    assert stats["base"] == 0
+    assert _read_indices(folder / "B01.zip", "exp_GFP_B01_f0_t0.tif") == [1, 2]
+
+
+def test_a_resumed_run_refuses_a_plane_zero_the_earlier_wells_did_not_have(tmp_path):
+    folder = tmp_path / "loose"
+    (folder / "A01").mkdir(parents=True)
+    for k in (1, 2):
+        tifffile.imwrite(folder / "A01" / f"exp_GFP_A01_f0_t0_z{k}.tif", np.full((6, 8), k, np.uint16))
+    il_apply._zip_well_folders(folder, filename_schema=SCHEMA, filename_sep=SEP)
+    (folder / "B01").mkdir()
+    for k in (0, 1):
+        tifffile.imwrite(folder / "B01" / f"exp_GFP_B01_f0_t0_z{k}.tif", np.full((6, 8), k, np.uint16))
+    with pytest.raises(ValueError, match="already zipped number their planes from 1"):
+        il_apply._zip_well_folders(folder, filename_schema=SCHEMA, filename_sep=SEP)
+    assert len(list((folder / "B01").glob("*.tif"))) == 2 and not (folder / "B01.zip").exists()
+
+
+def test_channels_numbered_differently_are_refused_naming_them(tmp_path):
+    folder = tmp_path / "loose"
+    folder.mkdir()
+    for k in (0, 1):
+        tifffile.imwrite(folder / f"exp_GFP_A01_f0_t0_z{k}.tif", np.zeros((6, 8), np.uint16))
+    for k in (1, 2):
+        tifffile.imwrite(folder / f"exp_DAPI_A01_f0_t0_z{k}.tif", np.zeros((6, 8), np.uint16))
+    sentence = ("Channel GFP numbers its planes from 0 but DAPI from 1. "
+                "Rename the files so that one run numbers its planes one way.")
+    assert ilc.scan_folder(folder, filename_schema=SCHEMA, filename_sep=SEP).problem() == sentence
+    with pytest.raises(ValueError) as caught:
+        il_apply.convert_to_new_destination(folder, tmp_path / "dest", filename_schema=SCHEMA, filename_sep=SEP)
+    assert str(caught.value) == sentence
+    assert not list((tmp_path / "dest").rglob("*.zip"))

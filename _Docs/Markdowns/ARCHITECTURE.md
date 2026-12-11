@@ -22293,11 +22293,14 @@ Run, which otherwise stayed live and traded the result for a failure.
 **Stacking per-plane files.** A schema that names `z` makes the tool stack. `import_loose_compute.plane_groups`
 (`stack_groups` is its first half) groups a well's files by their name with the `z` slot and its separator removed
 and orders each group by the *number* in the `z` token (`z_number`: the first run of digits), so `z2` precedes `z10`.
-A file whose `z` slot is missing or holds no digit, and the later of two files naming one plane, belong to no stack:
-`_walk` sends the first kind to `unparsed_files` beside the files the schema did not match, and the executors leave
-both kinds where they are (an in-place run deletes only the files it archived, so the folder is kept holding them).
-`plane_base` is 0 when any file of the run names plane 0 and 1 otherwise, asked of every file of the run so no well is
-numbered one off from its neighbours; `plane_indices` are the 0-based originals, and `missing_planes` names, per
+A file whose `z` slot is missing or holds no digit belongs to no stack: `_walk` sends it to `unparsed_files` beside
+the files the schema did not match, and the executors leave it where it is (an in-place run deletes only the files it
+archived, so the folder is kept holding it). Two files naming one plane (`z3` and `z03`) both stay in their group and
+are refused (`plane_conflicts`): neither can be chosen. `plane_base` is 0 when any file of the run names plane 0 and 1 otherwise, asked of every file of the run so no well is
+numbered one off from its neighbours, shown in the preview and in both closing summaries (`Planes numbered from 0`), and
+recorded in each archive's comment (`_BASE_TAG`) so a resumed in-place run numbers the wells it still has to zip as the
+wells already zipped were (the indices inside a stack cannot say it: `z0` and `z1` are both index 0); channels of one run
+numbered from 0 and from 1 are refused (`base_conflict`), never shifted; `plane_indices` are the 0-based originals, and `missing_planes` names, per
 stack, the plane numbers its channel's other stacks have and it lacks (a channel's depth is the union of its stacks',
 because channels differ in depth on an ordinary acquisition). Both writers go through the same functions:
 `convert_to_new_destination` plans every well at once, and `_zip_well_folders(folder, filename_schema=…,
@@ -22319,7 +22322,10 @@ most `_MULTIPAGE_PROBE_CAP` files spread through the matched list (`page_count`,
 asks the disk about no file (`tests/test_import_loose_scan_cost.py`); `summary()` adds `11 Z-planes per image, stacked into
 one file each` and `Multi-page TIFs: 11 planes each`. Under a schema that names `z`, a multi-page file is a stack of
 stacks: `ImportPreview.problem()` carries the refusal sentence, the page shows it and `_can_run` holds Run dark, the
-worker fails with it, and both executors raise it when they meet such a file.
+worker fails with it, and both executors raise it. The executors check every file's page count, a duplicated plane and the
+channels' numbering (`_refuse_unstackable`) before anything is written, moved or deleted — `convert_in_place` before it
+runs the zipper, and `_zip_well_folders` again over the well folders — whereas the page's sample is capped because it
+reads headers on the GUI thread.
 
 Conversion progress is a per-well plate map
 (`dashboard.py::ImportLooseDashboard`, a `PlateProgress` subclass — see the

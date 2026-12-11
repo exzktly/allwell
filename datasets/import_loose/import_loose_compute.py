@@ -92,17 +92,9 @@ def plane_groups(
         members.setdefault(member, []).append(path)
     groups: dict[str, list[Path]] = {}
     for member, files in members.items():
-        ordered = sorted(files, key=lambda p: (_z_token(p.name, z_idx, sep), p.name))
-        kept: list[Path] = []
-        seen: set[int] = set()
-        for path in ordered:
-            number = _z_token(path.name, z_idx, sep)
-            if number in seen:
-                left_out.append(path)
-            else:
-                seen.add(number)
-                kept.append(path)
-        groups[member] = kept
+        # Both files of a duplicated plane stay in the group: which one is plane 3 is not for this function to guess,
+        # and :func:`plane_conflicts` names them so the run is refused.
+        groups[member] = sorted(files, key=lambda p: (_z_token(p.name, z_idx, sep), p.name))
     return groups, left_out
 
 
@@ -163,6 +155,62 @@ def missing_planes(
     return lacking
 
 
+def plane_conflicts(groups: dict[str, list[Path]], schema: list[str], sep: str) -> list[str]:
+    """One sentence per plane that two or more files claim (``z3`` and ``z03`` of one image): neither can be chosen."""
+    z_idx = _field_index(schema, "z")
+    found: list[str] = []
+    if z_idx is None:
+        return found
+    for member, files in groups.items():
+        by_number: dict[int, list[Path]] = {}
+        for f in files:
+            by_number.setdefault(_z_token(f.name, z_idx, sep), []).append(f)
+        for number, claimants in sorted(by_number.items()):
+            if len(claimants) > 1:
+                found.append(
+                    f"{claimants[0].name} and {claimants[1].name} both hold plane {number} of {member}. "
+                    "Remove or rename one so that each plane appears once.")
+    return found
+
+
+def channel_bases(paths, schema: list[str], sep: str) -> dict[str, int]:
+    """``channel -> the number its first plane carries`` (0 when it has a plane numbered 0, else 1)."""
+    z_idx = _field_index(schema, "z")
+    channel_idx = _field_index(schema, "channel")
+    lowest: dict[str, int] = {}
+    if z_idx is None:
+        return {}
+    for raw in paths:
+        parts = os.path.splitext(Path(raw).name)[0].split(sep)
+        number = z_number(parts[z_idx]) if z_idx < len(parts) else None
+        if number is None:
+            continue
+        channel = parts[channel_idx] if channel_idx is not None and channel_idx < len(parts) else ""
+        lowest[channel] = min(number, lowest.get(channel, number))
+    return {c: 0 if n == 0 else 1 for c, n in lowest.items()}
+
+
+def base_conflict(paths, schema: list[str], sep: str) -> str:
+    """A sentence when two channels of one run number their planes differently (one from 0, one from 1), else ``""``.
+    Shifting one of them to agree would be a guess about which plane is which."""
+    bases = channel_bases(paths, schema, sep)
+    zero = sorted(c for c, b in bases.items() if b == 0)
+    one = sorted(c for c, b in bases.items() if b == 1)
+    if zero and one:
+        return (f"Channel {', '.join(zero)} numbers its planes from 0 but {', '.join(one)} from 1. "
+                "Rename the files so that one run numbers its planes one way.")
+    return ""
+
+
+def stack_problem(paths, schema: list[str], sep: str) -> str:
+    """Why *paths* cannot be stacked (a duplicated plane, or channels numbered differently), or ``""``."""
+    if "z" not in schema:
+        return ""
+    groups, _left_out = plane_groups(paths, schema, sep)
+    conflicts = plane_conflicts(groups, schema, sep)
+    return conflicts[0] if conflicts else base_conflict(paths, schema, sep)
+
+
 def multipage_refusal(name: str, planes: int) -> str:
     """The sentence for a multi-page file met under a schema that names ``z``: a stack of stacks has no meaning."""
     return (f"{name} already holds {planes} planes, and the schema names a z slot. "
@@ -216,10 +264,16 @@ class ImportPreview:
     schema_without_z: str = ""
     #: The sentence refusing a run, when the schema names ``z`` and a multi-page file was found; otherwise ``""``.
     multipage_refusal: str = ""
+    #: The number the first plane carries across the run (0 or 1), or ``None`` when the schema names no ``z``.
+    plane_base: int | None = None
+    #: The sentence refusing a run whose planes cannot be stacked: two files claiming one plane, or channels numbered
+    #: from 0 and from 1. ``""`` otherwise.
+    stack_conflict: str = ""
 
     def problem(self) -> str:
-        """Why a run cannot start from this folder, or ``""``: a multi-page file under a schema that names ``z``."""
-        return self.multipage_refusal
+        """Why a run cannot start from this folder, or ``""``: a multi-page file under a schema that names ``z``, two
+        files claiming one plane, or channels whose planes are numbered differently."""
+        return self.multipage_refusal or self.stack_conflict
 
     def summary(self) -> str:
         """One line describing what this folder will become — or, when that is
@@ -258,6 +312,8 @@ class ImportPreview:
         if "z" in self.schema_fields and self.z_planes:
             noun = "Z-plane" if self.z_planes == (1,) else "Z-planes"
             line += f" · {_depth_phrase(self.z_planes)} {noun} per image, stacked into one file each"
+            if self.plane_base is not None:
+                line += f", planes numbered from {self.plane_base}"
             if self.short_stacks:
                 line += f" ({self.short_stacks} short of planes)"
         if self.multipage_files:
@@ -503,8 +559,13 @@ def scan_folder(
         nested = _count_images_below(Path(search_dir))
     z_planes: tuple[int, ...] = ()
     short = 0
+    base = None
+    conflict = ""
     if "z" in schema:
-        groups = stack_groups([p for files in result.by_well.values() for p in files], schema, filename_sep)
+        every = [p for files in result.by_well.values() for p in files]
+        groups = stack_groups(every, schema, filename_sep)
+        base = plane_base(every, schema, filename_sep)
+        conflict = stack_problem(every, schema, filename_sep)
         z_planes = tuple(sorted({len(files) for files in groups.values()}))
         short = len(missing_planes(groups, schema, filename_sep))
     pages = (_probe_pages([p for _w, files in sorted(result.by_well.items()) for p in sorted(files)])
@@ -529,6 +590,8 @@ def scan_folder(
         multipage_planes=tuple(sorted({n for _name, n in pages})),
         schema_without_z=":".join(f for f in schema if f != "z") if "z" in schema else "",
         multipage_refusal=refusal,
+        plane_base=base,
+        stack_conflict=conflict,
     )
 
 

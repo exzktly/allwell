@@ -67,6 +67,7 @@ from datasets.import_loose.import_loose_compute import (
     plane_base,
     plane_groups,
     plane_indices,
+    stack_problem,
 )
 
 
@@ -180,13 +181,43 @@ def _write_member(zf: zipfile.ZipFile, member: str, files, indices: list[int]) -
     zf.writestr(member, buffer.getvalue(), compress_type=zipfile.ZIP_STORED)
 
 
-def _stacking_summary(schema: list[str], short: int) -> str:
-    """The closing sentences of a run that stacked planes: which stacks fell short, and the schema the archives now
-    follow."""
+#: The archive comment a stacking run writes, so a run resumed after a crash numbers the planes of the wells it
+#: still has to zip the way the wells already zipped were numbered. The indices inside a stack cannot say it: plane
+#: ``z0`` and plane ``z1`` of a 1-based plate are both index 0.
+_BASE_TAG = "allwell-z-planes-numbered-from:"
+
+
+def _recorded_base(archives) -> int | None:
+    """The numbering an earlier attempt recorded in the archives it wrote (0 if any says 0), or ``None``."""
+    found: set[int] = set()
+    for path in archives:
+        with swallow(f"read the archive comment of {path.name}"):
+            with zipfile.ZipFile(path) as zf:
+                comment = zf.comment.decode("ascii", "replace")
+            if comment.startswith(_BASE_TAG):
+                found.add(int(comment[len(_BASE_TAG):]))
+    return min(found) if found else None
+
+
+def _refuse_unstackable(files, schema: list[str], sep: str) -> None:
+    """Raise, before anything is written or deleted, when *files* cannot be stacked: two files claiming one plane,
+    channels numbered from 0 and from 1, or any file (every one, not a sample) that already holds several pages."""
+    problem = stack_problem(files, schema, sep)
+    if problem:
+        raise ValueError(problem)
+    for path in files:
+        pages = _pages_of(path)
+        if pages > 1:
+            raise ValueError(multipage_refusal(path.name, pages))
+
+
+def _stacking_summary(schema: list[str], short: int, base: int) -> str:
+    """The closing sentences of a run that stacked planes: which stacks fell short, how the planes are numbered, and
+    the schema the archives now follow."""
     text = ""
     if short:
         text += f" {short} stack(s) hold fewer Z-planes than the others of their channel; none was padded."
-    return text + (f" Archives follow {_archive_schema(schema)} "
+    return text + (f" Planes numbered from {base}. Archives follow {_archive_schema(schema)} "
                    "(the z slot is now inside each file).")
 
 
@@ -253,13 +284,12 @@ def convert_to_new_destination(
     base = 1
     if stacking:
         every = [p for files in by_well.values() for p in files]
+        _refuse_unstackable(every, schema, filename_sep)
         base = plane_base(every, schema, filename_sep)
         merged: dict[str, list[Path]] = {}
         for well, files in by_well.items():
-            plan[well], left_out = plane_groups(files, schema, filename_sep)
+            plan[well], _left_out = plane_groups(files, schema, filename_sep)
             merged.update(plan[well])
-            for path in left_out:
-                emit(f"  {well}: {path.name} names a plane another file already holds — left out.\n")
         lacking = missing_planes(merged, schema, filename_sep)
         emit(_NO_Z_STEP)
 
@@ -282,6 +312,8 @@ def convert_to_new_destination(
         target = dest_in / f"{well}.zip"
         done = 0
         with atomic_zip(target) as zf:
+            if stacking:
+                zf.comment = f"{_BASE_TAG}{base}".encode("ascii")
             for member, files in groups:
                 if stacking and member in lacking:
                     with callback_lock:
@@ -308,7 +340,7 @@ def convert_to_new_destination(
 
     summary = f"Wrote {written_wells} well(s) into {dest_in}."
     if stacking:
-        summary += _stacking_summary(schema, len(short_logged))
+        summary += _stacking_summary(schema, len(short_logged), base)
     return summary
 
 
@@ -366,13 +398,15 @@ def _stacks_fall_short(zf: zipfile.ZipFile, sizes: dict[str, int], groups: dict[
 
 
 def _plan_well_folders(
-    entries: list[Path], zipped_wells: set[str], schema: list[str], sep: str,
+    entries: list[Path], zipped_wells: set[str], schema: list[str], sep: str, recorded_base: int | None = None,
 ) -> tuple[dict[Path, tuple[dict[str, list[Path]], list[Path]]], dict[str, tuple[int, ...]], int]:
     """The stacking plan of every well folder still to be zipped: ``folder -> (groups, files left out)``, which stacks
     are short, and the number plane 0 carries (:func:`plane_base`).
 
     Made over every folder before the first is written, so a plane numbered 0 anywhere means 0-based everywhere and a
-    channel's depth is the whole plate's, not one well's.
+    channel's depth is the whole plate's, not one well's. *recorded_base* is the numbering the wells an earlier
+    attempt already zipped were written with: a resumed run keeps it, and refuses files that contradict it. It
+    raises, before anything is written, for what :func:`_refuse_unstackable` refuses.
     """
     plans: dict[Path, tuple[dict[str, list[Path]], list[Path]]] = {}
     merged: dict[str, list[Path]] = {}
@@ -385,7 +419,15 @@ def _plan_well_folders(
         plans[p] = plane_groups(found, schema, sep)
         merged.update(plans[p][0])
         every += found
-    return plans, missing_planes(merged, schema, sep), plane_base(every, schema, sep)
+    _refuse_unstackable(every, schema, sep)
+    base = plane_base(every, schema, sep)
+    if recorded_base is not None and recorded_base != base:
+        if base == 0:
+            raise ValueError(
+                "The wells already zipped number their planes from 1, but the files still to zip carry a plane "
+                "numbered 0. Rename the files so that one run numbers its planes one way.")
+        base = recorded_base       # the earlier wells had a plane 0 that these lack
+    return plans, missing_planes(merged, schema, sep), base
 
 
 def _zip_well_folders(
@@ -396,6 +438,7 @@ def _zip_well_folders(
     log_fn: Callable[[str], None] | None = None,
     progress: Callable[[str, str], None] | None = None,
     sub_progress: Callable[[str, int, int], None] | None = None,
+    stats: dict | None = None,
 ) -> int:
     """Convert every ``<well>/`` subfolder of *folder* into ``<well>.zip``,
     removing the folder once packed. Returns the count zipped.
@@ -416,7 +459,9 @@ def _zip_well_folders(
     :func:`~datasets.import_loose.import_loose_compute.plane_groups` and each group is written as one stored
     multi-page member, exactly as :func:`convert_to_new_destination` does; the archive is then checked plane by plane
     against the files it was made from before any of them is deleted. A file that is not a plane of any stack is not
-    archived, so it is not deleted either, and the folder is kept holding it.
+    archived, so it is not deleted either, and the folder is kept holding it. *stats*, when given, is filled with
+    ``short`` (stacks written with fewer planes than the rest of their channel) and ``base`` (the number plane 0
+    carries), for the caller's closing summary.
     """
     emit = log_fn or _null_log
     report = progress or _null_progress
@@ -442,7 +487,10 @@ def _zip_well_folders(
     lacking: dict[str, tuple[int, ...]] = {}
     base = 1
     if stacking:
-        plans, lacking, base = _plan_well_folders(entries, zipped_wells, schema, filename_sep)
+        earlier = [a for a in archived if a.is_file() and a.suffix.lower() == ".zip"
+                   and canonical_well_label(a.stem) in zipped_wells]
+        plans, lacking, base = _plan_well_folders(
+            entries, zipped_wells, schema, filename_sep, _recorded_base(earlier))
         if plans:
             emit(_NO_Z_STEP)
     zipped = 0
@@ -475,7 +523,8 @@ def _zip_well_folders(
             groups, left_out = plans[p]
             archived = [f for files in groups.values() for f in files]
             if left_out:
-                emit(f"  {well}: {len(left_out)} file(s) are no plane of any stack and were left as they are: "
+                emit(f"  {well}: {len(left_out)} file(s) have no plane number in the z position and were left as "
+                     f"they are: "
                      f"{', '.join(f.name for f in left_out[:3])}{', …' if len(left_out) > 3 else ''}\n")
             if not groups:
                 emit(f"  {well}: no file is a plane of a stack — left as-is (no zip written)\n")
@@ -484,6 +533,8 @@ def _zip_well_folders(
         fraction = WellFraction(report_fraction, well, _SLICES_PER_WELL)
         on_file = fraction.slice_progress()
         with atomic_zip(target) as zf:
+            if stacking:
+                zf.comment = f"{_BASE_TAG}{base}".encode("ascii")
             if groups is None:
                 for done, t in enumerate(tifs, start=1):
                     zf.write(t, arcname=t.name)
@@ -521,6 +572,8 @@ def _zip_well_folders(
         report(well, "done")
     if short:
         emit(f"  {short} stack(s) hold fewer Z-planes than the others of their channel; none was padded.\n")
+    if stats is not None:
+        stats.update(short=short, base=base)
     return zipped
 
 
@@ -613,6 +666,14 @@ def convert_in_place(
     # are the folders this run will convert on top of the loose TIFs it was
     # pointed at — the scope the preview's loose-TIF-only, non-recursive scan
     # cannot see, and which was previously acted on without ever being named.
+    parsed_schema = parse_schema(filename_schema)
+    if "z" in parsed_schema:
+        # Before the zipper moves or copies anything: what cannot be stacked is refused while every file is where the
+        # user left it. (Files already in well folders are checked again, with the folders, before any archive is
+        # written.)
+        loose, _unreadable = group_files_by_well_counting(
+            search_dir, filename_schema=filename_schema, filename_sep=filename_sep)
+        _refuse_unstackable([p for files in loose.values() for p in files], parsed_schema, filename_sep)
     pre_existing = existing_well_folders(Path(search_dir))
     if pre_existing:
         emit(
@@ -629,16 +690,16 @@ def convert_in_place(
         filename_sep=filename_sep, proc_hook=proc_hook,
         move_source_tifs=move_source_tifs,
     )
+    stats: dict = {}
     zipped = _zip_well_folders(
         Path(search_dir), filename_schema=filename_schema, filename_sep=filename_sep,
-        log_fn=emit, progress=report, sub_progress=sub_progress,
+        log_fn=emit, progress=report, sub_progress=sub_progress, stats=stats,
     )
     target = _move_archives_into_in(Path(search_dir), log_fn=emit)
     summary = f"Grouped loose TIFs in {search_dir} into {zipped} per-well zip(s) in {target}."
     parsed = parse_schema(filename_schema)
     if "z" in parsed:
-        summary += (f" Archives follow {_archive_schema(parsed)} "
-                    "(the z slot is now inside each file).")
+        summary += _stacking_summary(parsed, stats.get("short", 0), stats.get("base", 1))
     if pre_existing:
         # Folded into the summary, not left as a log line: the raw log is hidden
         # by default, so a run that also emptied folders the user never asked

@@ -11488,7 +11488,10 @@ goes through first.
    written with the planes it has, never padded, and the log and the closing
    summary say how many such images there were (`A01 GFP f0 t0: 3 of 4
    Z-planes`). A file whose Z position holds no number is left alone and counted
-   with the files that did not match the schema. With **Group in place**, the
+   with the files that did not match the schema. Two files that claim the same
+   plane of one image (`z3` and `z03`), or channels numbered from 0 and from 1,
+   are refused before anything is written or deleted, and the readout names them.
+   The readout and the closing summary say whether planes are numbered from 0 or 1. With **Group in place**, the
    plane files are deleted only after each stack has been read back out of its
    archive and every plane compared, pixel for pixel, with the file it came from.
    The archives follow the schema without the Z position, because the planes are

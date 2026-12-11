@@ -106,3 +106,39 @@ def test_review_opens_one_plane(tmp_path):
     assert arr is not None
     assert arr.shape == (40, 48)
     assert np.array_equal(arr, stack[0])
+
+
+def test_a_stacked_label_member_is_sampled_at_plane_one(tmp_path):
+    # Page 0 labels one cell, page 1 a different one, page 2 none: only page 0
+    # gives a cell whose tophat mean is 40 (page 1's cell sits on value 99).
+    labels = np.zeros((3, 64, 64), dtype=np.uint16)
+    labels[0, 10:20, 10:20] = 1
+    labels[1, 30:40, 30:40] = 7
+    tophat = np.zeros((64, 64), dtype=np.uint16)
+    tophat[10:20, 10:20] = 40
+    tophat[30:40, 30:40] = 99
+    per_channel, _attempted, decode_failed = _sample(
+        tmp_path, _tif(labels, photometric="minisblack"), _tif(tophat),
+        logging.getLogger("zstack_h4_label_stack"))
+    assert per_channel["cy5"] == [40.0, 0.0]
+    assert decode_failed["cy5"] == 0
+
+
+def test_review_reads_a_grey_rgb_image_as_its_grey_plane(tmp_path):
+    grey = np.arange(40 * 48, dtype=np.uint16).reshape(40, 48)
+    rgb = np.stack([grey, grey, grey], axis=-1)
+    path = tmp_path / "grey_rgb.tif"
+    path.write_bytes(_tif(rgb, photometric="rgb"))
+    arr = _open_image_at(ImgRef(disk_path=path))
+    assert arr is not None
+    assert arr.shape == (40, 48)
+    assert np.array_equal(arr, grey)
+
+
+def test_review_refuses_a_colour_image(tmp_path):
+    red = np.full((40, 48), 200, dtype=np.uint16)
+    green = np.full((40, 48), 50, dtype=np.uint16)
+    rgb = np.stack([red, green, green], axis=-1)
+    path = tmp_path / "colour.tif"
+    path.write_bytes(_tif(rgb, photometric="rgb"))
+    assert _open_image_at(ImgRef(disk_path=path)) is None

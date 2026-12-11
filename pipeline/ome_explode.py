@@ -1630,7 +1630,7 @@ def explode_ome_tiff(
 
     lock = threading.Lock()
     done = 0
-    # Planes one well accounts for: its FOVs x timepoints x channels. Every well
+    # Images one well accounts for: its FOVs x timepoints x channels. Every well
     # writes the same number, so this is the denominator of each well's share.
     images_per_well = max(1, fovs * n_kept_t * layout.size_c)
 

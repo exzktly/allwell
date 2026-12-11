@@ -730,16 +730,11 @@ def sync_z_bar(ctx, zf: ZFrame) -> None:
 
 
 def sync_phone_show(ctx) -> None:
-    """The phone's *Show* item follows the bar: offered only on a phone and only for a dataset that holds stacks (the bar is
-    shown), and disabled with the bar's own reason where the bar is unavailable (a one-plane field, no ``in/`` folder)."""
-    item = ctx.widgets.get_or_none("_review_image_phone_show")
-    bar = ctx.widgets.get_or_none("_review_image_z_bar")
-    if item is None or bar is None:
-        return
-    item.setVisible(bool(item.property("phoneForm")) and not bar.isHidden())
-    reason = bar.unavailable_reason()
-    item.setEnabled(not reason)
-    item.setToolTip(reason)
+    """The phone's *Show* item follows the bar (``review.core.z_bar_view.sync_phone_show``): offered only on a phone and only
+    for a dataset that holds stacks, and disabled with the bar's own reason where the bar is unavailable."""
+    from review.core.z_bar_view import sync_phone_show as sync
+
+    sync(ctx.widgets.get_or_none("_review_image_phone_show"), ctx.widgets.get_or_none("_review_image_z_bar"))
 
 
 def update_z_chip(ctx, zf: ZFrame, *, well: str, fov_raw: str, tp_raw: str) -> None:

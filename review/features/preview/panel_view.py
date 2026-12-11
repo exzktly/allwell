@@ -20,7 +20,7 @@ from review.core.inspector_panels import refresh as _refresh_panel_button
 import weakref
 
 import shiboken6
-from review.core.z_bar_view import SHOW_OPTIONS, ZBar
+from review.core.z_bar_view import ZBar, add_phone_show
 from review.core.ui_helpers import (
     add_menu_action, btn_secondary,
     make_action_menu_button,
@@ -41,7 +41,7 @@ from ui.controls.build import ColumnRows, adopt, render_rows
 from widgets.color_mark import ColorButton
 from widgets.stepper import Stepper
 from widgets.labeled_combo import unlabelled
-from widgets import form_registry, touch_glyph
+from widgets import touch_glyph
 from widgets.status_chip import StatusChip
 from functools import partial
 from core.safe import swallowed
@@ -66,7 +66,6 @@ refresh_review_image_ctx = _lazy(_RI_RENDER, "refresh_review_image_ctx")
 render_review_image_display = _lazy(_RI_RENDER, "render_review_image_display")
 apply_look_only = _lazy(_RI_RENDER, "apply_look_only")
 on_z_view_changed = _lazy(_RI_RENDER, "on_z_view_changed")
-sync_phone_show = _lazy(_RI_RENDER, "sync_phone_show")
 place_z_chip = _lazy(_RI_RENDER, "place_z_chip")
 # ctx-native review-image callbacks the builder wires to Qt signals (A8 teardown:
 # the whole callback web is ctx now, so the builder names no god-object).
@@ -428,7 +427,7 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     z_chip = reg.register("_review_image_z_chip", StatusChip("", canvas.viewport()))
     z_chip.setAttribute(Qt.WA_TransparentForMouseEvents)
     z_chip.hide()
-    _add_phone_show(ctx, ctrl, z_bar)
+    add_phone_show(ctx, ctrl, z_bar, key="_review_image_phone_show")
 
     # What follows the shared Z view: Stage (forced to Raw while it is a plane or a projection), the chip, the tools and the
     # ON-threshold stepper, and the image itself, through the renderer. The listener holds the page's label weakly.
@@ -483,49 +482,6 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # (ForbiddenCursor when remove-cell mode is active).
     apply_review_image_cursor(ctx)
     binder.refresh()
-
-def _add_phone_show(ctx, band, z_bar) -> None:
-    """The Show choice in this page's Controls sheet, for a phone, where the Z bar has no room for it (§6.7).
-
-    The band has no item that is shown on a phone only, so the choice is a scope control whose form is declared here: hidden
-    at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
-    (so every rule of the bar applies once, to one control) and follows the shared view, whoever changed it."""
-    from widgets.labeled_combo import unlabelled
-
-    box = unlabelled("Show")
-    for text, _kind in SHOW_OPTIONS:
-        box.addItem(text)
-    item = band.add_scope("Show", box)
-    item.hide()
-    kinds = [kind for _text, kind in SHOW_OPTIONS]
-    bar_ref, item_ref, box_ref = weakref.ref(z_bar), weakref.ref(item), weakref.ref(box)
-
-    def chosen(index: int) -> None:
-        bar = bar_ref()
-        if bar is not None and shiboken6.isValid(bar):
-            bar.show_combo.setCurrentIndex(index)
-
-    box.currentIndexChanged.connect(chosen)
-
-    def follow(view) -> None:
-        shown = box_ref()
-        index = kinds.index(view.kind)
-        if shown is not None and shiboken6.isValid(shown) and shown.currentIndex() != index:
-            blocked = shown.blockSignals(True)
-            shown.setCurrentIndex(index)
-            shown.blockSignals(blocked)
-
-    def apply(phone: bool) -> None:
-        shown = item_ref()
-        if shown is not None and shiboken6.isValid(shown):
-            shown.setProperty("phoneForm", bool(phone))
-            sync_phone_show(ctx)                  # shown only on a phone and only for a dataset that holds stacks
-
-    ctx.widgets.register("_review_image_phone_show", item)
-    form_registry.register(item, apply)
-    follow(ctx.state.image_view.z_view)
-    ctx.state.image_view.add_z_view_listener(follow)
-
 
 # ``refresh_fov_btn_state`` moved to ``review.core.plot_toggles`` (A8
 # enabler E3) alongside the SEM/FOV toggles it pairs with, so any feature can

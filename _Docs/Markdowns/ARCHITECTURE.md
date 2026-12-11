@@ -2602,7 +2602,7 @@ review/
 │   ├── preview/      controller.py, preview_view.py, panel_view.py,
 │   │                 frame_scope_view.py, delete_scope_view.py,
 │   │                 crop_scope_view.py
-│   ├── smfish/       controller.py, worker.py, tab_view.py
+│   ├── smfish/       controller.py, worker.py, tab_view.py, zbar_view.py
 │   ├── home/         tab_view.py, controller.py, collect.py, plate_panel.py,
 │   │   │             state.py   ← the page Review opens on, and a notebook
 │   │   │             (Overview is the report those five modules build; the
@@ -24382,11 +24382,29 @@ redraws). The hover's cell values (`cell:`, `MFI:`) lead with `measured: ` under
 shown pixel's and does not. In `preview/controls.py` the `stage` spec's options are a function of the store (`stage_options`:
 Flat-field and Corrected stay listed, greyed, with the reason) and the `binary` spec's `disabled` is `binary_disabled`.
 
+**The smFISH page's two sources.** Under *As measured* the page draws the run's LoG output (`<chan>_smfish` in the well's
+output archive, `controller.read_image_arrays`) with the spot threshold, overlays and counts. The run reduces the channel to one
+plane before the LoG filter, so no LoG image of another plane exists: under a plane or a projection the page draws the channel's
+raw **input**, read by `controller.read_input_view` through `frame_load.load_frame_array` (which resolves an smFISH token like any
+channel's; no smFISH-local reader), with the mask's outlines drawn dashed (`linestyles="dashed"`, §6.4 rule 3 in matplotlib's form)
+and no spot drawn or counted. `SmfishState.looking_at_input` is true exactly then (a dataset whose `z_field` says `stacks=False`
+is always measured, whatever another viewer chose); the specs `threshold`, `apply` and `overlays` read it (`controls._spots_off`,
+`_unmeasured_off`, reason `controls.SPOTS_OFF`), the CDF button and the CDF plot follow it, and `_smfish_apply_to_all` refuses
+while it is true. `zbar_view.py` builds the page's `ZBar` under the canvas and toolbar (`_smfish_z_bar`, hidden for a dataset of 2-D
+images), puts *Show* in a phone's Controls sheet (`_smfish_phone_show`, through the shared `add_phone_show`), and turns a matplotlib Shift + scroll into the bar's own
+`scrub_from_wheel`. `controller.z_field` resolves a field's depth (page count of its input member), measured plane and quality
+record; the status line carries `chip_text`. The page listens to `ImageViewState.z_view` and reloads when it is on screen (keeping
+the zoom); `smfish_sync_from_app` reloads it under the current view and empties the page's image-discovery cache
+(`ctx.runtime.smfish.frame_cache`) every time it runs: on each dataset load, on each selection change (`registry._sel_smfish`)
+and when the tab is activated (`registry._activate_smfish`), so a second dataset holding the same well, field and timepoint
+is never read through the first one's input members. The Tracking page's smFISH overlay
+(`_smfish_overlay.Overlay.count`) counts plane 0 of the measured output and has no view.
+
 **The Z bar on Segmentation.** `build_review_image_panel` puts a `ZBar` on its own row between the image canvas and the tool row
 (registered `_review_image_z_bar`), a transparent `StatusChip` over the canvas viewport (`_review_image_z_chip`, placed by
 `place_z_chip` on resize) and the label's click focus, so `,` / `.` reach the bar and Shift + wheel goes to
 `ZBar.scrub_from_wheel` before the plain wheel zooms. At the desk the bar owns *Show*; on a phone the band carries a *Show*
-item (`_add_phone_show`, registered `_review_image_phone_show`) whose form is declared through `form_registry`, driving `ZBar.show_combo`. `sync_phone_show`, run by `sync_z_bar` and by the form's apply, shows it only on a phone and only while the bar is shown (a dataset with stacks), and greys it with the bar's own reason where the bar is unavailable. The renderer decides
+item (`review.core.z_bar_view.add_phone_show`, registered `_review_image_phone_show`, the same helper the smFISH page uses as `_smfish_phone_show`) whose form is declared through `form_registry`, driving `ZBar.show_combo`. `sync_phone_show`, run by each page's `sync_z_bar` and by the form's apply, shows it only on a phone and only while the bar is shown (a dataset with stacks), and greys it with the bar's own reason where the bar is unavailable. The renderer decides
 what the frame is in `z_frame(ctx, well=, fov_raw=, tp_raw=)`, a frozen `ZFrame` (`read`, `depth`, `measured_index`, `record`,
 `phase`, `stacks`, `placeholder`): the depth is the raw member's page count whatever Stage is, the measured plane comes from
 `resolve`, the read from `frame_load.read_for_field`, and a placeholder sentence replaces the frame when planes need an input

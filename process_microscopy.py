@@ -457,7 +457,7 @@ def parse_filename(
             _warn_short_filename(stem, len(parts), len(schema), sep)
 
     for i, field in enumerate(schema):
-        if field == "ignore":
+        if field in ("ignore", "z"):
             continue
         token = parts[i] if i < len(parts) else ""
         if field == "timepoint":

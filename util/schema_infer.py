@@ -85,8 +85,8 @@ class InferredSchema:
     #: file by its well token, so a name whose well does not parse lands in no
     #: archive. See :meth:`shortfall`.
     well_misses: int = 0
-    #: The 0-based position that reads as a Z-plane (``z00``, ``z01``, ...), or ``None``. The guess leaves its field
-    #: ``ignore`` and never offers it as the channel.
+    #: The 0-based position that reads as a Z-plane (``z00``, ``z01``, ...), or ``None``. The guess labels its field
+    #: ``z`` and never offers it as the channel.
     z_slot: int | None = None
     #: The distinct Z-plane tokens of that position, in natural order (``z2`` before ``z10``).
     z_tokens: tuple[str, ...] = ()
@@ -486,7 +486,7 @@ def _classify_slots(rows: list[list[str]], k: int):
     # distinct values, so the channel pass's fewest-distinct rule would prefer them to the real channel.
     z_i = next((i for i in range(k) if i not in used and _is_z_plane(set(cols[i]))), None)
     if z_i is not None:
-        used.add(z_i)
+        fields[z_i] = "z"; used.add(z_i)
     for i in range(k):
         if i not in used and len(set(cols[i])) == 1:
             fields[i] = "experiment"; used.add(i)

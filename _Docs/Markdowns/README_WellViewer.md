@@ -1288,7 +1288,7 @@ on:
 
 - **Measure on.** **Max projection** (the default: each pixel is its brightest value through the stack), **Mean
   projection**, **Best-focus plane** (for each field and timepoint, the sharpest plane of the segmentation channel, so
-  fields and frames may sit at different depths) or **One plane**. For a fluorescence channel the sharpest plane is the one whose cell outlines show the most structure at nucleus scale after the plane's overall brightness is divided out, so a dim, nearly empty plane is not chosen just because it is noisy (it assumes nuclei at least about 10 pixels across, which a 10x objective on a 6.25 micrometre camera pixel gives for any nucleus of 10 micrometres or more); a phase or label-free channel is judged separately and its rule is not final.
+  fields and frames may sit at different depths) or **One plane**. For a fluorescence channel the sharpest plane is the one whose cell outlines show the most structure at nucleus scale after the plane's overall brightness is divided out, so a dim, nearly empty plane is not chosen just because it is noisy (it assumes nuclei at least about 10 pixels across, which a 10x objective on a 6.25 micrometre camera pixel gives for any nucleus of 10 micrometres or more); a phase or label-free channel is scored the same way, but that has not been tested on real phase-contrast images (no public phase-contrast Z stack with a known focus plane was found), so check the plane it chose on your own data.
 - **Plane.** Only for **One plane**: the plane to measure on, counted from 1 (the box says `1 to 11`). A plane outside the
   stack is refused before the run starts.
 - **Planes.** The first and last plane to consider, counted from 1, and by default the whole stack. Hidden for **One
@@ -1699,6 +1699,21 @@ run**: nothing is dropped here, and Review's Cell Gating tab is where the
 exclusion actually happens, so a threshold chosen wrongly costs a tick rather
 than a re-run. Leave the box blank unless you have measured a value; see
 [Cell Gating](#cell-gating) for where that number comes from.
+
+The column is written under every **Measure on** setting, and it is measured on the frame the run segmented. When
+the dataset has Z stacks, Review's Cell Gating sentence, the Track inspector's **Edge focus** line and the focus
+distribution say what that frame was: `Focus (on the max projection)`, `(on the mean projection)`, `(on plane 3)`,
+`(on the best-focus plane)`. **Do not compare the column between a projection run and a plane run, because they are not
+on one scale**: a projection still orders cells from sharp to soft, but on another scale (an in-focus nucleus reads
+roughly half to four fifths of its single-plane value under Max, and a third to three quarters under Mean, depending on
+the stack), so a cut chosen on a plane run would misjudge a projection run, and the reverse. Choose the cut on a run
+measured the way you will measure.
+
+A cut belongs to the Z setting it was set on. Analyze remembers the last cut you typed together with that setting and
+fills it in only while the Z stack card reads the same; under another setting the box stays empty and says `The cut you
+used before was set on <setting>, so it is not filled in.` The run records the setting its cut was typed for. In Review,
+when the dataset is re-run on another setting the cut you set is dropped and the run's own recorded one applies (the
+Home page says so). A folder with no stacks, or one measured before Z handling was recorded, is not labelled.
 
 Both apply to the standard per-cell pipeline only. A nanowell run reads
 neither: it always measures each nanowell's **rim** sharpness, and Review's
@@ -11595,6 +11610,12 @@ the speed of copying the archives yourself in Finder or Explorer. Narrowing
 by well only is the fastest case — nothing inside those wells' archives has
 to be touched at all — and narrowing by timepoint or FOV costs roughly in
 proportion to how much you keep.
+
+**What an analysed dataset can be cut by.** Wells, timepoints and FOVs (FOVs not on a dataset with nanowell results).
+Not channels, not editing in place, and not Z-planes: asked to cut a stack down to some of its planes, Subset refuses
+and says how the results were measured ("These results were measured on a max projection of planes 1 to 11. Planes
+cannot be removed from under them. Subset the unanalysed dataset, or re-run after cutting."), because the measurements
+describe planes the cut would remove.
 
 #### A dataset that has not been analysed yet
 

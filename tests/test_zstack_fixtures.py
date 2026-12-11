@@ -294,8 +294,8 @@ def test_the_measure_picks_the_planes_the_answers_name(plate):
                     continue
                 for ch, expected in (("DAPI", f.best_focus_index), ("BF", f.bf_plane)):
                     stack = tifffile.imread(io.BytesIO(zf.read(plate.member_name(ch, w, fov, tp))))
-                    # The BF member is a phase channel, which the application scores with the phase rule.
-                    assert zstack.best_focus_index(stack, range(stack.shape[0]), phase=(ch == "BF")) == expected, (w, fov, tp, ch)
+                    # The BF member is a phase channel, which the application scores as it scores fluorescence.
+                    assert zstack.best_focus_index(stack, range(stack.shape[0])) == expected, (w, fov, tp, ch)
 
 
 def test_the_plate_refuses_a_shape_its_answers_do_not_hold_for(tmp_path):

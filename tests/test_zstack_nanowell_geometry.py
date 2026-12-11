@@ -102,7 +102,7 @@ def _floors(expected: dict) -> object:
 def test_the_fixture_makes_the_right_and_wrong_planes_differ(stacks):
     phase, fluor, _ = stacks
     for tile, stack in phase.items():
-        assert focus_plane_of(stack, phase=True) == FOCUS[tile] != 0                          # page 0 is defocused
+        assert focus_plane_of(stack) == FOCUS[tile] != 0                          # page 0 is defocused
         assert focus_plane_of(fluor[tile]) == TEXTURED_PLANE not in FOCUS.values()
 
 

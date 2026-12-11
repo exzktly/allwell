@@ -24,7 +24,7 @@ def _fake_ctx(*, wells, channels, timepoints=None, fovs=None):
     from review.core.app_runtime import AppRuntime
     from review.features.image_browser.image_table.state import ImageTableState
     info = {"available_timepoints": timepoints or [], "available_fovs": fovs or [],
-            "nuclear_token": ""}
+            "nuclear_token": "", "z": {"handling": None, "planes_total": 1}}     # 2-D images: no Plane chip
     app = SimpleNamespace()
     app._app_state = SimpleNamespace(
         dataset=SimpleNamespace(well_paths={w: w for w in wells}, pipeline_info=info,

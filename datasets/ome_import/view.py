@@ -81,6 +81,7 @@ from ui.controls.binding import Binder
 from ui.controls.binding import bound_of
 from ui.controls.build import build_control, render_actions
 from datasets.core.timepoint_picker import TimepointPicker
+from datasets.core.z_plane_picker import ZPlanePicker, show_while_offered
 from ui import buttons
 from widgets.field_fit import fit_field_width
 
@@ -395,6 +396,14 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._z_import_cb = self._spec_widget("ome_z_import")
         self._z_label = row2.add_row("Z stacks", self._z_import_cb)
         self._binder.attach_group(self._z_label, [bound_of(self._z_import_cb)])
+        self._z_stride_edit = self._spec_widget("ome_z_stride", width=_FIELD_W)
+        self._z_stride_label = row2.add_row("Keep every nth Z-plane", self._z_stride_edit)
+        self._binder.attach_group(self._z_stride_label, [bound_of(self._z_stride_edit)])
+        # Planes are listed by number; the params carry their 0-based indices.
+        self._plane_pick = ZPlanePicker(row2)
+        self._plane_pick.changed.connect(lambda: self.refresh_readout())
+        self._plane_label = row2.add_row("Z-planes", self._plane_pick)
+        show_while_offered(self._binder, lambda: self._state.z_offered, self._plane_label, self._plane_pick)
         self._frame_order_cb = self._spec_widget("ome_frame_order")
         self._order_label = row2.add_row("Frame order", self._frame_order_cb)
         self._binder.attach_group(self._order_label, [bound_of(self._frame_order_cb)])
@@ -686,6 +695,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             # Only a stacked file is asked: a flat one carries no choice into its params, so its run marker has no
             # key an earlier marker lacks and an interrupted run still resumes.
             z_import=self._state.z_import if self._state.z_offered else None,
+            **self._plane_fields(),
             well_order=tuple(plate.order()) if hand_drawn else (),
             well_subset=tuple(self.selected_wells()),
         )
@@ -710,6 +720,8 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # (a queued job is shown and launched back to back).
         self._state.z_offered = params.z_import is not None
         self._put("z_import", params.z_import or "kept")
+        self._put("z_stride", "" if params.z_plane_stride in (0, 1) else str(params.z_plane_stride))
+        self._plane_pick.set_subset(params.z_plane_indices)
         self._put("stride", "" if params.timepoint_stride in (0, 1) else str(params.timepoint_stride))
         self._timepoint_pick.set_subset(params.timepoint_subset)
         if params.well_order:
@@ -803,7 +815,7 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # carries on against the order it actually started with.
         self._plate.setEnabled(not running)
         # The form's own boxes are specs and say so through their disabled reasons; these are what the page built.
-        for w in (self._timepoint_pick, self._seed_btn, self._clear_path_btn, self._suggest_btn, self._mirror_row):
+        for w in (self._timepoint_pick, self._plane_pick, self._seed_btn, self._clear_path_btn, self._suggest_btn, self._mirror_row):
             w.setEnabled(not running)
         self._state.running = bool(running)
         self._binder.refresh()
@@ -841,6 +853,14 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._state.z_offered = False
         elif layout is not None:
             self._state.z_offered = layout.z_depths()[1] > 1
+
+    def _plane_fields(self) -> dict:
+        """The plane stride and pick, carried only while the *Z stacks* rows are offered (a flat file has none)."""
+        if not self._state.z_offered:
+            return {}
+        pick = self._plane_pick.subset()
+        return {"z_plane_stride": self._state.z_stride, "z_plane_indices": pick or (),
+                "z_planes_ticked": pick is not None}
 
     def refresh_readout(self) -> None:
         """Recompute the readout, the live/dead field state and the Run gate."""
@@ -882,6 +902,9 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # by the grid, so only a plan can count those (``plan_conversion``).
         if layout is not None and not layout.single_image:
             self._timepoint_pick.set_source_tokens(layout.timepoint_tokens)
+        shallowest, deepest = layout.z_depths() if layout is not None else (1, 1)
+        # Every plane of the deepest position is listed; one a shallower position lacks is marked.
+        self._plane_pick.set_source_keys(range(deepest) if deepest > 1 else (), partial=range(shallowest, deepest))
         problems = fields.problems()
         # The Z choice resolved against this file, as the run resolves it: the destination
         # verdict and the resume hint then judge the folder by what the run would write.

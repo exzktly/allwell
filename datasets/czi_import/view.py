@@ -45,6 +45,7 @@ from ui.controls.build import build_control, render_actions
 from datasets.core.dataset_fields import promote_open_button
 from datasets.core.log_panel import LogPanelMixin
 from datasets.core.timepoint_picker import TimepointPicker
+from datasets.core.z_plane_picker import ZPlanePicker, show_while_offered
 from datasets.czi_import.metadata_readout import source_metadata_summary, recorded_metadata_summary
 from datasets.czi_import.dashboard import CziImportDashboard
 from datasets.czi_import.czi_import_compute import (
@@ -55,6 +56,7 @@ from datasets.czi_import.czi_import_compute import (
     destination_problem,
     peek_source,
     plan_conversion,
+    plane_listing,
     read_source,
     resolved_params,
     resume_state,
@@ -325,6 +327,14 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._z_import_cb = self._spec_widget("packed_z_import")
         self._z_label = options.add_row("Z stacks", self._z_import_cb)
         self._binder.attach_group(self._z_label, [bound_of(self._z_import_cb)])
+        self._z_stride_edit = self._spec_widget("packed_z_stride", width=_FIELD_W)
+        self._z_stride_label = options.add_row("Keep every nth Z-plane", self._z_stride_edit)
+        self._binder.attach_group(self._z_stride_label, [bound_of(self._z_stride_edit)])
+        # Planes are listed by number; the params carry their 0-based indices.
+        self._plane_pick = ZPlanePicker(options)
+        self._plane_pick.changed.connect(self._on_readout_input_changed)
+        self._plane_label = options.add_row("Z-planes", self._plane_pick)
+        show_while_offered(self._binder, lambda: self._state.z_offered, self._plane_label, self._plane_pick)
         self._workers_edit = self._spec_widget("packed_workers", width=_FIELD_W)
         options.add_row("Worker threads", self._workers_edit)
         outer.addWidget(options)
@@ -557,7 +567,16 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             # Only a stacked source is asked: a two-dimensional one carries no choice into its params, so its run
             # marker has no key an earlier marker lacks and an interrupted run still resumes.
             z_import=self._state.z_import if self._state.z_offered else None,
+            **self._plane_fields(),
         )
+
+    def _plane_fields(self) -> dict:
+        """The plane stride and pick, carried only while the *Z stacks* rows are offered (a flat source has none)."""
+        if not self._state.z_offered:
+            return {}
+        pick = self._plane_pick.subset()
+        return {"z_plane_stride": self._state.z_stride, "z_plane_indices": pick or (),
+                "z_planes_ticked": pick is not None}
 
     def params(self) -> ConversionParams:
         return self.raw_fields().to_params()
@@ -584,6 +603,8 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # the files again (a queued job is shown and launched back to back).
         self._set_z_offered(params.z_import is not None)
         self._put("z_import", params.z_import or "kept")
+        self._put("z_stride", "" if params.z_plane_stride in (0, 1) else str(params.z_plane_stride))
+        self._plane_pick.set_subset(params.z_plane_indices)
         self._dashboard.set_selected_wells(params.well_subset)
         # A spec's answer is an answer, so it sticks the way a click does.
         self._folder_touched = True
@@ -650,7 +671,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._state.dest_root = ""
             set_variant(self._run_btn, "primary")
         # The form's boxes are specs and say so through their disabled reasons; these are what the page built.
-        for widget in (self._folder_cb, self._timepoint_pick):
+        for widget in (self._folder_cb, self._timepoint_pick, self._plane_pick):
             widget.setEnabled(not running)
         self._state.running = bool(running)
         self._binder.refresh()
@@ -668,6 +689,11 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         promote_open_button(self._open_btn, self._run_btn)
 
     # ── readout ──────────────────────────────────────────────────────────────
+    def _set_reading(self, reading: bool) -> None:
+        """Tell both pickers the source is being read (or no longer is)."""
+        self._timepoint_pick.set_reading(reading)
+        self._plane_pick.set_reading(reading)
+
     def _set_z_offered(self, offered: bool) -> None:
         """Show the *Z stacks* row when the files hold a stack, hide it when they do not."""
         if self._state.z_offered != offered:
@@ -747,7 +773,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._scan_delivered.discard(key)
         params = self.params()
         self._readout.setText("Reading the file headers…")
-        self._timepoint_pick.set_reading(True)
+        self._set_reading(True)
         # Convert stays available while the plate is read. The scan describes
         # the plate; it does not permit it — see ``_ready_before_the_scan``.
         self._set_verdict(_UNREAD_NOTE if self._ready_before_the_scan() else "",
@@ -884,7 +910,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # rescans (see ``_on_source_changed``); a keystroke is not a request to
         # go back to a filer that just refused.
         self._readout.setText("")
-        self._timepoint_pick.set_reading(False)
+        self._set_reading(False)
         self._set_verdict(f"Could not read the source: {message}", "error")
         self._dashboard.set_wells([])
         self._update_run_gate(False)
@@ -915,7 +941,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._czi_set = None
             self._set_z_offered(False)
             self.stop_scanning()
-            self._timepoint_pick.set_reading(False)
+            self._set_reading(False)
             self._readout.setText(
                 "Choose a CZI file, or a folder of them, to see what it holds.")
             self._set_verdict("", "muted")
@@ -949,7 +975,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         problems = self.raw_fields().problems()
         if czi_set.problem:
             self._readout.setText("")
-            self._timepoint_pick.set_reading(False)
+            self._set_reading(False)
             self._set_verdict(czi_set.problem, "error")
             self._rebuild_channels([])
             self._dashboard.set_wells([])
@@ -961,6 +987,8 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         # whose scenes name no wells) is one the user fixes *on this page* —
         # with the picker empty they could not see what the source held.
         self._timepoint_pick.set_source_tokens(czi_set.timepoint_tokens)
+        depth, partial = plane_listing(czi_set)
+        self._plane_pick.set_source_keys(range(depth), partial=partial)
         details = czi_set.describe(self.params().z_import) + "\n" + source_metadata_summary(czi_set)
         if self._dashboard.outcome() == "done":
             details += "\n" + recorded_metadata_summary(self.destination_path())

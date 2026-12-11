@@ -30,6 +30,8 @@ class OmeImportState:
     z_import: str = "kept"
     #: Whether the *Z stacks* row is offered: only for a file whose deepest position holds more than one plane.
     z_offered: bool = False
+    #: "Keep every nth Z-plane" as typed; blank keeps every plane. Read only while ``z_offered`` is set.
+    z_stride: str = ""
     frame_order: str = "single"
     workers: str = ""
     #: Which way the stage's axes run against the plate (``stage_layout.mirrored``): the person's answer.

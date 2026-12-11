@@ -1478,6 +1478,8 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q64 | N5: `--nanowell_resize cell` in a whole-volume run | **Resize in X and Y as in 2-D, with the Z spacing passed as anisotropy** | N5 |
 | Q65 | N10: nanowell outlines on a volume | **Dashed footprints** on every plane; no new outline format | N10 |
 | Q66 | E: how the public-data tests run | **A fifth gated lane and a CI job** that runs when a change reaches it, from downloads cached on the fetch script's hash | E1–E7, T5 |
+| Q67 | P12: a remote run that becomes incremental because the app recovered finished wells after an interrupted run | **Refused before anything runs, with its own sentence** naming the recovered wells whose settings differ; *Redo it* re-measures them | P12 |
+| Q68 | P12: nanowell incremental runs, which already re-measure every timepoint of a well whose settings differ | **Refused too**, the same as every other run (not exempted) | P12 |
 
 ## 9. Later work, not in this tracker
 

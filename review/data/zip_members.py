@@ -338,6 +338,10 @@ def _read_requested(stack, z: ZRead | None):
         if z.planes is None:
             return reduce_stack(stack, ZSpec(z.kind))
         return _reduce_planes(stack, z.kind, z.planes)
+    except MissingCodecError:
+        # An install problem, not an unmeetable Z read: it reaches open_imgref_as_array's handler, which
+        # logs the sentence and returns None, so the frame lands in decode_errors (E0).
+        raise
     except (IndexError, ValueError) as exc:
         raise ZReadError(f"{exc} (read: {z})") from exc
 
@@ -362,7 +366,8 @@ def _reduce_planes(stack, kind: str, planes) -> np.ndarray:
     return (total / len(planes)).astype(np.float32)
 
 
-# Codecs already reported at ERROR in this process, so a plate of frames logs one line per codec (E0).
+# Codecs already reported at ERROR in this process, so a plate of frames logs one line per codec (E0). A test
+# that wants to see the line again in-process clears it; tests/test_zstack_codecs.py uses subprocesses instead.
 _CODECS_REPORTED: set[str] = set()
 
 
@@ -473,5 +478,5 @@ def open_imgref_as_array(
             if err.codec not in _CODECS_REPORTED:
                 _CODECS_REPORTED.add(err.codec)
                 logger.error("%s", err)
-        logger.warning("open_imgref_as_array failed for %s: %s", ref.name, exc)
+        logger.warning("open_imgref_as_array failed for %s: %s", ref.name, err if err is not None else exc)
         return None

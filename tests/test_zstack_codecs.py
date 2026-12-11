@@ -111,21 +111,32 @@ def test_a_missing_codec_is_named_in_the_pipeline(tmp_path):
 
 
 def test_a_broken_tif_is_not_called_a_codec_problem(tmp_path):
-    src = _lzw_stack(tmp_path / "broken.tif")
-    src.write_bytes(src.read_bytes()[:40])
+    # Uncompressed, so no codec is involved; cut in half so the file opens and its pixels fail to read
+    # (tifffile: ValueError "failed to read N bytes"). A 40-byte cut fails at open with TiffFileError instead and
+    # would not reach the decode the wrapper sits around.
+    src = tmp_path / "half.tif"
+    pages = np.stack([np.full((64, 64), 100, np.uint16), np.full((64, 64), 200, np.uint16)])
+    tifffile.imwrite(src, pages, photometric="minisblack", metadata={"axes": "ZYX"})
+    data = src.read_bytes()
+    src.write_bytes(data[: len(data) // 2])
     got = _without_imagecodecs(f"""
         import json
         from pathlib import Path
         from pipeline.io import load_2d_gray_with_ceiling
-        try:
-            load_2d_gray_with_ceiling(Path({str(src)!r}))
-            print(json.dumps(["no error", ""]))
-        except Exception as exc:
-            print(json.dumps([type(exc).__name__, str(exc)]))
+        from pipeline.zstack import read_stack
+        out = {{}}
+        for key, call in (("io", lambda p: load_2d_gray_with_ceiling(p)), ("zstack", lambda p: read_stack(p))):
+            try:
+                call(Path({str(src)!r}))
+                out[key] = ["no error", ""]
+            except Exception as exc:
+                out[key] = [type(exc).__name__, str(exc)]
+        print(json.dumps(out))
     """)
-    assert got[0] != "MissingCodecError", got
-    assert got[0] != "no error"
-    assert "imagecodecs" not in got[1]
+    for key in ("io", "zstack"):
+        kind, message = got[key]
+        assert kind == "ValueError", f"{key}: {kind}: {message}"
+        assert message.startswith("failed to read"), f"{key}: {message}"
 
 
 def test_only_tifffiles_own_message_is_a_missing_codec():
@@ -138,11 +149,14 @@ def test_only_tifffiles_own_message_is_a_missing_codec():
 
 
 def test_review_logs_a_missing_codec_once(tmp_path):
+    # In a subprocess because the once-per-codec set is module state of the process that first hit the codec.
     archive = tmp_path / "A01.zip"
     member_bytes = _lzw_stack(tmp_path / "m.tif").read_bytes()
     with zipfile.ZipFile(archive, "w") as zf:
         zf.writestr("A01_GFP_F001_0.tif", member_bytes)
         zf.writestr("A01_GFP_F002_0.tif", member_bytes)
+        zf.writestr("A01_GFP_F003_0.tif", member_bytes)
+        zf.writestr("A01_GFP_F004_0.tif", member_bytes)
     got = _without_imagecodecs(f"""
         import io, json, logging
         from pathlib import Path
@@ -158,19 +172,29 @@ def test_review_logs_a_missing_codec_once(tmp_path):
         logger.addHandler(Grab())
         logger.setLevel(logging.DEBUG)
 
+        from review.domain.z_view import ZRead
         results = []
-        for member in ("A01_GFP_F001_0.tif", "A01_GFP_F002_0.tif"):
+        reads = ((None, "A01_GFP_F001_0.tif"), (None, "A01_GFP_F002_0.tif"),
+                 (ZRead("max"), "A01_GFP_F003_0.tif"), (ZRead("plane", 1), "A01_GFP_F004_0.tif"))
+        for z, member in reads:
             ref = D.ImgRef(zip_path=Path({str(archive)!r}), zip_member=member)
             results.append(open_imgref_as_array(
                 ref=ref, greyscale=True, np_available=True, tifffile_available=True, pil_available=True,
                 tifffile_module=tifffile, pil_image_module=PIL.Image, np_module=np, io_module=io,
                 read_member_bytes_fn=lambda zp, m: read_member_bytes(zip_path=zp, member=m, logger=logger),
-                logger=logger))
+                logger=logger, z=z))
         print(json.dumps({{"results": results, "records": records, "python": sys.executable}}))
     """)
-    assert got["results"] == [None, None]
+    # Page 0, then a max and a plane read of a two-plane member: every one is None, none is a ZReadError.
+    assert got["results"] == [None, None, None, None]
     errors = [msg for level, msg in got["records"] if level == "ERROR"]
     assert errors == [_sentence("LZW", "A01_GFP_F001_0.tif", got["python"])]
+    warnings = [msg for level, msg in got["records"] if level == "WARNING"]
+    assert warnings == [
+        f"open_imgref_as_array failed for A01_GFP_F00{n}_0.tif: "
+        + _sentence("LZW", f"A01_GFP_F00{n}_0.tif", got["python"])
+        for n in (1, 2, 3, 4)
+    ]
 
 
 def test_the_session_hook_rebuilds_a_venv_without_imagecodecs():

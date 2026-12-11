@@ -655,6 +655,21 @@ def build_parser() -> argparse.ArgumentParser:
                    help=("A nanowell imaged in less than this share (0 to 1) of its disk, because the edge of the "
                          "tiles cuts it, is clipped and carries no cell count or confluence."))
 
+    zstack = p.add_argument_group(
+        "Z stack", "How a multi-page image (a Z stack) is measured. The flags take 0-based plane indices; the app "
+                   "shows plane numbers, which start at 1. Absent, a stack is measured at its first plane.")
+    zstack.add_argument("--z_handling", choices=("max", "mean", "best_focus", "plane", "volume", "planes"),
+                        default=None,
+                        help=("What each stack is measured on: its max projection, its mean projection, its "
+                              "sharpest plane (best_focus), one plane you choose (plane, with --z_plane_index), or "
+                              "the whole volume. Absent: the first plane of each stack."))
+    zstack.add_argument("--z_plane_index", type=int, default=None,
+                        help="With --z_handling plane: the plane to measure on, counted from 0.")
+    zstack.add_argument("--z_range_index", default=None, metavar="A:B",
+                        help="The planes every handling considers, first to last inclusive, counted from 0 (2:8).")
+    zstack.add_argument("--z_step_every", type=int, default=None,
+                        help="Consider every nth plane of the range, starting at its first.")
+
     tracking = p.add_argument_group(
         "Tracking", "Link each well's cells across timepoints once the well is measured. Remote runs only: the "
                     "step runs in its own interpreter (--track_python), which the remote launch supplies.")
@@ -675,6 +690,57 @@ def build_parser() -> argparse.ArgumentParser:
                                 "not tracked."))
 
     return p
+
+
+#: The sentence for ``--z_handling volume`` until the volume path exists (a V row deletes it).
+Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
+#: The sentence for ``--z_handling`` with tracking or a nanowell run, whose readers do not reduce a stack yet
+#: (K0 and N1 each delete their half of the condition).
+Z_NOT_YET_WITH = "Z handling is not yet available with tracking or nanowell runs."
+
+
+def z_options_from_args(args, error) -> None:
+    """Validate the four Z flags and put them in the one spelling the settings digest sees.
+
+    Validated here, in the self-sufficient entry point, because a remote run arrives as argv. *error* is
+    ``parser.error``. A no-op when ``--z_handling`` is absent and none of the other three is given. The range is
+    stored back as the canonical string ``"A:B"``; a stride of 1 is stored as ``None``, so "every plane" and the flag
+    absent are one digest.
+    """
+    handling = args.z_handling
+    if handling is None:
+        if args.z_plane_index is not None:
+            error("--z_plane_index needs --z_handling plane.")
+        if args.z_range_index is not None or args.z_step_every is not None:
+            error("--z_range_index and --z_step_every need --z_handling: they narrow which planes it considers.")
+        return
+    if handling == "planes":
+        error("Each plane separately is not available yet.")
+    if handling == "volume":
+        error(Z_VOLUME_NOT_BUILT)
+    if handling == "plane" and args.z_plane_index is None:
+        error("--z_handling plane needs --z_plane_index: the plane to measure on, counted from 0.")
+    if handling != "plane" and args.z_plane_index is not None:
+        error("--z_plane_index is only for --z_handling plane.")
+    if args.z_plane_index is not None and args.z_plane_index < 0:
+        error("--z_plane_index counts from 0; it cannot be negative.")
+    if args.z_range_index is not None:
+        from pipeline.zstack import _parse_range
+
+        try:
+            first, last = _parse_range(str(args.z_range_index))
+        except ValueError as exc:
+            error(str(exc))
+        if first < 0 or last < first:
+            error(f"--z_range_index runs from a first plane (0 or more) to a later one, not {args.z_range_index}.")
+        args.z_range_index = f"{first}:{last}"
+    if args.z_step_every is not None:
+        if args.z_step_every < 1:
+            error("--z_step_every must be 1 or more.")
+        if args.z_step_every == 1:
+            args.z_step_every = None
+    if args.track is not None or args.nanowell_format is not None:
+        error(Z_NOT_YET_WITH)
 
 
 def tracking_options_from_args(args, error) -> dict | None:
@@ -910,6 +976,7 @@ def settings_key_from_argv(argv) -> str | None:
         args = build_parser().parse_known_args([str(a) for a in argv])[0]
         apply_labelfree_preset(args)
         nanowell_options_from_args(args, refuse)
+        z_options_from_args(args, refuse)
     except (SystemExit, ValueError):
         return None
     return settings_key_for(vars(args)) or None

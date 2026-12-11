@@ -1784,6 +1784,18 @@ skip what is done".
     that predates that record carry no such marker and are still treated as up to
     date, so for those — a plate you last analysed some time ago — **Redo it** is still
     how you make a settings change take effect.
+
+    **Z stacks on the command line.** `--z_handling {max,mean,best_focus,plane}` says what each
+    multi-page image is measured on (its maximum or mean projection, its sharpest plane, or one plane
+    named by `--z_plane_index`); `--z_range_index A:B` (first to last, inclusive) and `--z_step_every N`
+    narrow which planes are considered. The flags count planes from 0; the app shows plane numbers, which
+    start at 1. Each of them is part of the settings a well records, so changing one recomputes the
+    wells. A well measured before these flags existed was measured on the first plane of each stack:
+    it keeps its numbers until you choose **Redo it** (or name it under **Force these wells**), and
+    `pipeline_info.json` lists it under `z.page0_wells`. **Fill in what's missing** refuses to add to
+    such a well when the input holds stacks, and says so before anything is written; on an input with no
+    stacks every handling reads the same pixels, so it goes ahead. `--z_handling volume` and `planes`
+    are refused until they are built, and so is any handling together with tracking or nanowell arrays.
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the

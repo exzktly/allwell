@@ -1,0 +1,126 @@
+"""The four Z flags: parsed, validated, keyed in the settings digest, and quiet when absent (tracker row P1).
+
+Pure parsing: ``build_parser`` and ``z_options_from_args`` / ``settings_key_from_argv`` over argv lists, no run.
+"""
+from __future__ import annotations
+
+import pytest
+
+from pipeline.cli_args import (
+    Z_NOT_YET_WITH, Z_VOLUME_NOT_BUILT, build_parser, settings_key_from_argv, z_options_from_args)
+
+BASE = ["--input_dir", "a", "--output_dir", "b"]
+
+#: The keys of these argvs, computed once on the tree before the four flags existed (commit 4e083edab, the base of
+#: row P1) by ``settings_key_from_argv``. A digest that moved here would make every plate measured so far look as if
+#: it had been measured with other settings.
+DEFAULT_KEY = ("1a95cdd6bbe71db6~c2b4ff09a5e65c33~79a4cab00448e386~f67850adb7141d5c~615f7bb03a079d23"
+               "~138fba69dd8aacbb")
+AREA_120_KEY = ("b8d6a48fce1103ce~d4d68313dd302624~3f522c264231f856~f95e9eeccea71257~b0acbcd3d89e938e"
+                "~ca2e63f218142291")
+
+
+class Refused(Exception):
+    pass
+
+
+def _refuse(message):
+    raise Refused(message)
+
+
+def _parsed(*flags):
+    args = build_parser().parse_args([*BASE, *flags])
+    z_options_from_args(args, _refuse)
+    return args
+
+
+def test_each_flag_parses_and_defaults_to_none():
+    args = build_parser().parse_args(BASE)
+    assert (args.z_handling, args.z_plane_index, args.z_range_index, args.z_step_every) == (None,) * 4
+    args = _parsed("--z_handling", "plane", "--z_plane_index", "4", "--z_range_index", "2:8", "--z_step_every", "2")
+    assert (args.z_handling, args.z_plane_index, args.z_range_index, args.z_step_every) == ("plane", 4, "2:8", 2)
+
+
+def test_plane_needs_an_index_and_an_index_needs_plane():
+    with pytest.raises(Refused, match="--z_handling plane needs --z_plane_index"):
+        _parsed("--z_handling", "plane")
+    with pytest.raises(Refused, match="--z_plane_index is only for --z_handling plane"):
+        _parsed("--z_handling", "max", "--z_plane_index", "1")
+    with pytest.raises(Refused, match="--z_plane_index needs --z_handling plane"):
+        _parsed("--z_plane_index", "1")
+    with pytest.raises(Refused, match="cannot be negative"):
+        _parsed("--z_handling", "plane", "--z_plane_index", "-1")
+
+
+def test_range_and_step_need_a_handling():
+    for flags in (("--z_range_index", "1:3"), ("--z_step_every", "2")):
+        with pytest.raises(Refused, match="need --z_handling"):
+            _parsed(*flags)
+
+
+def test_range_is_parsed_inclusive_and_canonical():
+    assert _parsed("--z_handling", "max", "--z_range_index", "2:8").z_range_index == "2:8"
+    assert _parsed("--z_handling", "max", "--z_range_index", " 2 : 8").z_range_index == "2:8"
+    assert _parsed("--z_handling", "max", "--z_range_index", "3:3").z_range_index == "3:3"
+    for bad in ("8:2", "-1:3", "a:b", "2", "1:2:3"):
+        with pytest.raises(Refused):
+            _parsed("--z_handling", "max", f"--z_range_index={bad}")
+
+
+def test_step_one_is_the_same_digest_as_no_step():
+    flags = ["--z_handling", "max"]
+    assert _parsed(*flags, "--z_step_every", "1").z_step_every is None
+    assert (settings_key_from_argv([*BASE, *flags, "--z_step_every", "1"])
+            == settings_key_from_argv([*BASE, *flags]))
+    assert (settings_key_from_argv([*BASE, *flags, "--z_step_every", "2"])
+            != settings_key_from_argv([*BASE, *flags]))
+    with pytest.raises(Refused, match="1 or more"):
+        _parsed(*flags, "--z_step_every", "0")
+
+
+def test_planes_and_volume_are_refused_with_their_sentences():
+    with pytest.raises(Refused) as planes:
+        _parsed("--z_handling", "planes")
+    assert str(planes.value) == "Each plane separately is not available yet."
+    with pytest.raises(Refused) as volume:
+        _parsed("--z_handling", "volume")
+    assert str(volume.value) == Z_VOLUME_NOT_BUILT
+
+
+def test_z_with_track_or_nanowell_is_refused():
+    with pytest.raises(Refused) as tracked:
+        _parsed("--z_handling", "max", "--track", "greedy")
+    assert str(tracked.value) == Z_NOT_YET_WITH
+    with pytest.raises(Refused) as nano:
+        _parsed("--z_handling", "max", "--nanowell_format", "100um", "--phase_token", "BF")
+    assert str(nano.value) == Z_NOT_YET_WITH
+    # Neither refusal reaches a run that sets no handling.
+    assert _parsed("--track", "greedy").z_handling is None
+
+
+def test_a_default_run_keeps_its_digest():
+    assert settings_key_from_argv(BASE) == DEFAULT_KEY
+    assert settings_key_from_argv([*BASE, "--min_nucleus_area_px", "120"]) == AREA_120_KEY
+
+
+def test_each_z_flag_changes_the_digest_alone():
+    base = ["--z_handling", "max"]
+    keys = {
+        "none": DEFAULT_KEY,
+        "max": settings_key_from_argv([*BASE, *base]),
+        "mean": settings_key_from_argv([*BASE, "--z_handling", "mean"]),
+        "best_focus": settings_key_from_argv([*BASE, "--z_handling", "best_focus"]),
+        "plane2": settings_key_from_argv([*BASE, "--z_handling", "plane", "--z_plane_index", "2"]),
+        "plane3": settings_key_from_argv([*BASE, "--z_handling", "plane", "--z_plane_index", "3"]),
+        "range": settings_key_from_argv([*BASE, *base, "--z_range_index", "2:8"]),
+        "step": settings_key_from_argv([*BASE, *base, "--z_step_every", "2"]),
+    }
+    assert all(keys.values())
+    assert len(set(keys.values())) == len(keys)
+
+
+def test_settings_key_from_argv_applies_the_z_validation():
+    assert settings_key_from_argv([*BASE, "--z_handling", "plane"]) is None
+    assert settings_key_from_argv([*BASE, "--z_handling", "volume"]) is None
+    assert settings_key_from_argv([*BASE, "--z_handling", "max", "--track", "greedy"]) is None
+    assert settings_key_from_argv([*BASE, "--z_handling", "max", "--z_range_index", "8:2"]) is None

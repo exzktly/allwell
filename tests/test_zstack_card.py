@@ -20,7 +20,6 @@ from tests.test_zstack_input_probe import _plate, _z_record
 pytest.importorskip("PySide6")
 
 from analyze import z_stack_controls as zc  # noqa: E402
-from pipeline.cli_args import Z_NOT_YET_WITH  # noqa: E402
 from services.pipeline_service import build_pipeline_args  # noqa: E402
 from ui.controls.binding import REASON_PROPERTY  # noqa: E402
 from util.acquisition_record import new_timepoint, write_record  # noqa: E402
@@ -460,9 +459,12 @@ def test_a_dataset_that_kept_only_some_planes_says_what_the_numbers_count(tab, q
     assert tab._z_kept_lbl.isHidden()
 
 
-def test_z_with_nanowell_mode_is_a_run_problem(tab, qtbot, tmp_path):
+def test_z_with_nanowell_mode_is_not_a_run_problem(tab, qtbot, tmp_path):
+    """Nanowell runs take a Z handling (row N1), so the mode alone reports nothing, and a card problem still does."""
     _land(tab, qtbot, tmp_path)
     tab._form_binder.write("analyze.nanowell_on", True)
-    assert _problems(tab) == ["Z handling is not yet available with nanowell runs."] == [Z_NOT_YET_WITH]
-    tab._form_binder.write("analyze.nanowell_on", False)
     assert _problems(tab) == []
+    _choose(tab, "plane")
+    assert _problems(tab) == ["Plane needs a plane number (1 to 11)."]
+    tab._form_binder.write("analyze.nanowell_on", False)
+    assert _problems(tab) == ["Plane needs a plane number (1 to 11)."]

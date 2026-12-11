@@ -400,6 +400,12 @@ it, and its row is flagged `fused` so you can keep or leave out the seam nanowel
 condition *On a tile seam*). A nanowell near the scan's outer edge, inside one tile but short of the margin, is
 counted on that tile and flagged the same way.
 
+**Z stacks.** When the input holds Z stacks and **Measure on** is set, every tile is located on its own sharpest phase plane,
+whichever **Measure on** you chose: one plane per tile, so tiles of one well may sit on different planes, and the planes
+are kept with the well's result (the grid record's `geometry_plane_index`). **Measure on** then decides what the cells and
+the fluorescence are measured on, as in any other run. A Reuse registration folder (below) located on another kind of
+image, such as page 0 of the stacks, is refused with the reason.
+
 **Reuse registration** (a folder and a **Browse…** button) is for analysing a plate a second time with other
 segmentation or measurement settings — another cell diameter, margin, Cellpose model, or occlusion or clipping
 threshold — without locating it again. Name the earlier run's output folder — the one that holds its `nanowells/`
@@ -409,7 +415,7 @@ every timepoint as it is: the tile positions, the lattice, the central square an
 (`nanowells/<well>_located.npz`, which every run writes). Nothing is located; the run goes straight to counting
 cells. Nothing about the images or settings is compared either, so name only a folder from this plate. What the run
 does check, before any well starts, is that the folder fits the plate: a result for every timepoint of every well
-being analysed, covering the same tiles the acquisition record lists. When it does not, the run stops and names each
+being analysed, covering the same tiles the acquisition record lists and found on the same kind of image (page 0, or each tile's sharpest phase plane in a Z-stack run). When it does not, the run stops and names each
 well and timepoint that does not fit. A folder analysed before located results were kept has none, so it is refused
 the same way — re-analyse that plate once without the field to give it one. The log says, per well, how many
 timepoints were taken and from where, and each taken timepoint's grid record names the folder (`located_from`,
@@ -1300,8 +1306,7 @@ When the card is folded its title carries what it holds (`Max projection · 11 p
 they recorded: a plane beyond the stack is put on its last plane and the card says so (`Plane 14 is not in this stack
 (11 planes). Using 11.`; a range beyond the stack, a recorded value that cannot be read and a handling the card does not offer yet are said the same way). A dataset whose import kept only some of the acquired planes says that plane numbers count the planes it kept. If the input holds no stacks, or was projected when it was converted, a restored setting is shown
 with every row greyed and the reason (`This input has no Z stacks.` / `This dataset was projected when it was converted.`),
-and the run does not carry it. **Measure on** is not combined with **Track cells** or nanowell arrays yet; Analyze says so
-before the run starts. Home's *Run parameters* card has a **Measured on** row with what the run used.
+and the run does not carry it. In a nanowell run **Measure on** applies to the cells and the fluorescence; the wells themselves are always located on each tile's sharpest phase plane (see *Nanowell arrays*). Home's *Run parameters* card has a **Measured on** row with what the run used.
 
 ### 4. Segmentation
 
@@ -1833,7 +1838,7 @@ skip what is done".
     such a well when the input holds stacks, and says so before anything is written; on an input with no
     stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
     the app checks the earlier output on this computer before anything is uploaded. `--z_handling volume` and `planes`
-    are refused until they are built, and so is any handling together with nanowell arrays. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection). Wells tracked before this was built are linked again once on the next tracked run.
+    are refused until they are built. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection). Wells tracked before this was built are linked again once on the next tracked run.
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the

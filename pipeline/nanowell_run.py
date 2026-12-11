@@ -2807,6 +2807,20 @@ def _given_or_located(given_located, tp, rigid, preferred, record, well, images,
                             stored=stored, manual_anchor_um=manual_anchor_um, preferred=preferred)
 
 
+def _locating_loader(load_phase, geometry):
+    """What locating reads a tile with: the run's geometry source when it has one (a Z stack's sharpest phase plane),
+    else the phase loader, which is also what measuring reads."""
+    return load_phase if geometry is None else geometry.load
+
+
+def _stamped(located: Located, timepoint, geometry) -> Located:
+    """*located* with the geometry rule and each tile's plane written into its grid block, when the run has a geometry
+    source (``pipeline.nanowell_tiles.TileReads.stamp``); unchanged when it has none."""
+    if geometry is not None:
+        located.grid = geometry.stamp(timepoint, located.grid)
+    return located
+
+
 def run_well(well: str, record: dict, timepoints, load_phase, settings: NanowellSettings, *,
              segmenter=None, channels: dict | None = None, plate_rigid: dict | None = None,
              expected_shape=None, fixed_radius_um: float | None = None, checkpoint=None,
@@ -2814,7 +2828,8 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
              kept_evidence: dict | None = None, stored_placements: dict | None = None,
              manual_anchors: Mapping = MappingProxyType({}), progress=None, site_progress=None,
              note=None, kept_layouts: dict | None = None, release=None, confluence_reference=None,
-             mask_store=None, given_located: Mapping | None = None, keep_located=_keep_nothing) -> WellOutcome:
+             mask_store=None, given_located: Mapping | None = None, keep_located=_keep_nothing,
+             geometry=None) -> WellOutcome:
     """Locate every timepoint, agree on one array radius, then measure each against it.
 
     *load_phase* is ``f(timepoint, tile_id) -> image | None``; *channels* maps a fluorescence name to
@@ -2853,7 +2868,10 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
     earlier run's located result (``pipeline.nanowell_located.given_located``): such a timepoint is taken as it is
     rather than located, except by the end-of-run pass, which locates a timepoint again from the plate's motion.
     *keep_located* is ``f(timepoint, located)``, called as each timepoint is adopted (the last call for a
-    timepoint is the one it keeps), before the well's later steps adjust it.
+    timepoint is the one it keeps), before the well's later steps adjust it. *geometry*, when given, is a
+    ``pipeline.nanowell_tiles.GeometrySource``: locating reads ``geometry.load`` (each tile's own geometry image, a Z
+    stack's sharpest phase plane) while measuring reads *load_phase*, and ``geometry.stamp`` writes the rule and each
+    tile's plane into the located grid block, which is what ``located.npz`` and the grid record keep.
     """
     from pipeline.nanowell_parallel import ahead as nanowell_ahead
     from pipeline.nanowell_parallel import gpu_in_use, ordered_results, thread_budget
@@ -2864,10 +2882,11 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
     threads = thread_budget()
 
     def located_for(tp, preferred=None, stem=""):
-        images = _images_for(record, well, tp, load_phase)
+        images = _images_for(record, well, tp, _locating_loader(load_phase, geometry))
         rigid = (plate_rigid or {}).get(tp)
         located = _given_or_located(given_located, tp, rigid, preferred, record, well, images, settings,
                                     expected_shape, (stored_placements or {}).get(tp), manual_anchors.get(tp))
+        located = _stamped(located, tp, geometry)
         if spill_dir is not None and located.montage is not None:
             located.montage = _spill_montage(located.montage, Path(spill_dir), f"{well}_{tp}{stem}")
         return located

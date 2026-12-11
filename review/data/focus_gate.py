@@ -92,6 +92,28 @@ def gate_is_on(ctx) -> bool:
     return bool(params is not None and params.focus_gate_is_active)
 
 
+def _on_words(setting: dict) -> str:
+    """*setting* (``z_setting``) as ``"on the max projection"`` / ``"on plane 3"``; ``""`` for page 0."""
+    from pipeline.zstack_record import setting_words
+
+    if not setting.get("handling"):
+        return ""
+    words = setting_words(setting)
+    return "on " + (words if words.startswith("plane ") else "the " + words[0].lower() + words[1:])
+
+
+def _dataset_z_block(ctx) -> dict | None:
+    """The dataset's ``z`` record when it states stacks (``planes_total`` above 1), else ``None``."""
+    info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None)
+    block = info.get("z") if isinstance(info, dict) else None
+    if not isinstance(block, dict) or not block.get("handling"):
+        return None
+    depth = block.get("planes_total")
+    if not isinstance(depth, int) or isinstance(depth, bool) or depth <= 1:
+        return None
+    return block
+
+
 def focus_measured_on(ctx) -> str:
     """What the focus column was measured on, in words: ``"on the max projection"``, ``"on plane 3"``, ``"on the
     best-focus plane"``; ``""`` when the dataset's record says nothing a reader could use.
@@ -104,17 +126,10 @@ def focus_measured_on(ctx) -> str:
     that predates the record (page 0 of each stack), has no stacks, or states ``planes_total`` of 1 or none: its
     column is what it has always been.
     """
-    from pipeline.zstack_record import setting_words, z_setting
+    from pipeline.zstack_record import z_setting
 
-    info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None)
-    block = info.get("z") if isinstance(info, dict) else None
-    if not isinstance(block, dict) or not block.get("handling"):
-        return ""
-    depth = block.get("planes_total")
-    if not isinstance(depth, int) or isinstance(depth, bool) or depth <= 1:
-        return ""
-    words = setting_words(z_setting(block=block))
-    return "on " + (words if words.startswith("plane ") else "the " + words[0].lower() + words[1:])
+    block = _dataset_z_block(ctx)
+    return "" if block is None else _on_words(z_setting(block=block))
 
 
 def focus_label(ctx, name: str = "Focus") -> str:
@@ -455,7 +470,12 @@ def recorded_cut_note(ctx) -> str:
         getattr(ctx.state.dataset, "pipeline_info", None)).focus_min
     if recorded is None or recorded == params.focus_min:
         return ""
-    measured_on = focus_measured_on(ctx)
+    # The setting the run recorded its cut for, which is the dataset's own unless the run was told another (then the cut is
+    # not seeded at all, ``QCParams.from_pipeline_info``).
+    from review.domain.qc_params import recorded_cut_setting
+
+    measured_on = "" if _dataset_z_block(ctx) is None else _on_words(
+        recorded_cut_setting(getattr(ctx.state.dataset, "pipeline_info", None)))
     where = f", set {measured_on}" if measured_on else ""
     if params.focus_min is None:
         return (f"This dataset's run recorded a cut of {recorded:g}{where}, which is "

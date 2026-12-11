@@ -6851,11 +6851,14 @@ form) and names every stack handling through `pipeline.zstack_record.setting_wor
 `focus_status`, `focus_effect_text`, `recorded_cut_note`, `well_focus_distribution`, the Track inspector's
 `Edge focus` line (`inspector_compute.measures_of`'s `focus_label`) and the Playground's focus caveats use. A cut is
 tied to the Z setting it was set on at three places: Review's `persistence.json` stamp (`FOCUS_CUT_STAMP_KEY`, written
-and reset by `review/persistence/qc_params.py`); Analyze's remembered cut (`analyze/focus_min` beside
-`analyze/focus_min_z_setting`, `analyze/qc_section.py`), which is filled into the form only while the Z card's
-`z_setting` equals the stamp and re-checked when the card changes; and the run, which records the setting its
-`--focus_min` was typed for as `--focus_min_z_setting` (a JSON `z_setting`, in `NOT_KEYED_ON`, in
-`qc_options.focus_min_z_setting`). `tests/test_zstack_focus_column.py` holds it.
+and reset by `review/persistence/qc_params.py`); the run's record, `qc_options.focus_min_z_setting` (a `z_setting`, from
+the CLI's recorded-only `--focus_min_z_setting`, in `NOT_KEYED_ON`), which `QCParams.from_pipeline_info` compares with
+the dataset's `z` block (`recorded_cut_is_stale`) and does not seed on a difference, Home's notice saying so; and Analyze's
+form, which holds the cut as `(text, setting)` and shows it only while the Z card reads that setting
+(`analyze/qc_section.py::_sync_focus_min_for_z`): typed, restored from a dataset or job, or remembered
+(`analyze/focus_min` beside `analyze/focus_min_z_setting`), it leaves the box with a note when the card moves away and
+returns when the card does, so `--focus_min` and `--focus_min_z_setting` never disagree with the run's Z setting.
+`tests/test_zstack_focus_column.py` holds it.
 
 The QC block's last switch, **Exclude cells touching the image border**, is
 MATLAB's `imclearborder` applied post-hoc. The pipeline emits a per-cell

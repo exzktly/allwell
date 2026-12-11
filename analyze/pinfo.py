@@ -128,8 +128,10 @@ class AnalyzePipelineInfoMixin:
             chk("_focus_metric_cb", d.get("measure_focus"))
         if "focus_min" in d and hasattr(self, "_focus_min_edit"):
             cut = _positive_or_none(d.get("focus_min"))
-            self._focus_min_from_memory = False          # a restored cut belongs to its dataset, not to the memory
-            self._focus_min_z = self._restored_focus_cut_setting(d) if cut is not None else None
+            # A restored cut is for the setting the run recorded beside it; the form's Z card is restored with it, and
+            # ``_sync_focus_min_for_z`` shows the cut only while the two agree.
+            self._focus_cut = ((str(cut), self._restored_focus_cut_setting(d)) if cut is not None else ("", None))
+            self._focus_synced_for = None
             self._focus_min_edit.setText("" if cut is None else str(cut))
 
     @staticmethod

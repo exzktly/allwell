@@ -207,7 +207,48 @@ def test_the_cut_is_tied_to_the_setting_it_was_set_on(monkeypatch):
     assert ctx.state.qc.focus_cut_reset_from == "plane 3"
 
 
-# ── Analyze: the remembered cut follows the Z card ──────────────────────────
+# ── Review: the recorded cut is for a setting ──────────────────────────────
+
+def _sidecar(stamp=None, z=None, cut=0.08):
+    qc = {"focus_min": cut}
+    if stamp is not None:
+        qc["focus_min_z_setting"] = stamp
+    return {"qc_options": qc, "z": z if z is not None else {"handling": "max", "planes_total": 5}}
+
+
+MAX_SETTING = {"handling": "max", "plane_index": None, "range_index": None, "step_every": 1}
+
+
+def test_review_seeds_a_recorded_cut_only_for_the_setting_it_was_typed_for():
+    """Excludes seeding whatever the run recorded: a cut typed on plane 3 and run on Max is on another scale."""
+    assert QCParams.from_pipeline_info(_sidecar(PLANE_3)).focus_min is None
+    assert QCParams.from_pipeline_info(_sidecar(MAX_SETTING)).focus_min == 0.08
+    assert QCParams.from_pipeline_info(_sidecar(None)).focus_min == 0.08       # no stamp: the run's own setting
+    assert QCParams.from_pipeline_info(_sidecar(PLANE_3, z={"handling": "max", "planes_total": 1})).focus_min == 0.08
+
+
+def test_a_cut_not_seeded_shows_home_the_reset_notice():
+    from review.persistence.qc_params import _note_a_recorded_cut_not_seeded
+
+    ctx = _Ctx(_sidecar(PLANE_3), CUT)
+    ctx.state.qc.focus_cut_reset_from = None
+    _note_a_recorded_cut_not_seeded(ctx)
+    assert ctx.state.qc.focus_cut_reset_from == "plane 3"
+    ctx = _Ctx(_sidecar(MAX_SETTING), CUT)
+    ctx.state.qc.focus_cut_reset_from = None
+    _note_a_recorded_cut_not_seeded(ctx)
+    assert ctx.state.qc.focus_cut_reset_from is None
+
+
+def test_the_recorded_cut_note_names_the_recorded_setting():
+    on = QCParams(focus_min=0.2)
+    assert recorded_cut_note(_Ctx(_sidecar(MAX_SETTING), on)) == \
+        "Yours, not the run's: this dataset's run recorded 0.08, set on the max projection."
+    assert recorded_cut_note(_Ctx(_sidecar(MAX_SETTING, z={"handling": "max", "planes_total": 1}), on)) == \
+        "Yours, not the run's: this dataset's run recorded 0.08."
+
+
+# ── Analyze: a cut is valid only for the Z setting it was set on ────────────
 
 def _remember(cut: str, setting: dict | None) -> None:
     from core.app_settings import app_settings
@@ -219,6 +260,7 @@ def _remember(cut: str, setting: dict | None) -> None:
 
 
 PLANE_3 = {"handling": "plane", "plane_index": 2, "range_index": None, "step_every": 1}
+NOTE = "The cut you used before was set on plane 3, so it is not filled in."
 
 
 def _argv(tab):
@@ -231,48 +273,98 @@ def _flag(argv, name):
     return argv[argv.index(name) + 1] if name in argv else None
 
 
-def test_the_remembered_cut_follows_the_z_card(tab, qtbot, tmp_path):  # noqa: F811
-    """A cut remembered for One plane (plane 3) is filled in while the card reads One plane 3, taken out, with a
-    sentence, when the card goes to Max, and what reaches the argv is no cut. Removing the comparison fills it under
-    Max and the argv carries ``--focus_min 0.27``."""
+def _on_plane_3(tab, qtbot, tmp_path):
     from tests.test_zstack_card import _choose, _land
-    from tests.test_zstack_card import _plate  # noqa: F401
 
-    _remember("0.27", PLANE_3)
     _land(tab, qtbot, tmp_path)
     _choose(tab, "plane")
     tab._form_binder.write("analyze.z_plane", "3")
-    qtbot.waitUntil(lambda: tab._focus_min_edit.text() == "0.27", timeout=5000)
+
+
+def test_the_remembered_cut_follows_the_z_card(tab, qtbot, tmp_path):  # noqa: F811
+    """A cut remembered for plane 3 is filled in while the card reads One plane 3, taken out, with the note, when the
+    card goes to Max, and what reaches the argv is no cut. Removing the comparison fills it under Max."""
+    from tests.test_zstack_card import _choose
+
+    _remember("0.27", PLANE_3)
+    _on_plane_3(tab, qtbot, tmp_path)
+    assert tab._focus_min_edit.text() == "0.27"
     argv = _argv(tab)
-    assert _flag(argv, "--focus_min") == "0.27"
-    assert json.loads(_flag(argv, "--focus_min_z_setting")) == PLANE_3
+    assert _flag(argv, "--focus_min") == "0.27" and json.loads(_flag(argv, "--focus_min_z_setting")) == PLANE_3
     assert tab._focus_z_note.isHidden()
 
     _choose(tab, "max")
     assert tab._focus_min_edit.text() == ""
     assert "--focus_min" not in (argv := _argv(tab)) and "--focus_min_z_setting" not in argv
-    assert not tab._focus_z_note.isHidden()
-    assert tab._focus_z_note.text() == "The cut you used before was set on plane 3, so it is not filled in."
+    assert not tab._focus_z_note.isHidden() and tab._focus_z_note.text() == NOTE
 
-    _choose(tab, "plane")                         # back to the setting it was set on: it returns
-    assert tab._focus_min_edit.text() == "0.27"
-    assert tab._focus_z_note.isHidden()
+    _choose(tab, "plane")                         # back at the setting it was set on: the cut returns
+    assert tab._focus_min_edit.text() == "0.27" and tab._focus_z_note.isHidden()
 
 
-def test_a_cut_typed_on_max_is_recorded_for_max(tab, qtbot, tmp_path):  # noqa: F811
-    from tests.test_zstack_card import _land
+def test_a_cut_typed_on_one_plane_never_reaches_a_max_run(tab, qtbot, tmp_path):  # noqa: F811
+    """The invariant, through the argv: ``--focus_min`` and ``--focus_min_z_setting`` never disagree with the run's Z
+    setting. Typed on One plane 3, the cut leaves the form when the card goes to Max, and returns with the plane."""
+    from tests.test_zstack_card import _choose
 
-    _land(tab, qtbot, tmp_path)
+    _on_plane_3(tab, qtbot, tmp_path)
     tab._focus_min_edit.setText("0.09")
     tab._focus_min_edit.editingFinished.emit()
     argv = _argv(tab)
-    assert _flag(argv, "--focus_min") == "0.09"
-    assert json.loads(_flag(argv, "--focus_min_z_setting"))["handling"] == "max"
+    assert _flag(argv, "--focus_min") == "0.09" and json.loads(_flag(argv, "--focus_min_z_setting")) == PLANE_3
+    _choose(tab, "max")
+    argv = _argv(tab)
+    assert "--focus_min" not in argv and "--focus_min_z_setting" not in argv
+    assert tab._focus_z_note.text() == NOTE
+    tab._focus_min_edit.setText("0.12")           # typed on Max: stamped with Max
+    tab._focus_min_edit.editingFinished.emit()
+    assert json.loads(_flag(_argv(tab), "--focus_min_z_setting"))["handling"] == "max"
+    _choose(tab, "plane")                         # the Max cut leaves, the plane cut is gone with the new one
+    assert "--focus_min" not in _argv(tab)
     from pipeline.cli_args import build_parser, qc_options_from_args
 
     ns = build_parser().parse_args(["--input_dir", "i", "--output_dir", "o", "--focus_min", "0.09",
-                                    "--focus_min_z_setting", _flag(argv, "--focus_min_z_setting")])
-    assert qc_options_from_args(ns)["focus_min_z_setting"]["handling"] == "max"
+                                    "--focus_min_z_setting", json.dumps(PLANE_3)])
+    assert qc_options_from_args(ns)["focus_min_z_setting"] == PLANE_3
+
+
+def test_a_box_the_user_cleared_stays_empty_after_a_refresh_that_leaves_z_alone(tab, qtbot, tmp_path):  # noqa: F811
+    """Clearing the box refreshes the form before the box commits. Removing ``_sync_focus_min_for_z``'s changed-setting
+    guard refills the cut from the one still held."""
+    _remember("0.27", PLANE_3)
+    _on_plane_3(tab, qtbot, tmp_path)
+    assert tab._focus_min_edit.text() == "0.27"
+    tab._focus_min_edit.setText("")
+    tab._form_binder.refresh()
+    assert tab._focus_min_edit.text() == ""
+    tab._focus_min_edit.editingFinished.emit()
+    tab._form_binder.refresh()
+    assert tab._focus_min_edit.text() == "" and "--focus_min" not in _argv(tab)
+
+
+def _job(cut, setting, plane_index=2):
+    return {"execution_options": {"input_dir": "/in", "output_dir": "/out", "z_handling": "plane",
+                                  "z_plane_index": plane_index, "focus_min": cut,
+                                  "focus_min_z_setting": json.dumps(setting)}}
+
+
+def test_a_restored_cut_comes_with_its_card_and_follows_it(tab, qtbot, tmp_path):  # noqa: F811
+    """Restoring a job sets the Z card and the cut together, so the cut is kept; changing Z clears it with the note,
+    changing back refills it. A restored cut wrongly marked as the remembered one fails the second half: nothing is
+    remembered here, so only the form's own slot can bring it back."""
+    from tests.test_zstack_card import _choose, _land
+
+    _land(tab, qtbot, tmp_path)
+    tab._apply_pipeline_info(_job(0.31, PLANE_3), set_input_path=False)
+    assert tab._form_state.z_handling == "plane" and tab._form_state.z_plane == "3"
+    assert tab._focus_min_edit.text() == "0.31"
+    assert _flag(_argv(tab), "--focus_min") == "0.31"
+    _choose(tab, "max")
+    assert tab._focus_min_edit.text() == "" and tab._focus_z_note.text() == NOTE
+    assert "--focus_min" not in _argv(tab)
+    _choose(tab, "plane")
+    assert tab._focus_min_edit.text() == "0.31" and tab._focus_z_note.isHidden()
+    assert _flag(_argv(tab), "--focus_min") == "0.31"
 
 
 def test_a_cut_remembered_before_settings_were_kept_is_not_filled_under_a_projection(tab, qtbot, tmp_path):  # noqa: F811

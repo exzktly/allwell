@@ -309,11 +309,10 @@ class AnalyzeQCSectionMixin:
         # precedence -- what THIS dataset recorded beats what this user last
         # typed.
         self._focus_min_edit.editingFinished.connect(self._remember_focus_min)
-        #: The Z setting the cut in the box was typed, restored or filled in for (``pipeline.zstack_record.z_setting``),
-        #: and whether the box holds the remembered cut as this form filled it in (which follows the Z card) or one the
-        #: user typed or a dataset restored (which stays as it is).
-        self._focus_min_z: dict | None = None
-        self._focus_min_from_memory = False
+        #: The focus cut the form holds and the Z setting (``pipeline.zstack_record.z_setting``) it is for, as
+        #: ``(text, setting)``: typed, restored from a dataset or a job, or remembered from the last session. The box shows
+        #: it only while the Z card reads that setting (a cut is on the focus scale of the pixels it was measured on).
+        self._focus_cut: tuple[str, dict | None] = ("", None)
         self._focus_synced_for: dict | None = None
         self._focus_z_note = QLabel("", sec)
         self._focus_z_note.setProperty("textRole", "help")
@@ -368,13 +367,12 @@ class AnalyzeQCSectionMixin:
         from core.safe import swallow
 
         text = self._form_state.focus_min.strip()
-        self._focus_min_from_memory = False
-        self._focus_min_z = self._focus_z_now() if text else None
+        self._focus_cut = (text, self._focus_z_now()) if text else ("", None)
         with swallow("remembering the focus cut"):
             settings = app_settings()
             if text:
                 settings.setValue(self.FOCUS_MIN_SETTING, text)
-                settings.setValue(self.FOCUS_MIN_Z_SETTING, json.dumps(self._focus_min_z))
+                settings.setValue(self.FOCUS_MIN_Z_SETTING, json.dumps(self._focus_cut[1]))
             else:
                 # A cleared box is a decision too, and leaving the old value in
                 # the file would put it back on the next launch.
@@ -382,15 +380,18 @@ class AnalyzeQCSectionMixin:
                 settings.remove(self.FOCUS_MIN_Z_SETTING)
 
     def _seed_focus_min_from_settings(self) -> None:
-        if self._form_state.focus_min.strip():
-            return
+        value, stamp = self._remembered_focus_cut()
+        if value and not self._form_state.focus_min.strip():
+            self._focus_cut = (value, stamp)
         self._sync_focus_min_for_z(force=True)
 
     def _sync_focus_min_for_z(self, force: bool = False) -> None:
-        """Fill the remembered cut in only while the Z card reads as it did when the cut was set, and say so when it
-        does not. Runs after every refresh of the form, so a change of the card (or the input scan finding stacks)
-        puts the cut in or takes it out. A cut the user typed or a dataset restored is never touched here: the run
-        records the setting it was typed for."""
+        """Show the form's focus cut only while the Z card reads the setting it is for, and say so when it does not.
+
+        Runs after every refresh of the form but acts only when the card's setting changed (``force`` for the first
+        call), so a user clearing the box is not undone. A cut typed since the box last committed belongs to the setting
+        the card read before. Away from its setting the box is emptied with a note and the cut kept aside; back at it the
+        cut returns. So ``--focus_min`` and ``--focus_min_z_setting`` never disagree with the run's Z setting."""
         from pipeline.zstack_record import setting_words
 
         edit = getattr(self, "_focus_min_edit", None)
@@ -398,27 +399,25 @@ class AnalyzeQCSectionMixin:
             return
         now = self._focus_z_now()
         if not force and now == self._focus_synced_for:
-            return                  # only a change of the Z card moves the cut: a user clearing the box is not undone
-        self._focus_synced_for = now
+            return
+        before, self._focus_synced_for = self._focus_synced_for, now
         text = self._form_state.focus_min.strip()
-        if text and not self._focus_min_from_memory:
+        held, held_for = self._focus_cut
+        if text and text != held:
+            held, held_for = text, (before if before is not None else now)
+            self._focus_cut = (held, held_for)
+        if not held:                                # nothing held by this form: the last session's cut, if any
+            held, held_for = self._remembered_focus_cut()
+            self._focus_cut = (held, held_for)
+        if not held:
             self._focus_z_note.setVisible(False)
-            return
-        value, stamp = self._remembered_focus_cut()
-        if not value:
-            self._focus_z_note.setVisible(False)
-            return
-        if stamp == now:
+        elif held_for == now:
             if not text:
-                self._focus_min_from_memory = True
-                self._focus_min_z = stamp
-                edit.setText(value)
+                edit.setText(held)
             self._focus_z_note.setVisible(False)
-            return
-        if text:                                   # filled in for the earlier setting: take it out
-            self._focus_min_from_memory = False
-            self._focus_min_z = None
-            edit.setText("")
-        self._focus_z_note.setText(
-            f"The cut you used before was set on {setting_words(stamp)}, so it is not filled in.")
-        self._focus_z_note.setVisible(True)
+        else:
+            if text:
+                edit.setText("")
+            self._focus_z_note.setText(
+                f"The cut you used before was set on {setting_words(held_for)}, so it is not filled in.")
+            self._focus_z_note.setVisible(True)

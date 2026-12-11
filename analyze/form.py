@@ -234,13 +234,13 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._refresh_segmentation_hints()
 
     def _focus_cut_setting_json(self) -> str | None:
-        """The Z setting the typed focus cut is for, as JSON for ``--focus_min_z_setting``; ``None`` with no cut. A cut
-        typed since the box last committed is for the card as it reads now."""
+        """The Z setting the focus cut is for, as JSON for ``--focus_min_z_setting``; ``None`` with no cut. The box shows a
+        cut only while the card reads the setting it is for (``_sync_focus_min_for_z``), so this is the card's setting."""
         import json
 
         if not self._form_state.focus_min.strip():
             return None
-        return json.dumps(self._focus_min_z or self._focus_z_now())
+        return json.dumps(self._focus_z_now())
 
     def _collect_run_options(self) -> dict:
         """The form's fields as one run-options dict. Every numeric field is

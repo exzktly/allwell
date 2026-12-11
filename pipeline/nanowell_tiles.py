@@ -352,6 +352,11 @@ class TileReads:
             if self.handling is None:
                 return self.tiles.tile((tp, Path(member).name, *tile_read_key(None, phase=False, focus_index=None)),
                                        member, read_native)
+            if member == self._member(tp, tile, None):
+                # The phase channel quantified as a channel of its own (``PHASE_integrated``...) is read as the phase
+                # image the tile is measured on, never reduced as fluorescence: a projection of brightfield is not an
+                # image anyone reads (§8 Q9, ``pipeline.io.load_2d_reduced``'s phase rule), and it is the same read.
+                return self.phase(tp, tile)
             follow = self.plane_of(tp, tile) if self.handling == "best_focus" else None
             return self._tile(tp, member, self.z_spec, phase=False, focus_index=follow)
         return load

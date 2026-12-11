@@ -13650,7 +13650,7 @@ location is therefore the same whatever *Measure on* says, which is what lets a 
 *Measuring* reads `TileReads.phase` (under `max`, `mean` and `best_focus`, the geometry read itself, one decode; under `plane`,
 the named plane) and `TileReads.channel(position)` for each fluorescence channel: reduced under `max` and `mean`, the named
 plane under `plane`, and under `best_focus` the plane the phase tile was located on (`plane_of`), because the plane is chosen once,
-on the segmentation channel, which a nanowell run's phase channel is. A plane the stack lacks raises `PlaneRequestError`
+on the segmentation channel, which a nanowell run's phase channel is. The phase channel's own intensity columns (`PHASE_integrated`, `PHASE_mean_bg`, `PHASE_background`) are read as the phase image the tile is measured on (`TileReads.phase`), never reduced as fluorescence, because a projection of brightfield is not an image anyone reads. A plane the stack lacks raises `PlaneRequestError`
 naming the member, so the well fails with its traceback in `errors/` rather than a tile going missing as if it had not been
 acquired. `WellTiles` keys each cached tile on `(timepoint, member, *tile_read_key(...))`, the reduction that made it, so the
 geometry read and the named-plane read of one member never answer for each other. `run_well(..., geometry=)` takes the

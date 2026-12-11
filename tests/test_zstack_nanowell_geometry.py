@@ -102,7 +102,7 @@ def _floors(expected: dict) -> object:
 def test_the_fixture_makes_the_right_and_wrong_planes_differ(stacks):
     phase, fluor, _ = stacks
     for tile, stack in phase.items():
-        assert focus_plane_of(stack) == FOCUS[tile] != 0                          # page 0 is defocused
+        assert focus_plane_of(stack, phase=True) == FOCUS[tile] != 0                          # page 0 is defocused
         assert focus_plane_of(fluor[tile]) == TEXTURED_PLANE not in FOCUS.values()
 
 
@@ -169,6 +169,28 @@ def test_fluorescence_under_max_and_mean_is_reduced(runs):
         {t: 30.0 for t in FOCUS})
 
 
+def test_the_phase_channels_intensity_is_read_on_the_best_focus_plane_under_a_projection(runs, stacks):
+    """``PHASE_background`` is the phase channel quantified as a channel; under ``max`` it must not be a projection of
+    brightfield but the tile's sharpest plane, as a run on a 2-D archive of those planes reads it."""
+    phase, _, _ = stacks
+    oracle = _per_tile(runs.two_d("best_focus_2d_phase", lambda t: phase[t][FOCUS[t]]), "PHASE_background")
+    for flags in (("--z_handling", "max"), ("--z_handling", "mean"), ("--z_handling", "best_focus")):
+        assert _per_tile(runs(*flags), "PHASE_background") == pytest.approx(oracle, abs=1e-6), flags
+    projection = {t: float(np.median(phase[t].max(axis=0))) for t in phase}
+    assert projection != pytest.approx(oracle, abs=1e-3)                      # the fixture tells the two images apart
+
+
+def test_a_stack_run_refuses_a_registration_folder_located_on_page_0(runs, stacks, capsys):
+    phase, _, _ = stacks
+    folder = runs.two_d("page0_folder", lambda t: phase[t][FOCUS[t]])         # a 2-D run: located on page 0
+    with pytest.MonkeyPatch.context() as mp, pytest.raises(SystemExit):
+        _run(mp, runs.plate, "refused", "--z_handling", "best_focus", "--nanowell_registration_from", str(folder))
+    err = capsys.readouterr().err
+    assert (f"{WELL} at {TP}: the folder's wells were located on page 0, this run locates them on the phase "
+            "channel's best-focus plane of each tile") in err
+    assert not (runs.plate / "refused" / "nanowells" / f"{WELL}.csv").exists()
+
+
 class _SeenFocus:
     """``nanowell_sites.rim_focus`` recording which stored plane each image it was given is, per tile."""
 
@@ -199,7 +221,7 @@ def test_phase_under_plane_measures_the_named_plane_and_locates_on_best_focus(tm
 
 class _CountingReads:
     """Every decode ``WellTiles.tile`` makes of a phase image, by member: the *read* it is given, wrapped. (The phase
-    member is also read as the ``PHASE`` intensity channel, which is another image and another key.)"""
+    member is also quantified as the ``PHASE`` channel, which reads the same phase image through the same key.)"""
 
     def __init__(self, monkeypatch):
         self.decoded: Counter = Counter()

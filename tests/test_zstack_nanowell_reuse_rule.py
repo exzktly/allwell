@@ -10,6 +10,7 @@ import numpy as np
 from pipeline import nanowell_located as nl
 from pipeline import nanowell_run as nr
 from pipeline import nanowell_tiles as ntl
+from pipeline.zstack import ZSpec
 
 WELL, TP = "A01", "0h"
 TILES = ("F0", "F1")
@@ -78,3 +79,14 @@ def test_a_stored_placement_from_page0_is_not_reused_by_a_best_focus_run():
                  "tiles": [{"tile": t, "left_um": 0.0, "top_um": 0.0} for t in TILES]}
     assert nr.stored_placement([("earlier", placement)], page0, list(TILES)) is not None
     assert nr.stored_placement([("earlier", placement)], best, list(TILES)) is None
+
+
+def test_stamp_leaves_an_empty_grid_empty_and_a_two_d_run_unchanged():
+    """``run_well`` tells a timepoint that was not located by its empty grid, and a 2-D run's record is unchanged."""
+    stack_run = ntl.TileReads(None, {}, ZSpec("max"))
+    assert stack_run.stamp(TP, {}) == {}
+    located = {"tiles": [{"tile": "F0"}]}
+    assert stack_run.stamp(TP, located)[ntl.GEOMETRY_IMAGE_KEY] == BEST
+    for none in (None, ZSpec(None)):
+        grid = {"tiles": [{"tile": "F0"}], "status": "ok"}
+        assert ntl.TileReads(None, {}, none).stamp(TP, grid) == {"tiles": [{"tile": "F0"}], "status": "ok"}

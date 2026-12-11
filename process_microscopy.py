@@ -481,11 +481,8 @@ def parse_filename(
 # Image helpers
 # ---------------------------------------------------------------------------
 
-# The one image reader lives beside the writers in ``pipeline.io``; the
-# Playground imports it from there too, so a preview reads a frame as a run does.
-from pipeline.io import (  # noqa: E402
-    load_2d_gray_with_ceiling,
-)
+# The one image reader lives beside the writers in ``pipeline.io`` (``load_2d_reduced``, used through
+# ``pipeline.zstack_load``); the Playground imports it from there too, so a preview reads a frame as a run does.
 
 # Empty-well (blank) sampling, the two model builders, the per-image lookup and
 # the guards live in the Qt-free ``pipeline.empty_well``; this module imports
@@ -753,6 +750,7 @@ from pipeline.auto_threshold_pass import (
 )
 from util.aw_safe import swallowed
 from pipeline.output_images import write_processed_images as _write_processed_images
+from pipeline.zstack_load import GroupLoader as _GroupLoader
 from pipeline.output_policy import (
     DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE, LEGACY_PHASE_OUTPUT,
     LEGACY_TOPHAT_DTYPE,
@@ -772,7 +770,8 @@ from pipeline.output_policy import (
 # the orchestrator reads as correct -> segment -> write -> quantify.
 
 
-def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None, z_spec=None):
+def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None, z_spec=None, *,
+                      nuclear_token="", phase_token=""):
     """Load the nuclear frame + every fluor channel; verify shape consistency.
 
     Returns ``(nir_raw, fluor_raws, acquisition, ceilings)``. *ceilings* is
@@ -822,23 +821,22 @@ def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None, 
 
     _t = time.perf_counter()
     _open = open_image or (lambda p: p)
-    nir_raw, _ceiling = load_2d_gray_with_ceiling(_open(nuclear_path))
+    loader = _GroupLoader(z_spec, phase_token)
+    nuclear = loader.load(_open(nuclear_path), nuclear_token, segmentation=True)
+    nir_raw, _ceiling = nuclear.image, nuclear.ceiling
     log.info("  load nuclear: %.1f s  (shape %s)", time.perf_counter() - _t, nir_raw.shape)
 
     _t = time.perf_counter()
-    acquisition = {
-        "sat_frac": _field_quality.saturated_fraction(nir_raw,
-                                                      dtype_max=_ceiling),
-        "dyn_range": _field_quality.dynamic_range(nir_raw),
-    }
+    acquisition = loader.acquisition(nuclear)
     log.info("  field quality: %.1f s  (pre-correction)", time.perf_counter() - _t)
 
     # Load every fluorescent channel and verify shape consistency.
     fluor_raws: list[np.ndarray] = []
     ceilings: list[float | None] = [_ceiling]
-    for fp in fluor_paths:
+    for i, fp in enumerate(fluor_paths):
         _t = time.perf_counter()
-        img, fluor_ceiling = load_2d_gray_with_ceiling(_open(fp))
+        frame = loader.load(_open(fp), fluor_tokens[i] if i < len(fluor_tokens) else "")
+        img, fluor_ceiling = frame.image, frame.ceiling
         ceilings.append(fluor_ceiling)
         if img.shape != nir_raw.shape:
             raise ValueError(
@@ -847,6 +845,7 @@ def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None, 
             )
         fluor_raws.append(img)
         log.info("  load fluor:  %.1f s  %s", time.perf_counter() - _t, fp.name)
+    acquisition.update(loader.planes_record())
     return nir_raw, fluor_raws, acquisition, ceilings
 
 
@@ -1212,13 +1211,14 @@ def process_image_group(
                            integer type where that is lossless up to rounding.
     *open_image*         : path -> file to read; a zip-mode well reads its
                            members in place (``pipeline.zip_members``).
-    *z_spec*             : the run's ``ZSpec``; accepted and not yet acted on.
+    *z_spec*             : the run's ``ZSpec``; every input frame is reduced by it (``pipeline.zstack_load``).
 
     Output CSV columns for each fluor channel are prefixed with the lower-cased
     token, e.g. "gfp_total_intensity", "mcherry_mean_intensity".
     """
     nir_raw, fluor_raws, acquisition, ceilings = _load_image_group(
-        nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec)
+        nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec,
+        nuclear_token=nuclear_token, phase_token=phase_token)
 
     nir_raw, fluor_raws, nir_corr, fluor_tophat, fluor_corr = _correct_image_group(
         nir_raw, fluor_raws, nuclear_path=nuclear_path, nuclear_token=nuclear_token,
@@ -2836,7 +2836,7 @@ def main() -> None:
             builder=partial(build_flatfield_models, mode=args.flatfield),
             source=bg_src, flat_key="flatfield_models",
             grouped_key=GROUPED_FLATFIELD_KEY, tokens=fluor_tokens_for_quant,
-            schema=schema, sep=sep)
+            schema=schema, sep=sep, z_spec=shared_kwargs["z_spec"], phase_token=phase_token)
 
     # Per-channel additive background fields, once (--background empty_well); top_hat / sliding_disk are per image.
     if background_mode == "empty_well":
@@ -2846,7 +2846,7 @@ def main() -> None:
             builder=build_background_models, source=bg_src,
             flat_key="background_models", grouped_key=GROUPED_BACKGROUND_KEY,
             tokens=[args.nuclear_token] + list(fluor_tokens_for_quant),
-            schema=schema, sep=sep)
+            schema=schema, sep=sep, z_spec=shared_kwargs["z_spec"], phase_token=phase_token)
 
     # ── Scratch preflight ───────────────────────────────────────────────────
     # Checked here, once both the well list and the channel count are known and

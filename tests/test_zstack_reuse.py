@@ -131,9 +131,9 @@ def test_redo_it_measures_the_kept_well(tmp_path, monkeypatch, stubbed_segmenter
     assert run_main(monkeypatch, plate, extra=("--z_handling", "max", "--force"), groups_run=groups) == 0
     assert sorted(groups) == sorted(f"exp_DAPI_{w}_{f}_0h.tif" for w in ("C01", "C02") for f in ("F001", "F002", "F003"))
     assert _digest(plate, "C01") != old                  # recorded under the run's own key now, not the page-0 one
-    # Still listed: this run's loader reads page 0 of C01's stacks even under a handling. It becomes [] once P2 makes
-    # the loader read a reduced plane (then C01's own record no longer says it read page 0).
-    assert _info(plate)["z"]["page0_wells"] == ["C01"]
+    # Not listed any more: the loader reduces C01's stacks by the handling, so its own record no longer says it read
+    # page 0 (the wells re-measured by Redo it stop being "kept at page 0").
+    assert _info(plate)["z"]["page0_wells"] == []
     assert _info(plate)["z"]["handling"] == "max"
 
 

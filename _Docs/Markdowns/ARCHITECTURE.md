@@ -2003,6 +2003,8 @@ allwell/
 │   ├── zstack.py               ← the one module that knows what a Z-stack is: ZSpec, the
 │   │                              colour-or-stack rule, open/read/reduce, best focus,
 │   │                              and the ZYX writer (photometric='minisblack')
+│   ├── zstack_load.py          ← one field group's frames under the run's Z handling: best focus
+│   │                              chosen once on the segmentation channel, the phase rule, the planes recorded
 │   ├── zstack_record.py        ← what a run records about its Z handling: the four Z keys,
 │   │                              the page-0 key the whole-well skip accepts, the sidecar's
 │   │                              `z` block (standard library only, so the remote client imports it)
@@ -24350,6 +24352,35 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   stay `ZIP_STORED` and uncompressed. `write_stack` is not atomic (it writes straight to the
   path it is given); the row that writes outputs as stacks wraps it in the atomic writer.
   `tests/test_zstack_reader.py`.
+
+**The load step reduces each stack by the run's Z handling, before correction and segmentation.**
+`pipeline.io.load_2d_reduced(source, z_spec, *, phase, focus_index, blank)` is the one place an input member
+becomes the 2-D frame a run measures. With no handling it is `load_2d_gray_with_ceiling` (plane 0, byte for byte);
+with one it opens the member with `open_stack`, reduces the planes `z_spec.planes(depth)` with `reduce_stack`, and
+returns a `ReducedFrame` (image, the stored type's ceiling, `sat_frac_planes`, the plane taken, the depth). A
+2-D member comes back as it is under every handling, and a plane or range past a stack's depth raises a
+`ValueError` naming the member and the plane *numbers*, so the field group fails through the per-group error
+file rather than measuring something else. Three rules span a field group's members and live in
+`pipeline/zstack_load.GroupLoader`, which `process_microscopy._load_image_group` drives:
+
+- **Best focus is chosen once per field and timepoint, on the segmentation channel**, and every other channel
+  follows that plane (`ReducedFrame.plane_index` of the nuclear frame is passed as `focus_index`); the plane is
+  recorded as `acquisition["best_focus_plane_index"]`, which `field_quality.group_record` carries into the field
+  record, with `z_planes` (the nuclear member's depth).
+- **A phase or brightfield channel takes its own best-focus plane** under `max`, `mean` and `best_focus`, and the
+  named plane under `plane`; the plane is recorded as `phase_plane_index`, so a reader of
+  `--phase_output reference` can take the same frame. The auto-threshold pass does: a referenced input frame is
+  read with `load_2d_reduced(..., phase=True)` under the run's spec (`estimate_thresholds_from_outputs(z_spec=)`).
+  Archived `_tophat` and `_labels` members are 2-D and are read as before.
+- **Saturation is measured per plane, before the reduction** (`sat_frac_planes`, the largest over the considered
+  planes): the mean of a clipped and an unclipped plane is not at the ceiling and would read as unsaturated.
+
+Blank (empty-well) frames, which the background and flat-field builders sample (`pipeline/empty_well.py`), are
+reduced by the same spec (`z_spec` and `phase_token` travel with the builders' keywords). A blank has no nuclei to
+be sharp on, so under `best_focus` it takes the **middle** of the considered planes (the upper middle when their
+number is even); a blank's phase channel follows the phase rule. The plate's own frames that the `basic`
+flat-field samples take their own sharpest plane. Tracking and nanowell readers are not reduced here: `--z_handling`
+is refused with `--track` and `--nanowell_format` until their rows land. `tests/test_zstack_reduce_run.py`.
 
 **The scoring is split in two, and the split is the feature.**
 `review/domain/field_quality_scores.py` scores the *acquisition* metrics

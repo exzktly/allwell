@@ -158,6 +158,7 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/zstack.py",
     # What a run records about its Z handling, and the page-0 key the whole-well skip accepts; standard library only,
     # so the remote client reads it too (services/remote_finished_wells.py).
+    "pipeline/zstack_load.py",
     "pipeline/zstack_record.py",
     # The settings a run states in its log before it starts (process_microscopy.main).
     "pipeline/run_settings_log.py",

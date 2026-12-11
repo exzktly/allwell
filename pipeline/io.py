@@ -32,6 +32,7 @@ import shutil
 import time
 import zipfile
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from util.well_token import safe_well
@@ -51,7 +52,16 @@ from util.zip_write import atomic_zip, fsync_path, staging_path
 
 # The colour-or-stack rule lives with the rest of the Z-stack code; first_2d_plane applies it, and callers
 # have always imported both names from here.
-from pipeline.zstack import ColourImageError, colour_or_stack, open_stack  # noqa: F401
+from pipeline.zstack import (  # noqa: F401
+    ColourImageError,
+    ZSpec,
+    best_focus_index,
+    colour_or_stack,
+    open_stack,
+    plane_number,
+    reduce_stack,
+)
+from pipeline import field_quality as _field_quality
 from pipeline.run_report import note_page0_read
 
 # Disk-capacity accounting (what the run needs, what is left, and how to say so
@@ -164,6 +174,12 @@ def load_2d_gray_with_ceiling(path) -> tuple[np.ndarray, float | None]:
     # A path, or an open binary file — a zip-mode well hands over a member it
     # read from the archive in place (pipeline.zip_members). Opened and decoded by the shared reader, one page:
     # the series axes say plane, colour or stack, and a missing codec is named as an install problem there (E0).
+    img, ceiling, _depth = _load_page0(path)
+    return img, ceiling
+
+
+def _load_page0(path) -> tuple[np.ndarray, float | None, int]:
+    """:func:`load_2d_gray_with_ceiling`'s body, which also says how many planes the member held."""
     name = getattr(path, "name", path)
     with open_stack(path if hasattr(path, "read") else str(path)) as stack:
         depth, kind = stack.depth, stack.kind
@@ -182,7 +198,113 @@ def load_2d_gray_with_ceiling(path) -> tuple[np.ndarray, float | None]:
         ceiling = float(np.iinfo(dt).max)
     elif np.issubdtype(dt, np.bool_):
         ceiling = 1.0
-    return img.astype(np.float32), ceiling
+    return img.astype(np.float32), ceiling, int(depth)
+
+
+class PlaneRequestError(ValueError):
+    """The Z handling asks for a plane or range the member does not have (the message names the member)."""
+
+
+@dataclass(frozen=True)
+class ReducedFrame:
+    """One input frame after the run's Z handling: the image, and what is only knowable while the planes are still apart.
+
+    ``plane_index`` is the plane the frame *is* (0-based) when the handling names one (``plane``, ``best_focus``, or a
+    phase channel's own best plane) and ``None`` for a projection or when no handling is asked; ``planes_total`` is
+    the member's depth (1 for a 2-D member); ``sat_frac_planes`` is the largest per-plane fraction of pixels at the
+    sensor ceiling over the planes considered, or ``None`` when no handling is asked or the type has no ceiling.
+    """
+
+    image: np.ndarray
+    ceiling: float | None
+    sat_frac_planes: float | None
+    plane_index: int | None
+    planes_total: int
+
+
+def _ceiling_of(dtype) -> float | None:
+    dt = np.dtype(dtype)
+    if np.issubdtype(dt, np.integer):
+        return float(np.iinfo(dt).max)
+    if np.issubdtype(dt, np.bool_):
+        return 1.0
+    return None
+
+
+def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | None = None,
+                    name: object = "", blank: bool = False) -> ReducedFrame:
+    """Load one input member as the single 2-D frame the run measures, reducing a stack as ``z_spec`` asks.
+
+    With no handling (``z_spec`` is ``None`` or its handling is ``None``) this is exactly
+    :func:`load_2d_gray_with_ceiling`: page 0, byte for byte.
+
+    With a handling the member is opened as a stack and its considered planes (``z_spec.planes(depth)``) are reduced
+    by :func:`pipeline.zstack.reduce_stack`. A 2-D member comes back as it is under every handling, except that
+    ``plane`` naming a plane past the stack fails; a range or plane past a stack's depth raises :class:`ValueError`
+    naming the member and the planes in plane *numbers*, so the field group fails loudly instead of measuring something
+    else.
+
+    * ``phase=True`` (a phase or brightfield channel) takes its own best-focus plane under ``max``, ``mean`` and
+      ``best_focus`` (a projection of brightfield is not an image anyone reads), and the named plane under ``plane``.
+    * ``focus_index`` is the plane chosen on the segmentation channel, which every other channel follows under
+      ``best_focus``; when none is given the plane is chosen on this stack.
+    * ``blank=True`` is an empty-well frame: it has no nuclei to be sharp on, so under ``best_focus`` it takes the
+      middle of the considered planes (the upper middle when their number is even) instead of a sharpest one.
+
+    ``sat_frac_planes`` is measured on each considered plane before the reduction, because the mean of a clipped and
+    an unclipped plane is not at the ceiling and would read as unsaturated.
+    """
+    handling = getattr(z_spec, "handling", None)
+    if handling is None:
+        img, ceiling, depth = _load_page0(source)
+        return ReducedFrame(img, ceiling, None, None, depth)
+    label = name or getattr(source, "name", None) or (source if isinstance(source, (str, Path)) else "an input image")
+    with open_stack(source if hasattr(source, "read") or isinstance(source, (bytes, bytearray)) else str(source)) as st:
+        if st.kind == "colour":
+            if handling == "plane":
+                try:
+                    z_spec.planes(1)
+                except ValueError as exc:
+                    raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+            plane0 = first_2d_plane(st.plane(0), label, axes="YXS")
+            return ReducedFrame(plane0.astype(np.float32), _ceiling_of(plane0.dtype), None,
+                                0 if handling == "plane" else None, 1)
+        depth = st.depth
+        try:
+            if depth == 1:
+                if handling == "plane":
+                    z_spec.planes(1)
+                planes = [0]
+            else:
+                planes = z_spec.planes(depth)
+        except ValueError as exc:
+            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+        if not planes:
+            raise PlaneRequestError(f"{Path(str(label)).name}: no planes are left to measure.")
+        ceiling = None
+        sat: float | None = None
+        for i in planes:
+            plane = st.plane(i)
+            if ceiling is None:
+                ceiling = _ceiling_of(plane.dtype)
+            frac = _field_quality.saturated_fraction(plane, dtype_max=ceiling)
+            if frac is not None:
+                sat = frac if sat is None else max(sat, frac)
+        chosen: int | None = None
+        spec = z_spec
+        if depth > 1 and handling in ("max", "mean", "best_focus") and (phase or handling == "best_focus"):
+            if phase or focus_index is None:
+                chosen = planes[len(planes) // 2] if blank and not phase else best_focus_index(st, planes)
+            else:
+                chosen = focus_index
+            spec = replace(z_spec, handling="best_focus")
+        elif handling == "plane":
+            chosen = z_spec.plane_index if depth > 1 else 0
+        try:
+            image = reduce_stack(st, spec, focus_index=chosen)
+        except ValueError as exc:
+            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+    return ReducedFrame(np.asarray(image).astype(np.float32), ceiling, sat, chosen, depth)
 
 
 def default_scratch_base() -> Path | None:

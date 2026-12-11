@@ -26,6 +26,7 @@ from pathlib import Path
 
 from pipeline.auto_threshold import estimate_thresholds_from_outputs, no_threshold_reason
 from pipeline.threshold_optimize import estimate_thresholds_from_controls
+from pipeline.zstack import ZSpec
 from util.json_write import write_json_atomic
 
 
@@ -163,6 +164,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
                 input_dir=getattr(args, "input_dir", None),
                 referenced_channels=_referenced_channels(args),
                 first_refusal=refusals,
+                z_spec=ZSpec.from_args(args),
             )
         # Which readout channels the estimate actually produced, before the
         # segmentation channel's unconditional zero joins them — the two say

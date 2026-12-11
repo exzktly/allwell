@@ -6,6 +6,7 @@ goes through the real ``run_home_action`` and the real ``set_selected_wells``. N
 
 from __future__ import annotations
 
+import json
 import types
 
 import pytest
@@ -54,6 +55,11 @@ def test_mixed_wells(page0, loaded, expected):
     assert mixed_wells({"handling": "max", "page0_wells": page0}, loaded) == expected
 
 
+def test_a_run_with_no_handling_is_not_mixed():
+    """H2 records page0_wells with handling None; every well was page 0 then, so there are not two ways."""
+    assert mixed_wells({"handling": None, "page0_wells": ["A02", "B03"]}, PLATE) == ()
+
+
 def test_no_z_block_is_not_mixed():
     assert mixed_wells(None, PLATE) == ()
 
@@ -68,6 +74,36 @@ def test_the_home_notice_says_the_count():
 def test_the_rung_is_absent_when_not_mixed():
     for z in (None, {**Z, "page0_wells": []}, {**Z, "page0_wells": list(PLATE)}):
         assert hc.next_step(_ctx(z=z))["action"] != "show_wells"
+
+
+def test_no_notice_when_the_run_has_no_handling():
+    assert hc.next_step(_ctx(z={"handling": None, "planes_total": 11, "page0_wells": list(OLD)}))["action"] != "show_wells"
+
+
+def test_the_rest_of_the_plate_is_named_with_its_range():
+    step = hc.next_step(_ctx(z={**Z, "range_index": [2, 8]}))
+    assert step["text"].startswith("2 of 8 wells were measured on plane 1 by an earlier version; the rest on "
+                                   "max projection of planes 3 to 9. To re-measure")
+
+
+def _gated_ctx(tmp_path, stamp):
+    """The mixed dataset, with gates saved on disk carrying *stamp* as the Z setting they were set on."""
+    from pipeline.zstack_record import Z_SETTING_STAMP_KEY
+
+    (tmp_path / "pipeline_info.json").write_text(json.dumps({"schema_version": 2, "cell_gating": {
+        "thresh_frac_on": {"gfp": 90.0}, "fluor_gates": {"gfp": 40.0}, Z_SETTING_STAMP_KEY: stamp}}))
+    ctx = _ctx()
+    ctx.state.dataset.data_dir = str(tmp_path)
+    ctx.state.qc = types.SimpleNamespace(focus_cut_reset_from=None)
+    return ctx
+
+
+def test_the_z_setting_notice_comes_before_the_mixed_notice(tmp_path):
+    from pipeline.zstack_record import z_setting
+
+    other = z_setting(block={"handling": "mean"})
+    assert hc.next_step(_gated_ctx(tmp_path, other))["lead"] == "Z setting changed."
+    assert hc.next_step(_gated_ctx(tmp_path, z_setting(block=Z)))["action"] == "show_wells"
 
 
 def test_a_failed_well_is_not_hidden_by_the_notice():

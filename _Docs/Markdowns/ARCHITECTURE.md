@@ -24241,7 +24241,7 @@ when there are none; a viewer places the chip.
 share one list. `review/domain/z_view.mixed_wells(z_block, wells_with_results)` is the page-0 wells (`z.page0_wells`) that have
 results, and only when at least one other well with results is not page-0 (`()` for an all-page-0 dataset, and a name listed
 for a well that is not loaded is not counted). `chip_text(..., well=)` reads such a well under *As measured* as `Plane 1 of 11
-\u00b7 measured by an earlier version`. Home's `next_step` has a rung, `collect.z_mixed_notice`, after the run's shortfalls
+· measured by an earlier version`. Home's `next_step` has a rung, `collect.z_mixed_notice`, after the run's shortfalls
 (failure, partial, no measurements, not processed) and the Z-setting notice and before the sample-label rungs: its text is
 `mixed_sentence(n_old, n_total, handling_words)` and its action is `show_wells`; the notice dict carries no wells, and
 `controller.run_home_action("show_wells")` recomputes `collect.z_mixed_wells(ctx)` and passes it to

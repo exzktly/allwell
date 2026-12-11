@@ -227,9 +227,7 @@ def _phase_plane(handling: str | None, record: dict | None) -> int | None:
 
 def _measured_as(handling: str | None, block: dict, record: dict | None, total: int | None, page0: bool) -> str:
     """What the run measured, as the tail of ``As measured · …``: ``max of 11 planes``, ``best-focus plane 4 of 11``,
-    ``plane 6 of 11`` (a ``plane`` run, and a well kept from an earlier version, which was measured on plane 1)."""
-    if page0:
-        return f"plane 1{_of(total)}"
+    ``plane 6 of 11`` (a ``plane`` run). A well kept from an earlier version never reaches here: :func:`chip_text` words it itself."""
     if handling == "volume":
         raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
     if handling in ("max", "mean"):
@@ -335,8 +333,11 @@ def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
 
     A well counts only when it has results (a name left in ``page0_wells`` for a well that is not loaded is not a well
     the user can see), and the dataset is *mixed* only when at least one other well with results is not page-0.
-    ``()`` for an all-page-0 dataset, a dataset with none, and one with no ``z`` block. Sorted.
+    ``()`` for an all-page-0 dataset, a dataset with none, one with no ``z`` block, and one whose ``handling`` is ``None`` (the
+    rest of its wells were page 0 too, so there are not two ways). Sorted.
     """
+    if not (z_block or {}).get("handling"):
+        return ()        # a run with no handling measured every well at page 0: nothing to tell apart
     loaded = {str(w) for w in wells_with_results or ()}
     listed = {str(w) for w in ((z_block or {}).get("page0_wells") or ())}
     old = loaded & listed

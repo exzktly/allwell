@@ -58,6 +58,7 @@ KINDS = ["ZYX", "IYX", "CYX"]
 def test_review_decodes_a_stack_to_the_measured_plane(tmp_path, depth, kind):
     p = _write_stack(tmp_path / "A01_GFP_A01_1_1.tif", depth, kind)
     out = _decode(D.ImgRef(disk_path=p))
+    assert out is not None, "decoder refused the file"
     assert out.shape == (H, W)
     assert float(out.max()) == 100.0 and float(out.min()) == 100.0
 
@@ -143,8 +144,10 @@ def test_axes_that_do_not_match_the_array_are_refused():
 
 def _multipage_colour(path, differing: bool):
     arr = np.full((2, H, W, 3), 50, dtype=np.uint8)
+    arr[1] = 60  # page 1 differs from page 0 in every value, equal or not
     if differing:
-        arr[..., 1] = 90
+        arr[0, ..., 1] = 90
+        arr[1, ..., 1] = 130
     tifffile.imwrite(path, arr, photometric="rgb")
     with tifffile.TiffFile(path) as t:
         assert t.series[0].axes == "QYXS"

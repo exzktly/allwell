@@ -95,6 +95,10 @@ class ReviewImageState:
     # applied, recomputed on the fly — a validation view of the flat-field step
     # in isolation, before any background/top-hat subtraction).
     image_source: str = "corrected"
+    #: The Stage the user had chosen when the Show choice left *As measured*, to put back when it returns. While Show is a
+    #: plane or a projection the stage is forced to ``raw`` (Corrected and Flat-field images exist only as measured);
+    #: ``None`` when no look-only view has displaced a stage. Session-only, and dropped by :meth:`clear_caches`.
+    stage_before_look: str | None = None
     # Per-(channel, flatfield-mode) cache of the recomputed mean-1 flat-field
     # field for the "flatfield" view, so the (possibly multi-image) estimate is
     # computed once per channel. Cleared on dataset load / rescan.
@@ -140,6 +144,7 @@ class ReviewImageState:
         self.threshold_map_cache.clear()
         self.size_class_cache.clear()
         self.flatfield_field_cache.clear()
+        self.stage_before_look = None
 
 
 @dataclass

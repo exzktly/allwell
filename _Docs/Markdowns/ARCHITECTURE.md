@@ -2379,7 +2379,7 @@ review/
 │   │   qc_state.py, stats_cache_state.py   ← cross-cutting typed state slices
 │   ├── app_shell_view.py, centre_view.py, status_view.py
 │   ├── z_bar_view.py                 ← ZBar: the Z bar (Show, plane scrubber, `,` `.` keys, Shift+wheel, throttle) the single-frame
-│   │                                    viewers sit on; built from widgets/step_scrubber.py
+│   │                                    viewers sit on; built from widgets/step_scrubber.py; update_chip (the chip's words)
 │   ├── sidebar_view.py               ← the rail's main frame: plate, selection footer, hint (§5.4)
 │   ├── saved_selections.py           ← the Saved selections drawer and its add / load / delete (§5.4)
 │   ├── split_view.py                 ← optional side-by-side double-pane view (one-line removable; §5.10)
@@ -2474,7 +2474,9 @@ review/
 │   ├── z_view.py                     ← ZView (what the user chose along Z), ZRead (the concrete, hashable read the decode
 │   │                                    door performs, and its cache key), resolve (the one place a z block + field record
 │   │                                    + phase flag become a plane), tiles_note (the sentence under a
-│   │                                    cell surface's count saying its tiles are the measured image)
+│   │                                    cell surface's count saying its tiles are the measured image), and the words of
+│   │                                    displayed-against-measured: chip_text, label_token, is_look_only, STAGE_NAMES and the
+│   │                                    look-only reasons (§6.6c)
 │   ├── observation.py                ← cells | nanowells, the observation-table contract, well medians,
 │   │                                    the "Observations: …" footer line (§6.2l)
 │   ├── multivariate_compute.py       ← PCA/correlation/clustering/faceting math (Qt-free)
@@ -24167,6 +24169,50 @@ quietly wrong.
   an unchanged picture is indistinguishable from a control that does not work.
   The Home plate's rule that no mark may appear without a legend row is borrowed
   here rather than reinvented.
+
+### 6.6c Displayed against measured: the look-only rules
+
+Anything but the image the run measured is look-only, and each rule lives in one place. The words are Qt-free in
+`review/domain/z_view.py`: `chip_text(view, z_block=, field_record=, stage=, well=, phase=)` (`As measured · max of 11 planes`,
+`Plane 6 of 11 · measured on max projection`, `Raw · plane 6 of 11 · measured on max projection`; `""` for a dataset with no
+Z handling, and `NotImplementedError` for a whole-volume run, as `resolve` raises), `label_token(..., well=, phase=)` (`Z:max`, `Z:mean`, `Z:6/11`,
+`Z:focus 4/11`), `is_look_only(view)`, `STAGE_NAMES` (the Stage control's labels and the chip's `Raw ·` prefix read the one
+mapping) and the reasons `EDIT_LOOK_ONLY`, `BINARY_LOOK_ONLY`, `THRESHOLD_LOOK_ONLY` and `STAGE_LOOK_ONLY_TIP`.
+`review/core/z_bar_view.update_chip(chip, ctx, field_record, stage=, well=, phase=)` writes the words onto a `StatusChip` and hides it
+when there are none; a viewer places the chip.
+
+**A phase channel** (`phase=True`) under *As measured* of a `max`, `mean` or `best_focus` run was drawn on one plane, the field's
+`phase_plane_index`, so its token is `Z:{n}/{total}` (the plane drawn) and its chip reads `Plane {n} of {total} · phase channel's
+best-focus plane`; with no plane recorded the token is `Z:focus` and the chip `Phase channel's plane not recorded`. A plane or
+projection the user chose reads the same on every channel. An overlay tile that includes the phase channel keeps `Z:max` /
+`Z:mean` of the run: its phase layer is the phase channel's best-focus plane.
+
+**A malformed block agrees everywhere.** A `plane` run whose `z` block records no `plane_index` makes `resolve`, `chip_text` and
+`label_token` raise the same `ValueError`; `update_chip` logs it and shows no chip, and `cell_z_token` writes no token, as the
+frame itself is not decoded.
+
+On the Segmentation renderer (`review_image/renderer.py`): `draw_review_image` paints every outline (kept, excluded, focused)
+only on every other diagonal band while the shared view is look-only (`look_only_dash_mask`, its dash derived from the image
+size as the crop rectangle's is); `binary_wanted(ctx)` is the one test for the binary render and is false under a look-only
+view whatever the switch holds; `apply_look_only` greys Delete cell, Crop cells, Edit and the ON-threshold stepper with their
+reasons, the no-label-map reason winning when both hold (`set_cell_editing(ctx, enabled, why)`). The stepper half,
+`apply_threshold_look_only`, writes the tooltip only when it greys the stepper and recomputes it on the way back (the count or
+intensity tip, as `refresh_thresh_frac_quick_edit` writes it) rather than restoring a stored copy. `_refresh_review_image_impl`
+calls the stepper half first, so every early return leaves it right for the shown view (the cell tools keep their state until a
+frame is drawn, because they depend on that frame's label map), and `apply_look_only` after a draw; `build_review_image_panel`
+calls `apply_look_only` once at build (the view may already be a plane) and registers a weak-referencing `z_view` listener that
+runs the stepper half on every change; `couple_stage_to_z_view`
+forces Stage to Raw under a look-only view, keeping the user's stage in `ReviewImageState.stage_before_look` (dropped by
+`clear_caches`) and restoring it on the return to *As measured* (the caller, the Z bar's handler on the Segmentation page,
+redraws). The hover's cell values (`cell:`, `MFI:`) lead with `measured: ` under a look-only view; the pixel value is the
+shown pixel's and does not. In `preview/controls.py` the `stage` spec's options are a function of the store (`stage_options`:
+Flat-field and Corrected stay listed, greyed, with the reason) and the `binary` spec's `disabled` is `binary_disabled`.
+
+The identity label every image export burns in is `image_table/image_compose.cell_identity_label`. It ends with the cell's
+`z_token` when the cell carries one, else with `cell_z_token(ctx, cell)`: the token of the measured image, from `label_token`, with the field's record
+from the public `review.data.frame_load.field_record(ctx, well, fov, tp)` and `phase=` set for the phase channel (empty for a
+dataset with no Z handling and for a nanowell frame). On-screen, PNG, PowerPoint and burned-in labels therefore
+agree. `tests/test_zstack_segmentation.py` holds these rules.
 
 ### 6.7 Field quality: what the run measured about its own pictures
 

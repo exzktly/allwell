@@ -1923,6 +1923,18 @@ def test_changing_one_tracking_key_alone_declines_the_reuse(key):
         f"{REUSE_CONTRACTS[_TRACK_KEY][key]}.")
 
 
+@pytest.mark.parametrize("part, changed", [
+    ("handling", "best_focus"), ("plane_index", 3), ("range_index", [1, 4]), ("step_every", 2),
+    ("phase_plane", True)])
+def test_each_part_of_the_z_key_alone_declines_the_reuse(part, changed):
+    """Keying on ``z["handling"]`` alone would pass the roster test above; every part of the request is a key."""
+    from pipeline.track_tables import field_is_current
+
+    assert _TRACK_BASE["z"][part] != changed
+    mutated = field_is_current(_track_record(), "001", **{**_TRACK_BASE, "z": {**_TRACK_BASE["z"], part: changed}})
+    assert mutated is False, f"field_is_current reused a field's tracks with z[{part!r}] changed alone"
+
+
 @pytest.mark.parametrize("status", ["failed", "skipped"])
 def test_a_failed_or_skipped_field_is_never_current(status):
     """It is tried again on the next run, which is what lets a host whose weights were missing recover."""
@@ -1985,6 +1997,12 @@ def test_another_z_handling_relinks_every_field(tmp_path, monkeypatch):
     assert _track_well_twice(
         tmp_path, monkeypatch, stack_planes=5, first_args=("--z_handling", "max"),
         second_args=("--z_handling", "best_focus")) == [10, 12, 12]
+
+
+def test_another_plane_relinks_every_field(tmp_path, monkeypatch):
+    assert _track_well_twice(
+        tmp_path, monkeypatch, stack_planes=5, first_args=("--z_handling", "plane", "--z_plane_index", "2"),
+        second_args=("--z_handling", "plane", "--z_plane_index", "3")) == [10, 12, 12]
 
 
 def test_the_same_z_handling_leaves_the_fields_alone(tmp_path, monkeypatch):

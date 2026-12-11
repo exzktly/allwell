@@ -1666,6 +1666,11 @@ def track_well(
     frames = list_well_frames(in_zip, out_zip, schema=schema, sep=sep, nuclear_token=nuclear_token)
     digests = tt.field_digests(out_zip, schema=schema, sep=sep)
     old_record = _old_record(tt.record_path(tracks_dir, well))
+    if old_record is not None and old_record.get("format_version") != tt.RECORD_FORMAT_VERSION:
+        # Said, never silent: nothing in the record says what Z handling an earlier build read the frames under, so
+        # no field of it can be kept.
+        print(f"well {well}: its tracks are linked again once, because the tracking record's format changed "
+              f"(format {old_record.get('format_version')}, now {tt.RECORD_FORMAT_VERSION}).", file=sys.stderr)
     well_tps = list(frames.timepoints)
     fovs = sorted(frames.labels)  # the fields whose names parse; a stray member such as overview_labels.tif is no field
     listed = {fov: [f.timepoint for f in frames.labels[fov]] for fov in fovs}

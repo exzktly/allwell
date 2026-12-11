@@ -341,6 +341,43 @@ def test_the_bundle_sends_the_frames_the_step_linked(tmp_path, memo):
     assert tifffile.imread(other / "nuclear.tif")[5, 8, 23] == 1500
 
 
+def _as_focus_stacks(zip_path: Path) -> None:
+    """Replace each raw nuclear member of field ``002`` by three planes: the member blurred, the member itself (the
+    sharp plane) and the member blurred and raised by 700 (the brightest)."""
+    from scipy import ndimage
+
+    prefix = f"exp_DAPI_{WELL}_{FOV}_"
+    with zipfile.ZipFile(zip_path) as archive:
+        members = [(info.filename, archive.read(info.filename)) for info in archive.infolist()]
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        for name, data in members:
+            if name.startswith(prefix) and name.endswith(".tif"):
+                frame = tifffile.imread(io.BytesIO(data))
+                blurred = np.rint(ndimage.gaussian_filter(frame.astype(np.float64), 2)).astype(np.uint16)
+                buffer = io.BytesIO()
+                tifffile.imwrite(buffer, np.stack([blurred, frame, blurred + np.uint16(700)]),
+                                 photometric="minisblack", metadata={"axes": "ZYX"})
+                data = buffer.getvalue()
+            archive.writestr(name, data)
+
+
+def test_the_bundle_sends_the_phase_channels_own_plane_when_the_step_took_it(tmp_path, memo):
+    ds = _dataset(tmp_path)
+    _as_focus_stacks(ds.in_dir / f"{WELL}.zip")
+    tracks = _load(ds)
+    record = _record(tracks)
+    z = {"handling": "max", "plane_index": None, "range_index": None, "step_every": 1, "phase_plane": True}
+    record["provenance"]["z"] = z
+    dest = tmp_path / "phase"
+    _write(ds, tracks, dest, record=record)
+    nuclear = tifffile.imread(dest / "nuclear.tif")
+    assert nuclear[5, 8, 23] == 1500 and nuclear[5, 0, 0] == 100      # the sharp plane, exactly
+    record["provenance"]["z"] = {**z, "phase_plane": False}
+    other = tmp_path / "nophase"
+    _write(ds, tracks, other, record=record)
+    assert tifffile.imread(other / "nuclear.tif")[5, 0, 0] == 800     # the maximum projection: the raised plane
+
+
 def test_a_record_with_no_z_sends_page_zero_as_a_format_1_record_always_did(tmp_path, memo):
     ds = _dataset(tmp_path)
     _as_two_plane_stacks(ds.in_dir / f"{WELL}.zip", boost=700)

@@ -317,6 +317,28 @@ def test_an_unreachable_plane_skips_each_field_with_the_reason_and_the_step_exit
         assert entry["status"] == "skipped" and "Plane 8 is not in this stack (5 planes)" in entry["reason"]
 
 
+def test_a_format_1_record_is_linked_again_once_and_the_well_says_so(tmp_path, monkeypatch, capsys):
+    linker = wf.install_stubs(monkeypatch)
+    in_zip, out_zip = wf.build_well(tmp_path / "well", stack_planes=PLANES)
+    argv = wf.argv(in_zip, out_zip, tmp_path / "tracks", "--z_handling", "max")
+    assert trk.main(argv) == 0 and len(linker.calls) == 3
+    assert trk.main(argv) == 0 and len(linker.calls) == 3          # unchanged: kept, and nothing is said
+    assert "linked again once" not in capsys.readouterr().err
+    path = tt.record_path(tmp_path / "tracks", wf.WELL)
+    record = json.loads(path.read_text())
+    record["format_version"] = 1
+    del record["provenance"]["z"]
+    for entry in record["fields"].values():
+        del entry["z_planes"], entry["plane_index_by_timepoint"]
+    path.write_text(json.dumps(record))
+    linker.calls.clear()
+    assert trk.main(argv) == 0
+    assert linker.fields_linked() == [10, 12, 12]
+    assert (f"well {wf.WELL}: its tracks are linked again once, because the tracking record's format changed "
+            "(format 1, now 2).") in capsys.readouterr().err
+    assert _record(tmp_path / "tracks")["format_version"] == 2
+
+
 # --- the record's Z helpers ----------------------------------------------------------------------------------------
 
 
@@ -362,7 +384,9 @@ def test_the_read_does_not_import_a_stack_reader_at_module_scope():
     import ast
     from pathlib import Path
 
-    tree = ast.parse(Path(trk.__file__).read_text())
+    from tests._repo_scan import parse_source
+
+    tree = parse_source(Path(trk.__file__))
     top = {n.module for n in tree.body if isinstance(n, ast.ImportFrom)} | {
         a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names}
     assert not {m for m in top if m and (m.startswith(("pipeline.zstack", "pipeline.io", "pipeline.output_images"))

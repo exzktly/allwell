@@ -409,12 +409,13 @@ def _publish_record(nd2_path: Path, out_in_dir: Path, layout: Nd2Layout, well_ma
     from pipeline.converter_record import TileSource, publish_record
     from pipeline.nd2_read import read_stage_calibration
 
-    stages, pixel = read_stage_calibration(nd2_path)
+    stages, pixel, z_step = read_stage_calibration(nd2_path)
     size = (layout.width, layout.height) if layout.width and layout.height else None
 
     def locate(well_index: int, fov: int, _ti: int) -> TileSource:
         position = well_map.positions[well_index][fov]
-        return TileSource(stages[position] if position < len(stages) else None, pixel, size)
+        return TileSource(stages[position] if position < len(stages) else None, pixel, size,
+                          z_step, max(1, int(layout.size_z)))
 
     publish_record(out_in_dir, nd2_path.name, {label: i for i, label in enumerate(well_map.wells)},
                    experiment=exp_tok, channels=layout.channel_names, fovs=well_map.fovs_per_well,

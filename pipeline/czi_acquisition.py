@@ -73,6 +73,14 @@ def source_stamp(path):
     return info.st_size, info.st_mtime_ns
 
 
+def _stated_depth(layout) -> int | None:
+    """The planes per image a layout holds, or ``None`` when its channels differ in depth (ragged)."""
+    depths = set(layout.z_planes_by_channel.values())
+    if len(depths) > 1:
+        return None
+    return int(next(iter(depths))) if depths else int(layout.size_z)
+
+
 class StageReporter:
     """Turns ``RecordBuilder.report`` counts into what a person watching the conversion sees.
 
@@ -351,6 +359,10 @@ class RecordBuilder:
                 sizes = {size[0 if axis == "x" else 1] if size is not None else None
                          for size in sizes_by_timepoint[token]}
                 metadata["tile_size_px"][axis] = next(iter(sizes)) if len(sizes) == 1 else None
+            steps = {self.layouts[path].z_step_um for path in paths}
+            depths = {_stated_depth(self.layouts[path]) for path in paths}
+            metadata["z_step_um"] = next(iter(steps)) if len(steps) == 1 else None
+            metadata["z_planes"] = next(iter(depths)) if len(depths) == 1 else None
             record["timepoints"][token] = metadata
         paths = set().union(*used_paths.values()) if used_paths else set()
         record["source_files"] = sorted(path.name for path in paths)

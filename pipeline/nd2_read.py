@@ -34,6 +34,7 @@ What the adapter is *for*, beyond translation:
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -413,34 +414,54 @@ def read_nd2_layout(path: Path | str, *, read_times: bool = False,
     return layout
 
 
-def read_stage_calibration(path: Path | str) -> tuple[list, tuple[float, float] | None]:
-    """``(stage per position, pixel size)`` for the acquisition record (tracker I5).
+def read_stage_calibration(path: Path | str) -> tuple[list, tuple[float, float] | None, float | None]:
+    """``(stage per position, pixel size, Z step)`` for the acquisition record (tracker I5, S4).
 
     The stage is each position-loop point's ``stagePositionUm`` — the format's own unit is µm — or an empty
     list when the file has no position loop. The pixel size is the calibration only when the file flags
     both axes calibrated: an uncalibrated ND2 reports ``1.0``, which is a placeholder, not a measurement.
+    The Z step (µm) is the Z calibration when the file flags that axis calibrated, otherwise the Z-stack
+    loop's own step (``ZStackLoop.parameters.stepUm``), otherwise ``None``; a Z of ``1.0`` the file did not
+    flag is never recorded. It does not depend on the X/Y calibration being present.
     Never raises: a record that cannot be read is a record of unknowns.
     """
     stages: list = []
     pixel = None
+    z_step = None
     try:
         with _open(path) as handle:
+            loop_step = None
             for loop in getattr(handle, "experiment", []) or []:
-                if getattr(loop, "type", "") == "XYPosLoop":
+                kind = getattr(loop, "type", "")
+                if kind == "XYPosLoop":
                     for point in getattr(getattr(loop, "parameters", None), "points", []) or []:
                         at = getattr(point, "stagePositionUm", None)
                         stages.append(None if at is None else (float(at[0]), float(at[1])))
+                elif kind == "ZStackLoop" and loop_step is None:
+                    loop_step = _positive(getattr(getattr(loop, "parameters", None), "stepUm", None))
             # Separately guarded: ``metadata`` is the call ``nd2`` 0.9.0 raises from on a file without a
             # fluorescent-probe block (module docstring), and the stage positions are still good then.
             try:
                 volume = handle.metadata.channels[0].volume
                 if all(volume.axesCalibrated[:2]) and all(v > 0 for v in volume.axesCalibration[:2]):
                     pixel = (float(volume.axesCalibration[0]), float(volume.axesCalibration[1]))
+                if len(volume.axesCalibrated) > 2 and volume.axesCalibrated[2]:
+                    z_step = _positive(volume.axesCalibration[2])
             except Exception as exc:    # the record then says it does not know the pixel size
                 log.warning("ND2 calibration could not be read from %s: %s", Path(path).name, exc)
+            z_step = z_step if z_step is not None else loop_step
     except Exception as exc:            # the images convert either way; the record says what it does not know
         log.warning("ND2 stage positions could not be read from %s: %s", Path(path).name, exc)
-    return stages, pixel
+    return stages, pixel, z_step
+
+
+def _positive(value) -> float | None:
+    """*value* as a finite positive float, or ``None``."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
 
 
 def frame_index_for(layout: Nd2Layout, position: int, t: int, z: int = 0) -> int:

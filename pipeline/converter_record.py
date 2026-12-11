@@ -13,6 +13,8 @@ a plate still takes the grid described. What goes in is only what the source sta
 * **Pixel size** per timepoint, when every tile of that timepoint agrees about it and the source states it
   as calibrated — an OME ``Pixels``' ``PhysicalSizeX``/``Y`` (whose unit OME defaults to µm), an ND2's
   calibration only when its ``bCalibrated`` flag says it was set.
+* **Z step and plane count** per timepoint, agreed the same way: a value every tile states, ``null`` when any
+  tile does not state it or two disagree, so a ragged depth is recorded as unknown and never as one tile's.
 * **Tile size** per timepoint, from the image dimensions, when every tile agrees.
 * **No acquisition start.** Both converters name timepoints by elapsed time already, and neither source's
   absolute clock is stated in a timezone the record could carry honestly, so ``started_at`` is ``null`` with
@@ -56,6 +58,10 @@ class TileSource:
     stage_xy_um: tuple[float, float] | None
     pixel_size_um: tuple[float, float] | None
     tile_size_px: tuple[int, int] | None
+    #: The spacing between adjacent planes (µm) and the planes per image, each ``None`` when the source does
+    #: not state it. Defaulted so a source that knows neither is still built from the three fields above.
+    z_step_um: float | None = None
+    z_planes: int | None = None
 
 
 def _agreed(values):
@@ -82,6 +88,10 @@ def build_record(source_name: str, tiles: dict) -> dict:
             size = _agreed(None if s.tile_size_px is None else s.tile_size_px[k] for s in sources)
             meta["pixel_size_um"][axis] = float(px) if px is not None else None
             meta["tile_size_px"][axis] = int(size) if size is not None else None
+        z_step = _agreed(s.z_step_um for s in sources)
+        z_planes = _agreed(s.z_planes for s in sources)
+        meta["z_step_um"] = float(z_step) if z_step is not None else None
+        meta["z_planes"] = int(z_planes) if z_planes is not None else None
         record["timepoints"][tp] = meta
     return record
 

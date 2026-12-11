@@ -466,7 +466,8 @@ def _every_field_filled(cls):
                                        bytes_read=99, instants_by_index={
                                            0: "2024-06-12T10:00:00+02:00",
                                            1: "2024-06-12T14:30:00+02:00"}),
-        "pixel_size_um": {"x": 0.65, "y": None},
+        "pixel_size_um": {"x": 0.65, "y": None}, "z_step_um": 0.35,
+        "z_planes_by_channel": {0: 5, 1: 1}, "short_stacks": 2,
         "hours_by_index": {0: 0.0, 1: 4.5}, "reasons": ["a reason"],
         "scene": 3, "instants_by_index": {1: "2024-06-12T14:30:00+02:00"},
         "warnings": ["a warning"],
@@ -543,7 +544,7 @@ def test_a_changed_reader_invalidates_every_cached_scan():
     ])
     digest = hashlib.sha256(material.encode()).hexdigest()[:16]
 
-    assert (scan_cache.PARSER_VERSION, digest) == (2, "b4b45fb062a5496f"), (
+    assert (scan_cache.PARSER_VERSION, digest) == (3, "9dfd2187552eccdc"), (
         "the CZI reader has changed. Every cached scan on every user's disk "
         "was produced by the old one and the file stamps do not know that. "
         f"Bump PARSER_VERSION, then put the new digest here: {digest}")

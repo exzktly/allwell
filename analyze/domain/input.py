@@ -26,9 +26,8 @@ They bind to ``self`` exactly as before — a behaviour-preserving relocation.
 from __future__ import annotations
 
 import queue
+import threading
 from pathlib import Path
-
-from threading import Thread
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -39,7 +38,7 @@ from services.input_resolution_service import (
     plan_input_layout,
     probe_z_stacks,
     resolve_input_output,
-    z_probe_sentence,
+    layout_readout,
 )
 from services.run_detect import scan_pipeline_info
 from util.schema_infer import infer_from_dir
@@ -68,7 +67,7 @@ class AnalyzeInputMixin:
     _z_probe_running: str = ""
     _z_probe_folder: str = ""
     _z_probe_signals: _ZProbeSignals | None = None
-    _layout_plan_message: str = ""
+    _layout_plan = None
     _z_probe_timer: QTimer | None = None
 
     def _packed_input_hint(self) -> str | None:
@@ -298,7 +297,6 @@ class AnalyzeInputMixin:
         if self._suspend_output_refresh:
             return
         raw_str = self._form_state.input_dir.strip()
-        self._z_probe_wanted = ""       # set again below only when there is a runnable folder to probe
         pending = getattr(self, "_pending_input", None)
         if pending is not None and pending[0] != raw_str:
             # The user replaced the queued job's output with a real folder.
@@ -307,12 +305,14 @@ class AnalyzeInputMixin:
         if pending is not None:
             # A queued job's output, not written yet: planning it would only
             # say the folder does not exist. Say whose output it is instead.
+            self._set_z_wanted("")
             self._output_lbl.setText("")    # the row is hidden: there is no folder to name
             self._output_row.setVisible(False)
             self._set_status(self._layout_lbl, pending[1], quiet=False)
             self._refresh_folder_banners(None, immediate=immediate)
             return
         if not raw_str:
+            self._set_z_wanted("")
             self._output_lbl.setText(""); self._set_status(self._layout_lbl, "", quiet=False)
             self._output_row.setVisible(False)
             self._refresh_folder_banners(None, immediate=immediate)
@@ -329,14 +329,18 @@ class AnalyzeInputMixin:
         self._refresh_folder_banners(plan, immediate=immediate)
 
     # ── Z stack detection, off the GUI thread ────────────────────────────
-    def _show_layout_readout(self, plan) -> None:
-        """Show the plan's message, then the Z sentence once a probe of this very folder has answered."""
-        folder = str(plan.input_dir) if plan.runnable and plan.input_dir is not None else ""
+    def _set_z_wanted(self, folder: str) -> None:
+        """Name the folder the readout wants probed ("" for none); an answer held for another folder is forgotten."""
         self._z_probe_wanted = folder
         if folder != self._z_probe_folder:
             self._z_probe, self._z_probe_folder = None, ""
-        self._layout_plan_message = plan.message
-        self._paint_layout_label(plan.message, error=not plan.runnable)
+
+    def _show_layout_readout(self, plan) -> None:
+        """Show the plan's readout at once, and ask for the Z probe of a runnable folder once the field is still."""
+        folder = str(plan.input_dir) if plan.runnable and plan.input_dir is not None else ""
+        self._set_z_wanted(folder)
+        self._layout_plan = plan
+        self._paint_layout_label()
         if folder and self._z_probe is None:
             timer = self._z_probe_timer
             if timer is None:
@@ -346,10 +350,9 @@ class AnalyzeInputMixin:
                 timer.timeout.connect(self._start_z_probe)
             timer.start()           # restarted by every keystroke: the probe reads files, so it waits for a pause
 
-    def _paint_layout_label(self, message: str, *, error: bool = False) -> None:
-        sentence = z_probe_sentence(self._z_probe) if not error else ""
-        text = f"{message} {sentence}" if sentence else message
-        self._set_status(self._layout_lbl, text, error=error, quiet=False)
+    def _paint_layout_label(self) -> None:
+        plan = self._layout_plan
+        self._set_status(self._layout_lbl, layout_readout(plan, self._z_probe), error=not plan.runnable, quiet=False)
 
     def _start_z_probe(self) -> None:
         """Probe ``_z_probe_wanted`` on a daemon thread; one in flight, a newer request replacing a queued one."""
@@ -374,7 +377,7 @@ class AnalyzeInputMixin:
 
         self._z_probe_running = folder
         try:
-            Thread(target=_work, name="aw-z-probe", daemon=True).start()
+            threading.Thread(target=_work, name="aw-z-probe", daemon=True).start()
         except RuntimeError:
             self._z_probe_running = ""
             swallowed(f"could not start the Z probe of {folder}")
@@ -386,4 +389,4 @@ class AnalyzeInputMixin:
             self._start_z_probe()
             return
         self._z_probe, self._z_probe_folder = probe, folder
-        self._paint_layout_label(self._layout_plan_message)
+        self._paint_layout_label()

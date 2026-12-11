@@ -189,6 +189,10 @@ class ZProbe:
     mixed: bool
     z_step_um: float | None
     z_import: str | None
+    #: Archives whose first TIFF member could not be read (sampled and failed, never counted as one page).
+    unreadable: int = 0
+    #: ``in/acquisition.json`` exists and could not be read, so the Z step (and any import note) is unknown.
+    record_unreadable: bool = False
 
     @property
     def has_stacks(self) -> bool:
@@ -199,8 +203,12 @@ class ZProbe:
 _NO_PROBE = ZProbe(None, 0, False, None, None)
 
 
-def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None]:
-    """``(z_planes, z_step_um, z_import)`` from the dataset's acquisition record; all ``None`` when absent or unreadable."""
+def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bool]:
+    """``(z_planes, z_step_um, z_import, unreadable)`` from the dataset's acquisition record.
+
+    The first three are ``None`` when the record is absent or unreadable; *unreadable* is set only for a record that
+    is there and could not be read.
+    """
     from util.acquisition_record import read_record
 
     dataset = input_dir.parent if input_dir.name.lower() == "in" else input_dir
@@ -208,17 +216,18 @@ def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None]:
         record = read_record(dataset)
     except Exception:
         swallowed("reading the acquisition record for the Z probe")
-        return None, None, None
+        return None, None, None, True
     if not record:
-        return None, None, None
+        return None, None, None, False
     planes, step, imported = record.get("z_planes"), record.get("z_step_um"), record.get("z_import")
     return (planes if isinstance(planes, int) and not isinstance(planes, bool) and planes >= 1 else None,
             float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0 else None,
-            imported if imported in ("kept", "max_projection") else None)
+            imported if imported in ("kept", "max_projection") else None, False)
 
 
 def _archive_depth(archive: Path) -> int | None:
-    """The page count of *archive*'s first TIFF image member, or ``None`` when it has none or it cannot be read.
+    """The page count of *archive*'s first TIFF image member; ``None`` when it has no TIFF member, ``0`` when it
+    could not be read (never a page count, so a failure is told from a flat image).
 
     The member is chosen by :func:`util.image_exts.is_run_input_member`, the run's own question, so a
     ``__MACOSX/`` sidecar, ``.DS_Store`` or directory entry never stands for the plate. Pages are counted
@@ -237,7 +246,7 @@ def _archive_depth(archive: Path) -> int | None:
                 return page_count(handle)
     except Exception:
         swallowed(f"counting the planes of the first member of {archive.name}")
-        return None
+        return 0
 
 
 def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
@@ -250,37 +259,53 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
     """
     input_dir = Path(input_dir)
     try:
-        record_planes, step, imported = _record_z(input_dir)
+        record_planes, step, imported, record_bad = _record_z(input_dir)
         sub = input_dir / "in"
         archives = well_archives(input_dir) or (well_archives(sub) if sub.is_dir() else [])
     except OSError:
         swallowed("listing the well archives for the Z probe")
         return _NO_PROBE
     depths: list[int] = []
+    unreadable = 0
     if imported != "max_projection":
         for archive in archives[:max(0, sample_wells)]:
             depth = _archive_depth(archive)
-            if depth is not None:
+            if depth == 0:
+                unreadable += 1
+            elif depth is not None:
                 depths.append(depth)
     planes = max(depths) if depths else record_planes
-    return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported)
+    return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad)
 
 
 def z_probe_sentence(probe: ZProbe | None) -> str:
-    """The layout readout's Z sentence, or ``""`` when the plate has no stacks to report."""
+    """The layout readout's Z sentence, or ``""`` when the plate has no stacks and nothing went unread."""
     if probe is None:
         return ""
     n = probe.planes
     if probe.z_import == "max_projection":
-        return ("Z stacks: max projection at import" + (f" ({n} planes)" if n and n > 1 else ""))
-    if not n or n < 2:
-        return ""
-    text = f"Z stacks: {n} planes"
-    if probe.z_step_um:
-        text += f", {probe.z_step_um:g} µm apart"
-    if probe.mixed:
-        text += "; wells differ in depth"
+        text = "Z stacks: max projection at import" + (f" ({n} planes)" if n and n > 1 else "")
+    elif n and n > 1:
+        text = f"Z stacks: {n} planes"
+        if probe.z_step_um:
+            text += f", {probe.z_step_um:g} µm apart"
+        if probe.mixed:
+            text += "; wells differ in depth"
+    elif probe.unreadable and not probe.sampled:
+        text = "Z stacks: could not read a sample image"
+    else:
+        text = ""
+    if probe.unreadable and probe.sampled and text:
+        text += f"; {probe.unreadable} sample well(s) could not be read"
+    if probe.record_unreadable:
+        text = (text + "; " if text else "Z stacks: ") + "the Z step could not be read (acquisition.json is unreadable)"
     return text
+
+
+def layout_readout(plan: InputPlan, probe: ZProbe | None) -> str:
+    """The whole line under Analyze's input field: the plan's message, then the Z sentence for a runnable plan."""
+    sentence = z_probe_sentence(probe) if plan.runnable else ""
+    return f"{plan.message} {sentence}" if sentence else plan.message
 
 
 def _unreadable_plan(folder: Path, exc: OSError) -> InputPlan:

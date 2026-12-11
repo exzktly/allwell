@@ -224,6 +224,7 @@ def detect_layout(
     method: str = "",
     requested_segmentation: str = "",
     cellpose_model: str = "",
+    probe_z: bool = True,
 ) -> DetectedLayout:
     """Everything detection can establish about *raw*, or :class:`DetectionError`.
 
@@ -340,11 +341,12 @@ def detect_layout(
         raise DetectionError(
             f"Only one channel ({nuclear}) was found in {name!r}; a run needs "
             "at least one fluorescent channel besides the segmentation channel.")
-    probe = probe_z_stacks(Path(str(raw)))
+    # One well, not the probe's three: this runs on the GUI thread from start_run, and a member read costs ~1 s deflated.
+    probe = probe_z_stacks(Path(str(raw)), sample_wells=1) if probe_z else None
     return DetectedLayout(
         schema=schema, separator=separator, nuclear_token=nuclear,
         fluor_tokens=fluor, phase_token=phase,
-        z_planes=probe.planes if probe.has_stacks else None,
+        z_planes=probe.planes if probe is not None and probe.has_stacks else None,
         channels_from=channels_from, schema_from=schema_from,
         segmentation_from=seg_from,
         shortfall=guess.shortfall() if schema_from == "scan" else "",
@@ -455,11 +457,12 @@ def resolve_detection(spec: dict) -> tuple[dict, DetectedLayout | None]:
         method=str(opts.get("segmentation_method") or ""),
         requested_segmentation=str(opts.get("nuclear_token") or "").strip(),
         cellpose_model=str(opts.get("cellpose_model") or ""),
+        probe_z=not opts.get("z_handling"),     # a job that chose a handling keeps it: its members are never opened
     )
     out = dict(spec)
     detected = layout.as_opts()
     if "z_handling" in detected:
-        if opts.get("z_handling") is None:
+        if not opts.get("z_handling"):
             layout.z_default_applied = True
         else:
             del detected["z_handling"]      # a job that chose a handling keeps it

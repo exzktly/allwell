@@ -114,6 +114,36 @@ def test_mixed_depths_are_flagged(tmp_path):
     assert z_probe_sentence(probe) == "Z stacks: 5 planes; wells differ in depth"
 
 
+def test_archives_none_of_whose_samples_can_be_read_say_so(tmp_path):
+    """Looking flat would be the silent substitution: unreadable is not one page."""
+    root = tmp_path / "p"
+    (root / "in").mkdir(parents=True)
+    with zipfile.ZipFile(root / "in" / "A01.zip", "w") as zf:
+        zf.writestr("Exp1_DAPI_A01_f01_t01.tif", b"not a tiff at all")
+    probe = probe_z_stacks(root)
+    assert (probe.planes, probe.sampled, probe.unreadable) == (None, 0, 1)
+    assert z_probe_sentence(probe) == "Z stacks: could not read a sample image"
+
+
+def test_a_corrupt_record_is_named_in_the_sentence(tmp_path):
+    root = _plate(tmp_path / "p", {"A01": 3})
+    (root / "in" / "acquisition.json").write_text("{not json")
+    probe = probe_z_stacks(root)
+    assert probe.record_unreadable
+    assert z_probe_sentence(probe) == (
+        "Z stacks: 3 planes; the Z step could not be read (acquisition.json is unreadable)")
+
+
+def test_the_readout_is_the_plans_message_then_the_sentence(tmp_path):
+    from services.input_resolution_service import layout_readout, plan_input_layout
+
+    plan = plan_input_layout(_plate(tmp_path / "p", {"A01": 3}))
+    assert layout_readout(plan, probe_z_stacks(tmp_path / "p")) == f"{plan.message} Z stacks: 3 planes"
+    assert layout_readout(plan, None) == plan.message
+    bad = plan_input_layout(tmp_path / "nothing")
+    assert layout_readout(bad, ZProbe(5, 1, False, None, None)) == bad.message
+
+
 def test_the_sentence_names_nothing_for_no_probe():
     assert z_probe_sentence(None) == ""
     assert z_probe_sentence(ZProbe(None, 0, False, None, None)) == ""
@@ -164,3 +194,21 @@ def test_a_flat_plate_adds_no_sentence_and_a_stale_answer_is_dropped(tab, tmp_pa
     assert tab._z_probe.planes == 1
     assert "Z stacks" not in tab._layout_lbl.text()
     assert "in" in tab._layout_lbl.text()          # still the plan's own readout, not blanked
+
+
+def test_switching_to_a_flat_plate_forgets_the_stacks_answer(tab, tmp_path, qtbot):  # noqa: F811
+    stacks = _plate(tmp_path / "stacks", {"A01": 3})
+    flat = _plate(tmp_path / "flat", {"A01": 1})
+    tab._input_edit.setText(str(stacks))
+    qtbot.waitUntil(lambda: "Z stacks: 3 planes" in tab._layout_lbl.text(), timeout=10000)
+    tab._input_edit.setText(str(flat))
+    assert tab._z_probe is None and "Z stacks" not in tab._layout_lbl.text()
+    qtbot.waitUntil(lambda: tab._z_probe is not None, timeout=10000)
+    assert tab._z_probe.planes == 1 and "Z stacks" not in tab._layout_lbl.text()
+
+
+def test_clearing_the_field_forgets_the_answer(tab, tmp_path, qtbot):  # noqa: F811
+    tab._input_edit.setText(str(_plate(tmp_path / "stacks", {"A01": 3})))
+    qtbot.waitUntil(lambda: tab._z_probe is not None, timeout=10000)
+    tab._input_edit.setText("")
+    assert tab._z_probe is None and tab._z_probe_folder == ""

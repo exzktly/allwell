@@ -40,7 +40,8 @@ from pathlib import Path
 
 from pipeline.explode_common import expected_members, well_is_complete
 from util.acquisition_record import (
-    AcquisitionRecordError, RECORD_FILENAME, dataset_z, new_record, new_timepoint, validate_record, write_record_file,
+    AcquisitionRecordError, RECORD_FILENAME, dataset_z, new_record, new_timepoint, record_plane_cut, validate_record,
+    write_record_file,
 )
 from util.well_token import canonical_well_label, well_archives
 
@@ -65,6 +66,9 @@ class TileSource:
     #: What the conversion did to Z (``"kept"`` / ``"max_projection"`` / ``None``: no stack), the same for
     #: every tile of one conversion.
     z_import: str | None = None
+    #: The original Z indices the conversion kept of this tile's stack (a stride or a pick), ``None`` when it kept
+    #: every plane (the plane plan, tracker I10b).
+    z_plane_indices_kept: "tuple[int, ...] | None" = None
 
 
 def _agreed(values):
@@ -97,8 +101,24 @@ def build_record(source_name: str, tiles: dict) -> dict:
         meta["z_planes"] = int(z_planes) if z_planes is not None else None
         meta["z_import"] = _agreed(s.z_import for s in sources)
         meta["z_step_acquired_um"] = meta["z_step_um"]
+        _record_cut(meta, sources)
         record["timepoints"][tp] = meta
     return record
+
+
+def _record_cut(meta: dict, sources) -> None:
+    """The timepoint's plane cut, from what each tile says it kept.
+
+    Tiles of one timepoint can have been cut differently when positions differ in depth (one stride over a
+    5-plane and a 4-plane stack). The record states the deepest tile's cut, the longest list, as the CZI record
+    does for its deepest channel: ``z_planes`` counts that depth, and a cut is never recorded as "every plane".
+    A tile that kept every plane (``None``) only loses to a real cut.
+    """
+    cuts = {s.z_plane_indices_kept for s in sources} - {None}
+    if not cuts:
+        return
+    deepest = max(cuts, key=lambda cut: (len(cut), cut))
+    record_plane_cut(meta, list(deepest), z_import=meta["z_import"])
 
 
 def publish_record(out_in_dir: Path, source_name: str, plan: dict, *, experiment: str, channels,

@@ -29,18 +29,16 @@ The editor owns what the controls do; the jump buttons and the switch are given 
 
 from __future__ import annotations
 
-import re
-
 import math
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, Signal
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSpacerItem, QWidget
 
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking.editor_toolbar_view import fit_control, fit_square
-from ui import buttons, text_roles, theme
+from ui import buttons, theme
 from widgets.overflow_row import OverflowRow
-from widgets.styled_slider import StyledSlider
+from widgets.step_scrubber import StepScrubber
 from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
 from ui.controls.build import build_control
@@ -73,19 +71,18 @@ class FrameBar(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(theme.Spacing.sm)
-        self.back_button = buttons.icon_button("chevron-left", "Previous frame. Key: \u2190.", self,
-                                               on_click=lambda: self.stepRequested.emit(-1))
-        self.forward_button = buttons.icon_button("chevron-right", "Next frame. Key: \u2192.", self,
-                                                  on_click=lambda: self.stepRequested.emit(1))
-        self.slider = StyledSlider(Qt.Horizontal, self)
-        self.slider.setRange(0, 0)
-        self.slider.valueChanged.connect(self.positionChosen)
-        self._readout = text_roles.number("", self)
+        # The step buttons, the readout and the slider are the shared scrubber's (``widgets.step_scrubber``), the same parts
+        # the Z bar is built from; what stays here is the lineage band's axis and the jump row.
+        self.scrubber = StepScrubber(self, back_tip="Previous frame. Key: \u2190.", forward_tip="Next frame. Key: \u2192.",
+                                    wheel_steps=False)
+        self.scrubber.stepRequested.connect(self.stepRequested)
+        self.scrubber.positionChosen.connect(self.positionChosen)
+        self.back_button, self.forward_button = self.scrubber.back_button, self.scrubber.forward_button
+        self.slider = self.scrubber.slider
+        self._readout = self.scrubber.readout
         for step in (self.back_button, self.forward_button):
             fit_square(step)
-            lay.addWidget(step)
-        lay.addWidget(self._readout)
-        lay.addWidget(self.slider, 1)
+        lay.addWidget(self.scrubber, 1)
         self._end = QSpacerItem(0, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)
         lay.addItem(self._end)
         self._end_room = 0
@@ -135,7 +132,7 @@ class FrameBar(QWidget):
         self._trailing = widget
         if widget is not None:
             widget.setParent(self)
-            self._row.insertWidget(self._row.indexOf(self.slider) + 2, widget)       # after the slider and its end gap
+            self._row.insertWidget(self._row.indexOf(self.scrubber) + 2, widget)       # after the slider and its end gap
 
     def set_end_room(self, room: int) -> None:
         """The room the band needs past the centre of the last frame's half-cell: its end glyph and its scroll bar."""
@@ -197,16 +194,9 @@ class FrameBar(QWidget):
 
     def set_position(self, index: int, count: int, timepoint: str | None = None) -> None:
         """Show frame *index* (zero-based) of *count*, at *timepoint*, without emitting."""
-        self.slider.blockSignals(True)
-        self.slider.setRange(0, max(count - 1, 0))
-        self.slider.setValue(max(index, 0))
-        self.slider.blockSignals(False)
-        self.back_button.setEnabled(index > 0)
-        self.forward_button.setEnabled(0 <= index < count - 1)
-        self._readout.ensurePolished()
-        widest = re.sub(r"\d", "8", readout_words(count - 1, count, timepoint))
-        self._readout.setMinimumWidth(self._readout.fontMetrics().horizontalAdvance(widest))
-        self._readout.setText(readout_words(index, count, timepoint))
+        words = readout_words(index, count, timepoint)
+        # The readout is held at the widest text the field can show, so stepping from frame 9 to 10 does not move the slider.
+        self.scrubber.set_position(index, count, words, widest=readout_words(count - 1, count, timepoint))
         self._fit_end()
 
     def readout_text(self) -> str:

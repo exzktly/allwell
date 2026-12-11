@@ -112,10 +112,11 @@ class SubsetFilter:
     #: channel: an analysed one has per-channel measurement columns and QC images a member filter cannot
     #: narrow (:func:`build_subset_plan` refuses it there).
     channels: frozenset[str] | None = None
-    #: The Z-planes to keep, as original 0-based plane indices (never renumbered, §10.1 of the plan: a plane
-    #: is the same plane after any earlier cut). Unlike every other axis this one decides what a kept member
-    #: *holds*, not which members are kept: a cut rewrites each stack member to the planes named. Only an
-    #: in-only dataset can be cut by plane (:func:`build_subset_plan` refuses an analysed one).
+    #: The Z-planes to keep, as original 0-based plane indices (never renumbered: a plane is the same plane
+    #: after any earlier cut). Unlike every other axis this one decides what a kept member
+    #: *holds*, not which members are kept: a cut rewrites each stack member to the planes named. The
+    #: raw path (:func:`_build_raw_plan`) is what acts on it; what an analysed dataset does with a plane cut is
+    #: decided where its plan is built, not by this field.
     plane_indices: frozenset[int] | None = None
     # Derived, not passed in: kept out of init/repr/eq so the filter's identity
     # and equality stay exactly what its three real fields say.

@@ -295,6 +295,86 @@ def kept_timepoints_note(stride: int, size_t: int, n_picked: int,
     return f" ({n_picked} of {size_t} picked: {shown})"
 
 
+def plane_plan(depth: int, stride: int = 1, subset=(), *, image: "str | None" = None,
+               deepest: "int | None" = None) -> list[int]:
+    """The Z-plane indices a conversion keeps from a stack *depth* planes deep, ascending.
+
+    The sibling of :func:`timepoint_plan` for Z, with the same rules. *subset*, when given, names the
+    0-based indices to keep (empty keeps every plane) and is applied first; the *stride* is then applied
+    **within the selection**, counting from its first member, so "planes 2 to 5, every 2nd" keeps planes 2 and
+    4 and not whichever of 2 to 5 happen to be even. **The first is always kept**: it is the plane every later
+    one is spaced from. The indices are the source's own and are never renumbered, because a kept plane's
+    position in the acquisition is what the Z step and every later cut are measured from. A stride below 1
+    raises, and so does an index the stack does not hold, naming **plane numbers** (``index + 1``, as a person
+    counts them) rather than indices, because a run that quietly keeps fewer planes than were asked for looks
+    exactly like one that was asked for fewer (CLAUDE.md section 7).
+
+    *image* and *deepest* are for a source whose images differ in depth: the refusal then names the image
+    that lacks the plane and the deepest image's depth, since "this source does not hold plane 5" is false of
+    the image that does.
+    """
+    depth = max(1, int(depth))
+    if stride < 1:
+        raise ValueError(
+            f"A Z-plane stride must be 1 or more; got {stride}. Use 1 to keep every plane.")
+    wanted = sorted({int(i) for i in (subset or ())})
+    if wanted:
+        bad = [i for i in wanted if i < 0 or i >= depth]
+        if bad:
+            numbers = ", ".join(str(i + 1) for i in bad)
+            if image is not None:
+                raise ValueError(
+                    f"The Z-planes to convert include {numbers}, which {image} does not hold: it has planes 1 "
+                    f"to {depth} (the deepest image has 1 to {deepest}). Clear the selection to convert every "
+                    f"plane.")
+            raise ValueError(
+                f"The Z-planes to convert include {numbers}, which this source does "
+                f"not hold. It has planes 1 to {depth}. Clear the selection to convert every plane.")
+        indices = wanted
+    else:
+        indices = list(range(depth))
+    return indices[::stride]
+
+
+def planes_kept(depth: int, stride: int = 1, subset=()) -> "list[int] | None":
+    """The Z indices a run keeps of a stack *depth* planes deep, or ``None`` for every plane (or no stack).
+
+    ``None`` is what keeps a run that keeps everything writing the bytes it wrote before the plane plan existed,
+    and what a record states as "every plane" (``z_plane_indices_kept``).
+    """
+    if depth <= 1:
+        return None
+    kept = plane_plan(depth, stride, subset)
+    return None if len(kept) >= depth else kept
+
+
+def stored_depth(depth: int, kept: "list[int] | None", keep_planes: bool) -> int:
+    """Planes per stored member: one when projected, the planes kept when kept, the stack's depth otherwise."""
+    if not keep_planes:
+        return 1
+    return depth if kept is None else len(kept)
+
+
+def kept_planes_note(depth: int, stride: int, n_picked: int, kept: "list[int] | None") -> str:
+    """The run log's parenthesis on which Z-planes a conversion writes, in plane numbers; ``""`` when all.
+
+    ``" (every 2nd of 11: planes 1, 3, 5, … 11)"`` for a stride, ``" (4 of 11 picked: planes 2, 3, 4, 5)"``
+    for a pick, and both together as ``" (every 2nd of 4 picked of 11: planes …)"``. Both numbers, always,
+    for the reason :func:`kept_timepoints_note` gives: the dataset reads as complete either way.
+    *kept* is ``None`` for every plane, as :func:`planes_kept` returns it.
+    """
+    if kept is None or depth <= 1 or len(kept) >= depth:
+        return ""
+    numbers = [str(i + 1) for i in kept]
+    shown = ", ".join(numbers) if len(numbers) <= 4 else f"{', '.join(numbers[:3])}, … {numbers[-1]}"
+    picked = 0 < n_picked < depth
+    if stride > 1:
+        ordinal = f"{stride}{_ordinal_suffix(stride)}"
+        of = f"{n_picked} picked of {depth}" if picked else f"{depth}"
+        return f" (every {ordinal} of {of}: planes {shown})"
+    return f" ({n_picked} of {depth} picked: planes {shown})" if picked else f" (planes {shown})"
+
+
 def expected_members(experiment: str, channels, well: str, fovs: int,
                      timepoints) -> set[str]:
     """Every member name a finished ``<well>.zip`` holds, for these settings.

@@ -95,6 +95,13 @@ def _cut_planes(plan: SubsetPlan) -> MemberRewrite | None:
     wanted = plan.filt.plane_indices
     if wanted is None:
         return None
+    # The source's own spacing, when its record states one (the same for every timepoint): the step of a cut
+    # stack is then computed from the original indices it keeps, which is right even when the stack it is cut
+    # from was unevenly spaced and so records no step of its own.
+    acquired_steps = {m.get("z_step_acquired_um")
+                      for m in ((plan.raw_source.record or {}).get("timepoints") or {}).values()
+                      if isinstance(m, dict) and m.get("z_step_acquired_um") is not None}
+    acquired = next(iter(acquired_steps)) if len(acquired_steps) == 1 else None
 
     def rewrite(container, name: str, data: bytes) -> bytes:
         if not name.lower().endswith((".tif", ".tiff")) or not is_run_input_member(name):
@@ -114,7 +121,10 @@ def _cut_planes(plan: SubsetPlan) -> MemberRewrite | None:
                         f"the Z-planes to keep ({zstack_planes(sorted(wanted))}), so the cut would leave it no "
                         "image. Nothing was changed in this well.")
                 kept = np.stack([st.plane(pos) for pos in positions])
-                step, _reason = effective_z_step(st.z_step_um, positions)
+                if acquired is not None:
+                    step, _reason = effective_z_step(acquired, [held[pos] for pos in positions])
+                else:
+                    step, _reason = effective_z_step(st.z_step_um, positions)
         except ValueError as exc:
             raise SubsetError(f"{name} in {Path(container).name} can't be cut by Z-plane: {exc}") from exc
         out = io.BytesIO()

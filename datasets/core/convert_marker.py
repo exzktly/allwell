@@ -57,10 +57,18 @@ from util.json_write import write_json_atomic
 #: omitted at ``"max_projection"`` and ``None`` and **not** at the new default
 #: ``"kept"``. Omitting it at the default would let an old projected run resume
 #: as a kept one, leaving half a plate projected and half kept under one set of
-#: filenames.
+#: filenames. The plane stride and pick are left out at ``1`` and ``()``: every
+#: earlier marker meant every plane. Any other value is a key the earlier
+#: marker lacks, so a run that thins the planes declines to resume a full one.
 OMITTED_AT: dict[str, tuple] = {
     "timepoint_subset": ((),),
     "z_import": (None, "max_projection"),
+    # Keeping every plane is what every marker written before the plane plan existed meant, so a run at
+    # the defaults still matches one. A stride of 1 is truthy and the empty pick is falsy: both are listed
+    # here, by value, and not left to a generic "drop what is falsy" rule that would drop one and refuse
+    # every old marker over the other.
+    "z_plane_stride": (1,),
+    "z_plane_indices": ((),),
 }
 
 

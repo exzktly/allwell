@@ -140,15 +140,39 @@ def test_the_record_follows(tmp_path):
 
 
 def test_a_second_cut_composes_with_the_first_in_the_record(tmp_path):
-    _cut(_raw(tmp_path / "src"), tmp_path / "first", {0, 2, 4})                      # step 0.6
+    _cut(_raw(tmp_path / "src"), tmp_path / "first", {0, 1, 4})                      # uneven: no step
+    first = read_record(tmp_path / "first")["timepoints"]["0h"]
+    assert first["z_step_um"] is None and "planes 1, 2, 5" in first["z_step_reason"]
+    with zstack.open_stack(_read(tmp_path / "first", "A01", GFP)) as st:
+        assert st.z_step_um is None
     _cut(tmp_path / "first", tmp_path / "second", {0, 4})
     timepoint = read_record(tmp_path / "second")["timepoints"]["0h"]
     assert timepoint["z_plane_indices_kept"] == [0, 4]
-    assert timepoint["z_step_um"] == pytest.approx(1.2)                              # 0.3 acquired x 4, not 0.6 x 4
+    assert timepoint["z_step_um"] == pytest.approx(1.2)                              # 0.3 acquired x 4
+    assert timepoint["z_step_reason"] is None
     assert timepoint["z_step_acquired_um"] == pytest.approx(STEP)
+    with zstack.open_stack(_read(tmp_path / "second", "A01", GFP)) as st:           # the member agrees with the record
+        assert st.z_step_um == pytest.approx(1.2)
     # A cut that removes nothing leaves the record as it was.
     _cut(tmp_path / "second", tmp_path / "third", {0, 4})
     assert read_record(tmp_path / "third")["timepoints"] == read_record(tmp_path / "second")["timepoints"]
+
+
+def test_a_kept_timepoint_with_no_uniform_depth_is_not_skipped():
+    from util.acquisition_record import filter_record_to_planes, new_record, new_timepoint
+    def record(**z):
+        rec = new_record()
+        meta = new_timepoint()
+        meta.update(z_import="kept", z_step_um=0.3, z_step_acquired_um=0.3, **z)
+        rec["timepoints"]["0h"] = meta
+        return rec
+    # The channels disagree on depth (z_planes is None): the deepest channel says what was held.
+    cut = filter_record_to_planes(record(z_planes_by_channel={"gfp": 4, "rfp": 6}), {0, 2, 4})["timepoints"]["0h"]
+    assert (cut["z_plane_indices_kept"], cut["z_step_um"]) == ([0, 2, 4], pytest.approx(0.6))
+    # No depth anywhere: the step is not claimed, and the record says why.
+    cut = filter_record_to_planes(record(), {0, 2})["timepoints"]["0h"]
+    assert cut["z_step_um"] is None and "not uniform" in cut["z_step_reason"]
+    assert cut["z_plane_indices_kept"] is None
 
 
 def test_an_old_in_place_marker_still_reads():

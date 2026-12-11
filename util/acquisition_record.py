@@ -168,6 +168,23 @@ def effective_z_step(acquired_um, kept) -> "tuple[float | None, str | None]":
     return round(float(acquired_um) * gaps.pop(), 9), None
 
 
+def record_plane_cut(metadata: dict, kept, *, z_import) -> None:
+    """Write a timepoint's plane cut into *metadata*: the kept indices, and for a kept stack the effective step.
+
+    *metadata* already holds ``z_step_um`` as the source's own spacing and ``z_step_acquired_um`` beside it.
+    *kept* is the original indices that were kept, ``None`` when every plane was. A cut that projects (*z_import*
+    ``"max_projection"``) records which planes were projected and leaves the step alone: the image stored is one
+    plane, and the spacing it was projected over is still the source's. A cut that keeps the planes replaces
+    ``z_step_um`` with the effective step, or with ``None`` and a ``z_step_reason`` when there is none.
+    """
+    metadata["z_plane_indices_kept"] = None if kept is None else [int(i) for i in kept]
+    if kept is None or z_import != "kept":
+        return
+    step, reason = effective_z_step(metadata.get("z_step_acquired_um"), kept)
+    metadata["z_step_um"] = step
+    metadata["z_step_reason"] = reason
+
+
 def dataset_z(record) -> dict:
     """The dataset-level reading of a record's Z, for every consumer of it.
 
@@ -483,11 +500,12 @@ def filter_record_to_planes(record, kept) -> dict:
     Only a timepoint whose stacks are stored as stacks (``z_import`` ``"kept"``) holds planes to cut; a
     projected one holds one image per field whatever was cut, and one with no Z is untouched. For each such
     timepoint ``z_plane_indices_kept`` becomes the intersection of what it held (``None`` is every plane,
-    ``range(z_planes)``) with *kept*, and ``z_step_um`` / ``z_step_reason`` are recomputed by
-    :func:`effective_z_step` from ``z_step_acquired_um``, the source's own spacing, which the cut leaves
-    alone. Because *kept* and what a timepoint held are both original indices, cutting a cut record again
+    ``range(z_planes)``; the deepest channel's depth when ``z_planes`` is not stated) with *kept*, and the step is
+    recomputed by :func:`record_plane_cut` from ``z_step_acquired_um``, the source's own spacing, which the cut
+    leaves alone. Because *kept* and what a timepoint held are both original indices, cutting a cut record again
     composes: the second cut removes only what is still held, and a cut that removes nothing changes nothing
-    (``None`` stays ``None``). A cut that leaves a timepoint no plane is refused.
+    (``None`` stays ``None``). A cut that leaves a timepoint no plane is refused. A timepoint whose depth cannot
+    be known at all keeps no claim about its step: ``z_step_um`` is ``None`` and says why.
     """
     import copy
     wanted = {int(i) for i in kept}
@@ -499,6 +517,12 @@ def filter_record_to_planes(record, kept) -> dict:
         if held is None:
             depth = metadata.get("z_planes")
             if type(depth) is not int:
+                depths = list((metadata.get("z_planes_by_channel") or {}).values())
+                depth = max(depths) if depths else None
+            if depth is None:
+                # The depth is not uniform and no channel states one: what was held cannot be intersected.
+                metadata["z_step_um"] = None
+                metadata["z_step_reason"] = "the stacks' depth was not uniform, so the kept planes' spacing is unknown"
                 continue
             held = list(range(depth))
         now = [i for i in held if i in wanted]
@@ -513,8 +537,7 @@ def filter_record_to_planes(record, kept) -> dict:
             # An uncut record states one spacing, the source's own, and has nothing yet in the acquired key.
             acquired = metadata.get("z_step_um")
         metadata["z_step_acquired_um"] = acquired
-        metadata["z_plane_indices_kept"] = now
-        metadata["z_step_um"], metadata["z_step_reason"] = effective_z_step(acquired, now)
+        record_plane_cut(metadata, now, z_import="kept")
     return result
 
 

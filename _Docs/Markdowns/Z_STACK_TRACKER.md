@@ -1503,6 +1503,9 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q75 | Review, a `plane` or `best_focus` run viewed at a plane the run did not use | **Not measured, and the chip names where the cells are**: no outlines; `Plane 6 of 11 · not measured (measured on best-focus plane 4)`, or `Raw · plane 3 of 5 · not measured (measured on plane 2)` for a One plane run | R16 |
 | Q76 | Review, a stacked dataset from before the Z handling was recorded | **The chip is always shown, with the bar's depth as the total**: `As measured · plane 1 of 11` on plane 1, `Plane 6 of 11 · not measured` on the others | R16 |
 | Q77 | Analyze's plane fields on a dataset cut with Subset | **Original plane numbers**, as Review shows them (a dataset keeping planes 3–9 of 11 offers 3 to 9; a plane not kept is refused with the reason); `KEPT_NOTE`'s count-from-1 numbering goes | New row P17 |
+| Q78 | Review's load warning when a nanowell run left timepoints unaddressed (no anchor yet) | **Worded separately from failures**: failed FOV-groups keep the incomplete-wells warning; unaddressed timepoints get their own line, `2 timepoint(s) not addressed — see QC Triage`; both are shown when both apply | P16 |
+| Q79 | A Cell Gating edit made in Review after the sidecar's gating was rewritten under it (an Analyze run ending in error or Suspend, a remote fetch, another window) | **Refuse and reload**: the edit is not saved, Review re-reads the file's gating, and a notice that outlasts the gating pass says the edit was not saved and why | P15 |
+| Q80 | Pipeline info's `Z planes` row for a dataset a converter projected at import | **The acquired plane count** from the dataset's acquisition record (the same count `Measured on` names), not `not recorded` | R12 |
 
 ## 9. Later work, not in this tracker
 

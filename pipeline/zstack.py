@@ -23,7 +23,8 @@ What lives here:
   :func:`best_focus_index` -- the readers and the reductions (``max``, ``mean``,
   ``best_focus``, ``plane``).
 * :func:`write_stack` -- the one writer of a ``ZYX`` TIFF, which passes
-  ``photometric='minisblack'`` for the reason above.
+  ``photometric='minisblack'`` for the reason above, and :func:`read_plane_indices`, which reads back the
+  original plane indices a cut stack records.
 
 Qt-free, and numpy and tifffile are the only imports at module scope (scipy is
 imported inside :func:`best_focus_index`): the remote worker imports this module,
@@ -291,6 +292,33 @@ class StackSource:
         for i in range(self.depth):
             yield self.plane(i)
 
+    @property
+    def z_step_um(self) -> float | None:
+        """The spacing between this file's adjacent planes in micrometres, as :func:`write_stack` recorded it."""
+        meta = self._tif.shaped_metadata
+        step = meta[0].get("z_step_um") if meta and isinstance(meta[0], dict) else None
+        return float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) else None
+
+    @property
+    def plane_indices(self) -> list[int] | None:
+        """The original (0-based) indices of the planes this file holds, as :func:`write_stack` recorded them.
+
+        ``None`` when the file records none, which means every plane is its own index. A recorded list that
+        does not match the plane count is refused: reading it as "no record" would let a cut keep the wrong
+        planes.
+        """
+        meta = self._tif.shaped_metadata
+        recorded = meta[0].get("plane_indices") if meta and isinstance(meta[0], dict) else None
+        if recorded is None:
+            return None
+        if (not isinstance(recorded, list) or len(recorded) != self.depth
+                or not all(type(i) is int and i >= 0 for i in recorded)
+                or any(a >= b for a, b in zip(recorded, recorded[1:]))):
+            raise ValueError(
+                f"{self.name} records the plane indices {recorded!r} but holds {self.depth} plane(s); "
+                "the record cannot be trusted to say which planes these are.")
+        return list(recorded)
+
 
 def _as_tiff_input(source):
     if isinstance(source, (bytes, bytearray, memoryview)):
@@ -345,6 +373,17 @@ def read_stack(source) -> np.ndarray:
         if st.kind == "plane":
             return st.plane(0)
         return np.stack(list(st.all_planes()))
+
+
+def read_plane_indices(source) -> list[int] | None:
+    """The original plane indices ``source`` records (see :func:`write_stack`), or ``None`` when it records none.
+
+    ``None`` means every plane is its own index: a member no cut has touched. No pixel is decoded.
+    """
+    if isinstance(source, StackSource):
+        return source.plane_indices
+    with open_stack(source) as st:
+        return st.plane_indices
 
 
 def read_plane(source, index: int) -> np.ndarray:
@@ -464,8 +503,7 @@ def write_stack(path_or_buffer, stack: np.ndarray, *, z_step_um: float | None,
 
     ``plane_indices``, when given, are the original (0-based) indices of the planes the
     stack holds, one per plane, written into the metadata beside ``z_step_um`` so a stack
-    that has been cut still says which planes it kept. It is only recorded here; reading
-    it back is a later row's.
+    that has been cut still says which planes it kept; :func:`read_plane_indices` reads it back.
     """
     arr = np.asarray(stack)
     if arr.ndim != 3:

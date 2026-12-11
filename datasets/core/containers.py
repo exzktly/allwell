@@ -63,6 +63,8 @@ OVERRIDES_SCHEMA_VERSION = 2
 # ``len(members)``), which is what makes a real fraction — rather than a bare
 # "started"/"finished" pair — available to a caller that wants one.
 MemberProgress = Callable[[int, int], None]
+#: ``rewrite(container, member_name, data) -> bytes``: what :func:`copy_container_members` applies to a kept member.
+MemberRewrite = Callable[[Path, str, bytes], bytes]
 
 # Decides one member's fate: given the source container it came from and its
 # name inside that container, return the name it takes in the destination, or
@@ -347,6 +349,25 @@ def _plan_members(
     return planned, written, dropped, offered
 
 
+def _write_rewritten(archive, sources, source_archive, entry, dest_name, rewrite) -> None:
+    """Write one kept member through *rewrite* (see :func:`copy_container_members`)."""
+    if source_archive is None:
+        container = next((s for s in sources if s.is_dir() and entry.is_relative_to(s)), entry.parent)
+        name, data = entry.relative_to(container).as_posix(), entry.read_bytes()
+    else:
+        container, name, data = Path(source_archive.filename), entry.filename, source_archive.read(entry.filename)
+    out = rewrite(container, name, data)
+    if out is data:
+        # Unchanged: the member is moved as it would be without a rewrite (its compressed bytes untouched when
+        # the archive allows it), so a no-op cut leaves the archive's members as they were.
+        if source_archive is not None and member_is_raw_copyable(entry):
+            copy_member_raw(source_archive, entry, archive, dest_name)
+        else:
+            archive.writestr(dest_name, data)
+    else:
+        archive.writestr(dest_name, out, compress_type=zipfile.ZIP_STORED)
+
+
 def copy_container_members(
     dest: Path,
     sources: Sequence[Path],
@@ -354,6 +375,7 @@ def copy_container_members(
     *,
     progress: MemberProgress | None = None,
     durable: bool = False,
+    rewrite: MemberRewrite | None = None,
 ) -> tuple[frozenset[str], frozenset[str]]:
     """Publish *dest* from *sources*, keeping and naming members by *rename*.
 
@@ -383,6 +405,14 @@ def copy_container_members(
     to redo it); on for an archive created inside an in-place append, which is
     committed with the run and has no source copy to redo it from.
 
+    *rewrite*, when given, is a per-member byte transform ``rewrite(container, member_name, data) -> bytes``
+    applied to every kept member, which is how Subset cuts the Z-planes out of a stack. It is called with the
+    member's decoded bytes and returns the bytes to store. Returning *data* itself (the same object) says the
+    member is unchanged, and it is then moved exactly as it would be without a *rewrite*; any other bytes are
+    stored as given, uncompressed, since a rewritten member is a TIFF stack and deflating one costs more than
+    it saves. A *rewrite* skips tier 1, because no archive is copied whole when its members may change, and
+    every member of a source is read. Without one nothing here changes.
+
     See the module docstring for the three tiers and why they exist.
     """
     sources = [Path(source) for source in sources]
@@ -395,7 +425,8 @@ def copy_container_members(
 
         # Tier 1 — one zip source, every member kept under its own name.
         if (
-            len(sources) == 1
+            rewrite is None
+            and len(sources) == 1
             and sources[0].is_file()
             and len(planned) == offered
             and not dropped
@@ -440,7 +471,9 @@ def copy_container_members(
             durable=durable,
         ) as archive:
             for done, (source_archive, entry, dest_name) in enumerate(planned, start=1):
-                if source_archive is None:
+                if rewrite is not None:
+                    _write_rewritten(archive, sources, source_archive, entry, dest_name, rewrite)
+                elif source_archive is None:
                     # Tier 3 — a folder source has no compressed form to pass
                     # through, so its file is read and deflated like any other.
                     archive.writestr(dest_name, entry.read_bytes())

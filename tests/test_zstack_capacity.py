@@ -57,12 +57,12 @@ def test_a_stack_is_sized_per_plane_for_intermediates(tmp_path):
     in_dir = _plate(tmp_path, {"{well}_F001_T001_w1.tif": _stack_bytes(11)})
     sample = sample_image_bytes(in_dir, EXTS)
     planes = sample_image_planes(in_dir, EXTS)
-    assert planes == 11
     assert sample >= 11 * PLANE
     per_plane = sample // 11
     expected = sample * 2 + int(per_plane * WIDEN * PER_GROUP)
     got = estimate_group_scratch_bytes(sample, 2, planes=planes)
-    assert got == expected
+    assert got == expected, f"intermediates sized from {planes} plane(s): {got} bytes, expected {expected}"
+    assert planes == 11
     # The wrong implementation charges the intermediates eleven times over.
     assert got != sample * 2 + int(sample * WIDEN * PER_GROUP)
     assert estimate_well_output_bytes(sample, 3, planes=planes) == int(per_plane * WIDEN * PER_GROUP) * 3
@@ -142,6 +142,76 @@ def test_the_preflight_sizes_a_stack_run_and_says_so(tmp_path, monkeypatch, capl
     assert seen["planes"] == 11
     assert seen["keeps_planes"] is (z_handling == "volume")
     text = caplog.text
-    assert "Sized from an 11-plane stack" in text
+    assert "Sized from a stack of 11 planes" in text
     assert ("whole volumes per intermediate" in text) is (z_handling == "volume")
     assert ("one plane per intermediate" in text) is (z_handling != "volume")
+
+
+# ── The real preflight decisions, with a stack (nothing faked but the free space) ──────────────────────────────
+
+def _free(monkeypatch, by_prefix: dict):
+    """Patch ``capacity.free_bytes`` to answer by the folder asked about, and ``same_volume`` to True."""
+    def fake(path):
+        for prefix, value in by_prefix.items():
+            if str(path).startswith(str(prefix)):
+                return value
+        return None
+    monkeypatch.setattr(capacity, "free_bytes", fake)
+    monkeypatch.setattr(capacity, "same_volume", lambda a, b: True)
+
+
+def _eleven_plane_sample(tmp_path):
+    in_dir = _plate(tmp_path, {"{well}_F001_T001_w1.tif": _stack_bytes(11)})
+    return in_dir, sample_image_bytes(in_dir, EXTS)
+
+
+def test_the_refusal_counts_one_plane_per_intermediate(tmp_path, monkeypatch):
+    _in, s = _eleven_plane_sample(tmp_path)
+    scratch = tmp_path / "scratch"
+    # One channel, one group, one well: a reduction needs about 2.1 s, a volume run 13 s. Free space sits between.
+    _free(monkeypatch, {scratch: 5 * s})
+    kw = dict(sample_image_bytes=s, n_channels=1, groups_per_well=1, concurrent_wells=1)
+    ok, message = capacity.preflight_scratch_space(scratch, planes=11, **kw)
+    assert (ok, message) == (True, "")
+    ok, message = capacity.preflight_scratch_space(scratch, planes=11, keeps_planes=True, **kw)
+    assert ok is False
+    assert message.startswith("Not enough scratch space to process even one well")
+
+
+def test_the_output_need_counts_one_plane_per_intermediate(tmp_path, monkeypatch):
+    _in, s = _eleven_plane_sample(tmp_path)
+    scratch, out = tmp_path / "scratch", tmp_path / "out"
+    # Shared volume, 5 s free: reduction scratch (~2.1 s) + output (~1.1 s) fits; whole-volume output (12 s) does not.
+    _free(monkeypatch, {tmp_path: 5 * s})
+    kw = dict(sample_image_bytes=s, n_channels=1, groups_per_well=1, concurrent_wells=1,
+              output_dir=out, n_wells=1)
+    assert capacity.preflight_scratch_space(scratch, planes=11, **kw) == (True, "")
+    # A 2-D plate of the same plane size has the same output need as one plane of the stack: nothing tight either.
+    assert capacity.estimate_well_output_bytes(s, 1, planes=11) * 11 < capacity.estimate_well_output_bytes(s, 1) + s
+
+
+def test_the_whole_preflight_leaves_a_disk_that_holds_a_reduced_stack(tmp_path, monkeypatch):
+    in_dir, s = _eleven_plane_sample(tmp_path)
+    scratch, other = tmp_path / "scratch", tmp_path / "node"
+    _free(monkeypatch, {scratch: 5 * s, other: 20 * s})
+    moved = []
+    log = logging.getLogger("test_zstack_capacity.whole")
+    kw = dict(n_wells=1, n_channels=1, workers=1, image_exts=EXTS, count_groups=lambda: 1, log=log,
+              alternative=lambda: (other, lambda: moved.append(True)))
+    # Reduction: 5 s holds the run, so the run stays where it is.
+    preflight_scratch_for_run(scratch, in_dir, **kw)
+    assert moved == []
+    # Volume run: 5 s holds not even one well (13 s), the other disk holds it, so the run moves.
+    preflight_scratch_for_run(scratch, in_dir, z_handling="volume", **kw)
+    assert moved == [True]
+
+
+def test_the_whole_preflight_refuses_only_what_does_not_fit(tmp_path, monkeypatch):
+    in_dir, s = _eleven_plane_sample(tmp_path)
+    scratch = tmp_path / "scratch"
+    _free(monkeypatch, {scratch: 5 * s})
+    log = logging.getLogger("test_zstack_capacity.refuse")
+    kw = dict(n_wells=1, n_channels=1, workers=1, image_exts=EXTS, count_groups=lambda: 1, log=log)
+    preflight_scratch_for_run(scratch, in_dir, **kw)                      # fits per plane: no exit
+    with pytest.raises(SystemExit):
+        preflight_scratch_for_run(scratch, in_dir, z_handling="volume", **kw)

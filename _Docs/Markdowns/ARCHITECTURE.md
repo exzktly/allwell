@@ -17288,7 +17288,7 @@ parent process supervises the per-well worker pool:
     while each intermediate is `size // planes` — one plane — under every
     reduction, and the whole `size` when `keeps_planes` (a volume run,
     `preflight_scratch_for_run(z_handling=...)` in `zstack.EVERY_PLANE`). The
-    preflight logs `Sized from an 11-plane stack (one plane per intermediate).`
+    preflight logs `Sized from a stack of 11 planes (one plane per intermediate).`
     when `planes > 1`. The run's FOV-group count is unchanged by stacks.
   - **The up-front preflight.** `preflight_scratch_space` sizes the transient
     working set (per-image bytes × channels + ~6 float32 intermediates per

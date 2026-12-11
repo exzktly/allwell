@@ -473,7 +473,7 @@ def preflight_scratch_for_run(
     from pipeline import zstack
     keeps_planes = z_handling in zstack.EVERY_PLANE
     if planes > 1:
-        log.info("Sized from an %d-plane stack (%s).", planes,
+        log.info("Sized from a stack of %d planes (%s).", planes,
                  "whole volumes per intermediate" if keeps_planes else "one plane per intermediate")
     _per_group, per_well, need = _scratch_needs(sample, n_channels, groups, concurrent,
                                                 planes=planes, keeps_planes=keeps_planes)

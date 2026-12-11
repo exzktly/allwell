@@ -138,8 +138,8 @@ def test_the_real_cell_browser_page_prints_the_note_under_its_count(qtbot, world
     assert _count_label(ctx) == "Showing 1 / 1 cells"
 
 
-def test_a_blank_tile_is_explained_under_the_count_by_the_real_loader(qtbot, world):
-    """A best-focus dataset with no field record: the real page's loader draws nothing, and the label says why."""
+def _blank_gallery(qtbot, world):
+    """The real Cell Browser page over a best-focus dataset with no field record, one cell of A01, first page loaded."""
     from review.features.image_browser.cell_browser import controller as C
     from tests.test_tracking_edited_cells_are_stated_on_image_pages import _page
 
@@ -153,11 +153,43 @@ def test_a_blank_tile_is_explained_under_the_count_by_the_real_loader(qtbot, wor
     st.channels_on = [c.lower() for c in ctx.state.channel.fluor_channels][:1]
     ctx.runtime.cell_browser.gen = ctx.runtime.cell_browser.gen or 0
     C.load_next_page(ctx)
-    label = ctx.widgets.get("_cell_browser_count_label")
     qtbot.waitUntil(lambda: not st.loading_page, timeout=10000)
-    assert label.text() == ("Showing 1 / 1 cells\n"
-                            "Tiles show the measured image (each field's best-focus plane).\n"
-                            "1 tile not shown: No best-focus plane is recorded for this field.")
+    return ctx, st, ctx.widgets.get("_cell_browser_count_label")
+
+
+BLANK_LABEL = ("Showing 1 / 1 cells\n"
+               "Tiles show the measured image (each field's best-focus plane).\n"
+               "1 tile not shown: No best-focus plane is recorded for this field.")
+
+
+def test_a_blank_tile_is_explained_under_the_count_by_the_real_loader(qtbot, world):
+    """A best-focus dataset with no field record: the real page's loader draws nothing, and the label says why."""
+    _ctx, _st, label = _blank_gallery(qtbot, world)
+    assert label.text() == BLANK_LABEL
+
+
+def test_redrawing_outlines_does_not_count_the_blank_tile_twice(qtbot, world):
+    from review.features.image_browser.cell_browser import controller as C
+
+    ctx, st, label = _blank_gallery(qtbot, world)
+    C.redraw_outlines(ctx, "A01")
+    qtbot.waitUntil(lambda: not st.loading_page, timeout=10000)
+    assert label.text() == BLANK_LABEL
+
+
+def test_generating_again_does_not_count_the_blank_tiles_twice(qtbot, world, monkeypatch):
+    from review.features.image_browser.cell_browser import controller as C
+
+    ctx, st, label = _blank_gallery(qtbot, world)
+    cells = list(st.cells)
+    monkeypatch.setattr(C, "collect_cells", lambda *_a, **_k: list(cells))     # the page's pickers start empty
+    C.apply_filters(ctx)
+    qtbot.waitUntil(lambda: not st.loading_page and st.loaded > 0, timeout=10000)
+    first = dict(st.unshown)
+    assert first and sum(first.values()) == st.loaded       # every tile of the page is blank, and counted once
+    C.apply_filters(ctx)
+    qtbot.waitUntil(lambda: not st.loading_page and st.loaded > 0, timeout=10000)
+    assert st.unshown == first
 
 
 def test_the_popup_refusal_reads_as_one_sentence(ctx, qtbot, monkeypatch):

@@ -362,6 +362,7 @@ def redraw_outlines(ctx, well: str) -> None:
     if well not in {getattr(c, "well", None) for c in shown}:
         return
     cb.gen = (cb.gen or 0) + 1
+    st.unshown = {}             # the batch below re-reports every blank tile; counts from the last pass would double
     _clear_grid(ctx)
     cb.loader.load_page(shown, 0, list(st.channels_on), st.show_boundaries, cb.gen, use_tophat=st.use_tophat)
     st.loading_page = True

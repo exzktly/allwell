@@ -9147,7 +9147,9 @@ actually looks like at the single-cell level.
 - **Z stacks.** On a dataset measured from Z stacks, every thumbnail is the image the
   run measured, never a plane or projection chosen elsewhere in Review, and the count
   label says so on a second line, for example "Tiles show the measured image (max of
-  11 planes)." There is no Z control on the Cell Browser. The Scatter cell popup cuts
+  11 planes)." A tile that cannot be drawn (for example a best-focus field with no recorded
+  plane) is counted under the count with the reason, such as "1 tile not shown: No
+  best-focus plane is recorded for this field." There is no Z control on the Cell Browser. The Scatter cell popup cuts
   its crop from the same measured image.
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the

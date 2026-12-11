@@ -454,7 +454,8 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
 
     The words are Pipeline info's ``Measured on`` row (:func:`pipeline_info_z_rows`, lower-cased for the middle of a
     sentence), so the two surfaces cannot name a handling differently; the count of planes follows in brackets:
-    ``(11 planes)`` for every plane, ``(planes 3, 5, 7 of 11)`` for a subset, ``plane 6 of 11`` for one plane, and
+    ``(11 planes)`` for every plane (``(1 plane)`` for a stack of one), ``(planes 3, 5, 7 of 11)`` for a subset
+    (``(plane 4 of 11)`` for a subset of one; a best-focus run over part of the stack reads the same way), ``plane 6 of 11`` for one plane, and
     ``best-focus plane of each field (11 planes)`` for a best-focus run. A value that already carries its own bracket
     (``max projection at import (11 planes)``, ``Plane 1 (earlier version)``) gets no second one. Every surface that states
     it (the Plotting band, the note saved with a plot) calls this one function, so a clause appended to the sentence
@@ -470,18 +471,17 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
     handling = block.get("handling")
     total = rows.get("Z planes")
     used = rows.get("Planes used")
-    if "(" in words:
-        pass
-    elif handling == "plane" and total:
+    if handling == "plane" and total and "(" not in words:
         words = f"{words} of {int(total)}"
     elif handling == "best_focus":
         words += " of each field"
-        if total:
-            words += f" ({int(total)} planes)"
-    elif used and not str(used).startswith("all") and handling in ("max", "mean"):
-        words += f" (planes {used})"
+    if "(" in words or (handling == "plane" and total):
+        pass
+    elif used and not str(used).startswith("all"):
+        # A run over part of the stack: its plane numbers, ``planes 3, 4, 5 of 11`` (``plane 4 of 11`` for one).
+        words += f" ({'planes' if ',' in str(used) else 'plane'} {used})"
     elif total:
-        words += f" ({int(total)} planes)"
+        words += f" ({int(total)} {'plane' if int(total) == 1 else 'planes'})"
     return f"Measured on: {words}"
 
 

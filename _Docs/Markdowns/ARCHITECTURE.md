@@ -24360,12 +24360,16 @@ dataset): its handling words are Home's Pipeline info `Measured on` row (`pipeli
 cannot name a handling differently, and any clause appended to it appears on both plot surfaces at once. `review/core/z_note.measured_on_line(ctx)`
 reads it off the loaded dataset. Two surfaces show it. The Plotting band shows it as one static help line (`_plotting_z_line`, built once
 by `plotting_band.build_z_line` in `centre_view` into the band's help row `_plotting_notes`, the mechanism the Observations band's
-cells-only sentence uses; there is no static-row primitive on the inspector's Data pages), refreshed by `plotting_band.refresh_z_line`
+cells-only sentence uses; Plotting has no desk Data page (`make_data_page` is used only by Nanowells) and the phone Controls sheet's Data
+tab is the band's form, so the line stays in the help row under the band, on the desk and the phone page and not in the sheet), refreshed by `plotting_band.refresh_z_line`
 from `observation_band._refresh`, which runs on every load and leaf switch. Because the band is shared, every leaf of
 `features.sub_leaves("Plotting")` has the line by construction and no list of tabs is written; `registry.py` needs no edit.
 `saved_plots.collect.capture_params` stores it as `params["z_measured_on"]` (also on Batch Export's records, which save through
 `capture_params`; absent for a 2-D dataset) and `build_summary` writes it after the channel line, so a plot restored on another dataset
 still says what it was measured on when saved. `stamp_cells_footer` is unchanged: nothing is drawn on the figure.
+The per-cell CSV export's `#` header block (`export/service._scope_block`) carries the same line as `# Measured on: …`, after the wells line,
+only when `measured_on_line` is non-empty. A run over part of the stack (a range or a stride) names its planes
+(`best-focus plane of each field (planes 3, 4, 5 of 11)`, `(plane 4 of 11)` for one), agreeing with Pipeline info's `Planes used`.
 
 **A phase channel** (`phase=True`) under *As measured* of a `max`, `mean` or `best_focus` run was drawn on one plane, the field's
 `phase_plane_index`, so its token is `Z:{n}/{total}` (the plane drawn) and its chip reads `Plane {n} of {total} · phase channel's

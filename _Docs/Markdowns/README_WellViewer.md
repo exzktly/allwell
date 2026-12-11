@@ -1340,7 +1340,8 @@ same setting as the rest, run again with *If a well already has output* set to *
 controls on every plot page, for example `Measured on: max projection (11 planes)`, `Measured on: best-focus plane of each field (11
 planes)` or `Measured on: plane 6 of 11`, the same handling Home's Pipeline info lists under *Measured on*. The note saved with a plot
 (Saved Plots, and Batch Export's records) carries the same line, so a plot you restore later still says what it was measured on when you
-saved it. Nothing is written on the figure itself, so an exported image is unchanged. A dataset without stacks shows no line.
+saved it, and so does the `#` header of an exported per-cell CSV (`# Measured on: …`). A run over part of the stack names its planes, for example
+`planes 3, 4, 5 of 11`. Nothing is written on the figure itself, so an exported image is unchanged. A dataset without stacks shows no line.
 
 These rules hold for a run on a remote computer too: when its results are fetched, your thresholds, drawn gates and the
 earlier setting are kept, and only automatic values measured on another setting are replaced by the host's estimates.

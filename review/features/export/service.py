@@ -1300,6 +1300,11 @@ def _scope_block(ctx, scope, *, wells, missing_verdicts, header_len: int,
         f"# rows are this plot's cell population; the figure drew {csc.drawn_subset_text(scope.drawn_subset)}",
         f"# wells ({len(wells)}): " + ", ".join(w for _g, w in wells),
     ]
+    # What the cells were measured on, for a Z-stack dataset (the same line the Plotting band and a saved plot carry).
+    from review.core.z_note import measured_on_line
+    measured_on = measured_on_line(ctx)
+    if measured_on:
+        lines.append(f"# {measured_on}")
     core = [c for c in missing_verdicts if c in csc.VERDICT_COLUMNS]
     partial = [c for c in missing_verdicts if c not in csc.VERDICT_COLUMNS]
     if core:

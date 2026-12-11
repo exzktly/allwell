@@ -13,7 +13,8 @@ import types
 import pytest
 
 from review.core.z_note import measured_on_line
-from review.domain.z_view import measured_on_sentence
+from pipeline.zstack_record import z_block_for_run
+from review.domain.z_view import measured_on_sentence, pipeline_info_z_rows
 
 Z_MAX = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11))}
 
@@ -29,10 +30,28 @@ Z_MAX = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11))
     pytest.param({"handling": None}, {"timepoints": {"0": {"z_import": "max_projection", "z_planes": 11}}},
                  "Measured on: max projection at import (11 planes)", id="stacks collapsed by the converter"),
     pytest.param({"handling": None}, None, "", id="a legacy dataset says nothing"),
+    pytest.param(z_block_for_run({"z_handling": "best_focus", "z_range_index": "2:4"}, planes_total=11, z_step_um=None),
+                 None, "Measured on: best-focus plane of each field (planes 3, 4, 5 of 11)", id="best focus over a range"),
+    pytest.param(z_block_for_run({"z_handling": "best_focus", "z_step_every": 2}, planes_total=11, z_step_um=None),
+                 None, "Measured on: best-focus plane of each field (planes 1, 3, 5, 7, 9, 11 of 11)",
+                 id="best focus with a stride"),
+    pytest.param(z_block_for_run({"z_handling": "max", "z_range_index": "3:3"}, planes_total=11, z_step_um=None),
+                 None, "Measured on: max projection (plane 4 of 11)", id="a subset of one plane is singular"),
+    pytest.param(z_block_for_run({"z_handling": "max"}, planes_total=1, z_step_um=None),
+                 None, "Measured on: max projection (1 plane)", id="a stack of one plane is singular"),
     pytest.param(None, None, "", id="no z block says nothing"),
 ])
 def test_measured_on_line(z, acquisition, expected):
     assert measured_on_sentence(z, acquisition) == expected
+
+
+@pytest.mark.parametrize("opts", [{"z_handling": "best_focus", "z_range_index": "2:4"},
+                                  {"z_handling": "best_focus", "z_step_every": 2},
+                                  {"z_handling": "max", "z_range_index": "3:3"}])
+def test_the_planes_agree_with_pipeline_infos_planes_used(opts):
+    block = z_block_for_run(opts, planes_total=11, z_step_um=None)
+    used = dict(pipeline_info_z_rows(block, None))["Planes used"]
+    assert measured_on_sentence(block, None).endswith(f"({'planes' if ',' in used else 'plane'} {used})")
 
 
 def test_the_line_reuses_pipeline_infos_words():
@@ -101,8 +120,8 @@ def test_every_plotting_leaf_shows_the_line(shell_ctx):
     assert label.isHidden() and label.text() == ""
 
 
-def test_the_canvas_is_untouched(shell_ctx):
-    """The footer every cell plot carries is not where the line goes: a stack dataset's figure holds no ``Measured on``."""
+def test_the_footer_function_is_untouched(shell_ctx):
+    """The footer every cell plot carries is not where the line goes: ``stamp_cells_footer`` writes no ``Measured on``."""
     from matplotlib.figure import Figure
 
     from review.core.observation_band import stamp_cells_footer
@@ -113,6 +132,43 @@ def test_the_canvas_is_untouched(shell_ctx):
     fig.add_subplot(111)
     stamp_cells_footer(ctx, fig, list(ctx.state.dataset.well_paths)[:2])
     assert not [t.get_text() for t in fig.texts if "Measured on" in t.get_text()]
+
+
+def _every_text(fig) -> list[str]:
+    return [t.get_text() for t in fig.findobj(lambda a: hasattr(a, "get_text"))]
+
+
+def test_the_canvas_is_untouched(loaded_app):
+    """A real Heat Map redraw on a stack dataset: nothing on the figure says ``Measured on``."""
+    from review.features.heatmap.controller import redraw_heatmap
+
+    ctx = loaded_app._ctx
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    ctx.state.dataset.pipeline_info = {**(ctx.state.dataset.pipeline_info or {}), "z": Z_MAX}
+    loaded_app._notebook.setCurrentByName("Plotting")
+    loaded_app._plotting_notebook.setCurrentByName("Heat Map")
+    redraw_heatmap(ctx)
+    fig = ctx.widgets.get("_heatmap_fig")
+    texts = _every_text(fig)
+    assert fig.axes and texts, "the heat map drew nothing, so the check below would be vacuous"
+    assert not [t for t in texts if "Measured on" in t]
+
+
+def test_the_cell_export_header_carries_the_line(loaded_app, qtbot, monkeypatch, tmp_path):
+    """Through the real export path: a stack dataset's ``#`` block has the line, a 2-D dataset's has none."""
+    from review.features.distribution.cell_scope_compute import cell_scope
+    from review.features.distribution.controller import redraw_distribution
+    from tests.test_cell_export_round_trip import _show_plot_tab, run_export
+
+    ctx = loaded_app._ctx
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    _show_plot_tab(loaded_app, "Distribution")
+    redraw_distribution(ctx)
+    _frame, flat = run_export(ctx, qtbot, monkeypatch, tmp_path, cell_scope, name="flat.csv")
+    assert not [line for line in flat if "Measured on" in line]
+    ctx.state.dataset.pipeline_info = {**(ctx.state.dataset.pipeline_info or {}), "z": Z_MAX}
+    _frame, stack = run_export(ctx, qtbot, monkeypatch, tmp_path, cell_scope, name="stack.csv")
+    assert "# Measured on: max projection (11 planes)" in stack
 
 
 def test_the_real_band_builds_the_line(loaded_app):

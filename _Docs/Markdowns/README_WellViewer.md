@@ -1282,7 +1282,7 @@ on:
 
 - **Measure on.** **Max projection** (the default: each pixel is its brightest value through the stack), **Mean
   projection**, **Best-focus plane** (for each field and timepoint, the sharpest plane of the segmentation channel, so
-  fields and frames may sit at different depths) or **One plane**.
+  fields and frames may sit at different depths) or **One plane**. For a fluorescence channel the sharpest plane is the one whose cell outlines show the most structure at nucleus scale after the plane's overall brightness is divided out, so a dim, nearly empty plane is not chosen just because it is noisy; a phase or label-free channel is judged separately and its rule is not final.
 - **Plane.** Only for **One plane**: the plane to measure on, counted from 1 (the box says `1 to 11`). A plane outside the
   stack is refused before the run starts.
 - **Planes.** The first and last plane to consider, counted from 1, and by default the whole stack. Hidden for **One

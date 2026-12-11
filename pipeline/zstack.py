@@ -454,35 +454,42 @@ def reduce_stack(stack, spec: ZSpec, *, focus_index: int | None = None) -> np.nd
     return (total / len(planes)).astype(np.float32)
 
 
-def best_focus_index(stack, planes: Sequence[int]) -> int:
-    """The plane of ``planes`` that is sharpest: the largest ``mean(sobel_x**2 + sobel_y**2) / mean(plane)**2``.
+#: Scale, in pixels, of the Laplacian of Gaussian the fluorescence focus score uses.
+FOCUS_LOG_SIGMA = 3.0
 
-    Gradient energy over squared mean intensity is unchanged by gain (scaling a plane
-    by a constant changes neither the numerator-to-denominator ratio nor which plane
-    wins), and unlike raw gradient energy it is not won by a plane that is merely
-    brighter or amplified.
 
-    Why not the other denominators. Dividing by the plane's *variance* (the
-    normalised Tenengrad of ``pipeline/field_quality.py``'s module docstring)
-    inflates the score of a dim plane whose variance is mostly noise: on the public
-    CHO stack it picked the near-empty last plane in 9 of 10 frames of sequence 01.
-    Subtracting a background estimate before taking the mean does the same on a
-    stack with a camera floor: every CHO plane sits on about 4-5 grey levels, so
-    subtracting a low percentile shrinks the dim plane's mean far more than the
-    bright plane's and its score rises. Measured on CHO sequences 01 and 02,
-    frames t000-t009, with plane 0 the sharpest by ``edge_focus``: this score picks
-    it in 20 of 20 frames, the variance score in 4 of 20, and the background-
-    subtracted ones in none.
+def best_focus_index(stack, planes: Sequence[int], *, phase: bool = False) -> int:
+    """The plane of ``planes`` that is sharpest.
 
-    Known limit: the score is not pedestal-invariant. On a stack with a large camera
-    offset, a single plane much brighter than its neighbours (a gain change between
-    planes) can win on its gradient energy, because the offset dominates the
-    denominator. Between the planes of one field the cells are the same cells, so
-    the cell-count confound that makes ``field_quality`` reject this family of
-    scores between fields does not arise.
+    **Fluorescence (the default): the variance of the Laplacian of Gaussian at
+    sigma = 3 px, divided by the plane's variance.** Both terms scale with the
+    square of gain, so the ratio is unchanged by it; the Laplacian is zero on a
+    constant, so a camera offset adds nothing to the numerator, and the variance
+    in the denominator is offset-free by definition. That matters because the
+    simpler scores each fail on a real stack. Gradient energy over variance (the
+    earlier rule) is won by a dim, noise-dominated plane, whose variance is mostly
+    noise: on the public CHO stack it picked the near-empty last plane in 9 of 10
+    frames. Gradient energy over mean squared is right only while the camera floor
+    stays in the mean (every CHO plane sits on 4-5 grey levels): with the floor
+    clipped off it falls to 10 of 20 frames at 3 grey levels and 0 of 20 at 5.
+    Sigma 3 smooths away most pixel noise before the second derivative, which is why
+    the variance denominator no longer rewards a noisy plane; sigma 1 does not (it
+    is right on 5 of 20 CHO frames and picks the dim plane on the synthetic
+    dim-noisy-plane stacks).
 
-    Computed in float64; a plane that is flat or whose mean is not positive scores 0;
-    ties go to the lowest index.
+    Measured, with plane 0 the sharpest by ``edge_focus``: CHO sequences 01 and 02,
+    frames t000-t009, 19 of 20 with the floor kept and with 3 and 5 grey levels
+    removed; 14 of 14 synthetic stacks (defocus V, dim noisy plane, a plane at twice
+    the gain, a tilted field), with and without a camera offset. Known limit: one
+    CHO frame still picks the dim plane.
+
+    **Phase and brightfield (``phase=True``) keep the earlier score**,
+    ``mean(sobel_x**2 + sobel_y**2) / mean(plane)**2``: their contrast is least at
+    true focus, so a sharpness score has to be measured on them separately.
+    Decision pending; until then they are not changed.
+
+    Computed in float; a plane with zero variance scores 0 (and, for phase, one
+    whose mean is not positive); ties go to the lowest index.
     """
     from scipy import ndimage
 
@@ -493,13 +500,21 @@ def best_focus_index(stack, planes: Sequence[int]) -> int:
     for i in sorted(planes):
         if not 0 <= i < depth:
             raise ValueError(_not_in_stack(i, depth))
-        p = _plane_of(stack, i).astype(np.float64)
-        mean = float(p.mean())
+        p = _plane_of(stack, i)
         score = 0.0
-        if mean > 0.0 and float(p.var()) > 0.0:
-            gx = ndimage.sobel(p, axis=1)
-            gy = ndimage.sobel(p, axis=0)
-            score = float(np.mean(gx * gx + gy * gy)) / (mean * mean)
+        if phase:
+            p = p.astype(np.float64)
+            mean = float(p.mean())
+            if mean > 0.0 and float(p.var()) > 0.0:
+                gx = ndimage.sobel(p, axis=1)
+                gy = ndimage.sobel(p, axis=0)
+                score = float(np.mean(gx * gx + gy * gy)) / (mean * mean)
+        else:
+            p = p.astype(np.float32)
+            var = float(p.var(dtype=np.float64))
+            if var > 0.0:
+                log = ndimage.gaussian_laplace(p, sigma=FOCUS_LOG_SIGMA)
+                score = float(log.var(dtype=np.float64)) / var
         if best_score is None or score > best_score:
             best_index, best_score = i, score
     assert best_index is not None

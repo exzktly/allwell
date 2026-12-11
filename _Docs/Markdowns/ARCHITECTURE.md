@@ -24385,19 +24385,24 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   time, so a source is never held whole; `plane`; `best_focus`, which returns the plane the
   caller chose with `best_focus_index` and recorded; no handling is plane 0, as the
   pipeline has always read it.
-- `best_focus_index(stack, planes)` maximises `mean(sobel_x**2 + sobel_y**2) / mean(plane)**2`
-  in float64 (a plane that is flat or whose mean is not positive scores 0, ties go to the
-  lowest index). The score is unchanged by gain. It is not divided by the plane's variance,
-  because that inflates a dim, noise-dominated plane (on the public CHO stack it picked the
-  near-empty plane in 9 of 10 frames), and no background is subtracted, because on a stack
-  with a camera floor that shrinks a dim plane's mean and inflates it the same way. Measured
-  on CHO sequences 01 and 02, frames t000-t009, it picks the plane `edge_focus` rates
-  sharpest in 20 of 20. Known limit: it is not pedestal-invariant, so on a large camera
-  offset a single plane much brighter than its neighbours can win. Between the planes of one
-  field the cells are the same cells, so the cell-count confound that makes
-  `pipeline/field_quality.py` reject normalised gradient scores between fields does not
-  arise. `field_quality.edge_focus` is not reused: it needs a nucleus mask and best focus is
-  chosen before segmentation.
+- `best_focus_index(stack, planes, *, phase=False)` picks, for fluorescence, the plane that
+  maximises the variance of the Laplacian of Gaussian at sigma `FOCUS_LOG_SIGMA` = 3 px divided
+  by the plane's variance (float, a zero-variance plane scores 0, ties go to the lowest index).
+  Both terms scale with the square of gain and the Laplacian ignores a constant, so the score is
+  unchanged by gain and by a camera offset. The simpler scores each fail on a real stack:
+  gradient energy over variance is won by a dim, noise-dominated plane (the public CHO stack's
+  near-empty plane, 9 of 10 frames), and gradient energy over mean squared is right only while
+  the camera floor stays in the mean (10 of 20 CHO frames with 3 grey levels removed, 0 of 20
+  with 5). Measured with the plane `edge_focus` rates sharpest as truth: this score is right on
+  19 of 20 CHO frames (sequences 01 and 02, t000-t009) with the floor kept and with 3 and 5 grey
+  levels removed, and on 14 of 14 synthetic stacks with and without a camera offset (a gain
+  change on one plane, a dim noisy plane, a tilted field). Known limit: one CHO frame still picks
+  the dim plane; and sigma 3 is a nucleus-scale measure, so it does not rank pixel-scale texture
+  by blur. `tests/test_zstack_public_data.py` holds the CHO measurement. **Phase and brightfield
+  (`phase=True`, passed by `pipeline/io.py`) keep the previous score**, gradient energy over mean
+  squared, because their contrast is least at true focus; that is measured separately and the
+  decision is pending. `field_quality.edge_focus` is not reused: it needs a nucleus mask and best
+  focus is chosen before segmentation.
 - `write_stack(path_or_buffer, stack, *, z_step_um)` writes a `ZYX` multi-page TIFF with
   `axes='ZYX'` in its metadata and always `photometric='minisblack'`, for the reason above.
   `MEMBER_COMPRESSION` is `None`: measured, a stored zip member's page is reached in

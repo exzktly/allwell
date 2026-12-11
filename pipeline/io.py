@@ -294,7 +294,7 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
         spec = z_spec
         if depth > 1 and handling in ("max", "mean", "best_focus") and (phase or handling == "best_focus"):
             if phase or focus_index is None:
-                chosen = planes[len(planes) // 2] if blank and not phase else best_focus_index(st, planes)
+                chosen = planes[len(planes) // 2] if blank and not phase else best_focus_index(st, planes, phase=phase)
             else:
                 chosen = focus_index
             spec = replace(z_spec, handling="best_focus")

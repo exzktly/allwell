@@ -216,8 +216,14 @@ def test_a_depth_one_stack_returns_its_one_plane(handling):
 
 
 def _textured(seed=0) -> np.ndarray:
+    """Sparse nucleus-sized blobs (sigma 3 px). The fluorescence focus score is a Laplacian of Gaussian at sigma 3
+    (``zstack.FOCUS_LOG_SIGMA``), so it judges nucleus-scale structure; this fixture was pixel-scale smoothed noise,
+    which that scale does not rank by blur, so it is replaced by what the score is for."""
     rng = np.random.default_rng(seed)
-    return ndimage.gaussian_filter(rng.random((64, 64)), 1.0) * 1000
+    points = np.zeros((96, 96))
+    for _ in range(25):
+        points[rng.integers(6, 90), rng.integers(6, 90)] = rng.uniform(0.5, 1.0)
+    return ndimage.gaussian_filter(points, 3.0) * 1000
 
 
 def test_best_focus_prefers_sharp_over_bright():

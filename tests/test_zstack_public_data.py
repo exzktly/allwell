@@ -70,3 +70,26 @@ def test_extract_takes_only_the_members_it_is_asked_for(tmp_path):
     assert [p.name for p in tmp_path.rglob("*") if p.is_file()] == [only.name] == ["tubhiswt_C1_TP42.ome.tif"]
     with pytest.raises(KeyError):
         extract(archive, ["tubhiswt-4D/no-such-member.ome.tif"], tmp_path)
+
+
+def _cho_focus_frames(floor):
+    """The 20 CHO frames (sequences 01 and 02, t000-t009) as float stacks with ``floor`` grey levels removed."""
+    import numpy as np
+
+    archive = require("cho")
+    members = [f"Fluo-N3DH-CHO/{seq}/t{t:03d}.tif" for seq in ("01", "02") for t in range(10)]
+    with zipfile.ZipFile(archive) as z:
+        for name in members:
+            with z.open(name) as handle, tifffile.TiffFile(handle) as tif:
+                stack = tif.asarray().astype(np.float64)
+            yield name, np.clip(stack - floor, 0, None)
+
+
+@pytest.mark.parametrize("floor", [0, 5])
+def test_best_focus_picks_the_sharpest_cho_plane_with_the_floor_kept_and_removed(floor):
+    """Plane 0 is the one the cell-outline measure rates sharpest; the old variance score picked the dim last plane 9 of 10 times."""
+    from pipeline import zstack
+
+    picks = [zstack.best_focus_index(stack, list(range(stack.shape[0]))) for _, stack in _cho_focus_frames(floor)]
+    assert len(picks) == 20
+    assert sum(p == 0 for p in picks) >= 19, picks

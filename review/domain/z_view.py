@@ -28,6 +28,8 @@ FOCUS_PLANE_KEY = "best_focus_plane_index"
 PHASE_PLANE_KEY = "phase_plane_index"
 
 NO_FOCUS_RECORD = "No best-focus plane is recorded for this field."
+#: The tail of the chip on a well kept from an earlier version, which measured it at page 0 of its stack.
+OLD_WELL_TAIL = "measured by an earlier version"
 
 
 @dataclass(frozen=True)
@@ -225,9 +227,7 @@ def _phase_plane(handling: str | None, record: dict | None) -> int | None:
 
 def _measured_as(handling: str | None, block: dict, record: dict | None, total: int | None, page0: bool) -> str:
     """What the run measured, as the tail of ``As measured · …``: ``max of 11 planes``, ``best-focus plane 4 of 11``,
-    ``plane 6 of 11`` (a ``plane`` run, and a well kept from an earlier version, which was measured on plane 1)."""
-    if page0:
-        return f"plane 1{_of(total)}"
+    ``plane 6 of 11`` (a ``plane`` run). A well kept from an earlier version never reaches here: :func:`chip_text` words it itself."""
     if handling == "volume":
         raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
     if handling in ("max", "mean"):
@@ -282,7 +282,9 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     block = z_block or {}
     if handling is None and not page0:
         return ""
-    if phase and not page0 and not is_look_only(view) and handling in ("max", "mean", "best_focus"):
+    if page0 and not is_look_only(view):
+        text = f"Plane 1{_of(total)} \u00b7 {OLD_WELL_TAIL}"       # kept from an earlier version, which read page 0
+    elif phase and not is_look_only(view) and handling in ("max", "mean", "best_focus"):
         index = _phase_plane(handling, field_record)
         text = ("Phase channel's plane not recorded" if index is None
                 else f"Plane {_number(index)}{_of(total)} \u00b7 phase channel's best-focus plane")
@@ -324,3 +326,39 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
         index = (field_record or {}).get(FOCUS_PLANE_KEY)
         return "Z:focus" if index is None else f"Z:focus {_number(index)}{'/' + str(total) if total else ''}"
     return f"Z:{_number(_plane_index(block))}{'/' + str(total) if total else ''}"
+
+
+def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
+    """The wells an earlier version measured at page 0, when the dataset also holds wells it did not (§6.12).
+
+    A well counts only when it has results (a name left in ``page0_wells`` for a well that is not loaded is not a well
+    the user can see), and the dataset is *mixed* only when at least one other well with results is not page-0.
+    ``()`` for an all-page-0 dataset, a dataset with none, one with no ``z`` block, and one whose ``handling`` is ``None`` (the
+    rest of its wells were page 0 too, so there are not two ways). Sorted.
+    """
+    if not (z_block or {}).get("handling"):
+        return ()        # a run with no handling measured every well at page 0: nothing to tell apart
+    loaded = {str(w) for w in wells_with_results or ()}
+    listed = {str(w) for w in ((z_block or {}).get("page0_wells") or ())}
+    old = loaded & listed
+    return tuple(sorted(old)) if old and (loaded - old) else ()
+
+
+def mixed_sentence(n_old: int, n_total: int, handling_words: str) -> str:
+    """The notice on Home for a mixed dataset (§6.12), ``handling_words`` being what the rest were measured on."""
+    return (f"{n_old} of {n_total} wells were measured on plane 1 by an earlier version; the rest on {handling_words}. "
+            "To re-measure them, run again with Redo it.")
+
+
+def mixed_figure_sentence(n_old: int, n_shown: int) -> str:
+    """The same statement for a figure drawing *n_shown* wells of which *n_old* are old ones: ``""`` when none is."""
+    if not n_old:
+        return ""
+    verb = "was" if n_old == 1 else "were"
+    return f"{n_old} of the {n_shown} wells shown {verb} measured on plane 1 by an earlier version."
+
+
+def rest_handling_words(z_block: dict | None) -> str:
+    """What the dataset's other wells were measured on, lower-cased for the middle of a sentence (``max projection``)."""
+    from pipeline.zstack_record import setting_words, z_setting
+    return setting_words(z_setting(block=z_block or {})).lower()

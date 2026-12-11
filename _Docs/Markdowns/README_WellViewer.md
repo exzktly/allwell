@@ -1329,6 +1329,13 @@ to have been measured on plane 1 when the input holds stacks. What happens to ea
   dataset Review already has open does not reload it by itself.
 - **Colour ranges** saved with heat-map layouts are display settings, and nothing is said about them.
 
+**A folder that mixes wells measured by an earlier version with wells you have run again.** An earlier version of All-Well
+measured a stack on its first plane only. When you run again without *Redo it*, those wells are kept as they were, so one
+dataset can hold wells measured two ways. Home's notice then reads, for example, `12 of 96 wells were measured on plane 1 by an
+earlier version; the rest on max projection. To re-measure them, run again with Redo it.` **Show wells** selects exactly those
+wells on the plate. An image from one of them is labelled `Plane 1 of 11 · measured by an earlier version`. To measure them on the
+same setting as the rest, run again with *If a well already has output* set to *Redo it*.
+
 These rules hold for a run on a remote computer too: when its results are fetched, your thresholds, drawn gates and the
 earlier setting are kept, and only automatic values measured on another setting are replaced by the host's estimates.
 

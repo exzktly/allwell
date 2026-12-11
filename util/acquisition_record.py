@@ -542,7 +542,44 @@ def filter_record_to_planes(record, kept) -> dict:
 
 
 #: A timepoint's calibration: what the image files state about scale and tiling, as opposed to its clock.
-_CALIBRATION_KEYS = frozenset({"pixel_size_um", "tile_size_px", "objective", "declared_overlap_percent"})
+#: A different Z spacing is a different calibration (the merged timepoint can state one), so the two Z step keys
+#: join the xy ones.
+_CALIBRATION_KEYS = frozenset({"pixel_size_um", "tile_size_px", "objective", "declared_overlap_percent",
+                               "z_step_um", "z_step_acquired_um"})
+
+#: What was done to Z at import, per timepoint. Two plates may differ in any of these and still be joined: a
+#: depth difference is warned about (:func:`z_record_differences`), never refused, and a key absent from one record
+#: (written before the Z keys existed) is unknown on that side rather than a conflict. In a merged timepoint each
+#: that differs is ``None`` (unknown for the plate as a whole); ``source_records`` keeps both originals.
+_Z_RECORD_KEYS = frozenset({"z_planes", "z_planes_by_channel", "z_import", "z_plane_indices_kept", "z_step_reason"})
+
+
+def _planes_phrase(count: int) -> str:
+    return f"{count} Z-plane" + ("" if count == 1 else "s")
+
+
+def z_record_differences(first, second) -> list[str]:
+    """The sentences a merge of two plates shows when their Z records differ, in dataset terms.
+
+    Only what both records state is compared: a record with no depth (one written before the Z keys, or a plate
+    whose timepoints disagree) is unknown, so it never produces a sentence, and ``None`` is never printed.
+    """
+    if first is None or second is None:
+        return []
+    one, two = dataset_z(first), dataset_z(second)
+    sentences = []
+    depth1, depth2 = one["z_planes"], two["z_planes"]
+    if depth1 is not None and depth2 is not None and depth1 != depth2:
+        sentences.append(f"Dataset 1 has {_planes_phrase(depth1)} and dataset 2 has {depth2}.")
+    kept1, kept2 = one["z_import"], two["z_import"]
+    if kept1 is not None and kept2 is not None and kept1 != kept2:
+        if kept1 == "kept":
+            sentences.append("Dataset 1's stacks were kept and dataset 2's were max-projected at import, so dataset "
+                             "2's wells will be measured on projections whatever Analyze is asked.")
+        else:
+            sentences.append("Dataset 1's stacks were max-projected at import and dataset 2's were kept, so dataset "
+                             "1's wells will be measured on projections whatever Analyze is asked.")
+    return sentences
 
 
 def merge_plate_records(first, second, well_map) -> dict | None:
@@ -555,7 +592,8 @@ def merge_plate_records(first, second, well_map) -> dict | None:
     for token in first["timepoints"].keys() & second["timepoints"].keys():
         left, right = first["timepoints"][token], second["timepoints"][token]
         differences = sorted(key for key in left.keys() | right.keys()
-                             if key != "source_timepoint_index" and left.get(key) != right.get(key))
+                             if key != "source_timepoint_index" and key not in _Z_RECORD_KEYS
+                             and left.get(key) != right.get(key))
         if differences and set(differences) <= _CALIBRATION_KEYS:
             # Same clock, different calibration: one source stated a scale or tile size the other did not
             # (or another one). The merged record can describe only one per timepoint, and taking the known
@@ -579,7 +617,11 @@ def merge_plate_records(first, second, well_map) -> dict | None:
             if token not in result["timepoints"]:
                 result["timepoints"][token] = copy.deepcopy(metadata)
             else:
-                result["timepoints"][token]["source_timepoint_index"] = None
+                merged = result["timepoints"][token]
+                merged["source_timepoint_index"] = None
+                for key in _Z_RECORD_KEYS:
+                    if merged.get(key) != metadata.get(key):
+                        merged[key] = None
         for original in payload["tiles"]:
             tile = copy.deepcopy(original)
             if ordinal == 2:

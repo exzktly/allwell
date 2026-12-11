@@ -1157,17 +1157,17 @@ def apply_theme(ctx) -> None:
 
 
 
-def toast(ctx, msg: str, *, kind: str = "info", msec: int = 3500) -> None:
+def toast(ctx, msg: str, *, kind: str = "info", msec: int = 3500, action=None) -> None:
     app = ctx.window  # transitional bridge (A3)
     """Show a transient v2 Toast over the main window.
 
     ``kind`` matches widgets.toast.Toast: 'info' / 'success' / 'warn' /
-    'danger'. Falls back to _set_status if anything goes wrong so the
+    'danger'. *action*: ``(text, callback)``, one button on the toast (an Undo). Falls back to _set_status if anything goes wrong so the
     message is never silently lost.
     """
     try:
         from widgets.toast import Toast
-        Toast.show_message(app, msg, kind=kind, msec=msec)
+        Toast.show_message(app, msg, kind=kind, msec=msec, action=action)
     except Exception:
         swallowed()  # was: pass (silent except)
     app._set_status(msg)

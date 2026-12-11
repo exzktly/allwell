@@ -6,7 +6,10 @@ given: its items are shown in order while they fit, and the rest are entries of 
 An item marked ``overflow_first`` (a destructive command such as Delete) is the first to leave the row; the others
 leave from the end. An item added ``with_item=`` another leaves the row with it and comes back with it — a readout that
 modifies a tool (Segmentation's *Crop scope* beside *Crop cells*) is never on the row without its tool, nor its tool
-without it. At a width with room for all of them, every item is shown and the ⋯ is not.
+without it. An item added ``hold=True`` is the last to leave, after the kept ones of a row that may empty: a status that
+changes what the whole page shows outranks a button that only annotates it. Given ``short_text`` it first reads that
+shorter text (the row sets it, and gives the item its own text back when there is room), so it stays on a row too
+narrow for its whole sentence. At a width with room for all of them, every item is shown and the ⋯ is not.
 
 Each menu entry presses its item when chosen, so the command is the one the button always ran, and the entries are
 rebuilt as the menu opens, each carrying its item's enabled state and tooltip (the reason it is greyed), and a
@@ -61,6 +64,12 @@ class _Item:
     wanted: bool = True
     #: The items that leave the row together share one unit (``with_item``); an item alone is a unit of its own.
     unit: int = 0
+    #: The last to leave the row (``hold``), and the shorter text it reads before it does (``short_text``).
+    hold: bool = False
+    short: Callable[[], str] | None = None
+    #: The short text this row put on the item and the item's own text it replaced, while it reads short.
+    shown_short: str | None = None
+    own_text: str = ""
 
 
 def _capped_height(w: QWidget) -> int:
@@ -124,7 +133,8 @@ class OverflowRow(QWidget):
 
     def add(self, widget: QWidget, *, overflow_first: bool = False, keep: bool = False,
             menu_text: Callable[[], str] | None = None, on_menu: Callable[[], None] | None = None,
-            with_item: QWidget | None = None, own_line: bool = False) -> QWidget:
+            with_item: QWidget | None = None, own_line: bool = False, hold: bool = False,
+            short_text: Callable[[], str] | None = None) -> QWidget:
         """Add *widget* at the row's end (before the ⋯). *keep*: it never leaves the row (a primary action, or a
         group such as a zoom control that means nothing as a menu entry). A widget that is neither kept nor a button
         names its menu entry with *menu_text* and runs *on_menu*; a button with a menu of its own (*Edit ▾*) is a
@@ -132,7 +142,10 @@ class OverflowRow(QWidget):
         together and come back together (a tool and the scope readout that modifies it). *own_line* (a kept item, one
         per row): when the kept items do not fit on one line, this one takes a line of its own under the row rather
         than squeezing the others — the Image Table's zoom group, which beside Generate and the ⋯ was wider than a
-        phone's sheet at touch size."""
+        phone's sheet at touch size. *hold*: the last item to leave (above); *short_text*, for a held button: the shorter
+        text it reads before it leaves."""
+        if (hold and keep) or (short_text is not None and not (hold and isinstance(widget, QAbstractButton))):
+            raise ValueError("hold is for an item that may leave, and short_text for a held button")
         if own_line and (not keep or self._below is not None):
             raise ValueError("own_line is for one kept item of the row")
         if not keep and not isinstance(widget, QAbstractButton) and (menu_text is None or on_menu is None):
@@ -144,7 +157,8 @@ class OverflowRow(QWidget):
                 raise ValueError("with_item names an item of this row that may leave it, and the item may leave too")
             unit = anchor.unit
         widget.setParent(self)
-        self._items.append(_Item(widget, overflow_first, keep, menu_text, on_menu, unit=unit))
+        self._items.append(_Item(widget, overflow_first, keep, menu_text, on_menu, unit=unit, hold=hold,
+                                 short=short_text))
         widget.installEventFilter(self)
         # [leading?, items, stretch, ⋯] — or, at the right, [leading?, stretch, items, ⋯]: placed by the ⋯'s index, so a
         # leading widget added first or after does not shift it.
@@ -192,6 +206,13 @@ class OverflowRow(QWidget):
         """The row's items in order — not its ⋯ button, nor a leading widget — whether shown or in the menu."""
         return [it.widget for it in self._items]
 
+    def own_text(self, widget: QAbstractButton) -> str:
+        """The text *widget*'s page gave it, whether it reads that now or the short text this row put on it."""
+        it = next((it for it in self._items if it.widget is widget), None)
+        if it is not None and it.shown_short is not None and widget.text() == it.shown_short:
+            return it.own_text
+        return widget.text()
+
     def hidden_items(self) -> list[QWidget]:
         """The items in the ⋯ menu now (an item its page does not offer is in neither)."""
         return [it.widget for it in self._wanted() if it.widget.isHidden()]      # read now, not at the last fit
@@ -226,9 +247,42 @@ class OverflowRow(QWidget):
         maximum widths, as a box layout does. A fixed width is what it takes, whatever its text would ask for."""
         return max(widget.minimumWidth(), min(widget.sizeHint().width(), widget.maximumWidth()))
 
-    def _natural(self, items) -> int:
-        widths = [self._span(it.widget) for it in items]
+    def _natural(self, items, short_now: set[int] = frozenset()) -> int:
+        widths = [self._item_span(it, id(it) in short_now) for it in items]
         return sum(widths) + self._gap * max(0, len(widths) - 1)
+
+    def _item_span(self, it: _Item, short: bool) -> int:
+        """*it*'s width reading its own text, or its short text when *short*: measured from the text it reads now, so
+        the row never sets a text only to learn its width (each set would lay it out, and fit it, again)."""
+        span = self._span(it.widget)
+        if it.short is None:
+            return span
+        now = it.widget.text()
+        want = it.short() if short else (it.own_text if it.shown_short is not None else now)
+        fm = it.widget.fontMetrics()
+        return span + fm.horizontalAdvance(want) - fm.horizontalAdvance(now)
+
+    @staticmethod
+    def _own_texts(items) -> None:
+        """Forget a short text its page has since replaced: the page's new text is the item's own."""
+        for it in items:
+            if it.shown_short is not None and it.widget.text() != it.shown_short:
+                it.shown_short = None
+
+    @staticmethod
+    def _set_short(it: _Item, short: bool) -> None:
+        if it.short is None:
+            return
+        if short:
+            text = it.short()
+            if it.shown_short is None:
+                it.own_text = it.widget.text()
+            if it.widget.text() != text:
+                it.widget.setText(text)
+            it.shown_short = text
+        elif it.shown_short is not None:
+            it.widget.setText(it.own_text)
+            it.shown_short = None
 
     def sizeHint(self) -> QSize:  # noqa: N802 — Qt naming
         # Each at the height it may take: a host that pins the row's buttons (phone layout's bottom strip pins them to
@@ -284,7 +338,9 @@ class OverflowRow(QWidget):
     def event(self, event) -> bool:  # noqa: D102 — a child asked for a new size: its text changed (a reason
         from PySide6.QtCore import QEvent  # rewritten), so whether it fits beside the items is to decide again
 
-        if event.type() == QEvent.LayoutRequest and self._leading is not None and not self._toggling:
+        # A held item with a short text is decided from its own text too: a new one may now fit, or no longer.
+        if event.type() == QEvent.LayoutRequest and not self._toggling and (
+                self._leading is not None or any(it.short is not None for it in self._items)):
             self._queue_fit()
         return super().event(event)
 
@@ -323,21 +379,32 @@ class OverflowRow(QWidget):
                 wanted = [it for it in wanted if it is not below]
         elif self._below_now:
             self._place_below(False)
+        self._own_texts(wanted)
+        short_now: set[int] = set()
         shown = list(wanted)
         # Not on screen yet, a row has no width of its own to decide by (a widget never laid out reads ~100 px): it
         # shows every item until it is, and decides then.
-        if self.isVisible() and self._natural(shown) > width:
+        if self.isVisible() and self._natural(shown, short_now) > width:
             more = self.more.sizeHint().width() + self._gap
-            order = [it for it in wanted if it.overflow_first and not it.keep] + \
-                [it for it in reversed(wanted) if not it.overflow_first and not it.keep]
+            free = [it for it in wanted if not it.keep and not it.hold]
+            order = [it for it in free if it.overflow_first] + [it for it in reversed(free) if not it.overflow_first]
+            held = [it for it in reversed(wanted) if it.hold]
+            order += [("short", it) for it in held if it.short is not None]   # a held item reads short before
             if self._may_empty:
                 order += [it for it in reversed(wanted) if it.keep]       # the kept ones last, and only when they must
+            order += held
             least = 0 if self._may_empty else 1
             for it in order:
+                # The ⋯ is on the row once something has left it; a held item reading short may make room without it.
+                if len(shown) <= least or \
+                        self._natural(shown, short_now) + (more if len(shown) < len(wanted) else 0) <= width:
+                    break
+                if isinstance(it, tuple):
+                    if it[1] in shown:
+                        short_now.add(id(it[1]))
+                    continue
                 if it not in shown:
                     continue                  # left already, with the rest of its unit
-                if len(shown) <= least or self._natural(shown) + more <= width:
-                    break
                 unit = [other for other in shown if other.unit == it.unit]
                 if len(shown) - len(unit) < least:
                     break
@@ -346,6 +413,7 @@ class OverflowRow(QWidget):
         self._toggling = True
         try:
             for it in wanted:
+                self._set_short(it, id(it) in short_now and it in shown)
                 want = it in shown
                 if it.widget.isHidden() == want:
                     it.widget.setVisible(want)

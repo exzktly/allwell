@@ -18,6 +18,10 @@ Usage
     Toast.show_message(parent_window, "Saved", kind="success")
     Toast.show_message(parent_window, "Export failed", kind="danger", msec=6000)
 
+A toast may offer one action (``action=("Undo", callback)``): a text button after the message that runs the callback
+and dismisses the toast. The toast stays its whole time while the pointer is over it is not promised — it is a
+moment's offer of the way back, and the way back the action offers must also be on the page.
+
 Lower-level: construct a ``Toast(parent, text, kind)`` and call ``popup()``.
 """
 
@@ -33,8 +37,10 @@ if _ROOT not in _sys.path:
 from PySide6.QtCore import (
     QEasingCurve, QEvent, QPointF, QPropertyAnimation, QTimer, Qt,
 )
+from collections.abc import Callable
+
 from PySide6.QtWidgets import (
-    QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QWidget,
+    QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QPushButton, QWidget,
 )
 
 from ui import theme
@@ -47,7 +53,8 @@ _QWIDGETSIZE_MAX = 16_777_215  # Qt's QWIDGETSIZE_MAX
 
 class Toast(QWidget):
     def __init__(self, parent: QWidget | None, text: str, *,
-                 kind: str = "success", msec: int = 4000) -> None:
+                 kind: str = "success", msec: int = 4000,
+                 action: tuple[str, Callable[[], None]] | None = None) -> None:
         super().__init__(parent, Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus)
         self.setObjectName("Toast")
         self.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -72,6 +79,16 @@ class Toast(QWidget):
         self._label.setObjectName("ToastLabel")
         row.addWidget(self._dot)
         row.addWidget(self._label)
+        #: The one action the toast offers, if any: a text button after the message.
+        self.action_button: QPushButton | None = None
+        if action is not None:
+            text, run = action
+            self.action_button = QPushButton(text, card)
+            self.action_button.setObjectName("ToastAction")
+            self.action_button.setFlat(True)
+            self.action_button.setCursor(Qt.PointingHandCursor)
+            self.action_button.clicked.connect(lambda _=False: self._act(run))
+            row.addWidget(self.action_button)
 
         shadow = QGraphicsDropShadowEffect(self)
         shadow.setBlurRadius(theme.Spacing.md)
@@ -106,9 +123,10 @@ class Toast(QWidget):
 
     @classmethod
     def show_message(cls, parent: QWidget | None, text: str, *,
-                     kind: str = "success", msec: int = 4000) -> Toast:
+                     kind: str = "success", msec: int = 4000,
+                     action: tuple[str, Callable[[], None]] | None = None) -> Toast:
         # A top-level toast is styled by the application sheet like any other widget: no sheet of its own.
-        t = cls(parent, text, kind=kind, msec=msec)
+        t = cls(parent, text, kind=kind, msec=msec, action=action)
         t.popup()
         return t
 
@@ -194,6 +212,14 @@ class Toast(QWidget):
             pass
         self._fade.start()
 
+    def _act(self, run: Callable[[], None]) -> None:
+        """The action pressed: dismiss the toast (once — a second press finds nothing to do) and run it."""
+        if self.action_button is not None:
+            self.action_button.setEnabled(False)
+        self._dismiss_timer.stop()
+        self._fade_out()
+        run()
+
     def mousePressEvent(self, _event) -> None:
         self._dismiss_timer.stop()
         self._fade_out()
@@ -248,6 +274,14 @@ def qss() -> str:
         background-color: {c.card};
         border: 1px solid {c.button_edge};
         border-radius: {r.lg}px;
+    }}
+    QPushButton#ToastAction {{
+        color: {c.accent_text};
+        font-size: {t.body_size}px;
+        font-weight: 600;
+        background: transparent;
+        border: none;
+        padding: 0 {theme.Spacing.xs}px;
     }}
     QLabel#ToastLabel {{
         color: {c.text_primary};

@@ -7,7 +7,7 @@ import logging
 _logger = logging.getLogger("review")
 
 
-def save_to_pipeline_info(ctx) -> None:
+def save_to_pipeline_info(ctx) -> bool:
     """Persist non-default cell gating params to pipeline_info.json.
 
     Called from the Cell Gating tab whenever the user edits a value. Silently
@@ -20,12 +20,15 @@ def save_to_pipeline_info(ctx) -> None:
     ``fluor_gates`` is snapshotted via the core accessor (which iterates the
     fluor channels and applies the 0.0 default), matching the historical block —
     ratio entries stay out of ``fluor_gates`` exactly as before.
+
+    Returns True when the save was **refused** because the sidecar's block changed under Review (see
+    :func:`_sidecar_moved_under_review`); the caller must then not apply the edit it was saving.
     """
     state = ctx.state
     if not state.dataset.data_dir:
-        return
+        return False
     if _sidecar_moved_under_review(ctx):
-        return
+        return True
     from review.core.channel_state_controller import (
         stored_fluor_gates,
         seg_channel_token_of,
@@ -59,6 +62,9 @@ def save_to_pipeline_info(ctx) -> None:
     )
     save_gating_to_pipeline_info(state.dataset.data_dir, block)
     _note_sidecar_block(ctx)
+    # A save that lands is the user's edit against the values now on disk, so the refusal notice is out of date.
+    cg.notice_after_pass = None
+    return False
 
 
 SIDECAR_MOVED_NOTICE = (
@@ -186,6 +192,7 @@ def clear_from_pipeline_info(ctx) -> None:
         # An empty block removes the key outright — see save_gating_to_pipeline_info.
         save_gating_to_pipeline_info(data_dir, {})
         _note_sidecar_block(ctx)
+        ctx.state.cell_gating.notice_after_pass = None
 
 
 def restore_gating_block(ctx, block) -> None:

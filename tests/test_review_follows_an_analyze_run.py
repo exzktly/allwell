@@ -131,7 +131,7 @@ def test_the_refusal_notice_is_what_remains_after_the_gating_pass_it_kicks(viewe
     assert seen[-1] == SIDECAR_MOVED_NOTICE, seen
     assert "Cell gating applied." in seen, seen        # the pass did run and end, and the notice came after it
     assert seen.index("Cell gating applied.") < len(seen) - 1
-    assert ctx.state.cell_gating.notice_after_pass is None
+    assert ctx.state.cell_gating.notice_after_pass == SIDECAR_MOVED_NOTICE      # kept for any later pass
 
 
 def _edit_through_the_handler(ctx, value):
@@ -172,3 +172,53 @@ def test_ordinary_edits_are_never_refused(viewer_app, mini_dataset, qtbot):
     assert _sidecar(mini_dataset)["cell_gating"]["thresh_frac_on"]["gfp"] == 150.0
     qtbot.wait(300)
     assert SIDECAR_MOVED_NOTICE not in seen, seen
+
+
+import pytest
+
+
+@pytest.mark.parametrize("path", ["frac", "fluor", "scatter_gates", "scatter_thresh"])
+def test_the_refusal_notice_is_the_last_status_whichever_control_made_the_edit(viewer_app, mini_dataset, qtbot, path):
+    """Each handler used to start a pass of its own after the refused save, whose "Cell gating applied." replaced the
+    notice. The handlers now stop at a refusal, and the notice is re-posted at the end of any pass that does run."""
+    from review.features.home.cell_gating import controller as c
+    from review.persistence.cell_gating import SIDECAR_MOVED_NOTICE
+
+    _open_on_a_first_run(viewer_app, mini_dataset)
+    ctx = viewer_app._ctx
+    qtbot.wait(1500)
+    seen: list[str] = []
+    original = ctx.notify.set_status
+
+    def record(message):
+        seen.append(message)
+        original(message)
+
+    ctx.notify.set_status = record
+    _a_run_rewrites_the_sidecar(mini_dataset)
+    rt = ctx.runtime.cell_gating
+    if path == "frac":
+        rt.thresh_frac_edits["gfp"].setText("300")
+        c.cell_gating_on_threshold_frac_on_change(ctx)
+    elif path == "fluor":
+        rt.fluor_gate_edits["gfp"].setText("5")
+        c.cell_gating_on_gating_change(ctx)
+    else:
+        name = "use_scatter_gates_cb" if path == "scatter_gates" else "use_scatter_thresh_cb"
+        box = getattr(rt, name)
+        box.blockSignals(True)
+        box.setChecked(not box.isChecked())
+        box.blockSignals(False)
+        handler = (c.cell_gating_on_use_scatter_gates_change if path == "scatter_gates"
+                   else c.cell_gating_on_use_scatter_thresh_change)
+        handler(ctx)
+    qtbot.wait(5000)
+    assert seen and seen[-1] == SIDECAR_MOVED_NOTICE, seen
+    # Not consumed by the first pass: a later pass of any kind ends with it again.
+    c.cell_gating_recompute_now(ctx)
+    c._cell_gating_on_finished(ctx)
+    assert seen[-1] == SIDECAR_MOVED_NOTICE, seen
+    # A save that lands is the user's own edit and clears it.
+    ctx.state.cell_gating.thresh_frac_on["gfp"] = 320.0
+    assert c._cell_gating_persist_params(ctx) is False
+    assert ctx.state.cell_gating.notice_after_pass is None

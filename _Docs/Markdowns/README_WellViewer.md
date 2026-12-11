@@ -1325,8 +1325,8 @@ to have been measured on plane 1 when the input holds stacks. What happens to ea
 - **Thresholds you set and drawn gates** are kept. Home's notice (`Z setting changed.`, button **Check them**, which
   opens Cell Gating) says they were set when the output was measured on the earlier setting, until you save them again.
 - **The focus cut** you set in the QC view is dropped when Review next opens the dataset (including a cut saved by an earlier version), so
-  the default applies, and Home's notice says so for that session, with a button to the QC controls on Cell Gating. Review opens the dataset again when you open it or press Reload; a run that finishes into a
-  dataset Review already has open does not reload it by itself.
+  the default applies, and Home's notice says so for that session, with a button to the QC controls on Cell Gating. Review opens the dataset again when you open it or press Reload; a run that fails or is suspended
+  does not reload a dataset Review already has open.
 - **An edit made after a run rewrote the thresholds under an open Review** is refused. When a run that was not handed to
   Review (it failed, was suspended, or the dataset was not reloaded) has changed the saved cell gating, the next Cell
   Gating edit is not saved: Review shows the saved values instead and the status line says "This dataset's cell gating

@@ -91,7 +91,8 @@ class CellGatingState:
     #: Analyze run that finished without handing the dataset to Review (an error, a Suspend, a run on another pane)
     #: rewrites that block under Review, and the slice then holds values the run has replaced.
     sidecar_seen: dict | None = None
-    #: A status message to show once the gating pass that is running has ended, because the pass's own status lines
+    #: A status message to show after every gating pass that ends, because the pass's own status lines
     #: ("Applying cell gating", "Cell gating applied.") would otherwise replace it within a second. Set when a save is
-    #: refused because the sidecar changed under Review; shown and cleared by the pass's finish / failure handlers.
+    #: refused because the sidecar changed under Review; re-posted by the pass's finish / failure handlers until the
+    #: next save that lands, or a dataset reset, clears it.
     notice_after_pass: str | None = None

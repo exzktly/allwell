@@ -234,6 +234,24 @@ def test_the_tooltip_says_a_well_under_other_settings_is_refused():
             in EXISTING_OUTPUT_TIP)
 
 
+def test_a_nanowell_incremental_run_through_main_is_refused_and_writes_nothing(
+        tmp_path, monkeypatch, stubbed_segmenter, capsys):  # noqa: F811
+    """Q68 through the real entry point: ``main`` in nanowell mode, prior output and a record that does not match."""
+    plate = _plate(tmp_path, wells=("B02",))
+    out = plate / "out"
+    out.mkdir()
+    (out / "measurements_B02.csv").write_text("well,fov,timepoint,nucleus_id\nB02,F001,0h,1\n")
+    record_well_settings(out, "B02", "0123456789abcdef")
+    before = _snapshot(out)
+    ran: list[str] = []
+    with pytest.raises(SystemExit) as exc:
+        _run_main(monkeypatch, plate, "--incremental", "--nanowell_format", "100um", "--phase_token", "BF",
+                  "--segmentation_method", "cellpose_labelfree", ran=ran, check=False)
+    assert exc.value.code == 2
+    assert _snapshot(out) == before and ran == []
+    assert "Fill in what's missing cannot add to B02" in " ".join(capsys.readouterr().err.split())
+
+
 def test_a_nanowell_incremental_run_under_other_settings_is_refused_too(tmp_path):
     """Nanowell mode is not exempt (decision: refused as every other run), whatever its path would have kept."""
     out = tmp_path / "out"

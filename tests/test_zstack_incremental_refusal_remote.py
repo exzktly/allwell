@@ -128,3 +128,47 @@ def test_a_recovered_run_under_the_same_settings_is_staged_incrementally(tmp_pat
     staged = _staged(monkeypatch)
     _run(inp, out, _opts())
     assert staged and staged[0]
+
+
+def test_a_nanowell_incremental_remote_run_is_refused_before_staging_by_the_mixed_refusal(tmp_path, monkeypatch):
+    """Q68 for the client's refusal itself (the runner's nanowell refusal comes first in a run, so this asks it
+    directly): nanowell mode is not exempt."""
+    from pathlib import Path
+
+    from services.pipeline_service import build_pipeline_args
+    from services.remote_run_state import refuse_remote_mixed_incremental
+
+    inp, out = _plate(tmp_path)
+    for well in ("A01", "B02"):
+        _record(out, well, _opts())
+    opts = _opts(incremental=True, nanowell_format="100um", phase_token="BF",
+                 segmentation_method="cellpose_labelfree")
+    argv = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)
+    assert "--nanowell_format" in argv and "--incremental" in argv
+    with pytest.raises(ValueError, match="cannot add to A01, B02"):
+        refuse_remote_mixed_incremental(argv, inp, out)
+
+
+def test_a_host_override_is_named_in_what_differs(tmp_path, monkeypatch, offline_transport):
+    """The key includes the flags the host adds, so the sentence must too: a sidecar that records the run's options
+    (the wells were measured with no override) says what differs, rather than that the folder does not record it."""
+    import json
+
+    inp, out = _plate(tmp_path)
+    from tests.test_a_remote_rerun_skips_finished_wells import _record as record
+    from pipeline.cli_args import build_parser
+
+    for well in ("A01", "B02"):
+        record(out, well, _opts())
+    # the sidecar the host fetched: the options of the run that measured the wells
+    from services.pipeline_service import build_pipeline_args
+    from pathlib import Path
+
+    argv = build_pipeline_args(Path("process_microscopy.py"), inp, out, _opts())
+    prior = vars(build_parser().parse_known_args(argv[2:])[0])
+    (out / "pipeline_info.json").write_text(json.dumps({"execution_options": prior}, default=str))
+    staged = _staged(monkeypatch)
+    errors = _errors(monkeypatch)
+    sent, _lines = _run(inp, out, _opts(incremental=True), host_extras=["--min_nucleus_area_px", "77"])
+    assert sent is None and staged == []
+    assert "What differs: --min_nucleus_area_px." in " ".join(errors)

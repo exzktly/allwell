@@ -122,7 +122,7 @@ def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, 
         raise ValueError(message)
 
     try:
-        args = build_parser().parse_known_args(flags)[0]
+        args = build_parser().parse_known_args([*flags, *(str(e) for e in extras)])[0]
         apply_labelfree_preset(args)
         nanowell_options_from_args(args, _refuse)
     except (SystemExit, ValueError):

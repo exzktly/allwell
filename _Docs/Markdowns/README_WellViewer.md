@@ -1740,7 +1740,7 @@ skip what is done".
     then merged into the existing CSV and archive. Wells with no output at all
     process in full; complete wells are left untouched. A well measured with
     other settings than this run's is refused, never added to: the run stops before
-    it writes anything, names what differs, and points at **Force these wells**
+    it writes anything, says what differs when the folder records it, and points at **Force these wells**
     (to measure that well again in full) or **Redo it**. The same holds on a remote
     host, including a run the app made incremental itself by downloading wells an
     earlier attempt finished there. Datasets → *Validate &

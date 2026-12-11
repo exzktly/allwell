@@ -16,13 +16,24 @@ output stream with lines meant for a subprocess's stdout.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pipeline.zstack import page_count
+from util.aw_safe import swallow
 from util.schema import parse_schema
 from util.well_token import canonical_well_label
 
 _IMAGE_SUFFIXES = (".tif", ".tiff")
+
+#: How many of the matched files the preview opens to ask whether they hold several pages. The count says which
+#: kind of folder this is, and a handful of files, spread through the sorted list, answers that as well as all of
+#: them would; opening every file of a plate on the GUI thread (on a network share a round trip each) is the cost
+#: ``tests/test_import_loose_scan_cost.py`` exists to keep out of the preview.
+_MULTIPAGE_PROBE_CAP = 16
+
+_NUMBER = re.compile(r"\d+")
 
 
 def _well_index(schema: list[str]) -> int | None:
@@ -37,6 +48,186 @@ def _field_index(schema: list[str], field_name: str) -> int | None:
         return schema.index(field_name)
     except ValueError:
         return None
+
+
+def z_number(token: str) -> int | None:
+    """The plane number a ``z`` slot's token carries (``z03`` -> 3, ``Z10`` -> 10), or ``None`` for a token with no
+    digits in it (empty, ``zA``): that file is not a plane of anything."""
+    found = _NUMBER.search(token)
+    return int(found.group()) if found else None
+
+
+def _z_token(name: str, z_idx: int, sep: str) -> int | None:
+    """The plane number in file *name*'s ``z`` slot, or ``None`` when the name has no such slot or it has no digits."""
+    parts = os.path.splitext(name)[0].split(sep)
+    return z_number(parts[z_idx]) if z_idx < len(parts) else None
+
+
+def plane_groups(
+    paths, schema: list[str], sep: str,
+) -> tuple[dict[str, list[Path]], list[Path]]:
+    """Group per-plane files into the stacks they make, and say which files are not planes of any stack.
+
+    The first value is ``member name -> its plane files, in plane order``: the member name is the file name with the
+    ``z`` slot and its separator removed (``exp_GFP_A01_f0_t0_z03.tif`` -> ``exp_GFP_A01_f0_t0.tif``), and the order
+    is the *numeric* order of the ``z`` tokens, so ``z2`` comes before ``z10``. The second is every file left out of
+    every group: one whose ``z`` slot is missing or has no digits, and the later of two files that name the same
+    plane (``z3`` and ``z03``), which cannot both be that plane. Nothing is guessed into a stack.
+
+    A schema with no ``z`` slot has nothing to stack: every file is a group of one under its own name.
+    """
+    z_idx = _field_index(schema, "z")
+    if z_idx is None:
+        return {Path(p).name: [Path(p)] for p in paths}, []
+    members: dict[str, list[Path]] = {}
+    left_out: list[Path] = []
+    for raw in paths:
+        path = Path(raw)
+        stem, suffix = os.path.splitext(path.name)
+        parts = stem.split(sep)
+        if z_idx >= len(parts) or z_number(parts[z_idx]) is None:
+            left_out.append(path)
+            continue
+        member = sep.join(parts[:z_idx] + parts[z_idx + 1:]) + suffix
+        members.setdefault(member, []).append(path)
+    groups: dict[str, list[Path]] = {}
+    for member, files in members.items():
+        # Both files of a duplicated plane stay in the group: which one is plane 3 is not for this function to guess,
+        # and :func:`plane_conflicts` names them so the run is refused.
+        groups[member] = sorted(files, key=lambda p: (_z_token(p.name, z_idx, sep), p.name))
+    return groups, left_out
+
+
+def stack_groups(paths, schema: list[str], sep: str) -> dict[str, list[Path]]:
+    """``member name -> plane files in plane order`` — the first half of :func:`plane_groups`."""
+    return plane_groups(paths, schema, sep)[0]
+
+
+def plane_base(paths, schema: list[str], sep: str) -> int:
+    """The number the first plane carries: 0 when a channel that has a stack names plane 0 (``z00``), else 1.
+
+    A channel whose files carry one plane number only (a brightfield image taken once, named ``z1``) has no stack and
+    does not vote (:func:`channel_bases`); a run with no stack at all falls back to asking every file. Plane indices
+    are 0-based in the original acquisition order (the tracker's §10.1), so a plane's index is its number minus this.
+    It is asked of *every* file of the run, not of one well, so a well that happens to lack plane 0 is not numbered
+    one off from its neighbours.
+    """
+    z_idx = _field_index(schema, "z")
+    if z_idx is None:
+        return 1
+    voting = channel_bases(paths, schema, sep)
+    if voting:
+        return 0 if 0 in voting.values() else 1
+    for raw in paths:
+        if _z_token(Path(raw).name, z_idx, sep) == 0:
+            return 0
+    return 1
+
+
+def plane_indices(files, schema: list[str], sep: str, base: int) -> list[int]:
+    """The original 0-based plane indices of *files* (one group of :func:`stack_groups`), in the order given."""
+    z_idx = _field_index(schema, "z")
+    return [_z_token(Path(f).name, z_idx, sep) - base for f in files]
+
+
+def missing_planes(
+    groups: dict[str, list[Path]], schema: list[str], sep: str,
+) -> dict[str, tuple[int, ...]]:
+    """Which stacks hold fewer planes than the others of their channel, and which plane numbers each lacks.
+
+    A channel's depth is the union of the plane numbers its groups carry, because channels differ in depth on an
+    ordinary acquisition (a fluorescence channel of 11 planes beside one brightfield plane) and only a plane that
+    *some* image of the same channel has makes another image short. Keys are the member names.
+    """
+    z_idx = _field_index(schema, "z")
+    channel_idx = _field_index(schema, "channel")
+    if z_idx is None:
+        return {}
+
+    def channel_of(files) -> str:
+        parts = os.path.splitext(files[0].name)[0].split(sep)
+        return parts[channel_idx] if channel_idx is not None and channel_idx < len(parts) else ""
+
+    numbers = {m: {_z_token(f.name, z_idx, sep) for f in files} for m, files in groups.items()}
+    wanted: dict[str, set[int]] = {}
+    for member, files in groups.items():
+        wanted.setdefault(channel_of(files), set()).update(numbers[member])
+    lacking: dict[str, tuple[int, ...]] = {}
+    for member, files in groups.items():
+        gone = wanted[channel_of(files)] - numbers[member]
+        if gone:
+            lacking[member] = tuple(sorted(gone))
+    return lacking
+
+
+def plane_conflicts(groups: dict[str, list[Path]], schema: list[str], sep: str) -> list[str]:
+    """One sentence per plane that two or more files claim (``z3`` and ``z03`` of one image): neither can be chosen."""
+    z_idx = _field_index(schema, "z")
+    found: list[str] = []
+    if z_idx is None:
+        return found
+    for member, files in groups.items():
+        by_number: dict[int, list[Path]] = {}
+        for f in files:
+            by_number.setdefault(_z_token(f.name, z_idx, sep), []).append(f)
+        for number, claimants in sorted(by_number.items()):
+            if len(claimants) > 1:
+                found.append(
+                    f"{claimants[0].name} and {claimants[1].name} both hold plane {number} of {member}. "
+                    "Remove or rename one so that each plane appears once.")
+    return found
+
+
+def channel_bases(paths, schema: list[str], sep: str) -> dict[str, int]:
+    """``channel -> the number its first plane carries`` (0 when it has a plane numbered 0, else 1), for the channels
+    that have a stack. A channel whose files carry a single plane number has no stack, so its numbering is moot and
+    it is left out: its files are written as they are."""
+    z_idx = _field_index(schema, "z")
+    channel_idx = _field_index(schema, "channel")
+    lowest: dict[str, int] = {}
+    seen: dict[str, set[int]] = {}
+    if z_idx is None:
+        return {}
+    for raw in paths:
+        parts = os.path.splitext(Path(raw).name)[0].split(sep)
+        number = z_number(parts[z_idx]) if z_idx < len(parts) else None
+        if number is None:
+            continue
+        channel = parts[channel_idx] if channel_idx is not None and channel_idx < len(parts) else ""
+        lowest[channel] = min(number, lowest.get(channel, number))
+        seen.setdefault(channel, set()).add(number)
+    return {c: 0 if n == 0 else 1 for c, n in lowest.items() if len(seen[c]) > 1}
+
+
+def base_conflict(paths, schema: list[str], sep: str) -> str:
+    """A sentence when two channels of one run number their planes differently (one from 0, one from 1), else ``""``.
+    Shifting one of them to agree would be a guess about which plane is which."""
+    bases = channel_bases(paths, schema, sep)
+    zero = sorted(c for c, b in bases.items() if b == 0)
+    one = sorted(c for c, b in bases.items() if b == 1)
+    if zero and one:
+        return (f"Channel {', '.join(zero)} numbers its planes from 0 but {', '.join(one)} from 1. "
+                "Rename the files so that one run numbers its planes one way.")
+    return ""
+
+
+def stack_problem(paths, schema: list[str], sep: str) -> str:
+    """Why *paths* cannot be stacked (a duplicated plane, or channels numbered differently), or ``""``."""
+    if "z" not in schema:
+        return ""
+    groups, _left_out = plane_groups(paths, schema, sep)
+    conflicts = plane_conflicts(groups, schema, sep)
+    return conflicts[0] if conflicts else base_conflict(paths, schema, sep)
+
+
+def multipage_refusal(name: str, planes: int) -> str:
+    """The sentence for a multi-page file met under a schema that names ``z``: a stack of stacks has no meaning."""
+    return (f"{name} already holds {planes} planes, and the schema names a z slot. "
+            "Remove z from the schema to keep these files as they are.")
+
+
+def _depth_phrase(depths: tuple[int, ...]) -> str:
+    return f"{depths[0]}" if len(depths) == 1 else f"{depths[0]} to {depths[-1]}"
 
 
 @dataclass(frozen=True)
@@ -69,6 +260,29 @@ class ImportPreview:
     #: scope, measured with the same walk, so what the page promises and what
     #: the run does are the same list.
     existing_well_folders: tuple[str, ...] = field(default_factory=tuple)
+    #: When the schema names ``z``: the distinct numbers of planes the stacks will hold, sorted. Empty otherwise.
+    z_planes: tuple[int, ...] = field(default_factory=tuple)
+    #: When the schema names ``z``: how many stacks hold fewer planes than the others of their channel.
+    short_stacks: int = 0
+    #: How many of the files the preview opened hold several pages (``_MULTIPAGE_PROBE_CAP`` files are opened,
+    #: header only), and the distinct numbers of pages they hold, sorted.
+    multipage_files: int = 0
+    multipage_planes: tuple[int, ...] = field(default_factory=tuple)
+    #: The same schema with its ``z`` slot taken out — what the archives follow after stacking — or ``""`` when the
+    #: schema has none.
+    schema_without_z: str = ""
+    #: The sentence refusing a run, when the schema names ``z`` and a multi-page file was found; otherwise ``""``.
+    multipage_refusal: str = ""
+    #: The number the first plane carries across the run (0 or 1), or ``None`` when the schema names no ``z``.
+    plane_base: int | None = None
+    #: The sentence refusing a run whose planes cannot be stacked: two files claiming one plane, or channels numbered
+    #: from 0 and from 1. ``""`` otherwise.
+    stack_conflict: str = ""
+
+    def problem(self) -> str:
+        """Why a run cannot start from this folder, or ``""``: a multi-page file under a schema that names ``z``, two
+        files claiming one plane, or channels whose planes are numbered differently."""
+        return self.multipage_refusal or self.stack_conflict
 
     def summary(self) -> str:
         """One line describing what this folder will become — or, when that is
@@ -104,6 +318,15 @@ class ImportPreview:
         line = " × ".join(parts)
         if "channel" in self.schema_fields:
             line += f" · channels: {', '.join(self.channels) or '(none)'}"
+        if "z" in self.schema_fields and self.z_planes:
+            noun = "Z-plane" if self.z_planes == (1,) else "Z-planes"
+            line += f" · {_depth_phrase(self.z_planes)} {noun} per image, stacked into one file each"
+            if self.plane_base is not None:
+                line += f", planes numbered from {self.plane_base}"
+            if self.short_stacks:
+                line += f" ({self.short_stacks} short of planes)"
+        if self.multipage_files:
+            line += f". Multi-page TIFs: {_depth_phrase(self.multipage_planes)} planes each"
         return line
 
     def existing_folder_note(self) -> str:
@@ -196,6 +419,7 @@ def _walk(
     fov_idx = _field_index(schema, "fov")
     tp_idx = _field_index(schema, "timepoint")
     channel_idx = _field_index(schema, "channel")
+    z_idx = _field_index(schema, "z")
 
     by_well: dict[str, list[Path]] = {}
     fovs: set[str] = set()
@@ -216,6 +440,11 @@ def _walk(
         if well_idx is not None and well_idx < len(parts):
             well = canonical_well_label(parts[well_idx])
         if well is None:
+            unparsed.append(entry.path)
+            continue
+        # A file the schema says is a plane of a stack but whose ``z`` slot is empty or has no digits is no plane of
+        # anything, and is reported with the files the schema did not match rather than guessed into a stack.
+        if z_idx is not None and (z_idx >= len(parts) or z_number(parts[z_idx]) is None):
             unparsed.append(entry.path)
             continue
         # ``DirEntry.is_file`` answers from the type the directory listing
@@ -293,12 +522,32 @@ def _count_images_below(search_dir: Path, cap: int = _NESTED_PROBE_CAP) -> int:
     return found
 
 
+def _probe_pages(files: list[Path]) -> list[tuple[str, int]]:
+    """``(file name, pages)`` for each multi-page file among up to ``_MULTIPAGE_PROBE_CAP`` of *files*, spread evenly
+    through the list. Reads each file's header only (``pipeline.zstack.page_count`` decodes no pixel). A file that
+    does not open as a TIFF is not counted."""
+    if not files:
+        return []
+    step = max(1, -(-len(files) // _MULTIPAGE_PROBE_CAP))
+    found: list[tuple[str, int]] = []
+    for path in files[::step][:_MULTIPAGE_PROBE_CAP]:
+        with swallow(f"read the page count of {path.name}"):
+            pages = page_count(path)
+            if pages > 1:
+                found.append((path.name, pages))
+    return found
+
+
 def scan_folder(
     search_dir: Path | str, *, filename_schema: str, filename_sep: str,
-    recursive: bool = False,
+    recursive: bool = False, probe_pages: bool = False,
 ) -> ImportPreview:
     """Scan *search_dir* for loose TIFs and report how they'd split into
     wells/FOVs/timepoints/channels, without writing anything.
+
+    The scan itself asks the disk nothing about any file: it reads names. *probe_pages* is the one exception, and it
+    is opt-in: it opens up to ``_MULTIPAGE_PROBE_CAP`` of the matched files, header only, to fill the preview's
+    ``multipage_*`` fields. The page and the worker ask for it; a caller that only wants the names does not pay.
 
     Non-recursive by default, matching ``well_plate_zipper``'s own default (a
     single ``os.walk`` level) — the in-place mode this preview describes only
@@ -317,6 +566,22 @@ def scan_folder(
     nested = 0
     if not result.examined and not recursive:
         nested = _count_images_below(Path(search_dir))
+    z_planes: tuple[int, ...] = ()
+    short = 0
+    base = None
+    conflict = ""
+    if "z" in schema:
+        every = [p for files in result.by_well.values() for p in files]
+        groups = stack_groups(every, schema, filename_sep)
+        base = plane_base(every, schema, filename_sep)
+        conflict = stack_problem(every, schema, filename_sep)
+        z_planes = tuple(sorted({len(files) for files in groups.values()}))
+        short = len(missing_planes(groups, schema, filename_sep))
+    pages = (_probe_pages([p for _w, files in sorted(result.by_well.items()) for p in sorted(files)])
+             if probe_pages else [])
+    refusal = ""
+    if "z" in schema and pages:
+        refusal = multipage_refusal(pages[0][0], pages[0][1])
     return ImportPreview(
         wells=tuple(sorted(result.by_well)),
         fovs=tuple(sorted(result.fovs)),
@@ -328,6 +593,14 @@ def scan_folder(
         nested_count=nested,
         schema_fields=tuple(schema),
         existing_well_folders=existing_well_folders(Path(search_dir)),
+        z_planes=z_planes,
+        short_stacks=short,
+        multipage_files=len(pages),
+        multipage_planes=tuple(sorted({n for _name, n in pages})),
+        schema_without_z=":".join(f for f in schema if f != "z") if "z" in schema else "",
+        multipage_refusal=refusal,
+        plane_base=base,
+        stack_conflict=conflict,
     )
 
 

@@ -11079,6 +11079,8 @@ specific. That the guard is not in any lane roster (`test_no_guard_is_in_a_lane`
 
 #### T4 — The oracle: kept stacks run with `max` equal import-projected plates run as today, for ND2, CZI and OME; and the rendered plate's known answers
 
+*From the T1 review:* the plate's "plane" case is `--z_plane_index {zstack_plate.PLANE_INDEX}` (index 1, plane number 2), not index 2, which on this plate equals the max answer. Compare measured values with `zstack_plate.close` (relative tolerance 1e-6), not exactly: the GFP values are chosen so a mean truncated to uint16 or summed in a uint16 accumulator is wrong, and a float32 mean of a fifth is not exact. Half the plate's fields are in focus on their last plane by design, so a QC run on it flags 4 of 8 fields `best_focus_edge`.
+
 Must land first: **I2**, **I3**, **I4** (each converter keeps planes and can still project), **I5** (the record),
 **P1**, **P2**, **P3**, **T1** (the plate), and **S2** only if a converter's member names change (they should not:
 §2, Z never enters a member name).

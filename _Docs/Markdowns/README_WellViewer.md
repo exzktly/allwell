@@ -1055,7 +1055,7 @@ same message. Convert them first with
 the Datasets pane's [Zip Loose Folder](#zip-loose-folder) tool, then open the
 folder it produces. A plate whose per-well zips hold a Z stack as one file per plane
 (`exp_C01_F001_GFP_z00.tif` … `z10`) is refused the same way, in red under the field and at Run: the line
-names the first wells (`Well C01 holds one file per Z-plane (11 files for GFP, field F001).`), and the remedy is
+names the first wells (`Well C01 holds one file per Z-plane (11 files for DAPI, field F001).`; it names the first channel in sort order), and the remedy is
 the same tool, which stacks the planes into one multi-page image per channel and field. The check follows the
 **Filename schema** above it (a `z` position, or any position whose values are all plane numbers such as `z00`);
 files that differ only in, say, a date position are not refused. The line under the field follows the schema as you edit it

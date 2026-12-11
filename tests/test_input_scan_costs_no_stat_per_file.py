@@ -323,12 +323,21 @@ def test_the_readout_follows_a_schema_edit(qapp, tmp_path, monkeypatch):
     calls: list[Path] = []
     real = tab_mod.plan_input_layout
     monkeypatch.setattr(tab_mod, "plan_input_layout", lambda raw, **k: (calls.append(raw), real(raw, **k))[1])
-    tab._refresh_output_if_schema_moved()
+    from PySide6.QtTest import QTest
+
+    from analyze.domain.input import _Z_PROBE_SETTLE_MS
+
+    runnable = "Found the in/ subfolder — using it as input"
+    QTest.qWait(_Z_PROBE_SETTLE_MS + 200)
     assert calls == [], "nothing moved, so nothing is planned again"
-    # The z-plane slot is now read as the channel's own: no collision, so the plate is runnable.
+    assert tab._layout_lbl.text() == PLANE_SENTENCE
+    # An edit that reads the Z-plane slot as the channel: no collision, so the plate is runnable.
     tab._schema_picker.setSchema("experiment:well:fov:ignore:channel")
     assert tab._form_state.filename_schema == "experiment:well:fov:ignore:channel"
-    assert tab._schema_refresh_timer is not None and tab._schema_refresh_timer.isActive(), "the edit armed no re-plan"
-    tab._refresh_output_if_schema_moved()
+    assert calls == [], "the re-plan waits for a pause"
+    QTest.qWait(_Z_PROBE_SETTLE_MS + 200)
     assert len(calls) == 1
-    assert tab._layout_lbl.text() != PLANE_SENTENCE
+    assert tab._layout_plan.action == "grouped" and tab._layout_plan.message == runnable
+    assert tab._layout_lbl.text().startswith(runnable)
+    QTest.qWait(_Z_PROBE_SETTLE_MS + 200)
+    assert len(calls) == 1, "a settled schema is not planned again"

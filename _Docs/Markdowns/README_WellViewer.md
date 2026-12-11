@@ -1794,7 +1794,8 @@ skip what is done".
     it keeps its numbers until you choose **Redo it** (or name it under **Force these wells**), and
     `pipeline_info.json` lists it under `z.page0_wells`. **Fill in what's missing** refuses to add to
     such a well when the input holds stacks, and says so before anything is written; on an input with no
-    stacks every handling reads the same pixels, so it goes ahead. `--z_handling volume` and `planes`
+    stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
+    the app checks the earlier output on this computer before anything is uploaded. `--z_handling volume` and `planes`
     are refused until they are built, and so is any handling together with tracking or nanowell arrays.
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left

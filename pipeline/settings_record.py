@@ -170,6 +170,20 @@ def mixed_incremental_refusal(wells: list[str], *, prior_opts: dict | None, curr
         it_them="them" if plural else "it", what=what)
 
 
+def input_holds_no_stack(input_dir: Path) -> bool:
+    """Whether the first image of the first well archive in *input_dir* holds one plane.
+
+    The question the page-0 rule asks, shared by the local refusal and the remote client's so both answer it the same
+    way: an input with no well archive is not one that holds no stack, and neither is one whose first image holds more
+    than one plane.
+    """
+    from pipeline.input_layout import find_well_zips
+    from pipeline.zstack_record import first_member_depth
+
+    first = next(iter(find_well_zips(Path(input_dir))), None)
+    return first is not None and first_member_depth(first[1]) == 1
+
+
 def _page0_key_when_nothing_differs(options: dict, input_dir: Path) -> str:
     """The key of the same run with the Z options unset, when the plate holds no stack — else ``""``.
 
@@ -179,11 +193,9 @@ def _page0_key_when_nothing_differs(options: dict, input_dir: Path) -> str:
     """
     if not options.get("z_handling"):
         return ""
-    from pipeline.input_layout import find_well_zips
-    from pipeline.zstack_record import first_member_depth, page0_settings_key
+    from pipeline.zstack_record import page0_settings_key
 
-    first = next(iter(find_well_zips(Path(input_dir))), None)
-    return page0_settings_key(options) if first is not None and first_member_depth(first[1]) == 1 else ""
+    return page0_settings_key(options) if input_holds_no_stack(input_dir) else ""
 
 
 def refuse_mixed_incremental(args, input_dir: Path, output_dir: Path, error) -> None:

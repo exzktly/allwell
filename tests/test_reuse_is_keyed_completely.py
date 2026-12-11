@@ -128,6 +128,16 @@ REUSE_CONTRACTS = {
             "projected and half kept. Left out of the marker only at the "
             "values a marker written before the key existed meant (``None`` "
             "and ``max_projection``), never at the default ``kept``"),
+        "z_plane_stride": (
+            "how many of a stack's planes are written. The quiet direction again: a stride-2 run's member holds "
+            "a strict SUBSET of a stride-1 run's planes under the SAME filename, and ``well_is_complete`` tests "
+            "member names only, so without this key a well filled by a full-depth run would be left alone while "
+            "its neighbours held half the planes. Left out of the marker only at 1, what every earlier marker "
+            "meant"),
+        "z_plane_indices": (
+            "which of a stack's planes are written, by original index: a pick of planes 2 to 5 and one of planes "
+            "1 to 4 write members of the same depth under the same filenames from different planes of the "
+            "source. Left out of the marker only when empty, what every earlier marker meant"),
     },
     "czi_import.resume_state": {
         "well_source": "whether the wells came from the file's scene names or "
@@ -173,6 +183,16 @@ REUSE_CONTRACTS = {
             "projected and half kept. Left out of the marker only at the "
             "values a marker written before the key existed meant (``None`` "
             "and ``max_projection``), never at the default ``kept``"),
+        "z_plane_stride": (
+            "how many of a stack's planes are written. The quiet direction again: a stride-2 run's member holds "
+            "a strict SUBSET of a stride-1 run's planes under the SAME filename, and ``well_is_complete`` tests "
+            "member names only, so without this key a well filled by a full-depth run would be left alone while "
+            "its neighbours held half the planes. Left out of the marker only at 1, what every earlier marker "
+            "meant"),
+        "z_plane_indices": (
+            "which of a stack's planes are written, by original index: a pick of planes 2 to 5 and one of planes "
+            "1 to 4 write members of the same depth under the same filenames from different planes of the "
+            "source. Left out of the marker only when empty, what every earlier marker meant"),
     },
     "nd2_import.resume_state": {
         "well_source": "whether the wells came from the positions' own names "
@@ -213,6 +233,16 @@ REUSE_CONTRACTS = {
             "projected and half kept. Left out of the marker only at the "
             "values a marker written before the key existed meant (``None`` "
             "and ``max_projection``), never at the default ``kept``"),
+        "z_plane_stride": (
+            "how many of a stack's planes are written. The quiet direction again: a stride-2 run's member holds "
+            "a strict SUBSET of a stride-1 run's planes under the SAME filename, and ``well_is_complete`` tests "
+            "member names only, so without this key a well filled by a full-depth run would be left alone while "
+            "its neighbours held half the planes. Left out of the marker only at 1, what every earlier marker "
+            "meant"),
+        "z_plane_indices": (
+            "which of a stack's planes are written, by original index: a pick of planes 2 to 5 and one of planes "
+            "1 to 4 write members of the same depth under the same filenames from different planes of the "
+            "source. Left out of the marker only when empty, what every earlier marker meant"),
     },
     # A nanowell well's kept cell masks (``pipeline.nanowell_masks``): the labels
     # a segmenter returned for one input, handed back for the same input. The

@@ -132,6 +132,8 @@ def convert(
         should_abort=is_cancelled,
         resume=resuming,
         z_import=params.z_import,
+        z_plane_stride=params.z_plane_stride,
+        z_plane_indices=params.z_plane_indices,
     )
     # Record what built this folder before dropping the in-progress
     # marker, so a later run adding the wells this one skipped can tell

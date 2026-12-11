@@ -53,7 +53,9 @@ from pipeline.explode_common import (
     ExplodeResult,
     encode_stack,
     encode_tiff,
+    kept_planes_note,
     pick_workers,
+    plane_plan,
     publishing_total,
     resolve_positions,
     resolve_z_import,
@@ -282,47 +284,107 @@ def _why_the_file_cannot_name_the_wells(source: CziSet, name: str) -> str:
             f"spot-checked. {advice}")
 
 
-def _z_fields(layout, keep_planes: bool) -> dict:
-    """The Z entries of an :class:`ExplodeResult`: the stored depth and, when channels differ, each one's."""
+def _z_fields(layout, keep_planes: bool, kept: "list[int] | None" = None) -> dict:
+    """The Z entries of an :class:`ExplodeResult`: the stored depth and, when channels differ, each one's.
+
+    *kept* is the plane plan's cut (``None``: every plane): the depth stored is the planes it keeps, a
+    channel of one plane still storing its one.
+    """
     if not keep_planes:
         return {"z_planes": 1}
     depths = {name: layout.z_planes_by_channel.get(index, 1)
               for index, name in enumerate(layout.channel_names)}
+    if kept is not None:
+        depths = {name: (depth if depth <= 1 else len([i for i in kept if i < depth]))
+                  for name, depth in depths.items()}
+        return {"z_planes": len(kept),
+                "z_planes_by_channel": depths if len(set(depths.values())) > 1 else {}}
     return {"z_planes": layout.size_z,
             "z_planes_by_channel": depths if len(set(depths.values())) > 1 else {}}
 
 
-def _stack_extent(reader: CziReader, position: ScenePosition, t_index: int,
-                  channel: int) -> "tuple[list[int], list[int] | None, int]":
-    """``(the plane indices the coordinate holds, those indices if the stack is short else None, the channel's depth)``.
+def plan_planes(czi_set: CziSet, stride: int = 1, subset=()) -> list[int]:
+    """The original Z indices a conversion of *czi_set* keeps, by the plan of :func:`plane_plan`.
+
+    Planned against the deepest channel of the set. A channel of one plane (a brightfield beside a
+    stack) is kept whole whatever the plan, so it is never a reason to refuse; a **stacked** channel the
+    plan leaves with no plane at all is, naming the channel: ``"GFP holds planes 1 to 4 only; none of the
+    ticked planes (5, 6) are in it."``. Raises ``ValueError`` for a stride or a plane the stack does not hold
+    (:func:`plane_plan`), before anything is written.
+    """
+    layouts = list(czi_set.layouts) or [czi_set.layout]
+    kept = plane_plan(max(lay.size_z for lay in layouts), stride, subset)
+    for lay in layouts:
+        for index, name in enumerate(lay.channel_names):
+            depth = lay.z_planes_by_channel.get(index, 1)
+            if depth > 1 and not any(i < depth for i in kept):
+                raise ValueError(
+                    f"{name} holds planes 1 to {depth} only; none of the ticked planes "
+                    f"({', '.join(str(i + 1) for i in kept)}) are in it.")
+    return kept
+
+
+def _czi_plane_cut(czi_set: CziSet, stride: int, subset) -> "tuple[list[int] | None, str]":
+    """``(the planes kept or None for all, the run log's sentence about them)``, planned before any write."""
+    layout = czi_set.layout
+    deepest = max(lay.size_z for lay in (czi_set.layouts or [layout]))
+    if deepest <= 1:
+        return None, ""
+    kept = plan_planes(czi_set, stride, subset)
+    if len(kept) >= deepest:
+        return None, ""
+    note = kept_planes_note(deepest, stride, len(subset), kept)
+    flat = [name for index, name in enumerate(layout.channel_names)
+            if layout.z_planes_by_channel.get(index, 1) <= 1]
+    if flat:
+        note += (f"; {', '.join(flat)} {'has' if len(flat) == 1 else 'have'} one plane and "
+                 f"{'is' if len(flat) == 1 else 'are'} kept whole")
+    return kept, note
+
+
+def _planes_of(reader: CziReader, channel: int, kept: "list[int] | None") -> "list[int] | None":
+    """The planes to read for *channel*, or ``None`` for all it has: a channel of one plane is kept whole."""
+    if kept is None or reader.layout.z_planes_by_channel.get(channel, 1) <= 1:
+        return None
+    return kept
+
+
+def _stack_extent(reader: CziReader, position: ScenePosition, t_index: int, channel: int,
+                  kept: "list[int] | None" = None) -> "tuple[list[int], list[int] | None, int]":
+    """``(the plane indices the member holds, those indices if the stack is short else None, the channel's depth)``.
 
     Decided from the layout alone, with no pixel read: the rule :func:`_read_member` writes a
     member by and a resumed run re-derives for the wells it kept, so the two cannot disagree
-    about which stacks are short. A stack is short when its indices are not
-    ``range(depth of its channel)``.
+    about which stacks are short. The planes held are the coordinate's own that the plan *kept*
+    names; a stack is short when they are not the planes the plan expects of its channel
+    (*kept* below the channel's depth, or all of it when nothing was cut).
     """
-    indices = reader.z_indices(position.scene, position.tile, t_index, channel)
+    held = reader.z_indices(position.scene, position.tile, t_index, channel)
     depth = reader.layout.z_planes_by_channel.get(channel, 1)
-    return indices, (indices if indices != list(range(depth)) else None), depth
+    planes = _planes_of(reader, channel, kept)
+    indices = held if planes is None else [i for i in held if i in set(planes)]
+    expected = list(range(depth)) if planes is None else [i for i in planes if i < depth]
+    return indices, (indices if indices != expected else None), depth
 
 
 def _read_member(reader: CziReader, position: ScenePosition, t_index: int, channel: int,
-                 keep_planes: bool) -> "tuple[bytes, list[int] | None, int]":
+                 keep_planes: bool, kept: "list[int] | None" = None) -> "tuple[bytes, list[int] | None, int]":
     """``(member bytes, the plane indices held if the stack is short else None, the channel's depth)``.
 
     Projected, the bytes are :func:`encode_tiff` of the maximum. Kept, they are the
     coordinate's planes with their original indices. A one-plane coordinate of a channel whose
     depth is 1 (a brightfield beside a stack) is written 2-D, not as a one-page stack carrying
     stack metadata; the lone remnant of a *deeper* channel is written as a stack of one with
-    its index, so which plane survived is not lost. A stack is short when its indices are not
-    ``range(depth of its channel)``. Raises :class:`CziReadError` for a coordinate holding no
+    its index, so which plane survived is not lost. A stack is short when its indices are not the
+    ones the plane plan *kept* expects of its channel (:func:`_stack_extent`). Raises :class:`CziReadError` for a coordinate holding no
     plane, or planes that differ in shape, with the reader's own sentence.
     """
+    planes = _planes_of(reader, channel, kept)
     if not keep_planes:
         return encode_tiff(reader.read_projection(
-            position.scene, position.tile, t_index, channel)), None, 1
-    stack = reader.read_stack(position.scene, position.tile, t_index, channel)
-    indices, short, depth = _stack_extent(reader, position, t_index, channel)
+            position.scene, position.tile, t_index, channel, planes)), None, 1
+    stack = reader.read_stack(position.scene, position.tile, t_index, channel, planes)
+    indices, short, depth = _stack_extent(reader, position, t_index, channel, kept)
     data = (encode_tiff(stack[0]) if len(indices) == 1 and depth == 1
             else encode_stack(stack, plane_indices=indices))
     return data, short, depth
@@ -359,7 +421,7 @@ class _Gaps:
 
 
 def _kept_well_gaps(gaps: "_Gaps", readers: "_ReaderPool", positions, label: str, tp_plan,
-                    tokens, layout, keep_planes: bool, log) -> None:
+                    tokens, layout, keep_planes: bool, log, kept: "list[int] | None" = None) -> None:
     """Record, and log, the short stacks of a well a resumed run kept.
 
     The interrupted run died before it wrote a record, so a kept well's short stacks are worked
@@ -371,7 +433,7 @@ def _kept_well_gaps(gaps: "_Gaps", readers: "_ReaderPool", positions, label: str
         reader = readers.for_path(position.path)
         for t_index, _tp_token in tp_plan:
             for channel in range(layout.size_c):
-                _held, short, depth = _stack_extent(reader, position, t_index, channel)
+                _held, short, depth = _stack_extent(reader, position, t_index, channel, kept)
                 if short is not None:
                     log(gaps.short(
                         label, f"{layout.channel_names[channel]}, field {fov}, {tokens[t_index]}",
@@ -434,6 +496,8 @@ def explode_czi(
     fovs_per_well: "int | None" = None,
     timepoint_stride: int = 1,
     timepoint_subset: "tuple[str, ...]" = (),
+    z_plane_stride: int = 1,
+    z_plane_indices: "tuple[int, ...]" = (),
     files: "list[Path] | None" = None,
     workers: int = 0,
     log_fn: "Callable[[str], None] | None" = None,
@@ -459,6 +523,11 @@ def explode_czi(
     everything.
     *timepoint_subset* converts only the named source tokens (empty: all of
     them), with the stride then applied within that selection.
+
+    *z_plane_stride* and *z_plane_indices* thin each stack the way the timepoint pair thins the timelapse
+    (:func:`pipeline.explode_common.plane_plan`): the pick (original 0-based indices) narrows first, the stride is
+    applied within it, the first is always kept, and the planes keep their own indices. A channel of one plane is
+    kept whole whatever they say. They apply to a projection as well: the maximum is over the planes kept.
 
     *z_import* is the Z choice: ``"kept"`` (the default) writes every plane of each
     image as one multi-page member (a one-plane coordinate stays 2-D), ``"max_projection"``
@@ -519,6 +588,10 @@ def explode_czi(
     z_choice = resolve_z_import(z_import, layout.size_z)
     keep_planes = z_choice == "kept"
     z_note = z_description(layout, z_choice)
+    # The planes this run keeps, planned against the deepest channel before anything is written; ``None`` is
+    # every plane, which keeps each member's bytes what they were before the plane plan existed.
+    z_kept, z_cut_note = _czi_plane_cut(czi_set, z_plane_stride, z_plane_indices)
+    z_note += z_cut_note
 
     well_map = resolve_well_map(
         czi_set, well_source=well_source, grid_rows=grid_rows,
@@ -586,7 +659,7 @@ def explode_czi(
 
     acquisition = prepare_publication(out_in_dir, czi_set, well_map, tp_plan,
                                       exp_tok, source_stamps, selected,
-                                      report=StageReporter(log_fn, status_fn), z_import=z_choice)
+                                      report=StageReporter(log_fn, status_fn), z_import=z_choice, z_kept=z_kept)
 
     # Wells a previous attempt already finished. Each archive is published
     # atomically, so one that exists holding every member these settings call
@@ -645,7 +718,7 @@ def explode_czi(
                     # that never ran.
                     resumed.append(label)
                     _kept_well_gaps(gaps, readers, well_map.positions[index], label, tp_plan,
-                                    acquisition.tokens, layout, keep_planes, _log)
+                                    acquisition.tokens, layout, keep_planes, _log, z_kept)
                     if well_progress_fn:
                         well_progress_fn(label, planes_per_well, planes_per_well)
                     for _ in range(planes_per_well):
@@ -664,7 +737,7 @@ def explode_czi(
                                 started = time.perf_counter()
                                 try:
                                     data, held, depth = _read_member(
-                                        reader, position, t_index, channel, keep_planes)
+                                        reader, position, t_index, channel, keep_planes, z_kept)
                                 except CziReadError as exc:
                                     # A coordinate the file holds no data for.
                                     # Skipped, never substituted: a zero-filled
@@ -719,7 +792,7 @@ def explode_czi(
         gap_notes=gaps.notes,
         images_unreadable=gaps.unreadable,
         z_short=gaps.z_short,
-        **_z_fields(layout, keep_planes),
+        **_z_fields(layout, keep_planes, z_kept),
         channels=list(layout.channel_names),
         timepoints=list(tp_tokens),
         fovs_per_well=fovs,

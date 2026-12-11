@@ -576,12 +576,14 @@ class Nd2Reader:
             self._handle.close()
             self._handle = None
 
-    def read_projection(self, position: int, t: int, channel: int) -> np.ndarray:
+    def read_projection(self, position: int, t: int, channel: int, planes=None) -> np.ndarray:
         """The Z stack at these coordinates, collapsed by maximum intensity.
 
         The standard reduction for fluorescence quantification and the same one
         the other two exploders apply, so a plate converted from an ND2 and one
         converted from a CZI or an OME-TIFF are measuring the same thing.
+        *planes*, when given, are the original Z indices to project (ascending, as
+        ``pipeline.explode_common.plane_plan`` returns them): only those frames are read.
 
         Reads **one frame**, not the file. The first version of this called
         ``ND2File.asarray()`` and sliced the result, which is correct and
@@ -600,7 +602,7 @@ class Nd2Reader:
         # loop rather than stacked and maxed at the end, so peak memory is two
         # planes however deep the stack is.
         out: np.ndarray | None = None
-        for z in range(max(1, self._layout.size_z)):
+        for z in (range(max(1, self._layout.size_z)) if planes is None else planes):
             plane = self._read_z_plane(position, t, z, channel)
             if out is None:
                 # **Copied, not referenced.** ``read_frame`` hands back a view
@@ -620,8 +622,11 @@ class Nd2Reader:
                 f"timepoint {t}, channel {channel}.")
         return out
 
-    def read_stack(self, position: int, t: int, channel: int) -> np.ndarray:
+    def read_stack(self, position: int, t: int, channel: int, planes=None) -> np.ndarray:
         """Every Z plane at these coordinates, as a ``(Z, Y, X)`` array in source order.
+
+        *planes*, when given, are the original Z indices to keep (ascending): only those frames are read,
+        and the array holds them in that order.
 
         Built by the same one-frame-per-Z loop as :meth:`read_projection`, and for the same
         reason (the file is never read whole). Peak memory is one stack: ``Z`` planes held at
@@ -632,15 +637,15 @@ class Nd2Reader:
         """
         if self._handle is None:      # pragma: no cover — guarded by callers
             raise Nd2ReadError("read_stack on a reader that is not open")
-        depth = max(1, self._layout.size_z)
+        indices = list(range(max(1, self._layout.size_z)) if planes is None else planes)
         out: np.ndarray | None = None
-        for z in range(depth):
+        for slot, z in enumerate(indices):
             plane = self._read_z_plane(position, t, z, channel)
             if out is None:
                 # Allocated once at the stack's size, each plane copied straight into it:
                 # collecting copies and stacking them would hold the stack twice at its peak.
-                out = np.empty((depth, *plane.shape), dtype=plane.dtype)
-            out[z] = plane
+                out = np.empty((len(indices), *plane.shape), dtype=plane.dtype)
+            out[slot] = plane
         return out
 
     def _read_z_plane(self, position: int, t: int, z: int, channel: int) -> np.ndarray:

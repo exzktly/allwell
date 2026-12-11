@@ -42,6 +42,7 @@ import numpy as np
 import tifffile
 
 from pipeline.tiff_codecs import codec_error
+from pipeline.zstack_record import parse_range
 
 #: The reductions that turn a stack into one 2-D image.
 REDUCTIONS = ("max", "mean", "best_focus", "plane")
@@ -89,13 +90,7 @@ def _not_in_stack(index: int, depth: int) -> str:
 
 
 def _parse_range(text: str) -> tuple[int, int]:
-    parts = str(text).split(":")
-    try:
-        if len(parts) != 2:
-            raise ValueError
-        return int(parts[0]), int(parts[1])
-    except ValueError:
-        raise ValueError(f"A Z range is written A:B, two plane indices; got {text!r}.") from None
+    return parse_range(text)
 
 
 @dataclass(frozen=True)

@@ -131,6 +131,9 @@ def test_redo_it_measures_the_kept_well(tmp_path, monkeypatch, stubbed_segmenter
     assert run_main(monkeypatch, plate, extra=("--z_handling", "max", "--force"), groups_run=groups) == 0
     assert sorted(groups) == sorted(f"exp_DAPI_{w}_{f}_0h.tif" for w in ("C01", "C02") for f in ("F001", "F002", "F003"))
     assert _digest(plate, "C01") != old                  # recorded under the run's own key now, not the page-0 one
+    # Still listed: this run's loader reads page 0 of C01's stacks even under a handling. It becomes [] once P2 makes
+    # the loader read a reduced plane (then C01's own record no longer says it read page 0).
+    assert _info(plate)["z"]["page0_wells"] == ["C01"]
     assert _info(plate)["z"]["handling"] == "max"
 
 
@@ -208,6 +211,29 @@ def test_an_incremental_run_from_page0_on_single_pages_runs(tmp_path, monkeypatc
     assert _info(plate)["z"]["handling"] == "max"
 
 
+def test_a_plain_rerun_that_skips_every_well_keeps_the_page0_list(
+        tmp_path, monkeypatch, stubbed_segmenter, _skipping_pool):
+    plate = _plate(tmp_path)
+    _first_run(monkeypatch, plate)
+    assert _info(plate)["z"]["page0_wells"] == ["C01"]
+    assert run_main(monkeypatch, plate, serial_pool=False) == 0     # no handling: every well stands as it is
+    assert _skipping_pool == []
+    assert _info(plate)["z"]["page0_wells"] == ["C01"], "C01's output is still page-0 data; a skip does not measure it"
+
+
+def test_only_wells_keeps_the_other_wells_page0_entry(tmp_path, monkeypatch, stubbed_segmenter, _skipping_pool):
+    plate = _plate(tmp_path, stack_wells=("C01", "D01"), wells=("C01", "D01"))
+    _first_run(monkeypatch, plate)
+    assert _info(plate)["z"]["page0_wells"] == ["C01", "D01"]
+    # Drop the run report, so the only record of C01 left is the z list itself and the carry is what is under test.
+    info = _info(plate)
+    del info["run_report"]
+    (plate / "out" / "pipeline_info.json").write_text(json.dumps(info))
+    assert run_main(monkeypatch, plate, extra=("--only_wells", "D01", "--z_handling", "max"), serial_pool=False) == 0
+    assert _skipping_pool == []
+    assert _info(plate)["z"]["page0_wells"] == ["C01", "D01"]        # C01 was outside the run, D01 kept as page 0
+
+
 # ── the sidecar block ───────────────────────────────────────────────────────
 
 def _sidecar(tmp_path, block) -> Path:
@@ -218,9 +244,9 @@ def _sidecar(tmp_path, block) -> Path:
 
 def test_page0_wells_outside_the_run_are_carried_and_measured_ones_are_not(tmp_path):
     path = _sidecar(tmp_path, None)
-    merge_z_block(path, {"z_handling": "max"}, prior_page0=["A01", "B02", "C03"], scope=["B02", "D04"])
+    merge_z_block(path, {"z_handling": "max"}, prior_page0=["A01", "B02", "C03"], measured=["B02", "D04"])
     z = json.loads(path.read_text())["z"]
-    assert z["page0_wells"] == ["A01", "C03"]           # B02 was in the run and not kept: it was measured
+    assert z["page0_wells"] == ["A01", "C03"]           # B02 was measured by the run and not kept
     assert z["handling"] == "max"
 
 
@@ -234,8 +260,46 @@ def test_only_a_kept_well_that_holds_a_stack_is_listed(tmp_path):
 def test_a_run_with_no_handling_and_nothing_to_carry_leaves_the_sidecar_alone(tmp_path):
     path = _sidecar(tmp_path, None)
     before = path.read_bytes()
-    merge_z_block(path, {"z_handling": None}, prior_page0=[], scope=["A01"])
+    merge_z_block(path, {"z_handling": None}, prior_page0=[], measured=["A01"])
     assert path.read_bytes() == before
+
+
+def test_the_cli_and_pipeline_zstack_parse_a_range_the_same_way():
+    from pipeline.cli_args import build_parser, z_options_from_args
+    from pipeline.zstack import _parse_range
+    from pipeline.zstack_record import parse_range
+
+    for text in ("2:8", " 2 : 8", "0:0", "8:2", "-1:3", "a:b", "2", "1:2:3", ""):
+        try:
+            want = parse_range(text)
+        except ValueError as exc:
+            want = str(exc)
+        try:
+            got = _parse_range(text)
+        except ValueError as exc:
+            got = str(exc)
+        assert got == want, text
+    assert parse_range(" 2 : 8") == (2, 8)
+    args = build_parser().parse_args(["--input_dir", "a", "--output_dir", "b", "--z_handling", "max",
+                                      "--z_range_index", " 2 : 8"])
+    z_options_from_args(args, _fail)
+    assert args.z_range_index == "2:8"
+
+
+def test_validating_a_range_imports_no_imaging_stack():
+    import subprocess
+    import sys
+    code = ("import sys; from pipeline.cli_args import build_parser, z_options_from_args\n"
+            "a = build_parser().parse_args(['--input_dir','a','--output_dir','b','--z_handling','max',"
+            "'--z_range_index','2:8']); z_options_from_args(a, print)\n"
+            "assert a.z_range_index == '2:8'; assert 'pipeline.zstack' not in sys.modules and 'tifffile' not in sys.modules")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                          cwd=Path(__file__).resolve().parent.parent)
+    assert done.returncode == 0, done.stderr
+
+
+def _fail(message):
+    raise AssertionError(message)
 
 
 # ── the remote client ───────────────────────────────────────────────────────

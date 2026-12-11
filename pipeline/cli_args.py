@@ -725,10 +725,10 @@ def z_options_from_args(args, error) -> None:
     if args.z_plane_index is not None and args.z_plane_index < 0:
         error("--z_plane_index counts from 0; it cannot be negative.")
     if args.z_range_index is not None:
-        from pipeline.zstack import _parse_range
+        from pipeline.zstack_record import parse_range
 
         try:
-            first, last = _parse_range(str(args.z_range_index))
+            first, last = parse_range(args.z_range_index)
         except ValueError as exc:
             error(str(exc))
         if first < 0 or last < first:

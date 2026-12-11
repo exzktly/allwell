@@ -2940,7 +2940,7 @@ def main() -> None:
         ran_wells=ran_wells,
     )
     merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"),
-                  scope=[w for w, _p in well_zips], kept={w: dict(well_zips)[w] for w in page0.kept})
+                  measured=[w for w, _p in well_zips if w not in page0.stood], kept={w: dict(well_zips)[w] for w in page0.kept})
 
     # And each well's per-field quality metrics, the same way and for a
     # related reason: without the block a defocused field is indistinguishable

@@ -204,6 +204,8 @@ def finished_output(output_dir: Path, well_label: str, csv_prefix: str, settings
     if not (made_now or page0_kept):
         return False
     if finished_on_this_host(output_dir, well_label, records=records):
+        if page0 is not None:
+            page0.stood.add(well_label)
         if page0_kept:
             page0.kept.add(well_label)
         sealed_by, now = seal_build(output_dir, well_label), this_build()

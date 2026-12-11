@@ -27,6 +27,19 @@ from util.json_write import write_json_atomic
 Z_KEYS = ("z_handling", "z_plane_index", "z_range_index", "z_step_every")
 
 
+def parse_range(text) -> tuple[int, int]:
+    """``"A:B"`` as ``(A, B)``: two integers (surrounding spaces allowed). The one parser of a Z range, standard
+    library only, shared by the CLI validation and ``pipeline.zstack``. Raises ``ValueError`` with the sentence a
+    person reads; the order and the sign are the caller's to check."""
+    parts = str(text).split(":")
+    try:
+        if len(parts) != 2:
+            raise ValueError
+        return int(parts[0]), int(parts[1])
+    except ValueError:
+        raise ValueError(f"A Z range is written A:B, two plane indices; got {text!r}.") from None
+
+
 def page0_settings_key(opts: dict) -> str:
     """The settings key of *opts* with the four Z keys unset: what a build without Z handling recorded for them.
 
@@ -76,6 +89,9 @@ class Page0Reuse:
 
     key: str = ""
     kept: set[str] = field(default_factory=set)
+    #: Every well the skip let stand, whatever key it stood under: a well *not* in it was handed to the pool to be
+    #: measured. The run's page-0 list loses a well only when it was measured.
+    stood: set[str] = field(default_factory=set)
 
     @classmethod
     def for_run(cls, opts: dict) -> Page0Reuse:
@@ -86,14 +102,14 @@ def _wells_of(value) -> list[str]:
     return [str(w) for w in value] if isinstance(value, (list, tuple, set, frozenset)) else []
 
 
-def merge_z_block(info_path, opts: dict, *, prior_page0=(), scope=(), kept: dict | None = None) -> None:
+def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: dict | None = None) -> None:
     """Write this run's Z settings into the sidecar's ``z`` block, and keep ``page0_wells`` right.
 
     *kept* maps each well the skip kept as a page-0 well to its archive; only a well whose first image holds more
     than one plane is listed (on a single-page input every handling reads the same pixels, so nothing was ignored).
     ``page0_wells`` is the union of the wells the sidecar already lists (``pipeline.run_report`` lists the wells whose
-    own record says they read page 0), the *prior_page0* wells outside this run's *scope* (the wells it was given —
-    those it measured are decided by their own records), and the kept ones. *prior_page0* is read before the sidecar
+    own record says they read page 0), the *prior_page0* wells this run did not *measure* (a well it was given and
+    left standing, as well as one it was not given, still holds its earlier output), and the kept ones. *prior_page0* is read before the sidecar
     is rewritten at the start of the run, which drops the block. Nothing is written for a run with no handling and no
     page-0 well to carry, so a 2-D run's sidecar is unchanged.
     """
@@ -107,7 +123,7 @@ def merge_z_block(info_path, opts: dict, *, prior_page0=(), scope=(), kept: dict
     if not isinstance(info, dict):
         return
     z = info.get("z") if isinstance(info.get("z"), dict) else {}
-    carried = set(_wells_of(prior_page0)) - set(_wells_of(scope))
+    carried = set(_wells_of(prior_page0)) - set(_wells_of(measured))
     listed = sorted(set(_wells_of(z.get("page0_wells"))) | carried | set(keep))
     if handling is None and not listed and "page0_wells" not in z:
         return

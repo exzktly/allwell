@@ -179,9 +179,9 @@ def test_the_readout_is_computed_once_per_pick(qapp, tmp_path, monkeypatch):
     calls: list[Path] = []
     real = tab_mod.plan_input_layout
 
-    def spy(raw):
+    def spy(raw, **kwargs):
         calls.append(Path(raw))
-        return real(raw)
+        return real(raw, **kwargs)
 
     monkeypatch.setattr(tab_mod, "plan_input_layout", spy)
 
@@ -259,3 +259,85 @@ def test_a_scan_that_raises_still_leaves_the_readout_describing_this_folder(
     assert "8" in tab._layout_lbl.text(), (
         "the readout still describes the previously picked folder: "
         f"{tab._layout_lbl.text()!r}")
+
+
+# ── per-plane files: the readout and the Run adapter (tracker row S3) ───────────────────────────────
+
+PLANE_SCHEMA = "experiment:well:fov:channel:ignore"
+PLANE_SENTENCE = ("Well C01 holds one file per Z-plane (11 files for DAPI, field F001). "
+                  "The pipeline reads one multi-page image per channel and field. "
+                  "Stack them with Datasets → Zip loose folder, then run on its output.")
+
+
+def _plane_plate(root: Path) -> Path:
+    import zipfile
+
+    (root / "in").mkdir(parents=True)
+    with zipfile.ZipFile(root / "in" / "C01.zip", "w") as zf:
+        for c in ("GFP", "DAPI"):
+            for i in range(11):
+                zf.writestr(f"exp_C01_F001_{c}_z{i:02d}.tif", b"II*\0")
+    return root
+
+
+def _plane_tab(tmp_path, monkeypatch, *, detect: bool):
+    from analyze.tab import AnalyzeTab
+
+    plate = _plane_plate(tmp_path / "ds")
+    tab = AnalyzeTab()
+    tab._schema_picker.setSchema(PLANE_SCHEMA)
+    tab._form_state.auto_detect = detect
+    tab._form_state.filename_schema = PLANE_SCHEMA
+    _browse(tab, plate, monkeypatch)
+    return tab, plate
+
+
+def test_the_readout_shows_the_per_plane_refusal_as_an_error(qapp, tmp_path, monkeypatch):
+    tab, _plate_dir = _plane_tab(tmp_path, monkeypatch, detect=False)
+    assert tab._layout_lbl.text() == PLANE_SENTENCE
+    assert tab._layout_plan.action == "planes_as_files" and not tab._layout_plan.runnable
+
+
+def test_run_refuses_a_per_plane_plate_with_detection_off_and_on(qapp, tmp_path, monkeypatch):
+    """Under detection the opts hold the schema it found, so the adapter judges by opts, not by the form's box."""
+    import queue
+
+    for detect in (False, True):
+        tab, plate = _plane_tab(tmp_path / str(detect), monkeypatch, detect=detect)
+        q: queue.Queue = queue.Queue()
+        got = tab._resolve_run_dirs_for_runner(
+            {"raw": plate, "filename_schema": PLANE_SCHEMA, "filename_sep": "_"}, q)
+        assert got is None, detect
+        events = []
+        while not q.empty():
+            events.append(q.get())
+        assert ("error", f"Input error: {PLANE_SENTENCE}\n\nFolder selected: {plate}\n") in events, (detect, events)
+
+
+def test_the_readout_follows_a_schema_edit(qapp, tmp_path, monkeypatch):
+    """A schema edit re-plans the readout after a pause; a pick plans it once and the pause adds nothing."""
+    import analyze.domain.input as tab_mod
+
+    tab, _plate_dir = _plane_tab(tmp_path, monkeypatch, detect=False)
+    assert tab._layout_lbl.text() == PLANE_SENTENCE
+    calls: list[Path] = []
+    real = tab_mod.plan_input_layout
+    monkeypatch.setattr(tab_mod, "plan_input_layout", lambda raw, **k: (calls.append(raw), real(raw, **k))[1])
+    from PySide6.QtTest import QTest
+
+    from analyze.domain.input import _Z_PROBE_SETTLE_MS
+
+    runnable = "Found the in/ subfolder — using it as input"
+    QTest.qWait(_Z_PROBE_SETTLE_MS + 200)
+    assert calls == [], "nothing moved, so nothing is planned again"
+    assert tab._layout_lbl.text() == PLANE_SENTENCE
+    # An edit that reads the Z-plane slot as the channel: no collision, so the plate is runnable.
+    tab._schema_picker.setSchema("experiment:well:fov:ignore:channel")
+    assert tab._form_state.filename_schema == "experiment:well:fov:ignore:channel"
+    assert calls == [], "the re-plan waits for a pause"
+    QTest.qWait(_Z_PROBE_SETTLE_MS + 200)
+    assert len(calls) == 1
+    assert tab._layout_plan.action == "grouped" and tab._layout_plan.message == runnable
+    assert tab._layout_lbl.text().startswith(runnable)
+    QTest.qWait(_Z_PROBE_SETTLE_MS + 200)
+    assert len(calls) == 1, "a settled schema is not planned again"

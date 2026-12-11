@@ -494,6 +494,53 @@ def filter_record_to_paths(paths, payload, *, schema=DEFAULT_SCHEMA, sep=DEFAULT
     return result
 
 
+def filter_record_to_planes(record, kept) -> dict:
+    """*record* cut to the Z-planes *kept* (original 0-based indices), as a copy.
+
+    Only a timepoint whose stacks are stored as stacks (``z_import`` ``"kept"``) holds planes to cut; a
+    projected one holds one image per field whatever was cut, and one with no Z is untouched. For each such
+    timepoint ``z_plane_indices_kept`` becomes the intersection of what it held (``None`` is every plane,
+    ``range(z_planes)``; the deepest channel's depth when ``z_planes`` is not stated) with *kept*, and the step is
+    recomputed by :func:`record_plane_cut` from ``z_step_acquired_um``, the source's own spacing, which the cut
+    leaves alone. Because *kept* and what a timepoint held are both original indices, cutting a cut record again
+    composes: the second cut removes only what is still held, and a cut that removes nothing changes nothing
+    (``None`` stays ``None``). A cut that leaves a timepoint no plane is refused. A timepoint whose depth cannot
+    be known at all keeps no claim about its step: ``z_step_um`` is ``None`` and says why.
+    """
+    import copy
+    wanted = {int(i) for i in kept}
+    result = copy.deepcopy(record)
+    for token, metadata in (result.get("timepoints") or {}).items():
+        if metadata.get("z_import") != "kept":
+            continue
+        held = metadata.get("z_plane_indices_kept")
+        if held is None:
+            depth = metadata.get("z_planes")
+            if type(depth) is not int:
+                depths = list((metadata.get("z_planes_by_channel") or {}).values())
+                depth = max(depths) if depths else None
+            if depth is None:
+                # The depth is not uniform and no channel states one: what was held cannot be intersected.
+                metadata["z_step_um"] = None
+                metadata["z_step_reason"] = "the stacks' depth was not uniform, so the kept planes' spacing is unknown"
+                continue
+            held = list(range(depth))
+        now = [i for i in held if i in wanted]
+        if now == held:
+            continue
+        if not now:
+            raise AcquisitionRecordError(
+                f"The Z-planes kept ({', '.join(str(i + 1) for i in sorted(wanted))}) leave timepoint {token!r} "
+                "no plane: it holds planes " + ", ".join(str(i + 1) for i in held) + ".")
+        acquired = metadata.get("z_step_acquired_um")
+        if acquired is None and metadata.get("z_plane_indices_kept") is None:
+            # An uncut record states one spacing, the source's own, and has nothing yet in the acquired key.
+            acquired = metadata.get("z_step_um")
+        metadata["z_step_acquired_um"] = acquired
+        record_plane_cut(metadata, now, z_import="kept")
+    return result
+
+
 #: A timepoint's calibration: what the image files state about scale and tiling, as opposed to its clock.
 _CALIBRATION_KEYS = frozenset({"pixel_size_um", "tile_size_px", "objective", "declared_overlap_percent"})
 

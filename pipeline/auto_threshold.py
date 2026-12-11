@@ -296,20 +296,24 @@ def _sample_one_well(zf, labels, tophats, *, channels, picked_tps, per_channel,
             try:
                 labels_arr = imread(io.BytesIO(zf.read(label_name)))
                 fluor_arr = imread(io.BytesIO(fluor_zf.read(fluor_name)))
-                # An input frame may be a multi-page stack; the pipeline measures
-                # its first plane (pipeline.io.load_2d_gray_with_ceiling), so the
-                # sample must be that plane, not the (Z, H) slice below would cut.
-                if fluor_zf is not zf:
-                    fluor_arr = first_2d_plane(fluor_arr, fluor_name)
+                # Every image read here is reduced to the one plane the
+                # pipeline measures (pipeline.io.first_2d_plane): a multi-page
+                # stack gives its first page, a grey image exported as RGB its
+                # grey plane. Slicing the last axis instead cuts a (Z, H, W)
+                # array down to a (Z, H) strip. Integer labels stay integer.
+                labels_arr = first_2d_plane(labels_arr, label_name)
+                fluor_arr = first_2d_plane(fluor_arr, fluor_name)
             except Exception as exc:
                 decode_failed[ch] += 1
                 log.debug("Auto-threshold: skipping %s / %s: %s",
                           label_name, fluor_name, exc)
                 continue
-            if labels_arr.ndim == 3:
-                labels_arr = labels_arr[..., 0]
-            if fluor_arr.ndim == 3:
-                fluor_arr = fluor_arr[..., 0]
+            if labels_arr.shape != fluor_arr.shape:
+                decode_failed[ch] += 1
+                log.debug(
+                    "Auto-threshold: skipping %s / %s: shapes %s and %s differ",
+                    label_name, fluor_name, labels_arr.shape, fluor_arr.shape)
+                continue
             means, bg_values = sample_cell_and_bg(
                 labels_arr, fluor_arr, cap=cap, rng=rng)
             if not means:

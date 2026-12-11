@@ -16450,6 +16450,15 @@ viewer. The viewer's copy is still used by the GUI's "Auto-threshold"
 button on the Cell Gating tab; the pipeline's copy is now the standalone
 fallback.
 
+Every image the sampler reads (labels and tophat or input frame, in the pipeline's
+`_sample_one_well` and Review's `_open_image_at`) is reduced to one 2-D plane through
+`pipeline.io.first_2d_plane`: a multi-page stack gives its first page, a grey image
+exported as RGB its grey plane, and integer labels stay integer. A colour image whose
+planes differ is a `ColourImageError`, counted in the channel's `decode_failed` (Review's
+opener returns `None`). A labels and a fluorescence plane whose shapes differ are also a
+counted decode failure, logged at debug with both shapes, so a short sample is reported
+as one instead of reading as a clean estimate.
+
 **The end-of-run threshold pass** is `run_auto_threshold_pass`, one call at the
 tail of `main()`, with three modes:
 

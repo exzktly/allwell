@@ -1979,6 +1979,9 @@ allwell/
 │   │                              it applies: phase reference, source bit depth
 │   ├── output_policy.py        ← those two options' names and defaults, with no
 │   │                              imports, so the CLI and the form can name them
+│   ├── zstack.py               ← the one module that knows what a Z-stack is: ZSpec, the
+│   │                              colour-or-stack rule, open/read/reduce, best focus,
+│   │                              and the ZYX writer (photometric='minisblack')
 │   ├── io.py                   ← atomic output writers (images / CSVs / overlay)
 │   │                              + a well's own archive, read and written
 │   │                             + the scratch base & staging-dir lifecycle (§6.5)
@@ -23822,7 +23825,7 @@ unreadable one), and the Otsu sampler's input-archive frame in
 `pipeline/auto_threshold.py`. `tests/test_a_colour_image_is_not_read_as_a_strip.py`.
 
 **Colour or stack is decided by the file's metadata first and its shape second**
-(`pipeline.io.colour_or_stack(arr, axes=None)` → `("plane" | "colour" | "stack", array)`).
+(`pipeline.zstack.colour_or_stack(arr, axes=None)` → `("plane" | "colour" | "stack", array)`, re-imported by `pipeline/io.py`, which also re-exports `ColourImageError`).
 Shape alone cannot tell a three-plane stack from a planar-RGB page — both are
 `(3, H, W)` — and `tifffile` itself writes a 3- or 4-plane array as one planar-RGB
 page unless `photometric='minisblack'` is passed, so the readers that decode a whole
@@ -23842,6 +23845,53 @@ Review's decoder (`review/data/zip_members.py::open_imgref_as_array`) applies th
 same rule: a stack decodes to page 0, the plane the pipeline measures, never the
 mean over its pages or a strip; a colour page decodes as colour; a file with two
 extra axes decodes to `None`. `tests/test_zstack_decode_rule.py`.
+
+**`pipeline/zstack.py` is the one module that knows what a stack is.** Qt-free; numpy and
+tifffile at module scope, scipy imported inside `best_focus_index` only; it is in the
+remote upload manifest because `pipeline/io.py` imports it. It holds the rule above, and:
+
+- `ZSpec(handling, plane_index, range_index, step_every)`, a frozen dataclass validated on
+  construction (`plane` needs its index and nothing else takes one, a range runs first to
+  last, `planes` is reserved and refused), `ZSpec.from_args(args)` (a namespace that
+  predates the flags reads as all-`None`) and `ZSpec.planes(depth)`, the indices a range
+  and stride select. A range or plane index past the stack raises "Plane 12 is not in this
+  stack (11 planes)." in plane *numbers*, never clips: clipping would measure a different
+  set of planes from the one asked for. Indices are 0-based everywhere code and records
+  look (`plane_number` / `plane_index` convert); numbers are what a person reads.
+  `planes()` returns the range and stride's indices for every handling except `plane`, which
+  returns just `[plane_index]` (what the run records as the planes measured). A `plane_index`
+  the range and stride do not select is refused with "Plane N is not among the planes asked
+  for", and `reduce_stack` refuses a best-focus index outside `planes()` the same way.
+- `open_stack(source)` opens a path, an open file or bytes with `tifffile.TiffFile` and
+  decides plane, colour or stack from the series axes and the first page's photometric
+  interpretation without decoding a pixel. `page_count`, `read_plane` (one page decoded
+  alone) and the streamed `reduce_stack` share it. A file whose metadata says `Z` over a
+  single photometric-RGB page is the file tifffile writes for a 3- or 4-plane array without
+  `photometric='minisblack'`; it is refused with "Cannot tell a 3-plane stack from a color
+  image. Re-convert this dataset." A stack with a `Z` and a `C` axis is refused with
+  "Split the channels into separate files." `read_stack` never returns a colour image as a
+  stack (`ColourImageError`), and applies the same rule to an array it is handed; an array of other
+  than two or three dimensions is refused, never cut to its first index. `best_focus_index`
+  refuses a plane outside the stack with the same messages.
+- `reduce_stack(stack, spec, *, focus_index=None)` gives one `YX` image: `max` (dtype kept)
+  and `mean` (float32, accumulated in float64) over `spec.planes(depth)` one plane at a
+  time, so a source is never held whole; `plane`; `best_focus`, which returns the plane the
+  caller chose with `best_focus_index` and recorded; no handling is plane 0, as the
+  pipeline has always read it.
+- `best_focus_index(stack, planes)` maximises `mean(sobel_x**2 + sobel_y**2) / var(plane)`
+  in float64 (a flat plane scores 0, ties go to the lowest index). This is the normalised
+  Tenengrad that `pipeline/field_quality.py`'s docstring tables as unchanged by gain and
+  pedestal and rejects *between fields*, because it moves with cell count and nucleus
+  size. Between the planes of one field the cells are the same cells, so neither confound
+  exists and its defocus signal is what is wanted. `field_quality.edge_focus` is not
+  reused: it needs a nucleus mask and best focus is chosen before segmentation.
+- `write_stack(path_or_buffer, stack, *, z_step_um)` writes a `ZYX` multi-page TIFF with
+  `axes='ZYX'` in its metadata and always `photometric='minisblack'`, for the reason above.
+  `MEMBER_COMPRESSION` is `None`: measured, a stored zip member's page is reached in
+  100-240 ms while a deflated member is 4-5 times slower on every path, so stack members
+  stay `ZIP_STORED` and uncompressed. `write_stack` is not atomic (it writes straight to the
+  path it is given); the row that writes outputs as stacks wraps it in the atomic writer.
+  `tests/test_zstack_reader.py`.
 
 **The scoring is split in two, and the split is the feature.**
 `review/domain/field_quality_scores.py` scores the *acquisition* metrics

@@ -22472,6 +22472,17 @@ stacks, a plane no member holds, and a channel the ticked planes would leave emp
 accepts the four keys, or the four plus a non-empty list of non-negative integers), and the `.aw_converted` marker is
 removed for a plane cut as for any other axis.
 
+**An analysed source refuses a plane cut.** Its measurement tables were computed from the planes its `pipeline_info.json`
+`z` block records, so removing planes from the input stacks would leave tables describing images the dataset no longer
+holds, and filtering per-plane results is not built. `build_subset_plan` raises `SubsetError` for an analysed source whose
+filter `cuts_planes`, before the destination is checked, with `subset_compute.analysed_plane_refusal(info)`: "These
+results were measured on {what}. Planes cannot be removed from under them. Subset the unanalysed dataset, or re-run after
+cutting." `{what}` is read from the `z` block with planes as numbers: a max or mean projection of, or the best-focus plane
+of, `planes A to B` (the recorded range, else 1 to `planes_total`, with ", every 2nd" for a stride), `plane N`, `as a whole
+volume`, `the first plane of each stack (earlier version)` for a run that kept page 0, and `one plane per image` for a
+dataset with no Z handling recorded or no `z` block at all, which is refused as well. Neither `apply.py` nor
+`inclusion_carry.py` is involved: the refusal is at plan time.
+
 A raw subset stays raw: `in/` and no `out/` (no sidecar, no provenance log — a file under `out/` would make the
 folder read as a broken analysed dataset), and the page shows no *Open in Review*. Its sidecars are cut to the
 images kept: the acquisition record through `filter_record_to_archives`, which reads the archives as written; the

@@ -11611,6 +11611,12 @@ by well only is the fastest case — nothing inside those wells' archives has
 to be touched at all — and narrowing by timepoint or FOV costs roughly in
 proportion to how much you keep.
 
+**What an analysed dataset can be cut by.** Wells, timepoints and FOVs (FOVs not on a dataset with nanowell results).
+Not channels, not editing in place, and not Z-planes: asked to cut a stack down to some of its planes, Subset refuses
+and says how the results were measured ("These results were measured on a max projection of planes 1 to 11. Planes
+cannot be removed from under them. Subset the unanalysed dataset, or re-run after cutting."), because the measurements
+describe planes the cut would remove.
+
 #### A dataset that has not been analysed yet
 
 The source can also be a dataset with only an `in` folder — a plate written by

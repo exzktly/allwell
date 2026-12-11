@@ -1907,7 +1907,7 @@ allwell/
 │   ├── cellpose.py             ← Cellpose segmenters (Torch imported lazily)
 │   ├── stardist.py             ← StarDist segmenters + StarDistParams + per-worker model state (TF lazy)
 │   ├── ome_explode.py          ← de-interleave a packed OME-TIFF into per-well .zip
-│   │                              archives (Z max-projected; positions → wells via §OME)
+│   │                              archives (Z-stacks kept, or max-projected; positions → wells via §OME)
 │   ├── czi_read.py             ← the ZISRAW parser: a CZI's layout, and one 2-D tile
 │   │                              at a time (stdlib + numpy; imagecodecs only for a
 │   │                              compressed file)
@@ -10382,7 +10382,8 @@ kill the click instead of reporting anything — and names the exception in the
 message.
 
 The conversion itself is `pipeline.ome_explode.explode_ome_tiff`. It reads the
-OME-XML for dimension order and channel names, **max-projects Z**, maps each
+OME-XML for dimension order and channel names, **keeps every Z-plane** of an image as one
+multi-page member (or max-projects Z when asked, `z_import="max_projection"`), maps each
 stage position to a 96-well label via `util.plate_grid`, and writes the planes
 named
 `<experiment>_<channel>_<well>_f<fov>_<timepoint>.tif` **directly into per-well
@@ -10823,10 +10824,23 @@ dimension:
   (and any real timepoints) into a flat frame sequence. A **frame-order** choice
   (`single` / `pos_in_time` / `time_in_pos`) says how that sequence splits:
   `n_positions = wells × FOVs`, `n_timepoints = n_frames / n_positions`. Planes
-  are read **one page at a time** (`_packed_plane` ravels the T/C/Z indices
+  are read **one page at a time** (`_series_page` ravels the T/C/Z indices
   against the series' leading-axis sizes, honouring the file's `DimensionOrder`)
   because a packed plate array is routinely tens–hundreds of GB — far too large
-  to `asarray` whole.
+  to `asarray` whole. **The multi-image path reads the same way**: a position is
+  never loaded whole either, since one position of 120 planes, 4 channels and 10
+  timepoints at 2048² is ~40 GB. `_series_stack(series, axes, t, c)` fills one
+  preallocated `(Z, Y, X)` array from the `Z` pages of that timepoint and channel
+  (peak: one stack), and `_series_plane` is the running maximum of the same pages
+  (peak: two planes); no code path reads a series or the file whole (`series.asarray()`, `TiffFile.asarray`, `imread`). Only the axes *outside* a page index its pages (`_page_axes`, from the series' key page): the sample axis of a colour page is inside it. A page reduces to one plane through `pipeline.io.first_2d_plane`, so grey stored as RGB converts and colour planes that differ are refused (`ColourImageError`), never read as channel 0. Each position is read
+  for **its own depth**, so positions of different depth (per-position autofocus)
+  convert to members of those depths; `OmeLayout.z_depths()` reports the shallowest
+  and deepest, the log and the page's readout state them (`3 to 5 Z-planes`), and
+  `ExplodeResult.z_planes` is the deepest. `OmeLayout._ragged_positions` still
+  compares T and C only: a differing depth is not refused, because each member
+  records its own, and it is reported rather than hidden. An unset Z choice resolves
+  against the deepest position (`ome_import_compute.resolved_params`), which the
+  run, both markers, the page's resume hint and its destination rule all use.
 
 **The source is validated before anything is written.** `read_ome_layout`
 audits the file in the same pass that reads its sizes — all metadata, no pixels,
@@ -10894,8 +10908,10 @@ before the destination directory is even created, and `plan_conversion` raises i
 as an `OmeImportError` *ahead of* its grid arithmetic — no grid makes a gapped
 file convertible, so a divisibility error derived from one would be a red
 herring. The converter page shows it in the readout and leaves **Convert**
-disabled. `_packed_plane` keeps a per-plane guard behind that check, naming the
-frame/channel/Z it was asked for rather than raising on `None`.
+disabled. `_series_page` keeps a per-plane guard behind that check, naming the
+frame/channel/Z it was asked for rather than raising on `None`, and refuses an
+index its series cannot hold (a position with fewer timepoints than series 0 never has
+its last frame written again under a later timepoint's name).
 
 **An interrupted conversion is finished, not repeated.** Every well is
 published atomically (`util.zip_write.atomic_zip`), so a run that stopped

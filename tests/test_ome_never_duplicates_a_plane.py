@@ -1,6 +1,6 @@
 """A position with fewer planes is refused, not padded with its last frame.
 
-`_extract_plane` clamped an out-of-range index with `min(t, shape - 1)`, and
+The page reader clamped an out-of-range index with `min(t, shape - 1)`, and
 the explode loop asks every position for `t` in `range(layout.size_t)` where
 `size_t` is read from **series[0] only**. So a position that legitimately holds
 fewer timepoints — an acquisition stopped early at one well, or a shorter
@@ -9,8 +9,8 @@ later timepoint's name.
 
 The output is a well whose `t1` is byte-identical to its `t0`, quantified as a
 real second timepoint: a fold-change over time of exactly 1.000, which nothing
-downstream can tell apart from a measured null. `_packed_plane` next door
-already raised for a page it could not find; this half clamped.
+downstream can tell apart from a measured null. The packed path
+already raised for a page it could not find; the multi-image path clamped.
 
 None of the existing checks could see it. The file is not damaged, declares
 nothing false, and has no missing planes — it is honestly describing two
@@ -25,39 +25,42 @@ import pytest
 
 tifffile = pytest.importorskip("tifffile")
 
-from pipeline.ome_explode import _extract_plane, read_ome_layout  # noqa: E402
+from pipeline.ome_explode import _series_plane, read_ome_layout  # noqa: E402
 
 
 # ── the clamp itself ────────────────────────────────────────────────────────
 
-def test_a_timepoint_past_the_end_raises_rather_than_repeating_the_last():
-    arr = np.arange(2 * 4 * 4, dtype=np.uint16).reshape(2, 4, 4)
-
-    assert _extract_plane(arr, "TYX", 0, 0)[0, 0] == 0
-    assert _extract_plane(arr, "TYX", 1, 0)[0, 0] == 16
-
-    with pytest.raises(ValueError, match="timepoint 2"):
-        _extract_plane(arr, "TYX", 2, 0)
-
-
-def test_a_channel_past_the_end_raises():
-    arr = np.arange(2 * 4 * 4, dtype=np.uint16).reshape(2, 4, 4)
-
-    with pytest.raises(ValueError, match="channel 2"):
-        _extract_plane(arr, "CYX", 0, 2)
+def _plane_value(tmp_path, axes: str, shape, t: int, c: int) -> int:
+    """The value `_series_plane` reads at (t, c) from a real file of *axes*, each page its own number."""
+    arr = np.arange(int(np.prod(shape)), dtype=np.uint16).reshape(shape)
+    path = tmp_path / f"{axes}.ome.tif"
+    tifffile.imwrite(str(path), arr, ome=True, photometric="minisblack", metadata={"axes": axes})
+    with tifffile.TiffFile(str(path)) as tf:
+        return int(_series_plane(tf.series[0], str(tf.series[0].axes), t, c)[0, 0])
 
 
-def test_a_series_with_no_time_axis_refuses_a_later_timepoint():
+def test_a_timepoint_past_the_end_raises_rather_than_repeating_the_last(tmp_path):
+    assert _plane_value(tmp_path, "TYX", (2, 4, 4), 0, 0) == 0
+    assert _plane_value(tmp_path, "TYX", (2, 4, 4), 1, 0) == 16
+
+    with pytest.raises(ValueError, match="T 2 requested from a series that holds 2"):
+        _plane_value(tmp_path, "TYX", (2, 4, 4), 2, 0)
+
+
+def test_a_channel_past_the_end_raises(tmp_path):
+    with pytest.raises(ValueError, match="C 2 requested from a series that holds 2"):
+        _plane_value(tmp_path, "CYX", (2, 4, 4), 0, 2)
+
+
+def test_a_series_with_no_time_axis_refuses_a_later_timepoint(tmp_path):
     """The same duplication by a different route.
 
-    A series whose axes hold no `T` reaches neither index branch, so every
+    A series whose axes hold no `T` reaches no index branch, so every
     timepoint used to resolve to the same single plane.
     """
-    arr = np.arange(4 * 4, dtype=np.uint16).reshape(4, 4)
-
-    assert _extract_plane(arr, "YX", 0, 0)[0, 0] == 0
+    assert _plane_value(tmp_path, "YX", (4, 4), 0, 0) == 0
     with pytest.raises(ValueError, match="no T axis"):
-        _extract_plane(arr, "YX", 1, 0)
+        _plane_value(tmp_path, "YX", (4, 4), 1, 0)
 
 
 # ── the up-front refusal ────────────────────────────────────────────────────
@@ -104,10 +107,10 @@ def test_a_uniform_file_is_still_accepted(tmp_path):
 
 
 def test_positions_with_different_stack_depths_are_still_accepted():
-    """Z is collapsed, so a deeper stack cannot duplicate a plane.
+    """A deeper stack cannot duplicate a plane: its own pages are read.
 
-    `_extract_plane` reaches `elif ax in ("Z", "Y", "X"): continue` and
-    max-projects the whole stack, and the explode loop indexes only T and C.
+    Each position is read for its own depth, and the explode loop indexes only
+    T and C.
     Per-position autofocus routinely produces different depths; blocking such a
     file refused a sound plate and named a reason that was not true.
     """

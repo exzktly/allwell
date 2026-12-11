@@ -18,7 +18,7 @@ from pathlib import Path
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
 
-from pipeline.explode_common import timepoint_plan
+from pipeline.explode_common import resolve_z_import, timepoint_plan
 from pipeline.ome_explode import (
     FRAME_ORDERS,
     OmeLayout,
@@ -736,6 +736,29 @@ def read_layout(src: Path | str) -> OmeLayout:
         raise OmeImportError(
             f"Could not read {Path(src).name} as an OME-TIFF: {exc}"
         ) from exc
+
+
+def resolved_params(params: ConversionParams, source: OmeLayout) -> ConversionParams:
+    """*params* with the Z choice a run on *source* will actually make.
+
+    ``z_import=None`` resolves to ``"kept"`` when any position is stacked and stays ``None``
+    when none is (:func:`pipeline.explode_common.resolve_z_import`, against the deepest
+    position, so a file whose first position is flat and a later one is not is judged by the
+    one the run reads most from). The run, the markers it writes and the page's resume hint
+    and destination rule all go through this one function, so none of them can disagree
+    about whether one folder is a continuation of another.
+    """
+    return replace(params, z_import=resolve_z_import(params.z_import, source.z_depths()[1]))
+
+
+def z_planes_phrase(layout: OmeLayout) -> str:
+    """``"11 Z-planes"``, ``"9 to 11 Z-planes"`` across positions of different depth, or ``""``
+    for a file with no stack."""
+    shallowest, deepest = layout.z_depths()
+    if deepest <= 1:
+        return ""
+    return (f"{deepest} Z-planes" if shallowest == deepest
+            else f"{shallowest} to {deepest} Z-planes")
 
 
 def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPlan:

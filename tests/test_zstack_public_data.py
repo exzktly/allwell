@@ -1,0 +1,72 @@
+"""The two public archives are the ones the Z-stack tracker's section 4a describes (the public-data lane).
+
+Everything here reads the archives with ``zipfile`` and ``tifffile`` directly, never the app's readers, so a
+failure means the dataset (or the cache) is not what the tracker says it is, and not that the app misread it.
+Each test asks ``tests/_public_data.require`` for its archive: a cache hit touches no network, a miss fetches it
+once, and a refused fetch skips the test with the reason (or fails it under ``ALLWELL_PUBLIC_DATA_REQUIRED=1``).
+"""
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+import zipfile
+
+import pytest
+import tifffile
+
+from tests._public_data import extract, require
+
+
+def _numbered(names, folder):
+    """The ``t###.tif`` members directly under *folder*, sorted."""
+    pattern = re.compile(rf"^{re.escape(folder)}/t\d{{3}}\.tif$")
+    return sorted(n for n in names if pattern.match(n))
+
+
+def test_the_cho_archive_is_the_one_section_4a_describes(tmp_path):
+    archive = require("cho")
+    with zipfile.ZipFile(archive) as z:
+        names = z.namelist()
+    for sequence in ("01", "02"):
+        found = _numbered(names, f"Fluo-N3DH-CHO/{sequence}")
+        assert [n.rsplit("/", 1)[1] for n in found] == [f"t{i:03d}.tif" for i in range(92)], sequence
+    for sequence in ("01", "02"):
+        seg = [n for n in names if re.match(rf"^Fluo-N3DH-CHO/{sequence}_ST/SEG/man_seg\d+\.tif$", n)]
+        assert len(seg) == 92, f"{sequence}_ST/SEG holds {len(seg)} silver-truth stacks, section 4a says 92"
+
+    (first,) = extract(archive, ["Fluo-N3DH-CHO/01/t000.tif"], tmp_path)
+    with tifffile.TiffFile(first) as tif:
+        assert len(tif.pages) == 5
+        page = tif.pages[0]
+        assert page.shape == (443, 512)
+        assert str(page.dtype) == "uint8"
+        assert page.compression == tifffile.TIFF.COMPRESSION.LZW
+        assert tif.series[0].axes == "IYX", "a bare multi-page TIF carries no Z axis: that is what H1/S1 must resolve"
+
+
+def test_the_tubhiswt_archive_is_the_one_section_4a_describes(tmp_path):
+    archive = require("tubhiswt")
+    with zipfile.ZipFile(archive) as z:
+        names = z.namelist()
+    members = [n for n in names if n.endswith(".ome.tif")]
+    assert len(members) == 86
+    expected = {f"tubhiswt-4D/tubhiswt_C{c}_TP{t}.ome.tif" for c in (0, 1) for t in range(43)}
+    assert set(members) == expected
+
+    (first,) = extract(archive, ["tubhiswt-4D/tubhiswt_C0_TP0.ome.tif"], tmp_path)
+    with tifffile.TiffFile(first) as tif:
+        assert len(tif.pages) == 10
+        assert tif.pages[0].shape == (512, 512)
+        assert str(tif.pages[0].dtype) == "uint8"
+        # Read the XML, not tif.series: with one of 86 files extracted the series would report the others missing.
+        (pixels,) = [e for e in ET.fromstring(tif.ome_metadata).iter() if e.tag.endswith("}Pixels")]
+    sizes = {k: pixels.get(k) for k in ("SizeC", "SizeT", "SizeZ", "SizeX", "SizeY")}
+    assert sizes == {"SizeC": "2", "SizeT": "43", "SizeZ": "10", "SizeX": "512", "SizeY": "512"}
+
+
+def test_extract_takes_only_the_members_it_is_asked_for(tmp_path):
+    archive = require("tubhiswt")
+    (only,) = extract(archive, ["tubhiswt-4D/tubhiswt_C1_TP42.ome.tif"], tmp_path)
+    assert [p.name for p in tmp_path.rglob("*") if p.is_file()] == [only.name] == ["tubhiswt_C1_TP42.ome.tif"]
+    with pytest.raises(KeyError):
+        extract(archive, ["tubhiswt-4D/no-such-member.ome.tif"], tmp_path)

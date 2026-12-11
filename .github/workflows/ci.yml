@@ -318,3 +318,65 @@ jobs:
         run: |
           scripts/test.sh --remote --junitxml=.pytest-remote.xml || true
           python scripts/junit_gate.py .pytest-remote.xml
+
+  public-data:
+    # The Z-stack work's tests on the two public datasets (tests/_lanes.py PUBLIC_DATA_FILES; short forms only).
+    # The archives (about 217 MB) are restored from actions/cache keyed on the file that holds their URLs, sizes
+    # and hashes, so a run that reaches this lane fetches nothing on a cache hit and fetches once per change to
+    # that manifest on a miss; a pull request that reaches no public-data test starts no download at all. Its gate,
+    # cap and whole-lane rules are the remote job's. ALLWELL_PUBLIC_DATA_REQUIRED turns a refused download into a
+    # failure: a lane that skipped silently here would read as run and not be.
+    name: pytest (public data)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Can this change reach the public-data tests?
+        id: publicdata
+        run: |
+          if [[ "${{ github.event_name }}" != "pull_request" || "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}" == "true" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+            echo "push to ${{ github.ref_name }} or a full-ci label: the whole lane"
+          else
+            # Exit 0: run what it selects; 3 (lane_needed.SKIP): nothing reached; anything else is a failure
+            # to decide (1 is a crash while the script loads), which runs the whole lane rather than skipping it.
+            status=0
+            python scripts/lane_needed.py public-data --base "origin/${{ github.base_ref }}" || status=$?
+            if [[ "$status" == "3" ]]; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+            elif [[ "$status" == "0" ]]; then
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              echo "ALLWELL_SCOPE_BASE=origin/${{ github.base_ref }}" >> "$GITHUB_ENV"
+            else
+              echo "run=true" >> "$GITHUB_OUTPUT"; echo "ALLWELL_FULL_LANE=1" >> "$GITHUB_ENV"
+              echo "::warning::scripts/lane_needed.py public-data failed (exit $status): running the whole lane"
+            fi
+          fi
+      - name: Restore the public datasets
+        if: steps.publicdata.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/allwell-zstack-data
+          key: allwell-zstack-data-${{ hashFiles('scripts/fetch_public_data.py') }}
+      - name: Install Qt system libraries
+        if: steps.publicdata.outputs.run == 'true'
+        run: |
+          scripts/install_qt_system_libs.sh
+      - name: Install Python dependencies
+        if: steps.publicdata.outputs.run == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tests/requirements-dev.txt
+      - name: Run public-data lane
+        if: steps.publicdata.outputs.run == 'true'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          ALLWELL_PUBLIC_DATA_REQUIRED: "1"
+        run: |
+          scripts/test.sh --public-data --junitxml=.pytest-report.xml || true
+          python scripts/junit_gate.py .pytest-report.xml

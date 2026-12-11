@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import numpy as np
 
+    from review.domain.z_view import ZRead
+
 import io
 import re
 import zipfile
@@ -27,7 +29,7 @@ from collections.abc import Callable
 
 from core import debug_flags
 from core.safe import swallowed
-from pipeline.io import colour_or_stack
+from pipeline.zstack import ZSpec, open_stack, reduce_stack
 from review.data.image_resolver import classify_filename_kind
 
 
@@ -316,6 +318,49 @@ def scan_zip_members(
     return fluor, overlay, mask, tophat, smfish
 
 
+class ZReadError(ValueError):
+    """The Z read asked of a stack cannot be met (a plane the member does not have, say).
+
+    Raised out of :func:`open_imgref_as_array` instead of being absorbed into a ``None`` result: a caller
+    that asked for plane 7 of a five-plane member must be told so, not shown the same "no image" as a frame
+    that was never captured.
+    """
+
+
+def _read_requested(stack, z: ZRead | None):
+    """The array ``z`` asks of an opened TIFF: page 0 for ``None``, and every one-page member whatever ``z`` says."""
+    if stack.depth == 1 or z is None:
+        return stack.plane(0)
+    try:
+        if z.kind == "plane":
+            return stack.plane(z.plane_index)
+        if z.planes is None:
+            return reduce_stack(stack, ZSpec(z.kind))
+        return _reduce_planes(stack, z.kind, z.planes)
+    except (IndexError, ValueError) as exc:
+        raise ZReadError(f"{exc} (read: {z})") from exc
+
+
+def _reduce_planes(stack, kind: str, planes) -> np.ndarray:
+    """``max`` or ``mean`` over exactly ``planes`` (any set, in the order given), one plane at a time.
+
+    The arithmetic is :func:`pipeline.zstack.reduce_stack`'s: ``max`` keeps the dtype, ``mean`` accumulates in
+    float64 and returns float32.
+    """
+    import numpy as np
+
+    first, rest = stack.plane(planes[0]), planes[1:]
+    if kind == "max":
+        acc = first.copy()
+        for i in rest:
+            np.maximum(acc, stack.plane(i), out=acc)
+        return acc
+    total = first.astype(np.float64)
+    for i in rest:
+        total += stack.plane(i)
+    return (total / len(planes)).astype(np.float32)
+
+
 def open_imgref_as_array(
     *,
     ref,
@@ -329,8 +374,14 @@ def open_imgref_as_array(
     io_module,
     read_member_bytes_fn: Callable[[Path, str], bytes | None],
     logger,
+    z: ZRead | None = None,
 ) -> np.ndarray | None:
-    """Decode an image reference (disk path or zip member) into a numpy array."""
+    """Decode an image reference (disk path or zip member) into a numpy array.
+
+    A TIFF member of one page (a 2-D image, or a colour image) ignores ``z``. A stack decodes to the plane or
+    the reduction ``z`` names, one page at a time; ``z=None`` reads page 0, the plane the pipeline measures
+    when it was not told otherwise.
+    """
     if not np_available:
         return None
 
@@ -352,16 +403,12 @@ def open_imgref_as_array(
             src = str(disk_path) if disk_path else (io_module.BytesIO(raw_bytes) if raw_bytes else None)
             if src is None:
                 return None
-            # Metadata first, shape second (pipeline.io.colour_or_stack): the
-            # series axes tell a planar-RGB page from a three-plane stack, which
-            # share the shape (3, H, W). A stack decodes to the plane the
-            # pipeline measures (page 0); a file with two extra axes is
-            # refused by the rule's ValueError, which lands in the handler below.
-            with tifffile_module.TiffFile(src) as tif:
-                series = tif.series[0]
-                kind, arr = colour_or_stack(series.asarray(), series.axes)
-            if kind == "stack":
-                arr = arr[0]
+            # Metadata first, shape second (pipeline.zstack.colour_or_stack): the series axes tell a
+            # planar-RGB page from a three-plane stack, which share the shape (3, H, W). The planes are
+            # read through the shared reader one page at a time; a file with two extra axes is refused by
+            # its ValueError, which lands in the handler below.
+            with open_stack(src) as stack:
+                arr = _read_requested(stack, z)
             if greyscale:
                 if arr.ndim == 3:
                     arr = arr.mean(axis=2)
@@ -411,6 +458,8 @@ def open_imgref_as_array(
                 arr.max(),
             )
         return arr
+    except ZReadError:
+        raise
     except Exception as exc:
         logger.warning("open_imgref_as_array failed for %s: %s", ref.name, exc)
         return None

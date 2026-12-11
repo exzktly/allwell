@@ -2028,8 +2028,13 @@ class CziReader:
         """The original (0-based) Z indices this coordinate holds, ascending; ``[]`` if none."""
         return list(self._z_planes.get((scene, tile, t, c), []))
 
-    def read_stack(self, scene: int, tile: int, t: int, c: int) -> np.ndarray:
+    def read_stack(self, scene: int, tile: int, t: int, c: int, planes=None) -> np.ndarray:
         """Every Z plane this coordinate has, as a ``(Z, Y, X)`` array in Z order.
+
+        *planes*, when given, are the original Z indices to keep: only the planes this coordinate has
+        **and** *planes* names are read (and none of the others is decoded). A coordinate holding none of
+        them raises :class:`CziReadError`, saying so, and not :class:`CziNoImageError`: the file does hold
+        images there, the plan asked for planes it does not.
 
         The planes it *has*, which need not be every one the file's deepest stack has: a
         fluorescent channel imaged as a stack beside a single brightfield plane is routine,
@@ -2046,6 +2051,15 @@ class CziReader:
                 f"{self._path.name} holds no image for scene {scene}, tile "
                 f"{tile}, timepoint {t}, channel {c}."
             )
+        if planes is not None:
+            wanted = {int(i) for i in planes}
+            held = indices
+            indices = [z for z in held if z in wanted]
+            if not indices:
+                raise CziReadError(
+                    f"{self._path.name}: scene {scene}, tile {tile}, timepoint {t}, channel {c} holds planes "
+                    f"{', '.join(str(z + 1) for z in held)} only; none of the kept planes "
+                    f"({', '.join(str(z + 1) for z in sorted(wanted))}) are among them.")
         import numpy as np
 
         out: np.ndarray | None = None
@@ -2062,7 +2076,7 @@ class CziReader:
             out[slot] = plane
         return out
 
-    def read_projection(self, scene: int, tile: int, t: int, c: int) -> np.ndarray:
+    def read_projection(self, scene: int, tile: int, t: int, c: int, planes=None) -> np.ndarray:
         """The Z stack at these coordinates, collapsed by maximum intensity.
 
         The standard reduction for fluorescence quantification, and the same one
@@ -2071,7 +2085,8 @@ class CziReader:
 
         The maximum of :meth:`read_stack`, so it projects the Z planes this coordinate
         *has*: a fluorescent channel imaged as a stack beside a single brightfield plane is
-        routine, and both project correctly.
+        routine, and both project correctly. *planes*, when given, restricts the projection to those original Z
+        indices (:meth:`read_stack`).
         """
-        stack = self.read_stack(scene, tile, t, c)
+        stack = self.read_stack(scene, tile, t, c, planes)
         return stack[0] if len(stack) == 1 else stack.max(axis=0)

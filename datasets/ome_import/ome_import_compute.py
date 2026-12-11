@@ -22,6 +22,7 @@ from pipeline.explode_common import resolve_z_import, timepoint_plan, z_cost_phr
 from pipeline.ome_explode import (
     FRAME_ORDERS,
     OmeLayout,
+    check_planes,
     read_ome_layout,
 )
 from datasets.ome_import.stage_layout import (
@@ -107,6 +108,13 @@ class ConversionParams:
     #: ``None`` and ``"max_projection"``, which is what every marker written before stacks
     #: could be kept means (``convert_marker.OMITTED_AT``).
     z_import: str | None = None
+    #: Keep every N-th Z-plane of each stack, counting from the first plane kept
+    #: (``pipeline.explode_common.plane_plan``); 1 keeps every plane. In the resume signature, left out of
+    #: the marker at 1 (``convert_marker.OMITTED_AT``), which is what every earlier marker meant.
+    z_plane_stride: int = 1
+    #: Keep only these Z-planes, by 0-based index in the source's own order; empty keeps every plane. The stride
+    #: then thins *the selection*. In the resume signature, left out at ``()``.
+    z_plane_indices: tuple[int, ...] = ()
     frame_order: str = "single"           # single-image files only
     experiment: str = ""                  # blank = derive from the filename
     #: Convert only these wells, leaving the rest of the plate alone; empty
@@ -278,6 +286,12 @@ class RawFields:
     #: (the form is not offered the choice) — what keeps a two-dimensional source's run marker free of a key no
     #: earlier marker had.
     z_import: str | None = None
+    #: The Z-plane stride as typed (blank keeps every plane), the planes ticked in the page's Z picker (empty keeps
+    #: every one) and whether any is ticked. Checked only when the source holds a stack (``z_import`` is not
+    #: ``None``): a source of one plane offers none of them.
+    z_plane_stride: str = ""
+    z_plane_indices: tuple[int, ...] = ()
+    z_planes_ticked: bool = True
 
     @property
     def hand_drawn(self) -> bool:
@@ -314,6 +328,12 @@ class RawFields:
                        "number, or blank to convert every timepoint.")
         if not self.timepoints_ticked:
             out.append("Tick at least one timepoint to convert.")
+        if self.z_import is not None:
+            plane_stride, ok = parse_count(self.z_plane_stride)
+            if not ok or (plane_stride is not None and plane_stride <= 0):
+                out.append("Keep every nth Z-plane must be a positive whole number, or blank to keep every plane.")
+            if not self.z_planes_ticked:
+                out.append("Tick at least one Z-plane to convert.")
         return out
 
     def to_params(self) -> ConversionParams:
@@ -328,6 +348,7 @@ class RawFields:
         fovs, _ = parse_count(self.fovs)
         workers, _ = parse_count(self.workers)
         stride, _ = parse_count(self.timepoint_stride)
+        plane_stride, _ = parse_count(self.z_plane_stride)
         return ConversionParams(
             grid_rows=max(0, rows or 0),
             grid_cols=max(0, cols or 0),
@@ -343,6 +364,8 @@ class RawFields:
             well_subset=tuple(self.well_subset),
             timepoint_subset=tuple(self.timepoint_subset),
             z_import=self.z_import,
+            z_plane_stride=plane_stride if (plane_stride or 0) > 0 else 1,
+            z_plane_indices=tuple(self.z_plane_indices),
         )
 
 
@@ -667,7 +690,7 @@ IN_PROGRESS_MARKER = ".aw_ome_in_progress"
 _MAPPING_FIELDS = ("grid_rows", "grid_cols", "origin", "direction", "serpentine",
                    "fovs_per_well", "frame_order", "experiment", "well_order",
                    "timepoint_stride",
-                   "timepoint_subset", "z_import")
+                   "timepoint_subset", "z_import", "z_plane_stride", "z_plane_indices")
 
 
 def _mapping_signature(src: Path | str, params: ConversionParams) -> dict:
@@ -756,11 +779,16 @@ def resolved_params(params: ConversionParams, source: OmeLayout) -> ConversionPa
     ``z_import=None`` resolves to ``"kept"`` when any position is stacked and stays ``None``
     when none is (:func:`pipeline.explode_common.resolve_z_import`, against the deepest
     position, so a file whose first position is flat and a later one is not is judged by the
-    one the run reads most from). The run, the markers it writes and the page's resume hint
-    and destination rule all go through this one function, so none of them can disagree
-    about whether one folder is a continuation of another.
+    one the run reads most from). A file with no stack has no planes to thin, so a stride or pick left over from
+    another source is dropped here rather than written into the marker of a conversion it cannot affect. The
+    run, the markers it writes and the page's resume hint and destination rule all go through this one
+    function, so none of them can disagree about whether one folder is a continuation of another.
     """
-    return replace(params, z_import=resolve_z_import(params.z_import, source.z_depths()[1]))
+    deepest = source.z_depths()[1]
+    resolved = replace(params, z_import=resolve_z_import(params.z_import, deepest))
+    if deepest <= 1:
+        resolved = replace(resolved, z_plane_stride=1, z_plane_indices=())
+    return resolved
 
 
 def z_planes_phrase(layout: OmeLayout) -> str:
@@ -831,6 +859,13 @@ def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPl
     except ValueError as exc:
         raise OmeImportError(str(exc), source_timepoint_tokens=source_tokens) from exc
     shallowest_z, deepest_z = layout.z_depths()
+    # Every depth a stacked position has, because each position is read for its own: a pick the shallowest stack
+    # does not hold is refused here, on the page, and not when the run reaches that position. A position of one
+    # plane is always kept whole, whatever the pick.
+    try:
+        check_planes(layout, params.z_plane_stride, params.z_plane_indices)
+    except ValueError as exc:
+        raise OmeImportError(str(exc)) from exc
     return ConversionPlan(
         single_image=layout.single_image,
         n_positions=n_positions,

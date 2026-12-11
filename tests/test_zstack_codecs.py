@@ -178,15 +178,18 @@ def test_review_logs_a_missing_codec_once(tmp_path):
                  (ZRead("max"), "A01_GFP_F003_0.tif"), (ZRead("plane", 1), "A01_GFP_F004_0.tif"))
         for z, member in reads:
             ref = D.ImgRef(zip_path=Path({str(archive)!r}), zip_member=member)
-            results.append(open_imgref_as_array(
+            try:
+              results.append(open_imgref_as_array(
                 ref=ref, greyscale=True, np_available=True, tifffile_available=True, pil_available=True,
                 tifffile_module=tifffile, pil_image_module=PIL.Image, np_module=np, io_module=io,
                 read_member_bytes_fn=lambda zp, m: read_member_bytes(zip_path=zp, member=m, logger=logger),
                 logger=logger, z=z))
+            except Exception as exc:
+                results.append(type(exc).__name__)
         print(json.dumps({{"results": results, "records": records, "python": sys.executable}}))
     """)
-    # Page 0, then a max and a plane read of a two-plane member: every one is None, none is a ZReadError.
-    assert got["results"] == [None, None, None, None]
+    # Page 0 returns None; a Z read raises MissingCodecError (so frame_load records it), never a ZReadError.
+    assert got["results"] == [None, None, "MissingCodecError", "MissingCodecError"]
     errors = [msg for level, msg in got["records"] if level == "ERROR"]
     assert errors == [_sentence("LZW", "A01_GFP_F001_0.tif", got["python"])]
     warnings = [msg for level, msg in got["records"] if level == "WARNING"]
@@ -210,3 +213,43 @@ def test_the_codec_module_is_stdlib_only_and_in_the_remote_manifest():
                           "print(sorted(m for m in ('numpy','tifffile','PySide6') if m in sys.modules))"],
                          capture_output=True, text=True, timeout=60, cwd=str(REPO))
     assert out.stdout.strip() == "[]", out.stdout + out.stderr
+
+
+def test_a_z_read_of_an_undecodable_member_reaches_decode_errors(tmp_path):
+    """Through ``load_frame_array``: a Z read of an LZW member with no codec is "unreadable", not "no image".
+
+    ``decode_errors`` is what the tracking film and the image table read to say so; a page-0 read keeps returning
+    ``None`` as every decode failure does.
+    """
+    archive = tmp_path / "A01.zip"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("A01_GFP_F001_0.tif", _lzw_stack(tmp_path / "m.tif").read_bytes())
+    got = _without_imagecodecs(f"""
+        import json, logging
+        from pathlib import Path
+        from types import SimpleNamespace
+        from review.core.dataset_state import DatasetState
+        from review.data import frame_load
+        from review.data import image_discovery as D
+
+        records = []
+        class Grab(logging.Handler):
+            def emit(self, record):
+                records.append((record.levelname, record.getMessage()))
+        logging.getLogger().addHandler(Grab())
+        logging.getLogger().setLevel(logging.DEBUG)
+
+        ref = D.ImgRef(zip_path=Path({str(archive)!r}), zip_member="A01_GFP_F001_0.tif")
+        frame_load.load_well_channel = lambda ctx, cache, well, chan, **kw: {{("F001", "0"): ref}}
+        ds = DatasetState()
+        ds.pipeline_info = {{"z": {{"handling": "max", "plane_indices": [0, 1]}}}}
+        ctx = SimpleNamespace(state=SimpleNamespace(dataset=ds))
+        errors = set()
+        out = frame_load.load_frame_array(ctx, {{}}, "A01", "GFP", "0", "F001", decode_errors=errors)
+        print(json.dumps({{"out": None if out is None else "array", "errors": sorted(errors),
+                          "records": records, "python": sys.executable}}))
+    """)
+    assert got["out"] is None
+    assert got["errors"] == [["A01", "0", "F001"]]
+    errors = [msg for level, msg in got["records"] if level == "ERROR"]
+    assert errors == [_sentence("LZW", "A01_GFP_F001_0.tif", got["python"])]

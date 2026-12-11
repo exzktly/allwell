@@ -23917,7 +23917,9 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   Python and what to install. `pipeline/tiff_codecs.py` is standard-library only (it is in the remote manifest),
   recognises tifffile's own message by one anchored expression and nothing else (a truncated file keeps its own
   error), and is applied where tifffile decodes pixels: `StackSource.plane` and `pipeline.io.load_2d_gray_with_ceiling`.
-  Review's decode door logs the sentence once per compression per process at ERROR and still returns `None`.
+  Review's decode door logs the sentence once per compression per process at ERROR; a page-0 read then returns
+  `None` as every decode failure does, and a Z read raises the `MissingCodecError` on, so `frame_load` records the
+  frame in `decode_errors` (the tracking film says "unreadable", not "No image was found").
 - `open_stack(source)` opens a path, an open file or bytes with `tifffile.TiffFile` and
   decides plane, colour or stack from the series axes and the first page's photometric
   interpretation without decoding a pixel. `page_count`, `read_plane` (one page decoded

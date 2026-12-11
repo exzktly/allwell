@@ -61,6 +61,10 @@ def new_timepoint(*, started_at=None) -> dict:
         "source_timepoint_index": None,
         "pixel_size_um": {"x": None, "y": None},
         "tile_size_px": {"x": None, "y": None},
+        # The spacing between adjacent planes of a stack, in micrometres, and how many planes the source
+        # holds per image; ``None`` is "not stated" (or, for the depth, "tiles disagree"), never zero.
+        "z_step_um": None,
+        "z_planes": None,
         "objective": None,
         "declared_overlap_percent": {"x": None, "y": None},
     }
@@ -105,6 +109,10 @@ def _timepoints(payload, issues):
         _axes(metadata, "pixel_size_um", lambda v: _number(v) and v > 0, local_issues)
         _axes(metadata, "tile_size_px", lambda v: type(v) is int and v > 0, local_issues)
         _axes(metadata, "declared_overlap_percent", lambda v: _number(v) and 0 <= v <= 100, local_issues)
+        if metadata.get("z_step_um") is not None and not (_number(metadata["z_step_um"]) and metadata["z_step_um"] > 0):
+            local_issues.append(f"Invalid z_step_um: {metadata['z_step_um']!r}")
+        if metadata.get("z_planes") is not None and (type(metadata["z_planes"]) is not int or metadata["z_planes"] < 1):
+            local_issues.append(f"Invalid z_planes: {metadata['z_planes']!r}")
         if "objective" not in metadata or (metadata["objective"] is not None and not _text(metadata["objective"])):
             local_issues.append("objective must be a nonempty name or null")
         if "start_reason" not in metadata or (metadata["start_reason"] is not None and not _text(metadata["start_reason"])):

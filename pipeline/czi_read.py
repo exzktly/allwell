@@ -460,6 +460,8 @@ class _PlateMetadata:
     bytes_read: int = 0
     pixel_size_um: dict[str, float | None] = field(
         default_factory=lambda: {"x": None, "y": None})
+    #: The ``Scaling`` Z distance in micrometres, ``None`` when not stated.
+    z_step_um: float | None = None
 
 
 def _finite_metadata_number(text: str) -> float | None:
@@ -478,7 +480,7 @@ def _pixel_size_um(index: _DocIndex) -> dict[str, float | None]:
     to Scaling's direct Items/Distance children rather than unrelated XML
     Distance elements. Conflicting declarations leave the affected axis null.
     """
-    readings: dict[str, list[float | None]] = {"x": [], "y": []}
+    readings: dict[str, list[float | None]] = {"x": [], "y": [], "z": []}
     for scaling in index.all("Scaling"):
         for items in scaling:
             if _localname(items.tag) != "Items":
@@ -514,13 +516,15 @@ def parse_plate_metadata(xml: str, *, bytes_read: int = 0) -> _PlateMetadata:
             return _PlateMetadata(has_metadata=False, parse_error=str(exc),
                                   bytes_read=bytes_read)
         index = _DocIndex(root)
+    scale = _pixel_size_um(index)
     return _PlateMetadata(
         has_metadata=True,
         scene_wells=_scene_wells(index),
         declared_scene_indices=tuple(_declared_scene_indices(index)),
         channel_names=tuple(_channel_names(index)),
         bytes_read=bytes_read,
-        pixel_size_um=_pixel_size_um(index),
+        pixel_size_um={axis: scale[axis] for axis in ("x", "y")},
+        z_step_um=scale.get("z"),
     )
 
 
@@ -1216,6 +1220,8 @@ class CziLayout:
     #: Nullable per-axis scale; no square-pixel assumption fills a missing Y.
     pixel_size_um: dict[str, float | None] = field(
         default_factory=lambda: {"x": None, "y": None})
+    #: Spacing between adjacent Z planes in micrometres, from the same ``Scaling`` block; ``None`` when absent.
+    z_step_um: float | None = None
 
     @property
     def n_scenes(self) -> int:
@@ -1488,7 +1494,8 @@ def _build_layout(blocks: list[SubBlock], meta: _PlateMetadata, *,
     """Turn the directory entries (and the metadata, if any) into a layout."""
     layout = CziLayout(has_metadata=meta.has_metadata,
                        from_directory=from_directory,
-                       pixel_size_um=dict(meta.pixel_size_um))
+                       pixel_size_um=dict(meta.pixel_size_um),
+                       z_step_um=meta.z_step_um)
     acquisition = [b for b in blocks if not b.is_pyramid]
     layout.n_blocks = len(acquisition)
     if not acquisition:

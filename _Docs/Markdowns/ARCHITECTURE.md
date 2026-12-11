@@ -11065,7 +11065,10 @@ preserves the preceding record. Extra provenance keys survive round trips.
 Format 1 contains dataset-level `source_files`; `timepoints` keyed by exact
 filename tokens, each with nullable x/y `pixel_size_um`, `tile_size_px` and
 `declared_overlap_percent`, nullable `objective` and ISO 8601 `started_at`,
-nullable `start_reason`, and a nonnegative `tiles_without_time` count; and
+nullable `start_reason`, a nonnegative `tiles_without_time` count, and the
+optional `z_step_um` (the spacing between adjacent planes in micrometres, a finite
+positive number) and `z_planes` (the planes per image, an integer of at least 1), each
+`null` when the source does not state it; and
 `tiles`, each containing
 canonical `well`, exact `field` and `timepoint`, nullable `mosaic_xy_px` and
 `stage_xy_um` coordinate pairs, and an optional declared `source_file`. Coordinate
@@ -11168,6 +11171,12 @@ coverage before the dataset is opened in Analyze.
 the plate's names. Values are metres according to ZEISS libCZI's `ScalingInfo`;
 `DefaultUnitFormat` is only a display suggestion. Each axis is independently
 nullable, and invalid or conflicting declarations are not filled from its peer.
+The `Id="Z"` distance, read by the same rule (metres, positive, a conflict is null),
+is `CziLayout.z_step_um` and `_PlateMetadata.z_step_um`; the record's `z_planes` is
+the layout's `size_z`, or `null` when the channels hold different depths. A cached
+scan written before these fields existed is dropped (`scan_cache.PARSER_VERSION` and
+`FORMAT_VERSION` are 3), since an old body would load with the Z step defaulted to
+`null` and look like a file that states none.
 
 `CziReader.read_tile_metadata(scene, tile, t, c, z)` reads an exact plane's
 directory X/Y starts and subblock XML without importing NumPy or reading pixel
@@ -12139,6 +12148,17 @@ pages put only five of thirty-one shared names byte-identical, and the large
 ones — `_build_params`, `_build_ui`, `refresh_readout` — diverge substantially.
 A common view base would be a base full of flags, which is the shape
 `datasets/core/tool_controller.py`'s own docstring warns against.
+
+**The Z step and plane count in the converters' records.** `TileSource` carries `z_step_um` and
+`z_planes` beside the pixel size, and `build_record` agrees them per timepoint exactly as it does the pixel
+size: the one value every tile states, `null` when any tile does not state it or two differ, so a ragged
+depth is recorded as unknown and never as one tile's depth. The sources are an OME `Pixels`'
+`PhysicalSizeZ` with its `PhysicalSizeZUnit` (OME's default unit is µm) and `SizeZ`; an ND2's Z
+calibration when the file flags that axis calibrated, otherwise the Z-stack loop's own step
+(`ZStackLoop.parameters.stepUm`), otherwise `null`, and never the uncalibrated placeholder `1.0`
+(`nd2_read.read_stage_calibration`'s third value, which does not depend on the X/Y calibration being
+present), with the layout's `size_z`; and a CZI's Z distance (above). `_CALIBRATION_KEYS` in
+`util/acquisition_record.py` does not list the Z keys, so two plates whose timepoints differ in a Z key are refused by Merge Plates with the general "acquisition metadata conflicts" message, not the calibration one; whether they should merge is decided where Merge Plates reads the record.
 
 **The OME-TIFF and ND2 acquisition records** (`pipeline/converter_record.py`).
 Both exploders remove any `in/acquisition.json` before writing their first

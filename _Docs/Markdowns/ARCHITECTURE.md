@@ -17278,6 +17278,18 @@ parent process supervises the per-well worker pool:
     zip path is not an optimisation but the main one: `in/<WELL>.zip` is the
     layout the pipeline segments from, and sizing a run from the archive's
     compressed size on disk under-states everything downstream.
+    The member is chosen by one private function (`_largest_member`), which
+    `sample_image_planes` also uses, so the byte size and the plane count always
+    describe the same image. `sample_image_planes` reads that member's page count
+    through `pipeline.zstack.page_count` (header and page directory only, no pixel
+    decoded; 1 for a 2-D image, a non-TIFF or any read error, logged at debug).
+    A Z stack's member size is every plane's, so the estimators take `planes` and
+    `keeps_planes`: inputs stay `size x channels` (the whole member is staged),
+    while each intermediate is `size // planes` — one plane — under every
+    reduction, and the whole `size` when `keeps_planes` (a volume run,
+    `preflight_scratch_for_run(z_handling=...)` in `zstack.EVERY_PLANE`). The
+    preflight logs `Sized from an 11-plane stack (one plane per intermediate).`
+    when `planes > 1`. The run's FOV-group count is unchanged by stacks.
   - **The up-front preflight.** `preflight_scratch_space` sizes the transient
     working set (per-image bytes × channels + ~6 float32 intermediates per
     FOV-group, times the run's own field/timepoint enumeration, times how many

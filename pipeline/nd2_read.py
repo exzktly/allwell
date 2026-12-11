@@ -140,6 +140,9 @@ class Nd2Layout:
     #: this layout was read without asking for them.
     time_scan: "TimeScan | None" = None
     warnings: list[str] = field(default_factory=list)
+    #: The file's own spacing between adjacent Z-planes (µm), ``None`` when it states none; what a readout of
+    #: a plane stride works the effective step from.
+    z_step_um: float | None = None
 
     @property
     def timepoint_tokens(self) -> list[str]:
@@ -411,6 +414,8 @@ def read_nd2_layout(path: Path | str, *, read_times: bool = False,
             _say("Reading the acquisition times…")
             layout.time_scan = scan_timepoint_hours(handle, layout,
                                                     report=report)
+    if layout.size_z > 1:
+        layout.z_step_um = read_stage_calibration(path)[2]
     return layout
 
 

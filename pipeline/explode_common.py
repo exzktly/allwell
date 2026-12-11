@@ -43,7 +43,7 @@ from pipeline.timepoints import (  # noqa: F401
 from util.well_token import canonical_well_label
 
 
-def publishing_total(planes_per_well: int) -> int:
+def publishing_total(images_per_well: int) -> int:
     """The denominator a well's progress is reported against: its images + 1.
 
     One unit is one image written as a member of the archive, however many Z planes that
@@ -52,7 +52,7 @@ def publishing_total(planes_per_well: int) -> int:
     The extra step is the archive being *published* — closed, fsynced,
     re-read and verified, and renamed from its staging name onto
     ``<WELL>.zip`` by :func:`util.zip_write.atomic_zip`. That happens after the
-    last plane is written, and on a large well it is seconds of work. Reporting
+    last image is written, and on a large well it is seconds of work. Reporting
     the last image as ``images / images`` told the page the well was finished
     while its archive still sat under a staging name, so the plate drew a
     green ✓ on a well that did not yet exist on disk — and that a cancel or a
@@ -60,7 +60,7 @@ def publishing_total(planes_per_well: int) -> int:
     therefore reported out of ``images + 1``, and only the exit of the
     ``atomic_zip`` block reports the final step.
     """
-    return max(1, int(planes_per_well)) + 1
+    return max(1, int(images_per_well)) + 1
 
 
 class ExplodeCancelled(Exception):
@@ -295,7 +295,7 @@ def kept_timepoints_note(stride: int, size_t: int, n_picked: int,
     return f" ({n_picked} of {size_t} picked: {shown})"
 
 
-def plane_plan(depth: int, stride: int = 1, subset=(), *, image: "str | None" = None,
+def plane_plan(depth: int, stride: int = 1, subset=(), *, image: "str | list[str] | None" = None,
                deepest: "int | None" = None) -> list[int]:
     """The Z-plane indices a conversion keeps from a stack *depth* planes deep, ascending.
 
@@ -311,7 +311,8 @@ def plane_plan(depth: int, stride: int = 1, subset=(), *, image: "str | None" = 
 
     *image* and *deepest* are for a source whose images differ in depth: the refusal then names the image
     that lacks the plane and the deepest image's depth, since "this source does not hold plane 5" is false of
-    the image that does.
+    the image that does. *image* may be a list when several images share this depth, and the refusal names
+    every one of them: naming only the first leaves the user to find the rest one refusal at a time.
     """
     depth = max(1, int(depth))
     if stride < 1:
@@ -323,8 +324,12 @@ def plane_plan(depth: int, stride: int = 1, subset=(), *, image: "str | None" = 
         if bad:
             numbers = ", ".join(str(i + 1) for i in bad)
             if image is not None:
+                names = [image] if isinstance(image, str) else list(image)
+                many = len(names) > 1
+                who = (f"{', '.join(names[:-1])} and {names[-1]}" if many else names[0])
                 raise ValueError(
-                    f"The Z-planes to convert include {numbers}, which {image} does not hold: it has planes 1 "
+                    f"The Z-planes to convert include {numbers}, which {who} {'do' if many else 'does'} not "
+                    f"hold: {'they have' if many else 'it has'} planes 1 "
                     f"to {depth} (the deepest image has 1 to {deepest}). Clear the selection to convert every "
                     f"plane.")
             raise ValueError(
@@ -447,7 +452,39 @@ def resolve_z_import(z_import: str | None, size_z: int) -> str | None:
     return z_import
 
 
-def z_cost_phrase(z_planes: int, z_import: str | None, *, shallowest: int = 0) -> str:
+def _step_text(step_um: float) -> str:
+    return f"{step_um:g} \u00b5m"
+
+
+def z_cut_step(acquired_um, kept) -> "tuple[float | None, str | None]":
+    """``(step, words)`` for the readout of a cut stack: the effective step, or the sentence saying why none.
+
+    The step comes from :func:`util.acquisition_record.effective_z_step`, the one rule the record uses.
+    A source that states no step says ``"Z step not recorded in the source"``; a pick whose planes are not
+    evenly spaced says so, since that is a different thing to fix.
+    """
+    from util.acquisition_record import effective_z_step
+    step, reason = effective_z_step(acquired_um, kept)
+    if step is not None:
+        return step, None
+    if acquired_um is None:
+        return None, "Z step not recorded in the source"
+    return None, f"no single Z step: {reason}"
+
+
+def _plane_cut_words(stride: int, n_picked: int) -> str:
+    """``"every 2nd"``, ``"4 picked"`` or ``"4 picked, every 2nd"``: how a plane cut was chosen."""
+    parts = []
+    if n_picked > 0:
+        parts.append(f"{n_picked} picked")
+    if stride > 1:
+        parts.append(f"every {stride}{_ordinal_suffix(stride)}")
+    return ", ".join(parts)
+
+
+def z_cost_phrase(z_planes: int, z_import: str | None, *, shallowest: int = 0, kept: "list[int] | None" = None,
+                  stride: int = 1, n_picked: int = 0, step_um: float | None = None,
+                  step_reason: str | None = None) -> str:
     """The readout's statement of what a stack costs, or ``""`` for a source of one plane.
 
     ``"11 Z-planes, kept \u00b7 about 11\u00d7 the size"`` when every plane is kept, ``"11 Z-planes, max
@@ -455,14 +492,52 @@ def z_cost_phrase(z_planes: int, z_import: str | None, *, shallowest: int = 0) -
     (:func:`resolve_z_import`); ``None`` on a stacked source reads as kept, as the run does.
     *shallowest* is set when positions differ in depth (``"3 to 5 Z-planes"``); the multiple
     is then the deepest stack's, the most a position can cost.
+
+    *kept* is the original indices a stride or a pick keeps (:func:`planes_kept`; ``None``: every plane),
+    with the *stride* and the number picked that chose them. The tail then says both counts, so that a run
+    that keeps part of the stack never reads like one that keeps all of it (CLAUDE.md section 7):
+    ``"11 Z-planes, every 2nd kept (6) \u00b7 about 6\u00d7 the size \u00b7 planes 1 \u00b5m apart"``,
+    ``"11 Z-planes, 4 picked, kept \u00b7 about 4\u00d7 the size"`` and, projected,
+    ``"11 Z-planes, max projection of 6 (every 2nd)"``. A kept cut also says the spacing between the planes
+    it stores (*step_um*, already the effective step) or why there is none (*step_reason*, else that the
+    source never stated one), since a kept stack at a step nobody can state is not measurable in 3-D.
     """
     if z_planes <= 1:
         return ""
     planes = (f"{z_planes} Z-planes" if not shallowest or shallowest == z_planes
               else f"{shallowest} to {z_planes} Z-planes")
+    cut = kept is not None and 0 < len(kept) < z_planes
+    how = _plane_cut_words(stride, n_picked)
     if z_import == "max_projection":
-        return f"{planes}, max projection"
-    return f"{planes}, kept \u00b7 about {z_planes}\u00d7 the size"
+        if not cut:
+            return f"{planes}, max projection"
+        return f"{planes}, max projection of {len(kept)} ({how})"
+    if not cut:
+        return f"{planes}, kept \u00b7 about {z_planes}\u00d7 the size"
+    if n_picked > 0 and stride > 1:
+        head = f"{planes}, {n_picked} picked, every {stride}{_ordinal_suffix(stride)} kept ({len(kept)})"
+    elif n_picked > 0:
+        head = f"{planes}, {n_picked} picked, kept"
+    else:
+        head = f"{planes}, every {stride}{_ordinal_suffix(stride)} kept ({len(kept)})"
+    tail = f"{head} \u00b7 about {len(kept)}\u00d7 the size"
+    if step_um is not None:
+        return f"{tail} \u00b7 planes {_step_text(step_um)} apart"
+    return f"{tail} \u00b7 {step_reason or 'Z step not recorded in the source'}"
+
+
+def plan_z_phrase(plan, *, shallowest: int = 0) -> str:
+    """The readout tail of a conversion plan, from the Z fields all three converters' plans carry.
+
+    ``z_planes``, ``z_import``, ``z_kept`` (original indices, ``None`` for every plane), ``z_plane_stride``,
+    ``z_picked`` and ``z_acquired_step_um``. The effective step is worked out here, at the one place the
+    readout is made, so a plan cannot state a step its kept planes do not have.
+    """
+    kept = plan.z_kept
+    cut = kept is not None and 0 < len(kept) < plan.z_planes
+    step, words = z_cut_step(plan.z_acquired_step_um, kept) if cut else (None, None)
+    return z_cost_phrase(plan.z_planes, plan.z_import, shallowest=shallowest, kept=kept,
+                         stride=plan.z_plane_stride, n_picked=plan.z_picked, step_um=step, step_reason=words)
 
 
 def encode_stack(stack: np.ndarray, *, z_step_um: float | None = None,

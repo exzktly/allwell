@@ -10602,9 +10602,19 @@ the page does for every other value that follows the file. Convert CZI's scan ke
 as projected (`CziImportPage._scan_key_now`), because a split set whose files differ in depth is refused when kept
 and joined when projected: choosing between the two reads the files again, and the refusal's own sentence names the
 control ("…or set Z stacks to Max projection only."). The readout states the cost before Convert is pressed:
-`ConversionPlan.z_planes` and `z_import` (resolved) feed `explode_common.z_cost_phrase`, which ends each plan's
-summary with `11 Z-planes, kept · about 11× the size` or `11 Z-planes, max projection` (`3 to 5 Z-planes, …` when
-OME positions or the files of a CZI set differ in depth; a CZI set is read over every file, not the first), and says nothing when no file holds a stack. The choice reaches a job through
+`ConversionPlan.z_planes`, `z_import` (resolved), `z_kept` (the original indices the stride and pick keep, `None` for
+every plane), `z_plane_stride`, `z_picked` and `z_acquired_step_um` feed `explode_common.plan_z_phrase` and
+`z_cost_phrase`, which end each plan's summary with `11 Z-planes, kept · about 11× the size` or `11 Z-planes, max
+projection` (`3 to 5 Z-planes, …` when OME positions or the files of a CZI set differ in depth; a CZI set is read over
+every file, not the first), and say nothing when no file holds a stack. A cut states both counts and the spacing it
+leaves: `11 Z-planes, every 2nd kept (6) · about 6× the size · planes 1 µm apart`, `11 Z-planes, 4 picked, kept ·
+about 4× the size · …`, `11 Z-planes, max projection of 6 (every 2nd)`. The step is `effective_z_step` of the
+source's own spacing (`Nd2Layout.z_step_um`, `OmeLayout.z_step_um`, each `CziLayout.z_step_um`) and the kept indices;
+a source that states none says `Z step not recorded in the source`, and a pick whose planes are not evenly spaced says
+why there is no single step. A CZI channel holding one plane that a cut leaves whole is named in the same sentence
+(`ConversionPlan.z_flat_channels`). A plane pick that some images of an OME file lack names every such image
+(`ome_explode.check_planes`). The CZI metadata readout adds `Z 0.5 µm` or `Z step unknown` to the source's pixel size,
+and the converted folder's record states its step through `dataset_z`. The choice reaches a job through
 `ConversionParams.z_import`, which `asdict` carries into the job spec; `services/job_recipes.DROPPED` does not list
 it, so a saved recipe keeps it.
 
@@ -20981,12 +20991,12 @@ wells on it are exactly the wells being written, so a second plate map would be
 a copy of this one. It is locked (`setEnabled(False)`) for the run's duration —
 a click would edit the very order being converted — and each well fills as a
 dial. `explode_ome_tiff` takes a `well_progress_fn(well, done, total)` beside
-its run-wide `progress_fn`, ticking once per plane written with that well's own
+its run-wide `progress_fn`, ticking once per image written (a stack counts once) with that well's own
 share. The run-wide count is reported while the converter still holds the lock it
 counts planes under, in all three converters, so the counts arrive in order and the
 last is the total: reported after the lock, two wells' threads could deliver 3 and
 4 before 2, and the page — which keeps the last count and re-shows it when the run
-ends — read `2 of 4 image(s)` at the end of a run that wrote four
+ends — read `2 of 4 images` at the end of a run that wrote four
 (`tests/test_converter_progress_order.py`). The per-well ticks stay outside the lock,
 since each names its own well. The denominator is `explode_common.publishing_total` — the well's FOVs ×
 timepoints × channels **plus one**, and that last step is reported only after

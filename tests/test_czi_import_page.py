@@ -272,7 +272,7 @@ def test_the_plate_still_shows_the_finished_run_after_it_ends(controller,
     # worker's plane count is reported as text beside it, because two units on
     # one bar is what "2 / 4" at the end of a finished run looked like.
     assert dashboard._bar.value() == dashboard._bar.maximum() == 2
-    assert dashboard._status.text() == "4 of 4 image(s)"
+    assert dashboard._status.text() == "4 of 4 images"
 
 
 def test_a_changed_mapping_does_reset_the_plate(controller, tmp_path):

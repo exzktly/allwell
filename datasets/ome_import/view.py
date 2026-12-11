@@ -777,6 +777,9 @@ class OmeImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             return
         self._progress.setRange(0, total)
         self._progress.setValue(done)
+        # Spelled out, not Qt's `%v`, which does not group digits: the count of images written reads the same
+        # on all three converters' pages.
+        self._progress.setFormat(f"{done:,} of {total:,} images")
 
     def set_running(self, running: bool) -> None:
         self._running = bool(running)

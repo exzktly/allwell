@@ -1065,6 +1065,32 @@ def z_rescale_notice(ctx) -> dict | None:
             "action": "gating" if gates else "qc", "label": "Check them" if gates else "Open QC"}
 
 
+def z_mixed_wells(ctx) -> tuple[str, ...]:
+    """The loaded wells an earlier version measured at page 0 of a stack, when other loaded wells were not (R15).
+
+    One list for the notice's count and for what ``Show wells`` selects, so the sentence and the selection cannot differ.
+    """
+    from review.domain.z_view import mixed_wells
+
+    dataset = ctx.state.dataset
+    z = (dataset.pipeline_info or {}).get("z")
+    return mixed_wells(z if isinstance(z, dict) else None, dict(getattr(dataset, "well_paths", None) or {}))
+
+
+def z_mixed_notice(ctx) -> dict | None:
+    """The next step that says some wells were measured by an earlier version at plane 1 and the rest another way, or ``None``."""
+    from review.domain.z_view import mixed_sentence, rest_handling_words
+
+    old = z_mixed_wells(ctx)
+    if not old:
+        return None
+    dataset = ctx.state.dataset
+    total = len(dataset.well_paths)
+    return {"severity": "warn", "lead": "Wells measured two ways.",
+            "text": mixed_sentence(len(old), total, rest_handling_words(dataset.pipeline_info["z"])),
+            "action": "show_wells", "label": "Show wells"}
+
+
 def next_step(ctx) -> dict:
     """The one contextual action, chosen by what most needs doing.
 
@@ -1128,6 +1154,9 @@ def next_step(ctx) -> dict:
     rescaled = z_rescale_notice(ctx)
     if rescaled is not None:
         return rescaled
+    mixed = z_mixed_notice(ctx)
+    if mixed is not None:
+        return mixed
 
     work = {row["key"]: row["count"] for row in your_work(ctx)}
     # **Both rungs ask what the plate has, not which tab it was typed on.**

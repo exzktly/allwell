@@ -72,7 +72,7 @@ def test_a_best_focus_field_with_no_record_says_so_and_never_names_a_plane():
 
 def test_a_well_kept_from_an_earlier_version_reads_plane_1():
     block = {**MAX_BLOCK, "page0_wells": ["B02"]}
-    assert chip_text(ZView.MEASURED, z_block=block, field_record=None, well="B02") == "As measured · plane 1 of 11"
+    assert chip_text(ZView.MEASURED, z_block=block, field_record=None, well="B02") == "Plane 1 of 11 · measured by an earlier version"
     assert chip_text(ZView.MEASURED, z_block=block, field_record=None, well="A01") == "As measured · max of 11 planes"
 
 

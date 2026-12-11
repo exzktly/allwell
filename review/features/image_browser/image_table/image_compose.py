@@ -52,9 +52,63 @@ from review.features.image_browser.image_table._colour_key import ColourKey, met
 logger = logging.getLogger(__name__)
 
 
+def pinned_plane_token(ctx):
+    """The ``fixed_vals["plane"]`` token the grid is drawn at: the snapshot Generate took (``ImageTableState.drawn_plane``),
+    or, before any Generate, the chip's own value. ``None`` when no plane was ever set.
+
+    It is part of what identifies the pixels a cell shows, so a cache of one cell's frame is keyed on it, and it is the
+    snapshot rather than the chip because the chip is written when it is moved and Generate may not have run since."""
+    table = getattr(getattr(ctx, "state", None), "image_table", None)
+    drawn = getattr(table, "drawn_plane", None)
+    return drawn if drawn is not None else (getattr(table, "fixed_vals", None) or {}).get("plane")
+
+
+def snapshot_drawn_plane(ctx) -> None:
+    """Record the Plane chip's value as the plane the grid about to be drawn is drawn at (see :func:`pinned_plane_token`)."""
+    table = ctx.state.image_table
+    table.drawn_plane = (table.fixed_vals or {}).get("plane") or "measured"
+
+
+def pinned_z_view(ctx):
+    """The :class:`~review.domain.z_view.ZView` the grid is drawn at (``ZView.MEASURED`` when the Plane chip holds none).
+
+    The table's own plane, held with its layout (not the session-only ``z_view`` the three single-frame viewers share), and
+    read from the snapshot Generate took (:func:`pinned_plane_token`). On a dataset of 2-D images a stored plane pins
+    nothing: it stays in the saved layout and the table shows what it always showed.
+    """
+    from review.data.dataset_dims import dataset_has_stacks
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.state import plane_view
+
+    held = pinned_plane_token(ctx)
+    if not held or held == "measured":
+        return ZView.MEASURED
+    view = plane_view(held)
+    return view if view.kind != "measured" and dataset_has_stacks(ctx) else ZView.MEASURED
+
+
+def plane_clamp_clause(ctx) -> str:
+    """`` Plane 4 is not in this stack (3 planes). Using 3.`` while the grid is drawn at the plane a restore clamped to
+    (the restore's own status line does not outlive the load that follows it), else ``""``."""
+    clamp = getattr(getattr(getattr(ctx, "state", None), "image_table", None), "plane_clamp", None)
+    return f" {clamp[1]}" if clamp and clamp[0] == pinned_plane_token(ctx) else ""
+
+
+def measured_mfi_suffix(ctx, suffix: str) -> str:
+    """The hover readout's MFI suffix, led with ``measured:`` while the table is pinned to a plane or projection: the cell's
+    value belongs to the image the run measured, not to the plane the pixel beside it was read from."""
+    if not suffix or pinned_z_view(ctx).kind == "measured":
+        return suffix
+    from review.features.image_browser.review_image.controller import MEASURED_PREFIX
+
+    return f"  {MEASURED_PREFIX}{suffix.lstrip()}"
+
+
 def _load_array(ctx, cache: dict, well: str, chan_upper: str, tp: str, fov: str,
                 *, use_tophat: bool = False):
     """:func:`data.frame_load.load_frame_array`, bound to this render pass.
+
+    The frame is read at the table's pinned plane (:func:`pinned_z_view`), stated explicitly at this one call.
 
     The pass-scoped ``scan_misses`` / ``raw_fallbacks`` / ``partial_scans`` sets
     live on the Image Table's own state slice, which the data layer must not
@@ -65,7 +119,8 @@ def _load_array(ctx, cache: dict, well: str, chan_upper: str, tp: str, fov: str,
                            use_tophat=use_tophat,
                            raw_fallbacks=_raw_fallbacks(ctx),
                            scan_misses=_scan_misses(ctx),
-                           partial_scans=_partial_scans(ctx))
+                           partial_scans=_partial_scans(ctx),
+                           z_view=pinned_z_view(ctx))
     if is_nanowell_frame(chan_upper):
         frame = nanowell_frame_of(cache, well, chan_upper, tp)
         if frame is not None and (frame.note or frame.missing):
@@ -329,8 +384,12 @@ def _compose_image_table_rgb(
     label_colors: bool = False,
     undefined_mask=None,
     blank_rgb=None,
+    look_only: bool = False,
 ) -> np.ndarray | None:
     """Render the cell's display state to a uint8 RGB array.
+
+    ``look_only`` is set when the cell is drawn on a plane or a projection the run did not measure: the outlines belong
+    to the measured image, so they are dashed (the Segmentation page's own mask, ``look_only_dash_mask``).
 
     Single source of truth for the image-table cell pixel content,
     consumed by both the live thumbnail path (which wraps the RGB
@@ -410,6 +469,9 @@ def _compose_image_table_rgb(
                 (center != padded[1:-1, :-2]) |
                 (center != padded[1:-1, 2:])
             )
+            if look_only:
+                from review.features.image_browser.review_image.renderer import look_only_dash_mask
+                boundary = boundary & look_only_dash_mask(*boundary.shape)
             rgb[boundary] = [255, 255, 255]
 
     return rgb
@@ -970,6 +1032,7 @@ def cell_display_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray | N
         show_boundaries=show_boundaries,
         log_scale=_row_log_scale(ctx, r, chan_token),
         label_colors=_row_label_colors(ctx, r, chan_token),
+        look_only=pinned_z_view(ctx).kind != "measured",
     )
 
 
@@ -1559,13 +1622,13 @@ def cell_identity_label(ctx, cell, overlay_chans=None) -> str:
 
 def cell_z_token(ctx, cell, view=None) -> str:
     """The Z token an image's identity label ends with (``Z:max``, ``Z:6/11``), for the view the cell was drawn with
-    (*view*; the measured image until the table holds a plane of its own). ``""`` for a dataset with no Z handling, so an
+    (*view*; by default the table's pinned plane, :func:`pinned_z_view`). ``""`` for a dataset with no Z handling, so an
     unmarked image only ever means no stack, and for a nanowell frame (a picture of the whole well, not of a plane).
     A cell that carries its own ``z_token`` is labelled with that, which is how a view other than the measured one
     reaches the label."""
     from core.safe import swallowed
     from review.data.frame_load import base_channel, field_record, phase_channel
-    from review.domain.z_view import ZView, label_token
+    from review.domain.z_view import label_token
 
     if is_nanowell_frame(cell.get("chan")):
         return ""
@@ -1578,7 +1641,7 @@ def cell_z_token(ctx, cell, view=None) -> str:
     record = (field_record(ctx, well, cell.get("fov"), cell.get("tp"))
               if block.get("handling") in ("best_focus", "max", "mean") else None)
     try:
-        return label_token(view or ZView.MEASURED, z_block=block, field_record=record, well=well, phase=phase)
+        return label_token(view or pinned_z_view(ctx), z_block=block, field_record=record, well=well, phase=phase)
     except ValueError:
         swallowed()          # a malformed z block: the frame itself refuses to decode, so the label says nothing
         return ""

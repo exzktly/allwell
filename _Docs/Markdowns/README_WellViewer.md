@@ -1336,6 +1336,12 @@ earlier version; the rest on max projection. To re-measure them, run again with 
 wells on the plate. An image from one of them is labelled `Plane 1 of 11 · measured by an earlier version`. To measure them on the
 same setting as the rest, run again with *If a well already has output* set to *Redo it*.
 
+**Where a plot says what it was measured on.** For a dataset measured from Z-stacks, the Plotting band shows one line under its
+controls on every plot page, for example `Measured on: max projection (11 planes)`, `Measured on: best-focus plane of each field (11
+planes)` or `Measured on: plane 6 of 11`, the same handling Home's Pipeline info lists under *Measured on*. The note saved with a plot
+(Saved Plots, and Batch Export's records) carries the same line, so a plot you restore later still says what it was measured on when you
+saved it. Nothing is written on the figure itself, so an exported image is unchanged. A dataset without stacks shows no line.
+
 These rules hold for a run on a remote computer too: when its results are fetched, your thresholds, drawn gates and the
 earlier setting are kept, and only automatic values measured on another setting are replaced by the host's estimates.
 

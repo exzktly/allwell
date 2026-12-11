@@ -448,6 +448,43 @@ def rest_handling_words(z_block: dict | None) -> str:
     return setting_words(z_setting(block=z_block or {})).lower()
 
 
+def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=None) -> str:
+    """``Measured on: max projection (11 planes)`` — what a plot says about the Z handling of the data it draws; ``""`` for a
+    2-D dataset, a legacy one and any whose handling is not recorded (nothing is said rather than a guess).
+
+    The words are Pipeline info's ``Measured on`` row (:func:`pipeline_info_z_rows`, lower-cased for the middle of a
+    sentence), so the two surfaces cannot name a handling differently; the count of planes follows in brackets:
+    ``(11 planes)`` for every plane, ``(planes 3, 5, 7 of 11)`` for a subset, ``plane 6 of 11`` for one plane, and
+    ``best-focus plane of each field (11 planes)`` for a best-focus run. A value that already carries its own bracket
+    (``max projection at import (11 planes)``, ``Plane 1 (earlier version)``) gets no second one. Every surface that states
+    it (the Plotting band, the note saved with a plot) calls this one function, so a clause appended to the sentence
+    appears on all of them at once.
+    """
+    block = z_block if isinstance(z_block, dict) else {}
+    rows = dict(pipeline_info_z_rows(block, acquisition, wells=wells))
+    value = rows.get("Measured on")
+    if not value:
+        return ""
+    words = str(value)
+    words = words[0].lower() + words[1:]
+    handling = block.get("handling")
+    total = rows.get("Z planes")
+    used = rows.get("Planes used")
+    if "(" in words:
+        pass
+    elif handling == "plane" and total:
+        words = f"{words} of {int(total)}"
+    elif handling == "best_focus":
+        words += " of each field"
+        if total:
+            words += f" ({int(total)} planes)"
+    elif used and not str(used).startswith("all") and handling in ("max", "mean"):
+        words += f" (planes {used})"
+    elif total:
+        words += f" ({int(total)} planes)"
+    return f"Measured on: {words}"
+
+
 # ── Home ▸ Pipeline info: the Z rows ──────────────────────────────────────────────────────────────────────────────
 #: What the Pipeline info row ``Nanowells located on`` says when the grid record carries the phase best-focus rule.
 LOCATED_ON_WORDS = "each tile's best-focus phase plane"

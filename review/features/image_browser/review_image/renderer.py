@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html as _html
 import logging
+from dataclasses import dataclass
 
 from ui import theme
 from util.fov import sort_key as fov_sort_key
@@ -19,7 +20,8 @@ from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.domain.z_view import (
-    EDIT_LOOK_ONLY, STAGE_NAMES, THRESHOLD_LOOK_ONLY, is_look_only,
+    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, ZView, is_look_only, is_measured_plane, ragged_text,
+    resolve,
 )
 # collect.py is the (Qt-free) data half of this feature and never imports the
 # renderer, so these resolve at module scope — no deferred cycle-break needed.
@@ -35,6 +37,7 @@ from review.features.image_browser.review_image.collect import (
     review_norm_fov,
     review_resolve_image_refs,
 )
+from review.features.image_browser.review_image.worker import request_decode
 
 _logger = logging.getLogger("review")
 
@@ -307,10 +310,11 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
 
     widgets = ctx.widgets
     state = ctx.state
-    # First, so every early return below leaves the stepper right for the shown view. The cell tools are left as they
-    # were until a frame is drawn: whether they can act depends on the frame's label map, which an early return never
-    # reads.
+    # First, so every early return below leaves the stepper and the cell tools right for the shown view: greyed with their
+    # reason while it is a plane or a projection, and put back when it is not. Whether a tool can act on a *measured* frame
+    # depends on that frame's label map, which an early return never reads; a drawn frame sets that itself.
     apply_threshold_look_only(ctx)
+    sync_cell_tools_to_view(ctx)
     well = state.preview.selected_well
     status = widgets.get_or_none("_review_image_status")
     if well is None:
@@ -360,6 +364,20 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
             status.setText("Could not render review image (numpy unavailable).")
         return
 
+    try:
+        zf = z_frame(ctx, well=well, fov_raw=fov_raw, tp_raw=tp_raw, fluor_ref=fluor_ref)
+    except (ValueError, NotImplementedError) as exc:
+        # A ``z`` block the decode door refuses (a whole-volume run, a plane run with no plane): the frame is not drawn,
+        # and the sentence says why, as the chip does not guess a plane either.
+        if status is not None:
+            status.setText(f"Could not render review image ({exc})")
+        _hide_z_chip(ctx)
+        return
+    sync_z_bar(ctx, zf)
+    update_z_chip(ctx, zf, well=well, fov_raw=fov_raw, tp_raw=tp_raw)
+    if zf.placeholder:
+        _draw_z_placeholder(ctx, status, zf.placeholder)
+        return
     # The "flatfield" stage and "raw" stage resolve the SAME raw file ref, so
     # the source mode must be part of the cache key or they would collide.
     image_source = state.review_image.image_source
@@ -367,6 +385,8 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         getattr(fluor_ref, "full_path_str", id(fluor_ref)),
         getattr(mask_ref, "full_path_str", id(mask_ref)),
         image_source,
+        # Which plane of a stack, or which reduction of its planes: two planes of one field are two frames.
+        zf.read,
         # The saved mask corrections (``review.data.mask_source``): saving one changes the file, so the decoded
         # outline below is read again.
         mask_signature(ctx, well),
@@ -377,12 +397,16 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         center = cached["center"]
         boundary = cached["boundary"]
     else:
-        fluor_raw = state.images.array(fluor_ref, greyscale=True)
-        mask_raw = (_np.zeros(_np.shape(fluor_raw)[:2], dtype=_np.int32) if no_mask and fluor_raw is not None
-                    else state.images.array(mask_ref, greyscale=True) if not no_mask else None)
+        fluor_raw, why = _decode_frame(ctx, fluor_ref, zf.read)
+        mask_raw = None
+        if fluor_raw is not None:
+            if no_mask:
+                mask_raw = _np.zeros(_np.shape(fluor_raw)[:2], dtype=_np.int32)
+            else:
+                mask_raw, why = _decode_frame(ctx, mask_ref, None)
         if fluor_raw is None or mask_raw is None:
             if status is not None:
-                status.setText("Could not render review image (image decode failed).")
+                status.setText(f"Could not render review image ({why}).")
             return
         fluor_arr = _np.asarray(fluor_raw, dtype=_np.float32)
         # Flat-field validation view: apply ONLY the selected flat-field to the
@@ -473,12 +497,16 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         fluor_arr, center, include_by_nid,
         fit_lut=False, preserve_view=preserve_view, boundary=boundary,
         above_by_nid=above_by_nid, exclusion_reasons=reasons_by_nid,
-        size_classes=size_classes,
+        size_classes=size_classes, unmeasured=zf.unmeasured,
     )
     apply_look_only(ctx, has_label_map=not no_mask)
     if no_mask:
         _draw_without_label_map(ctx, status, well, fov_raw, tp_raw)
 
+
+#: The status line under a plane the run did not measure: the image is the file's, and no cell belongs to it.
+UNMEASURED_PLANE_STATUS = ("Showing channel {channel}. The run did not measure this plane, so no cells are outlined; "
+                           "switch Show to As measured to see the measured cells.")
 
 #: Why a frame has no outlines and the cell tools are off. ``{overlays}`` is the sentence about nanowell overlays.
 NO_LABEL_MAP_NANOWELL = ("No label map: this nanowell run records cells as points, not outlines.{overlays} "
@@ -492,11 +520,15 @@ OVERLAYS_NOT_IN_BUILD = " Nanowell overlays are not in this build."
 NO_LABEL_MAP_REASON = "This frame has no label map, so there are no outlined cells to act on."
 
 
+#: The registered names of the buttons that act on outlined cells.
+CELL_TOOLS = ("_review_image_delete_btn", "_review_image_crop_btn", "_review_image_edit_btn")
+
+
 def set_cell_editing(ctx, enabled: bool, why: str | None = None) -> None:
     """Enable or disable Delete cell, Crop cells and Edit ▾ — they act on outlined cells, and a frame with no
     label map has none. A disabled one says why in its tooltip: *why*, or the no-label-map reason."""
     why = why or NO_LABEL_MAP_REASON
-    for name in ("_review_image_delete_btn", "_review_image_crop_btn", "_review_image_edit_btn"):
+    for name in CELL_TOOLS:
         btn = ctx.widgets.get_or_none(name)
         if btn is None:
             continue
@@ -572,6 +604,264 @@ def stage_word(ctx) -> str | None:
     """The Stage's name when it is not the default, for the chip (``Raw``); ``None`` on the default (Corrected)."""
     source = str(ctx.state.review_image.image_source)
     return None if source == "corrected" else STAGE_NAMES.get(source)
+
+
+def sync_cell_tools_to_view(ctx) -> None:
+    """Grey the cell tools, with the reason, while the view is a plane or a projection; put them back when it is not.
+
+    For a refresh that returns before it has read a frame's label map (no well, no image, a decode that failed): whether the
+    tools can act on a *measured* frame is then unknown, so they are left as the last frame left them, except that a tool this
+    function greyed for a look-only view is not left saying so once the view is the measured one."""
+    if is_look_only(ctx.state.image_view.z_view):
+        set_cell_editing(ctx, False, EDIT_LOOK_ONLY)
+        return
+    for name in CELL_TOOLS:
+        btn = ctx.widgets.get_or_none(name)
+        if btn is not None and not btn.isEnabled() and btn.toolTip() == EDIT_LOOK_ONLY:
+            set_cell_editing(ctx, True)
+            return
+
+
+# ── the Z bar's side of the page: which plane is read, what the bar and the chip say, what a step does ───────────────
+
+@dataclass(frozen=True)
+class ZFrame:
+    """What the shown frame's Z handling comes to, for one refresh."""
+
+    #: What the decode door is asked for: ``None`` is page 0 (a 2-D dataset, and a dataset from before the Z work).
+    read: ZRead | None
+    #: The planes of the raw member the bar steps through, ``0`` when the field has no raw member here.
+    depth: int
+    #: The plane a ``plane`` or ``best_focus`` run measured this field on (0-based), ``None`` for a projection run.
+    measured_index: int | None
+    #: The field's quality record (``None`` when the run recorded none), for the chip.
+    record: dict | None
+    phase: bool
+    #: Whether the dataset's images are stacks, so the bar and the chip are on the page at all.
+    stacks: bool
+    #: A sentence drawn in the image's place when the frame cannot be shown (``""`` when it can).
+    placeholder: str = ""
+    #: Whether the shown plane is one the run did not measure (a plane view the run's range or stride left out): drawn with
+    #: no outlines at all, because they belong to the measured planes.
+    unmeasured: bool = False
+    #: The acquisition's number of each of the file's ``depth`` pages, and the acquired stack's plane count, for a file holding
+    #: only some of the acquired planes; ``None`` when the file's own numbering is the acquisition's.
+    numbers: tuple[int, ...] | None = None
+    total: int | None = None
+
+
+def _has_stacks(ctx) -> bool:
+    """Whether the dataset holds stacks, asked once per dataset (``ReviewImageState.has_stacks``)."""
+    ri = ctx.state.review_image
+    if ri.has_stacks is None:
+        from review.data.dataset_dims import dataset_has_stacks
+
+        ri.has_stacks = bool(dataset_has_stacks(ctx))
+    return ri.has_stacks
+
+
+def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFrame:
+    """Resolve the Z handling of the shown field: the read the door is given, the depth the bar steps through, and what stands
+    in the image's place when the view cannot be shown.
+
+    A dataset of 2-D images is the plain frame (``read`` ``None``, no bar, no chip), so it reads and draws as it always did.
+    Raises ``ValueError`` / ``NotImplementedError`` for a ``z`` block the door refuses (``review.domain.z_view.resolve``)."""
+    from review.core.ui_helpers import norm_timepoint
+    from review.core.z_bar_view import NEEDS_IN_FOLDER
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+    from review.data.image_resolver import resolve_ref_by_fov_tp
+    from pipeline.zstack import plane_number
+
+    state = ctx.state
+    if not _has_stacks(ctx):
+        return ZFrame(None, 0, None, None, False, False)
+    view = state.image_view.z_view
+    info = state.dataset.pipeline_info or {}
+    z_block = info.get("z") or {"handling": None}
+    chan = str(state.channel.active_image_channel or "").strip().lower()
+    phase = chan == frame_load.phase_channel(info)
+    # The planes are the raw member's, whatever Stage is chosen: the saved corrected image is one measured plane.
+    raw_ref = resolve_ref_by_fov_tp(state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
+                                    norm_timepoint=lambda t: norm_timepoint(ctx, t))
+    depth = ImageRepository.page_count(raw_ref) if raw_ref is not None else 0
+    handling = z_block.get("handling")
+    record = frame_load.field_record(ctx, well, fov_raw, tp_raw) if handling else None
+    measured = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=phase, well=well)
+    measured_index = measured.plane_index if handling and measured is not None and measured.kind == "plane" else None
+    read = frame_load.read_for_field(ctx, view, well, chan, tp_raw, fov_raw)
+    placeholder = ""
+    if read is False:
+        # A best-focus field with no recorded plane: page 0 would be a plane the run did not measure. Only the raw member
+        # needs the plane; the saved corrected image is the measured one.
+        read = None
+        if fluor_ref is not None and ImageRepository.page_count(fluor_ref) > 1:
+            placeholder = NO_FOCUS_RECORD
+    elif is_look_only(view):
+        if raw_ref is None:
+            placeholder = NEEDS_IN_FOLDER
+        elif view.kind == "plane" and view.plane_index >= depth:
+            placeholder = ragged_text(plane_number(view.plane_index), chan.upper(), depth)
+    unmeasured = (not placeholder and depth > 0 and view.kind == "plane"
+                  and not is_measured_plane(view.plane_index, z_block, field_record=record, well=well))
+    from review.data.dataset_dims import source_numbering
+
+    numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
+    return ZFrame(read, depth, measured_index, record, phase, True, placeholder, unmeasured, numbers, total)
+
+
+def sync_z_bar(ctx, zf: ZFrame) -> None:
+    """Put the Z bar in the state the shown field allows: gone for a dataset of 2-D images, disabled with the reason where the
+    field has one plane or the dataset's ``in/`` folder is not there, and otherwise holding the field's depth."""
+    from review.core.z_bar_view import NEEDS_IN_FOLDER, ONE_PLANE
+
+    bar = ctx.widgets.get_or_none("_review_image_z_bar")
+    if bar is None:
+        return
+    bar.setVisible(zf.stacks)
+    if zf.stacks:
+        if zf.depth == 0:
+            bar.set_unavailable(NEEDS_IN_FOLDER)
+        elif zf.depth == 1:
+            bar.set_unavailable(ONE_PLANE)
+        else:
+            bar.set_planes(zf.depth, measured_index=zf.measured_index, numbers=zf.numbers, total=zf.total)
+    sync_phone_show(ctx)
+
+
+def sync_phone_show(ctx) -> None:
+    """The phone's *Show* item follows the bar (``review.core.z_bar_view.sync_phone_show``): offered only on a phone and only
+    for a dataset that holds stacks, and disabled with the bar's own reason where the bar is unavailable."""
+    from review.core.z_bar_view import sync_phone_show as sync
+
+    sync(ctx.widgets.get_or_none("_review_image_phone_show"), ctx.widgets.get_or_none("_review_image_z_bar"))
+
+
+def update_z_chip(ctx, zf: ZFrame, *, well: str, fov_raw: str, tp_raw: str) -> None:
+    """Say on the image's corner chip what is shown against what the run measured (hidden for a dataset of 2-D images)."""
+    from review.core.z_bar_view import update_chip
+
+    chip = ctx.widgets.get_or_none("_review_image_z_chip")
+    if chip is None:
+        return
+    update_chip(chip, ctx, zf.record, stage=stage_word(ctx), well=well, phase=zf.phase, numbers=zf.numbers,
+                source_total=zf.total, depth=zf.depth)
+    place_z_chip(chip)
+
+
+def place_z_chip(chip) -> None:
+    """The chip sits over the image's top-left corner, above the image and out of the mouse's way."""
+    chip.adjustSize()
+    chip.move(theme.Spacing.sm, theme.Spacing.sm)
+    chip.raise_()
+
+
+def _hide_z_chip(ctx) -> None:
+    chip = ctx.widgets.get_or_none("_review_image_z_chip")
+    if chip is not None:
+        chip.hide()
+
+
+def _draw_z_placeholder(ctx, status, text: str) -> None:
+    """Draw *text* in the image's place: a frame that cannot be shown is not replaced by another plane's. The cell tools act
+    on nothing, so they are greyed (with the view's reason while it is a plane or a projection, otherwise this one)."""
+    rt = ctx.runtime.review_image
+    ri = ctx.state.review_image
+    rt.base_rgb = None
+    ri.base_pil = None
+    ri.last_fluor_arr = None
+    label = rt.label
+    if label is not None:
+        label.setPixmap(QPixmap())
+        label.setText(text)
+        label._raw_arr = label._mask_arr = None
+        if rt.canvas is not None:
+            label.resize(rt.canvas.viewport().size())
+    if status is not None:
+        status.setText(text)
+    if is_look_only(ctx.state.image_view.z_view):
+        set_cell_editing(ctx, False, EDIT_LOOK_ONLY)
+    else:
+        set_cell_editing(ctx, False, text)
+
+
+def _why_undecodable(ctx, ref, z) -> str:
+    """The sentence for a member the decode door answered with ``None``: the missing codec by name, else the file by name."""
+    from pipeline.tiff_codecs import MissingCodecError
+    from review.data.image_repository import ImageRepository
+    from review.data.zip_members import ZReadError
+
+    name = getattr(ref, "name", None) or "the image"
+    try:
+        # A Z read makes the door say a missing codec instead of answering ``None``: ask for page 0 that way, uncached.
+        ImageRepository.array(ref, greyscale=True, z=z or ZRead("plane", 0), cache=False)
+    except (ZReadError, MissingCodecError) as exc:
+        return str(exc)
+    except Exception as exc:                       # reported on the frame, not swallowed
+        return f"{name} could not be read: {exc}"
+    return f"{name} could not be decoded: the file may be corrupt or truncated"
+
+
+def _decode_frame(ctx, ref, z) -> tuple:
+    """``(array, "")`` for *ref* read at *z*, or ``(None, sentence)`` saying why it could not be: the door's swallowed
+    failure (a corrupt file) and the ones it raises (a missing codec, a plane the member does not have) all reach the
+    frame's status line."""
+    from pipeline.tiff_codecs import MissingCodecError
+    from review.data.zip_members import ZReadError
+
+    try:
+        # A page-0 read passes no ``z``, as every read here did before the Z work.
+        arr = ctx.state.images.array(ref, greyscale=True) if z is None else ctx.state.images.array(ref, greyscale=True, z=z)
+    except (ZReadError, MissingCodecError) as exc:
+        return None, str(exc)
+    if arr is None:
+        return None, _why_undecodable(ctx, ref, z)
+    return arr, ""
+
+
+def _shown_field(ctx) -> tuple | None:
+    """``(well, fov_raw, tp_raw)`` of the frame on the canvas, read from the pickers without driving them, or ``None``."""
+    well = ctx.state.preview.selected_well
+    fov_menu = ctx.widgets.get_or_none("_review_image_fov_menu")
+    tp_menu = ctx.widgets.get_or_none("_review_image_tp_menu")
+    if well is None or fov_menu is None or tp_menu is None:
+        return None
+    fov_raw, tp_raw = str(fov_menu.currentText() or "").strip(), str(tp_menu.currentText() or "").strip()
+    return (well, fov_raw, tp_raw) if fov_raw and tp_raw else None
+
+
+def on_z_view_changed(ctx, view) -> None:
+    """The shared Z view changed (a step on this page's bar, or another viewer's): couple Stage to Show, say what is shown on
+    the chip, bring the band's Stage control and the cell tools in line, and redraw.
+
+    A page that is not on screen is redrawn when it is next shown (``_activate_segmentation``). On screen, a plane that is
+    not in the decode cache is decoded off the UI thread with the planes beside it (``review_image.worker``) and the page is
+    redrawn when it lands; anything else is redrawn at once."""
+    couple_stage_to_z_view(ctx, view)
+    apply_threshold_look_only(ctx)
+    sync_cell_tools_to_view(ctx)
+    binder = ctx.widgets.get_or_none("_review_image_binder")
+    if binder is not None:
+        binder.refresh()
+    label = ctx.runtime.review_image.label
+    if label is None or not label.isVisible():
+        return
+    shown = _shown_field(ctx)
+    if shown is None:
+        refresh_review_image_ctx(ctx)
+        return
+    well, fov_raw, tp_raw = shown
+    fluor_ref, _mask_ref = review_resolve_image_refs(ctx, fov_raw=fov_raw, tp_raw=tp_raw)
+    try:
+        zf = z_frame(ctx, well=well, fov_raw=fov_raw, tp_raw=tp_raw, fluor_ref=fluor_ref)
+    except (ValueError, NotImplementedError):
+        refresh_review_image_ctx(ctx)                # the refresh says why the frame cannot be drawn
+        return
+    update_z_chip(ctx, zf, well=well, fov_raw=fov_raw, tp_raw=tp_raw)
+    if fluor_ref is None or zf.read is None or zf.placeholder:
+        refresh_review_image_ctx(ctx)
+        return
+    request_decode(ctx, fluor_ref, zf.read, zf.depth, redraw=refresh_review_image_ctx)
 
 
 def _draw_without_label_map(ctx, status, well, fov_raw, tp_raw) -> None:
@@ -707,7 +997,14 @@ def draw_review_image(
     above_by_nid: dict[int, bool] | None = None,
     exclusion_reasons: dict[int, tuple] | None = None,
     size_classes: tuple | None = None,
+    unmeasured: bool = False,
 ) -> None:
+    """Paint the frame and its outlines on the Review Image canvas.
+
+    *unmeasured* says the shown plane is one the run did not measure (``ZFrame.unmeasured``): the image is drawn with **no
+    outlines of any kind** (neither the solid ones of a measured frame nor the dashed ones of a look-only view, which would
+    suggest the plane was segmented), no focused-cell highlight and no legend, the label keeps no mask so that the hover
+    and a click find no cell, and the status line says why."""
     # A8 D4: ctx-native pixmap compositor. Typed view/colour state lives on
     # ``ctx.state.review_image`` / ``ctx.state.image_view``; the QLabel host +
     # decoded RGB buffer are the ``ctx.runtime.review_image`` scratch; the LUT
@@ -766,9 +1063,16 @@ def draw_review_image(
     binary_mask_mode = binary_wanted(ctx) and not threshold_unmeasured
     # A plane or a projection is a look at the image, not the one the outlines were measured on: they are dashed.
     dash = look_only_dash_mask(h, w) if is_look_only(state.image_view.z_view) else None
-    if dash is not None:
-        boundary = boundary & dash
-    sel_nid = _focused_nucleus_here(ctx)
+    if unmeasured:
+        # No outline of any kind: they belong to the measured planes. Everything below that paints one reads ``boundary``.
+        boundary = _np.zeros_like(boundary, dtype=bool)
+        exclusion_reasons = None
+        size_classes = None
+        sel_nid = None
+    else:
+        if dash is not None:
+            boundary = boundary & dash
+        sel_nid = _focused_nucleus_here(ctx)
 
     if binary_mask_mode:
         rgb = _np.zeros((h, w, 3), dtype=_np.uint8)
@@ -841,13 +1145,15 @@ def draw_review_image(
     render_review_image_display(ctx)
     label = ctx.runtime.review_image.label
     if label is not None:
-        label._mask_arr = center
+        label._mask_arr = None if unmeasured else center      # no mask: the hover and a click find no cell
         label._raw_arr = arr
     apply_review_image_cursor(ctx)
     suffix = f"  ·  highlighted nucleus {sel_nid}" if sel_nid is not None else ""
     status = ctx.widgets.get_or_none("_review_image_status")
     if status is not None:
-        if threshold_unmeasured:
+        if unmeasured:
+            text = UNMEASURED_PLANE_STATUS.format(channel=state.channel.active_image_channel.upper())
+        elif threshold_unmeasured:
             text = (
                 "Binary mask UNAVAILABLE: the per-cell threshold for "
                 f"{active_channel_label(ctx)} could not be evaluated for this "

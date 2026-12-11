@@ -73,23 +73,81 @@ SLIDER_GREYED_TIP = "Showing {show}. Step with \u2039 \u203a (keys , and .) to p
 
 
 def update_chip(chip, ctx, field_record: dict | None, *, stage: str | None = None, well: str | None = None,
-                phase: bool = False) -> None:
+                phase: bool = False, numbers: tuple[int, ...] | None = None, source_total: int | None = None,
+                depth: int | None = None) -> None:
     """Say on *chip* what the viewer shows against what the run measured, and hide it when there is nothing to say.
 
     The words are :func:`review.domain.z_view.chip_text` for the shared view (``ctx.state.image_view.z_view``), the
     dataset's ``z`` block and the shown field's quality record *field_record* (``None`` when the run recorded none).
     *stage* is the Stage's name when the viewer is not on its default (``Raw``). A dataset with no Z handling has no
-    chip, so a 2-D dataset draws nothing. *phase* says the shown channel is the phase channel. A block the decode door
+    chip, so a 2-D dataset draws nothing. *numbers*, *source_total* and *depth* are the frame's (``ZFrame``): the acquisition's
+    numbering of a cut file, and the shown channel's plane count, which a dataset from before the ``z`` block uses as its total. *phase* says the shown channel is the phase channel. A block the decode door
     refuses (a ``plane`` run with no ``plane_index``) gives no chip and a logged reason, as the frame gives none."""
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     try:
         text = chip_text(ctx.state.image_view.z_view, z_block=info.get("z"), field_record=field_record, stage=stage,
-                         well=well, phase=phase)
+                         well=well, phase=phase, numbers=numbers, source_total=source_total, depth=depth)
     except ValueError as exc:
         _logger.warning("Z chip not drawn: %s", exc)
         text = ""
     chip.setText(text)
     chip.setVisible(bool(text))
+
+
+def add_phone_show(ctx, band, bar: "ZBar", *, key: str):
+    """The Show choice in a page's Controls sheet, for a phone, where the bar has no room for it (§6.7).
+
+    The band has no item that is shown on a phone only, so the choice is a scope control whose form is declared here: hidden
+    at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
+    (so every rule of the bar applies once, to one control) and follows the shared view, whoever changed it. The item is
+    registered under *key*; the page runs :func:`sync_phone_show` when the bar's state changes, and the form's apply does."""
+    from widgets.labeled_combo import unlabelled
+
+    box = unlabelled("Show")
+    for text, _kind in SHOW_OPTIONS:
+        box.addItem(text)
+    item = band.add_scope("Show", box)
+    item.hide()
+    kinds = [kind for _text, kind in SHOW_OPTIONS]
+    bar_ref, item_ref, box_ref = weakref.ref(bar), weakref.ref(item), weakref.ref(box)
+
+    def chosen(index: int) -> None:
+        shown_bar = bar_ref()
+        if shown_bar is not None and shiboken6.isValid(shown_bar):
+            shown_bar.show_combo.setCurrentIndex(index)
+
+    box.currentIndexChanged.connect(chosen)
+
+    def follow(view) -> None:
+        shown = box_ref()
+        index = kinds.index(view.kind)
+        if shown is not None and shiboken6.isValid(shown) and shown.currentIndex() != index:
+            blocked = shown.blockSignals(True)
+            shown.setCurrentIndex(index)
+            shown.blockSignals(blocked)
+
+    def apply(phone: bool) -> None:
+        shown = item_ref()
+        if shown is not None and shiboken6.isValid(shown):
+            shown.setProperty("phoneForm", bool(phone))
+            sync_phone_show(shown, bar_ref())     # shown only on a phone and only for a dataset that holds stacks
+
+    ctx.widgets.register(key, item)
+    form_registry.register(item, apply)
+    follow(ctx.state.image_view.z_view)
+    ctx.state.image_view.add_z_view_listener(follow)
+    return item
+
+
+def sync_phone_show(item, bar) -> None:
+    """The phone's *Show* item follows the bar: offered only on a phone and only while the bar is shown (a dataset with
+    stacks), and disabled with the bar's own reason where the bar is unavailable."""
+    if item is None or bar is None or not shiboken6.isValid(item) or not shiboken6.isValid(bar):
+        return
+    item.setVisible(bool(item.property("phoneForm")) and not bar.isHidden())
+    reason = bar.unavailable_reason()
+    item.setEnabled(not reason)
+    item.setToolTip(reason)
 
 
 class ZBar(QWidget):
@@ -107,6 +165,8 @@ class ZBar(QWidget):
         self._committed = self._view
         self._pending: ZView | None = None
         self._count = 0
+        self._numbers: tuple[int, ...] | None = None    # the acquisition's number of each page, when the file holds a cut
+        self._total: int | None = None                  # the acquired stack's plane count, when it is not the file's
         self._pos = 0                                   # the slider's position, kept whatever Show says
         self._field: tuple | None = None                # what set_planes last saw, to tell a new field from a refresh
         self._loading = False
@@ -157,9 +217,15 @@ class ZBar(QWidget):
         """The view the bar shows now (a choice still waiting out the throttle included)."""
         return self._view
 
-    def set_planes(self, count: int, *, measured_index: int | None = None) -> None:
+    def set_planes(self, count: int, *, measured_index: int | None = None, numbers: tuple[int, ...] | None = None,
+                   total: int | None = None) -> None:
         """The shown channel holds *count* planes for this field; *measured_index* is the plane a ``plane`` or
         ``best_focus`` run measured it on (0-based), ``None`` for a projection run or a dataset from before the work.
+
+        *numbers* and *total* are the readout's numbering when the file holds only some of the acquired planes (a cut
+        dataset): the acquisition's own number of each of the *count* pages, and the acquired stack's plane count, so the
+        first page of a file holding source planes 3 to 9 of 11 reads ``3 / 11``. Without them the pages are numbered from 1
+        and the total is *count*.
 
         Under *As measured* the slider opens at the measured plane (plane 1 with none) whenever the field or the count
         changes, and otherwise keeps the position the user left it at. Under *One plane* the slider is the view's plane,
@@ -170,6 +236,8 @@ class ZBar(QWidget):
             # the host's next field is where the bar finds out.
             self._on_state_view(self._ctx.state.image_view.z_view)
         self._count = max(int(count), 0)
+        self._numbers = tuple(numbers) if numbers is not None and len(numbers) == self._count else None
+        self._total = int(total) if total and self._numbers is not None else None
         field = (self._count, measured_index)
         if self._view.kind == "plane":
             self._pos = self._view.plane_index
@@ -304,8 +372,10 @@ class ZBar(QWidget):
     def _refresh(self) -> None:
         count = self._count
         position = self._shown_position() if count else -1
-        text = f"{plane_number(position)} / {count}" if count else ""
-        self.scrubber.set_position(position, count, text, widest=f"{count} / {count}")
+        shown_total = self._total or count
+        number = self._numbers[position] if self._numbers is not None and count else plane_number(position) if count else 0
+        text = f"{number} / {shown_total}" if count else ""
+        self.scrubber.set_position(position, count, text, widest=f"{shown_total} / {shown_total}")
         on_plane = self._view.kind == "plane"
         label = self.show_combo.currentText()
         self.scrubber.set_slider_enabled(on_plane, SLIDER_GREYED_TIP.format(show=label))

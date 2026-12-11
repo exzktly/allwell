@@ -98,6 +98,26 @@ def _fraction(value: Any) -> float:
     return DEFAULT_FRACTION if accepted is None else accepted
 
 
+def recorded_cut_setting(info: dict[str, Any] | None) -> dict:
+    """The Z setting (``pipeline.zstack_record.z_setting``) the sidecar's recorded focus cut was typed for: the one the
+    run recorded beside it (``qc_options.focus_min_z_setting``), else the setting the run itself measured on."""
+    from pipeline.zstack_record import z_setting
+
+    info = info if isinstance(info, dict) else {}
+    stamp = (info.get("qc_options") or {}).get("focus_min_z_setting")
+    return z_setting(block=stamp if isinstance(stamp, dict) else (info.get("z") or {}))
+
+
+def recorded_cut_is_stale(info: dict[str, Any] | None) -> bool:
+    """Whether the recorded focus cut was typed for a Z setting other than the one the dataset was measured on, so it is
+    on another scale and is not seeded. A run that recorded no setting beside its cut is taken to have set it on its own."""
+    from pipeline.zstack_record import setting_differs
+
+    info = info if isinstance(info, dict) else {}
+    stamp = (info.get("qc_options") or {}).get("focus_min_z_setting")
+    return isinstance(stamp, dict) and setting_differs(stamp, info.get("z"))
+
+
 @dataclass(frozen=True)
 class QCParams:
     """Editable debris-gating thresholds. ``enabled`` mirrors the Analyze
@@ -257,7 +277,7 @@ class QCParams:
             # seeded on with it: a recorded threshold is the user saying "this
             # is my microscope's number", not "drop those cells from every
             # plot without telling me".
-            focus_min=_pos(qc.get("focus_min")),
+            focus_min=None if recorded_cut_is_stale(info) else _pos(qc.get("focus_min")),
             exclude_border_cells=default_exclude_border_cells(info),
             exclude_soft_nanowells=default_exclude_soft_nanowells(info),
             min_area=min_area,

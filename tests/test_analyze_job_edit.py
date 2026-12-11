@@ -17,6 +17,7 @@ from __future__ import annotations
 from tests._remotes import add_remote
 
 import copy
+import json
 
 import pytest
 
@@ -133,6 +134,11 @@ _OPTS = {
     "z_plane_index": None,
     "z_range_index": "1:9",
     "z_step_every": 2,
+    # The Z setting the focus cut above was typed for. Derived from the card (``AnalyzeFormMixin._focus_cut_setting_json``):
+    # the box shows a cut only while the card reads its setting, so this is always the card's own, and a restore that
+    # agrees with the card keeps both.
+    "focus_min_z_setting": json.dumps({"handling": "mean", "plane_index": None, "range_index": [1, 9],
+                                       "step_every": 2}),
 }
 
 # A build without the Tracking feature has a form with no tracking options (row J14).

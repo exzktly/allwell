@@ -537,3 +537,24 @@ def test_an_unset_preference_reads_open_and_a_hand_edited_one_closed_only_when_f
     assert view.inspector_open() is False
     settings.setValue(view.OPEN_KEY, "banana")
     assert view.inspector_open() is True
+
+
+def test_the_edge_focus_line_names_what_the_column_was_measured_on(rig):
+    """Through the real inspector view: a dataset recorded on the max projection labels its focus line with it (the plain
+    ``Edge focus`` label, the compute layer's default, would fail this), and a dataset with no stacks keeps the plain one.
+    The record is set after the cell is picked and the inspector refreshed, so the frame itself is read as it was."""
+    info = rig.editor.ctx.state.dataset.pipeline_info
+    before = dict(info)
+    try:
+        rig.pick(3, 7)
+        assert rig.inspector.value_text("Edge focus") == "1.800"
+        for record, name in (({"handling": "max", "planes_total": 5}, "Edge focus (on the max projection)"),
+                             ({"handling": "plane", "plane_index": 2, "planes_total": 5}, "Edge focus (on plane 3)")):
+            info["z"] = record
+            rig.feed.refresh()
+            names = [m.name for m in rig.inspector.state().measures]
+            assert name in names and "Edge focus" not in names, names
+            assert rig.inspector.value_text(name) == "1.800"
+    finally:
+        info.clear()
+        info.update(before)

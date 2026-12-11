@@ -289,7 +289,8 @@ def _measure(name: str, column: str, row: Mapping, reasons: Mapping[str, str], *
     return Measure(name, format_number(number, decimals_for(column)))
 
 
-def measures_of(row: Mapping | None, reasons: Mapping[str, str] | None = None) -> tuple[tuple[Measure, ...], tuple[Measure, ...]]:
+def measures_of(row: Mapping | None, reasons: Mapping[str, str] | None = None,
+                focus_label: str = "Edge focus") -> tuple[tuple[Measure, ...], tuple[Measure, ...]]:
     """``(shown, folded)``: the measurement lines of an effective *row*, in the order the inspector lists them.
 
     Shown: ``area_px``; each channel's mean then total intensity (channels in the row's column order); solidity and the other
@@ -320,7 +321,7 @@ def measures_of(row: Mapping | None, reasons: Mapping[str, str] | None = None) -
     if BORDER in columns:
         shown.append(_measure("Touches border", BORDER, row, reasons, flag=True))
     if EDGE_FOCUS in columns:
-        shown.append(_measure("Edge focus", EDGE_FOCUS, row, reasons))
+        shown.append(_measure(focus_label, EDGE_FOCUS, row, reasons))
     for column in columns:
         if column.endswith(SMFISH_SUFFIX):
             shown.append(_measure(f"{_channel(column[: -len(SMFISH_SUFFIX)])} smFISH count", column, row, reasons))
@@ -418,17 +419,19 @@ def build_cell(
     reading: bool = False,
     focused: bool = False,
     cell_states: Mapping[int, str] | None = None,
+    focus_label: str = "Edge focus",
 ) -> CellState:
     """The state for cell *label* of the frame *timepoint*: *rows* is what the worker read for that frame (``None`` while it is
     being read), *tracks* ``overlay_compute.track_ids``, *entries* the window's saved edits, *cell_states* the link state of
-    every cell of the frame (what ``same_state`` is made from)."""
+    every cell of the frame (what ``same_state`` is made from), *focus_label* the name of the focus line (``Edge focus``,
+    or ``Edge focus (on the max projection)`` when the dataset measured it on a projection)."""
     track_id = tracks.get((str(timepoint), int(label)))
     parent = strip_compute.parent_of(links, fov, timepoint, label)
     daughters = strip_compute.daughters_of(links, fov, timepoint, label)
     start, end = track_ends(links, fov, track_id, timepoints)
     row = None if rows is None else rows.rows.get(label)
     reasons = {} if rows is None else rows.reasons.get(label, {})
-    shown, folded = measures_of(row, reasons)
+    shown, folded = measures_of(row, reasons, focus_label)
     notes: list[str] = []
     if rows is None:
         notes.append(READING)

@@ -239,6 +239,19 @@ def clear_field_quality(output_dir) -> None:
         swallowed("the field-quality staging directory could not be removed")
 
 
+def _end_plane_sentence(wells: dict) -> str:
+    """`` 7 of 96 fields focused on an end plane.`` over the records that carry ``best_focus_edge``, else ``""``.
+
+    The denominator is the fields that carry the key (a best-focus run's fields of a stack), not every measured field,
+    so a mixed plate's single-plane fields are not counted as stacks that kept their focus.
+    """
+    flags = [f.get("best_focus_edge") for record in wells.values() for f in ((record or {}).get("fields") or [])
+             if isinstance(f, dict) and isinstance(f.get("best_focus_edge"), bool)]
+    if not flags:
+        return ""
+    return f" {sum(flags):,} of {len(flags):,} fields focused on an end plane."
+
+
 def summarize(block: dict | None) -> str:
     """One human line about a collected block, or ``""`` when there is none.
 
@@ -271,10 +284,10 @@ def summarize(block: dict | None) -> str:
             f"well(s); {len(partial)} well(s) only partly measured ({shown}). "
             f"A plate-wide comparison over this block would be drawn from a "
             f"biased sample, so Review will decline to score it — re-run "
-            f"those wells with --force to complete it."
+            f"those wells with --force to complete it.{_end_plane_sentence(wells)}"
         )
     return (f"Field quality: {measured:,} field(s) measured across "
-            f"{len(wells):,} well(s).")
+            f"{len(wells):,} well(s).{_end_plane_sentence(wells)}")
 
 
 def finalize_field_quality(output_dir, info_path, *, atomic_writer, log,

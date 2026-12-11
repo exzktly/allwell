@@ -15,6 +15,7 @@ through ``ctx.state.playground`` in headless tests.
 from __future__ import annotations
 
 from review.features.image_browser.playground._lut_slider import sync_lut_slider
+import logging
 from pathlib import Path
 from typing import NamedTuple
 
@@ -57,7 +58,9 @@ from review.features.image_browser.playground import (
     nanowell_compute as _nanowell_compute,
     nanowell_view as _nanowell_view,
 )
-from pipeline.io import load_2d_gray
+from pipeline.io import load_2d_gray, load_2d_reduced
+from pipeline.zstack import ZSpec
+from review.domain.z_view import ZView
 
 
 def _st(ctx):
@@ -444,21 +447,49 @@ def _status_text(ctx, frame_lbl: str, ff_mode: str, bg_method: str,
 
 # ── main render ──────────────────────────────────────────────────────────────
 
-def _load_loose_frame(ctx, path: str) -> np.ndarray | None:
-    """Load one image file straight from disk, cached by path.
+#: The cache key suffix of a loose file read as a stack's max projection. The view is part of the key so a later
+#: view choice (the Z bar, row R8) cannot be served this projection.
+_LOOSE_VIEW = "max"
 
-    Uses the pipeline's own ``load_2d_gray``, so the array is what a batch run
-    would have segmented rather than a lookalike read. Cached in ``image_cache``
-    because ``playground_on_change``'s correction memo is keyed on the returned
-    object's ``id()`` — a fresh array per call would miss it every time and
-    re-run the (~1.8 s at 1024²) correction on every keystroke.
+
+def _loose_stack_depth(path: str) -> int:
+    """How many planes the loose file holds; 1 for a file that is not a TIFF stack (or not readable as one).
+
+    Only the page count is read, never a pixel. A PNG, a colour TIFF or a corrupt file answers 1 here and goes down
+    the single-image read, which names its own failure.
+    """
+    from pipeline.zstack import page_count
+    try:
+        return page_count(Path(path))
+    except Exception as exc:
+        # Deliberately broad, for the reason _load_loose_frame's read is: any imaging library raises its own type
+        # for "not a TIFF". Not silent — logged, and the single-image read that follows says what it could not open.
+        from core.safe import swallowed
+        swallowed(f"playground: could not count the planes of {path!r}: {exc}", level=logging.DEBUG)
+        return 1
+
+
+def _load_loose_frame(ctx, path: str) -> np.ndarray | None:
+    """Load one image file straight from disk, cached by path and view.
+
+    A single-page file is read by the pipeline's own ``load_2d_gray``, so the array is what a batch run would have
+    segmented rather than a lookalike read. A file of several planes has no run to say which one was measured, so it
+    is opened as its max projection through the pipeline's ``load_2d_reduced`` (the default whenever a stack is
+    met); :func:`_loose_frame_note` names it for the status line. Cached in ``image_cache`` because
+    ``playground_on_change``'s correction memo is keyed on the returned object's ``id()`` — a fresh array per call
+    would miss it every time and re-run the (~1.8 s at 1024²) correction on every keystroke.
     """
     cache = _st(ctx).image_cache
-    key = ("loose", path)
+    key = ("loose", path, _LOOSE_VIEW)
     if key in cache:
         return cache[key]
     try:
-        arr = load_2d_gray(Path(path))
+        depth = _loose_stack_depth(path)
+        if depth > 1:
+            arr = load_2d_reduced(Path(path), ZSpec("max", None, None), phase=False).image
+            cache[key + ("planes",)] = depth
+        else:
+            arr = load_2d_gray(Path(path))
     except Exception as exc:
         # Deliberately broad: the user can point this at any file, and each
         # imaging library raises its own type for "that is not an image I can
@@ -470,6 +501,12 @@ def _load_loose_frame(ctx, path: str) -> np.ndarray | None:
         return None
     cache[key] = arr
     return arr
+
+
+def _loose_frame_note(ctx, path: str) -> str:
+    """``"max projection of 11 planes"`` for a loose stack, ``""`` for a single-page file."""
+    depth = _st(ctx).image_cache.get(("loose", path, _LOOSE_VIEW, "planes"))
+    return f"max projection of {depth} planes" if depth else ""
 
 
 def _resolve_frame(ctx):
@@ -489,16 +526,28 @@ def _resolve_frame(ctx):
         # An arbitrary file has no pipeline-produced segmentation, so the only
         # mask it can show is one the live preview computes.
         st.mask_arr = None
-        return raw, Path(loose).name, ("loose", loose)
+        note = _loose_frame_note(ctx, loose)
+        name = Path(loose).name
+        return raw, f"{name}: {note}" if note else name, ("loose", loose, _LOOSE_VIEW)
 
     if not (st.well and st.channel and st.timepoint and st.fov):
         return None, "Select a well, channel, timepoint, and FOV — or open a single image.", None
     if ctx.state.dataset.data_dir is None:
         return None, "Load a dataset first, or open a single image.", None
-    raw = _load_array(ctx, st.image_cache, st.well, st.channel, st.timepoint,
-                      st.fov, use_tophat=False)
+    # The frame the run measured: R1's door resolves ZView.MEASURED per field from the dataset's ``z`` block and the
+    # field's recorded plane, so a best-focus dataset shows the plane the run chose on the segmentation channel.
+    notes: dict = {}
+    try:
+        raw = _load_array(ctx, st.image_cache, st.well, st.channel, st.timepoint,
+                          st.fov, use_tophat=False, z_view=ZView.MEASURED, frame_notes=notes)
+    except (NotImplementedError, ValueError) as exc:
+        # A whole-volume run, a malformed ``z`` block or an unmeetable read raises out of the door rather than
+        # reading as a frame that failed to decode; say which, in the status line.
+        return None, f"The frame the run measured cannot be shown: {exc}", None
     if raw is None:
-        return None, "No raw image for the selected frame.", None
+        return (None,
+                notes.get((st.well, str(st.timepoint), str(st.fov))) or "No raw image for the selected frame.",
+                None)
     # Deliberately NOT passed through ``review.data.mask_source.edit_frame_mask`` (tracker row E4, D14): this stored
     # mask is the reference the live segmentation is compared against while parameters are tuned ("pipeline mask"),
     # and the pipeline regenerates masks from the raw frame, never from the Track editor's corrections, so the

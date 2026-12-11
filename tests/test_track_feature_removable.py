@@ -405,6 +405,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_every_recursive_delete_goes_through_the_layer.py": "a table of ``(file, function)`` sites, read as data",
     "tests/test_guards_bite.py": "names feature paths only inside synthetic sources handed to this file's scans as "
                                  "text; nothing there is imported or opened",
+    "tests/test_one_image_reader.py": "its roster ``ALLOWED`` is a table of ``file::function`` sites, read as data; "
+                                      "the liveness test skips an entry whose file is not on disk",
     "tests/test_export_menu_acts_on_its_own_card.py": "a list of page files; one that is not on disk is skipped",
     "tests/test_nothing_is_reachable_by_gesture_alone.py": "``test_gestures_describes_only_real_sites`` lets off an "
                                                            "entry whose file is a Tracking file absent from disk",

@@ -23,7 +23,6 @@ blank whenever an acquisition record places the tiles (the form's own rule: a re
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import io
 import math
 from pathlib import Path
 
@@ -179,9 +178,9 @@ def archive_contents(zip_path, *, fields=None, sep: str | None = None) -> dict:
 
 
 def _read_member(archive, name: str) -> np.ndarray:
-    import tifffile
+    from pipeline.nanowell_tiles import read_native
 
-    image = np.squeeze(np.asarray(tifffile.imread(io.BytesIO(archive.read(name))), dtype=np.float32))
+    image = np.asarray(read_native(archive.read(name)), dtype=np.float32)
     if image.ndim != 2:
         raise ValueError(f"{Path(name).name} is not a single 2-D plane (shape {image.shape})")
     return image

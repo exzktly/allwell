@@ -63,6 +63,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_the_appearance_tab_takes_the_sheet.py": "the Appearance tab's settings area and foot in a phone sheet's height, at touch sizes",
     "test_bar_relative_to_popover_fit.py": "the Fold change popover grows with the Then relative to row",
     "test_review_bands_fit_one_row.py": "a band's height at the desk width, in the drawn font",
+    "test_zstack_bar_phone.py": "the Z bar's phone form: chevrons a thumb wide, the slider on its own full-width row, Show out of the bar, measured in geometry at touch sizes",
     # ── reusable widgets (widgets/), no app knowledge ──────────────────────
     "test_a_plate_keeps_its_size.py": "plate height-for-width beside a growing sibling",
     "test_segment_draws_its_text.py": "a segmented control's text is painted under the app's style sheet (pixels)",
@@ -373,6 +374,7 @@ PUBLIC_DATA_FILES: dict[str, str] = {
 REMOTE_FILES: dict[str, str] = {
     "test_zstack_incremental_refusal_remote.py": "An incremental remote run, or one the app made incremental by recovery, never adds to a well measured here with other settings (tracker row P12)",
     "test_zstack_stacked_planes_refused_remote.py": "Remote staging refuses an archive of one file per Z-plane before it uploads anything (tracker S3)",
+    "test_zstack_remote.py": "A remote run carries the Z options: the argv digest, the post-batch threshold pass's whitelist, the batch argv, the upload estimate, and the incremental refusal's page-0 key (tracker row P6)",
     "test_zstack_remote_channel_slot.py": "Remote staging keeps a member by the schema's channel slot",
     "test_track_launch.py": "The pipeline starts the tracking step for each finished well, and the flags reach it through the remote command (tracker D1)",
     "test_track_remote_fetch.py": "A tracked remote run's tracking files are fetched with the well, retried at the end of the run and deleted with it (tracker D5)",

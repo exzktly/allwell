@@ -15,10 +15,14 @@ not touched. :data:`~datasets.subset.subset_compute.IN_PLACE_MARKER` is written 
 and removed after the record is cut, so an interrupted edit is visible, is refused by a copy, and finishes when
 the same edit is run again: every archive is then either untouched or already cut, and cutting a cut archive
 again changes nothing.
+
+A filter that cuts **Z-planes** (``SubsetFilter.plane_indices``) also rewrites the stacks it keeps: each kept
+well then goes through :func:`_cut_planes` even when every member is kept, since what a member holds changes.
 """
 
 from __future__ import annotations
 
+import io
 import os
 import threading
 import zipfile
@@ -27,7 +31,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from datasets.core.concurrency import pick_workers
-from datasets.core.containers import WellFraction, clear_destination, copy_container_members
+import numpy as np
+
+from datasets.core.containers import (
+    MemberRewrite,
+    WellFraction,
+    clear_destination,
+    copy_container_members,
+)
 from datasets.core.convert_marker import DONE_MARKER, read_gap_notes, read_gap_record, read_gap_unreadable, write_gap_record
 from datasets.core.nanowell_anchors_carry import AnchorSource, carry_anchors
 from datasets.subset.subset_compute import (
@@ -39,9 +50,12 @@ from datasets.subset.subset_compute import (
     member_matches,
     timepoint_kept,
 )
+from pipeline import zstack
 from util.acquisition_record import (
     AcquisitionRecordError,
+    effective_z_step,
     filter_record_to_archives,
+    filter_record_to_planes,
     read_record,
     write_record,
 )
@@ -68,6 +82,64 @@ def _keep_fn(plan: SubsetPlan):
     return keep
 
 
+def _cut_planes(plan: SubsetPlan) -> MemberRewrite | None:
+    """The per-member rewrite that cuts every stack to ``plan.filt.plane_indices``, or ``None`` for a filter that does not.
+
+    A stack is cut **by the original plane indices it records**, never by position: a stack an earlier cut
+    already wrote holds, say, planes 1, 3 and 5 as its pages 0, 1 and 2, and asking it for plane 3 must find
+    page 1. A member holding every plane asked for (an identical second cut) is returned as it came, which
+    ``copy_container_members`` then moves untouched; a 2-D member is never rewritten, so a brightfield channel
+    is always kept. The step the cut stack records is the one its pages are now apart
+    (:func:`~util.acquisition_record.effective_z_step`).
+    """
+    wanted = plan.filt.plane_indices
+    if wanted is None:
+        return None
+    # The source's own spacing, when its record states one (the same for every timepoint): the step of a cut
+    # stack is then computed from the original indices it keeps, which is right even when the stack it is cut
+    # from was unevenly spaced and so records no step of its own.
+    acquired_steps = {m.get("z_step_acquired_um")
+                      for m in ((plan.raw_source.record or {}).get("timepoints") or {}).values()
+                      if isinstance(m, dict) and m.get("z_step_acquired_um") is not None}
+    acquired = next(iter(acquired_steps)) if len(acquired_steps) == 1 else None
+
+    def rewrite(container, name: str, data: bytes) -> bytes:
+        if not name.lower().endswith((".tif", ".tiff")) or not is_run_input_member(name):
+            return data
+        try:
+            with zstack.open_stack(data) as st:
+                recorded = st.plane_indices
+                if st.kind == "colour" or (st.kind == "plane" and recorded is None):
+                    return data
+                held = recorded if recorded is not None else list(range(st.depth))
+                positions = [pos for pos, index in enumerate(held) if index in wanted]
+                if len(positions) == len(held):
+                    return data
+                if not positions:
+                    raise SubsetError(
+                        f"{name} in {Path(container).name} holds {zstack_planes(held)}, and none of them is among "
+                        f"the Z-planes to keep ({zstack_planes(sorted(wanted))}), so the cut would leave it no "
+                        "image. Nothing was changed in this well.")
+                kept = np.stack([st.plane(pos) for pos in positions])
+                if acquired is not None:
+                    step, _reason = effective_z_step(acquired, [held[pos] for pos in positions])
+                else:
+                    step, _reason = effective_z_step(st.z_step_um, positions)
+        except ValueError as exc:
+            raise SubsetError(f"{name} in {Path(container).name} can't be cut by Z-plane: {exc}") from exc
+        out = io.BytesIO()
+        zstack.write_stack(out, kept, z_step_um=step, plane_indices=[held[pos] for pos in positions])
+        return out.getvalue()
+
+    return rewrite
+
+
+def zstack_planes(indices) -> str:
+    """Original plane indices as the plane numbers a person reads, for a sentence."""
+    numbers = [zstack.plane_number(i) for i in indices]
+    return ("plane " if len(numbers) == 1 else "planes ") + ", ".join(map(str, numbers))
+
+
 def _sweep_staging(in_dir: Path) -> None:
     for leftover in in_dir.glob(f".*{STAGING_SUFFIX}"):
         with swallow(f"remove the interrupted rewrite {leftover.name}"):
@@ -85,7 +157,8 @@ def _cut_in_place(plan: SubsetPlan, well: str, archive: Path, progress) -> tuple
     keep = _keep_fn(plan)
     kept = [name for name in names if keep(archive, name) is not None]
     before, after = _images(names), _images(kept)
-    if len(kept) == len(names):
+    rewrite = _cut_planes(plan)
+    if len(kept) == len(names) and rewrite is None:
         progress(1, 1)
         return after, 0
     if after == 0:
@@ -94,14 +167,15 @@ def _cut_in_place(plan: SubsetPlan, well: str, archive: Path, progress) -> tuple
         return 0, before
     staging = archive.with_name(f".{archive.name}{STAGING_SUFFIX}")
     staging.unlink(missing_ok=True)
-    copy_container_members(staging, [archive], keep, progress=progress, durable=True)
+    copy_container_members(staging, [archive], keep, progress=progress, durable=True, rewrite=rewrite)
     os.replace(staging, archive)
     return after, before - after
 
 
 def _copy_well(plan: SubsetPlan, well: str, container: Path, progress) -> int:
     dest = plan.dest.in_dir / f"{well}.zip"
-    written, _dropped = copy_container_members(dest, [container], _keep_fn(plan), progress=progress)
+    written, _dropped = copy_container_members(dest, [container], _keep_fn(plan), progress=progress,
+                                               rewrite=_cut_planes(plan))
     kept = _images(written)
     if not kept and dest.exists():
         # Only an archive's non-image members (a folder entry, a sidecar) matched: that is not a well.
@@ -114,11 +188,15 @@ def _carry_sidecars(plan: SubsetPlan, record, kept_wells: set[str], emit: Callab
     if record is not None:
         info = plan.raw_source.info
         try:
-            write_record(plan.dest.root, filter_record_to_archives(
-                plan.dest.root, record, schema=info["schema"], sep=info["separator"]))
+            cut = filter_record_to_archives(plan.dest.root, record, schema=info["schema"], sep=info["separator"])
+            if plan.filt.cuts_planes:
+                cut = filter_record_to_planes(cut, plan.filt.plane_indices)
+            write_record(plan.dest.root, cut)
         except AcquisitionRecordError as exc:
             raise SubsetError(f"The acquisition record could not be cut to the images kept: {exc}") from exc
         emit("Cut the acquisition record (in/acquisition.json) to the images kept.")
+        if plan.filt.cuts_planes:
+            emit("Recorded the Z-planes kept (and the spacing between them) in the acquisition record.")
     had_anchors = anchors_path(plan.src.in_dir).exists()
     try:
         carried = carry_anchors(
@@ -223,7 +301,7 @@ def execute_raw_plan(
     kept_wells = {canonical_well_label(w) or w for w, n in kept_by_well.items() if n}
     _carry_sidecars(plan, record, kept_wells, emit)
     if plan.in_place:
-        if plan.filt.axes:
+        if plan.filt.axes or plan.filt.cuts_planes:
             # The converters' record of the settings that built this folder lets a later conversion add wells to
             # it. With timepoints, fields or channels gone, a well added that way would hold what the others no
             # longer do, so the folder is no longer that conversion's to extend.

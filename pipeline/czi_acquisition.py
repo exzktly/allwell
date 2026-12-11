@@ -19,7 +19,7 @@ from pipeline.czi_read import AcquisitionClock, CziReader
 from pipeline.timepoints import elapsed_hour_tokens
 from util.acquisition_record import (
     AcquisitionRecordError, RECORD_FILENAME, new_record, new_timepoint, parse_record_text,
-    publication_marker, write_record_file,
+    publication_marker, record_plane_cut, write_record_file,
 )
 from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
@@ -153,7 +153,9 @@ class RecordBuilder:
     """Source catalog and immutable file identity for one conversion."""
 
     def __init__(self, directory, source, positions, timepoint_plan, experiment, *, stamps=None, report=None,
-                 z_import=None):
+                 z_import=None, z_kept=None):
+        #: The original Z indices the conversion kept, ``None`` when every plane was (the plane plan, tracker I10b).
+        self.z_kept = z_kept
         #: The conversion's resolved Z choice (``"kept"``, ``"max_projection"`` or ``None``); recorded only
         #: where the source holds a stack.
         self.z_import = z_import
@@ -375,8 +377,12 @@ class RecordBuilder:
             metadata["z_step_acquired_um"] = metadata["z_step_um"]
             # Gated on the deepest file, not on the agreed depth: files of different depth agree on none
             # (``z_planes`` is ``null``), and a projected set must still say it was projected.
-            if max(_stated_depth(self.layouts[path]) for path in paths) > 1:
+            deepest = max(_stated_depth(self.layouts[path]) for path in paths)
+            if deepest > 1:
                 metadata["z_import"] = self.z_import
+                # The plan was made against the deepest channel of the set, so it names planes a shallower file
+                # does not hold; what is recorded is the cut of the deepest, which is what ``z_planes`` counts.
+                record_plane_cut(metadata, self.z_kept, z_import=self.z_import)
             by_channel = [_depth_by_channel(self.layouts[path]) for path in paths]
             if by_channel[0] is not None and all(item == by_channel[0] for item in by_channel):
                 metadata["z_planes_by_channel"] = by_channel[0]
@@ -436,9 +442,9 @@ def _publish_record(builder, path, marker):
 
 
 def prepare_publication(directory, source, well_map, plan, experiment, stamps, selected, *, report=None,
-                        z_import=None):
+                        z_import=None, z_kept=None):
     builder = RecordBuilder(directory, source, dict(zip(well_map.wells, well_map.positions)),
-                            plan, experiment, stamps=stamps, report=report, z_import=z_import)
+                            plan, experiment, stamps=stamps, report=report, z_import=z_import, z_kept=z_kept)
     builder.preflight({well_map.wells[index] for index in selected})
     return builder
 

@@ -23,10 +23,16 @@ Qt-free; read-only.
 
 from __future__ import annotations
 
+import zipfile
+from collections.abc import Collection
 from dataclasses import dataclass
+from pathlib import Path
 
-from datasets.core.dataset_paths import DatasetPaths, collect_input_image_stems, schema_values_from_stems
-from util.acquisition_record import AcquisitionRecordError, read_record, validate_against_archives
+from datasets.core.dataset_paths import DatasetPaths, collect_input_image_stems, in_containers, schema_values_from_stems
+from pipeline import zstack
+from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, validate_against_archives
+from util.aw_safe import swallow
+from util.image_exts import is_run_input_member
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema, validate_schema
 from util.schema_infer import infer_from_dir
 from util.timepoint import sort_key as tp_sort_key
@@ -112,6 +118,132 @@ def _info(fields: list[str], sep: str, stems: set[str]) -> dict:
     }
 
 
+def member_planes(container: Path, name: str) -> list[int] | None:
+    """The original plane indices member *name* of *container* holds, or ``None`` for a 2-D member.
+
+    A stack a cut has written records its indices (``pipeline.zstack.read_plane_indices``); one that records
+    none holds ``range(its page count)``. A member of one page that records none is a plain 2-D image.
+    """
+    if container.is_dir():
+        data = (container / name).read_bytes()
+    else:
+        with zipfile.ZipFile(container) as zf:
+            data = zf.read(name)
+    return planes_of_bytes(data)
+
+
+def planes_of_bytes(data: bytes) -> list[int] | None:
+    """:func:`member_planes` for a member already read."""
+    with zstack.open_stack(data) as st:
+        recorded = st.plane_indices
+        if recorded is not None:
+            return recorded
+        return list(range(st.depth)) if st.kind == "stack" else None
+
+
+def _member_names(container: Path) -> list[str]:
+    if container.is_dir():
+        return sorted(p.relative_to(container).as_posix() for p in container.rglob("*") if p.is_file())
+    with zipfile.ZipFile(container) as zf:
+        return [i.filename for i in zf.infolist() if not i.is_dir()]
+
+
+def _sampled_planes(paths: DatasetPaths, fields: list[str], sep: str) -> tuple[list[int] | None, dict[str, list[int]]]:
+    """The planes one member per channel of the first archive holds: ``(union or None when unreadable, by channel)``.
+
+    A sample, not a census: one header read per channel, so a plate whose wells differ in depth is judged by
+    its first well. A member that cannot be read leaves the answer unknown (``None``), which no refusal acts on.
+    """
+    containers = in_containers(paths)
+    if not containers:
+        return [], {}
+    first = containers[sorted(containers)[0]]
+    channel_at = fields.index("channel") if "channel" in fields else -1
+    by_channel: dict[str, list[int]] = {}
+    seen: set[str] = set()
+    try:
+        names = _member_names(first)
+    except (OSError, zipfile.BadZipFile):
+        return None, {}
+    for name in names:
+        stem, dot, suffix = name.rpartition(".")
+        if not (dot and suffix.lower() in ("tif", "tiff")) or not is_run_input_member(name):
+            continue
+        parts = stem.rsplit("/", 1)[-1].split(sep)
+        channel = parts[channel_at].strip().lower() if 0 <= channel_at < len(parts) else ""
+        if channel in seen:
+            continue
+        seen.add(channel)
+        planes = None
+        unreadable = True
+        with swallow(f"read the planes of {name} to list the Z-planes"):
+            planes = member_planes(first, name)
+            unreadable = False
+        if unreadable:
+            return None, {}
+        if planes is not None:
+            by_channel[channel] = planes
+    union = sorted({i for planes in by_channel.values() for i in planes})
+    return union, by_channel
+
+
+def _plane_info(paths: DatasetPaths, record: dict | None, fields: list[str], sep: str) -> dict:
+    """``available_plane_indices`` (``None``: not known), ``plane_indices_by_channel`` and ``plane_indices_sampled``.
+
+    From the acquisition record when it states one depth for every timepoint (``dataset_z``), else from a
+    sample of the first archive's members. A dataset whose stacks were projected on import holds no planes.
+    """
+    z = dataset_z(record) if record else None
+    if z and z["agreed"] and z["z_import"] == "max_projection":
+        return {"available_plane_indices": [], "plane_indices_by_channel": {}, "plane_indices_sampled": False}
+    if z and z["agreed"] and z["z_import"] == "kept" and type(z["z_planes"]) is int and z["z_planes"] > 1:
+        held = list(z["z_plane_indices_kept"] or range(z["z_planes"]))
+        by_channel = {str(ch).strip().lower(): [i for i in held if i < depth]
+                      for ch, depth in (z["z_planes_by_channel"] or {}).items() if depth > 1}
+        return {"available_plane_indices": held, "plane_indices_by_channel": by_channel,
+                "plane_indices_sampled": False}
+    available, by_channel = _sampled_planes(paths, fields, sep)
+    return {"available_plane_indices": available, "plane_indices_by_channel": by_channel,
+            "plane_indices_sampled": True}
+
+
+def _plane_words(indices) -> str:
+    """Plane numbers as a person reads them: ``planes 1 to 6`` when contiguous, else ``planes 1, 3, 5``."""
+    numbers = [zstack.plane_number(i) for i in sorted(indices)]
+    if len(numbers) == 1:
+        return f"plane {numbers[0]}"
+    if numbers == list(range(numbers[0], numbers[-1] + 1)):
+        return f"planes {numbers[0]} to {numbers[-1]}"
+    return "planes " + ", ".join(map(str, numbers))
+
+
+def refuse_unheld_planes(info: dict, wanted: Collection[int]) -> None:
+    """Raise :class:`RawSchemaError` when a plane cut to *wanted* (original indices) cannot be carried out.
+
+    Refused: no plane ticked; a source that holds no stacks (nothing to cut, so success would be a lie); a
+    plane no member holds, named by number; a channel whose stack would be left with no plane, named. Judged
+    only from what *info* knows (``available_plane_indices`` is ``None`` when it could not be read).
+    """
+    if not wanted:
+        raise RawSchemaError("Tick at least one Z-plane.")
+    available = info.get("available_plane_indices")
+    if available is None:
+        return
+    if not available:
+        raise RawSchemaError("This dataset holds no Z-stacks (every image is one plane), so there are no planes to cut.")
+    missing = sorted(set(wanted) - set(available))
+    if missing:
+        raise RawSchemaError(
+            f"The Z-planes to keep include {_plane_words(missing)}, which this dataset does not hold. It has "
+            f"{_plane_words(available)}.")
+    shown = {c.lower(): c for c in info.get("available_channels") or ()}
+    for channel, held in sorted((info.get("plane_indices_by_channel") or {}).items()):
+        if held and not set(wanted) & set(held):
+            raise RawSchemaError(
+                f"{(shown.get(channel) or channel or 'The images').upper()} holds {_plane_words(held)} only; "
+                f"none of the ticked planes ({', '.join(str(zstack.plane_number(i)) for i in sorted(wanted))}) are in it.")
+
+
 def resolve_raw_source(paths: DatasetPaths, *, typed_schema: str = "", typed_sep: str = DEFAULT_SEP,
                        record_override: dict | None = None) -> RawSource:
     """Establish *paths*' schema (see the module docstring), or raise :class:`RawSchemaError`.
@@ -144,7 +276,9 @@ def resolve_raw_source(paths: DatasetPaths, *, typed_schema: str = "", typed_sep
                 "This dataset's archives don't match its acquisition record (in/acquisition.json) under the "
                 f"converters' naming ({DEFAULT_SCHEMA}, separator {DEFAULT_SEP!r}): {_issues(validation)}. "
                 "If the images are named another way, type the filename schema.")
-        return RawSource(_info(parse_schema(schema), sep, stems), FROM_RECORD, record)
+        info = _info(parse_schema(schema), sep, stems)
+        info.update(_plane_info(paths, record, info["schema_fields"], sep))
+        return RawSource(info, FROM_RECORD, record)
 
     if typed_schema:
         fields = _typed_fields(typed_schema, typed_sep)
@@ -153,13 +287,18 @@ def resolve_raw_source(paths: DatasetPaths, *, typed_schema: str = "", typed_sep
             raise RawSchemaError(
                 f"{len(bad)} image name(s) don't fit the filename schema {typed_schema!r} with separator "
                 f"{typed_sep!r} ({len(fields)} fields) — for example {bad[0]!r}.")
-        return RawSource(_info(fields, typed_sep, stems), FROM_TYPED, None)
+        info = _info(fields, typed_sep, stems)
+        info.update(_plane_info(paths, None, fields, typed_sep))
+        return RawSource(info, FROM_TYPED, None)
 
     guess = infer_from_dir(paths.in_dir)
     if guess is not None and guess.confident:
-        return RawSource(_info(list(guess.fields), guess.separator, stems), FROM_INFERRED, None)
+        info = _info(list(guess.fields), guess.separator, stems)
+        info.update(_plane_info(paths, None, info["schema_fields"], guess.separator))
+        return RawSource(info, FROM_INFERRED, None)
     return RawSource({"schema_fields": [], "available_timepoints": [], "available_fovs": [],
-                      "available_channels": [], "fluor_tokens": []}, "", None)
+                      "available_channels": [], "fluor_tokens": [],
+                      **_plane_info(paths, None, [], DEFAULT_SEP)}, "", None)
 
 
 def require_axes(source: RawSource, axes: set[str]) -> None:
@@ -180,5 +319,5 @@ def require_axes(source: RawSource, axes: set[str]) -> None:
 
 __all__ = [
     "AXIS_FIELDS", "FROM_INFERRED", "FROM_RECORD", "FROM_TYPED", "RawSchemaError", "RawSource",
-    "require_axes", "resolve_raw_source",
+    "member_planes", "planes_of_bytes", "refuse_unheld_planes", "require_axes", "resolve_raw_source",
 ]

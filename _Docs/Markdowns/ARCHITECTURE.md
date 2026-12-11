@@ -2372,6 +2372,8 @@ review/
 │   │   cell_gating_state.py, export_prefs_state.py, image_view_state.py,
 │   │   qc_state.py, stats_cache_state.py   ← cross-cutting typed state slices
 │   ├── app_shell_view.py, centre_view.py, status_view.py
+│   ├── z_bar_view.py                 ← ZBar: the Z bar (Show, plane scrubber, `,` `.` keys, Shift+wheel, throttle) the single-frame
+│   │                                    viewers sit on; built from widgets/step_scrubber.py
 │   ├── sidebar_view.py               ← the rail's main frame: plate, selection footer, hint (§5.4)
 │   ├── saved_selections.py           ← the Saved selections drawer and its add / load / delete (§5.4)
 │   ├── split_view.py                 ← optional side-by-side double-pane view (one-line removable; §5.10)
@@ -12395,6 +12397,33 @@ describes a run that projected. It is deliberately not left out at the new
 default `"kept"`: a run that keeps stacks writes different archives under the
 same filenames, so it must decline to resume a projected one.
 
+**Z-planes are thinned by the same plan.** `ConversionParams.z_plane_stride` and
+`z_plane_indices` (the planes picked, as 0-based indices) are the plane siblings
+of the timepoint pair, and `explode_common.plane_plan(depth, stride, subset)`
+applies them the same way: the pick narrows first, the stride is applied within
+it counting from its first member, the first is always kept, and the indices are
+the source's own, never renumbered. `pipeline.explode_common.kept_planes_note`
+states the cut in the run log in plane numbers (`index + 1`), and a plane the
+stack does not hold raises naming the plane number and the stack's depth before
+anything is written, from `plan_conversion` on the page and from the exploder on
+a run. Each exploder reads only the planes kept (`read_stack` and
+`read_projection` take a `planes` argument), a kept stack that is not the whole
+one is written with `plane_indices=` in its TIFF metadata, and a projection is
+the maximum of the planes kept. Positions of different depth in an OME-TIFF are
+each planned for their own depth; a CZI plans against its deepest channel, keeps
+a channel of one plane whole whatever the pick, and refuses a stacked channel the
+plan leaves with no plane, naming it (`czi_explode.plan_planes`). Both fields are
+mapping fields, left out of the signature at `1` and `()` (`OMITTED_AT`), and
+`resolved_params` drops them for a source of one plane. The acquisition record
+(`pipeline/converter_record.py`, `pipeline/czi_acquisition.py`) states the cut
+through `util.acquisition_record.record_plane_cut`: `z_plane_indices_kept` is
+`None` for every plane and the list otherwise; for a kept stack `z_step_um` is
+`effective_z_step(z_step_acquired_um, kept)`, the source's spacing times the
+common gap between kept planes, or `None` with a `z_step_reason` when the planes
+are unevenly spaced, one plane is kept, or the source states no step. A
+projection records the planes projected and leaves the step alone. `z_planes`
+stays the acquired depth.
+
 The picker is `datasets/core/timepoint_picker.TimepointPicker`, a
 `widgets.multi_select.MultiSelectButton` beside each page's stride box: a button
 reading the choice that opens the list — the application's one multi-select —
@@ -16940,6 +16969,14 @@ with a positive intensity as ON, which is how the channel is neutralised.
 `_apply_thresholds_to_pipeline_info` never overwrites a value already in the
 sidecar, so all of this is a default the user can override — including the zero.
 
+After a batched remote run the pass is given its arguments by
+`remote_process._auto_threshold_args_from_argv`, which rebuilds the parsed
+namespace from the argv the GUI built. Besides the channel, schema and control-well
+flags it carries the four Z options (`z_handling`, `z_plane_index`,
+`z_range_index`, `z_step_every`, each `None` when absent), so a referenced phase
+channel is read on the plane the host measured rather than at page 0
+(`tests/test_zstack_remote.py`).
+
 The control-well mode reads the per-well CSVs the run has just written, not the
 `*_out.zip` images: those CSV values are exactly what the Cell Gating tab plots,
 so a pipeline-chosen threshold lands where the user will later see it on the CDF.
@@ -18170,7 +18207,7 @@ and `--track_interval_min`, skipping only `--track_python`.) That is also why ti
 many already-analysed wells will not be tracked and that *Redo it* re-runs them
 (`services.remote_finished_wells.tracking_skip_note` and `untracked_finished_wells`). A resume that the app would make
 incremental is run by whole wells instead when tracking is on (`analyze.run_spec._tracked_remote_resume_by_well`), and
-`services.remote_run_state.refuse_remote_tracked_incremental` refuses what still reaches the remote runner. A third refusal of the same kind, `refuse_remote_mixed_incremental`, is asked before anything is staged whenever the run is incremental, whether the user chose it or `_recover_remote_outputs` made it so by downloading wells an earlier attempt finished: the host never sees `--incremental` and the client's split takes a well's finished groups whatever settings they were made under, so the rows the host computed would be merged beside rows measured the earlier way. It compares the local output's per-well records with the key `finished_here` uses (the host's extras, `--no_auto_threshold` either way) and ends the run with the sentence of `pipeline.settings_record.mixed_incremental_refusal`; a run made incremental by recovery gets its own sentence, which says it is finishing one that stopped. The launch command is
+`services.remote_run_state.refuse_remote_tracked_incremental` refuses what still reaches the remote runner. A third refusal of the same kind, `refuse_remote_mixed_incremental`, is asked before anything is staged whenever the run is incremental, whether the user chose it or `_recover_remote_outputs` made it so by downloading wells an earlier attempt finished: the host never sees `--incremental` and the client's split takes a well's finished groups whatever settings they were made under, so the rows the host computed would be merged beside rows measured the earlier way. It compares the local output's per-well records with the key `finished_here` uses (the host's extras, `--no_auto_threshold` either way) and ends the run with the sentence of `pipeline.settings_record.mixed_incremental_refusal`; it accepts the page-0 key (`remote_finished_wells._page0_key_either_way`) in exactly the cases the local refusal does — a Z handling is set and `settings_record.input_holds_no_stack` says the first image of the first well archive holds one plane, the question both sides ask — so a remote incremental run from page-0 output onto single pages proceeds and onto stacks is refused (`tests/test_zstack_remote.py` runs one scenario both ways); a run made incremental by recovery gets its own sentence, which says it is finishing one that stopped. The launch command is
 close to the length limit of an ssh command line, so a batched run's composed command is written to `<run directory>/launch.sh`
 over one ssh and launched by a short command that checks its `cksum` and sources it (`services/remote_launch_script.py`; the file
 is read only on the login node and is removed with the run directory). `ProgressTracker` (`services/pipeline_runner.py`,
@@ -18616,7 +18653,7 @@ hold back. Below the row comes the **body** (`editor_layout_view.EditorBody`), w
 rather than nesting box layouts, so each column spends its own height: in a left column the `StripBox`, under it the **lineage band**
 (`editor_lineage_view.LineageBand`, below), with its fold handle on its top edge (`EditorBody.band_handle`, an `editor_toolbar_view.FoldHandle`: a strip
 `Spacing.sm` tall that stays directly over the frame bar while the band is folded), and under that the **frame bar** (`editor_frame_bar_view.FrameBar`, one row: the
-step icons, the readout `02h00m · 5 / 12` in the number role and held at its widest digits' width so the slider does not shift as the number grows, the `StyledSlider`, and an end gap `FrameBar.set_end_room`
+step icons, the readout `02h00m · 5 / 12` in the number role and held at its widest digits' width so the slider does not shift as the number grows, the `StyledSlider` (these three are one `widgets/step_scrubber.StepScrubber` the bar composes, the same parts the Z bar is built from; the bar squares its step buttons to the control height and keeps the end gap, the jump row and the trailing key), and an end gap `FrameBar.set_end_room`
 solves so the band's last half-frame, its end marks and its scroll bar fit past the slider's last value); in a right
 column the `InspectorColumn`, the body's whole height from the strip's top to the frame bar's bottom, as the Properties sidebar runs the window's height. The
 inspector ends with a footer (`CellInspector.footer()`, `FOOTER_NAME`), built as `review/features/export/properties_view.py` builds the Properties footer, which
@@ -20782,7 +20819,7 @@ deletable:
 | `datasets/core/well_block.py` | `block_shift_well_map` / `WellBlockError` — move a set of wells as one rigid block so its top-left corner lands on a given well, refusing a shift off the 96-well plate. Merge plates' "place dataset 2 starting at well" and the Job Queue's projection of a queued Merge both use it; `merge_plates_compute.block_shift_well_map` wraps it to raise `MergePlatesError`. |
 | `datasets/core/pending_inputs.py` | `apply_pending` / `any_pending` / `RUN_WAITS` — the page side of an input a queued job has still to write (see *Pending inputs* under the Job Queue). |
 | `datasets/core/concurrency.py` | `pick_workers(workers, n_units)` — the shared worker-thread-count heuristic (0 = auto, capped at 8 and at the CPU count) every tool below uses for its per-well `ThreadPoolExecutor`. It **re-exports** `pipeline.explode_common.pick_workers` rather than defining it: the exploders take it from there, and this module used to hold a second implementation of the same three lines under a comment saying it mirrored the first — which is a heuristic that will be tuned in one place and not the other. |
-| `datasets/core/convert_marker.py` | The resume marker the three **packed-file converters** share (Convert OME-TIFF, Convert CZI, Convert ND2) — `mapping_signature`, the marker read/write/clear trio, `converted_wells`, `ResumeState`, `resume_state` and `destination_problem`. It is a different question from `dataset_paths.make_dataset_api`'s, which the copy tools use: theirs is "did I leave leftovers here?", answerable from the presence of a file and cleared by rebuilding. This one is "may I carry on from what is here?", which is a question about **settings** — two different mappings of one source write *identical* filenames, so nothing on disk distinguishes an `A01.zip` made from scene 0 from one made from scene 7, and only a marker recording the mapping can tell a run that may finish another's work from one that must refuse. Each converter passes its own marker filename (a folder carrying *another* converter's leftovers is not a resume either) and its own list of mapping fields; the signature also carries the source's resolved path, size and mtime, so a file replaced at the same name — a re-export, a restore, the next plate saved over the last — is a different source. `workers` is deliberately not a mapping field: it changes how fast the conversion goes and nothing about what it writes, so refusing a resume over it would refuse one that was safe. A field in `OMITTED_AT` is left out of the signature at the values a marker without it meant (`timepoint_subset` at empty, `z_import` at `None` and `"max_projection"`), so markers left before it existed still match a run that leaves it there (§6.2c). |
+| `datasets/core/convert_marker.py` | The resume marker the three **packed-file converters** share (Convert OME-TIFF, Convert CZI, Convert ND2) — `mapping_signature`, the marker read/write/clear trio, `converted_wells`, `ResumeState`, `resume_state` and `destination_problem`. It is a different question from `dataset_paths.make_dataset_api`'s, which the copy tools use: theirs is "did I leave leftovers here?", answerable from the presence of a file and cleared by rebuilding. This one is "may I carry on from what is here?", which is a question about **settings** — two different mappings of one source write *identical* filenames, so nothing on disk distinguishes an `A01.zip` made from scene 0 from one made from scene 7, and only a marker recording the mapping can tell a run that may finish another's work from one that must refuse. Each converter passes its own marker filename (a folder carrying *another* converter's leftovers is not a resume either) and its own list of mapping fields; the signature also carries the source's resolved path, size and mtime, so a file replaced at the same name — a re-export, a restore, the next plate saved over the last — is a different source. `workers` is deliberately not a mapping field: it changes how fast the conversion goes and nothing about what it writes, so refusing a resume over it would refuse one that was safe. A field in `OMITTED_AT` is left out of the signature at the values a marker without it meant (`timepoint_subset` at empty, `z_import` at `None` and `"max_projection"`, `z_plane_stride` at `1`, `z_plane_indices` at empty), so markers left before it existed still match a run that leaves it there (§6.2c). |
 | `datasets/core/timepoint_picker.py` | `TimepointPicker` — the three converters' *Timepoints* picker: a `MultiSelectButton` of the source's own timepoint tokens whose `subset()` is `()` with everything ticked, `None` with nothing, and otherwise the ticked tokens; a restored token the source lacks stays listed as missing (§6.2c). |
 | `datasets/core/raw_dataset.py` | Qt-free reading of a *raw* dataset, shared by Concatenate and Subset (`in/` present, `out/` missing or holding only OS debris such as `.DS_Store`, judged by `datasets.core.member_names.is_os_junk_member`): `is_raw_dataset`, `raw_paths`, `unusable_reason` (each page's source-field hint, naming the asking tool in its closing sentence, and Concatenate `open_pair`'s first refusal: why a folder is neither an analysed nor a raw dataset — not there, loose images never converted, no `in/`, or an `out/` with files but no `pipeline_info.json` — each naming what to do), and Concatenate's `raw_info`, which infers the filename schema from the archives' member names (`util/schema_infer`) and returns a sidecar-shaped dict **only when the inference is confident and has a timepoint slot** — a guessed schema would shift the wrong filename field. `check_raw_compatible` compares separator and schema fields (`RAW_COMPAT_KEYS`) where analysed datasets compare the full sidecar. |
 | `datasets/core/nanowell_rim.py` | `step_against_roster` / `MIN_CRESCENT` / `site_address` — read a lattice step off a nanowell timepoint's rim from its sites table: the one way a step shows in tables that have rows only at the roster's addresses. Not proof (a bubble or glare over one side reads the same), so Validate's relabel moves only a timepoint the run flagged by it and Concatenate's link sets a timepoint aside for Analyze on it (§6.2i, §6b). Qt-free. |
@@ -22227,7 +22264,7 @@ labelled 24h–72h. That single decision is what keeps the feature small — the
 four coupled timepoint-derived values §6b documents for Concatenate (the
 `timepoint` label, the numeric `timepoint_hours` column, the `filename`
 column, and the zip member's own name) never diverge here because nothing
-about a kept row or member is rewritten at all; filtering is a pure predicate
+about a kept row or member is rewritten at all (a Z-plane cut, below, is the one exception, and only for a raw source); filtering is a pure predicate
 (`subset_compute.member_matches` / `row_verdict`) over what's already there.
 
 **An in-only source** — `in/` and no analysis output, `datasets.core.raw_dataset.is_raw_dataset`, the plate a
@@ -22251,6 +22288,32 @@ labels ticked before trying hours, because a raw plate's picker offers its token
 read as no hours at all. `_build_raw_plan` also checks each axis's ticked values against what the archives hold,
 so a filter that keeps no timepoint, FOV or channel is refused before anything is written.
 
+**Z-planes are the one axis that rewrites members.** `SubsetFilter.plane_indices` (`None`: every plane; `cuts_planes`)
+names the original 0-based plane indices to keep, which a person reads as plane numbers (`index + 1`); nothing is
+renumbered after a cut. Only an in-only source's stacks are cut by this path. Every other filter decides which members are
+kept; this one decides what a kept stack holds, so `apply_raw._cut_planes` passes `copy_container_members(...,
+rewrite=...)` a per-member byte transform. With a `rewrite` the whole-archive copy (tier 1) is skipped and every
+kept member is read; a member the transform returns unchanged (the same object) is moved exactly as it would be
+without one, and any other bytes are stored uncompressed (`ZIP_STORED`), since a rewritten member is a TIFF stack.
+A stack is cut **by the original indices it records**, never by position: `pipeline.zstack.write_stack(...,
+plane_indices=)` writes them into the member's TIFF metadata beside `z_step_um` and `read_plane_indices` reads them
+back (`None`: every plane is its own index), so cutting a cut stack again selects the same planes, and a member that
+already holds exactly the planes asked for is returned unchanged and the archive comes out identical. A two-dimensional
+member (a brightfield channel) is never rewritten. The step a cut stack records is
+`util.acquisition_record.effective_z_step` of its old step over the kept page positions. The acquisition record follows
+(`filter_record_to_planes`, applied after `filter_record_to_archives`): for each timepoint whose stacks were kept as
+stacks (`z_import == "kept"`) `z_plane_indices_kept` becomes what it held intersected with what is kept, and `z_step_um` /
+`z_step_reason` are recomputed from `z_step_acquired_um`, the source's own spacing, so a second cut composes with the
+first and a cut that removes nothing changes nothing. `raw_compute.resolve_raw_source` adds `available_plane_indices`,
+`plane_indices_by_channel` and `plane_indices_sampled` to `RawSource.info`: from the record when it states one depth for
+every timepoint, else from one member per channel of the first archive (a sample, so a plate whose wells differ in
+depth is judged by its first well; a well that turns out shallower is refused when it is reached, before anything is
+changed in it). `refuse_unheld_planes` refuses at plan time, by plane number, no plane ticked, a dataset holding no
+stacks, a plane no member holds, and a channel the ticked planes would leave empty. The in-place marker gains a
+`plane_indices` key only when planes are cut, so a marker written without it is still read exactly (`from_json`
+accepts the four keys, or the four plus a non-empty list of non-negative integers), and the `.aw_converted` marker is
+removed for a plane cut as for any other axis.
+
 A raw subset stays raw: `in/` and no `out/` (no sidecar, no provenance log — a file under `out/` would make the
 folder read as a broken analysed dataset), and the page shows no *Open in Review*. Its sidecars are cut to the
 images kept: the acquisition record through `filter_record_to_archives`, which reads the archives as written; the
@@ -22264,7 +22327,7 @@ hold no image is not written.
 describing the images removed) cuts the source's own archives. Each kept well whose members are not all kept is
 copied, kept members only, to a hidden `.<WELL>.zip.subset-staging` in `in/` (`durable=True`) and renamed over the
 archive, so the space an edit needs at any moment is that of the wells being rewritten then — never a second copy
-of the dataset — and nothing removed is kept anywhere. A well every member of which is kept is not touched; one left
+of the dataset — and nothing removed is kept anywhere. A well every member of which is kept is not touched (unless planes are cut, above); one left
 with no image, and every well not chosen, is deleted. Folder-form wells (`in/<WELL>/`) are refused, and so is an
 edit that would remove nothing. `IN_PLACE_MARKER` (`.aw_subset_in_place`) is written first with the schema and the
 filter and removed last: while it is there a copy from the folder is refused, and the same edit run again resumes
@@ -24155,22 +24218,47 @@ page unless `photometric='minisblack'` is passed, so the readers that decode a w
 file (`load_2d_gray_with_ceiling`, Review's decoder) pass the first series' axes
 (`series[0].axes`), and so does the auto-threshold pass
 (`pipeline.auto_threshold._read_one_plane`, which reads each member through
-`tifffile.TiffFile` and does not cast, so labels stay integer): a planar colour pair is
-a counted decode failure, not a sample at the red plane. `S` among the axes is colour (moved last; an `S` longer
+`pipeline.zstack.read_plane` and does not cast, so labels stay integer): a planar colour pair is
+a counted decode failure, not a sample at the red plane. The first such refusal per channel is
+kept with the archive it came from and quoted by the end-of-run warning (and, when every pair
+failed, by `no_threshold_reason`), so a colour frame in the *input* archive no longer sends the
+user to the `*_out.zip` members. `S` among the axes is colour (moved last; an `S` longer
 than 4 raises "Cannot tell a 3-plane stack from a color image. Re-convert this
 dataset."; one other axis longer than 1 — a multi-page colour file — contributes its
 first page), exactly one other axis longer than 1 (`Z`, `Q`, `I`, `C`, `T`) is a
 stack, and two raise a `ValueError` naming the axes. Axes whose length differs from
 the array's dimensions raise too. `first_2d_plane(arr,
 name, *, axes=None)` takes the same keyword; without it the shape rule above is
-unchanged, for callers that hold only an array. `load_2d_gray_with_ceiling` reads
-through `tifffile.TiffFile` and passes the axes, so a planar-RGB page whose channels
+unchanged, for callers that hold only an array. `load_2d_gray_with_ceiling` opens the
+member with `pipeline.zstack.open_stack` and decodes page 0 alone, so a planar-RGB page whose channels
 differ is refused (`ColourImageError`) rather than measured at its red plane.
 Review's decoder (`review/data/zip_members.py::open_imgref_as_array`) applies the
 same rule: a stack decodes to page 0, the plane the pipeline measures, unless the
 caller passes a Z read naming another plane or a max or mean (see `data/image_discovery.py`), never the
 mean over its pages or a strip; a colour page decodes as colour; a file with two
 extra axes decodes to `None`. `tests/test_zstack_decode_rule.py`.
+
+**Every read of an input or output image member goes through `pipeline.zstack`.** A member is a plane, a
+colour image or a stack and its pixels alone do not say which, so a reader that calls `tifffile.imread` takes
+whatever array comes back: a `(3, H, W)` array reached the nanowell detector, a planar-colour page was measured at
+its red plane, and a compressed member with no decoder raised tifffile's bare `ValueError`. The pipeline's readers
+(`load_2d_gray_with_ceiling`, the auto-threshold sampler, the nanowell tile readers `nanowell_tiles.read_native`
+and `nanowell_task._read_tif`, tracking's `_read_raw_plane` and `_read_2d`) and Review's (the nanowell crop,
+Array-view and playground tile readers, the smFISH reader, worker and Tracking overlay) read plane 0 through
+`read_plane` / `open_stack`; where a colour image is possible the plane then goes through
+`pipeline.io.first_2d_plane` with the axes `YXS`, so a grey image exported as colour is its grey plane and a
+colour one is refused. A tile's size is read from its page (`imagelength`, `imagewidth`), never from a planar page's
+`shape`, which leads with its colour planes. Tracking's label reader keeps its refusal: a label member of several
+pages is a volume run's output and tracking in 3-D is not built. `tests/test_one_image_reader.py` walks every
+package root and the entry-point modules and names each function that calls `imread` bound from `tifffile`,
+`skimage` or `imageio` (by name, alias, attribute or a module carried on an object) or opens a `TiffFile` and calls
+`.asarray()`; each must be in its `ALLOWED` roster with a reason written for that site, and
+`test_the_allowed_roster_is_live` fails an entry that no longer names such a function. What the roster allows:
+the GPU measurement tool's `load_cho` (one file sent alone to a host, so it imports nothing from the repository
+and reads whole volumes), `effective_mask.read_label_frame` (labels, refuses non-2-D), the Tracking bundle's own
+`TYX` files, and the run's PNG montages. Review's decode door (`zip_members.open_imgref_as_array`) already
+reads through `open_stack`, so it needs no entry. `tests/test_zstack_readers_read_one_plane.py` hands each
+rerouted site a three-page member and a planar-colour page.
 
 **`pipeline/zstack.py` is the one module that knows what a stack is.** Qt-free; numpy and
 tifffile at module scope, scipy imported inside `best_focus_index` only; it is in the
@@ -24583,6 +24671,7 @@ Notable members worth knowing about by name:
 | `ReservedWidthButton` (`widgets/reserved_width_button.py`) | A `QPushButton` whose minimum width fits the widest of the labels it may show (`reserve(labels, slack)`), for a toggle whose label changes with its state inside a popover that is sized once, at its first show. The per-FOV spread was its user and is now a switch spec (`review/core/statistics_specs.py`); no page builds one today. The width is the button's own rather than a number its caller measured once, because it is read off the font: it is measured off the polished font and again after a UI scale (`_aw_rescale`), so a button built while phone layout's larger text was on does not keep the phone's width at the desk (115 px against 64). |
 | `TwoLineDelegate` (`widgets/two_line_delegate.py`) | **An item view's rows as two-line list rows.** The item's text, then its `DETAIL_ROLE` data in small secondary text beneath, each cut short with an ellipsis; the view's own hover and selection fill. The detail's font is read once from a help-text label the application sheet styles, so the delegate sets no font of its own. Manage Remote Servers' list uses it for every row (a server's name, then its address); Remote storage sets it on its first column while its tree is narrower than its columns want, hiding the others and the header (`RemoteStorageDialog._fit_columns`, decided by the tree's width, not by phone mode, and re-decided by the tree's own `resizeEvent` override — `_FolderTree` — after the viewport has taken its new width, never by an event filter on the tree), so a phone reads each folder as its project, then its kind, size and expiry. |
 | `OverflowRow` (`widgets/overflow_row.py`) | **A row of action buttons that stays on one line; what does not fit is a ⋯ menu at its end.** The rule for every row of commands (the user's decision, after rows of touch-sized buttons wrapped or stacked on a phone and stopped reading as one row): the items are shown in order while they fit, the rest are entries of the ⋯ menu, an item marked `overflow_first` (Delete) the first to leave and a `keep` item never (a primary action, a zoom group, Start and Stop); an item added `with_item=` another leaves and returns with it as one unit (Segmentation's *Delete scope* and *Crop scope* with the tools they modify, so a tool is never on the row with its scope in the ⋯; `tests/test_segmentation_tools_keep_their_scope.py` sweeps the real panel's width); with room for all, every item shows and the ⋯ does not. Menu entries are rebuilt as the menu opens, each pressing its item and carrying its enabled state, tooltip and — for a checkable item, an armed mode tool — its check; a button with a menu of its own (Edit ▾, Share ▾) becomes a section headed by its caption holding its commands (a menu holds commands only, never a submenu), its menu's `aboutToShow` emitted first so an entry whose text the menu sets as it opens reads as it would on the button (the Image Table's *Stop cropping*), and an item that is not one button names its entry and runs a callable (Remote storage's *Expire in…* asks for the days, its box having gone with it). The decision is made from widths on the next turn of the event loop after a resize or show, never inside one, and only once the row is on screen (a widget never laid out reads ~100 px); the row reports a size that does not change with what it shows (`sizeHint` all items, `minimumSizeHint` its kept items' least widths and the ⋯), each item measured at the width its layout gives it (a fixed width counts, whatever its text asks), a lead above the items (a reason line) at its height for the row's width rather than its own preferred width, and the ⋯ counted only while it shows, its box layout imposes no minimum, and it is marked `ONE_LINE` so `ui/phone_fit` never stacks it. What the page itself hides (a spec's `visible` rule) is read from the widgets at each fit — hidden on purpose and not hidden by the row — never from events, because Qt hides and re-shows widgets whose window is rebuilt for a phone. The row hides an item it moves to the ⋯ without Qt's explicit-hide mark (`WA_WState_ExplicitShowHide`), so a page's own `setVisible(False)` on it is no no-op: it arrives as a hide, takes the item out of the ⋯, and the item stays hidden when the row widens. The binder's `visible` rule hides such an implicitly hidden widget too, rather than reading it as already hidden. `items()` lists a row's items in order (tests read a foot's order through it, the ⋯ not among them) and `hidden_items()` the ones in the ⋯ now; `insert_before` places one; `set_offered` shows or withdraws an item for its page without undoing the row's own choice; `set_leading` puts a non-item at its start, beside the items while it fits there on one line and on a line of its own above them otherwise. Built with `may_empty`, a row lets even its kept items go into the ⋯, last, and its least width is the ⋯ alone, with no gap before it — the Nanowells status line, lent to a phone's foot strip. An item added `hold=True` leaves after the kept ones, and one given `short_text` as well first reads that shorter text: the row sets it (measured from the text it reads now, never set only to be measured) and gives the button its own text back when there is room; `own_text(button)` is that own text, which a page compares against before writing the text again. The Nanowells Subset chip is held this way and reads `Subset ›`, so a subset — which changes every view — stays on a phone's strip after Details has gone into the ⋯. `ui/page_chrome.ActionRow`, every Datasets page's foot, *is* one (`right=True`, its reason text leading, the primary kept), and so is `ui/dialog_chrome.footer` with no primary (`right=True`, every button an item, a non-button kept; the last button is the dialog's way out and is kept too, because a phone window adds no Close of its own when the foot has one, and a destructive button is the first to leave). The row's own contents margins are part of its size hint, so a caller may pad the row without the padding coming out of its buttons' height. **No function lays two or more buttons into a `QHBoxLayout` of its own**: `tests/test_a_row_of_buttons_is_one_shared_row.py` scans each function for a box layout (`QHBoxLayout` or `QBoxLayout`, filled by `addWidget` or `insertWidget`) that receives two or more text buttons (a factory call including the menu-button factories, a name bound to one, or what `render_actions` returned) and fails on any not in its `EXEMPT` roster, each entry with its reason; a second test fails on an entry that no longer describes a row. A row of spec buttons is `ui.controls.build.render_action_row` (which refuses a `keep` or `overflow_first` id that names no spec in the row), any other row an `OverflowRow`, a foot with a primary an `ActionRow`. Icon buttons (a list row's pencil and ✕) are not counted. Users: Manage remote servers and its Granted node panel, Remote storage, Home ▸ Cell Gating and QC Triage, Statistics, Saved Plots, Segmentation's tools, the Image Table's strip and builder header, Datasets ▸ Automation's header, the well plate's All 96 / Invert / Clear. `tests/_layout_checks.wrapped_buttons` (in `CHECKS`) fails the every-page render on two or more sibling buttons over more than one line. |
+| `StepScrubber` (`widgets/step_scrubber.py`) | **Two step chevrons, a number readout and a slider: the parts of a "which one of N" bar, with no app knowledge.** Used by the Tracking editor's frame bar (`FrameBar` composes one) and by the Z bar (`review/core/z_bar_view.ZBar`, which adds *Show*, the keys, the throttle and the reasons it is unavailable). It emits `stepRequested(±1)` from the chevrons and `positionChosen(index)` from the slider; **the ends clamp** (the chevron at an end is disabled and a step that would leave `0 .. count - 1` is not emitted, nothing wraps); `set_position(index, count, text, widest=…)` pins the readout's minimum width to the widest text with every digit drawn as an `8`, so stepping from 9 to 10 does not move the slider; the wheel over the slider is one step a notch in `QSlider`'s sign convention (horizontal is `-x`, an inverted event flips; `WheelStepper` reads both delta axes and carries a trackpad's small deltas to a notch, and the Z bar uses it for Shift + wheel over the image with the delta as delivered), except that `wheel_steps=False` leaves Qt's own three-steps-a-notch wheel, which the Tracking frame bar keeps; `set_slider_max_width` is a ceiling, never a fixed width, and `set_stacked(True)` puts the slider on a row of its own across the whole width, which is the phone form. The chevrons are not squared here: squaring to a control height is the caller's choice. `ZBar` declares its phone form through `widgets.form_registry.register` (the slider on its own full-width row, the chevrons a thumb wide, *Show* out of the bar), so `ui/phone_shell.py` recognises nothing by class. `ZBar.set_view` lets a host (a page-local bar's owner, a phone Controls sheet) choose a view. While the bar is unavailable the reason stays on every part's tooltip, whatever another viewer does to the shared view. The tooltip on a greyed slider (`Showing As measured. Step with ‹ › (keys , and .) to pick a plane.`) is a proposal awaiting approval. The README's Z bar subsection lands with the row that first puts the bar on a page (Segmentation, R5). `tests/test_zstack_bar.py` drives the real bar through its keys, wheel events and combo and reads the shared `ImageViewState.z_view`; `tests/test_zstack_bar_phone.py` measures the phone form at touch sizes. |
 | `ButtonRow` (`widgets/button_row.py`) | **A row of buttons that wraps rather than forcing its host wider.** A `QHBoxLayout` of buttons reports the sum of their widths as its minimum, and that minimum propagates: the Statistics comparison-group editor's three actions made the column they sit in about 370px at its narrowest, enough to push the well map out of the row beside it at a pane width where the two still fitted. Wrapping, the row's minimum is its widest single button. It is a widget rather than a `FlowLayout` built at the feature site for a second reason: `ControlBand` owns the one wrapping row of *controls* a page has, `tests/test_control_band_adoption.py` is the guard that stops a tab growing a second one beside it, and a bare `FlowLayout` in an adopted module is indistinguishable from the thing that guard exists to catch. A ButtonRow takes buttons acting on the section around them; anything that selects what a page *shows* is a scope control and belongs in the band. It calls `sync_flow_height` on itself, because a wrapped second line inside a `QStackedWidget` page is otherwise drawn behind whatever sits below it. |
 | `WrapRadioRow` (`widgets/wrap_radio.py`) | **A radio button whose label wraps to the width it is given.** A plain `QRadioButton` reports its whole text as its minimum width, so a long-label radio in a scroll area pins the page that wide and the right-hand part is out of reach where a horizontal bar is off. The row pairs a text-less `QRadioButton` (`row.radio`, which joins a `QButtonGroup` and emits `toggled` as a plain one does) with a word-wrapped label that presses it, so its minimum collapses to about one word. The radio counterpart of `WrapCheckBox`. |
 | `SqueezeWrapLabel` (`widgets/squeeze_label.py`) | **One line at its preferred width, wrapping at its words only when given less.** A word-wrapped `QLabel` reports a narrow preferred width and so is given less room than its text needs beside other columns; a plain one reports its whole text as its minimum and holds a narrow page wider than its viewport. This is the two together, for a grid column of captions that must be as wide as the longest where there is room and give way where there is not. |

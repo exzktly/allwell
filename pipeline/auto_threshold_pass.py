@@ -137,6 +137,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
         return {}
     try:
         seg_tokens = _segmentation_tokens(args)
+        refusals: dict[str, str] = {}
         non_seg = [c for c in fluor_tokens_for_quant
                    if str(c).strip().lower() not in seg_tokens]
         pos = str(getattr(args, "pos_control_well", "") or "").strip()
@@ -161,6 +162,7 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
                 log=log,
                 input_dir=getattr(args, "input_dir", None),
                 referenced_channels=_referenced_channels(args),
+                first_refusal=refusals,
             )
         # Which readout channels the estimate actually produced, before the
         # segmentation channel's unconditional zero joins them — the two say
@@ -184,7 +186,8 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
             log.warning(
                 "Auto-threshold: no threshold could be estimated for any of "
                 "%s. %s", ", ".join(c.upper() for c in non_seg),
-                no_threshold_reason(has_control_wells=bool(pos and neg)),
+                no_threshold_reason(has_control_wells=bool(pos and neg),
+                                    first_refusal=next(iter(refusals.values()), None)),
             )
         if written:
             log.info(

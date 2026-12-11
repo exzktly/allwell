@@ -7410,3 +7410,85 @@ def test_the_z_step_guard_clears_a_step_that_only_refreshes_its_own_viewer():
              "def build(ctx, viewer):\n    ctx.state.image_view.add_z_view_listener(viewer.refresh)\n"
              "    ctx.state.image_view.add_z_view_listener(lambda v: viewer.refresh())\n")
     assert step_sites(ast.parse(clean)) == []
+
+
+# ── the one image reader (H7) ───────────────────────────────────────────────
+
+#: Each way a function reads an image member without ``pipeline.zstack`` that the first draft of the scan missed or
+#: could miss: a bare ``tifffile.imread``, an alias of the name, an alias of the module, a module carried on an
+#: object (``libs.tifffile``), a parameter named for the module, ``skimage.io.imread``, and a hand-written
+#: ``TiffFile(...).asarray()``.
+IMAGE_READER_VIOLATIONS = {
+    "attribute": "import tifffile\n\n\ndef read(x):\n    return tifffile.imread(x)\n",
+    "aliased_name": "from tifffile import imread as r\n\n\ndef read(x):\n    return r(x)\n",
+    "aliased_module": "import tifffile as tf\n\n\ndef read(x):\n    return tf.imread(x)\n",
+    "module_on_an_object": "def read(libs, x):\n    return libs.tifffile.imread(x)\n",
+    "module_parameter": "def read(tifffile_module, x):\n    return tifffile_module.imread(x)\n",
+    "skimage": "from skimage import io as sio\n\n\ndef read(x):\n    return sio.imread(x)\n",
+    "imageio": "import imageio.v3 as iio\n\n\ndef read(x):\n    return iio.imread(x)\n",
+    "written_out": ("import tifffile\n\n\ndef read(x):\n    with tifffile.TiffFile(x) as tif:\n"
+                    "        return tif.series[0].asarray()\n"),
+    "in_a_method": "from tifffile import imread\n\n\nclass A:\n    def read(self, x):\n        return imread(x)\n",
+    # `TiffFile` imported under another name, then opened and decoded in one function.
+    "aliased_tifffile_class": ("from tifffile import TiffFile as TF\n\n\ndef read(x):\n    with TF(x) as t:\n"
+                               "        return t.asarray()\n"),
+    # A module-level lambda is a scope of its own, not part of the module's statements.
+    "module_level_lambda": "import tifffile\n\nREAD = lambda x: tifffile.imread(x)\n",
+    "nested": ("from tifffile import imread\n\n\ndef outer():\n    def inner(x):\n        return imread(x)\n"
+               "    return inner\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(IMAGE_READER_VIOLATIONS))
+def test_the_one_image_reader_guard_catches_a_direct_read(shape):
+    from tests._repo_scan import parse_text
+    from tests.test_one_image_reader import reader_functions
+
+    found = reader_functions(parse_text(IMAGE_READER_VIOLATIONS[shape], f"bad_{shape}.py"))
+    assert found, f"the {shape} read went uncaught"
+
+
+IMAGE_READER_CLEAN = {
+    "the_shared_reader": ("from pipeline.zstack import read_plane\n\n\ndef read(x):\n    return read_plane(x, 0)\n"),
+    "a_header_only": ("import tifffile\n\n\ndef size(x):\n    with tifffile.TiffFile(x) as tif:\n"
+                      "        return tif.pages[0].imagelength\n"),
+    "numpy_asarray": "import numpy as np\n\n\ndef conv(x):\n    return np.asarray(x)\n",
+    "stdlib_io_and_matplotlib": ("import io\nimport matplotlib.image as mpimg\n\n\ndef read(x):\n"
+                                 "    return mpimg.imread(x), io.BytesIO(x)\n"),
+    "a_writer": "import tifffile\n\n\ndef write(p, a):\n    tifffile.imwrite(p, a)\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(IMAGE_READER_CLEAN))
+def test_the_one_image_reader_guard_clears_what_is_not_a_direct_read(shape):
+    from tests._repo_scan import parse_text
+    from tests.test_one_image_reader import reader_functions
+
+    assert reader_functions(parse_text(IMAGE_READER_CLEAN[shape], f"good_{shape}.py")) == []
+
+
+def test_the_one_image_reader_guard_names_the_function_and_not_the_file(monkeypatch, tmp_path):
+    """An allowed function does not exempt a second reader written beside it in the same file."""
+    from tests import test_one_image_reader as guard
+    from tests._repo_scan import parse_text
+
+    text = ("from tifffile import imread\n\n\ndef allowed(x):\n    return imread(x)\n\n\n"
+            "def sneaked_in(x):\n    return imread(x)\n")
+    monkeypatch.setattr(guard, "ALLOWED", {"pkg/m.py::allowed": "a reason of the right length for this test"})
+    monkeypatch.setattr(guard, "python_sources", lambda **kw: [tmp_path / "m.py"])
+    monkeypatch.setattr(guard, "rel", lambda p: "pkg/m.py")
+    monkeypatch.setattr(guard, "parse_source", lambda p: parse_text(text, "m.py"))
+    with pytest.raises(AssertionError, match=r"pkg/m\.py::sneaked_in"):
+        guard.test_every_image_read_goes_through_zstack()
+
+
+def test_the_one_image_reader_roster_liveness_catches_a_stale_entry(monkeypatch, tmp_path):
+    from tests import test_one_image_reader as guard
+    from tests._repo_scan import parse_text
+
+    monkeypatch.setattr(guard, "ALLOWED", {"pipeline/zstack.py::gone": "a reason of the right length for this test"})
+    monkeypatch.setattr(guard, "python_sources", lambda **kw: [tmp_path / "m.py"])
+    monkeypatch.setattr(guard, "rel", lambda p: "pipeline/zstack.py")
+    monkeypatch.setattr(guard, "parse_source", lambda p: parse_text("def other(x):\n    return x\n", "m.py"))
+    with pytest.raises(AssertionError, match=r"pipeline/zstack\.py::gone"):
+        guard.test_the_allowed_roster_is_live()

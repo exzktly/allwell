@@ -36,10 +36,13 @@ from pipeline.explode_common import (
     encode_stack,
     encode_tiff,
     expected_members,
+    kept_planes_note,
     pick_workers,
+    planes_kept,
     publishing_total,
     resolve_positions,
     resolve_z_import,
+    stored_depth,
     kept_timepoints_note,
     subset_note,
     timepoint_plan,
@@ -159,6 +162,8 @@ def explode_nd2(
     fovs_per_well: "int | None" = None,
     timepoint_stride: int = 1,
     timepoint_subset: "tuple[str, ...]" = (),
+    z_plane_stride: int = 1,
+    z_plane_indices: "tuple[int, ...]" = (),
     workers: int = 0,
     log_fn: "Callable[[str], None] | None" = None,
     progress_fn: "Callable[[int, int], None] | None" = None,
@@ -180,6 +185,10 @@ def explode_nd2(
     source is stacked, 2-D otherwise). A source of one plane writes the same bytes either way.
     *timepoint_subset* converts only the named source tokens (empty: all of
     them), with the stride then applied within that selection.
+    *z_plane_stride* and *z_plane_indices* thin each stack the same way
+    (:func:`pipeline.explode_common.plane_plan`): the pick (original 0-based indices) narrows
+    first, the stride is applied within it, the first is always kept, and the planes keep their
+    own indices. Only the planes kept are read. A projection is the maximum of the planes kept.
 
     Wells are converted in parallel across *workers* threads (0 = auto), each
     with its own read handle and its own disjoint set of wells, so no two
@@ -235,7 +244,11 @@ def explode_nd2(
     tp_tokens = [token for _index, token in tp_plan]
     n_kept_t = len(tp_plan)
     keep_planes = resolve_z_import(z_import, layout.size_z) == "kept"
+    # The planes this run keeps, planned before anything is written (a plane the stack does not hold raises
+    # here). ``None`` is every plane: the members are then written exactly as before the plane plan existed.
+    z_kept = planes_kept(layout.size_z, z_plane_stride, z_plane_indices)
     z_note = (f", {layout.size_z} Z-plane(s) {'kept' if keep_planes else 'max-projected'}"
+              f"{kept_planes_note(layout.size_z, z_plane_stride, len(z_plane_indices), z_kept)}"
               if layout.size_z > 1 else "")
     fovs = well_map.fovs_per_well
     n_wells = well_map.n_wells
@@ -339,11 +352,12 @@ def explode_nd2(
                                     raise Nd2ExplodeCancelled()
                                 started = time.perf_counter()
                                 if keep_planes:
-                                    plane = encode_stack(reader.read_stack(
-                                        position, t_index, channel))
+                                    plane = encode_stack(
+                                        reader.read_stack(position, t_index, channel, z_kept),
+                                        plane_indices=z_kept)
                                 else:
                                     plane = encode_tiff(reader.read_projection(
-                                        position, t_index, channel))
+                                        position, t_index, channel, z_kept))
                                 read_s += time.perf_counter() - started
                                 started = time.perf_counter()
                                 member = (
@@ -362,7 +376,7 @@ def explode_nd2(
         return written, converted, read_s, write_s, resumed
 
     result = ExplodeResult(
-        z_planes=layout.size_z if keep_planes else 1,
+        z_planes=stored_depth(layout.size_z, z_kept, keep_planes),
         channels=list(layout.channel_names),
         timepoints=list(tp_tokens),
         fovs_per_well=fovs,
@@ -395,12 +409,13 @@ def explode_nd2(
         f"{write_total:.1f}s summed across {n_workers} worker(s)).\n"
     )
     _publish_record(nd2_path, out_in_dir, layout, well_map, exp_tok, tp_plan, _log, written=result.wells,
-                    earlier=earlier, z_import=resolve_z_import(z_import, layout.size_z))
+                    earlier=earlier, z_import=resolve_z_import(z_import, layout.size_z), z_kept=z_kept)
     return result
 
 
 def _publish_record(nd2_path: Path, out_in_dir: Path, layout: Nd2Layout, well_map: WellMap, exp_tok: str,
-                    tp_plan, log_fn, *, written=(), earlier=(), z_import: "str | None" = None) -> None:
+                    tp_plan, log_fn, *, written=(), earlier=(), z_import: "str | None" = None,
+                    z_kept: "list[int] | None" = None) -> None:
     """Write ``in/acquisition.json`` from the position loop's stage points and the calibration (tracker I5).
 
     A tile's position is its stage position's loop point, the same at every timepoint: an ND2 position
@@ -413,11 +428,12 @@ def _publish_record(nd2_path: Path, out_in_dir: Path, layout: Nd2Layout, well_ma
     size = (layout.width, layout.height) if layout.width and layout.height else None
     # A source of one plane has no Z to record, whatever the form asked for.
     recorded_z = z_import if layout.size_z > 1 else None
+    recorded_kept = tuple(z_kept) if z_kept is not None and layout.size_z > 1 else None
 
     def locate(well_index: int, fov: int, _ti: int) -> TileSource:
         position = well_map.positions[well_index][fov]
         return TileSource(stages[position] if position < len(stages) else None, pixel, size,
-                          z_step, max(1, int(layout.size_z)), recorded_z)
+                          z_step, max(1, int(layout.size_z)), recorded_z, recorded_kept)
 
     publish_record(out_in_dir, nd2_path.name, {label: i for i, label in enumerate(well_map.wells)},
                    experiment=exp_tok, channels=layout.channel_names, fovs=well_map.fovs_per_well,

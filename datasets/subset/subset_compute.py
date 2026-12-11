@@ -46,8 +46,15 @@ from datasets.core.member_names import discover_parsed_member
 from datasets.core.nanowell_tables import carried_nanowell_block, has_nanowell_tables, refuse_unusable_tables
 from datasets.core.dataset_paths import known_channel_tokens, refuse_unfinished_append
 from datasets.core.raw_dataset import is_raw_dataset, raw_paths
-from datasets.subset.raw_compute import RawSchemaError, RawSource, require_axes, resolve_raw_source
+from datasets.subset.raw_compute import (
+    RawSchemaError,
+    RawSource,
+    refuse_unheld_planes,
+    require_axes,
+    resolve_raw_source,
+)
 from pipeline.sidecar import without_per_run_blocks
+from pipeline.zstack import plane_number
 from util.schema import DEFAULT_SEP
 
 IN_PROGRESS_MARKER = ".aw_subset_in_progress"
@@ -105,6 +112,12 @@ class SubsetFilter:
     #: channel: an analysed one has per-channel measurement columns and QC images a member filter cannot
     #: narrow (:func:`build_subset_plan` refuses it there).
     channels: frozenset[str] | None = None
+    #: The Z-planes to keep, as original 0-based plane indices (never renumbered: a plane is the same plane
+    #: after any earlier cut). Unlike every other axis this one decides what a kept member
+    #: *holds*, not which members are kept: a cut rewrites each stack member to the planes named. The
+    #: raw path (:func:`_build_raw_plan`) is what acts on it; what an analysed dataset does with a plane cut is
+    #: decided where its plan is built, not by this field.
+    plane_indices: frozenset[int] | None = None
     # Derived, not passed in: kept out of init/repr/eq so the filter's identity
     # and equality stay exactly what its three real fields say.
     timepoint_hours: frozenset[float] | None = field(
@@ -137,11 +150,23 @@ class SubsetFilter:
         return {axis for axis, value in (("timepoint", self.timepoint_labels), ("fov", self.fovs),
                                          ("channel", self.channels)) if value is not None}
 
+    @property
+    def cuts_planes(self) -> bool:
+        """Whether this filter rewrites stack members to some of their planes."""
+        return self.plane_indices is not None
+
     def as_json(self) -> dict:
-        """The filter as plain lists, for the in-place marker (``None`` stays "keep everything")."""
-        return {name: None if value is None else sorted(value)
-                for name, value in (("wells", self.wells), ("timepoints", self.timepoint_labels),
-                                    ("fovs", self.fovs), ("channels", self.channels))}
+        """The filter as plain lists, for the in-place marker (``None`` stays "keep everything").
+
+        ``plane_indices`` is written only when the filter cuts planes, so the marker of every other edit is
+        the four-key object it has always been, and one written before planes existed still reads.
+        """
+        out = {name: None if value is None else sorted(value)
+               for name, value in (("wells", self.wells), ("timepoints", self.timepoint_labels),
+                                   ("fovs", self.fovs), ("channels", self.channels))}
+        if self.plane_indices is not None:
+            out["plane_indices"] = sorted(self.plane_indices)
+        return out
 
     @classmethod
     def from_json(cls, data) -> SubsetFilter | None:
@@ -152,8 +177,14 @@ class SubsetFilter:
         thing rather than reading as "keep everything" on that axis.
         """
         names = ("wells", "timepoints", "fovs", "channels")
-        if not isinstance(data, dict) or set(data) != set(names):
+        if not isinstance(data, dict) or set(data) not in (set(names), {*names, "plane_indices"}):
             return None
+        planes = None
+        if "plane_indices" in data:
+            raw = data["plane_indices"]
+            if not (isinstance(raw, list) and raw and all(type(i) is int and i >= 0 for i in raw)):
+                return None
+            planes = frozenset(raw)
         values = {}
         for name in names:
             value = data[name]
@@ -161,7 +192,7 @@ class SubsetFilter:
                 return None
             values[name] = None if value is None else frozenset(value)
         return cls(wells=values["wells"], timepoint_labels=values["timepoints"], fovs=values["fovs"],
-                   channels=values["channels"])
+                   channels=values["channels"], plane_indices=planes)
 
 
 @dataclass(frozen=True)
@@ -330,6 +361,9 @@ def describe_in_place_marker(marker: dict) -> str:
         value = (marker.get("filter") or {}).get(key)
         if value is not None:
             parts.append(f"{word} {', '.join(map(str, value))}")
+    planes = (marker.get("filter") or {}).get("plane_indices")
+    if isinstance(planes, list) and all(type(i) is int for i in planes):
+        parts.append("Z-planes " + ", ".join(str(plane_number(i)) for i in sorted(planes)))
     return "; ".join(parts) or "everything"
 
 
@@ -378,6 +412,14 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
         if available and not _kept_values(available, keep):
             raise SubsetError(f"No {axis} the archives hold matches the requested filter.")
 
+    if filt.cuts_planes and not resume:
+        # Not on a resume: an interrupted edit has already cut some archives, so what the source holds is no
+        # longer what it was asked about, and the cut it finishes was checked when it began.
+        try:
+            refuse_unheld_planes(info, filt.plane_indices)
+        except RawSchemaError as exc:
+            raise SubsetError(str(exc)) from exc
+
     all_wells = set(in_containers(src))
     wells_kept = tuple(sorted(all_wells if filt.wells is None else (all_wells & filt.wells)))
     if not wells_kept:
@@ -390,7 +432,7 @@ def _build_raw_plan(src_root: Path, dest_root: Path | str, filt: SubsetFilter, *
                 "Editing in place rewrites each well's zip archive, and this dataset keeps "
                 f"{len(folders)} well(s) as folders ({', '.join(folders[:3])}). Subset it into a new folder "
                 "instead.")
-        if not resume and len(wells_kept) == len(all_wells) and not filt.axes:
+        if not resume and len(wells_kept) == len(all_wells) and not filt.axes and not filt.cuts_planes:
             raise SubsetError("Nothing to remove: every well is chosen. Untick what the edit should delete.")
         dest, dest_is_restart = src, False
     else:

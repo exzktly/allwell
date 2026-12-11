@@ -109,9 +109,9 @@ def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, 
     from pipeline.cli_args import apply_labelfree_preset, build_parser, nanowell_options_from_args
     from pipeline.input_layout import find_well_zips
     from pipeline.settings_record import (
-        mixed_incremental_refusal, mixed_incremental_wells, recorded_well_settings)
+        input_holds_no_stack, mixed_incremental_refusal, mixed_incremental_wells, recorded_well_settings)
     from pipeline.well_skip import _canonical_force_wells, select_only_wells
-    from services.remote_finished_wells import _flags, settings_key_either_way
+    from services.remote_finished_wells import _flags, _page0_key_either_way, settings_key_either_way
     from util.aw_safe import swallow
 
     flags = _flags(argv)
@@ -130,8 +130,12 @@ def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, 
     wells = [w for w, _p in find_well_zips(Path(input_dir))]
     wells = [w for w, _p in select_only_wells([(w, None) for w in wells], args.only_wells)[0]]
     forced = _canonical_force_wells(args.force_wells)
+    # The page-0 key is accepted in exactly the cases the local refusal accepts it
+    # (``pipeline.settings_record._page0_key_when_nothing_differs``): a Z handling is set and the input holds no stack.
+    page0_key = (_page0_key_either_way(flags, extras)
+                 if args.z_handling and input_holds_no_stack(Path(input_dir)) else "")
     mixed = mixed_incremental_wells(output_dir, output_dir, [w for w in wells if w not in forced], key,
-                                    csv_prefix=args.csv_prefix)
+                                    csv_prefix=args.csv_prefix, also_accepted=page0_key)
     if not mixed:
         return
     prior_opts = None

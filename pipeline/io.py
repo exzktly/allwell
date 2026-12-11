@@ -38,7 +38,7 @@ from util.well_token import safe_well
 
 import numpy as np
 import imageio.v3 as iio
-from tifffile import TiffFile, imwrite
+from tifffile import imwrite
 from skimage.segmentation import find_boundaries
 
 from util.aw_safe import swallow, swallowed
@@ -51,9 +51,8 @@ from util.zip_write import atomic_zip, fsync_path, staging_path
 
 # The colour-or-stack rule lives with the rest of the Z-stack code; first_2d_plane applies it, and callers
 # have always imported both names from here.
-from pipeline.zstack import ColourImageError, colour_or_stack  # noqa: F401
+from pipeline.zstack import ColourImageError, colour_or_stack, open_stack  # noqa: F401
 from pipeline.run_report import note_page0_read
-from pipeline.tiff_codecs import codec_error
 
 # Disk-capacity accounting (what the run needs, what is left, and how to say so
 # when a volume fills anyway) lives in its own Qt-free module. The preflight
@@ -163,28 +162,20 @@ def load_2d_gray_with_ceiling(path) -> tuple[np.ndarray, float | None]:
     reported, and a value one ULP below the ceiling would read as saturated.
     """
     # A path, or an open binary file — a zip-mode well hands over a member it
-    # read from the archive in place (pipeline.zip_members).
-    with TiffFile(path if hasattr(path, "read") else str(path)) as tif:
-        series = tif.series[0]
-        name = getattr(path, "name", path)
-        try:
-            pixels = series.asarray()
-        except ValueError as exc:
-            # A compression whose decoder is not installed is an install problem, said as one (E0); any other
-            # ValueError (a truncated file) is not, and passes through as it was.
-            err = codec_error(exc, name)
-            if err is None:
-                raise
-            raise err from exc
-        kind, planes = colour_or_stack(pixels, series.axes)
-        if kind == "stack":
-            # No Z handling is asked of this reader: it measures plane 0. Say so (H2).
-            note_page0_read(Path(str(name)).name, int(planes.shape[0]))
-            img = planes[0]
-        elif kind == "plane":
-            img = planes
-        else:
-            img = first_2d_plane(pixels, name, axes=series.axes)  # colour: equal planes, or ColourImageError
+    # read from the archive in place (pipeline.zip_members). Opened and decoded by the shared reader, one page:
+    # the series axes say plane, colour or stack, and a missing codec is named as an install problem there (E0).
+    name = getattr(path, "name", path)
+    with open_stack(path if hasattr(path, "read") else str(path)) as stack:
+        depth, kind = stack.depth, stack.kind
+        pixels = stack.plane(0)
+    if kind == "stack":
+        # No Z handling is asked of this reader: it measures plane 0. Say so (H2).
+        note_page0_read(Path(str(name)).name, int(depth))
+        img = pixels
+    elif kind == "plane":
+        img = pixels
+    else:
+        img = first_2d_plane(pixels, name, axes="YXS")  # colour: equal planes, or ColourImageError
     ceiling: float | None = None
     dt = np.asarray(img).dtype
     if np.issubdtype(dt, np.integer):

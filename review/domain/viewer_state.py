@@ -179,6 +179,10 @@ def read_pipeline_info(
         "field_quality": dict(data["field_quality"]) if isinstance(data.get("field_quality"), dict) else None,
         "run_report": dict(data["run_report"]) if isinstance(data.get("run_report"), dict) else None,
         "run_check": dict(data["run_check"]) if isinstance(data.get("run_check"), dict) else None,
+        # The gating block, read here only for its retired ``cell_area_threshold``: ``QCParams.from_pipeline_info``
+        # migrates it into the QC layer's ``min_area`` so a dataset analysed before the QC layer keeps its cell-area
+        # filter. The gating panel itself loads its block from the sidecar file (``review.persistence.cell_gating``).
+        "cell_gating": dict(data["cell_gating"]) if isinstance(data.get("cell_gating"), dict) else None,
     }
 
     if fov_idx >= 0 and tp_idx >= 0 and fov_idx == tp_idx:

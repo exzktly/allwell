@@ -6054,6 +6054,11 @@ average intensity of the ON cells and there are none to average.
   exhaust a full internal one. Free space (or point the Analyze tab's **Scratch
   disk** field at the roomy volume) and re-run with **incremental**, which
   reprocesses only the missing groups and merges them in.
+- **"N timepoint(s) not addressed — see QC Triage" at load** — a nanowell well whose run reached every
+  timepoint but did not address some of them (no lattice found, or no address under these settings). Nothing
+  failed and running the well again alone will not change it; **QC Triage** lists the timepoints and why. This is
+  said on its own line, apart from the "incomplete" message above, which stays for FOV-groups that failed; a
+  dataset with both gets both.
 - **"No space left on device" when there is clearly space free** — the yardstick
   is misleading rather than the disk. Your `in/` archives are compressed, and
   nothing else in a run is: while a well is being processed its staging holds

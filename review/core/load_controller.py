@@ -385,31 +385,52 @@ def _report_incomplete_wells(ctx) -> None:
     So: say it at load, by name, before any plot is drawn from it.
     """
     report = (ctx.state.dataset.pipeline_info or {}).get("run_report") or {}
-    incomplete = [w for w in (report.get("incomplete_wells") or [])
-                  if w in ctx.state.dataset.well_paths]
-    if not incomplete:
-        return
     wells = report.get("wells") or {}
-    missing = sum(
-        int(wells.get(w, {}).get("groups_total", 0))
-        - int(wells.get(w, {}).get("groups_covered", 0))
-        for w in incomplete
-    )
-    shown = ", ".join(incomplete[:6]) + ("…" if len(incomplete) > 6 else "")
-    msg = (f"{len(incomplete)} well(s) are incomplete ({shown}) — {missing} "
-           "FOV-group(s) missing from their results")
-    logging.getLogger("review").warning(
-        "%s. Per-field statistics for these wells describe only the fields that "
-        "were processed. Details: %s",
-        msg,
-        "; ".join(
-            f"{w}: {wells.get(w, {}).get('groups_covered', 0)}"
-            f"/{wells.get(w, {}).get('groups_total', 0)} FOV-groups"
-            for w in incomplete[:6]
-        ),
-    )
-    ctx.notify.set_status(msg + " — see the log.")
-    ctx.notify.toast(msg, kind="warn", msec=9000)
+    listed = [w for w in (report.get("incomplete_wells") or [])
+              if w in ctx.state.dataset.well_paths]
+
+    def _missing(w: str) -> int:
+        return int(wells.get(w, {}).get("groups_total", 0)) - int(wells.get(w, {}).get("groups_covered", 0))
+
+    # A nanowell well is counted in timepoints and its record carries ``groups_reached``. One that reached every
+    # timepoint (``groups_reached >= groups_total``, which is ``pipeline.run_report.well_is_whole``) but covers fewer
+    # with an ``ok`` verdict has timepoints the run gave a finding on and did not address (``unaddressed``,
+    # ``no_lattice``): nothing failed, and re-running the well cannot change it. Those are worded apart from the
+    # FOV-groups that failed, and point at Triage, where the finding is.
+    unaddressed = [w for w in listed
+                   if "groups_reached" in (wells.get(w) or {})
+                   and int(wells[w].get("groups_reached") or 0) >= int(wells[w].get("groups_total", 0))]
+    incomplete = [w for w in listed if w not in unaddressed]
+    if not incomplete and not unaddressed:
+        return
+    messages: list[str] = []
+    if incomplete:
+        missing = sum(_missing(w) for w in incomplete)
+        shown = ", ".join(incomplete[:6]) + ("…" if len(incomplete) > 6 else "")
+        msg = (f"{len(incomplete)} well(s) are incomplete ({shown}) — {missing} "
+               "FOV-group(s) missing from their results")
+        logging.getLogger("review").warning(
+            "%s. Per-field statistics for these wells describe only the fields that "
+            "were processed. Details: %s",
+            msg,
+            "; ".join(
+                f"{w}: {wells.get(w, {}).get('groups_covered', 0)}"
+                f"/{wells.get(w, {}).get('groups_total', 0)} FOV-groups"
+                for w in incomplete[:6]
+            ),
+        )
+        messages.append(msg)
+    if unaddressed:
+        count = sum(_missing(w) for w in unaddressed)
+        msg = f"{count} timepoint(s) not addressed — see QC Triage"
+        logging.getLogger("review").warning(
+            "%s. Wells: %s", msg,
+            "; ".join(f"{w}: {_missing(w)}" for w in unaddressed[:6]),
+        )
+        messages.append(msg)
+    for msg in messages:
+        ctx.notify.toast(msg, kind="warn", msec=9000)
+    ctx.notify.set_status("; ".join(messages) + (" — see the log." if incomplete else ""))
 
 
 def _report_persistence_doc_state(ctx) -> None:

@@ -47,6 +47,7 @@ WRITTEN: dict[str, object] = {
     "run_report": {"incomplete_wells": ["C01"], "wells": {"C01": {"groups_total": 2, "groups_covered": 1}}},
     "run_check": {"wells": {"C01": {"state": "complete"}}, "totals": {"expected": 1}},
     "field_quality": {"wells": {"C01": {"1|t1": {"best_focus_plane_index": 4}}}},
+    "provisional": {"source": "mid_run_fetch"},
     "cell_gating": {"thresholds": {}}, "sample_definitions": {"groups": []}, "ratios": {}, "notes": {},
 }
 
@@ -57,15 +58,11 @@ NOT_KEPT: dict[str, str] = {
     "min_nucleus_area_px": "same as cytoplasm_token: Pipeline Info's own raw read.",
     "execution_options": "review.domain.channel_roles.phase_channel_token reads it as a first choice and falls back to "
                          "the top-level phase_token, which the loader keeps; Pipeline Info reads the raw file.",
-    "cell_gating": "read from the sidecar file by its own loader (persistence), not through dataset.pipeline_info.",
-    "sample_definitions": "read from the sidecar file by its own loader, not through dataset.pipeline_info.",
-    "ratios": "read from the sidecar file by its own loader, not through dataset.pipeline_info.",
-    "notes": "read from the sidecar file by its own loader, not through dataset.pipeline_info.",
 }
 
 #: Blocks whose loaded value is checked equal to the written one (the rest are normalised, so presence is checked).
 BLOCKS = ("nanowell", "acquisition", "tracking", "z", "z_previous", "run_report", "run_check", "field_quality",
-          "qc_options")
+          "qc_options", "cell_gating")
 
 
 def _pipeline_constants() -> dict[str, str]:
@@ -80,14 +77,52 @@ def _pipeline_constants() -> dict[str, str]:
     return out
 
 
+def _fed_parameters() -> dict[str, set[tuple[int | str, ...]]]:
+    """Callee name -> the positional indexes / keyword names a call site feeds from ``pipeline_info``.
+
+    One hop: any call under ``review/`` with an argument whose source text mentions ``pipeline_info`` taints that
+    parameter of every function of the callee's name, so ``QCParams.from_pipeline_info(ctx.state.dataset.pipeline_info)``
+    makes ``info`` inside it a pipeline_info receiver. A parameter fed through two calls is not followed.
+    """
+    fed: dict[str, set[tuple[int | str, ...]]] = {}
+    for path in python_sources(roots=("review",), include_root_modules=False):
+        for n in ast.walk(parse_source(path)):
+            if not isinstance(n, ast.Call):
+                continue
+            callee = getattr(n.func, "id", getattr(n.func, "attr", None))
+            if callee is None:
+                continue
+            for i, arg in enumerate(n.args):
+                if "pipeline_info" in ast.unparse(arg):
+                    fed.setdefault(callee, set()).add((i,))
+            for kw in n.keywords:
+                if kw.arg and "pipeline_info" in ast.unparse(kw.value):
+                    fed.setdefault(callee, set()).add((kw.arg,))
+    return fed
+
+
 def reads_of_pipeline_info() -> dict[str, list[str]]:
-    """Every key Review reads off ``pipeline_info``, with where (``path:line``)."""
+    """Every key Review reads off ``pipeline_info``, with where (``path:line``).
+
+    A receiver counts when its source mentions ``pipeline_info``, when it is a local assigned from such an
+    expression, when it is a parameter named ``pipeline_info``, or when it is a parameter a call site feeds from
+    ``pipeline_info`` (:func:`_fed_parameters`, one hop).
+    """
     consts = _pipeline_constants()
+    fed = _fed_parameters()
     found: dict[str, list[str]] = {}
     for path in python_sources(roots=("review",), include_root_modules=False):
         tree = parse_source(path)
         for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
             names = {a.arg for a in fn.args.args if a.arg == "pipeline_info"}
+            params = [a.arg for a in fn.args.args]
+            if params and params[0] in ("self", "cls"):
+                params = params[1:]
+            for slot in fed.get(fn.name, ()):
+                if isinstance(slot[0], int) and slot[0] < len(params):
+                    names.add(params[slot[0]])
+                elif isinstance(slot[0], str) and slot[0] in params:
+                    names.add(slot[0])
             for n in ast.walk(fn):
                 if isinstance(n, ast.Assign) and "pipeline_info" in ast.unparse(n.value):
                     names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
@@ -111,7 +146,13 @@ def reads_of_pipeline_info() -> dict[str, list[str]]:
 
 
 def keys_the_pipeline_writes_by_display() -> set[str]:
-    """Keys of the dict displays the pipeline writes to the sidecar, plus ``USER_SIDE_BLOCKS``."""
+    """Keys of the dict displays the pipeline writes to the sidecar, plus ``USER_SIDE_BLOCKS``.
+
+    Also the ``info["k"] = ...`` subscript writes inside any ``pipeline/`` function whose source mentions
+    ``pipeline_info`` (the mid-run stamp of ``pipeline.sidecar``, the run report's ``z``). Limit: a block written
+    through a differently named dict, or built in a function that never says ``pipeline_info``, is not seen; the
+    second roster test (every key still in the sources) cannot find it either.
+    """
     from pipeline.sidecar import USER_SIDE_BLOCKS
 
     consts = _pipeline_constants()
@@ -124,7 +165,21 @@ def keys_the_pipeline_writes_by_display() -> set[str]:
                         and isinstance(n.value, ast.Dict)):
                     keys |= {k.value for k in n.value.keys if isinstance(k, ast.Constant)}
     for path in python_sources(roots=("pipeline",), include_root_modules=False):
-        for n in ast.walk(parse_source(path)):
+        tree = parse_source(path)
+        for fn in ast.walk(tree):
+            # ``info["k"] = ...`` in a function that handles the sidecar (its source names pipeline_info or the
+            # block constants' home), e.g. ``pipeline.sidecar`` stamping ``provisional``.
+            if not isinstance(fn, ast.FunctionDef) or "pipeline_info" not in (ast.get_source_segment(
+                    path.read_text(encoding="utf-8"), fn) or ""):
+                continue
+            for n in ast.walk(fn):
+                if (isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) and isinstance(n.value, ast.Name)
+                        and n.value.id == "info"):
+                    if isinstance(n.slice, ast.Constant) and isinstance(n.slice.value, str):
+                        keys.add(n.slice.value)
+                    elif isinstance(n.slice, ast.Name) and n.slice.id in consts:
+                        keys.add(consts[n.slice.id])
+        for n in ast.walk(tree):
             if (isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", "")) == "merge_into_pipeline_info"
                     and len(n.args) >= 2 and isinstance(n.args[1], ast.Dict)):
                 for k in n.args[1].keys:
@@ -179,7 +234,26 @@ def test_every_not_kept_row_is_live(tmp_path):
         assert reason.strip(), key
         assert key in WRITTEN, f"{key} is not a written key"
     kept = sorted(k for k in NOT_KEPT if k in info and k in reads)
-    unread = sorted(k for k in NOT_KEPT if k not in reads and k not in ("cell_gating", "sample_definitions",
-                                                                       "ratios", "notes"))
+    unread = sorted(k for k in NOT_KEPT if k not in reads)
     assert not kept, f"NOT_KEPT rows for keys the loader now keeps: {kept}"
     assert not unread, f"NOT_KEPT rows for keys Review no longer reads: {unread}"
+
+
+def test_a_legacy_cell_area_threshold_migrates_through_the_loader(tmp_path):
+    """The retired ``cell_gating.cell_area_threshold`` seeds the QC ``min_area`` from a written sidecar, as the app does.
+
+    The app seeds QC from ``dataset.pipeline_info`` (``review.features.qc.controller.get_qc_params``), which is
+    ``read_pipeline_info``'s dict, not the raw file; a loader that drops ``cell_gating`` leaves the migration dead.
+    """
+    from review.domain.qc_params import QCParams
+    from review.domain.viewer_state import read_pipeline_info
+
+    (tmp_path / "pipeline_info.json").write_text(json.dumps(
+        {**WRITTEN, "qc_options": {}, "cell_gating": {"cell_area_threshold": 50}}))
+    params = QCParams.from_pipeline_info(read_pipeline_info(tmp_path)[3])
+    assert params.min_area == 50 and params.enabled is True
+
+
+def test_the_scan_follows_a_parameter_fed_from_pipeline_info():
+    """``QCParams.from_pipeline_info(info)`` reads ``info["cell_gating"]``; the receiver is not named pipeline_info."""
+    assert any("review/domain/qc_params.py" in w for w in reads_of_pipeline_info().get("cell_gating", []))

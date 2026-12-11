@@ -26,6 +26,7 @@ from domain.image_identity import (
 )
 from domain.tp_match import tp_close
 from datasets.core.dataset_paths import (
+    PAGE0_WELLS_NAMED,
     make_dataset_api,
     DatasetPaths,
     dataset_wells,
@@ -259,6 +260,61 @@ def _check_destination(src: DatasetPaths, dest_root: Path | str) -> tuple[Datase
     return dest, destination_is_failed_run(dest)
 
 
+def _ordinal(n: int) -> str:
+    """``2`` as ``2nd``, ``11`` as ``11th``."""
+    if 10 <= n % 100 <= 20:
+        return f"{n}th"
+    return f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }"
+
+
+def analysed_plane_refusal(info: dict) -> str:
+    """The sentence that refuses a Z-plane cut on an analysed dataset, naming how its results were measured.
+
+    The measurement tables were computed from the planes the run's ``z`` block records (a projection of a range,
+    one plane, the whole volume), so removing planes from the input stacks would leave tables describing images
+    the dataset no longer holds. A dataset with no ``z`` block, or one whose handling is ``None``, was analysed
+    on page 0 of each stack or on 2-D images: it is refused too, since its tables describe a plane the cut might
+    remove. Planes are written as numbers (``plane_number``), never as 0-based indices.
+    """
+    z = info.get("z") if isinstance(info.get("z"), dict) else {}
+    handling = z.get("handling")
+    if handling is None:
+        what = ("on the first plane of each stack (earlier version)" if z.get("page0_wells")
+                else "on one plane per image")
+    elif handling == "volume":
+        what = "as a whole volume"
+    elif handling == "plane":
+        index = z.get("plane_index")
+        what = "on one plane" if not isinstance(index, int) else f"on plane {plane_number(index)}"
+    else:
+        rng = z.get("range_index")
+        total = z.get("planes_total")
+        if isinstance(rng, (list, tuple)) and len(rng) == 2:
+            span = f"planes {plane_number(int(rng[0]))} to {plane_number(int(rng[1]))}"
+        elif isinstance(total, int) and total > 0:
+            span = f"planes 1 to {total}"
+        else:
+            span = "all planes"
+        step = z.get("step_every")
+        if isinstance(step, int) and step > 1:
+            span += f", every {_ordinal(step)}"
+        kinds = {"max": "a max projection of", "mean": "a mean projection of",
+                 "best_focus": "the best-focus plane of"}
+        if handling in kinds:
+            what = f"on {kinds[handling]} {span}"
+        else:
+            what = "on a Z setting this version does not name"
+        page0 = [str(w) for w in (z.get("page0_wells") or [])]
+        if page0 and handling in kinds:
+            named = ", ".join(page0[:PAGE0_WELLS_NAMED])
+            if len(page0) > PAGE0_WELLS_NAMED:
+                named += f" and {len(page0) - PAGE0_WELLS_NAMED} more"
+            noun = "1 well" if len(page0) == 1 else f"{len(page0)} wells"
+            what += f", with {noun} ({named}) still measured on the first plane of each stack"
+    return (f"These results were measured {what}. Planes cannot be removed from under them. "
+            "Subset the unanalysed dataset, or re-run after cutting.")
+
+
 def build_subset_plan(
     src_root: Path | str, dest_root: Path | str, filt: SubsetFilter, *,
     schema: str = "", separator: str = DEFAULT_SEP, in_place: bool = False,
@@ -284,6 +340,8 @@ def build_subset_plan(
             "Choosing channels is only for a dataset that has not been analysed (an 'in' folder only). This "
             "one's measurement tables and QC images are per channel, and Subset does not rewrite them.")
     src = resolve_dataset(src_root, label="source dataset")
+    if filt.cuts_planes:
+        raise SubsetError(analysed_plane_refusal(read_info(src, label="source dataset")))
     dest, dest_is_restart = _check_destination(src, dest_root)
 
     _refuse_well_collisions(src, "The source dataset")
@@ -626,6 +684,7 @@ __all__ = [
     "SubsetError",
     "SubsetFilter",
     "SubsetPlan",
+    "analysed_plane_refusal",
     "build_subset_plan",
     "describe_in_place_marker",
     "destination_has_marker",

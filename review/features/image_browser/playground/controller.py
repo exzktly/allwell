@@ -1596,6 +1596,14 @@ def _focus_caveats(ctx) -> tuple[str, ...]:
             f"differ — do not carry this number across without checking it "
             f"against {nuclear.upper()}.")
 
+    from review.data.focus_gate import focus_measured_on
+
+    measured_on = focus_measured_on(ctx)
+    if measured_on:
+        out.append(
+            f"The cut in Cell Gating applies to focus measured {measured_on}, as the run measured it. This curve is "
+            f"measured on the frame shown here, which can be on another scale.")
+
     # Read off any cached well: the column is written for every row or for
     # none, so one frame answers it. ``None`` (nothing cached yet) says
     # nothing rather than guessing, the same three-answer rule the Cell

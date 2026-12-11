@@ -228,6 +228,7 @@ NOT_KEYED_ON: dict[str, str] = {
     # of the reason it is recorded rather than applied. ``no_focus_metric``,
     # which decides whether the column exists at all, IS keyed.
     "focus_min":             "recorded in the sidecar; the run never acts on it",
+    "focus_min_z_setting":   "the Z setting the stated focus cut was typed for, recorded beside it; never acted on",
     # How the archived images are stored, never what is computed or which
     # images a reader can open. Every CSV value is measured from the in-memory
     # float arrays before anything is saved, so the CSVs are byte-identical

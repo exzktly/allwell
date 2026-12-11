@@ -6854,6 +6854,24 @@ through the same key resolution. Editing either cutoff
 replots the CDFs; a ThreshFracOn edit used to leave its own line where the old
 value was, on the panel the user was looking at to choose it.
 
+**The focus column and the Z handling.** `qc_edge_focus` is written under every `--z_handling`; it is measured on the
+frame the run segmented, and on a max or mean projection it keeps ordering cells sharp to soft but sits on another scale
+than on a plane (measured: in-focus cells read about 0.5 to 0.8 of their plane value under max, 0.3 to 0.75 under mean).
+`review/data/focus_gate.py::focus_measured_on` reads the dataset's own `pipeline_info["z"]` record (never Analyze's
+form) and names every stack handling through `pipeline.zstack_record.setting_words` (`on the max projection`, `on plane
+3`, `on the best-focus plane`; nothing for page 0, no stacks or `planes_total` of 1). `focus_label(ctx, name)` is what
+`focus_status`, `focus_effect_text`, `recorded_cut_note`, `well_focus_distribution`, the Track inspector's
+`Edge focus` line (`inspector_compute.measures_of`'s `focus_label`) and the Playground's focus caveats use. A cut is
+tied to the Z setting it was set on at three places: Review's `persistence.json` stamp (`FOCUS_CUT_STAMP_KEY`, written
+and reset by `review/persistence/qc_params.py`); the run's record, `qc_options.focus_min_z_setting` (a `z_setting`, from
+the CLI's recorded-only `--focus_min_z_setting`, in `NOT_KEYED_ON`), which `QCParams.from_pipeline_info` compares with
+the dataset's `z` block (`recorded_cut_is_stale`) and does not seed on a difference, Home's notice saying so; and Analyze's
+form, which holds the cut as `(text, setting)` and shows it only while the Z card reads that setting
+(`analyze/qc_section.py::_sync_focus_min_for_z`): typed, restored from a dataset or job, or remembered
+(`analyze/focus_min` beside `analyze/focus_min_z_setting`), it leaves the box with a note when the card moves away and
+returns when the card does, so `--focus_min` and `--focus_min_z_setting` never disagree with the run's Z setting.
+`tests/test_zstack_focus_column.py` holds it.
+
 The QC block's last switch, **Exclude cells touching the image border**, is
 MATLAB's `imclearborder` applied post-hoc. The pipeline emits a per-cell
 `qc_touches_border` flag unconditionally, beside `qc_region_area`:
@@ -22454,6 +22472,17 @@ stacks, a plane no member holds, and a channel the ticked planes would leave emp
 accepts the four keys, or the four plus a non-empty list of non-negative integers), and the `.aw_converted` marker is
 removed for a plane cut as for any other axis.
 
+**An analysed source refuses a plane cut.** Its measurement tables were computed from the planes its `pipeline_info.json`
+`z` block records, so removing planes from the input stacks would leave tables describing images the dataset no longer
+holds, and filtering per-plane results is not built. `build_subset_plan` raises `SubsetError` for an analysed source whose
+filter `cuts_planes`, before the destination is checked, with `subset_compute.analysed_plane_refusal(info)`: "These
+results were measured on {what}. Planes cannot be removed from under them. Subset the unanalysed dataset, or re-run after
+cutting." `{what}` is read from the `z` block with planes as numbers: a max or mean projection of, or the best-focus plane
+of, `planes A to B` (the recorded range, else 1 to `planes_total`, with ", every 2nd" for a stride), `plane N`, `as a whole
+volume`, `the first plane of each stack (earlier version)` for a run that kept page 0, and `one plane per image` for a
+dataset with no Z handling recorded or no `z` block at all, which is refused as well. Neither `apply.py` nor
+`inclusion_carry.py` is involved: the refusal is at plan time.
+
 A raw subset stays raw: `in/` and no `out/` (no sidecar, no provenance log — a file under `out/` would make the
 folder read as a broken analysed dataset), and the page shows no *Open in Review*. Its sidecars are cut to the
 images kept: the acquisition record through `filter_record_to_archives`, which reads the archives as written; the
@@ -24257,6 +24286,19 @@ not measured (no plane of a best-focus run, whose plane differs by field). `ZFra
 read once per dataset (`ReviewImageState.source_planes`, dropped with the other per-dataset caches). The chip and the identity
 label's `Z:` token still number from the file's own first page.
 
+**A dataset that mixes wells an earlier version measured at page 0 with re-run wells** says so in three Qt-free places that
+share one list. `review/domain/z_view.mixed_wells(z_block, wells_with_results)` is the page-0 wells (`z.page0_wells`) that have
+results, and only when at least one other well with results is not page-0 (`()` for an all-page-0 dataset, and a name listed
+for a well that is not loaded is not counted). `chip_text(..., well=)` reads such a well under *As measured* as `Plane 1 of 11
+· measured by an earlier version`. Home's `next_step` has a rung, `collect.z_mixed_notice`, after the run's shortfalls
+(failure, partial, no measurements, not processed) and the Z-setting notice and before the sample-label rungs: its text is
+`mixed_sentence(n_old, n_total, handling_words)` and its action is `show_wells`; the notice dict carries no wells, and
+`controller.run_home_action("show_wells")` recomputes `collect.z_mixed_wells(ctx)` and passes it to
+`selection_controller.set_selected_wells`, so the count in the sentence and the selection come from the same function. The tone is
+`warn`, which the notice paints as its attention severity. `review/core/z_note.mixed_line(ctx, wells)` is the same statement
+restricted to the wells a figure draws (`1 of the 2 wells shown was measured on plane 1 by an earlier version.`), `""` when the
+figure holds none of the old wells.
+
 **A phase channel** (`phase=True`) under *As measured* of a `max`, `mean` or `best_focus` run was drawn on one plane, the field's
 `phase_plane_index`, so its token is `Z:{n}/{total}` (the plane drawn) and its chip reads `Plane {n} of {total} · phase channel's
 best-focus plane`; with no plane recorded the token is `Z:focus` and the chip `Phase channel's plane not recorded`. A plane or
@@ -24529,7 +24571,7 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   time, so a source is never held whole; `plane`; `best_focus`, which returns the plane the
   caller chose with `best_focus_index` and recorded; no handling is plane 0, as the
   pipeline has always read it.
-- `best_focus_index(stack, planes, *, phase=False)` picks, for fluorescence, the plane that
+- `best_focus_index(stack, planes)` picks, for every channel kind, the plane that
   maximises the variance of the Laplacian of Gaussian at sigma `FOCUS_LOG_SIGMA` = 3 px divided
   by the plane's variance (float, a zero-variance plane scores 0, ties go to the lowest index).
   Both terms scale with the square of gain and the Laplacian ignores a constant, so the score is
@@ -24547,9 +24589,19 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   60 px always picked 2). That is below the smallest nuclei the app targets: a 10x objective on a
   6.25 um camera pixel is 0.625 um per image pixel, so a nucleus of 10 um or more spans about 16 px
   or more. `tests/test_zstack_public_data.py` holds the CHO measurement. **Phase and brightfield
-  (`phase=True`, passed by `pipeline/io.py`) keep the previous score**, gradient energy over mean
-  squared, because their contrast is least at true focus; that is measured separately and the
-  decision is pending. `field_quality.edge_focus` is not reused: it needs a nucleus mask and best
+  channels are scored by this same function through the same code path** (`pipeline/io.py`'s
+  `phase` argument decides that such a channel takes its own best-focus plane under a projection
+  and that a blank's phase channel is scored rather than given the middle plane, never how a plane
+  is scored). The comparison behind this choice ran on real brightfield as well as fluorescence and
+  synthetic stacks: BBBC034, a thick brightfield colony (truth taken as the plane of largest
+  nuclear-mask area, a proxy), where this score was 3.0 planes off the truth on average against 3.4
+  for guessing the middle plane; and CCCID, 1,159 stained-brightfield stacks (truth the
+  vendor-centred plane, good to about 1 plane), where it was 1.53 planes off. No real
+  phase-contrast stack was tested: no public phase-contrast Z stack with a known focus plane was
+  found. `tests/test_zstack_best_focus_dim_plane.py` holds a seven-plane stack on which raw
+  gradient energy, LoG variance alone, plain variance, gradient energy over variance and this
+  score each pick a different plane, and the loader's phase read must equal this score's pick.
+  `field_quality.edge_focus` is not reused: it needs a nucleus mask and best
   focus is chosen before segmentation.
 - `write_stack(path_or_buffer, stack, *, z_step_um)` writes a `ZYX` multi-page TIFF with
   `axes='ZYX'` in its metadata and always `photometric='minisblack'`, for the reason above.

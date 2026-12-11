@@ -140,3 +140,108 @@ def test_the_persistence_modules_never_name_the_view():
     offenders = [p.name for p in persistence.glob("*.py")
                  if "z_view" in p.read_text() or "ZView" in p.read_text()]
     assert offenders == []
+
+
+# ── guards: where the view must never be saved, and what a Z step must never trigger ──────────
+
+import ast  # noqa: E402
+import dataclasses  # noqa: E402
+
+from tests import _repo_scan  # noqa: E402
+
+
+def _names_the_view(tree: ast.AST) -> list[int]:
+    """Lines that read ``.z_view`` off anything or name ``ZView`` / ``review.domain.z_view``."""
+    hits: list[int] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in ("z_view", "ZView"):
+            hits.append(node.lineno)
+        elif isinstance(node, ast.Name) and node.id == "ZView":
+            hits.append(node.lineno)
+        elif isinstance(node, ast.ImportFrom):
+            if (node.module or "").endswith("z_view") or any(a.name in ("ZView", "z_view") for a in node.names):
+                hits.append(node.lineno)
+        elif isinstance(node, ast.Import):
+            if any(a.name.endswith("z_view") for a in node.names):
+                hits.append(node.lineno)
+    return hits
+
+
+def _saving_modules():
+    root = _repo_scan.REPO_ROOT / "review"
+    return sorted(set((root / "persistence").glob("*.py")) | set(root.rglob("view_state_io.py")))
+
+
+def test_no_saving_module_names_the_z_view():
+    """Every module that writes view state: the persistence blocks and each feature's ``view_state_io`` hook."""
+    files = _saving_modules()
+    assert any(p.name == "view_state_io.py" for p in files) and any(p.parent.name == "persistence" for p in files)
+    found = {_repo_scan.rel(p): _names_the_view(_repo_scan.parse_source(p)) for p in files}
+    offenders = {k: v for k, v in found.items() if v}
+    assert offenders == {}, f"a saving module names the session-only Z view: {offenders}"
+
+
+def test_the_saving_guard_bites():
+    bad = "def snapshot(ctx):\n    return {'shared_z': ctx.state.image_view.z_view.kind}\n"
+    bad_import = "from review.domain.z_view import ZView\n"
+    clean = "def snapshot(ctx):\n    return {'lut': ctx.state.image_view.lut_by_channel}\n"
+    assert _names_the_view(ast.parse(bad)) == [2]
+    assert _names_the_view(ast.parse(bad_import)) == [1]
+    assert _names_the_view(ast.parse(clean)) == []
+
+
+def test_the_view_state_slice_holds_only_its_four_fields():
+    """A bus or a ctx cannot be attached to the slice as a field."""
+    assert [f.name for f in dataclasses.fields(ImageViewState)] == [
+        "lut_by_channel", "tint_by_channel", "z_view", "_z_view_listeners"]
+
+
+def _announces_a_plot_change(tree: ast.AST) -> list[int]:
+    """Lines naming ``plot_options_changed`` or ``redraw_scopes_or_defer`` (an emit, a connect, a call)."""
+    hits = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "plot_options_changed":
+            hits.append(node.lineno)
+        elif isinstance(node, (ast.Name, ast.Attribute)) and getattr(
+                node, "id", getattr(node, "attr", "")) == "redraw_scopes_or_defer":
+            hits.append(node.lineno)
+        elif isinstance(node, ast.Constant) and node.value == "plot_options_changed":
+            hits.append(node.lineno)
+    return hits
+
+
+def _step_sites(tree: ast.AST) -> list[tuple[str, list[int]]]:
+    """Each function that calls ``set_z_view`` (or is it), with the plot-redraw lines inside it."""
+    out = []
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        calls = any(isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", "")) == "set_z_view"
+                    for n in ast.walk(fn))
+        if calls or fn.name == "set_z_view":
+            hits = _announces_a_plot_change(fn)
+            if hits:
+                out.append((fn.name, hits))
+    return out
+
+
+def test_no_z_step_announces_a_plot_change():
+    """Neither ``set_z_view`` nor any function that calls it emits ``plot_options_changed`` or redraws scopes."""
+    offenders = {}
+    for path, tree in _repo_scan.parsed_sources():
+        found = _step_sites(tree)
+        if found:
+            offenders[_repo_scan.rel(path)] = found
+    assert offenders == {}
+    state_src = _repo_scan.parse_source(_repo_scan.REPO_ROOT / "review" / "core" / "image_view_state.py")
+    assert _announces_a_plot_change(state_src) == [], "the view slice names the plot redraw path"
+
+
+def test_the_step_guard_bites():
+    emits = ("class S:\n    def set_z_view(self, v):\n        self.z_view = v\n"
+             "        getattr(self, 'bus', None).plot_options_changed.emit(None)\n")
+    caller = "def on_key(ctx):\n    ctx.state.image_view.set_z_view(1)\n    redraw_scopes_or_defer(ctx)\n"
+    clean = "def on_key(ctx):\n    ctx.state.image_view.set_z_view(1)\n    refresh()\n"
+    assert _step_sites(ast.parse(emits)) == [("set_z_view", [4])]
+    assert _step_sites(ast.parse(caller)) == [("on_key", [3])]
+    assert _step_sites(ast.parse(clean)) == []

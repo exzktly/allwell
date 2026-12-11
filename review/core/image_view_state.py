@@ -11,8 +11,8 @@ Cell Browser and the Scatter cell popup read the window through
 ``review/data/cell_crop.display_window`` and fall back to each crop's own
 1st–99th percentile when a channel has none.
 
-Qt-free: imports only stdlib and ``review.domain.z_view``, itself stdlib-only
-(state-package import contract, ARCHITECTURE §5.9).
+Qt-free: imports stdlib, ``core.safe`` (for ``swallow``) and ``review.domain.z_view``, which is itself
+stdlib-only (state-package import contract, ARCHITECTURE §5.9).
 """
 
 from __future__ import annotations
@@ -47,7 +47,8 @@ class ImageViewState:
     # plots for nothing.
     z_view: ZView = ZView.MEASURED
     # The viewers' callbacks. Not state (never compared, copied or shown), and not cleared on a
-    # dataset swap: the viewers are built once per window.
+    # dataset swap: the viewers are built once per window. ``state_defaults.restore_defaults`` must
+    # never be applied to this slice: it would replace this list and silence every viewer.
     _z_view_listeners: list[Callable[[ZView], None]] = field(
         default_factory=list, repr=False, compare=False)
 
@@ -59,6 +60,7 @@ class ImageViewState:
         """Store *view*, and tell every listener once when it differs from the current one.
 
         A listener that raises is logged through ``swallow`` and the others still run.
+        GUI thread only: the listeners are Qt viewers and the list is not locked.
         """
         if view == self.z_view:
             return

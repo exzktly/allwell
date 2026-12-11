@@ -352,6 +352,70 @@ def recorded_depth(info: dict) -> int | None:
     return max(depths) if depths else None
 
 
+def previous_setting_and_stamp(cell_gating: dict | None, prior_block: dict | None, opts: dict | None,
+                               planes_total: int | None) -> tuple[dict | None, dict | None]:
+    """What a run on *opts* records of an earlier setting: ``(previous, stamp)``.
+
+    *previous* is the sidecar's ``z_previous``: the earlier setting (*prior_block*, :func:`read_prior_z_block`) when it
+    differs from *opts* (:func:`handling_changed`), else the ``z_previous`` the earlier output already carried, else
+    ``None``. *stamp* is that earlier setting again, only when the setting changed and *cell_gating* holds values the
+    user set (:func:`has_user_gating`) with no stamp yet: the setting they were set on, to be written beside them. The
+    one rule of :func:`merge_z_block` (a run on this computer) and :func:`merge_fetched_cell_gating` (a fetch).
+    """
+    previous = stamp = None
+    if handling_changed(prior_block, opts, input_depth=planes_total):
+        previous = z_setting(block=prior_block)
+        if has_user_gating(cell_gating) and Z_SETTING_STAMP_KEY not in cell_gating:
+            stamp = previous
+    elif isinstance((prior_block or {}).get("z_previous"), dict):
+        previous = prior_block["z_previous"]
+    return previous, stamp
+
+
+def estimated_on(record: dict) -> dict:
+    """The Z setting an automatic value's record says it was estimated on (a record written with only a ``z_handling``
+    names only the handling)."""
+    return z_setting(block=record["z_setting"]) if isinstance(record.get("z_setting"), dict) \
+        else z_setting(opts={"z_handling": record.get("z_handling")})
+
+
+def merge_threshold_estimates(cell_gating: dict, estimates: dict[str, tuple[float, dict]]
+                              ) -> tuple[dict, dict[str, float], list[tuple[str, dict]], bool]:
+    """Merge automatic estimates into a ``cell_gating`` block, never replacing a value the user set.
+
+    *estimates* maps a channel to ``(value, setting)``: the number estimated and the Z setting (:func:`z_setting`) it was
+    estimated on. Each one written is recorded in ``thresh_frac_on_auto``. A value the pass wrote earlier (still equal to
+    its record) on another setting is replaced, because it was measured on other intensities; under the same setting
+    it is kept, so it does not drift from run to run. A value with no record, or one that no longer equals it, is the
+    user's. Returns ``(new block, values changed, [(channel, earlier setting)] replaced, whether any record was
+    written)``; *cell_gating* itself is not modified. The one rule of the pipeline's own pass
+    (``pipeline.auto_threshold_pass``) and of a fetch that brings a host's estimates home
+    (:func:`merge_fetched_cell_gating`).
+    """
+    merged = dict(cell_gating)
+    tfo = dict(merged.get("thresh_frac_on") or {})
+    auto = {ch: dict(rec) for ch, rec in (merged.get(AUTO_THRESHOLD_KEY) or {}).items() if isinstance(rec, dict)}
+    written: dict[str, float] = {}
+    replaced: list[tuple[str, dict]] = []
+    recorded = False
+    for ch, (thr, now) in estimates.items():
+        if ch in tfo:
+            record = auto.get(ch)
+            if not is_auto_value(tfo[ch], record) or estimated_on(record) == now:
+                continue                # the user's value, or the pass's own on the same setting
+            replaced.append((ch, estimated_on(record)))
+        unchanged = ch in tfo and float(tfo[ch]) == float(thr)
+        tfo[ch] = float(thr)
+        auto[ch] = {"value": float(thr), "z_setting": now}
+        recorded = True
+        if not unchanged:
+            written[ch] = float(thr)
+    if recorded:
+        merged[AUTO_THRESHOLD_KEY] = auto
+        merged["thresh_frac_on"] = tfo
+    return merged, written, replaced, recorded
+
+
 def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: dict | None = None,
                   planes_total: int | None = None, z_step_um: float | None = None, fallbacks=(),
                   prior_block: dict | None = None) -> None:
@@ -389,15 +453,8 @@ def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: d
     carried = set(_wells_of(prior_page0)) - set(_wells_of(measured))
     listed = sorted(set(_wells_of(z.get("page0_wells"))) | carried | set(keep))
     planes_total = recorded_depth(info) or planes_total
-    stamp = None
     cg = info.get("cell_gating")
-    previous = None
-    if handling_changed(prior_block, opts, input_depth=planes_total):
-        previous = z_setting(block=prior_block)
-        if has_user_gating(cg) and Z_SETTING_STAMP_KEY not in cg:
-            stamp = previous
-    elif isinstance((prior_block or {}).get("z_previous"), dict):
-        previous = prior_block["z_previous"]
+    previous, stamp = previous_setting_and_stamp(cg, prior_block, opts, planes_total)
     if previous is None and handling is None and not listed and "page0_wells" not in z and (planes_total or 1) <= 1:
         return
     if stamp is not None:
@@ -437,6 +494,61 @@ def merge_fetched_z_block(info_path, prior: dict, *, measured_wells) -> bool:
     info["z"] = base
     written = False
     with swallow(f"merging the earlier z block into {path}"):
+        write_json_atomic(path, info)
+        written = True
+    return written
+
+
+def merge_fetched_cell_gating(info_path, prior_cell_gating: dict | None, prior_block: dict | None) -> bool:
+    """Bring the local ``cell_gating`` and the earlier Z setting through a fetch, as a run on this computer would. True
+    when it wrote.
+
+    The host ran in an output folder that started empty, so its auto-threshold pass wrote a ``cell_gating`` holding only
+    its own estimates, and its ``z`` block is the setting it measured on. A run on this computer keeps the user's
+    values and replaces only automatic ones measured on another setting; here the local block (*prior_cell_gating*,
+    read before the fetch) is the base and the host's estimates (each automatic value of the fetched block, with the
+    setting its record names) go in by :func:`merge_threshold_estimates`. Values the host did not estimate, and its
+    other keys, stand. When the fetched ``z`` block's setting differs from *prior_block* (:func:`read_prior_z_block`),
+    the earlier setting is stamped beside the user's values and written as ``z_previous``, or carried forward when it
+    did not (:func:`previous_setting_and_stamp`), so Review resets a focus cut set on the earlier setting. A fetched
+    sidecar with no ``cell_gating`` gets the local one back; with no local one the host's stands.
+    """
+    path = Path(info_path)
+    try:
+        info = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return False
+    if not isinstance(info, dict):
+        return False
+    fetched = info.get("cell_gating") if isinstance(info.get("cell_gating"), dict) else None
+    local = prior_cell_gating if isinstance(prior_cell_gating, dict) else None
+    cg = fetched
+    if local is not None:
+        cg = json.loads(json.dumps(local))
+        estimates = {}
+        records = (fetched or {}).get(AUTO_THRESHOLD_KEY)
+        records = records if isinstance(records, dict) else {}
+        for ch, value in ((fetched or {}).get("thresh_frac_on") or {}).items():
+            if is_auto_value(value, records.get(ch)):
+                estimates[ch] = (float(value), estimated_on(records[ch]))
+        cg = merge_threshold_estimates(cg, estimates)[0]
+        for key, value in (fetched or {}).items():          # the host's other keys, where the local block has none
+            if key not in ("thresh_frac_on", AUTO_THRESHOLD_KEY):       # those two were merged above
+                cg.setdefault(key, value)
+    z = info.get("z") if isinstance(info.get("z"), dict) else {}
+    opts = {"z_handling": z.get("handling"), "z_plane_index": z.get("plane_index"),
+            "z_range_index": z.get("range_index"), "z_step_every": z.get("step_every")}
+    previous, stamp = previous_setting_and_stamp(cg, prior_block, opts, recorded_depth(info) or z.get("planes_total"))
+    if stamp is not None:
+        cg[Z_SETTING_STAMP_KEY] = stamp
+    if cg is not None:
+        info["cell_gating"] = cg
+    if previous is not None:
+        info["z_previous"] = previous
+    if cg is fetched and previous is None and stamp is None:
+        return False
+    written = False
+    with swallow(f"merging the local cell_gating into {path}"):
         write_json_atomic(path, info)
         written = True
     return written

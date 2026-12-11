@@ -280,6 +280,7 @@ class ScatterCellViewer(QWidget):
             return
         from core.worker_bridge import run_off_thread
         from review.data.cell_crop import load_cell
+        from review.domain.z_view import ZView
 
         self._request += 1
         request = self._request
@@ -294,7 +295,7 @@ class ScatterCellViewer(QWidget):
         def _load():
             return load_cell(ctx, well=address.well, fov=address.fov, tp=address.tp,
                              nucleus_id=address.nucleus_id, channels=channels,
-                             use_tophat=use_tophat)
+                             use_tophat=use_tophat, z_view=ZView.MEASURED)
 
         def _done(crops, _request=request):
             if _request != self._request:

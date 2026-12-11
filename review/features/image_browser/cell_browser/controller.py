@@ -381,7 +381,7 @@ def _update_count(ctx) -> None:
     if lbl is None:
         return
     st = ctx.runtime.cell_browser.state
-    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st))
+    lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tiles_note_line(ctx))
 
 
 def _edit_notice_suffix(ctx, st) -> str:
@@ -393,6 +393,15 @@ def _edit_notice_suffix(ctx, st) -> str:
     wells = {getattr(c, "well", None) for c in st.cells[:st.loaded]}
     notice = edit_notice_line(ctx, sorted(w for w in wells if w))
     return f"  ·  {notice}" if notice else ""
+
+
+def _tiles_note_line(ctx) -> str:
+    """Under the count, on a stack dataset: that the tiles are the measured image, and which (``""`` for 2-D)."""
+    from review.domain.z_view import tiles_note
+
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    note = tiles_note(info.get("z"))
+    return f"\n{note}" if note else ""
 
 
 def count_text(st) -> str:

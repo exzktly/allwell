@@ -22,6 +22,7 @@ from widgets.lut_cmaps import resolve_channel_tint
 from review.data.cell_crop import bbox_for, display_window, normalise, outline
 from review.data.frame_load import load_frame_array, load_mask_array
 from review.data.mask_source import edit_frame_mask
+from review.domain.z_view import ZView
 
 _logger = logging.getLogger("review")
 
@@ -80,7 +81,8 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     # load_frame_array always missed → every cell rendered as "—".
     chan_arrays = [
         load_frame_array(ctx, cache, desc.well, ch, desc.tp_token, desc.fov,
-                         use_tophat=use_tophat, scan_misses=scan_misses)
+                         use_tophat=use_tophat, scan_misses=scan_misses,
+                         z_view=ZView.MEASURED)
         for ch in channels
     ]
     mask_full = load_mask_array(ctx, cache, desc.well, desc.tp_token, desc.fov)

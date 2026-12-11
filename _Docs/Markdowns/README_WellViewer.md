@@ -9144,6 +9144,11 @@ actually looks like at the single-cell level.
   crops are drawn: **Brightness**, **Boundaries** and **Spot counts**. Each
   channel's **Brightness** page has a slider under its *min* and *max* spanning
   that channel's pixels in the cells on the page, once a page has been drawn.
+- **Z stacks.** On a dataset measured from Z stacks, every thumbnail is the image the
+  run measured, never a plane or projection chosen elsewhere in Review, and the count
+  label says so on a second line, for example "Tiles show the measured image (max of
+  11 planes)." There is no Z control on the Cell Browser. The Scatter cell popup cuts
+  its crop from the same measured image.
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a

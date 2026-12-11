@@ -120,3 +120,30 @@ def resolve(view: ZView, *, z_block: dict, field_record: dict | None, phase: boo
             raise ValueError(f"The dataset's z block says {handling} but records no plane_indices.")
         return ZRead(handling, planes=tuple(int(i) for i in planes))
     raise ValueError(f"Unknown Z handling {handling!r} in the dataset's z block.")
+
+
+def tiles_note(z_block: dict | None) -> str:
+    """The sentence under a cell surface's count saying its tiles are the measured image; ``""`` for a 2-D dataset.
+
+    Cell tiles are always as measured (the outline and the measurement belong to that image), so the sentence
+    names what the run measured: ``max of 11 planes``, ``mean of 11 planes``, each field's best-focus plane, or
+    one plane. A dataset written before the ``z`` block existed (``handling`` ``None``) and a whole-volume run
+    (whose tiles are a later row's) give ``""``.
+    """
+    block = z_block or {}
+    handling = block.get("handling")
+    if handling not in ("max", "mean", "best_focus", "plane"):
+        return ""
+    indices = block.get("plane_indices")
+    total = block.get("planes_total")
+    used = len(indices) if indices else total
+    if handling in ("max", "mean"):
+        if not used:
+            return "Tiles show the measured image."
+        return f"Tiles show the measured image ({handling} of {used} planes)."
+    if handling == "best_focus":
+        return "Tiles show the measured image (each field's best-focus plane)."
+    index = block.get("plane_index")
+    if index is None or not total:
+        return "Tiles show the measured image."
+    return f"Tiles show the measured image (plane {int(index) + 1} of {int(total)})."

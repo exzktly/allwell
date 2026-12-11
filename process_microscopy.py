@@ -2939,9 +2939,6 @@ def main() -> None:
         atomic_writer=_safe_atomic_text_write, log=log, prior_block=prior_report,
         ran_wells=ran_wells,
     )
-    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"),
-                  measured=[w for w, _p in well_zips if w not in page0.stood], kept={w: dict(well_zips)[w] for w in page0.kept},
-                  planes_total=plate_depth(well_zips), z_step_um=recorded_z_step(input_dir))
 
     # And each well's per-field quality metrics, the same way and for a
     # related reason: without the block a defocused field is indistinguishable
@@ -2953,6 +2950,10 @@ def main() -> None:
         incremental=bool(args.incremental),
         replaced_wells=() if args.incremental else ran_wells,
     )
+    # After the field-quality block: the plate's depth is the deepest z_planes its field records state.
+    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"),
+                  measured=[w for w, _p in well_zips if w not in page0.stood], kept={w: dict(well_zips)[w] for w in page0.kept},
+                  planes_total=plate_depth(well_zips), z_step_um=recorded_z_step(input_dir))
 
     # Auto-threshold: every well is processed and the output zips, per-well CSVs
     # and sidecar are on disk, so write the default ThreshFracOn cut per channel

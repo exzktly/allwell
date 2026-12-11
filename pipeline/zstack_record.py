@@ -130,15 +130,15 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
     """The ``z`` block a run writes: every key of :data:`BLOCK_KEYS`, ``page0_wells`` empty (the caller fills it).
 
     ``plane_indices`` are the acquisition indices (0-based, never renumbered after a stride or a range) the handling
-    considers in a stack of *planes_total*; they are ``[]`` when the depth is unknown or no handling is set, because a
-    run with no handling read page 0 and considered no plane. ``volume_method`` and ``smfish_filter_z`` stay
+    considers in a stack of *planes_total*; with no handling they are ``[0]``, the plane a run of that kind actually
+    reads, and ``[]`` when the depth is unknown. ``volume_method`` and ``smfish_filter_z`` stay
     ``None`` until the whole-volume rows write them. ``pipeline.zstack`` is imported here, so the module stays
     importable without numpy (the remote client imports it).
     """
     from pipeline.zstack import ZSpec
 
     handling = opts.get("z_handling")
-    indices: list[int] = []
+    indices: list[int] = [0] if handling is None and planes_total else []
     if handling is not None and planes_total:
         with swallow("listing the planes the Z handling considers"):     # a plane past the stack: the groups refused it
             indices = [int(i) for i in ZSpec.from_args(_namespace(opts)).planes(int(planes_total))]
@@ -165,9 +165,29 @@ def _namespace(opts: dict):
     return SimpleNamespace(**opts)
 
 
+def recorded_depth(info: dict) -> int | None:
+    """The largest ``z_planes`` any field record of the sidecar's ``field_quality`` block holds, or ``None``.
+
+    Each field record states the depth of the member it measured (``GroupLoader.planes_record``), so this is the
+    plate's deepest stack; a plate whose first image is 2-D and whose other fields are stacks reads its true depth
+    here and not from the first image. A run with no handling states no ``z_planes`` (it measured page 0), so the
+    run report's ``page0_pages`` of each well it found stacks in is read as well.
+    """
+    depths = [f.get("z_planes") for rec in ((info.get("field_quality") or {}).get("wells") or {}).values()
+              for f in ((rec or {}).get("fields") or []) if isinstance(f, dict)]
+    depths += [rec.get("page0_pages") for rec in ((info.get("run_report") or {}).get("wells") or {}).values()
+               if isinstance(rec, dict)]
+    depths = [d for d in depths if isinstance(d, int) and not isinstance(d, bool) and d > 0]
+    return max(depths) if depths else None
+
+
 def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: dict | None = None,
                   planes_total: int | None = None, z_step_um: float | None = None, fallbacks=()) -> None:
     """Write this run's ``z`` block into the sidecar (:func:`z_block_for_run`), and keep ``page0_wells`` right.
+
+    ``planes_total`` is the deepest ``z_planes`` among the sidecar's field records (:func:`recorded_depth`; the
+    sidecar's field-quality block must already be written), and the *planes_total* argument — the probe of the first
+    image — only when no field record states one.
 
     *kept* maps each well the skip kept as a page-0 well to its archive; only a well whose first image holds more
     than one plane is listed (on a single-page input every handling reads the same pixels, so nothing was ignored).
@@ -190,6 +210,7 @@ def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: d
     z = info.get("z") if isinstance(info.get("z"), dict) else {}
     carried = set(_wells_of(prior_page0)) - set(_wells_of(measured))
     listed = sorted(set(_wells_of(z.get("page0_wells"))) | carried | set(keep))
+    planes_total = recorded_depth(info) or planes_total
     if handling is None and not listed and "page0_wells" not in z and (planes_total or 1) <= 1:
         return
     info["z"] = {**z_block_for_run(opts, planes_total=planes_total, z_step_um=z_step_um, fallbacks=fallbacks),
@@ -204,8 +225,10 @@ def merge_fetched_z_block(info_path, prior: dict, *, measured_wells) -> bool:
     The host's sidecar was written in an output folder that started empty, so its ``page0_wells`` names only the
     wells *it* kept (none, on a fresh folder) and none of the plate's earlier ones. The rule is :func:`merge_z_block`'s:
     the fetched list, plus the *prior* wells this run did not *measure_wells* (those the host measured now hold
-    numbers from the host's handling). The fetched block otherwise stands: it describes the run that just ran. A
-    fetched sidecar with no block takes the prior block as its base, so the wells carried are still listed.
+    numbers from the host's handling). *measured_wells* are the wells the host reported finished: a well that was sent
+    and failed stays listed, because its local output is still the old page-0 one. The fetched block otherwise stands:
+    it describes the run that just ran. A fetched sidecar with no block gets an unset one (``handling: null``, every
+    other key at its unset value) holding the carried wells, never the earlier run's handling.
     """
     carried = set(_wells_of((prior or {}).get("page0_wells"))) - set(_wells_of(measured_wells))
     if not carried:
@@ -218,8 +241,8 @@ def merge_fetched_z_block(info_path, prior: dict, *, measured_wells) -> bool:
     if not isinstance(info, dict):
         return False
     fetched = info.get("z") if isinstance(info.get("z"), dict) else None
-    base = dict(fetched if fetched is not None else prior)
-    base["page0_wells"] = sorted(set(_wells_of(base.get("page0_wells") if fetched is not None else ())) | carried)
+    base = dict(fetched) if fetched is not None else z_block_for_run({}, planes_total=None, z_step_um=None)
+    base["page0_wells"] = sorted(set(_wells_of(base.get("page0_wells"))) | carried)
     info["z"] = base
     written = False
     with swallow(f"merging the earlier z block into {path}"):

@@ -48,9 +48,9 @@ def test_one_plane_records_that_plane_alone():
     assert (block["plane_indices"], block["plane_index"], block["z_step_um"]) == ([5], 5, None)
 
 
-def test_no_handling_records_no_plane_as_considered():
+def test_no_handling_records_page_zero_as_the_plane_read():
     block = z_block_for_run(_opts(), planes_total=DEPTH, z_step_um=None)
-    assert (block["handling"], block["plane_indices"], block["planes_total"]) == (None, [], DEPTH)
+    assert (block["handling"], block["plane_indices"], block["planes_total"]) == (None, [0], DEPTH)
 
 
 def _sidecar(tmp_path, **extra) -> Path:
@@ -117,9 +117,9 @@ def test_a_run_records_range_and_stride_as_indices(tmp_path, monkeypatch, stubbe
 
 def test_a_run_without_a_handling_on_a_stack_says_what_it_did(tmp_path, monkeypatch, stubbed_segmenter):
     z = _plate_run(tmp_path, monkeypatch)["z"]
-    # It read page 0 of every stack: the block says so by naming the depth, no handling, no plane considered, and the
+    # It read page 0 of every stack: the block says so by naming the depth, no handling, plane 0 as the plane read, and the
     # well whose own record says it read page 0.
-    assert (z["handling"], z["planes_total"], z["plane_indices"], z["page0_wells"]) == (None, DEPTH, [], ["C01"])
+    assert (z["handling"], z["planes_total"], z["plane_indices"], z["page0_wells"]) == (None, DEPTH, [0], ["C01"])
 
 
 def test_a_flat_input_with_no_handling_writes_no_block(tmp_path, monkeypatch, stubbed_segmenter):
@@ -156,3 +156,37 @@ def test_the_sidecar_block_is_not_a_user_side_block():
     from pipeline.sidecar import USER_SIDE_BLOCKS
 
     assert "z" not in USER_SIDE_BLOCKS
+
+
+def test_planes_total_is_the_deepest_field_when_the_first_image_is_flat(tmp_path, monkeypatch, stubbed_segmenter):
+    """The plate's first image (F001) is 2-D and F002 is a 3-page stack: the probe of the first image says 1, the
+    field records say 3, and the block must not contradict the run that measured a stack."""
+    plate = tmp_path / "plate"
+    (plate / "in").mkdir(parents=True)
+    with ZipFile(plate / "in" / "C01.zip", "w") as zf:
+        for fov, depth in (("F001", 1), ("F002", 3)):
+            for channel in ("DAPI", "GFP"):
+                tif = tmp_path / "frame.tif"
+                data = _stack(sharp=1, depth=3, size=48)[:depth]
+                tifffile.imwrite(str(tif), data[0] if depth == 1 else data, photometric="minisblack")
+                zf.write(tif, f"exp_{channel}_C01_{fov}_0h.tif")
+    assert run_main(monkeypatch, plate, extra=("--z_handling", "max")) == 0
+    z = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]
+    assert z["planes_total"] == 3 and z["plane_indices"] == [0, 1, 2]
+
+
+def test_the_step_reader_reads_equal_steps_and_refuses_a_disagreement(tmp_path):
+    from util.acquisition_record import RECORD_FILENAME, new_record, new_timepoint, write_record
+
+    def _write(steps):
+        folder = tmp_path / f"p{'-'.join(map(str, steps))}"
+        record = new_record()
+        record["timepoints"] = {f"{i}h": {**new_timepoint(), "z_step_um": st, "z_planes": 5, "z_import": "kept"}
+                                for i, st in enumerate(steps)}
+        record["tiles"] = [{"well": "C01", "field": "F001", "timepoint": f"{i}h", "mosaic_xy_px": [0, 0],
+                            "stage_xy_um": [0.0, 0.0]} for i in range(len(steps))]
+        write_record(folder, record)
+        return folder / "in"
+
+    assert recorded_z_step(_write([0.5, 0.5])) == 0.5
+    assert recorded_z_step(_write([0.5, 1.0])) is None

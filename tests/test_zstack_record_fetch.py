@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.zstack_record import merge_fetched_z_block
+from pipeline.zstack_record import merge_fetched_z_block, z_block_for_run
 from services import remote_fetch
 from services.remote_config import RemoteHost
 from services.remote_run_state import _RemoteRun
@@ -36,6 +36,13 @@ def test_the_remote_fetch_keeps_page0_wells_of_wells_it_did_not_run(tmp_path):
     assert z["handling"] == "max"                    # the fetched block describes the run that just ran
 
 
+def test_the_fetched_and_the_carried_wells_are_both_listed(tmp_path):
+    path = _write(tmp_path / "pipeline_info.json", {"z": {"handling": "max", "page0_wells": ["C01"]}})
+    prior = {"handling": None, "page0_wells": ["A01", "B01"]}
+    assert merge_fetched_z_block(path, prior, measured_wells=["B01"]) is True
+    assert json.loads(path.read_text())["z"]["page0_wells"] == ["A01", "C01"]
+
+
 def test_a_prior_block_with_no_page0_wells_changes_nothing(tmp_path):
     path = _write(tmp_path / "pipeline_info.json", {"z": {"handling": "max", "page0_wells": []}})
     before = path.read_bytes()
@@ -44,10 +51,13 @@ def test_a_prior_block_with_no_page0_wells_changes_nothing(tmp_path):
     assert path.read_bytes() == before
 
 
-def test_a_fetched_sidecar_without_a_block_takes_the_prior_one_as_its_base(tmp_path):
+def test_a_fetched_sidecar_without_a_block_gets_an_unset_one_not_the_earlier_handling(tmp_path):
     path = _write(tmp_path / "pipeline_info.json", {"schema": "host"})
-    assert merge_fetched_z_block(path, {"handling": "mean", "page0_wells": ["A01"]}, measured_wells=[]) is True
-    assert json.loads(path.read_text())["z"] == {"handling": "mean", "page0_wells": ["A01"]}
+    prior = {"handling": "mean", "plane_indices": [0, 1, 2], "planes_total": 3, "page0_wells": ["A01"]}
+    assert merge_fetched_z_block(path, prior, measured_wells=[]) is True
+    z = json.loads(path.read_text())["z"]
+    assert z == z_block_for_run({}, planes_total=None, z_step_um=None) | {"page0_wells": ["A01"]}
+    assert z["handling"] is None and z["plane_indices"] == []
 
 
 def _verify(out: Path, pulled: dict, sent: set[str]) -> dict:
@@ -75,5 +85,5 @@ def test_the_fetcher_s_verify_step_keeps_the_page0_wells_it_did_not_send(tmp_pat
     _write(tmp_path / "pipeline_info.json", {"schema": "local", "z": {"handling": None, "page0_wells": ["A01", "B01"]}})
     info = _verify(tmp_path, {"schema": "host", "z": {"handling": "max", "page0_wells": []}}, sent={"B01"})
     assert info["schema"] == "host", "the pulled file did not replace the local one"
-    assert info["z"]["page0_wells"] == ["A01"], "A01 was not sent to the host and must stay a page-0 well"
+    assert info["z"]["page0_wells"] == ["A01"], "A01 was not finished by the host and must stay a page-0 well"
     assert info["z"]["handling"] == "max"

@@ -86,3 +86,8 @@ class CellGatingState:
     #: than the live settings, so a reloaded well agrees with the wells the pass
     #: wrote even while an edit's own pass is still pending.
     applied_gating: dict | None = None
+    #: The ``cell_gating`` block of the dataset's ``pipeline_info.json`` as Review last read or wrote it (``{}`` when
+    #: the sidecar had none); ``None`` until a load has read it. A save compares the file with it, because an
+    #: Analyze run that finished without handing the dataset to Review (an error, a Suspend, a run on another pane)
+    #: rewrites that block under Review, and the slice then holds values the run has replaced.
+    sidecar_seen: dict | None = None

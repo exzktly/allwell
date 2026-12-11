@@ -24,6 +24,8 @@ def save_to_pipeline_info(ctx) -> None:
     state = ctx.state
     if not state.dataset.data_dir:
         return
+    if _sidecar_moved_under_review(ctx):
+        return
     from review.core.channel_state_controller import (
         stored_fluor_gates,
         seg_channel_token_of,
@@ -56,6 +58,44 @@ def save_to_pipeline_info(ctx) -> None:
         fov_selection=_sorted_or_none(cg.fov_selection),
     )
     save_gating_to_pipeline_info(state.dataset.data_dir, block)
+    _note_sidecar_block(ctx)
+
+
+def _note_sidecar_block(ctx) -> None:
+    """Record the sidecar's ``cell_gating`` block as Review now holds it (see ``CellGatingState.sidecar_seen``)."""
+    import copy
+    from review.domain.gating_state import read_gating_params
+
+    ctx.state.cell_gating.sidecar_seen = copy.deepcopy(read_gating_params(ctx.state.dataset.data_dir) or {})
+
+
+def _sidecar_moved_under_review(ctx) -> bool:
+    """Whether the sidecar's ``cell_gating`` block is no longer the one Review holds, and if so, take it in.
+
+    A save writes the whole block from the live slice. After an Analyze run that finished without handing the
+    dataset to Review (it failed, was suspended, or the window never reloaded), the file carries the run's
+    thresholds, automatic records and Z stamp while the slice still holds the ones from before, so the save would put
+    the old values back and — their automatic records gone — make them the user's. So the file is compared with the
+    block Review last read or wrote; when it differs, the block is re-read into the slice, nothing is written, and the
+    status line says so. The edit that triggered the save is not kept: it was made against thresholds that no longer
+    stand, and the user sees the run's values and decides again.
+    """
+    cg = ctx.state.cell_gating
+    if cg.sidecar_seen is None:
+        return False
+    from review.domain.gating_state import read_gating_params
+
+    on_disk = read_gating_params(ctx.state.dataset.data_dir) or {}
+    if on_disk == cg.sidecar_seen:
+        return False
+    _logger.info("cell_gating in %s changed since Review read it; re-reading it instead of saving over it",
+                 ctx.state.dataset.data_dir)
+    restore_gating_block(ctx, on_disk)
+    _note_sidecar_block(ctx)
+    ctx.notify.set_status(
+        "An Analyze run changed this dataset's cell gating after it was opened here. Review now shows the run's "
+        "values and your last edit was not saved; make it again if you still want it.")
+    return True
 
 
 def load_from_pipeline_info(ctx) -> bool:
@@ -77,6 +117,7 @@ def load_from_pipeline_info(ctx) -> bool:
         return False
     from review.domain.gating_state import read_gating_params
     block = read_gating_params(state.dataset.data_dir)
+    _note_sidecar_block(ctx)
     if not block:
         return False
     return apply_gating_block(ctx, block)
@@ -129,6 +170,7 @@ def clear_from_pipeline_info(ctx) -> None:
     if data_dir:
         # An empty block removes the key outright — see save_gating_to_pipeline_info.
         save_gating_to_pipeline_info(data_dir, {})
+        _note_sidecar_block(ctx)
 
 
 def restore_gating_block(ctx, block) -> None:

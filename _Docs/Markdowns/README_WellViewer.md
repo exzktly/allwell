@@ -2623,6 +2623,10 @@ recently. The log line for a folder the automatic clean-up kept says the same.
 - Click **Run** (in the footer under the form). While the run is going,
   **Suspend** and **Stop** take its place; they are not shown while nothing is
   running. The log streams the pipeline's stdout/stderr live.
+- A well whose images hold several Z-planes, run with no Z handling, is measured on plane 1 of each image. The
+  log warns once per well, in the warning colour: `Well C01: 2 images hold 3 Z-planes each; this run measured
+  plane 1 of each and ignored the rest.` (`hold 3 to 5 Z-planes each` when the counts differ). Home ▸ Pipeline
+  Info lists those wells under **Measured on** once the run is loaded.
 - The **plate map** above the log colors each well by the stage it has reached.
   The colors are warm grey (pending), gold (uploaded, remote runs only), plum
   (processing), blue (processed, or on the server for a remote run) and forest

@@ -17193,7 +17193,13 @@ parent process supervises the per-well worker pool:
   in the record (`no_cells`, as `fov/timepoint`) and counted apart
   (`groups_no_cells`, summed into the block), and the end-of-run log says
   `NO CELLS: …` with the wells and counts, so "measured, nothing there" is
-  never folded into "covered" unseen. **A well that read page 0 of a stack says so.**
+  never folded into "covered" unseen. `main`
+  folds them into a `run_report` block inside `pipeline_info.json` and logs the
+  shortfall; `core/load_controller._report_incomplete_wells` names the affected
+  wells in the status line, a toast and the log at dataset load. One file per
+  well, written atomically and never appended to, so the worker pool cannot
+  interleave two wells into a corrupt record.
+  **A well that read page 0 of a stack says so.**
   A run given no Z handling measures the first plane of a multi-page TIFF member and ignores
   the rest; `pipeline.io.load_2d_gray_with_ceiling` notes each such member (by the shared
   stack rule of `pipeline.zstack.colour_or_stack`, so a planar-RGB page is not counted as
@@ -17212,12 +17218,7 @@ parent process supervises the per-well worker pool:
   well whose groups were all skipped by an incremental run re-reads nothing and notes
   nothing (it keeps its record only through an `--only_wells` run's `prior_block`), and a
   nanowell run reads through `pipeline/nanowell_task.py::_read_tif` and is not recorded
-  until that reader goes through the shared one. `main`
-  folds them into a `run_report` block inside `pipeline_info.json` and logs the
-  shortfall; `core/load_controller._report_incomplete_wells` names the affected
-  wells in the status line, a toast and the log at dataset load. One file per
-  well, written atomically and never appended to, so the worker pool cannot
-  interleave two wells into a corrupt record. **`run_report` describes one
+  until that reader goes through the shared one. **`run_report` describes one
   invocation, not the dataset** — it is cleared at the start of every run,
   merged back wholesale, and written only by wells the run actually processed,
   so an incremental run that adds a timepoint leaves a block naming the handful

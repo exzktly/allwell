@@ -7337,3 +7337,76 @@ def test_the_tracking_strand_scan_names_a_module_only_the_feature_imports_and_cl
         ("tests/test_lonely.py", parse_text("import review.domain.lonely\n", "t")),
     ]
     assert stranded_by_the_removal(sources) == ["review/domain/lonely.py"]
+
+
+# ── the Z view stays out of saved files and out of the plot-redraw path (tests/test_zstack_view_state.py) ──
+
+Z_VIEW_SAVED = {
+    "a read of .z_view": "def snapshot(ctx):\n    return {'z': ctx.state.image_view.z_view.kind}\n",
+    "an import of ZView": "from review.domain.z_view import ZView\n",
+    "a computed attribute name": 'def snapshot(ctx):\n    return getattr(ctx.state.image_view, "z" + "_view")\n',
+    "the whole slice dumped": "def snapshot(ctx):\n    return dataclasses.asdict(ctx.state.image_view)\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_VIEW_SAVED))
+def test_the_z_view_saving_guard_catches(shape):
+    import ast
+    from tests.test_zstack_view_state import names_the_view
+
+    assert names_the_view(ast.parse(Z_VIEW_SAVED[shape])), f"{shape} went uncaught"
+
+
+def test_the_z_view_saving_guard_clears_a_block_that_reads_other_state():
+    import ast
+    from tests.test_zstack_view_state import names_the_view
+
+    assert names_the_view(ast.parse("def snapshot(ctx):\n    return {'lut': ctx.state.plot.use_sem}\n")) == []
+
+
+Z_STEP_ANNOUNCES = {
+    "set_z_view emitting the bus signal": (
+        "class S:\n    def set_z_view(self, v):\n        self.z_view = v\n"
+        "        getattr(self, 'bus', None).plot_options_changed.emit(None)\n", "set_z_view"),
+    "a caller redrawing the scopes": (
+        "def on_key(ctx):\n    ctx.state.image_view.set_z_view(1)\n    redraw_scopes_or_defer(ctx)\n", "on_key"),
+    "a caller redrawing every scope": (
+        "def on_z_key(ctx, v):\n    ctx.state.image_view.set_z_view(v)\n    redraw_every_scope(ctx)\n", "on_z_key"),
+    "a caller through redraw_app": (
+        "def on_z_key(ctx, v):\n    ctx.state.image_view.set_z_view(v)\n    redraw_app(ctx)\n", "on_z_key"),
+    "a caller through plot_orchestrator.redraw": (
+        "def on_z_key(ctx, v):\n    ctx.state.image_view.set_z_view(v)\n    plot_orchestrator.redraw(ctx)\n",
+        "on_z_key"),
+    "a caller through redraw_scopes_after_load": (
+        "def on_z_key(ctx, v):\n    ctx.state.image_view.set_z_view(v)\n    redraw_scopes_after_load(ctx)\n",
+        "on_z_key"),
+    "a lambda listener emitting the bus signal": (
+        "ctx.state.image_view.add_z_view_listener(lambda _v: ctx.bus.plot_options_changed.emit(None))\n",
+        "add_z_view_listener"),
+    "a listener function redrawing every scope": (
+        "def _on_z(v):\n    redraw_every_scope(ctx)\n\n"
+        "def build(ctx):\n    ctx.state.image_view.add_z_view_listener(_on_z)\n", "add_z_view_listener"),
+    "a listener method redrawing the scopes": (
+        "class V:\n    def _on_z(self, v):\n        redraw_scopes_or_defer(self.ctx)\n"
+        "    def build(self):\n        self.ctx.state.image_view.add_z_view_listener(self._on_z)\n",
+        "add_z_view_listener"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_STEP_ANNOUNCES))
+def test_the_z_step_guard_catches(shape):
+    import ast
+    from tests.test_zstack_view_state import step_sites
+
+    source, where = Z_STEP_ANNOUNCES[shape]
+    assert [name for name, _ in step_sites(ast.parse(source))] == [where], f"{shape} went uncaught"
+
+
+def test_the_z_step_guard_clears_a_step_that_only_refreshes_its_own_viewer():
+    import ast
+    from tests.test_zstack_view_state import step_sites
+
+    clean = ("def on_key(ctx):\n    ctx.state.image_view.set_z_view(1)\n    refresh()\n\n"
+             "def build(ctx, viewer):\n    ctx.state.image_view.add_z_view_listener(viewer.refresh)\n"
+             "    ctx.state.image_view.add_z_view_listener(lambda v: viewer.refresh())\n")
+    assert step_sites(ast.parse(clean)) == []

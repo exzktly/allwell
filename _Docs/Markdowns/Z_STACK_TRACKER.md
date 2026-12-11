@@ -5717,6 +5717,8 @@ with its reason (§6.4 rule 4).
 
 #### R5 — Segmentation: the Z bar under the image
 
+**From E0's review.** `review/data/zip_members.open_imgref_as_array` returns `None` for any decode failure it catches (a corrupt TIFF, a missing codec), and `frame_load` records `decode_errors` only when the door raises, so such a frame shows "(no image)" with the reason only in the log. The first R row that draws a frame's status (R5) makes a swallowed decode failure reach `decode_errors` with its sentence, so a missing codec or a corrupt file is named on the frame, and tests both.
+
 Must land first: **R2**, **R3**, **R4** (and so R1, P3).
 
 **Reproduce first.**

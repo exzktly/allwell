@@ -767,6 +767,17 @@ NOT_OFFERED_BY_THE_WALK = {
         for spec_id in ("nw_x", "nw_y", "nw_subset", "nw_baseline",
                         "agg_nw_x", "agg_nw_y", "agg_nw_subset", "agg_nw_baseline")
     },
+    # The "Z stacks" row is shown only once the chosen source holds Z stacks (Z-stack tracker I6); the walk's
+    # sources are flat, so the row is never offered to it. tests/test_zstack_converter_form.py drives it through
+    # the real ND2, CZI and OME-TIFF pages with stacked sources, and checks its value reaches the conversion.
+    "datasets.core.packed_form": {
+        "packed_z_import": "offered only for a source holding Z stacks, which the walk's flat sources are not; "
+                           "tests/test_zstack_converter_form.py drives it through the real ND2 and CZI pages",
+    },
+    "datasets.ome_import.controls": {
+        "ome_z_import": "offered only for a source holding Z stacks, which the walk's flat sources are not; "
+                        "tests/test_zstack_converter_form.py drives it through the real OME-TIFF page",
+    },
 }
 
 

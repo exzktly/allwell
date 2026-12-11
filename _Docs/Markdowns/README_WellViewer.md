@@ -9360,6 +9360,14 @@ exact correction and segmentation code).
   sample, so the `empty_well` and `basic` correction modes cannot run on one —
   the status line says which correction was skipped rather than showing you an
   uncorrected frame labelled as corrected.
+- **A stack** — on a dataset whose run measured a Z stack, the Playground
+  shows and tunes on the image the run measured: the plane a *Best focus* run
+  chose for that field, or the projection a *Max* or *Mean* run made, never page
+  0. A *Whole volume* run, or a best-focus field the run recorded no plane for,
+  says so where the image would be. A loose multi-plane TIFF opened with **Open
+  image…** has no run to say which plane was measured, so it is opened as its
+  **max projection**, and the status line names it ("`name.tif`: max projection
+  of 11 planes"). A single-page file is read exactly as before.
 - **Correct up to** — the first control in the Correction section, and the one
   that decides what everything below it does: **Raw** shows the unprocessed
   frame and runs no correction at all, **Flat-field only** applies the

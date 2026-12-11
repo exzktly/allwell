@@ -156,6 +156,8 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/nanowell_preview.py",
     # The Z-stack reader, reducer and writer; pipeline/io.py imports it.
     "pipeline/zstack.py",
+    # What a compressed TIF whose decoder is not installed says; pipeline/io.py and pipeline/zstack.py raise it.
+    "pipeline/tiff_codecs.py",
     # The tables a tracked well is made of: the derived track columns, the per-track table, the files
     # under out/tracks/ and the key that says whether they are current. The tracking step runs on the host and
     # writes through it, so the host needs the module beside pipeline/tracking.py.

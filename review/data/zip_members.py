@@ -29,6 +29,7 @@ from collections.abc import Callable
 
 from core import debug_flags
 from core.safe import swallowed
+from pipeline.tiff_codecs import MissingCodecError, codec_error
 from pipeline.zstack import ZSpec, open_stack, reduce_stack
 from review.data.image_resolver import classify_filename_kind
 
@@ -337,6 +338,11 @@ def _read_requested(stack, z: ZRead | None):
         if z.planes is None:
             return reduce_stack(stack, ZSpec(z.kind))
         return _reduce_planes(stack, z.kind, z.planes)
+    except MissingCodecError:
+        # An install problem, not an unmeetable Z read: it reaches open_imgref_as_array's handler, which logs
+        # the sentence once and, because a Z read was asked, raises it on so frame_load records the frame in
+        # decode_errors, as it does for a ZReadError (E0).
+        raise
     except (IndexError, ValueError) as exc:
         raise ZReadError(f"{exc} (read: {z})") from exc
 
@@ -359,6 +365,11 @@ def _reduce_planes(stack, kind: str, planes) -> np.ndarray:
     for i in rest:
         total += stack.plane(i)
     return (total / len(planes)).astype(np.float32)
+
+
+# Codecs already reported at ERROR in this process, so a plate of frames logs one line per codec (E0). A test
+# that wants to see the line again in-process clears it; tests/test_zstack_codecs.py uses subprocesses instead.
+_CODECS_REPORTED: set[str] = set()
 
 
 def open_imgref_as_array(
@@ -461,5 +472,16 @@ def open_imgref_as_array(
     except ZReadError:
         raise
     except Exception as exc:
-        logger.warning("open_imgref_as_array failed for %s: %s", ref.name, exc)
+        # A decode in a buffer names itself "<file>"; the sentence names the member.
+        err = codec_error(exc.__cause__ if isinstance(exc, MissingCodecError) else exc, ref.name)
+        if err is not None:
+            # One line per codec per process: a plate of 900 frames must not log 900 (E0).
+            if err.codec not in _CODECS_REPORTED:
+                _CODECS_REPORTED.add(err.codec)
+                logger.error("%s", err)
+        logger.warning("open_imgref_as_array failed for %s: %s", ref.name, err if err is not None else exc)
+        if err is not None and z is not None:
+            # A Z read that cannot decode is reported to the caller, never a bare None: the frame is
+            # unreadable, which is not "no image found". Page 0 (z=None) returns None as every decode failure does.
+            raise err from exc
         return None

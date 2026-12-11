@@ -41,6 +41,8 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
+from pipeline.tiff_codecs import codec_error
+
 #: The reductions that turn a stack into one 2-D image.
 REDUCTIONS = ("max", "mean", "best_focus", "plane")
 #: The handlings that keep every plane (they are not reductions).
@@ -275,13 +277,20 @@ class StackSource:
         """Plane ``index`` decoded alone (``YX``; ``YXS`` for a colour image's only plane)."""
         if not 0 <= index < self.depth:
             raise IndexError(_not_in_stack(index, self.depth))
-        if self.kind == "stack":
-            pages = self._series.pages
-            if len(pages) == self.depth:
-                return np.asarray(pages[index].asarray())
-            # A contiguous ImageJ series keeps one IFD: decode the series and take the plane.
-            return colour_or_stack(self._series.asarray(), self.axes)[1][index]
-        return colour_or_stack(self._series.asarray(), self.axes)[1]
+        try:
+            if self.kind == "stack":
+                pages = self._series.pages
+                if len(pages) == self.depth:
+                    return np.asarray(pages[index].asarray())
+                # A contiguous ImageJ series keeps one IFD: decode the series and take the plane.
+                return colour_or_stack(self._series.asarray(), self.axes)[1][index]
+            return colour_or_stack(self._series.asarray(), self.axes)[1]
+        except ValueError as exc:
+            # The one place tifffile decodes pixels here: a missing codec is named as an install problem (E0).
+            err = codec_error(exc, Path(str(self.name)).name)
+            if err is None:
+                raise
+            raise err from exc
 
     def all_planes(self) -> Iterator[np.ndarray]:
         for i in range(self.depth):

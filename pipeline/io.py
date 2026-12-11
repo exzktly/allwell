@@ -53,6 +53,7 @@ from util.zip_write import atomic_zip, fsync_path, staging_path
 # have always imported both names from here.
 from pipeline.zstack import ColourImageError, colour_or_stack  # noqa: F401
 from pipeline.run_report import note_page0_read
+from pipeline.tiff_codecs import codec_error
 
 # Disk-capacity accounting (what the run needs, what is left, and how to say so
 # when a volume fills anyway) lives in its own Qt-free module. The preflight
@@ -165,8 +166,16 @@ def load_2d_gray_with_ceiling(path) -> tuple[np.ndarray, float | None]:
     # read from the archive in place (pipeline.zip_members).
     with TiffFile(path if hasattr(path, "read") else str(path)) as tif:
         series = tif.series[0]
-        pixels = series.asarray()
         name = getattr(path, "name", path)
+        try:
+            pixels = series.asarray()
+        except ValueError as exc:
+            # A compression whose decoder is not installed is an install problem, said as one (E0); any other
+            # ValueError (a truncated file) is not, and passes through as it was.
+            err = codec_error(exc, name)
+            if err is None:
+                raise
+            raise err from exc
         kind, planes = colour_or_stack(pixels, series.axes)
         if kind == "stack":
             # No Z handling is asked of this reader: it measures plane 0. Say so (H2).

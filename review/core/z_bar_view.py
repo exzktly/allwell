@@ -92,6 +92,62 @@ def update_chip(chip, ctx, field_record: dict | None, *, stage: str | None = Non
     chip.setVisible(bool(text))
 
 
+def add_phone_show(ctx, band, bar: "ZBar", *, key: str):
+    """The Show choice in a page's Controls sheet, for a phone, where the bar has no room for it (§6.7).
+
+    The band has no item that is shown on a phone only, so the choice is a scope control whose form is declared here: hidden
+    at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
+    (so every rule of the bar applies once, to one control) and follows the shared view, whoever changed it. The item is
+    registered under *key*; the page runs :func:`sync_phone_show` when the bar's state changes, and the form's apply does."""
+    from widgets.labeled_combo import unlabelled
+
+    box = unlabelled("Show")
+    for text, _kind in SHOW_OPTIONS:
+        box.addItem(text)
+    item = band.add_scope("Show", box)
+    item.hide()
+    kinds = [kind for _text, kind in SHOW_OPTIONS]
+    bar_ref, item_ref, box_ref = weakref.ref(bar), weakref.ref(item), weakref.ref(box)
+
+    def chosen(index: int) -> None:
+        shown_bar = bar_ref()
+        if shown_bar is not None and shiboken6.isValid(shown_bar):
+            shown_bar.show_combo.setCurrentIndex(index)
+
+    box.currentIndexChanged.connect(chosen)
+
+    def follow(view) -> None:
+        shown = box_ref()
+        index = kinds.index(view.kind)
+        if shown is not None and shiboken6.isValid(shown) and shown.currentIndex() != index:
+            blocked = shown.blockSignals(True)
+            shown.setCurrentIndex(index)
+            shown.blockSignals(blocked)
+
+    def apply(phone: bool) -> None:
+        shown = item_ref()
+        if shown is not None and shiboken6.isValid(shown):
+            shown.setProperty("phoneForm", bool(phone))
+            sync_phone_show(shown, bar_ref())     # shown only on a phone and only for a dataset that holds stacks
+
+    ctx.widgets.register(key, item)
+    form_registry.register(item, apply)
+    follow(ctx.state.image_view.z_view)
+    ctx.state.image_view.add_z_view_listener(follow)
+    return item
+
+
+def sync_phone_show(item, bar) -> None:
+    """The phone's *Show* item follows the bar: offered only on a phone and only while the bar is shown (a dataset with
+    stacks), and disabled with the bar's own reason where the bar is unavailable."""
+    if item is None or bar is None or not shiboken6.isValid(item) or not shiboken6.isValid(bar):
+        return
+    item.setVisible(bool(item.property("phoneForm")) and not bar.isHidden())
+    reason = bar.unavailable_reason()
+    item.setEnabled(not reason)
+    item.setToolTip(reason)
+
+
 class ZBar(QWidget):
     """See the module docstring."""
 

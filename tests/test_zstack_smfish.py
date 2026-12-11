@@ -222,6 +222,43 @@ def test_a_dataset_swap_with_a_plane_chosen_reads_as_measured(page):
     assert all(w.isEnabled() for w in _spot_tools(page).values())
 
 
+def test_a_second_dataset_is_not_read_through_the_first_ones_input_members(page, tmp_path):
+    """The page's input-member cache is emptied by ``smfish_sync_from_app``: dataset b holds the same well, field and
+    timepoint as a with different values (1000 + k per plane), so a cache kept across the swap reads a's plane 2 (30)."""
+    from review.features.smfish import tab_view
+
+    page.state.image_view.set_z_view(ZView("plane", 2))
+    assert float(_shown(page)[NUCLEUS][0, 0]) == 30.0                    # a, read and cached
+    assert page.runtime.smfish.frame_cache
+    root_b = tmp_path / "b"
+    out_b = _dataset(root_b, MAX_BLOCK)
+    stack_b = np.stack([np.full((H, W), 1000 + k, np.uint16) for k in range(5)])
+    _zip(root_b / "in" / "A01.zip", {f"{MEMBER}.tif": _tif(stack_b)})
+    page.state.dataset.data_dir = out_b
+    page.state.dataset.in_dir = root_b / "in"
+    page.state.dataset.pipeline_info.update(json.loads((out_b / "pipeline_info.json").read_text()))
+    page.state.image_view.reset_for_new_dataset()
+    tab_view.smfish_sync_from_app(page)
+    page.state.image_view.set_z_view(ZView("plane", 2))
+    assert float(_shown(page)[NUCLEUS][0, 0]) == 1002.0
+
+
+def test_an_open_cdf_popup_follows_a_plane_view_to_no_spots(page):
+    """With the CDF popup open, choosing a plane replaces its curve with the spots-off sentence; As measured brings it back."""
+    from review.features.smfish import controls, tab_view
+
+    tab_view._smfish_open_cdf_popup(page)                        # non-modal show
+    ax = page.runtime.smfish.cdf_ax
+    assert ax is not None and len(ax.lines) == 1                 # the CDF of the LoG output
+    page.state.image_view.set_z_view(ZView("plane", 3))
+    ax = page.runtime.smfish.cdf_ax
+    assert [t.get_text() for t in ax.texts] == [controls.SPOTS_OFF] and len(ax.lines) == 0
+    page.state.image_view.set_z_view(ZView.MEASURED)
+    ax = page.runtime.smfish.cdf_ax
+    assert len(ax.lines) == 1 and [t.get_text() for t in ax.texts] == []
+    page.runtime.smfish.cdf_popup.close()
+
+
 def test_a_best_focus_run_names_the_recorded_plane_and_reads_the_input_plane_asked_for(qtbot, tmp_path):
     record = {"field_quality": {"wells": {"A01": {"fields": [{"fov": "1", "timepoint": "24h", "best_focus_plane_index": 3}]}}}}
     ctx = _page(qtbot, tmp_path, {"handling": "best_focus", "planes_total": 5}, extra=record)
@@ -247,7 +284,7 @@ def test_a_dataset_of_2d_images_has_no_bar_and_keeps_every_tool(qtbot, tmp_path)
     assert float(_shown(ctx)[NUCLEUS][0, 0]) == LOG_VALUE
     assert ctx.state.smfish.looking_at_input is False
     assert all(w.isEnabled() for w in _spot_tools(ctx).values())
-    assert ctx.widgets.get("_smfish_status_label").text().endswith("24h.") or "Loaded" in ctx.widgets.get("_smfish_status_label").text()
+    assert ctx.widgets.get("_smfish_status_label").text() == "Loaded A01, field 1, 24 h."
 
 
 def test_the_phone_show_item_drives_the_bar(page):
@@ -257,6 +294,21 @@ def test_the_phone_show_item_drives_the_bar(page):
     box = item.findChild(QComboBox)
     box.setCurrentIndex(2)                                  # Max projection
     assert page.state.image_view.z_view == ZView("max")
+
+
+def test_the_phone_show_item_is_offered_only_on_a_phone_and_only_for_stacks(page):
+    from review.features.smfish import zbar_view
+    from widgets import form_registry
+
+    item = page.widgets.get("_smfish_phone_show")
+    assert item.isHidden()                                   # the desk: the bar holds Show
+    form_registry.custom_apply(item)(True)
+    assert not item.isHidden() and item.isEnabled()
+    zbar_view.sync_z_bar(page, stacks=False, depth=0, measured_index=None, no_input_reason="")
+    assert item.isHidden()                                   # a dataset of 2-D images offers no Show
+    zbar_view.sync_z_bar(page, stacks=True, depth=1, measured_index=None, no_input_reason="")
+    assert not item.isHidden() and not item.isEnabled()      # one plane: greyed with the bar's reason
+    form_registry.custom_apply(item)(False)
 
 
 def test_a_press_of_apply_off_measured_counts_nothing(page, monkeypatch):

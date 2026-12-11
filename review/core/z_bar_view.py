@@ -107,6 +107,8 @@ class ZBar(QWidget):
         self._committed = self._view
         self._pending: ZView | None = None
         self._count = 0
+        self._numbers: tuple[int, ...] | None = None    # the acquisition's number of each page, when the file holds a cut
+        self._total: int | None = None                  # the acquired stack's plane count, when it is not the file's
         self._pos = 0                                   # the slider's position, kept whatever Show says
         self._field: tuple | None = None                # what set_planes last saw, to tell a new field from a refresh
         self._loading = False
@@ -157,9 +159,15 @@ class ZBar(QWidget):
         """The view the bar shows now (a choice still waiting out the throttle included)."""
         return self._view
 
-    def set_planes(self, count: int, *, measured_index: int | None = None) -> None:
+    def set_planes(self, count: int, *, measured_index: int | None = None, numbers: tuple[int, ...] | None = None,
+                   total: int | None = None) -> None:
         """The shown channel holds *count* planes for this field; *measured_index* is the plane a ``plane`` or
         ``best_focus`` run measured it on (0-based), ``None`` for a projection run or a dataset from before the work.
+
+        *numbers* and *total* are the readout's numbering when the file holds only some of the acquired planes (a cut
+        dataset): the acquisition's own number of each of the *count* pages, and the acquired stack's plane count, so the
+        first page of a file holding source planes 3 to 9 of 11 reads ``3 / 11``. Without them the pages are numbered from 1
+        and the total is *count*.
 
         Under *As measured* the slider opens at the measured plane (plane 1 with none) whenever the field or the count
         changes, and otherwise keeps the position the user left it at. Under *One plane* the slider is the view's plane,
@@ -170,6 +178,8 @@ class ZBar(QWidget):
             # the host's next field is where the bar finds out.
             self._on_state_view(self._ctx.state.image_view.z_view)
         self._count = max(int(count), 0)
+        self._numbers = tuple(numbers) if numbers is not None and len(numbers) == self._count else None
+        self._total = int(total) if total and self._numbers is not None else None
         field = (self._count, measured_index)
         if self._view.kind == "plane":
             self._pos = self._view.plane_index
@@ -304,8 +314,10 @@ class ZBar(QWidget):
     def _refresh(self) -> None:
         count = self._count
         position = self._shown_position() if count else -1
-        text = f"{plane_number(position)} / {count}" if count else ""
-        self.scrubber.set_position(position, count, text, widest=f"{count} / {count}")
+        shown_total = self._total or count
+        number = self._numbers[position] if self._numbers is not None and count else plane_number(position) if count else 0
+        text = f"{number} / {shown_total}" if count else ""
+        self.scrubber.set_position(position, count, text, widest=f"{shown_total} / {shown_total}")
         on_plane = self._view.kind == "plane"
         label = self.show_combo.currentText()
         self.scrubber.set_slider_enabled(on_plane, SLIDER_GREYED_TIP.format(show=label))

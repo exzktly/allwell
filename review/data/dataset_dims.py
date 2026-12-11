@@ -170,21 +170,73 @@ def well_options(ctx) -> list[str]:
     return sorted(ctx.state.dataset.well_paths.keys(), key=parse_rc)
 
 
+def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
+    """``(kept, total)``: which planes of the acquired stack the dataset's files hold, from the acquisition record.
+
+    *kept* is the 0-based acquisition indices the files hold, in file order (``z_plane_indices_kept``, which a Subset cut or a
+    stride at conversion writes), and *total* the acquired stack's plane count (``z_planes``). Both are ``None`` for a dataset
+    whose files hold every plane the acquisition had (no cut), whose record is absent or unreadable, or whose timepoints
+    disagree: the files' own numbering is then the original one. The record is read from the dataset folder, one file.
+    """
+    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    if data_dir is None:
+        return None, None
+    from review.domain.acquisition_time import read_acquisition_record
+    from util.acquisition_record import dataset_z
+
+    record, _why = read_acquisition_record(data_dir)
+    if record is None:
+        return None, None
+    z = dataset_z(record)
+    kept = z.get("z_plane_indices_kept")
+    total = z.get("z_planes")
+    if not isinstance(kept, list) or not kept or not isinstance(total, int) or isinstance(total, bool) or total < 1:
+        return None, None
+    return tuple(int(i) for i in kept), total
+
+
+def original_numbers(kept: tuple[int, ...] | None, depth: int) -> tuple[int, ...] | None:
+    """The plane *numbers* (from 1, the acquisition's own) of a file's *depth* pages, or ``None`` when the file's own order
+    is the acquisition's (no cut, or a cut whose record does not describe a file of this depth)."""
+    if kept is None or len(kept) != depth:
+        return None
+    from pipeline.zstack import plane_number
+
+    return tuple(plane_number(i) for i in kept)
+
+
 def plane_options(ctx) -> list[tuple[str, int]]:
-    """The planes of the dataset's stacks as ``(label, plane index)``, the label being the plane *number* (from 1).
+    """The planes of the dataset's stacks as ``(label, plane index)``, the label being the plane *number*.
 
     The depth is the run's recorded ``z.planes_total`` when ``pipeline_info`` has a ``z`` block, else the page
     count of the first image the dataset holds (no pixels decoded). ``[]`` for a dataset of 2-D images, which is
     what hides every Z control on one.
+
+    The numbers are the acquisition's own: from 1 for a file holding the whole stack, and the source's numbers
+    (``z_plane_indices_kept``) for a cut one, so a file holding source planes 3 to 9 is listed ``3`` to ``9``, never ``1`` to ``7``
+    (:func:`source_planes`). A plane the run did not measure carries ``" (not measured)"``: the planes a range or a stride left
+    out. A best-focus run measured a different plane in each field, so no plane of it is marked here.
     """
     from pipeline.zstack import plane_number
+    from review.domain.z_view import NOT_MEASURED_SUFFIX, measured_planes
 
     info = ctx.state.dataset.pipeline_info or {}
-    depth = (info.get("z") or {}).get("planes_total")
+    z_block = info.get("z")
+    depth = (z_block or {}).get("planes_total")
     if depth is None:
         depth = _first_image_depth(ctx)
     depth = int(depth or 1)
-    return [(str(plane_number(i)), i) for i in range(depth)] if depth > 1 else []
+    if depth <= 1:
+        return []
+    numbers = original_numbers(source_planes(ctx)[0], depth)
+    measured = measured_planes(z_block or {"handling": None})
+    options = []
+    for i in range(depth):
+        label = str(numbers[i] if numbers is not None else plane_number(i))
+        if measured is not None and i not in measured:
+            label += NOT_MEASURED_SUFFIX
+        options.append((label, i))
+    return options
 
 
 def dataset_has_stacks(ctx) -> bool:

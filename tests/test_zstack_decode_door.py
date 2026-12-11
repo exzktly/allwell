@@ -318,7 +318,9 @@ def _plate(root: Path, depth: int) -> SimpleNamespace:
 
 
 def test_plane_options_are_numbers_from_one_for_the_files_depth(tmp_path):
-    options = dataset_dims.plane_options(_plate(tmp_path, 5))
+    ctx = _plate(tmp_path, 5)
+    ctx.state.dataset.pipeline_info["z"] = {"handling": "max", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4]}
+    options = dataset_dims.plane_options(ctx)
     assert options == [("1", 0), ("2", 1), ("3", 2), ("4", 3), ("5", 4)]
 
 

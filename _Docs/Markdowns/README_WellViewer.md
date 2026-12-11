@@ -8738,8 +8738,8 @@ segmentation, the status line says so. Opening another dataset clears it.
 **‹ ›** step buttons, a number readout and a slider, one position for each plane of the field on screen. Press **.** for the next
 plane and **,** for the previous one (click the image first so it has the keys), or hold **Shift** and scroll over the image
 (the plain wheel still zooms). The ends stop; nothing wraps. The bar opens on **As measured**, the image the run measured, and
-says so in a chip over the corner of the image (`As measured · max of 11 planes`, `Plane 3 of 5 · measured on plane 2`, and
-`Raw · plane 3 of 5 · measured on plane 2` once Stage is not Corrected). On a phone, **Show** (As measured, a plane, Max
+says so in a chip over the corner of the image (`As measured · max of 11 planes`, `Plane 3 of 5 · measured on max projection`, and
+`Raw · plane 3 of 5 · measured on max projection` once Stage is not Corrected). On a phone, **Show** (As measured, a plane, Max
 projection, Mean projection) is in the Controls sheet; at the desk it is the bar's own list. The phone's Show is greyed with
 the bar's reason where the bar is, and a dataset with no stacks shows no bar, no chip and no Show, and its image is
 unchanged.
@@ -8753,6 +8753,22 @@ neighbouring planes are then read ahead so stepping is quick. When a plane canno
 showing another image: the plane the channel does not have, a file that is corrupt or truncated, a compression this
 installation cannot decode, a field whose input folder is missing (`Planes need the dataset's in/ folder.`), or a field stored as one
 page (the bar is greyed with that reason).
+
+**A plane the run did not measure.** A run that measured a range or every *n*th plane, or one plane, or a best-focus plane, left
+the other planes of the file unmeasured: they are in the file and you can step to them, but no cell was ever segmented on them.
+Such a plane reads `Plane 1 of 11 · not measured` in the chip (`Raw · plane 1 of 11 · not measured` once Stage is not
+Corrected), and, unlike the other look-only views, it has **no outlines at all** (dashed outlines there would suggest the plane
+had been segmented), no cell values in the hover, and a click finds no cell; the status line under the image says why, and
+**Delete cell**, **Crop cells** and **Edit** stay greyed. A plane the run did measure but that is not the image it measured on
+(a plane of a maximum-projection run, say) still shows its outlines dashed. A dataset written before Z handling was recorded was
+measured on its first plane, so its other planes read `not measured`. A best-focus field was measured on the plane its own
+record names, so every other plane of that field reads `not measured`.
+
+Plane lists use the numbers the acquisition gave its planes. A dataset converted with a plane cut holds only some of the
+acquired planes (source planes 3 to 9 of 11, say): the readout of its first plane is `3 / 11` and its list starts at `3`, not
+`1 / 7`, because the numbers come from the acquisition record's kept planes and the total from its plane count. Where a plane
+list names the planes of a run that measured only some of them (every 2nd plane, a range), each plane the run left out carries
+`(not measured)` after its number.
 
 - **Needs** — a loaded well with image ZIPs; pick the FOV / timepoint / channel
   from the in-tab pickers.

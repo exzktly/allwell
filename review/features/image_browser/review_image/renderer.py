@@ -20,7 +20,8 @@ from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.domain.z_view import (
-    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, ZView, is_look_only, ragged_text, resolve,
+    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, ZView, is_look_only, is_measured_plane, ragged_text,
+    resolve,
 )
 # collect.py is the (Qt-free) data half of this feature and never imports the
 # renderer, so these resolve at module scope — no deferred cycle-break needed.
@@ -496,12 +497,16 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         fluor_arr, center, include_by_nid,
         fit_lut=False, preserve_view=preserve_view, boundary=boundary,
         above_by_nid=above_by_nid, exclusion_reasons=reasons_by_nid,
-        size_classes=size_classes,
+        size_classes=size_classes, unmeasured=zf.unmeasured,
     )
     apply_look_only(ctx, has_label_map=not no_mask)
     if no_mask:
         _draw_without_label_map(ctx, status, well, fov_raw, tp_raw)
 
+
+#: The status line under a plane the run did not measure: the image is the file's, and no cell belongs to it.
+UNMEASURED_PLANE_STATUS = ("Showing channel {channel}. The run did not measure this plane, so no cells are outlined; "
+                           "switch Show to As measured to see the measured cells.")
 
 #: Why a frame has no outlines and the cell tools are off. ``{overlays}`` is the sentence about nanowell overlays.
 NO_LABEL_MAP_NANOWELL = ("No label map: this nanowell run records cells as points, not outlines.{overlays} "
@@ -636,6 +641,13 @@ class ZFrame:
     stacks: bool
     #: A sentence drawn in the image's place when the frame cannot be shown (``""`` when it can).
     placeholder: str = ""
+    #: Whether the shown plane is one the run did not measure (a plane view the run's range or stride left out): drawn with
+    #: no outlines at all, because they belong to the measured planes.
+    unmeasured: bool = False
+    #: The acquisition's number of each of the file's ``depth`` pages, and the acquired stack's plane count, for a file holding
+    #: only some of the acquired planes; ``None`` when the file's own numbering is the acquisition's.
+    numbers: tuple[int, ...] | None = None
+    total: int | None = None
 
 
 def _has_stacks(ctx) -> bool:
@@ -646,6 +658,19 @@ def _has_stacks(ctx) -> bool:
 
         ri.has_stacks = bool(dataset_has_stacks(ctx))
     return ri.has_stacks
+
+
+def _source_numbering(ctx, depth: int) -> tuple[tuple[int, ...] | None, int | None]:
+    """``(numbers, total)`` for a raw member of *depth* pages: the acquisition record is read once per dataset
+    (``ReviewImageState.source_planes``)."""
+    from review.data.dataset_dims import original_numbers, source_planes
+
+    ri = ctx.state.review_image
+    if ri.source_planes is None:
+        ri.source_planes = source_planes(ctx)
+    kept, total = ri.source_planes
+    numbers = original_numbers(kept, depth)
+    return numbers, (total if numbers is not None else None)
 
 
 def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFrame:
@@ -690,7 +715,10 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
             placeholder = NEEDS_IN_FOLDER
         elif view.kind == "plane" and view.plane_index >= depth:
             placeholder = ragged_text(plane_number(view.plane_index), chan.upper(), depth)
-    return ZFrame(read, depth, measured_index, record, phase, True, placeholder)
+    unmeasured = (not placeholder and depth > 0 and view.kind == "plane"
+                  and not is_measured_plane(view.plane_index, z_block, field_record=record, well=well))
+    numbers, total = _source_numbering(ctx, depth) if depth > 1 else (None, None)
+    return ZFrame(read, depth, measured_index, record, phase, True, placeholder, unmeasured, numbers, total)
 
 
 def sync_z_bar(ctx, zf: ZFrame) -> None:
@@ -708,7 +736,7 @@ def sync_z_bar(ctx, zf: ZFrame) -> None:
         elif zf.depth == 1:
             bar.set_unavailable(ONE_PLANE)
         else:
-            bar.set_planes(zf.depth, measured_index=zf.measured_index)
+            bar.set_planes(zf.depth, measured_index=zf.measured_index, numbers=zf.numbers, total=zf.total)
     sync_phone_show(ctx)
 
 
@@ -984,7 +1012,14 @@ def draw_review_image(
     above_by_nid: dict[int, bool] | None = None,
     exclusion_reasons: dict[int, tuple] | None = None,
     size_classes: tuple | None = None,
+    unmeasured: bool = False,
 ) -> None:
+    """Paint the frame and its outlines on the Review Image canvas.
+
+    *unmeasured* says the shown plane is one the run did not measure (``ZFrame.unmeasured``): the image is drawn with **no
+    outlines of any kind** (neither the solid ones of a measured frame nor the dashed ones of a look-only view, which would
+    suggest the plane was segmented), no focused-cell highlight and no legend, the label keeps no mask so that the hover
+    and a click find no cell, and the status line says why."""
     # A8 D4: ctx-native pixmap compositor. Typed view/colour state lives on
     # ``ctx.state.review_image`` / ``ctx.state.image_view``; the QLabel host +
     # decoded RGB buffer are the ``ctx.runtime.review_image`` scratch; the LUT
@@ -1043,9 +1078,16 @@ def draw_review_image(
     binary_mask_mode = binary_wanted(ctx) and not threshold_unmeasured
     # A plane or a projection is a look at the image, not the one the outlines were measured on: they are dashed.
     dash = look_only_dash_mask(h, w) if is_look_only(state.image_view.z_view) else None
-    if dash is not None:
-        boundary = boundary & dash
-    sel_nid = _focused_nucleus_here(ctx)
+    if unmeasured:
+        # No outline of any kind: they belong to the measured planes. Everything below that paints one reads ``boundary``.
+        boundary = _np.zeros_like(boundary, dtype=bool)
+        exclusion_reasons = None
+        size_classes = None
+        sel_nid = None
+    else:
+        if dash is not None:
+            boundary = boundary & dash
+        sel_nid = _focused_nucleus_here(ctx)
 
     if binary_mask_mode:
         rgb = _np.zeros((h, w, 3), dtype=_np.uint8)
@@ -1118,13 +1160,15 @@ def draw_review_image(
     render_review_image_display(ctx)
     label = ctx.runtime.review_image.label
     if label is not None:
-        label._mask_arr = center
+        label._mask_arr = None if unmeasured else center      # no mask: the hover and a click find no cell
         label._raw_arr = arr
     apply_review_image_cursor(ctx)
     suffix = f"  ·  highlighted nucleus {sel_nid}" if sel_nid is not None else ""
     status = ctx.widgets.get_or_none("_review_image_status")
     if status is not None:
-        if threshold_unmeasured:
+        if unmeasured:
+            text = UNMEASURED_PLANE_STATUS.format(channel=state.channel.active_image_channel.upper())
+        elif threshold_unmeasured:
             text = (
                 "Binary mask UNAVAILABLE: the per-cell threshold for "
                 f"{active_channel_label(ctx)} could not be evaluated for this "

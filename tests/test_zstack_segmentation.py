@@ -51,11 +51,14 @@ CHIP_CASES = [
     ("max view on a mean run", ZView("max"), MEAN_BLOCK, None, None,
      "Max of 11 planes · measured on mean projection"),
     ("plane on a best-focus run", PLANE_6, FOCUS_BLOCK, FOCUS_RECORD, None,
-     "Plane 6 of 11 · measured on best-focus plane 4"),
+     "Plane 6 of 11 · not measured"),                              # the field was measured on plane 4, not 6
     ("raw stage under a plane", PLANE_6, MAX_BLOCK, None, "Raw",
      "Raw · plane 6 of 11 · measured on max projection"),
     ("legacy dataset", ZView.MEASURED, LEGACY, None, None, ""),
-    ("legacy dataset, a plane", PLANE_6, LEGACY, None, None, ""),
+    # A dataset from before the z block was measured on its first page; any other plane of it is a look at an image the
+    # run did not measure, and the chip says so (its total is unknown without the block).
+    ("legacy dataset, a plane", PLANE_6, LEGACY, None, None, "Plane 6 · not measured"),
+    ("legacy dataset, its first plane", ZView("plane", 0), LEGACY, None, None, ""),
     ("no z block at all", ZView.MEASURED, None, None, None, ""),
 ]
 
@@ -812,7 +815,7 @@ def test_pressing_period_shows_the_next_plane(world):
     world.wait_for_frame()
     assert world.ctx.state.image_view.z_view == ZView("plane", 2)
     assert world.centre_pixel() == _grey(30), "plane 3's disc, not the measured plane's 20 or page 0's 10"
-    assert world.chip.text() == "Raw · plane 3 of 5 · measured on plane 2"
+    assert world.chip.text() == "Raw · plane 3 of 5 · not measured"
     assert world.ctx.state.review_image.image_source == "raw"           # the corrected image exists only as measured
     assert world.chip.isVisible()
 
@@ -825,7 +828,7 @@ def test_stage_follows_a_step_and_comes_back(world):
     world.press(Qt.Key_Period)
     world.wait_for_frame()
     assert ri.image_source == "raw" and ri.stage_before_look == "flatfield"
-    assert world.chip.text() == "Raw · plane 3 of 5 · measured on plane 2"
+    assert world.chip.text() == "Raw · plane 3 of 5 · not measured"
     world.bar.show_combo.setCurrentIndex(0)                              # Show: As measured
     world.bar.flush()
     world.wait_for_frame()

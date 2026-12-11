@@ -195,6 +195,44 @@ def is_look_only(view: ZView) -> bool:
     return view.kind != "measured"
 
 
+#: The words on the chip, and after a plane's label in a plane list, for a plane the run did not measure.
+NOT_MEASURED = "not measured"
+NOT_MEASURED_SUFFIX = f" ({NOT_MEASURED})"
+
+
+def measured_planes(z_block: dict | None, *, field_record: dict | None = None, well: str | None = None) -> frozenset[int] | None:
+    """The 0-based indices of the planes (of the file the run read) that the run measured, or ``None`` when the block
+    cannot say.
+
+    A ``plane`` run measured its ``plane_index``; a ``max`` or ``mean`` run measured exactly its ``plane_indices`` (the
+    planes its range and stride left, not the planes in between); a ``best_focus`` run measured, in each field, the one plane
+    that field's record names, so with no *field_record* the block cannot say; a dataset from before the ``z`` block, and a well
+    the run kept from an earlier version (``page0_wells``), were measured on the first page only. ``None`` is "cannot say", never
+    "none": a caller that cannot tell must not call a plane unmeasured (§7: undefined is not zero).
+    """
+    block = z_block or {}
+    handling = block.get("handling")
+    if handling is None or (well is not None and well in (block.get("page0_wells") or [])):
+        return frozenset({0})
+    if handling == "plane":
+        index = block.get("plane_index")
+        return None if index is None else frozenset({int(index)})
+    if handling in ("max", "mean"):
+        planes = block.get("plane_indices")
+        return frozenset(int(i) for i in planes) if planes else None
+    if handling == "best_focus":
+        index = (field_record or {}).get(FOCUS_PLANE_KEY)
+        return None if index is None else frozenset({int(index)})
+    return None
+
+
+def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | None = None, well: str | None = None) -> bool:
+    """Whether plane *index* (0-based, of the file) is one the run measured. ``True`` when the block cannot say
+    (:func:`measured_planes`): a plane is called unmeasured only when the run's own record says it was not."""
+    planes = measured_planes(z_block, field_record=field_record, well=well)
+    return True if planes is None else int(index) in planes
+
+
 def _number(index) -> int:
     return int(index) + 1
 
@@ -280,9 +318,12 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     """
     handling, total, page0 = _block_facts(z_block, well)
     block = z_block or {}
-    if handling is None and not page0:
+    unmeasured = (view.kind == "plane" and not is_measured_plane(view.plane_index, block, field_record=field_record, well=well))
+    if handling is None and not page0 and not unmeasured:
         return ""
-    if phase and not page0 and not is_look_only(view) and handling in ("max", "mean", "best_focus"):
+    if unmeasured:
+        text = f"{_shown(view, total)} \u00b7 {NOT_MEASURED}"
+    elif phase and not page0 and not is_look_only(view) and handling in ("max", "mean", "best_focus"):
         index = _phase_plane(handling, field_record)
         text = ("Phase channel's plane not recorded" if index is None
                 else f"Plane {_number(index)}{_of(total)} \u00b7 phase channel's best-focus plane")

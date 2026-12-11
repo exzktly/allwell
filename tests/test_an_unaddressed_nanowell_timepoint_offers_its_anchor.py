@@ -166,7 +166,11 @@ def test_triage_s_set_anchor_opens_the_array_view_with_set_anchor_on_and_a_click
 
     from review.core.record_sync import resync_run_check
 
-    assert resync_run_check(ctx)                     # Home reads the record so when it is shown
+    # The loader keeps the sidecar's completeness record, so the dataset holds it from the load and the resync Home
+    # runs when it is shown finds nothing to change (this line once asserted the resync *brought it in*, which was
+    # the loader dropping the block).
+    assert ctx.state.dataset.pipeline_info["run_check"]["wells"]["A01"]["not_addressed_count"] == 1
+    assert not resync_run_check(ctx)
     row = next(r for r in tc.triage_rows(ctx) if r.kind == tc.KIND_UNADDRESSED)
     assert open_anchor(ctx, row)
     qtbot.waitUntil(lambda: st.metrics is not None and not st.computing and st.anchor_pending is None,

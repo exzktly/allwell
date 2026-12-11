@@ -169,6 +169,16 @@ def read_pipeline_info(
         # The Z setting the output was measured on before the last run that changed it (``pipeline.zstack_record``), or
         # None: Review's QC loader drops a focus cut saved before stamps existed when it differs from ``z``.
         "z_previous": dict(data["z_previous"]) if isinstance(data.get("z_previous"), dict) else None,
+        # The blocks the pipeline writes about the run's own output, each read from ``dataset.pipeline_info`` by
+        # Review: ``field_quality`` (per-field verdicts and the best-focus plane: ``field_quality_cache``,
+        # ``frame_load.field_record``, Triage, Home's field-quality check), ``run_report`` (the wells a run left
+        # incomplete, announced at load) and ``run_check`` (the completeness record Home, Triage and the saved-plot
+        # cover read). A block is None when the sidecar has none, which is a run that predates it or a run that
+        # wrote none, never an empty record. ``tests/test_pipeline_info_blocks_survive_the_loader.py`` fails when
+        # a block the pipeline writes and Review reads is left out of this dict.
+        "field_quality": dict(data["field_quality"]) if isinstance(data.get("field_quality"), dict) else None,
+        "run_report": dict(data["run_report"]) if isinstance(data.get("run_report"), dict) else None,
+        "run_check": dict(data["run_check"]) if isinstance(data.get("run_check"), dict) else None,
     }
 
     if fov_idx >= 0 and tp_idx >= 0 and fov_idx == tp_idx:

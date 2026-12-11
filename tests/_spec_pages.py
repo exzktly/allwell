@@ -773,10 +773,16 @@ NOT_OFFERED_BY_THE_WALK = {
     "datasets.core.packed_form": {
         "packed_z_import": "offered only for a source holding Z stacks, which the walk's flat sources are not; "
                            "tests/test_zstack_converter_form.py drives it through the real ND2 and CZI pages",
+        "packed_z_stride": "the Keep every nth Z-plane box, offered only for a source holding Z stacks; "
+                           "tests/test_zstack_plane_picker.py sets it through the real ND2 and CZI pages and reads "
+                           "the indices it sends, restores it and keeps it in a queued job",
     },
     "datasets.ome_import.controls": {
         "ome_z_import": "offered only for a source holding Z stacks, which the walk's flat sources are not; "
                         "tests/test_zstack_converter_form.py drives it through the real OME-TIFF page",
+        "ome_z_stride": "the Keep every nth Z-plane box, offered only for a source holding Z stacks; "
+                        "tests/test_zstack_plane_picker.py sets it through the real OME-TIFF page and reads the "
+                        "indices it sends, restores it and keeps it in a queued job",
     },
 }
 

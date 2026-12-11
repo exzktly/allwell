@@ -12143,6 +12143,8 @@ Each list is the writer's, reconciled by the orchestrator where noted in §10.17
 | P5 | Files list | Omits `ui/help_topics.py`; `tests/test_help_topics.py::test_every_analyze_section_has_a_topic` fails on the new card without it. |
 | D3 | Delete the tracker | Deleting it deletes §9 and the M-row results; references at `services/zstack_measure.py:4`, `pipeline/zstack_measure.py:3`, `ARCHITECTURE.md:18759` must be rewritten first. |
 | (CLAUDE.md) | ARCHITECTURE.md is ~8,700 lines | It is ~28,600 lines. |
+| H2 | Files list | `pipeline/zip_members.py::ZipMemberReader.open` must name the `BytesIO` it returns (`.name = member`), or a member read twice (the nuclear member read again as a fluor channel) is counted twice. Accepted at review: the same pattern is at `pipeline/empty_well.py:101`, and every reader of `.name` uses it only for display. |
+| H2 | `z` joins the raw catch-all's known-keys set | No such set exists: `review/features/pipeline_info/tab_view.py` renders every key of the raw `pipeline_info.json`, so nothing needs adding. |
 
 ### 10.17 Decisions the specifications left to the user
 

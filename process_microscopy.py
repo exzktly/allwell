@@ -176,9 +176,7 @@ from pipeline.fov_checkpoint import (
     prepare_staging_dir, release_staging, sweep_run_scratch, extract_dir_for,
 )
 from pipeline.settings_record import (
-    record_well_settings,
-    well_settings_allow_reuse,
-)
+    record_well_settings, refuse_mixed_incremental, well_settings_allow_reuse)
 from util.settings_digest import settings_key_for
 from pipeline.well_skip import (
     _canonical_force_wells, scope_to_only_wells,
@@ -2678,6 +2676,7 @@ def main() -> None:
     # processing crashes partway through. That rewrite drops the field-quality
     # and run-report blocks; an incremental or --only_wells run adds to them
     # rather than replacing the plate's, so they are read first (see the end).
+    refuse_mixed_incremental(args, input_dir, output_dir, parser.error)    # before the sidecar below drops what it reads
     carry = bool(args.incremental or args.only_wells)
     prior_quality = (_field_quality.read_field_quality_block(
         output_dir / PIPELINE_INFO_FILENAME) if carry else None)

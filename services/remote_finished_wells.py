@@ -11,7 +11,7 @@ This is that step for a remote run, asked once, before staging, with the pipelin
 * **the settings** are the key ``pipeline.cli_args.settings_key_from_argv`` derives from the run's argv plus the
   flags the host adds (``RemoteRunner._host_argv_extras``) — the key the host's pipeline records in
   ``.aw_settings/<well>.json``, which the Fetcher brings back — compared by ``well_settings_allow_reuse``, with and
-  without ``--no_auto_threshold`` (``_key_either_way``: it changes no well's own output, and a batched host, or one
+  without ``--no_auto_threshold`` (``settings_key_either_way``: it changes no well's own output, and a batched host, or one
   sent part of a plate, is always given it);
 * **the output** is the well's per-cell CSV, present and not empty. Not ``<well>_out.zip`` as the local check also
   asks: a fetched well keeps that archive only in a zip-layout, full-output fetch (a folder layout extracts it, a
@@ -106,7 +106,7 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
         return []
     if args.force or args.incremental:
         return []
-    key = _key_either_way([*flags, *(str(e) for e in extras)])
+    key = settings_key_either_way([*flags, *(str(e) for e in extras)])
     if not key:
         return []
     never = _canonical_force_wells(args.force_wells) | {canonical_well_label(w) or w for w in keep}
@@ -167,7 +167,7 @@ def _read_against_the_reference(output_dir: Path, args, wells: Iterable[str], fi
 _OUTPUT_NEUTRAL_FLAG = "--no_auto_threshold"
 
 
-def _key_either_way(flags: list[str]) -> str:
+def settings_key_either_way(flags: list[str]) -> str:
     """The settings key of *flags*, with the digests of the same run with and without ``--no_auto_threshold``
     joined as aliases (``util.settings_digest.KEY_ALIAS_SEP``), or ``""`` when either cannot be derived."""
     from pipeline.cli_args import settings_key_from_argv

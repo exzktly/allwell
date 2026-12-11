@@ -88,6 +88,60 @@ def refuse_remote_nanowell_incremental(argv) -> None:
     if "--nanowell_format" in argv and "--incremental" in argv:
         raise ValueError(NANOWELL_REMOTE_INCREMENTAL_REFUSAL)
 
+def refuse_remote_mixed_incremental(argv, input_dir: Path, output_dir: Path, *, extras=(),
+                                    recovered: bool = False) -> None:
+    """Raise when an incremental remote run would add to a well measured here with other settings.
+
+    The host never sees ``--incremental`` (``RemoteRunner._build_remote_argv`` strips it) and the client's split
+    takes a well's finished groups whatever settings they were made under, so the rows the host computes are merged
+    beside rows measured the earlier way, with no check on either side. This is the check, asked before anything is
+    staged, of the local *output_dir*: the key is the one ``finished_here`` compares with (the host's *extras*, and
+    ``--no_auto_threshold`` either way), and the sentence is the pipeline's own
+    (``pipeline.settings_record.mixed_incremental_refusal``). *recovered* is a run the app made incremental itself by
+    downloading wells an earlier attempt finished on the host (``PipelineRunner._recover_remote_outputs``): it has no
+    ``--incremental`` in *argv*, and its sentence says so. A key that cannot be derived refuses nothing.
+    """
+    argv = [str(a) for a in argv]
+    if not (recovered or "--incremental" in argv) or "--force" in argv:
+        return
+    import json
+
+    from pipeline.cli_args import apply_labelfree_preset, build_parser, nanowell_options_from_args
+    from pipeline.input_layout import find_well_zips
+    from pipeline.settings_record import (
+        mixed_incremental_refusal, mixed_incremental_wells, recorded_well_settings)
+    from pipeline.well_skip import _canonical_force_wells, select_only_wells
+    from services.remote_finished_wells import _flags, settings_key_either_way
+    from util.aw_safe import swallow
+
+    flags = _flags(argv)
+    key = settings_key_either_way([*flags, *(str(e) for e in extras)])
+    if not key:
+        return
+    def _refuse(message: str) -> None:
+        raise ValueError(message)
+
+    try:
+        args = build_parser().parse_known_args(flags)[0]
+        apply_labelfree_preset(args)
+        nanowell_options_from_args(args, _refuse)
+    except (SystemExit, ValueError):
+        return
+    wells = [w for w, _p in find_well_zips(Path(input_dir))]
+    wells = [w for w, _p in select_only_wells([(w, None) for w in wells], args.only_wells)[0]]
+    forced = _canonical_force_wells(args.force_wells)
+    mixed = mixed_incremental_wells(output_dir, output_dir, [w for w in wells if w not in forced], key,
+                                    csv_prefix=args.csv_prefix)
+    if not mixed:
+        return
+    prior_opts = None
+    with swallow("reading the earlier run's options from pipeline_info.json"):
+        prior_opts = json.loads((Path(output_dir) / "pipeline_info.json").read_text()).get("execution_options")
+    recorded = {r for r in (recorded_well_settings(output_dir, w) for w in mixed) if r}
+    raise ValueError(mixed_incremental_refusal(mixed, prior_opts=prior_opts, current_opts=vars(args),
+                                               recorded=recorded, recovered=recovered))
+
+
 @dataclass
 class _RemoteRun:
     """Internal handle: everything one in-flight run needs to track."""

@@ -17,7 +17,9 @@ from pathlib import Path
 
 from util.aw_safe import swallow
 from util.json_write import write_json_atomic
-from util.settings_digest import primary_settings_key, settings_match
+from util.settings_digest import (
+    primary_settings_key, settings_difference, settings_key_aliases, settings_key_for, settings_match,
+)
 
 #: Beside `.aw_run_report/` and `.aw_journal/`, dot-prefixed for the same
 #: reason: every dataset scan in the app skips a name starting with a dot, so
@@ -90,3 +92,110 @@ def well_settings_allow_reuse(output_dir: Path | str, well_label: str,
     """
     return settings_match(recorded_well_settings(output_dir, well_label),
                           current)
+
+
+#: The refusal of an incremental run that would add rows measured now beside rows measured with other settings.
+#: ``{wells}`` is a list of wells (:func:`_wells_phrase`), ``{it_they}`` is "it was" or "they were", ``{it_them}`` is
+#: "it" or "them", and ``{what}`` is one of the two sentences :func:`mixed_incremental_refusal` chooses between.
+MIXED_INCREMENTAL_REFUSAL = (
+    "Fill in what's missing cannot add to {wells}: {it_they} measured with other settings, and the rows this run "
+    "adds would sit beside rows measured the earlier way. {what} Name {it_them} under Force these wells "
+    "(--force_wells) to measure {it_them} again in full, or choose Redo it under If a well already has output "
+    "(--force).")
+
+#: The same refusal for a remote run the app made incremental itself, by downloading wells an earlier attempt
+#: finished on the host: the user did not choose Fill in what's missing, so the sentence says what the run is.
+MIXED_RECOVERED_REFUSAL = (
+    "This run is finishing one that stopped, and adds to the plate rather than replacing it; {wells} here "
+    "{was_were} measured with other settings, and the rows this run adds would sit beside rows measured the earlier "
+    "way. {what} Name {it_them} under Force these wells (--force_wells) to measure {it_them} again in full, or "
+    "choose Redo it under If a well already has output (--force).")
+
+_NOT_RECORDED = "This folder does not record what they were measured with."
+
+
+def _wells_phrase(wells: list[str]) -> str:
+    """Up to twelve wells, then ``and N more``."""
+    shown = ", ".join(wells[:12])
+    return shown + (f" and {len(wells) - 12} more" if len(wells) > 12 else "")
+
+
+def mixed_incremental_wells(prior_dir: Path | str, output_dir: Path | str, wells, current_key: str, *,
+                            csv_prefix: str, also_accepted: str = "") -> list[str]:
+    """The *wells* (in the order given) that hold output an incremental run under *current_key* must not add to.
+
+    A well is listed when it has prior output (its per-cell CSV, plain or gzip, in *prior_dir* or *output_dir*, or its
+    ``<well>_out.zip`` in *output_dir*) and a recorded digest, in *prior_dir* or in *output_dir*, that
+    :func:`util.settings_digest.settings_match` rejects against *current_key* and, when given, against
+    *also_accepted*. A well with no record is accepted — the grandfathering of ``settings_match``, unchanged: output
+    from before the record existed is not refused. A well with a record and no output is not listed: there is
+    nothing for new rows to sit beside.
+    """
+    from util.csv_gz import existing_csv
+
+    dirs = [Path(prior_dir)] + ([Path(output_dir)] if Path(output_dir) != Path(prior_dir) else [])
+    out = []
+    for well in wells:
+        has_output = (any(existing_csv(d / f"{csv_prefix}_{well}.csv") is not None for d in dirs)
+                      or (Path(output_dir) / f"{well}_out.zip").is_file())
+        if not has_output:
+            continue
+        for d in dirs:
+            recorded = recorded_well_settings(d, well)
+            if recorded and not settings_match(recorded, current_key) and not (
+                    also_accepted and settings_match(recorded, also_accepted)):
+                out.append(well)
+                break
+    return out
+
+
+def mixed_incremental_refusal(wells: list[str], *, prior_opts: dict | None, current_opts: dict,
+                              recorded: set[str], recovered: bool = False) -> str:
+    """The sentence refusing an incremental run that would mix *wells*' rows.
+
+    It names what differs (:func:`util.settings_digest.settings_difference`) only when *prior_opts* — the sidecar's
+    options — describe the run that measured the wells: ``settings_key_for(prior_opts)`` accepts every digest in
+    *recorded*. Otherwise it says the folder does not record what they were measured with, never a guess.
+    """
+    what = _NOT_RECORDED
+    if isinstance(prior_opts, dict):
+        accepted = set(settings_key_aliases(settings_key_for(prior_opts)))
+        if recorded and recorded <= accepted:
+            differs = settings_difference(prior_opts, current_opts)
+            if differs:
+                what = "What differs: " + ", ".join(f"--{k}" for k in differs) + "."
+    plural = len(wells) > 1
+    return (MIXED_RECOVERED_REFUSAL if recovered else MIXED_INCREMENTAL_REFUSAL).format(
+        wells=_wells_phrase(wells), it_they="they were" if plural else "it was", was_were="were" if plural else "was",
+        it_them="them" if plural else "it", what=what)
+
+
+def refuse_mixed_incremental(args, input_dir: Path, output_dir: Path, error) -> None:
+    """Call *error* (the parser's, so the run exits 2) when an incremental run would add to a mixed well.
+
+    Does nothing unless ``args.incremental`` and not ``args.force``. Wells named under ``--force_wells`` are measured
+    whole, which is the remedy, so they are never refused. Called by ``process_microscopy.main`` after the options are
+    normalised (the key is taken from the same namespace the wells are given) and **before the sidecar is written**:
+    a refused run must leave the folder as it found it, and the sidecar rewrite drops what describes the earlier run.
+    """
+    if not args.incremental or args.force:
+        return
+    from pipeline.input_layout import find_well_zips
+    from pipeline.well_skip import _canonical_force_wells, select_only_wells
+
+    options = vars(args)
+    key = settings_key_for(options)
+    wells = [w for w, _p in find_well_zips(Path(input_dir))]
+    wells = [w for w, _p in select_only_wells([(w, None) for w in wells], args.only_wells)[0]]
+    forced = _canonical_force_wells(args.force_wells)
+    wells = [w for w in wells if w not in forced]
+    prior_dir = Path(args.incremental_prior_dir) if args.incremental_prior_dir else Path(output_dir)
+    mixed = mixed_incremental_wells(prior_dir, output_dir, wells, key, csv_prefix=args.csv_prefix)
+    if not mixed:
+        return
+    prior_opts = None
+    with swallow("reading the earlier run's options from pipeline_info.json"):
+        prior_opts = json.loads((Path(output_dir) / "pipeline_info.json").read_text()).get("execution_options")
+    recorded = {recorded_well_settings(d, w) for w in mixed for d in {prior_dir, Path(output_dir)}}
+    error(mixed_incremental_refusal(mixed, prior_opts=prior_opts, current_opts=options,
+                                    recorded={r for r in recorded if r}))

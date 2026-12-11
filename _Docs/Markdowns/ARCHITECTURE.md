@@ -4728,6 +4728,18 @@ outlives its finding (a rerun unflags the field, the block goes missing, the
 scorer declines) and goes on removing the field's cells, so one with no flagged
 row gets a row of its own, with Reopen.
 
+**Best focus on an end plane is a row of its own** (`KIND_FOCUS_EDGE = "focus_end_plane"`, `_focus_edge_rows`):
+one per field whose field-quality record has `best_focus_edge` true, stage *acquisition*, severity *warn*,
+excludable under the same untrusted-well refusal as a flagged field, keyed on the field's identity alone. Its
+Problem text (`_focus_edge_detail`) is worded per field in plane *numbers*: the field's own `z_planes` and the `z`
+block's `range_index` and `step_every` rebuild the set it considered (`ZSpec.planes`), so a plate of mixed depths
+says `(5 of 5)` for a five-plane field whatever the deepest field holds. On the whole stack it reads `Best focus on
+the last plane (11 of 11). The stack may have missed focus.`; when the range or stride leaves planes unmeasured past
+that end it reads `Best focus on the last plane measured (9 of 11). Focus may lie outside planes 3 to 9; try a wider
+range.` (`first plane measured` at the other end, planes 3 to 9 being the first and last measured). A stride starts at the range's first plane, so only the last end can be the stride's doing: when the stride alone leaves planes after it the advice is `Focus may lie on planes skipped after it; try a smaller plane stride.`, and when the range and the stride both cut that end it is `Focus may lie on planes skipped after it or outside planes 3 to 10; try a wider range or a smaller plane stride.` (the range's own planes). When the set
+cannot be rebuilt it says `Best focus on an end plane.` and names neither end. `row_state` treats the kind like a
+flagged field, so an excluded field reads excluded, and `_exclusion_rows` does not add a second row for it.
+
 **What a row offers follows from where the problem arose.** A *processing* row
 (missing, failed, no CSV, never processed, a traceback) offers **Re-run wells**,
 which goes through Review's one door into Analyze
@@ -24541,6 +24553,14 @@ file rather than measuring something else. Three rules span a field group's memb
   follows that plane (`ReducedFrame.plane_index` of the nuclear frame is passed as `focus_index`); the plane is
   recorded as `acquisition["best_focus_plane_index"]`, which `field_quality.group_record` carries into the field
   record, with `z_planes` (the nuclear member's depth).
+  **`best_focus_edge`** (bool) joins it when the chosen plane is the first or last of the planes the run considered
+  (`field_quality.focus_on_end_plane(plane_index, ZSpec.planes(depth))`, set beside the plane in
+  `_load_image_group`): with a stride the ends are the strided set's, since the plane that was measured is the one
+  that can have missed focus, and the key is absent (not `false`) for a run with another handling or a single-plane
+  set. It is derived from the recorded plane index and never from a focus score. `field_quality_record.summarize`
+  appends `N of M fields focused on an end plane.` over the field records that carry the key, in both its partial
+  and normal sentences, so the run log and the Analyze pre-flight strip (which quotes `summarize`) say it once.
+  QC Triage shows each such field as a `KIND_FOCUS_EDGE` (`focus_end_plane`) row, below.
 - **A phase or brightfield channel takes its own best-focus plane** under `max`, `mean` and `best_focus`, and the
   named plane under `plane`; the plane is recorded as `phase_plane_index`, so a reader of
   `--phase_output reference` can take the same frame. The auto-threshold pass does: a referenced input frame is

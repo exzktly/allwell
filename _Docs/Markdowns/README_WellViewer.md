@@ -4532,8 +4532,9 @@ grid record gives, such as *No accepted fiducial, array centre, or plate-rigid
 prediction* — the failure records in `errors/` that still stand (each says
 whether the latest run wrote it or an earlier one did; a record from before
 its well was last processed whole is not listed, and a run that finishes a well
-whole moves that well's old records to `errors/superseded/`), and the run's
-field-quality flags. When one of those cannot answer — no completeness record,
+whole moves that well's old records to `errors/superseded/`), the run's
+field-quality flags, and each field of a **Best focus** Z-stack run whose sharpest plane was the first or last plane
+measured (*Best focus on the last plane (11 of 11). The stack may have missed focus.*, or, when a Z range or stride was set, *Best focus on the last plane measured (9 of 11). Focus may lie outside planes 3 to 9; try a wider range.*; when a plane stride skipped planes after it, *Focus may lie on planes skipped after it; try a smaller plane stride.*). When one of those cannot answer — no completeness record,
 a check that was turned off, a plate too partly measured to score — that is a
 row too, so an empty table really does mean nothing is known to be wrong. The
 completeness record names only the first few missing field groups per well; the
@@ -4556,6 +4557,12 @@ What you can do depends on the row:
   the Segmentation overlay outlines the field's cells in white, and **Reopen**
   puts the field back. A field in a well whose filenames do not identify its
   fields cannot be excluded; the Decision column says so.
+- A **best-focus end-plane** row means the sharpest plane of that field's stack
+  was at the edge of the planes measured, so the true focus may lie outside
+  them. Either re-acquire the field with a taller stack, or re-run with a wider
+  **Z range** in Analyze; if the field is simply unusable, **Exclude field…**.
+  The run's end-of-run summary and Analyze's pre-flight line carry the same
+  count (*7 of 96 fields focused on an end plane.*).
 - **Set anchor…** (a nanowell timepoint left *unaddressed*) opens **Nanowells →
   Array** on that well and timepoint with **Set anchor** on: click the central
   square there, then re-run the well (the row's **Re-run wells…**, or **Re-run

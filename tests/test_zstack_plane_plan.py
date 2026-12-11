@@ -363,16 +363,113 @@ def test_ome_each_position_is_thinned_for_its_own_depth(tmp_path):
     assert deep_meta["plane_indices"] == [0, 2, 4] and shallow_meta["plane_indices"] == [0, 2]
 
 
-def test_ome_a_pick_a_stacked_position_lacks_is_refused_on_the_plan(tmp_path):
+def test_ome_a_pick_a_stacked_position_lacks_is_refused_naming_the_image(tmp_path):
     from datasets.ome_import.ome_import_compute import ConversionParams, OmeImportError, plan_conversion
     from pipeline.ome_explode import explode_ome_tiff, read_ome_layout
     from tests.test_zstack_ome_convert import _write_multi
 
     src = _write_multi(tmp_path / "s.ome.tif", depths=(5, 3), n_t=1)
+    sentence = ("The Z-planes to convert include 5, which image 2 does not hold: it has planes 1 to 3 "
+                "(the deepest image has 1 to 5). Clear the selection to convert every plane.")
     params = ConversionParams(grid_rows=1, grid_cols=1, fovs_per_well=2, z_plane_indices=(4,))
     with pytest.raises(OmeImportError) as excinfo:
         plan_conversion(read_ome_layout(src), params)
-    assert "include 5" in str(excinfo.value) and "planes 1 to 3" in str(excinfo.value)
-    with pytest.raises(ValueError, match="planes 1 to 3"):
+    assert str(excinfo.value) == sentence
+    with pytest.raises(ValueError) as run:
         explode_ome_tiff(src, tmp_path / "out", grid_rows=1, grid_cols=1, fovs_per_well=2, z_plane_indices=(4,))
+    assert str(run.value) == sentence
     assert not (tmp_path / "out" / "A01.zip").exists()
+
+
+def _ome_record(tmp_path, monkeypatch, depths, *, step=0.3, **kw):
+    """Run an OME conversion of positions with these *depths*; return ``(timepoint record, log)``.
+
+    The fixture's XML states no Z step, so ``tile_source`` is wrapped to state *step* (never 1.0 um) and each
+    position's own depth, as a calibrated file would.
+    """
+    import dataclasses
+
+    import pipeline.ome_acquisition as ome_acquisition
+    from pipeline.ome_explode import explode_ome_tiff
+    from tests.test_zstack_ome_convert import _write_multi
+
+    real = ome_acquisition.tile_source
+    monkeypatch.setattr(ome_acquisition, "tile_source", lambda sources, image, the_t: dataclasses.replace(
+        real(sources, image, the_t), z_step_um=step, z_planes=depths[image]))
+    src = _write_multi(tmp_path / "s.ome.tif", depths=depths, n_t=1)
+    out = tmp_path / "out"
+    logs: list[str] = []
+    explode_ome_tiff(src, out, grid_rows=1, grid_cols=1, fovs_per_well=len(depths), experiment="E",
+                     log_fn=logs.append, **kw)
+    return _record_meta(out), "".join(logs)
+
+
+def test_ome_uniform_depth_stride_is_recorded_with_its_effective_step(tmp_path, monkeypatch):
+    meta, log = _ome_record(tmp_path, monkeypatch, (5, 5), z_plane_stride=2)
+    assert meta["z_plane_indices_kept"] == [0, 2, 4]
+    assert meta["z_step_acquired_um"] == pytest.approx(0.3)
+    assert meta["z_step_um"] == pytest.approx(0.6) and meta["z_step_reason"] is None
+    assert "(every 2nd of 5: planes 1, 3, 5)" in log
+
+
+def test_ome_ragged_stride_records_the_deepest_positions_cut(tmp_path, monkeypatch):
+    meta, _log = _ome_record(tmp_path, monkeypatch, (5, 4), z_plane_stride=2)
+    assert meta["z_plane_indices_kept"] == [0, 2, 4], "a cut must never be recorded as every plane"
+    assert meta["z_step_um"] == pytest.approx(0.6) and meta["z_step_reason"] is None
+
+
+def test_ome_ragged_pick_records_the_cut_not_the_shallow_positions_none(tmp_path, monkeypatch):
+    meta, _log = _ome_record(tmp_path, monkeypatch, (5, 3), z_plane_indices=(0, 1, 2))
+    assert meta["z_plane_indices_kept"] == [0, 1, 2]
+    assert meta["z_step_um"] == pytest.approx(0.3) and meta["z_step_reason"] is None
+
+
+def test_ome_ragged_projection_records_the_planes_projected(tmp_path, monkeypatch):
+    meta, _log = _ome_record(tmp_path, monkeypatch, (5, 4), z_plane_stride=2, z_import="max_projection")
+    assert meta["z_import"] == "max_projection"
+    assert meta["z_plane_indices_kept"] == [0, 2, 4]
+    assert meta["z_step_um"] == pytest.approx(0.3) and meta["z_step_reason"] is None
+
+
+# ── what is read, and what is counted ───────────────────────────────────────
+
+def test_nd2_reads_only_the_kept_frames(tmp_path, monkeypatch):
+    pytest.importorskip("nd2")
+    from pipeline.nd2_read import Nd2Reader
+
+    seen: list[int] = []
+    real = Nd2Reader._read_z_plane
+
+    def spy(self, position, t, z, channel):
+        seen.append(z)
+        return real(self, position, t, z, channel)
+
+    monkeypatch.setattr(Nd2Reader, "_read_z_plane", spy)
+    _nd2_run(tmp_path, monkeypatch, z_plane_stride=2)
+    assert seen and set(seen) == {0, 2, 4}, f"read Z indices {sorted(set(seen))}, expected only 0, 2, 4"
+
+
+def test_czi_records_the_depth_of_each_channel_after_the_cut(tmp_path):
+    from pipeline.czi_explode import explode_czi
+
+    src = _czi_two_channel_source(tmp_path, [4, 1])
+    result = explode_czi(src, tmp_path / "out" / "in", workers=1, z_plane_stride=2)
+    assert result.z_planes_by_channel == {"GFP": 2, "RFP": 1}
+
+
+def test_czi_a_short_thinned_stack_is_counted_against_the_planes_kept(tmp_path):
+    from pipeline.czi_explode import explode_czi
+    from tests._czi_fixture import Tile, plate_metadata_xml, write_czi
+
+    # GFP is 4 deep but lacks plane 3 (index 2): stride 2 expects planes 1 and 3, and only plane 1 exists.
+    tiles = [Tile(np.full((3, 4), k, "uint16"), c=0, z=k) for k in (0, 1, 3)]
+    src = write_czi(tmp_path / "gap.czi", tiles,
+                    xml=plate_metadata_xml(scene_wells={0: "A01"}, channels=["GFP"]))
+    # the layout's depth for GFP is 4 (its deepest index + 1)
+    logs: list[str] = []
+    result = explode_czi(src, tmp_path / "out" / "in", workers=1, z_plane_stride=2, log_fn=logs.append)
+    text = "".join(logs)
+    assert "holds 1 of the 2 planes kept (of 4)" in text, text
+    assert "holds 1 of 4 Z-planes" not in text
+    assert result.z_short == {"A01": 1}
+    assert result.gap_notes["A01"][0].endswith("plane 1 only, of the 2 kept (of 4)")

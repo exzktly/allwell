@@ -411,13 +411,22 @@ class _Gaps:
         self.unreadable[well] = self.unreadable.get(well, 0) + 1
         return f"  {well}: {where} skipped — {exc}"
 
-    def short(self, well: str, where: str, held: "list[int]", depth: int) -> str:
-        """Record a short stack and return its log line (planes numbered from 1)."""
-        which = (f"plane {_plane_numbers(held)} only, of {depth}" if len(held) == 1
-                 else f"planes {_plane_numbers(held)} of {depth}")
+    def short(self, well: str, where: str, held: "list[int]", depth: int,
+              kept: "list[int] | None" = None) -> str:
+        """Record a short stack and return its log line (planes numbered from 1).
+
+        Under a plane plan (*kept*) the stack is short against the planes the plan kept of its channel, not
+        against the acquired depth: "1 of the 2 planes kept (of 4)", since a stack thinned to 2 of 4 was
+        never expected to hold 4.
+        """
+        expected = [i for i in kept if i < depth] if kept is not None and depth > 1 else None
+        of = f"{depth}" if expected is None else f"the {len(expected)} kept (of {depth})"
+        which = (f"plane {_plane_numbers(held)} only, of {of}" if len(held) == 1
+                 else f"planes {_plane_numbers(held)} of {of}")
         self.notes.setdefault(well, []).append(f"{where}: {which}")
         self.z_short[well] = self.z_short.get(well, 0) + 1
-        return f"  {well}: {where} holds {len(held)} of {depth} Z-planes — kept as is"
+        what = (f"{depth} Z-planes" if expected is None else f"the {len(expected)} planes kept (of {depth})")
+        return f"  {well}: {where} holds {len(held)} of {what} — kept as is"
 
 
 def _kept_well_gaps(gaps: "_Gaps", readers: "_ReaderPool", positions, label: str, tp_plan,
@@ -437,7 +446,7 @@ def _kept_well_gaps(gaps: "_Gaps", readers: "_ReaderPool", positions, label: str
                 if short is not None:
                     log(gaps.short(
                         label, f"{layout.channel_names[channel]}, field {fov}, {tokens[t_index]}",
-                        short, depth))
+                        short, depth, kept))
 
 
 def czi_shortfall_summary(result: ExplodeResult) -> str:
@@ -775,7 +784,7 @@ def explode_czi(
                                     # substitution CLAUDE.md §7 forbids.
                                     _log(gaps.short(
                                         label, f"{layout.channel_names[channel]}, field {fov}, "
-                                        f"{acquisition.tokens[t_index]}", held, depth))
+                                        f"{acquisition.tokens[t_index]}", held, depth, z_kept))
                                 archive.writestr(info, data)
                                 write_s += time.perf_counter() - started
                                 written += 1

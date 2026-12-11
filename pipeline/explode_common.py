@@ -295,7 +295,8 @@ def kept_timepoints_note(stride: int, size_t: int, n_picked: int,
     return f" ({n_picked} of {size_t} picked: {shown})"
 
 
-def plane_plan(depth: int, stride: int = 1, subset=()) -> list[int]:
+def plane_plan(depth: int, stride: int = 1, subset=(), *, image: "str | None" = None,
+               deepest: "int | None" = None) -> list[int]:
     """The Z-plane indices a conversion keeps from a stack *depth* planes deep, ascending.
 
     The sibling of :func:`timepoint_plan` for Z, with the same rules. *subset*, when given, names the
@@ -307,6 +308,10 @@ def plane_plan(depth: int, stride: int = 1, subset=()) -> list[int]:
     raises, and so does an index the stack does not hold, naming **plane numbers** (``index + 1``, as a person
     counts them) rather than indices, because a run that quietly keeps fewer planes than were asked for looks
     exactly like one that was asked for fewer (CLAUDE.md section 7).
+
+    *image* and *deepest* are for a source whose images differ in depth: the refusal then names the image
+    that lacks the plane and the deepest image's depth, since "this source does not hold plane 5" is false of
+    the image that does.
     """
     depth = max(1, int(depth))
     if stride < 1:
@@ -316,8 +321,14 @@ def plane_plan(depth: int, stride: int = 1, subset=()) -> list[int]:
     if wanted:
         bad = [i for i in wanted if i < 0 or i >= depth]
         if bad:
+            numbers = ", ".join(str(i + 1) for i in bad)
+            if image is not None:
+                raise ValueError(
+                    f"The Z-planes to convert include {numbers}, which {image} does not hold: it has planes 1 "
+                    f"to {depth} (the deepest image has 1 to {deepest}). Clear the selection to convert every "
+                    f"plane.")
             raise ValueError(
-                f"The Z-planes to convert include {', '.join(str(i + 1) for i in bad)}, which this source does "
+                f"The Z-planes to convert include {numbers}, which this source does "
                 f"not hold. It has planes 1 to {depth}. Clear the selection to convert every plane.")
         indices = wanted
     else:

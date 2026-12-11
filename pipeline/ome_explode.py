@@ -1322,14 +1322,30 @@ def _encode_member(series, axes: str, t: int, c: int, keep_planes: bool, planes=
     return encode_tiff(_series_plane(series, axes, t, c, planes))
 
 
+def check_planes(layout: OmeLayout, stride: int, subset) -> None:
+    """Refuse a stride or pick that some stacked image of *layout* cannot meet, naming that image.
+
+    Each distinct depth is planned once, at the first image that has it; an image of one plane is kept whole
+    whatever the pick. Used by the page's plan and by the run, so both say the same sentence.
+    """
+    depths = layout.position_depths()
+    deepest = max(depths)
+    seen: set[int] = set()
+    for index, depth in enumerate(depths):
+        if depth <= 1 or depth in seen:
+            continue
+        seen.add(depth)
+        ragged = len({d for d in depths if d > 1}) > 1 and not layout.single_image
+        plane_plan(depth, stride, subset, image=f"image {index + 1}" if ragged else None, deepest=deepest)
+
+
 def _plane_cut(layout: OmeLayout, stride: int, subset) -> "tuple[list[int] | None, str]":
     """``(the deepest position's kept planes or None for all, the run log's sentence)``, planned for every depth.
 
     Every depth a stacked position has is planned before anything is written, so a plane that a shallower
     position does not hold is refused here and not when the run reaches that position.
     """
-    for depth in sorted({d for d in layout.position_depths() if d > 1}):
-        plane_plan(depth, stride, subset)
+    check_planes(layout, stride, subset)
     deepest = layout.z_depths()[1]
     kept = planes_kept(deepest, stride, subset)
     return kept, kept_planes_note(deepest, stride, len(subset), kept)

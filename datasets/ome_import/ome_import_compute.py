@@ -18,10 +18,11 @@ from pathlib import Path
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
 
-from pipeline.explode_common import plane_plan, resolve_z_import, timepoint_plan, z_cost_phrase
+from pipeline.explode_common import resolve_z_import, timepoint_plan, z_cost_phrase
 from pipeline.ome_explode import (
     FRAME_ORDERS,
     OmeLayout,
+    check_planes,
     read_ome_layout,
 )
 from datasets.ome_import.stage_layout import (
@@ -861,11 +862,10 @@ def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPl
     # Every depth a stacked position has, because each position is read for its own: a pick the shallowest stack
     # does not hold is refused here, on the page, and not when the run reaches that position. A position of one
     # plane is always kept whole, whatever the pick.
-    for depth in sorted({d for d in layout.position_depths() if d > 1}):
-        try:
-            plane_plan(depth, params.z_plane_stride, params.z_plane_indices)
-        except ValueError as exc:
-            raise OmeImportError(str(exc)) from exc
+    try:
+        check_planes(layout, params.z_plane_stride, params.z_plane_indices)
+    except ValueError as exc:
+        raise OmeImportError(str(exc)) from exc
     return ConversionPlan(
         single_image=layout.single_image,
         n_positions=n_positions,

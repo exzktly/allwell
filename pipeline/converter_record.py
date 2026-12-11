@@ -109,19 +109,16 @@ def build_record(source_name: str, tiles: dict) -> dict:
 def _record_cut(meta: dict, sources) -> None:
     """The timepoint's plane cut, from what each tile says it kept.
 
-    Tiles of one timepoint that kept different planes (positions of different depth under one stride) have no one
-    list to record: the kept indices are left as "every plane" and, for a kept stack, the step says why it has no
-    value, so that a record never states a spacing that holds for only some tiles.
+    Tiles of one timepoint can have been cut differently when positions differ in depth (one stride over a
+    5-plane and a 4-plane stack). The record states the deepest tile's cut, the longest list, as the CZI record
+    does for its deepest channel: ``z_planes`` counts that depth, and a cut is never recorded as "every plane".
+    A tile that kept every plane (``None``) only loses to a real cut.
     """
-    cuts = {s.z_plane_indices_kept for s in sources}
-    if cuts == {None}:
+    cuts = {s.z_plane_indices_kept for s in sources} - {None}
+    if not cuts:
         return
-    if len(cuts) > 1:
-        if meta["z_import"] == "kept":
-            meta["z_step_um"] = None
-            meta["z_step_reason"] = "the images were cut to different planes"
-        return
-    record_plane_cut(meta, list(next(iter(cuts))), z_import=meta["z_import"])
+    deepest = max(cuts, key=lambda cut: (len(cut), cut))
+    record_plane_cut(meta, list(deepest), z_import=meta["z_import"])
 
 
 def publish_record(out_in_dir: Path, source_name: str, plan: dict, *, experiment: str, channels,

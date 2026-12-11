@@ -146,3 +146,15 @@ def test_a_local_block_with_only_automatic_values_takes_the_hosts_on_another_set
     assert info["cell_gating"]["thresh_frac_on"] == {"rfp": 60.0}
     assert "z_setting_at_save" not in info["cell_gating"]
     assert info["z_previous"] == MEAN
+
+
+def test_only_the_hosts_threshold_estimates_are_taken_and_no_other_key_fills_a_local_gap(tmp_path, monkeypatch):
+    """A key absent locally means the default; the host must not fill it. Every local value wins over the host's."""
+    _local(tmp_path, z=_z("max"), gating={"thresh_frac_on": {"gfp": 123.0}, "fluor_gates": {"gfp": {"x": 1}}})
+    host = _host(_z("max"), {"gfp": 250.0, "rfp": 60.0}, {"gfp": _auto(250.0, MAX), "rfp": _auto(60.0, MAX)})
+    host["cell_gating"].update({"fluor_gates": {"gfp": {"x": 9}, "rfp": {"x": 9}}, "thresh_count_on": {"gfp": 7},
+                                "scatter_gates": {"h": [1]}, "z_setting_at_save": MEAN})
+    cg = _fetch(tmp_path, monkeypatch, host)["cell_gating"]
+    assert cg["fluor_gates"] == {"gfp": {"x": 1}}                   # the local value wins
+    assert "thresh_count_on" not in cg and "scatter_gates" not in cg and "z_setting_at_save" not in cg
+    assert cg["thresh_frac_on"] == {"gfp": 123.0, "rfp": 60.0}      # the estimate for a channel the user has none for

@@ -17122,7 +17122,7 @@ every typed threshold, count cut, drawn gate and Z stamp of the local one. `rest
 base, and each automatic value of the fetched block, with the Z setting its `thresh_frac_on_auto` record names, goes in
 through `merge_threshold_estimates`, the function `_apply_thresholds_to_pipeline_info` itself calls. So a value the user
 set stands, an automatic value measured on another setting is replaced by the host's estimate, and an automatic value on
-the same setting is kept. The earlier setting (`PriorBlocks.z`, read by `read_prior_z_block`, so it carries the earlier
+the same setting is kept. Nothing else of the host's block is taken: a key the local block lacks stays absent (an absent key means the default, and the host must not fill one the user cleared); only with no local `cell_gating` at all does the host's block stand. The earlier setting (`PriorBlocks.z`, read by `read_prior_z_block`, so it carries the earlier
 output's `z_previous`) is compared with the fetched `z` block by `previous_setting_and_stamp`, the decision
 `merge_z_block` makes for a local run: when the setting changed, `z_previous` is written and the earlier setting is
 stamped as `z_setting_at_save` beside values the user set that carry no stamp; otherwise `z_previous` is carried forward.

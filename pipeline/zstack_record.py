@@ -507,8 +507,9 @@ def merge_fetched_cell_gating(info_path, prior_cell_gating: dict | None, prior_b
     its own estimates, and its ``z`` block is the setting it measured on. A run on this computer keeps the user's
     values and replaces only automatic ones measured on another setting; here the local block (*prior_cell_gating*,
     read before the fetch) is the base and the host's estimates (each automatic value of the fetched block, with the
-    setting its record names) go in by :func:`merge_threshold_estimates`. Values the host did not estimate, and its
-    other keys, stand. When the fetched ``z`` block's setting differs from *prior_block* (:func:`read_prior_z_block`),
+    setting its record names) go in by :func:`merge_threshold_estimates`. Only the host's threshold estimates are taken: a key it
+    carries that the local block lacks is not copied, because in this block an absent key means the default and the host
+    must not fill one the user cleared. When the fetched ``z`` block's setting differs from *prior_block* (:func:`read_prior_z_block`),
     the earlier setting is stamped beside the user's values and written as ``z_previous``, or carried forward when it
     did not (:func:`previous_setting_and_stamp`), so Review resets a focus cut set on the earlier setting. A fetched
     sidecar with no ``cell_gating`` gets the local one back; with no local one the host's stands.
@@ -532,9 +533,6 @@ def merge_fetched_cell_gating(info_path, prior_cell_gating: dict | None, prior_b
             if is_auto_value(value, records.get(ch)):
                 estimates[ch] = (float(value), estimated_on(records[ch]))
         cg = merge_threshold_estimates(cg, estimates)[0]
-        for key, value in (fetched or {}).items():          # the host's other keys, where the local block has none
-            if key not in ("thresh_frac_on", AUTO_THRESHOLD_KEY):       # those two were merged above
-                cg.setdefault(key, value)
     z = info.get("z") if isinstance(info.get("z"), dict) else {}
     opts = {"z_handling": z.get("handling"), "z_plane_index": z.get("plane_index"),
             "z_range_index": z.get("range_index"), "z_step_every": z.get("step_every")}

@@ -432,31 +432,120 @@ def test_a_handling_the_card_does_not_offer_is_said(tab, qtbot, tmp_path, handli
     assert "not one this card offers" in tab._z_restore_lbl.text()
 
 
-def test_a_dataset_that_kept_only_some_planes_says_what_the_numbers_count(tab, qtbot, tmp_path):
-    _land(tab, qtbot, tmp_path)
-    assert tab._z_kept_lbl.isHidden()
-    kept = _plate(tmp_path / "kept", {"A01": 3})
-    write_record(kept, _z_record(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 4, 8]))
-    tab._input_edit.setText(str(kept))
-    qtbot.waitUntil(lambda: tab._form_state.z_stacks == 3, timeout=10000)
-    assert not tab._z_kept_lbl.isHidden()
-    assert "Plane numbers here count the planes it kept." in tab._z_kept_lbl.text()
-    # timepoints cut differently: no single list of kept planes, and the note still shows
-    mixed = _plate(tmp_path / "mixed", {"A01": 3})
+def _land_cut(tab, qtbot, tmp_path, kept, acquired, *, name="cut") -> Path:
+    """Set the input to a plate whose stacks hold *kept* (0-based acquisition indices) of *acquired* planes."""
+    root = _plate(tmp_path / name, {"A01": len(kept), "A02": len(kept)})
+    write_record(root, _z_record(z_planes=acquired, z_import="kept", z_plane_indices_kept=list(kept)))
+    tab._input_edit.setText(str(root))
+    qtbot.waitUntil(lambda: tab._form_state.z_stacks == len(kept) and tab._z_probe is not None, timeout=10000)
+    return root
+
+
+def _land_differing(tab, qtbot, tmp_path) -> Path:
+    root = _plate(tmp_path / "mixed", {"A01": 3})
     record = _z_record(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 4, 8])
     second = new_timepoint()
     second.update(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 2, 4])
     record["timepoints"]["1h"] = second
     record["tiles"].append({**record["tiles"][0], "timepoint": "1h"})
-    write_record(mixed, record)
-    tab._input_edit.setText(str(mixed))
+    write_record(root, record)
+    tab._input_edit.setText(str(root))
     qtbot.waitUntil(lambda: tab._z_probe is not None and tab._z_probe.planes_kept is None
-                    and tab._z_probe.planes_subset, timeout=10000)
-    assert not tab._z_kept_lbl.isHidden()
-    whole = _plate(tmp_path / "whole", {"A01": 3})
-    tab._input_edit.setText(str(whole))
-    qtbot.waitUntil(lambda: tab._form_state.z_stacks == 3 and not tab._z_kept, timeout=10000)
+                    and tab._z_probe.planes_subset and tab._form_state.z_stacks == 3, timeout=10000)
+    return root
+
+
+def test_a_dataset_that_kept_only_some_planes_names_the_planes_it_kept(tab, qtbot, tmp_path):
+    _land(tab, qtbot, tmp_path)
     assert tab._z_kept_lbl.isHidden()
+    _land_cut(tab, qtbot, tmp_path, [0, 4, 8], 9, name="kept")
+    assert not tab._z_kept_lbl.isHidden()
+    assert tab._z_kept_lbl.text() == ("This dataset keeps planes 1, 5, 9 of the 9 that were acquired. "
+                                      "Plane numbers here are the acquisition's.")
+    _land_differing(tab, qtbot, tmp_path)
+    assert not tab._z_kept_lbl.isHidden()
+    assert tab._z_kept_lbl.text() == ("The timepoints of this dataset keep different planes of the 9 that were "
+                                      "acquired, so plane numbers cannot be used.")
+    _land(tab, qtbot, tmp_path, name="whole")
+    qtbot.waitUntil(lambda: not tab._z_kept, timeout=10000)
+    assert tab._z_kept_lbl.isHidden()
+
+
+def test_a_cut_dataset_offers_the_planes_that_were_kept_under_their_original_numbers(tab, qtbot, tmp_path):
+    _land_cut(tab, qtbot, tmp_path, range(2, 9), 11)                       # planes 3 to 9 of 11
+    widget = tab._z_range_control
+    assert (widget.low.minimum(), widget.low.maximum(), widget.high.minimum(), widget.high.maximum()) == (3, 9, 3, 9)
+    assert (widget.low.value(), widget.high.value()) == (3, 9)             # the whole of what it holds
+    assert tab._z_plane_edit.placeholderText() == "3 to 9 of 11"
+    assert tab._form_state.z_range is None and _z_args(_argv(tab)) == ["--z_handling", "max"]
+
+
+def test_plane_5_of_a_cut_dataset_goes_to_the_run_as_index_4(tab, qtbot, tmp_path):
+    _land_cut(tab, qtbot, tmp_path, range(2, 9), 11)
+    _choose(tab, "plane")
+    tab._z_plane_edit.setText("5")
+    assert _problems(tab) == []
+    assert _z_args(_argv(tab)) == ["--z_handling", "plane", "--z_plane_index", "4"]     # plane 2 of the file's pages
+    assert tab._z_folded_summary() == "One plane · 5 of 11"
+
+
+@pytest.mark.parametrize("typed, reason", [
+    ("2", "Plane 2 was not kept in this dataset. It holds planes 3 to 9 of 11."),
+    ("1", "Plane 1 was not kept in this dataset. It holds planes 3 to 9 of 11."),
+    ("10", "Plane must be a whole number from 3 to 9 of 11."),
+    ("0", "Plane must be a whole number from 3 to 9 of 11."),
+])
+def test_a_plane_a_cut_dataset_does_not_hold_is_refused_with_the_reason(tab, qtbot, tmp_path, typed, reason):
+    _land_cut(tab, qtbot, tmp_path, range(2, 9), 11)
+    _choose(tab, "plane")
+    tab._z_plane_edit.setText(typed)
+    assert _problems(tab) == [reason]
+    assert "--z_plane_index" not in _argv(tab)
+
+
+def test_a_range_and_stride_of_a_cut_dataset_are_original_numbers(tab, qtbot, tmp_path):
+    _land_cut(tab, qtbot, tmp_path, range(2, 9), 11)
+    tab._z_range_control.low.setValue(4)
+    tab._z_range_control.high.setValue(8)
+    tab._z_step_edit.setText("2")
+    assert _problems(tab) == []
+    assert _z_args(_argv(tab)) == ["--z_handling", "max", "--z_range_index", "3:7", "--z_step_every", "2"]
+    assert tab._z_readout_lbl.text() == "7 planes in this dataset (planes 3 to 9 of 11 acquired); using 3: 4, 6, 8"
+    assert tab._z_folded_summary() == "Max projection · planes 4 to 8"
+
+
+def test_a_cut_datasets_planes_that_are_not_next_to_each_other_refuse_the_ones_between(tab, qtbot, tmp_path):
+    _land_cut(tab, qtbot, tmp_path, [0, 2, 4, 6, 8], 9)                    # every 2nd of 9: planes 1, 3, 5, 7, 9
+    assert tab._z_plane_edit.placeholderText() == "1, 3, 5, 7, 9 of 9"
+    _choose(tab, "plane")
+    tab._z_plane_edit.setText("4")
+    assert _problems(tab) == ["Plane 4 was not kept in this dataset. It holds planes 1, 3, 5, 7, 9 of 9."]
+    tab._z_plane_edit.setText("5")
+    assert _problems(tab) == [] and _z_args(_argv(tab)) == ["--z_handling", "plane", "--z_plane_index", "4"]
+    _choose(tab, "max")
+    tab._z_range_control.low.setValue(2)
+    assert _problems(tab) == ["Plane 2 was not kept in this dataset. It holds planes 1, 3, 5, 7, 9 of 9."]
+    tab._z_range_control.low.setValue(3)
+    tab._z_range_control.high.setValue(9)
+    tab._z_step_edit.setText("2")
+    assert _problems(tab) == []
+    assert tab._z_readout_lbl.text() == "5 planes in this dataset (planes 1, 3, 5, 7, 9 of 9 acquired); using 2: 3, 7"
+
+
+def test_timepoints_that_keep_different_planes_refuse_a_plane_choice_and_a_narrowed_range(tab, qtbot, tmp_path):
+    _land_differing(tab, qtbot, tmp_path)
+    reason = ("The timepoints of this dataset keep different planes, so a plane number would mean a different plane in "
+              "each. Measure on a projection or the best-focus plane, over every plane.")
+    assert _problems(tab) == []                                            # the whole range under a projection is fine
+    _choose(tab, "plane")
+    tab._z_plane_edit.setText("1")
+    assert _problems(tab) == [reason]
+    assert "--z_plane_index" not in _argv(tab)
+    _choose(tab, "max")
+    tab._z_range_control.low.setValue(2)
+    assert _problems(tab) == [reason]
+    tab._z_range_control.low.setValue(1)
+    assert _problems(tab) == []
 
 
 def test_z_with_nanowell_mode_is_not_a_run_problem(tab, qtbot, tmp_path):

@@ -1289,7 +1289,7 @@ on:
 - **Measure on.** **Max projection** (the default: each pixel is its brightest value through the stack), **Mean
   projection**, **Best-focus plane** (for each field and timepoint, the sharpest plane of the segmentation channel, so
   fields and frames may sit at different depths) or **One plane**. For a fluorescence channel the sharpest plane is the one whose cell outlines show the most structure at nucleus scale after the plane's overall brightness is divided out, so a dim, nearly empty plane is not chosen just because it is noisy (it assumes nuclei at least about 10 pixels across, which a 10x objective on a 6.25 micrometre camera pixel gives for any nucleus of 10 micrometres or more); a phase or label-free channel is scored the same way, but that has not been tested on real phase-contrast images (no public phase-contrast Z stack with a known focus plane was found), so check the plane it chose on your own data.
-- **Plane.** Only for **One plane**: the plane to measure on, counted from 1 (the box says `1 to 11`). A plane outside the
+- **Plane.** Only for **One plane**: the plane to measure on, counted from 1 as the acquisition counted (the box says `1 to 11`, or `3 to 9 of 11` on a dataset that kept only those planes). A plane outside the
   stack is refused before the run starts.
 - **Planes.** The first and last plane to consider, counted from 1, and by default the whole stack. Hidden for **One
   plane**.
@@ -1304,7 +1304,7 @@ separately are not offered yet.
 When the card is folded its title carries what it holds (`Max projection · 11 planes`, `One plane · 6 of 11`,
 `Best-focus plane · planes 3 to 9`). **Copy from a run**, a preset and a queued job's **Edit** restore the card from what
 they recorded: a plane beyond the stack is put on its last plane and the card says so (`Plane 14 is not in this stack
-(11 planes). Using 11.`; a range beyond the stack, a recorded value that cannot be read and a handling the card does not offer yet are said the same way). A dataset whose import kept only some of the acquired planes says that plane numbers count the planes it kept. If the input holds no stacks, or was projected when it was converted, a restored setting is shown
+(11 planes). Using 11.`; a range beyond the stack, a recorded value that cannot be read and a handling the card does not offer yet are said the same way). A dataset a converter or Subset cut to only some of the acquired planes numbers them as the acquisition did: one keeping planes 3 to 9 of 11 offers 3 to 9 (the *Plane* box reads `3 to 9 of 11`), refuses a plane it does not hold with the reason (`Plane 2 was not kept in this dataset. It holds planes 3 to 9 of 11.`), and says under the card which planes it kept. When its timepoints keep different planes no plane number means one plane, so choosing a plane or narrowing the range is refused and a projection over every plane still runs. If the input holds no stacks, or was projected when it was converted, a restored setting is shown
 with every row greyed and the reason (`This input has no Z stacks.` / `This dataset was projected when it was converted.`),
 and the run does not carry it. In a nanowell run **Measure on** applies to the cells and the fluorescence; the wells themselves are always located on each tile's sharpest phase plane (see *Nanowell arrays*). Home's *Run parameters* card has a **Measured on** row with what the run used.
 

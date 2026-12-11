@@ -9918,7 +9918,14 @@ index is reported, and a handling the card does not offer (`volume`, `planes`, a
 sentence naming it. The notes are held with the settings they were said of and disappear when one changes. The input scan does no
 GUI-thread I/O for the card: `ZProbe.planes_kept` (the acquisition indices every timepoint of the record kept) and
 `ZProbe.planes_subset` (any timepoint kept only some planes) and `ZProbe.acquired_planes` (the record's `z_planes`, the acquired
-depth) are read by the probe's worker from the acquisition record.
+depth) are read by the probe's worker from the acquisition record. On a dataset a converter cut, the card numbers planes as the
+acquisition does: a dataset keeping planes 3 to 9 of 11 offers 3 to 9 of 11 (the *Planes* boxes range over the kept planes'
+numbers, the *Plane* box's placeholder reads `3 to 9 of 11`, `AnalyzeFormState.z_kept` holds the kept planes' numbers, `z_acquired`
+the acquired depth), a plane or a range end that was not kept is refused with "Plane 2 was not kept in this dataset. It holds planes 3
+to 9 of 11.", the note under the card names the kept planes (`kept_note`), and the stride counts the kept planes of the range. The
+run options carry the same original indices (`--z_plane_index 4` for plane 5). When the timepoints keep different planes
+(`planes_subset` with no `planes_kept`, or a kept list that does not fit the stacks' depth, `z_kept_unknown`) no number means one plane:
+a plane choice and a narrowed range are refused with `PLANES_DIFFER`, and a projection over every plane runs as usual.
 
 **One decision is not enough if the rule inside it is stated somewhere else.**
 What a plan refuses is `pipeline.input_layout.non_zip_input`'s verdict — the

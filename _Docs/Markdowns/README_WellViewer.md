@@ -1300,7 +1300,7 @@ When the card is folded its title carries what it holds (`Max projection · 11 p
 they recorded: a plane beyond the stack is put on its last plane and the card says so (`Plane 14 is not in this stack
 (11 planes). Using 11.`; a range beyond the stack, a recorded value that cannot be read and a handling the card does not offer yet are said the same way). A dataset whose import kept only some of the acquired planes says that plane numbers count the planes it kept. If the input holds no stacks, or was projected when it was converted, a restored setting is shown
 with every row greyed and the reason (`This input has no Z stacks.` / `This dataset was projected when it was converted.`),
-and the run does not carry it. **Measure on** is not combined with **Track cells** or nanowell arrays yet; Analyze says so
+and the run does not carry it. **Measure on** is not combined with nanowell arrays yet; Analyze says so
 before the run starts. Home's *Run parameters* card has a **Measured on** row with what the run used.
 
 ### 4. Segmentation

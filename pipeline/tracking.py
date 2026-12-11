@@ -628,7 +628,11 @@ def _raw_header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...],
     with tifffile.TiffFile(io.BytesIO(data)) as tif:
         page = tif.pages[0]
         shape, dtype = tuple(page.shape), np.dtype(page.dtype)
-    return shape, dtype, page_count(data)
+    try:
+        depth = page_count(data)
+    except ValueError as exc:        # the reader would not guess at this file (axes it cannot read): say why
+        raise FieldSkipped(f"{member}: {exc}") from exc
+    return shape, dtype, depth
 
 
 def read_field_stacks(

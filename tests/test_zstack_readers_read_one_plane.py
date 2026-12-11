@@ -227,9 +227,11 @@ def test_tracking_reads_the_raw_frame_at_plane_one_and_refuses_a_label_stack(tmp
     archive = _zip(tmp_path / "A01.zip", {"raw.tif": _three_pages(), "grey.tif": _planar_grey(),
                                           "colour.tif": _planar_colour()})
     with zipfile.ZipFile(archive) as zf:
-        _assert_plane_one(tracking._read_raw_plane(zf, "raw.tif", (H, W)))
-        assert tracking._read_raw_plane(zf, "raw.tif", (H, W)).dtype == np.uint16
-        assert np.unique(tracking._read_raw_plane(zf, "grey.tif", (H, W))).tolist() == [40]
+        # K0 made the reader return (frame, plane index); with no handling the plane is page 0
+        frame, index = tracking._read_raw_plane(zf, "raw.tif", (H, W))
+        _assert_plane_one(frame)
+        assert frame.dtype == np.uint16 and index == 0
+        assert np.unique(tracking._read_raw_plane(zf, "grey.tif", (H, W))[0]).tolist() == [40]
         with pytest.raises(tracking.FieldSkipped, match="is a color image"):
             tracking._read_raw_plane(zf, "colour.tif", (H, W))
         with pytest.raises(tracking.FieldSkipped, match=r"is \(12, 16\), the field's other frames are \(4, 4\)"):

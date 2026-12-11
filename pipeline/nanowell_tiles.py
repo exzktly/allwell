@@ -240,7 +240,7 @@ def geometry_spec(z_spec) -> ZSpec | None:
     its stride), or ``None`` with no handling."""
     if getattr(z_spec, "handling", None) is None:
         return None
-    return ZSpec("best_focus", None, z_spec.range_index, z_spec.step_every)
+    return ZSpec("best_focus", None, z_spec.range_index, z_spec.step_every, z_spec.kept)
 
 
 def tile_read_key(z_spec, *, phase: bool, focus_index: int | None) -> tuple:
@@ -314,7 +314,7 @@ class TileReads:
         return self.tiles.tile(key, member, read)
 
     def _record(self, tile_key, frame) -> None:
-        considered = geometry_spec(self.z_spec).planes(frame.planes_total) if frame.planes_total > 1 else [0]
+        considered = geometry_spec(self.z_spec).pages(frame.planes_total) if frame.planes_total > 1 else [0]
         plane = frame.plane_index if frame.plane_index is not None else 0
         self.planes[tile_key] = plane
         self.edges[tile_key] = frame.planes_total > 1 and plane in (considered[0], considered[-1])

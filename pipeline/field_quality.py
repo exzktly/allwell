@@ -492,7 +492,7 @@ def note_end_plane(acquisition: dict, z_spec) -> None:
     with no best-focus plane, or one whose set has a single plane, gets no key (:func:`focus_on_end_plane` says ``None``).
     """
     index, depth = acquisition.get("best_focus_plane_index"), acquisition.get("z_planes")
-    edge = focus_on_end_plane(index, z_spec.planes(depth) if index is not None and depth else None)
+    edge = focus_on_end_plane(index, z_spec.pages(depth) if index is not None and depth else None)
     if edge is not None:
         acquisition["best_focus_edge"] = edge
 

@@ -2625,8 +2625,8 @@ review/
 │   │   │                 tab the three editors above are pages of (+ its phone form)
 │   │   ├── ratios/       tab_view.py   ← the ratio-metric editor [removable]
 │   │   ├── pipeline_info/ tab_view.py  ← read-only run parameters [removable]; its Acquisition section ends with the Z rows
-│   │   │                                 (`z_view.pipeline_info_z_rows(z block, acquisition record, grid blocks)`: Z planes,
-│   │   │                                 Measured on, Planes used, Z step, and Nanowells located on only when a grid block
+│   │   │                                 (`z_view.pipeline_info_z_rows(z block, acquisition record, grid blocks, wells with results)`: Z planes,
+│   │   │                                 Measured on, Planes used, Z step (the run's own record only), and Nanowells located on only when a grid block
 │   │   │                                 records the phase best-focus rule; a value nobody recorded reads `not recorded`)
 │   │   └── triage/       collect.py, controller.py, tab_view.py ← QC triage:
 │   │                                 every problem the plate's records report,

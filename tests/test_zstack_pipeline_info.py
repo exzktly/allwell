@@ -50,12 +50,18 @@ def _values(rows):
      {"Z planes": 11, "Measured on": "Plane 6", "Planes used": "6 of 11", "Z step": None}),
     ("with a step", _block("max", step=0.5), None,
      {"Z planes": 11, "Measured on": "Max projection", "Planes used": "all 11", "Z step": "0.5 µm"}),
-    # The run recorded no step; the acquisition record's is shown rather than "not recorded".
-    ("step from the acquisition", _block("max"), _record("kept", step=0.25),
-     {"Z planes": 11, "Measured on": "Max projection", "Planes used": "all 11", "Z step": "0.25 µm"}),
+    # The run recorded no step; Pipeline info reports what the run recorded, so the acquisition's step is not borrowed.
+    ("step only in the acquisition", _block("max"), _record("kept", step=0.25),
+     {"Z planes": 11, "Measured on": "Max projection", "Planes used": "all 11", "Z step": None}),
+    # A whole-volume run: the Analyze card's words are not invented for it yet, but the row names it.
+    ("volume", _block("volume"), None,
+     {"Z planes": 11, "Measured on": "Whole volume (3-D)", "Planes used": "all 11", "Z step": None}),
     # Stacks the converter collapsed: the run saw 2-D images, so it has no block; the acquisition record says why.
     ("import projection", None, _record("max_projection"),
-     {"Z planes": None, "Measured on": "max projection at import (11 planes)", "Planes used": None, "Z step": None}),
+     {"Z planes": 11, "Measured on": "max projection at import (11 planes)", "Planes used": None, "Z step": None}),
+    # Converted by a run that has no block and an import record that did not project: nothing is claimed.
+    ("import kept, no block", None, _record("kept"),
+     {"Z planes": None, "Measured on": None, "Planes used": None, "Z step": None}),
     # A dataset written before the block existed: nothing recorded, and above all never "1".
     ("legacy", None, None,
      {"Z planes": None, "Measured on": None, "Planes used": None, "Z step": None}),
@@ -69,6 +75,28 @@ def test_z_rows(case, block, record, expected):
     rows = pipeline_info_z_rows(block, record)
     assert [name for name, _ in rows] == ["Z planes", "Measured on", "Planes used", "Z step"]
     assert _values(rows) == expected
+
+
+def test_page0_covering_every_well_with_results_reads_plane_1_whatever_the_handling():
+    # merge_z_block writes handling=max with page0_wells = every well when an earlier-version folder is re-run
+    # without Redo it: every well was kept at page 0, so the row says so and the planes used are 1 of 3.
+    block = _block("max", total=3, page0=["C01", "C02"])
+    rows = _values(pipeline_info_z_rows(block, None, None, ["C01", "C02"]))
+    assert rows["Measured on"] == "Plane 1 (earlier version)"
+    assert rows["Planes used"] == "1 of 3"
+    assert rows["Z planes"] == 3
+    # A listed well with no results does not matter; the wells with results are what is decided against.
+    rows = _values(pipeline_info_z_rows(block, None, None, ["C01"]))
+    assert (rows["Measured on"], rows["Planes used"]) == ("Plane 1 (earlier version)", "1 of 3")
+
+
+def test_page0_covering_only_some_wells_reads_the_handling():
+    block = _block("max", total=3, page0=["C01"])
+    rows = _values(pipeline_info_z_rows(block, None, None, ["C01", "C02"]))
+    assert rows["Measured on"] == "Max projection"
+    assert rows["Planes used"] == "all 3"
+    # Wells not given: coverage is undecidable, and a handling that was recorded is reported as recorded.
+    assert _values(pipeline_info_z_rows(block, None))["Measured on"] == "Max projection"
 
 
 def test_import_projection_is_read_from_the_timepoint_not_the_top_level():
@@ -114,11 +142,12 @@ def _acquisition_items(ctx):
     return {node.child(i).text(0): node.child(i) for i in range(node.childCount())}
 
 
-def _build(tmp_path):
+def _build(tmp_path, wells=()):
     from PySide6.QtWidgets import QWidget
     from review.features.home.pipeline_info.tab_view import build_pipeline_info_subtab
 
     ctx = _stub_ctx(tmp_path / "out")
+    ctx.state.dataset.well_paths = {w: None for w in wells}
     host = QWidget()
     build_pipeline_info_subtab(ctx, host)
     return ctx, host
@@ -145,7 +174,7 @@ def test_the_tree_reads_the_run_the_acquisition_record_and_the_grids(qapp, tmp_p
     image_plate(tmp_path)
     out = tmp_path / "out"
     info = json.loads((out / "pipeline_info.json").read_text())
-    info["z"] = _block("max", rng="2:8", every=2)
+    info["z"] = _block("max", rng="2:8", every=2, step=0.5)
     (out / "pipeline_info.json").write_text(json.dumps(info))
     (tmp_path / "in" / "acquisition.json").write_text(json.dumps(_record("kept", step=0.5)))
     (out / "nanowells").mkdir()
@@ -157,3 +186,34 @@ def test_the_tree_reads_the_run_the_acquisition_record_and_the_grids(qapp, tmp_p
         "Z planes": "11", "Measured on": "Max projection", "Planes used": "3, 5, 7, 9 of 11", "Z step": "0.5 µm",
         "Nanowells located on": "each tile's best-focus phase plane"}
 
+
+
+def test_a_two_d_run_with_no_handling_reads_no_grid_file(qapp, tmp_path, monkeypatch):
+    from tests._page_datasets import image_plate
+    from review.features.home.pipeline_info import tab_view
+
+    image_plate(tmp_path)          # no z block, hence no handling
+    out = tmp_path / "out"
+    (out / "nanowells").mkdir()
+    (out / "nanowells" / "A01_grid.json").write_text("{}")
+    reads = []
+    real = tab_view._grid_blocks
+    monkeypatch.setattr(tab_view, "_grid_blocks", lambda ctx: reads.append(1) or real(ctx))
+    _build(tmp_path)
+    assert reads == []
+
+
+def test_the_tree_reads_page0_against_the_dataset_s_wells(qapp, tmp_path):
+    from tests._page_datasets import image_plate
+
+    image_plate(tmp_path)
+    out = tmp_path / "out"
+    info = json.loads((out / "pipeline_info.json").read_text())
+    info["z"] = _block("max", total=3, page0=["A01", "A02", "B01", "B02"])
+    (out / "pipeline_info.json").write_text(json.dumps(info))
+    ctx, _host = _build(tmp_path, wells=("A01", "B01"))
+    shown = {name: item.text(1) for name, item in _acquisition_items(ctx).items()}
+    assert (shown["Measured on"], shown["Planes used"]) == ("Plane 1 (earlier version)", "1 of 3")
+    ctx, _host = _build(tmp_path, wells=("A01", "B01", "C01"))      # a well with results that was not kept at page 0
+    shown = {name: item.text(1) for name, item in _acquisition_items(ctx).items()}
+    assert (shown["Measured on"], shown["Planes used"]) == ("Max projection", "all 3")

@@ -4533,17 +4533,19 @@ The **Acquisition** section ends with the Z rows. Each reads *not recorded* wher
 dataset written before the Z handling existed reads *not recorded* on every one, and a row never reads 1 for a value
 nobody recorded.
 
-- **Z planes**: how many planes each image of the run held.
+- **Z planes**: how many planes each image of the run held. For a dataset whose stacks were collapsed when it was
+  converted, the number of planes it was acquired with.
 - **Measured on**: what the run measured. *Max projection*, *Mean projection* or *Best-focus plane* (each field's
   own sharpest plane); *Plane 6* for a run given one plane (the number you read, counting from 1); *Whole volume
   (3-D)*. *Plane 1 (earlier version)* is a run made before there was a choice, which measured plane 1 of each stack and
-  ignored the rest; the run log says so, one warning per well (for example *Well C01: 2 images hold 3 Z-planes each;
+  ignored the rest (also what a folder reads when every well in it was kept that way, whatever the rest of its record
+  says); the run log says so, one warning per well (for example *Well C01: 2 images hold 3 Z-planes each;
   this run measured plane 1 of each and ignored the rest.*). *max projection at import (11 planes)* is a dataset
   whose stacks were collapsed when it was converted, so the run saw one plane per image.
 - **Planes used**: the planes the run considered, as plane numbers: *3, 5, 7, 9 of 11* for a range with every second
   plane, *all 11* for every plane. Numbers are the acquisition's, never counted again from 1 after a stride.
-- **Z step**: the distance between planes, such as *0.5 µm*, from the run's record or, when it recorded none, the
-  dataset's acquisition record.
+- **Z step**: the distance between planes, such as *0.5 µm*, as the run recorded it; a run that recorded none reads
+  *not recorded*.
 - **Nanowells located on**: *each tile's best-focus phase plane*, shown only for a nanowell run that located its
   wells that way. A folder located before the rule was recorded shows no such row.
 

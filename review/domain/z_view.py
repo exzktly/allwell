@@ -369,26 +369,43 @@ def rest_handling_words(z_block: dict | None) -> str:
 LOCATED_ON_WORDS = "each tile's best-focus phase plane"
 
 
-def _planes_used(block: dict, handling: str | None) -> str | None:
+def _all_page0(block: dict, wells) -> bool:
+    """Whether every well with results was kept at page 0 of its stack (``page0_wells`` covers ``wells``).
+
+    ``False`` when the wells are not known or none has results: coverage cannot be decided against nothing."""
+    loaded = {str(w) for w in wells or ()}
+    listed = {str(w) for w in (block.get("page0_wells") or ())}
+    return bool(loaded) and loaded <= listed
+
+
+def _planes_used(block: dict, handling: str | None, all_page0: bool = False) -> str | None:
     """``3, 5, 7, 9 of 11`` (plane numbers, never the 0-based indices the record stores), ``all 11`` when every plane,
-    ``None`` when the run took no handling or the block records no planes."""
+    ``1 of 11`` when every well was kept at page 0 whatever the handling, ``None`` when the run took no handling or the
+    block records no planes."""
+    from pipeline.zstack import plane_number
+    total = block.get("planes_total")
+    total = int(total) if total else None
+    if all_page0:
+        return f"1 of {total}" if total else "1"
     indices = block.get("plane_indices")
     if handling is None or not indices:
         return None
     planes = sorted(int(i) for i in indices)
-    total = block.get("planes_total")
-    total = int(total) if total else None
     if total is not None and planes == list(range(total)):
         return f"all {total}"
-    shown = ", ".join(str(_number(i)) for i in planes)
+    shown = ", ".join(str(plane_number(i)) for i in planes)
     return f"{shown} of {total}" if total else shown
 
 
-def _measured_on_row(block: dict, handling: str | None, import_state: dict) -> str | None:
+def _measured_on_row(block: dict, handling: str | None, import_state: dict, all_page0: bool = False) -> str | None:
     """The Pipeline info row ``Measured on``: the handling in the Analyze card's words, ``Plane 6`` for a ``plane`` run,
-    ``Plane 1 (earlier version)`` for a run that read page 0 of each stack, ``max projection at import (11 planes)`` for
-    stacks the converter collapsed, and ``None`` (not recorded) otherwise."""
+    ``Plane 1 (earlier version)`` for a run that read page 0 of each stack (whatever handling its sidecar says, when
+    every well with results was kept at page 0), ``max projection at import (11 planes)`` for stacks the converter
+    collapsed, and ``None`` (not recorded) otherwise."""
+    from pipeline.zstack import plane_number
     from pipeline.zstack_record import PAGE0_WORDS, handling_words
+    if all_page0:
+        return PAGE0_WORDS
     if handling is None:
         if block.get("page0_wells"):
             return PAGE0_WORDS
@@ -399,31 +416,40 @@ def _measured_on_row(block: dict, handling: str | None, import_state: dict) -> s
     if handling == "volume":
         return "Whole volume (3-D)"
     if handling == "plane" and block.get("plane_index") is not None:
-        return f"Plane {_number(block['plane_index'])}"
+        return f"Plane {plane_number(block['plane_index'])}"
     return handling_words(handling)
 
 
-def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=None) -> list[tuple[str, object]]:
+def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=None,
+                         wells=None) -> list[tuple[str, object]]:
     """The Z rows of Home's Pipeline info, ``(name, value)``, a ``None`` value being ``not recorded``.
 
     ``Z planes``, ``Measured on``, ``Planes used`` and ``Z step`` always; ``Nanowells located on`` only when a grid block
     carries the rule that locates each tile on its phase best-focus plane. *z_block* is ``pipeline_info["z"]`` (``None``
     for a dataset written before the block existed, which reads ``Z planes: not recorded`` and never ``1``);
     *acquisition* is the dataset's acquisition record (the import's ``z_import`` and ``z_planes`` are per timepoint
-    there); *grids* is an iterable of the nanowell grid records' timepoint blocks, read only until one carries the rule.
+    there; a dataset the converter projected, which has no ``z`` block, shows the acquired plane count from it);
+    *grids* is an iterable of the nanowell grid records' timepoint blocks, read only until one carries the rule;
+    *wells* is the wells with results, against which ``page0_wells`` is decided to cover the dataset or not.
+    ``Z step`` is the run's own record only: a run that recorded none reads ``not recorded``.
     """
     block = z_block if isinstance(z_block, dict) else {}
     handling = block.get("handling")
     from util.acquisition_record import dataset_z
     imported = dataset_z(acquisition)
     total = block.get("planes_total")
+    if total:
+        planes = int(total)
+    elif handling is None and imported.get("z_import") == "max_projection" and imported.get("z_planes"):
+        planes = int(imported["z_planes"])        # the converter collapsed the stacks: the acquired count, not the 1 the run saw
+    else:
+        planes = None
+    all_page0 = _all_page0(block, wells)
     step = block.get("z_step_um")
-    if step is None:
-        step = imported.get("z_step_um")        # a dataset whose run recorded no step still has the acquisition's
     rows: list[tuple[str, object]] = [
-        ("Z planes", int(total) if total else None),
-        ("Measured on", _measured_on_row(block, handling, imported)),
-        ("Planes used", _planes_used(block, handling)),
+        ("Z planes", planes),
+        ("Measured on", _measured_on_row(block, handling, imported, all_page0)),
+        ("Planes used", _planes_used(block, handling, all_page0)),
         ("Z step", None if step is None else f"{float(step):g} µm"),
     ]
     if grids is not None:

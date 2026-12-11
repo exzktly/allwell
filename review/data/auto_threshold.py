@@ -83,11 +83,11 @@ def _open_image_at(ref) -> np.ndarray | None:
         return None
     try:
         # The one plane the pipeline measures (a stack's first page, a grey
-        # image exported as RGB); a colour image whose planes differ is
+        # image exported as RGB); a color image whose planes differ is
         # unreadable here, as it is for the pipeline.
         arr = first_2d_plane(np.asarray(arr), ref)
     except ColourImageError as exc:
-        logger.debug("auto_threshold: %r is a colour image: %s", ref, exc)
+        logger.debug("auto_threshold: %r is a color image: %s", ref, exc)
         return None
     return arr
 

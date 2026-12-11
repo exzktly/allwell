@@ -20,8 +20,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from datasets.core.containers import WellFraction
+from datasets.core.convert_marker import refusal_before_reading
 from datasets.core.dataset_paths import named_in_problem
 from datasets.ome_import.ome_import_compute import (
+    IN_PROGRESS_MARKER,
     ConversionParams,
     OmeImportError,
     clear_run_marker,
@@ -62,6 +64,9 @@ def convert(
     named_in = named_in_problem(dest)
     if named_in:
         raise OmeImportError(f"{dest}: {named_in}")
+    unsigned = refusal_before_reading(dest, IN_PROGRESS_MARKER)
+    if unsigned:
+        raise OmeImportError(f"{dest}: {unsigned}")
     # The Z choice this run makes, resolved against the file's deepest position: the markers
     # record what was done ("kept" for a stack nobody chose for), never the unset ``None``,
     # and the destination and resume checks compare the same value the run writes.

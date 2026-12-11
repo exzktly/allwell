@@ -167,8 +167,8 @@ def test_a_well_that_failed_before_its_report_does_not_leave_its_count_to_the_ne
     # C01 loads its stacks and then dies before write_well_report drains the recorder; C02 runs next in the same
     # process. Without begin_page0_reads at the start of each well, C02's record inherits C01's two stacks.
     import process_microscopy as pm
+    from pipeline.run_report import record_well_completeness as real
 
-    real = pm.record_well_completeness
 
     def _dies_for_c01(output_dir, well_label, *a, **kw):
         if well_label == "C01":

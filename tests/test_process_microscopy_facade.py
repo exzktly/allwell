@@ -49,6 +49,8 @@ BINDING_SEAMS = {
     "as_completed": "tests/test_well_worker_pool.py, paired with the executor",
     "preflight_run_scratch": "tests/test_capacity.py stubs the scratch preflight",
     "prepare_models": "tests/test_only_wells_run.py wraps the model build",
+    "record_well_completeness": "tests/test_zstack_page0_record.py makes one well die after its stacks were "
+                                "read, to prove the next well does not inherit its page-0 count",
     "plan_parallelism": "tests/test_acquisition_remote_transport.py stops main() "
                         "at the first step after the acquisition-record gate",
     "_write_processed_images": "four process_image_group tests skip the image writes "

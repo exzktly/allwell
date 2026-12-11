@@ -317,6 +317,21 @@ def resume_state(dest: Path | str, marker: str, signature: dict) -> ResumeState:
     return ResumeState(resumable=True, wells_done=done)
 
 
+def refusal_before_reading(dest: Path | str, marker: str) -> str:
+    """The destination refusal that needs no settings: ``""`` if *dest* may be usable, else a reason.
+
+    A converter reads its source before it can know the settings its markers are compared
+    on, so a destination that holds a plate and carries no marker of this tool's (neither an
+    in-progress run nor a completed conversion) is refused here first: whatever the settings
+    turn out to be, nothing in it could make it a resume or a top-up, and a broken or slow
+    source must not be read only to be refused afterwards.
+    """
+    root = Path(dest)
+    if read_run_marker(root, marker) is not None or read_done_marker(root) is not None:
+        return ""
+    return destination_problem(root, marker)
+
+
 def destination_problem(dest: Path | str, marker: str,
                         signature: dict | None = None) -> str:
     """``""`` if *dest* is usable, else a short reason, for the field's hint.

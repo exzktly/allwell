@@ -159,11 +159,18 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
             node.setExpanded(expand)
             return node
 
-        section("Acquisition", [
+        acquisition_rows = [
             ("Schema version", info.get("schema_version")),
             ("Filename schema", info.get("schema") or info.get("schema_fields")),
             ("Separator", info.get("separator")),
-        ])
+        ]
+        z_block = info.get("z")
+        page0_wells = z_block.get("page0_wells") if isinstance(z_block, dict) else None
+        if page0_wells:
+            # A run that gave no Z handling measured plane 1 of each multi-plane image (Z_STACK_TRACKER §8 Q5).
+            acquisition_rows.append(
+                ("Measured on", "plane 1 (earlier version) — wells " + ", ".join(str(w) for w in page0_wells)))
+        section("Acquisition", acquisition_rows)
         section("Channels", [
             ("Nuclear", info.get("nuclear_token")),
             ("Fluorescent", info.get("fluor_tokens")),

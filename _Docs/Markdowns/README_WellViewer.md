@@ -4404,6 +4404,12 @@ dataset.
 Read the schema + channel tokens + FOVs + timepoints the dataset was built with.
 It is read-only — it reports what the run recorded, not something you set here.
 
+When a run met multi-plane (Z-stack) images and was given no way to treat them, it measured
+plane 1 of each and ignored the rest. The run log says so, one warning per well (for example
+*Well C01: 2 images hold 3 Z-planes each; this run measured plane 1 of each and ignored the
+rest.*), and the **Acquisition** section here gains a **Measured on** row, *plane 1 (earlier
+version)*, naming those wells. A plate of single-plane images has neither.
+
 #### QC Triage
 
 Every problem the dataset's own records know about, one row each, so you do

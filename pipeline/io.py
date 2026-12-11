@@ -51,6 +51,7 @@ from util.zip_write import atomic_zip, fsync_path, staging_path
 
 # The colour-or-stack rule lives with the rest of the Z-stack code; first_2d_plane applies it, and callers
 # have always imported both names from here.
+from pipeline.run_report import note_page0_read
 from pipeline.zstack import ColourImageError, colour_or_stack  # noqa: F401
 
 # Disk-capacity accounting (what the run needs, what is left, and how to say so
@@ -164,7 +165,13 @@ def load_2d_gray_with_ceiling(path) -> tuple[np.ndarray, float | None]:
     # read from the archive in place (pipeline.zip_members).
     with TiffFile(path if hasattr(path, "read") else str(path)) as tif:
         series = tif.series[0]
-        img = first_2d_plane(series.asarray(), getattr(path, "name", path), axes=series.axes)
+        pixels = series.asarray()
+        name = getattr(path, "name", path)
+        kind, planes = colour_or_stack(pixels, series.axes)
+        if kind == "stack":
+            # No Z handling is asked of this reader: it measures plane 0. Say so (H2).
+            note_page0_read(Path(str(name)).name, int(planes.shape[0]))
+        img = first_2d_plane(pixels, name, axes=series.axes)
     ceiling: float | None = None
     dt = np.asarray(img).dtype
     if np.issubdtype(dt, np.integer):

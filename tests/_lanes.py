@@ -365,7 +365,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
 }
 
 #: Tests that read the public datasets of the Z-stack work (Fluo-N3DH-CHO, tubhiswt-4D). ``scripts/test.sh
-#: --public-data``. Today these are the archives' shape checks.
+#: --public-data``. Today these are the archives' shape checks and the best-focus score on CHO.
 PUBLIC_DATA_FILES: dict[str, str] = {
     "test_zstack_public_data.py": "The two public archives are the ones the tracker describes (file counts, page counts, shapes, dtype, compression and OME axes, read with tifffile directly), and the fluorescence best-focus score picks the sharpest plane on 19 of 20 CHO frames, with the floor kept and with 5 grey levels removed",
 }

@@ -102,7 +102,7 @@ the container**:
   - **Remote / HPC** (~800 tests, `--remote`): ssh, rsync, the remote runner,
     batches, Slurm, bootstrap, the Remotes dialogs (~100 s).
   - **Public data** (`--public-data`, roster `PUBLIC_DATA_FILES`): the Z-stack
-    work's tests on two public datasets (today the archives' shape checks). They are fetched by
+    work's tests on two public datasets (today the archives' shape checks and the best-focus score on CHO). They are fetched by
     `scripts/fetch_public_data.py` into `$ALLWELL_PUBLIC_DATA_DIR` (default
     `~/.cache/allwell-zstack-data`), checked against a recorded size and SHA-256,
     and never committed. A fetch the network refuses **skips** the test with the

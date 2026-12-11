@@ -165,6 +165,25 @@ def test_the_readout_is_the_plans_message_then_the_sentence(tmp_path):
     assert layout_readout(bad, ZProbe(5, 1, False, None, None)) == bad.message
 
 
+def test_an_unreadable_sample_on_an_otherwise_flat_plate_is_said(tmp_path):
+    """One sampled well read as flat and one junk: the readout must not read like a plate that was fully looked at."""
+    flat = ZProbe(1, 1, False, None, None, unreadable=1)
+    assert z_probe_sentence(flat) == "1 sample well could not be read"
+    assert z_probe_sentence(ZProbe(1, 1, False, None, None, unreadable=2)) == "2 sample wells could not be read"
+
+
+def test_a_kept_record_whose_every_sample_is_unreadable_still_says_so():
+    kept = ZProbe(11, 0, False, 0.5, "kept", unreadable=3)
+    assert z_probe_sentence(kept) == "Z stacks: 11 planes, 0.5 µm apart; 3 sample wells could not be read"
+    # a plate with nothing readable and no record already says it once, not twice
+    assert z_probe_sentence(ZProbe(None, 0, False, None, None, unreadable=3)) == "Z stacks: could not read a sample image"
+
+
+def test_a_corrupt_record_on_a_flat_plate_does_not_open_with_z_stacks():
+    probe = ZProbe(1, 2, False, None, None, record_unreadable=True)
+    assert z_probe_sentence(probe) == "The Z step could not be read (acquisition.json is unreadable)"
+
+
 def test_the_sentence_names_nothing_for_no_probe():
     assert z_probe_sentence(None) == ""
     assert z_probe_sentence(ZProbe(None, 0, False, None, None)) == ""
@@ -233,3 +252,24 @@ def test_clearing_the_field_forgets_the_answer(tab, tmp_path, qtbot):  # noqa: F
     qtbot.waitUntil(lambda: tab._z_probe is not None, timeout=10000)
     tab._input_edit.setText("")
     assert tab._z_probe is None and tab._z_probe_folder == ""
+
+
+def test_the_probe_carries_the_planes_an_import_kept(tmp_path):
+    root = _plate(tmp_path / "p", {"A01": 3})
+    write_record(root, _z_record(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 4, 8]))
+    probe = probe_z_stacks(root)
+    assert (probe.planes_kept, probe.planes_subset) == ((0, 4, 8), True)
+    whole = probe_z_stacks(_plate(tmp_path / "q", {"A01": 3}))
+    assert (whole.planes_kept, whole.planes_subset) == (None, False)
+
+
+def test_timepoints_cut_differently_still_report_a_subset(tmp_path):
+    root = _plate(tmp_path / "p", {"A01": 3})
+    record = _z_record(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 4, 8])
+    second = new_timepoint()
+    second.update(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 2, 4])
+    record["timepoints"]["1h"] = second
+    record["tiles"].append({**record["tiles"][0], "timepoint": "1h"})
+    write_record(root, record)
+    probe = probe_z_stacks(root)
+    assert (probe.planes_kept, probe.planes_subset) == (None, True)       # no single answer, but a cut all the same

@@ -41,6 +41,7 @@ from analyze.pinfo import AnalyzePipelineInfoMixin
 from analyze.presets import AnalyzePresetsMixin
 from analyze.nanowell_hook import nanowell_section_mixin
 from analyze.tracking_hook import tracking_section_mixin
+from analyze.z_stack_section import ZStackSection
 from analyze.qc_section import AnalyzeQCSectionMixin
 from analyze.run_footer import AnalyzeRunFooterMixin
 from analyze.schema_section import AnalyzeSchemaSectionMixin
@@ -67,7 +68,7 @@ AnalyzeTrackingSectionMixin = tracking_section_mixin()
 
 
 class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
-                          AnalyzeNanowellSectionMixin, AnalyzeTrackingSectionMixin, AnalyzeSectionSummaryMixin,
+                          AnalyzeNanowellSectionMixin, AnalyzeTrackingSectionMixin, ZStackSection, AnalyzeSectionSummaryMixin,
                           AnalyzePipelineInfoMixin, AnalyzePresetsMixin, AnalyzeQCSectionMixin,
                           AnalyzeRunFooterMixin, AnalyzeRunScopeMixin,
                           AnalyzeSchemaSectionMixin, AnalyzeAutoThresholdSectionMixin,
@@ -86,6 +87,8 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._build_data_section(parent)
         self._build_schema_section(parent)
         self._build_channels_section(parent)
+        # Shown only once the input scan finds Z stacks.
+        self._build_z_stack_section(parent)
         self._build_segmentation_section(parent)
         self._refresh_schema_preview()
         # Shown only for a nanowell plate (Plate type, in Channels).
@@ -299,5 +302,6 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             cellpose_nuclei_channel=self._form_state.cellpose_nuclei_channel.strip(),
             **self._nanowell_option_values(),
             **self._tracking_option_values(),
+            **self._z_option_values(),
         )
         return opts

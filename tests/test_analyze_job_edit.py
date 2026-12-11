@@ -126,6 +126,13 @@ _OPTS = {
     "track_model": "ctc",
     "track_no_drift": True,
     "track_interval_min": "20",
+    # The Z stack card, with every row it shows away from the form's default. ``z_plane_index`` is blank because the
+    # plane belongs to *One plane*, which hides Planes and Use every nth plane; tests/test_zstack_card.py round-trips a
+    # plane job. The range and the stride are in plane indices ("1:9" is planes 2 to 10 on the card).
+    "z_handling": "mean",
+    "z_plane_index": None,
+    "z_range_index": "1:9",
+    "z_step_every": 2,
 }
 
 # A build without the Tracking feature has a form with no tracking options (row J14).
@@ -229,7 +236,9 @@ def test_the_fixture_is_all_non_default(tab):
                  "incremental",
                  # A nanowell run is never tracked, so this spec's mode is blank; tests/test_tracking_analyze_form.py
                  # round-trips a tracked remote spec.
-                 "track"}
+                 "track",
+                 # The plane is only for One plane, which hides the range and the stride this spec carries.
+                 "z_plane_index"}
     default = tab.collect_spec()["opts"]
     same = [k for k, v in _OPTS.items() if k not in constants and default.get(k) == v]
     assert not same, f"these fixture values match the form default, so they test nothing: {same}"

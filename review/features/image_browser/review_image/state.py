@@ -102,6 +102,9 @@ class ReviewImageState:
     #: Whether this dataset's images are stacks, so the Z bar is worth showing (``dataset_dims.dataset_has_stacks``). Asked once
     #: per dataset, because answering it for a dataset with no recorded depth opens an image; ``None`` until asked.
     has_stacks: bool | None = None
+    #: ``(kept, total)`` of ``dataset_dims.source_planes``: which acquired planes the dataset's files hold. Asked once per dataset
+    #: (it reads the acquisition record); ``None`` until asked.
+    source_planes: tuple | None = None
     #: The members (``ImgRef.full_path_str``) the Z step's worker has already decoded a plane of. The first decode of a field
     #: shows ``Loading planes…`` on the bar, and later steps in it do not.
     z_warm: set = field(default_factory=set)
@@ -160,6 +163,7 @@ class ReviewImageState:
             self.image_source = self.stage_before_look
         self.stage_before_look = None
         self.has_stacks = None
+        self.source_planes = None
         self.z_warm.clear()
 
 

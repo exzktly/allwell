@@ -124,10 +124,12 @@ def test_the_chip_offers_the_show_choices_and_stores_a_token(monkeypatch):
     combos = host.findChildren(QComboBox)
     plane = combos[-1]
     labels = [plane.itemText(i) for i in range(plane.count())]
-    assert labels == ["As measured", "Max projection", "Mean projection", "1", "2", "3", "4", "5"]
+    # a One plane run measured plane 2 only: the planes it did not use are marked (R16, §8a Q75)
+    assert labels == ["As measured", "Max projection", "Mean projection", "1 (not measured)", "2",
+                      "3 (not measured)", "4 (not measured)", "5 (not measured)"]
     assert spec.fixed["plane"] == "measured"
-    plane.setCurrentIndex(labels.index("4"))
-    assert spec.fixed["plane"] == "plane:3"                  # the 0-based index, not the label "4"
+    plane.setCurrentIndex(labels.index("4 (not measured)"))
+    assert spec.fixed["plane"] == "plane:3"                  # the 0-based index, never the label
     assert ctx.runtime.image_table.builder_dirty is True
     plane.setCurrentIndex(labels.index("Max projection"))
     assert spec.fixed["plane"] == "max"

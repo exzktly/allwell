@@ -130,11 +130,12 @@ def ragged_text(number: int, channel: str, depth: int) -> str:
     return f"(no plane {number} · {channel} has {depth})"
 
 
-def _subset_text(handling: str, indices: list[int] | None, total: int | None) -> str:
-    """``max of 11 planes``, or ``max of planes 3–9 of 11`` (1-based) when the run used a run of the stack's planes."""
+def _subset_text(handling: str, indices: list[int] | None, total: int | None, numbers: tuple[int, ...] | None = None) -> str:
+    """``max of 11 planes``, or ``max of planes 3–9 of 11`` (1-based) when the run used a run of the stack's planes.
+    *numbers* (a cut file's) turns the file's indices into the acquisition's before the words are chosen."""
     if not indices:
         return f"{handling} of {total} planes" if total else handling
-    planes = sorted(int(i) for i in indices)
+    planes = sorted(_number(i, numbers) - 1 for i in indices)
     if total is not None and planes == list(range(int(total))):
         return f"{handling} of {len(planes)} planes"
     first, last = planes[0], planes[-1]
@@ -197,8 +198,57 @@ def is_look_only(view: ZView) -> bool:
     return view.kind != "measured"
 
 
-def _number(index) -> int:
-    return int(index) + 1
+#: The words on the chip, and after a plane's label in a plane list, for a plane the run did not measure.
+NOT_MEASURED = "not measured"
+NOT_MEASURED_SUFFIX = f" ({NOT_MEASURED})"
+
+
+def measured_planes(z_block: dict | None, *, field_record: dict | None = None, well: str | None = None) -> frozenset[int] | None:
+    """The 0-based indices of the planes (of the file the run read) that the run measured, or ``None`` when the block
+    cannot say.
+
+    A ``plane`` run measured its ``plane_index``; a ``max`` or ``mean`` run measured exactly its ``plane_indices`` (the
+    planes its range and stride left, not the planes in between); a ``best_focus`` run measured, in each field, the one plane
+    that field's record names. With no *field_record* the block cannot say which plane that was, but a best-focus run that
+    was given a range or a stride (``plane_indices``) searched only those planes, so for every field the planes outside the list
+    were not measured: the set returned is then ``plane_indices`` (the planes the field *could* have been measured on), and ``None``
+    when the block lists no planes either. A dataset from before the ``z`` block, and a well
+    the run kept from an earlier version (``page0_wells``), were measured on the first page only. ``None`` is "cannot say", never
+    "none": a caller that cannot tell must not call a plane unmeasured (§7: undefined is not zero).
+    """
+    block = z_block or {}
+    handling = block.get("handling")
+    if handling is None or (well is not None and well in (block.get("page0_wells") or [])):
+        return frozenset({0})
+    if handling == "plane":
+        index = block.get("plane_index")
+        return None if index is None else frozenset({int(index)})
+    if handling in ("max", "mean"):
+        planes = block.get("plane_indices")
+        return frozenset(int(i) for i in planes) if planes else None
+    if handling == "best_focus":
+        index = (field_record or {}).get(FOCUS_PLANE_KEY)
+        if index is not None:
+            return frozenset({int(index)})
+        planes = block.get("plane_indices")
+        return frozenset(int(i) for i in planes) if planes else None
+    return None
+
+
+def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | None = None, well: str | None = None) -> bool:
+    """Whether plane *index* (0-based, of the file) is one the run measured. ``True`` when the block cannot say
+    (:func:`measured_planes`): a plane is called unmeasured only when the run's own record says it was not."""
+    planes = measured_planes(z_block, field_record=field_record, well=well)
+    return True if planes is None else int(index) in planes
+
+
+def _number(index, numbers: tuple[int, ...] | None = None) -> int:
+    """The number a person reads for 0-based page *index*: the acquisition's own for a file holding only some of the
+    acquired planes (*numbers*, ``ZFrame.numbers``), else the file's own from 1."""
+    index = int(index)
+    if numbers is not None and 0 <= index < len(numbers):
+        return int(numbers[index])
+    return index + 1
 
 
 def _block_facts(block: dict | None, well: str | None) -> tuple[str | None, int | None, bool]:
@@ -225,51 +275,76 @@ def _phase_plane(handling: str | None, record: dict | None) -> int | None:
     return (record or {}).get(PHASE_PLANE_KEY)
 
 
-def _measured_as(handling: str | None, block: dict, record: dict | None, total: int | None, page0: bool) -> str:
+def _measured_as(handling: str | None, block: dict, record: dict | None, total: int | None, page0: bool,
+                 numbers: tuple[int, ...] | None = None) -> str:
     """What the run measured, as the tail of ``As measured · …``: ``max of 11 planes``, ``best-focus plane 4 of 11``,
     ``plane 6 of 11`` (a ``plane`` run). A well kept from an earlier version never reaches here: :func:`chip_text` words it itself."""
     if handling == "volume":
         raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
     if handling in ("max", "mean"):
-        return _subset_text(handling, block.get("plane_indices"), total)
+        return _subset_text(handling, block.get("plane_indices"), total, numbers)
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
-        return "best-focus plane not recorded" if index is None else f"best-focus plane {_number(index)}{_of(total)}"
-    return f"plane {_number(_plane_index(block))}{_of(total)}"
+        return "best-focus plane not recorded" if index is None else f"best-focus plane {_number(index, numbers)}{_of(total)}"
+    return f"plane {_number(_plane_index(block), numbers)}{_of(total)}"
 
 
-def _measured_on(handling: str | None, block: dict, record: dict | None, page0: bool) -> str:
-    """The tail of ``… · measured on …``: ``max projection``, ``mean projection``, ``best-focus plane 4``, ``plane 6``."""
-    if page0:
-        return "plane 1"
+def _measured_on(handling: str | None, block: dict, record: dict | None, page0: bool,
+                 numbers: tuple[int, ...] | None = None) -> str:
+    """The tail of ``… · measured on …``: ``max projection``, ``mean projection``, ``best-focus plane 4``, ``plane 6``.
+    A dataset from before the ``z`` block (``handling`` ``None``) was measured on its first plane, as a kept well was."""
+    if page0 or handling is None:
+        return f"plane {_number(0, numbers)}"
     if handling == "volume":
         raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
     if handling in ("max", "mean"):
         return f"{handling} projection"
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
-        return "best-focus plane" if index is None else f"best-focus plane {_number(index)}"
-    return f"plane {_number(_plane_index(block))}"
+        return "best-focus plane" if index is None else f"best-focus plane {_number(index, numbers)}"
+    return f"plane {_number(_plane_index(block), numbers)}"
 
 
-def _shown(view: ZView, total: int | None) -> str:
+def _shown(view: ZView, total: int | None, numbers: tuple[int, ...] | None = None) -> str:
     """What a display view shows, as the head of the chip: ``Plane 6 of 11``, ``Max of 11 planes``, ``Mean of 11 planes``."""
     if view.kind == "plane":
-        return f"Plane {_number(view.plane_index)}{_of(total)}"
+        return f"Plane {_number(view.plane_index, numbers)}{_of(total)}"
     word = "Max" if view.kind == "max" else "Mean"
     return f"{word} of {total} planes" if total else f"{word} projection"
 
 
+def _where_measured(handling: str | None, block: dict, record: dict | None, numbers: tuple[int, ...] | None) -> str:
+    """`` (measured on plane 2)`` / `` (measured on best-focus plane 4)`` after ``not measured`` on a ``plane`` or a
+    ``best_focus`` run, which measured one plane and can say which; ``""`` for any other run (a ``max`` or ``mean`` run's cells
+    belong to the projection, and a dataset from before the ``z`` block has no handling to name), and for a best-focus field with
+    no record, whose plane is not known."""
+    if handling == "plane" and block.get("plane_index") is not None:
+        return f" (measured on plane {_number(block['plane_index'], numbers)})"
+    if handling == "best_focus":
+        index = (record or {}).get(FOCUS_PLANE_KEY)
+        if index is not None:
+            return f" (measured on best-focus plane {_number(index, numbers)})"
+    return ""
+
+
 def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, stage: str | None = None,
-              well: str | None = None, phase: bool = False) -> str:
+              well: str | None = None, phase: bool = False, numbers: tuple[int, ...] | None = None,
+              source_total: int | None = None, depth: int | None = None) -> str:
     """The words of the chip on a viewer's image: what is shown, and what the run measured (§6.3, §6.4 rule 2).
 
     ``As measured · max of 11 planes``, ``As measured · best-focus plane 4 of 11``, ``As measured · plane 6 of 11``;
     for a plane or a projection the user chose, ``Plane 6 of 11 · measured on max projection`` and ``Mean of 11 planes ·
-    measured on max projection``. *stage* is the Stage's name when it is not the default (``Raw``); it leads the chip
-    (``Raw · plane 6 of 11 · measured on max projection``). A dataset with no Z handling (2-D, or from before the
-    work) has no chip: ``""``. *well* names a well the run kept from an earlier version, which was measured on plane 1
+    measured on max projection``. A plane the run did not measure reads ``Plane 6 of 11 · not measured``, and on a ``plane``
+    or ``best_focus`` run names where its cells are: ``Plane 6 of 11 · not measured (measured on best-focus plane 4)``. *stage*
+    is the Stage's name when it is not the default (``Raw``); it leads the chip (``Raw · plane 6 of 11 · measured on max
+    projection``). A dataset with no Z handling that is not a stack (2-D) has no chip: ``""``; one from before the work that
+    is a stack (*depth* planes in the shown channel) was measured on plane 1, so it reads ``As measured · plane 1 of 11`` and
+    ``Plane 6 of 11 · not measured``. *well* names a well the run kept from an earlier version, which was measured on plane 1
     (``page0_wells``). Plane numbers are 1-based, as a person reads them.
+
+    *numbers* and *source_total* are the acquisition's number of each page of a file holding only some of the acquired
+    planes, and the acquired stack's plane count (``ZFrame.numbers`` / ``ZFrame.total``), so the chip reads the same planes the
+    bar's readout does; without them the pages are numbered from 1 and the total is the block's ``planes_total``.
 
     *phase* is for a phase channel: under *As measured* of a ``max``, ``mean`` or ``best_focus`` run it was drawn on one
     plane (``phase_plane_index``), which the chip names as ``Plane 4 of 11 \u00b7 phase channel's best-focus plane``; a
@@ -279,53 +354,62 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     ``ValueError`` for a block :func:`resolve` refuses (a ``plane`` run with no ``plane_index``).
     """
     handling, total, page0 = _block_facts(z_block, well)
+    total = source_total or total or (int(depth) if depth and handling is None else None)
     block = z_block or {}
-    if handling is None and not page0:
+    unmeasured = (view.kind == "plane" and not is_measured_plane(view.plane_index, block, field_record=field_record, well=well))
+    stacked_legacy = handling is None and not page0 and (depth or 0) > 1       # measured on its first page, whatever Show says
+    if handling is None and not page0 and not stacked_legacy and not unmeasured:
         return ""
-    if page0 and not is_look_only(view):
-        text = f"Plane 1{_of(total)} \u00b7 {OLD_WELL_TAIL}"       # kept from an earlier version, which read page 0
+    if unmeasured:
+        text = f"{_shown(view, total, numbers)} \u00b7 {NOT_MEASURED}{_where_measured(handling, block, field_record, numbers)}"
+    elif page0 and not is_look_only(view):
+        text = f"Plane {_number(0, numbers)}{_of(total)} \u00b7 {OLD_WELL_TAIL}"       # kept from an earlier version, which read page 0
+    elif stacked_legacy and not is_look_only(view):
+        text = f"As measured \u00b7 plane {_number(0, numbers)}{_of(total)}"       # its plane 1 is the only plane it measured
     elif phase and not is_look_only(view) and handling in ("max", "mean", "best_focus"):
         index = _phase_plane(handling, field_record)
         text = ("Phase channel's plane not recorded" if index is None
-                else f"Plane {_number(index)}{_of(total)} \u00b7 phase channel's best-focus plane")
+                else f"Plane {_number(index, numbers)}{_of(total)} \u00b7 phase channel's best-focus plane")
     elif is_look_only(view):
-        text = f"{_shown(view, total)} \u00b7 measured on {_measured_on(handling, block, field_record, page0)}"
+        text = f"{_shown(view, total, numbers)} \u00b7 measured on {_measured_on(handling, block, field_record, page0, numbers)}"
     else:
-        text = f"As measured \u00b7 {_measured_as(handling, block, field_record, total, page0)}"
+        text = f"As measured \u00b7 {_measured_as(handling, block, field_record, total, page0, numbers)}"
     if stage:
         text = f"{stage} \u00b7 {text[0].lower()}{text[1:]}"
     return text
 
 
 def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
-                phase: bool = False) -> str:
+                phase: bool = False, numbers: tuple[int, ...] | None = None, source_total: int | None = None) -> str:
     """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11`` (§6.4 rule 5).
 
     Under *As measured* it is the run's handling (``Z:focus 4/11`` for a best-focus run, the plane that field was
     measured on); under a plane or a projection it is that view. ``""`` for a dataset with no Z handling, so an unmarked
-    image only ever means no stack. Raises ``NotImplementedError`` for a whole-volume run."""
+    image only ever means no stack. Raises ``NotImplementedError`` for a whole-volume run. *numbers* and *source_total* are
+    the acquisition's numbering of a cut file, as for :func:`chip_text`: the first page of source planes 3 to 9 of 11 is ``Z:3/11``."""
     handling, total, page0 = _block_facts(z_block, well)
+    total = source_total or total
     if handling is None and not page0:
         return ""
     block = z_block or {}
     if view.kind == "plane":
-        return f"Z:{_number(view.plane_index)}{'/' + str(total) if total else ''}"
+        return f"Z:{_number(view.plane_index, numbers)}{'/' + str(total) if total else ''}"
     if view.kind in ("max", "mean"):
         return f"Z:{view.kind}"
     if page0:
-        return f"Z:1{'/' + str(total) if total else ''}"
+        return f"Z:{_number(0, numbers)}{'/' + str(total) if total else ''}"
     if phase and handling in ("max", "mean", "best_focus"):
         index = _phase_plane(handling, field_record)       # one plane was drawn: the token names it, never "Z:max"
         # No plane recorded for this phase field: "Z:focus", as its segmentation-channel twin reads without a record.
-        return "Z:focus" if index is None else f"Z:{_number(index)}{'/' + str(total) if total else ''}"
+        return "Z:focus" if index is None else f"Z:{_number(index, numbers)}{'/' + str(total) if total else ''}"
     if handling == "volume":
         raise NotImplementedError("Review does not yet label a whole-volume run's frame (the V rows of the Z-stack tracker).")
     if handling in ("max", "mean"):
         return f"Z:{handling}"
     if handling == "best_focus":
         index = (field_record or {}).get(FOCUS_PLANE_KEY)
-        return "Z:focus" if index is None else f"Z:focus {_number(index)}{'/' + str(total) if total else ''}"
-    return f"Z:{_number(_plane_index(block))}{'/' + str(total) if total else ''}"
+        return "Z:focus" if index is None else f"Z:focus {_number(index, numbers)}{'/' + str(total) if total else ''}"
+    return f"Z:{_number(_plane_index(block), numbers)}{'/' + str(total) if total else ''}"
 
 
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:

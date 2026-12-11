@@ -2951,7 +2951,7 @@ def main() -> None:
         replaced_wells=() if args.incremental else ran_wells,
     )
     # After the field-quality block: the plate's depth is the deepest z_planes its field records state.
-    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"),
+    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"), prior_block=prior_z, log=log,
                   measured=[w for w, _p in well_zips if w not in page0.stood], kept={w: dict(well_zips)[w] for w in page0.kept},
                   planes_total=plate_depth(well_zips), z_step_um=recorded_z_step(input_dir))
 

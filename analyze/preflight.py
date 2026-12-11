@@ -66,6 +66,7 @@ from ui import text_roles, theme
 from services import run_journal
 from services.run_detect import DetectionError, add_detected_channels, resolve_detection
 from pipeline import completeness
+from pipeline.zstack_record import handling_changed, read_z_block, rescale_sentence
 from core.safe import swallow, swallowed
 from ui import buttons
 
@@ -211,6 +212,9 @@ class AnalyzePreflightMixin:
         #: here and started when it lands.
         self._preflight_scanning: str = ""
         self._preflight_scan_queued: bool = False
+        #: The output folder's ``z`` block, read when the folder settles: what the earlier run measured on, which the
+        #: form's *Measure on* is compared with every time the strip is painted (``_z_rescale_sentence``).
+        self._preflight_prior_z: dict = {}
         return banner
 
     # ── tier one: the journal, immediately ───────────────────────────────
@@ -246,6 +250,7 @@ class AnalyzePreflightMixin:
             self._preflight_coverage = ""
             self._preflight_field_quality = ""
             self._preflight_headline_text = ""
+            self._preflight_prior_z = {}
             banner.setVisible(False)
             self._hide_resume_banner()
         self._preflight_dir = target
@@ -295,6 +300,7 @@ class AnalyzePreflightMixin:
             banner.setVisible(False)
             return
         self._preflight_field_quality = _field_quality_line(Path(target))
+        self._preflight_prior_z = read_z_block(Path(target) / "pipeline_info.json")
         self._render_preflight(headline)
         self._start_coverage_scan()
 
@@ -438,14 +444,34 @@ class AnalyzePreflightMixin:
         self._preflight_headline_text = headline
         self._preflight_suppressed = self._resume_card_covers(self._preflight_dir)
         head = "" if self._preflight_suppressed else headline
-        text = " ".join(p for p in (head, self._preflight_coverage,
-                                    self._preflight_field_quality) if p)
+        text = " ".join(p for p in (head, self._preflight_coverage, self._preflight_field_quality,
+                                    self._z_rescale_sentence()) if p)
+        self._preflight_z_painted = self._z_rescale_sentence()
         self._preflight_label.setText(text)
         # An empty report is not a report. With its account of the run
         # suppressed and no coverage line arrived yet, there is nothing in the
         # card but its buttons, and a bordered strip holding two buttons and no
         # sentence reads as a rendering fault. It comes up when the scan lands.
         banner.setVisible(bool(text) and self._preflight_is_wanted())
+
+    def _z_rescale_sentence(self) -> str:
+        """The sentence that says the folder's saved settings were set on another intensity scale, or ``""``.
+
+        Computed from the form as it reads *now* (``_z_option_values``, the options the run would be given): the folder
+        settles once, and *Measure on* is changed afterwards, so a sentence made at the settle would describe the form
+        as it was. Nothing is said while the form carries no handling (an input with no stacks, or one the scan has
+        not answered for), because then no handling is being compared.
+        """
+        handling = self._z_option_values().get("z_handling")
+        words = handling_changed(self._preflight_prior_z, {"z_handling": handling}) if handling else None
+        return rescale_sentence(words) if words else ""
+
+    def _preflight_z_changed(self) -> None:
+        """Repaint the strip when the form's *Measure on* changed what it says about the folder's earlier output."""
+        headline = getattr(self, "_preflight_headline_text", "")
+        if not headline or self._z_rescale_sentence() == getattr(self, "_preflight_z_painted", ""):
+            return
+        self._render_preflight(headline)
 
     # ── tier two: real coverage, off the GUI thread ──────────────────────
     def _start_coverage_scan(self) -> None:

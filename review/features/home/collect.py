@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pipeline import completeness
+from pipeline.zstack_record import HANDLING_WORDS, Z_HANDLING_STAMP_KEY, handling_words
 from review.core.lazy import lazy
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
@@ -691,8 +692,7 @@ def run_parameters(ctx) -> list:
     return rows
 
 
-_Z_HANDLING_WORDS = {"max": "Max projection", "mean": "Mean projection", "best_focus": "Best-focus plane",
-                     "plane": "One plane"}
+_Z_HANDLING_WORDS = HANDLING_WORDS
 
 
 def _plane_numbers(indices) -> list[int] | None:
@@ -1027,6 +1027,37 @@ def wells_named_on_figures(ctx) -> int:
                if well_display_label_and_source(ctx, well)[1] != LABEL_FROM_TOKEN)
 
 
+def z_rescale_notice(ctx) -> dict | None:
+    """The next step that says the gates and thresholds the user saved were set on another intensity scale, or ``None``.
+
+    The dataset's ``z`` block names the handling it was last measured on; the stamp beside the saved gates and
+    thresholds (``cell_gating.z_handling_at_save``) names the one they were saved against. When the two differ, and
+    the output holds stacks, the numbers the user set are on other intensities than the plots now show. A dataset
+    whose gates were saved before the stamp existed has none, and is never told anything.
+    """
+    from pathlib import Path
+
+    from review.domain.gating_state import read_gating_params
+
+    dataset = ctx.state.dataset
+    z = (dataset.pipeline_info or {}).get("z")
+    depth = z.get("planes_total") if isinstance(z, dict) else None
+    if not (isinstance(depth, int) and not isinstance(depth, bool) and depth > 1) or not dataset.data_dir:
+        return None
+    block = None
+    with swallow("reading the saved gates for the Z handling stamp"):
+        block = read_gating_params(Path(dataset.data_dir))
+    if not isinstance(block, dict) or Z_HANDLING_STAMP_KEY not in block:
+        return None
+    saved, now = block[Z_HANDLING_STAMP_KEY] or None, z.get("handling") or None
+    if saved == now:
+        return None
+    return {"severity": "warn", "lead": "Z handling changed.",
+            "text": f"Thresholds you set and gates were set when this output was measured on {handling_words(saved)}; "
+                    f"it is now measured on {handling_words(now)}. Check them.",
+            "action": "gating", "label": "Check them"}
+
+
 def next_step(ctx) -> dict:
     """The one contextual action, chosen by what most needs doing.
 
@@ -1086,6 +1117,10 @@ def next_step(ctx) -> dict:
                          if run_ended_early(ctx) else
                          f"{unstarted} well(s) were staged and never processed."),
                 "action": "complete", "label": "Finish this run"}
+
+    rescaled = z_rescale_notice(ctx)
+    if rescaled is not None:
+        return rescaled
 
     work = {row["key"]: row["count"] for row in your_work(ctx)}
     # **Both rungs ask what the plate has, not which tab it was typed on.**

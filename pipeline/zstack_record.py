@@ -16,6 +16,7 @@ Re-measuring such a well is *Redo it* (``--force`` / ``--force_wells``).
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -53,6 +54,88 @@ def page0_settings_key(opts: dict) -> str:
     from util.settings_digest import settings_key_for
 
     return settings_key_for({**opts, **{k: None for k in Z_KEYS}})
+
+
+#: ``cell_gating``'s record of the values the auto-threshold pass wrote itself: ``{channel: {"value", "z_handling"}}``.
+#: A value in ``thresh_frac_on`` that equals its record is the pass's, and is estimated again when a run measures on
+#: another Z handling; one with no record, or one the user has edited since (so it no longer equals it), is the
+#: user's and is never touched. Review's writer drops a channel's record when the user changes its value.
+AUTO_THRESHOLD_KEY = "thresh_frac_on_auto"
+#: ``cell_gating``'s stamp of the Z handling of the output the user's gates and thresholds were last saved against
+#: (``null`` for an output that read page 0): Home says so when the output has since been measured on another.
+Z_HANDLING_STAMP_KEY = "z_handling_at_save"
+
+
+def is_auto_value(value, record) -> bool:
+    """Whether *value* is still the number the auto-threshold pass wrote (*record* is its ``AUTO_THRESHOLD_KEY`` entry)."""
+    if not isinstance(record, dict) or isinstance(record.get("value"), bool):
+        return False
+    try:
+        return float(value) == float(record["value"])
+    except (TypeError, ValueError, KeyError):
+        return False
+
+
+#: The handling's name as a person reads it: the Analyze card's options, the Home receipt's *Measured on* row, and the
+#: sentences of the re-run warning (:func:`handling_changed`). ``None`` is a run that read page 0 of each stack.
+HANDLING_WORDS = {"max": "Max projection", "mean": "Mean projection", "best_focus": "Best-focus plane",
+                  "plane": "One plane"}
+PAGE0_WORDS = "Plane 1 (earlier version)"
+
+
+def handling_words(handling) -> str:
+    """*handling* (a ``--z_handling`` value, or ``None`` for a run that predates the choice) as a person reads it."""
+    if not handling:
+        return PAGE0_WORDS
+    return HANDLING_WORDS.get(str(handling), str(handling).replace("_", " "))
+
+
+def handling_changed(prior_block: dict | None, current_opts: dict | None) -> str | None:
+    """The earlier output's handling in words, when a run with *current_opts* would measure on another; else ``None``.
+
+    *prior_block* is the output folder's ``z`` block (:func:`read_z_block`) and *current_opts* the run's options
+    (``z_handling`` is the key read). The intensity scale moves when the handling does (maximum, mean and one plane
+    give different intensities for the same cell), so thresholds, gates and the focus cut set on the earlier output
+    are on another scale. Nothing is said for an output that holds no stacks (its block states ``planes_total`` of 1,
+    or none: every handling reads the same pixels), and the planes a handling considers are not compared: the
+    handling is what the decision of the re-run warning rests on.
+    """
+    block = prior_block if isinstance(prior_block, dict) else {}
+    prior = block.get("handling") or None
+    current = (current_opts or {}).get("z_handling") or None
+    depth = block.get("planes_total")
+    if prior == current or not (isinstance(depth, int) and not isinstance(depth, bool) and depth > 1):
+        return None
+    return handling_words(prior)
+
+
+def rescale_sentence(prior_words: str) -> str:
+    """The pre-flight sentence that says the saved settings were made on another intensity scale (§8a Q45)."""
+    return (f"This output was measured on {prior_words}. Thresholds you set and gates were set on those intensities; "
+            "check them after this run. Automatic thresholds are estimated again and the focus cut is reset.")
+
+
+def drop_focus_cut_override(output_dir) -> bool:
+    """Remove the user's focus-cut override (``qc_params.focus_min`` of ``persistence.json``) from *output_dir*.
+
+    True when one was removed. Without the override Review reads the cut the run itself recorded, which is the
+    default (``review.persistence.qc_params``). The document is Review's; only this one key is touched, and a document
+    that is missing, unreadable or holds no override is left exactly as it is.
+    """
+    path = Path(output_dir) / "persistence.json"
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    section = doc.get("qc_params") if isinstance(doc, dict) else None
+    if not isinstance(section, dict) or "focus_min" not in section:
+        return False
+    del section["focus_min"]
+    dropped = False
+    with swallow(f"removing the focus-cut override from {path}"):
+        write_json_atomic(path, doc)
+        dropped = True
+    return dropped
 
 
 def read_z_block(info_path) -> dict:
@@ -181,8 +264,22 @@ def recorded_depth(info: dict) -> int | None:
     return max(depths) if depths else None
 
 
+def forget_focus_cut(output_dir, prior_block: dict | None, opts: dict) -> str | None:
+    """When a run measures on another handling than the earlier output, drop the focus cut the user set for it.
+
+    The cut is on the focus measure of the earlier pixels; the default applies to the new ones (§8a Q42). Returns the
+    sentence that says so, for the caller's log, or ``None`` when nothing was removed.
+    """
+    prior_words = handling_changed(prior_block, opts)
+    if prior_words is None or not drop_focus_cut_override(output_dir):
+        return None
+    return (f"Z handling changed from {prior_words} to {handling_words(opts.get('z_handling'))}: the focus cut you "
+            "set was removed, so the default applies.")
+
+
 def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: dict | None = None,
-                  planes_total: int | None = None, z_step_um: float | None = None, fallbacks=()) -> None:
+                  planes_total: int | None = None, z_step_um: float | None = None, fallbacks=(),
+                  prior_block: dict | None = None, log=None) -> None:
     """Write this run's ``z`` block into the sidecar (:func:`z_block_for_run`), and keep ``page0_wells`` right.
 
     ``planes_total`` is the deepest ``z_planes`` among the sidecar's field records (:func:`recorded_depth`; the
@@ -200,6 +297,9 @@ def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: d
     """
     path = Path(info_path)
     handling = opts.get("z_handling")
+    note = forget_focus_cut(path.parent, prior_block, opts)     # *prior_block*: the earlier ``z`` block, read before the rewrite
+    if note:
+        (log or logging.getLogger(__name__)).info(note)
     keep = sorted(w for w, zip_path in (kept or {}).items() if first_member_depth(zip_path) > 1)
     try:
         info = json.loads(path.read_text())

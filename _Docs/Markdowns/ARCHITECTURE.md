@@ -11088,7 +11088,20 @@ planes numbered from 1; or `...: skipped — <the reader's own sentence>`), and
 per-well counts (`convert_marker.write_gap_record`'s `notes`, replaced per well like the
 counts). An image whose planes differ in shape or pixel type is skipped with that reason
 (`ExplodeResult.images_unreadable`) in either Z mode, and the closing summary then says some
-images "could not be read" instead of "had no data".
+images "could not be read" instead of "had no data": "some because they had no data in the
+source and N because they could not be read" when both happened, and "were skipped because they
+could not be read" when every skipped image was unreadable. A coordinate holding one plane of a
+deeper channel reads "plane 4 only, of 4", not "planes 4 of 4".
+
+A resumed conversion records the wells it kept too. An interrupted run wrote no record, and a
+kept well is skipped by the resumed run, so its notes would otherwise be missing from
+`INCOMPLETE_WELLS.txt` (or the file absent altogether). `explode_czi` therefore works each kept
+well's short stacks out again from the source layout, by the same rule that wrote the members
+(`czi_explode._stack_extent`, no pixel read), and they join `gap_notes` and `z_short`; the
+record is replaced per well for every well in `result.wells`, kept ones included. Only short
+stacks can be found this way: a well missing an image holds fewer members than the plan calls
+for, so `resumable_wells` never keeps it, and an unreadable image is skipped from the archive
+the same way. The ND2 and OME-TIFF converters write no gap record, so nothing there is resumed.
 
 In a split-scene set the Z depth of **each channel** joins the files' agreement check
 (`czi_set._disagreement`) unless the choice is `"max_projection"`: kept, files whose depths

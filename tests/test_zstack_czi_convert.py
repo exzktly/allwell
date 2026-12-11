@@ -459,3 +459,74 @@ def test_a_stacked_scan_is_not_used_to_resolve_the_next_source(page_controller, 
     assert page._dest_field._hint.text() == ""
     assert "Resuming an interrupted run" in page._verdict.text()
     assert page._run_btn.isEnabled()
+
+
+def _interrupt_after_a01(src, dest, params):
+    """Leave *dest* as a run killed after A01 was published: A02 absent, no record, no done marker."""
+    (dest / "in" / "A02.zip").unlink()
+    (dest / marker.DONE_MARKER).unlink()
+    (dest / "INCOMPLETE_WELLS.txt").unlink(missing_ok=True)
+    marker.write_run_marker(dest, IN_PROGRESS_MARKER,
+                            _signature(src, resolved_params(params, read_czi_set(src))))
+
+
+def test_a_resumed_conversion_keeps_the_short_stacks_of_the_wells_it_kept(tmp_path):
+    """A01 has a gap at plane index 2 and is kept; A02 has only plane 3 of GFP and is redone.
+
+    The interrupted run wrote no record, so the kept A01's note is worked out again from the
+    layout: a resumed run that records only the wells it wrote leaves A01's gap out of the
+    folder, which then holds a short stack and no record of it.
+    """
+    drop = [(0, 0, 0, 0, 2)] + [(1, 0, 0, 0, z) for z in (0, 1, 2)]
+    src = _plate(tmp_path, wells=2, fovs=1, timepoints=1, drop=drop)
+    dest = tmp_path / "dest"
+    params = ConversionParams(experiment="E")
+    apply.convert(src, dest, params)
+    _interrupt_after_a01(src, dest, params)
+    summary = apply.convert(src, dest, params)
+    lines = (dest / "INCOMPLETE_WELLS.txt").read_text(encoding="utf-8").splitlines()
+    assert "A01\tGFP, field 0, 0h: planes 1, 2, 4 of 4" in lines
+    assert "A02\tGFP, field 0, 0h: plane 4 only, of 4" in lines
+    assert "(1 kept from an interrupted run)" in summary
+    assert "2 stack(s) hold fewer Z-planes than their channel does elsewhere" in summary
+    assert "A01 (1), A02 (1)" in summary
+
+
+def test_a_resumed_conversion_of_whole_wells_writes_no_record(tmp_path):
+    src = _plate(tmp_path, wells=2, fovs=1, timepoints=1)
+    dest = tmp_path / "dest"
+    params = ConversionParams(experiment="E")
+    apply.convert(src, dest, params)
+    _interrupt_after_a01(src, dest, params)
+    apply.convert(src, dest, params)
+    assert not (dest / "INCOMPLETE_WELLS.txt").exists()
+
+
+def test_a_one_plane_remnant_is_worded_as_one_plane(tmp_path):
+    drop = [(0, 0, 0, 0, z) for z in (0, 1, 2)]
+    src = _plate(tmp_path, wells=1, fovs=1, timepoints=1, drop=drop)
+    dest = tmp_path / "dest"
+    apply.convert(src, dest, ConversionParams(experiment="E"))
+    lines = (dest / "INCOMPLETE_WELLS.txt").read_text(encoding="utf-8").splitlines()
+    assert "A01\tGFP, field 0, 0h: plane 4 only, of 4" in lines
+    assert not any("planes 4 of 4" in line for line in lines)
+
+
+def test_the_closing_sentence_does_not_blame_missing_data_when_every_skip_was_unreadable(tmp_path):
+    summary = apply.convert(_ragged_plate(tmp_path), tmp_path / "dest",
+                            ConversionParams(experiment="E"))
+    assert "some because they had no data" not in summary
+    assert "1 image(s) were skipped because they could not be read" in summary
+
+
+def test_the_closing_sentence_keeps_both_reasons_when_the_skips_differ(tmp_path):
+    # A01 GFP planes differ in shape (unreadable); A02 GFP holds no plane at all (no data).
+    tiles = [Tile(pixels=np.full((6, 8) if z == 1 else (8, 8), z + 1, dtype="uint16"), z=z)
+             for z in range(3)]
+    tiles += [Tile(pixels=np.full((8, 8), 9, dtype="uint16"), c=1)]
+    tiles += [Tile(pixels=np.full((8, 8), 9, dtype="uint16"), scene=1, c=1)]
+    src = write_czi(tmp_path / "Mixed.czi", tiles,
+                    xml=plate_metadata_xml(scene_wells={0: "A01", 1: "A02"}, channels=["GFP", "BF"]))
+    summary = apply.convert(src, tmp_path / "dest", ConversionParams(experiment="E"))
+    assert ("2 image(s) were skipped, some because they had no data in the source and 1 because "
+            "they could not be read") in summary

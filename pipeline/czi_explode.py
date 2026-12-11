@@ -292,6 +292,20 @@ def _z_fields(layout, keep_planes: bool) -> dict:
             "z_planes_by_channel": depths if len(set(depths.values())) > 1 else {}}
 
 
+def _stack_extent(reader: CziReader, position: ScenePosition, t_index: int,
+                  channel: int) -> "tuple[list[int], list[int] | None, int]":
+    """``(the plane indices the coordinate holds, those indices if the stack is short else None, the channel's depth)``.
+
+    Decided from the layout alone, with no pixel read: the rule :func:`_read_member` writes a
+    member by and a resumed run re-derives for the wells it kept, so the two cannot disagree
+    about which stacks are short. A stack is short when its indices are not
+    ``range(depth of its channel)``.
+    """
+    indices = reader.z_indices(position.scene, position.tile, t_index, channel)
+    depth = reader.layout.z_planes_by_channel.get(channel, 1)
+    return indices, (indices if indices != list(range(depth)) else None), depth
+
+
 def _read_member(reader: CziReader, position: ScenePosition, t_index: int, channel: int,
                  keep_planes: bool) -> "tuple[bytes, list[int] | None, int]":
     """``(member bytes, the plane indices held if the stack is short else None, the channel's depth)``.
@@ -308,9 +322,7 @@ def _read_member(reader: CziReader, position: ScenePosition, t_index: int, chann
         return encode_tiff(reader.read_projection(
             position.scene, position.tile, t_index, channel)), None, 1
     stack = reader.read_stack(position.scene, position.tile, t_index, channel)
-    indices = reader.z_indices(position.scene, position.tile, t_index, channel)
-    depth = reader.layout.z_planes_by_channel.get(channel, 1)
-    short = indices if indices != list(range(depth)) else None
+    indices, short, depth = _stack_extent(reader, position, t_index, channel)
     data = (encode_tiff(stack[0]) if len(indices) == 1 and depth == 1
             else encode_stack(stack, plane_indices=indices))
     return data, short, depth
@@ -339,9 +351,31 @@ class _Gaps:
 
     def short(self, well: str, where: str, held: "list[int]", depth: int) -> str:
         """Record a short stack and return its log line (planes numbered from 1)."""
-        self.notes.setdefault(well, []).append(f"{where}: planes {_plane_numbers(held)} of {depth}")
+        which = (f"plane {_plane_numbers(held)} only, of {depth}" if len(held) == 1
+                 else f"planes {_plane_numbers(held)} of {depth}")
+        self.notes.setdefault(well, []).append(f"{where}: {which}")
         self.z_short[well] = self.z_short.get(well, 0) + 1
         return f"  {well}: {where} holds {len(held)} of {depth} Z-planes — kept as is"
+
+
+def _kept_well_gaps(gaps: "_Gaps", readers: "_ReaderPool", positions, label: str, tp_plan,
+                    tokens, layout, keep_planes: bool, log) -> None:
+    """Record, and log, the short stacks of a well a resumed run kept.
+
+    The interrupted run died before it wrote a record, so a kept well's short stacks are worked
+    out again from the source layout, by the rule its members were written by
+    (:func:`_stack_extent`, no pixel read). Only short stacks can be found: a well missing an
+    image holds fewer members than the plan calls for, so ``resumable_wells`` never keeps it.
+    """
+    for fov, position in enumerate(positions if keep_planes else ()):
+        reader = readers.for_path(position.path)
+        for t_index, _tp_token in tp_plan:
+            for channel in range(layout.size_c):
+                _held, short, depth = _stack_extent(reader, position, t_index, channel)
+                if short is not None:
+                    log(gaps.short(
+                        label, f"{layout.channel_names[channel]}, field {fov}, {tokens[t_index]}",
+                        short, depth))
 
 
 def czi_shortfall_summary(result: ExplodeResult) -> str:
@@ -353,6 +387,13 @@ def czi_shortfall_summary(result: ExplodeResult) -> str:
     """
     if not result.images_unreadable:
         return shortfall_summary(result.images_missing)
+    unreadable = sum(result.images_unreadable.values())
+    if unreadable >= sum(result.images_missing.values()):
+        # Every skipped image failed to read: "some because they had no data" would be false.
+        return shortfall_summary(
+            result.images_missing,
+            reason=("were skipped because they could not be read (the reason for each is in "
+                    "the run log and in INCOMPLETE_WELLS.txt)"))
     return shortfall_summary(
         result.images_missing,
         reason=("were skipped, some because they had no data in the source and "
@@ -603,6 +644,8 @@ def explode_czi(
                     # this drives would otherwise show a finished well as one
                     # that never ran.
                     resumed.append(label)
+                    _kept_well_gaps(gaps, readers, well_map.positions[index], label, tp_plan,
+                                    acquisition.tokens, layout, keep_planes, _log)
                     if well_progress_fn:
                         well_progress_fn(label, planes_per_well, planes_per_well)
                     for _ in range(planes_per_well):

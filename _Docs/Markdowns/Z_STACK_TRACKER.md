@@ -1088,12 +1088,12 @@ change), `declined` (with the reason, here and at the site), `blocked` (on what)
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| H1 | Review's decoder no longer reads a stack as colour or averages it over its width. One rule for "colour or stack" shared with the pipeline; until R1 lands a stack decodes to the same plane the pipeline measures | `review/data/zip_members.py`, `pipeline/io.py` | — | open |
+| H1 | Review's decoder no longer reads a stack as colour or averages it over its width. One rule for "colour or stack" shared with the pipeline; until R1 lands a stack decodes to the same plane the pipeline measures | `review/data/zip_members.py`, `pipeline/io.py` | — | in progress |
 | H2 | A run that meets a multi-page input says so: a warning per well in the run log and a count in `pipeline_info.json`, visible in Home ▸ Pipeline Info. Kept as the record of §8 Q5: results an earlier version measured at page 0 read `measured on plane 1 (earlier version)` | `pipeline/io.py`, `process_microscopy.py`, `review/domain/viewer_state.py` | — | open |
-| H3 | The schema guesser never offers a Z-looking slot as the channel, and says a Z token was seen | `util/schema_infer.py` | — | open |
-| H4 | `auto_threshold` stops slicing the last axis of a 3-D array | `pipeline/auto_threshold.py` | — | open |
-| H5 | Cellpose's "3D stack used" warning is muted only where a batch of 2-D crops is deliberately passed, not for the whole worker | `pipeline/cellpose.py` | — | open |
-| H6 | Remote staging keeps a member by the schema's channel slot, as the pipeline groups it, not by substring | `services/remote_staging.py` | — | open |
+| H3 | The schema guesser never offers a Z-looking slot as the channel, and says a Z token was seen | `util/schema_infer.py` | — | in progress |
+| H4 | `auto_threshold` stops slicing the last axis of a 3-D array | `pipeline/auto_threshold.py` | — | in progress |
+| H5 | Cellpose's "3D stack used" warning is muted only where a batch of 2-D crops is deliberately passed, not for the whole worker | `pipeline/cellpose.py` | — | in progress |
+| H6 | Remote staging keeps a member by the schema's channel slot, as the pipeline groups it, not by substring | `services/remote_staging.py` | — | in progress |
 | H7 | Every reader of an input or output image in §3.2 row k goes through one function, and a guard holds the roster of callers of `tifffile.imread` at that | `pipeline/nanowell_*.py`, `pipeline/tracking.py`, `review/features/nanowell/`, `review/features/smfish/`, `tests/` | H1 | open |
 | H8 | A TIF whose first page is planar colour (RGB) is measured today at its red plane, and nothing says so; tifffile also writes a 3- or 4-plane `(Z, Y, X)` array as one planar-RGB page unless `photometric='minisblack'` is passed. A colour page is refused with the reason, or converted by a stated rule written into the run record, and is never silently measured at one channel; `pipeline/zstack.write_stack` and every test fixture that writes a stack pass `photometric='minisblack'` (§8a Q51) | `pipeline/io.py`, `pipeline/zstack.py`, `tests/` | H1 | open |
 

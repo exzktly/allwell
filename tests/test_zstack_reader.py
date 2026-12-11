@@ -262,7 +262,9 @@ def test_the_module_imports_no_scipy_at_module_scope():
     import ast
     from pathlib import Path
 
-    tree = ast.parse(Path(zstack.__file__).read_text())
+    from tests._repo_scan import parse_source
+
+    tree = parse_source(Path(zstack.__file__))
     top = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
     names = {a.name.split(".")[0] for n in top for a in n.names} | {n.module.split(".")[0] for n in top if isinstance(n, ast.ImportFrom) and n.module}
     assert "scipy" not in names
@@ -272,3 +274,42 @@ def test_write_stack_accepts_a_buffer():
     buf = io.BytesIO()
     zstack.write_stack(buf, _stack(3), z_step_um=None)
     assert np.array_equal(zstack.read_stack(buf.getvalue()), _stack(3))
+
+
+def test_a_plane_outside_the_asked_range_is_refused():
+    st = _stack(11)
+    spec = ZSpec("plane", plane_index=0, range_index=(2, 5))
+    with pytest.raises(ValueError, match=r"^Plane 1 is not among the planes asked for \(plane numbers 3, 4, 5, 6\)\.$"):
+        spec.planes(11)
+    with pytest.raises(ValueError, match="not among the planes asked for"):
+        zstack.reduce_stack(st, spec)
+    stride = ZSpec("plane", plane_index=3, range_index=(2, 6), step_every=2)  # planes 2, 4, 6
+    with pytest.raises(ValueError, match="not among the planes asked for"):
+        stride.planes(11)
+    assert np.array_equal(zstack.reduce_stack(st, ZSpec("plane", plane_index=4, range_index=(2, 6), step_every=2)), st[4])
+
+
+def test_a_focus_plane_outside_the_asked_range_is_refused():
+    st = _stack(11)
+    spec = ZSpec("best_focus", range_index=(2, 5))
+    with pytest.raises(ValueError, match=r"^Plane 10 is not among the planes asked for \(plane numbers 3, 4, 5, 6\)\.$"):
+        zstack.reduce_stack(st, spec, focus_index=9)
+    assert np.array_equal(zstack.reduce_stack(st, spec, focus_index=3), st[3])
+
+
+def test_a_negative_plane_names_the_index_the_caller_gave(tmp_path):
+    p = _write(tmp_path / "s.tif", 4)
+    with pytest.raises(IndexError, match=r"^Plane index -1 is not in this stack \(4 planes\)\.$"):
+        zstack.read_plane(p, -1)
+    with pytest.raises(ValueError, match=r"^Plane index -3 is not in this stack \(4 planes\)\."):
+        zstack.reduce_stack(_stack(4), ZSpec("best_focus"), focus_index=-3)
+
+
+def test_read_stack_of_an_array_applies_the_colour_rule():
+    colour = np.zeros((H, W, 3), np.uint8)
+    with pytest.raises(zstack.ColourImageError):
+        zstack.read_stack(colour)
+    st = _stack(4)
+    assert np.array_equal(zstack.read_stack(st), st)
+    plane = st[0]
+    assert np.array_equal(zstack.read_stack(plane), plane)

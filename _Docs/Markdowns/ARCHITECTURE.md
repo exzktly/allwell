@@ -23881,7 +23881,9 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   `axes='ZYX'` in its metadata and always `photometric='minisblack'`, for the reason above.
   `MEMBER_COMPRESSION` is `None`: measured, a stored zip member's page is reached in
   100-240 ms while a deflated member is 4-5 times slower on every path, so stack members
-  stay `ZIP_STORED` and uncompressed. `tests/test_zstack_reader.py`.
+  stay `ZIP_STORED` and uncompressed. `write_stack` is not atomic (it writes straight to the
+  path it is given); the row that writes outputs as stacks wraps it in the atomic writer.
+  `tests/test_zstack_reader.py`.
 
 **The scoring is split in two, and the split is the feature.**
 `review/domain/field_quality_scores.py` scores the *acquisition* metrics

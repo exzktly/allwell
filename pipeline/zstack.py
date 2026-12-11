@@ -76,6 +76,8 @@ def plane_index(number: int) -> int:
 
 
 def _not_in_stack(index: int, depth: int) -> str:
+    if index < 0:
+        return f"Plane index {index} is not in this stack ({depth} plane{'' if depth == 1 else 's'})."
     return f"Plane {plane_number(index)} is not in this stack ({depth} plane{'' if depth == 1 else 's'})."
 
 
@@ -153,11 +155,18 @@ class ZSpec:
         if self.plane_index is not None and self.plane_index >= depth:
             raise ValueError(_not_in_stack(self.plane_index, depth))
         if self.range_index is None:
-            return list(range(0, depth, self.step_every))
-        first, last = self.range_index
-        if last >= depth:
-            raise ValueError(_not_in_stack(last, depth))
-        return list(range(first, last + 1, self.step_every))
+            chosen = list(range(0, depth, self.step_every))
+        else:
+            first, last = self.range_index
+            if last >= depth:
+                raise ValueError(_not_in_stack(last, depth))
+            chosen = list(range(first, last + 1, self.step_every))
+        if self.plane_index is not None and self.plane_index not in chosen:
+            raise ValueError(
+                f"Plane {plane_number(self.plane_index)} is not among the planes asked for "
+                f"(plane numbers {', '.join(str(plane_number(i)) for i in chosen)})."
+            )
+        return chosen
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -265,7 +274,7 @@ class StackSource:
     def plane(self, index: int) -> np.ndarray:
         """Plane ``index`` decoded alone (``YX``; ``YXS`` for a colour image's only plane)."""
         if not 0 <= index < self.depth:
-            raise IndexError(_not_in_stack(max(index, 0), self.depth))
+            raise IndexError(_not_in_stack(index, self.depth))
         if self.kind == "stack":
             pages = self._series.pages
             if len(pages) == self.depth:
@@ -311,7 +320,13 @@ def page_count(source) -> int:
 def read_stack(source) -> np.ndarray:
     """Every plane of ``source``: ``ZYX``, or ``YX`` for a 2-D member. A colour image is refused, never read as a stack."""
     if isinstance(source, np.ndarray):
-        return source
+        kind, arr = colour_or_stack(source)
+        if kind == "colour":
+            raise ColourImageError(
+                f"An array of shape {arr.shape} is a color image, not a stack. "
+                "The pipeline measures one grey plane per channel; export each channel as its own greyscale image."
+            )
+        return arr
     with open_stack(source) as st:
         if st.kind == "colour":
             raise ColourImageError(
@@ -370,7 +385,12 @@ def reduce_stack(stack, spec: ZSpec, *, focus_index: int | None = None) -> np.nd
         if focus_index is None:
             raise ValueError("best_focus needs the chosen plane (focus_index); choose it with best_focus_index.")
         if not 0 <= focus_index < depth:
-            raise ValueError(_not_in_stack(max(focus_index, 0), depth))
+            raise ValueError(_not_in_stack(focus_index, depth))
+        if focus_index not in spec.planes(depth):
+            raise ValueError(
+                f"Plane {plane_number(focus_index)} is not among the planes asked for "
+                f"(plane numbers {', '.join(str(plane_number(i)) for i in spec.planes(depth))})."
+            )
         return _plane_of(stack, focus_index)
     planes = spec.planes(depth)
     if not planes:

@@ -12230,6 +12230,8 @@ Each list is the writer's, reconciled by the orchestrator where noted in §10.17
 
 - **R15 (dependencies).** R15's Change items 3 and 4 (the Pipeline info suffix and the Plotting-band/saved-plot note) call R12's `pipeline_info_z_rows` and R13's `measured_on_line`, but R15 listed only H2 and P3 as dependencies. They are split into row R15b, after R12 and R13. Found by the R15 implementer.
 
+- **Subset's timepoint and FOV gates contradict their own hints (found by the I11c review, not a Z defect).** Over a queued job's output, `_ONLY_THESE_TIMEPOINTS` / `_ONLY_THESE_FOVS` say unticking all keeps every timepoint or field, but unticking them all disables Add to queue (silently: no reason text). I11c fixes the Z-plane case; the other two axes are outside this tracker and go to §9 later work.
+
 ### 10.17 Decisions the specifications left to the user
 
 All were answered on 2026-12-10 and are recorded in §8a as Q52–Q66; where an answer differs from what a

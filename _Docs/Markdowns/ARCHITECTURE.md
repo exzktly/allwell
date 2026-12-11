@@ -10606,7 +10606,8 @@ control ("…or set Z stacks to Max projection only."). The readout states the c
 summary with `11 Z-planes, kept · about 11× the size` or `11 Z-planes, max projection` (`3 to 5 Z-planes, …` when
 OME positions or the files of a CZI set differ in depth; a CZI set is read over every file, not the first), and says nothing when no file holds a stack. The choice reaches a job through
 `ConversionParams.z_import`, which `asdict` carries into the job spec; `services/job_recipes.DROPPED` does not list
-it, so a saved recipe keeps it.
+it, so a saved recipe keeps it, and keeps `z_plane_stride` the same way. It does list `z_plane_indices`: the planes
+a person ticked are named by one acquisition and the next file may be shallower, so a recipe drops the pick.
 
 **The file already knows most of the layout.** An OME-TIFF's `<Plane>`
 elements carry `PositionX`/`PositionY` — where on the stage each image was taken
@@ -23667,10 +23668,13 @@ Qt event loop. Four layers:
 
   `_drop_run_specific` removes what belongs to one acquisition, each with the
   reason `DROPPED` states and a note on the recipe: a converter's
-  `experiment` (re-derived from the file name) and `timepoint_subset` (chosen
-  by the source's own tokens, which differ per file) and its `planned_wells`;
+  `experiment` (re-derived from the file name), `timepoint_subset` (chosen
+  by the source's own tokens, which differ per file) and `z_plane_indices` (the
+  Z-planes picked, which each file holds for itself; reset to `[]`, which
+  `show_job` restores as `()`, every plane) and its `planned_wells`;
   Analyze's `force_wells` and `force` and any `upstream_layout`. Everything else
-  — the well subset, the stride, the grid, the channel roles, a remote host,
+  — the well subset, the timepoint stride, the Z-plane stride, the Z choice
+  (`z_import`), the grid, the channel roles, a remote host,
   `skip_wells` — is the protocol and is kept. Analyze steps are given
   `auto_detect`, because their input is written by the steps before them and
   does not exist when the recipe is applied (`services.run_detect`).

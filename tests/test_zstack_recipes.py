@@ -2,8 +2,9 @@
 
 A recipe drops the Z-planes ticked (planes are named by one acquisition, and the next file may be shallower) and
 keeps the every-nth-plane stride and the Z stacks choice (protocol settings), as it drops the timepoint pick and
-keeps the timepoint stride. The recipe cases go through the real ``recipe_from_chain``; the page case goes through
-the real ND2 controller's ``collect_spec`` and ``show_job``.
+keeps the timepoint stride. The recipe cases go through the real ``recipe_from_chain``; the page case restores a
+recipe-made spec through the real ND2 controller's ``show_job``. No ``collect_spec`` / queue round trip happens here:
+the queued-job round trip for the stride and the pick belongs to row I10a, which adds those controls.
 """
 
 from __future__ import annotations
@@ -55,10 +56,15 @@ def nd2_controller(qapp):
         ctrl.page.deleteLater()
 
 
-def test_a_queued_job_keeps_the_z_choice_and_a_recipe_made_one_restores_it(nd2_controller):
+def test_a_recipe_made_job_restores_the_z_choice_on_the_page(nd2_controller, monkeypatch):
     recipe = recipe_from_chain("r", _convert_chain(dict(_PARAMS)), "c")
+    received = []
+    real = nd2_controller.page.set_params
+    monkeypatch.setattr(nd2_controller.page, "set_params", lambda p: (received.append(p), real(p))[1])
     nd2_controller.show_job(recipe.steps[0].spec)
-    params = nd2_controller.page.params()
-    assert params.z_import == "max_projection"
-    # The pick a recipe resets restores as the default, every plane, never as a string to iterate.
-    assert params.z_plane_indices == ()
+    assert len(received) == 1
+    # The reset pick reaches the page as the default, every plane; an un-dropped [0, 2] would arrive as (0, 2).
+    assert received[0].z_plane_indices == ()
+    assert received[0].z_plane_stride == 2
+    assert received[0].z_import == "max_projection"
+    assert nd2_controller.page.params().z_import == "max_projection"

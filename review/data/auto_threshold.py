@@ -51,6 +51,7 @@ from pipeline.auto_threshold import (
     pick_endpoint_timepoints as _pick_endpoint_timepoints,
     sample_cell_and_bg as _sample_cell_and_bg,
 )
+from pipeline.io import ColourImageError, first_2d_plane
 from pipeline.threshold_optimize import round_stored_threshold
 from core.safe import swallowed
 from review.data.frame_load import phase_channel
@@ -80,12 +81,14 @@ def _open_image_at(ref) -> np.ndarray | None:
         return None
     if arr is None:
         return None
-    arr = np.asarray(arr)
-    if arr.ndim == 3:
-        # Multi-channel — collapse to the first channel as a fallback;
-        # the pipeline writes single-channel tophat TIFs so this branch
-        # is mostly defensive.
-        arr = arr[..., 0]
+    try:
+        # The one plane the pipeline measures (a stack's first page, a grey
+        # image exported as RGB); a colour image whose planes differ is
+        # unreadable here, as it is for the pipeline.
+        arr = first_2d_plane(np.asarray(arr), ref)
+    except ColourImageError as exc:
+        logger.debug("auto_threshold: %r is a colour image: %s", ref, exc)
+        return None
     return arr
 
 

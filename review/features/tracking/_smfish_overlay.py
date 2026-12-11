@@ -20,8 +20,8 @@ because there is nothing left to project.
 top-hat alone, never from the masks. So the count of a cell an edit did not touch is the one the CSV holds, in any label
 image: the neighbours of an edit are left as the run counted them, and only reshaped and created cells are counted here.
 
-**Which plane it counts.** A multi-page output archive member would be counted at plane 0 (``smfish_frames`` reads the first
-page), and nothing here refuses it: the run writes one plane of LoG output per field, and rejecting a multi-page output is the
+**Which plane it counts.** A multi-page output archive member would be counted at plane 0 (``count`` reads plane 0 through
+``pipeline.zstack.read_plane(raw, 0)``), and nothing here refuses it: the run writes one plane of LoG output per field, and rejecting a multi-page output is the
 whole-volume rows' job (the tracker's Z-stack work), not this module's.
 
 Qt-free and ``ctx``-free; it runs wherever the plan is built (a worker, through ``_mask_projector.prepare``). Which

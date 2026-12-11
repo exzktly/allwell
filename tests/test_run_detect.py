@@ -366,3 +366,55 @@ def test_a_concatenated_plate_s_prefix_is_not_taken_for_the_channel_when_the_sam
     layout = run_detect.detect_layout(raw)
     assert layout.schema == "ignore:channel:well:fov:timepoint"
     assert {layout.nuclear_token, *layout.fluor_tokens, layout.phase_token} - {""} == {"PHASE", "GFP", "RFP"}
+
+
+# ── Z stacks (row P4): a stack input defaults to the max projection ──────────
+
+def _stack_plate(root: Path, depth: int, wells=("A01", "A02")) -> Path:
+    """``in/<well>.zip`` per well, members *depth* pages deep (1 = a plain 2-D image)."""
+    import io
+    import zipfile
+
+    import numpy as np
+    import tifffile
+
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, np.zeros((depth, 8, 8) if depth > 1 else (8, 8), np.uint16), photometric="minisblack")
+    (root / "in").mkdir(parents=True)
+    for well in wells:
+        with zipfile.ZipFile(root / "in" / f"{well}.zip", "w") as zf:
+            for ch in ("DAPI", "GFP"):
+                for fov in ("f01", "f02"):
+                    zf.writestr(f"Exp1_{ch}_{well}_{fov}_t01.tif", buf.getvalue())
+    return root
+
+
+def test_detection_defaults_a_stack_job_to_max(tmp_path):
+    spec, layout = resolve_detection(_spec(_stack_plate(tmp_path / "plate", 4)))
+    assert spec["opts"]["z_handling"] == "max"
+    assert layout.z_planes == 4
+    assert layout.summary().endswith("Z stacks of 4 planes, measured on the max projection.")
+
+
+def test_detection_keeps_a_job_s_own_z_handling(tmp_path):
+    spec, layout = resolve_detection(_spec(_stack_plate(tmp_path / "plate", 4), z_handling="mean"))
+    assert spec["opts"]["z_handling"] == "mean"
+    assert "max projection" not in layout.summary()
+
+
+def test_detection_leaves_a_flat_job_alone(tmp_path):
+    spec, layout = resolve_detection(_spec(_stack_plate(tmp_path / "plate", 1)))
+    assert "z_handling" not in spec["opts"]
+    assert layout.z_planes is None and "Z stacks" not in layout.summary()
+    assert "z_handling" not in layout.as_opts()
+
+
+def test_detection_does_not_default_a_plate_projected_at_import(tmp_path):
+    from util.acquisition_record import new_record, write_record
+
+    root = _stack_plate(tmp_path / "plate", 1)
+    record = new_record()
+    record.update(z_planes=11, z_import="max_projection")
+    write_record(root, record)
+    spec, layout = resolve_detection(_spec(root))
+    assert "z_handling" not in spec["opts"] and layout.z_planes is None

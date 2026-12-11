@@ -1,0 +1,166 @@
+"""The Analyze input scan detects Z stacks (row P4): the probe, its readout sentence and the real input field.
+
+The last tests build a real ``AnalyzeTab`` (not a ``ReviewApp``), so they stay in the fast lane.
+"""
+
+from __future__ import annotations
+
+import io
+import threading
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import tifffile
+
+from services.input_resolution_service import ZProbe, probe_z_stacks, z_probe_sentence
+from tests._analyze_tab import tab  # noqa: F401  (the fixture)
+from util.acquisition_record import new_record, write_record
+
+
+def _tif(depth: int) -> bytes:
+    """One TIFF member: *depth* pages (a stack), or a single 2-D page for depth 1."""
+    buf = io.BytesIO()
+    data = np.zeros((depth, 8, 8) if depth > 1 else (8, 8), dtype=np.uint16)
+    tifffile.imwrite(buf, data, photometric="minisblack")
+    return buf.getvalue()
+
+
+def _plate(root: Path, depths: dict[str, int], channels=("DAPI", "GFP")) -> Path:
+    """A plate folder holding ``in/<well>.zip`` per well, each member *depths[well]* pages deep."""
+    (root / "in").mkdir(parents=True)
+    for well, depth in depths.items():
+        with zipfile.ZipFile(root / "in" / f"{well}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+            for ch in channels:
+                for fov in ("f01", "f02"):
+                    zf.writestr(f"Exp1_{ch}_{well}_{fov}_t01.tif", _tif(depth))
+    return root
+
+
+def test_a_single_page_plate_reads_as_no_stacks(tmp_path):
+    probe = probe_z_stacks(_plate(tmp_path / "p", {"A01": 1, "A02": 1}))
+    assert (probe.planes, probe.sampled, probe.mixed) == (1, 2, False)
+    assert not probe.has_stacks
+    assert z_probe_sentence(probe) == ""
+
+
+def test_a_stack_plate_reports_its_planes(tmp_path):
+    root = _plate(tmp_path / "p", {"A01": 4, "A02": 4, "B01": 4, "B02": 4})
+    for given in (root, root / "in"):          # the dataset folder, or the in/ folder itself
+        probe = probe_z_stacks(given)
+        assert probe.planes == 4 and probe.has_stacks
+        assert probe.sampled == 3              # sample_wells defaults to three of the four
+        assert z_probe_sentence(probe) == "Z stacks: 4 planes"
+    assert probe_z_stacks(root, sample_wells=1).sampled == 1
+
+
+def test_junk_members_are_not_probed(tmp_path):
+    """The first zip entries are an AppleDouble sidecar, a .DS_Store and a directory: none stands for the plate."""
+    root = tmp_path / "p"
+    (root / "in").mkdir(parents=True)
+    with zipfile.ZipFile(root / "in" / "A01.zip", "w") as zf:
+        zf.writestr("__MACOSX/._Exp1_DAPI_A01_f01_t01.tif", b"\x00\x05\x16\x07 resource fork")
+        zf.writestr(".DS_Store", b"\x00\x00")
+        zf.writestr("A01/", b"")
+        zf.writestr("Exp1_DAPI_A01_f01_t01.tif", _tif(3))
+    probe = probe_z_stacks(root)
+    assert (probe.planes, probe.sampled) == (3, 1)
+
+
+def test_an_unreadable_member_is_skipped_not_counted_as_one_page(tmp_path):
+    root = _plate(tmp_path / "p", {"A02": 5})
+    with zipfile.ZipFile(root / "in" / "A01.zip", "w") as zf:
+        zf.writestr("Exp1_DAPI_A01_f01_t01.tif", b"not a tiff at all")
+    probe = probe_z_stacks(root)
+    assert (probe.planes, probe.sampled, probe.mixed) == (5, 1, False)
+
+
+def test_a_folder_with_no_well_archive_answers_no_stacks(tmp_path):
+    (tmp_path / "empty" / "in").mkdir(parents=True)
+    probe = probe_z_stacks(tmp_path / "empty")
+    assert (probe.planes, probe.sampled, probe.has_stacks) == (None, 0, False)
+    assert probe_z_stacks(tmp_path / "not_there").planes is None
+
+
+def test_the_acquisition_record_is_read_first(tmp_path):
+    """A record saying the stacks were projected at import wins over single-page members, and says so."""
+    root = _plate(tmp_path / "p", {"A01": 1, "A02": 1})
+    record = new_record()
+    record.update(z_planes=11, z_step_um=0.5, z_import="max_projection")
+    write_record(root, record)
+    probe = probe_z_stacks(root)
+    assert (probe.planes, probe.z_step_um, probe.z_import, probe.sampled) == (11, 0.5, "max_projection", 0)
+    assert not probe.has_stacks
+    assert z_probe_sentence(probe) == "Z stacks: max projection at import (11 planes)"
+
+
+def test_a_kept_record_supplies_the_z_step_and_the_members_the_depth(tmp_path):
+    root = _plate(tmp_path / "p", {"A01": 3})
+    record = new_record()
+    record.update(z_planes=3, z_step_um=0.5, z_import="kept")
+    write_record(root, record)
+    assert z_probe_sentence(probe_z_stacks(root)) == "Z stacks: 3 planes, 0.5 µm apart"
+
+
+def test_a_corrupt_record_does_not_stop_the_probe(tmp_path):
+    root = _plate(tmp_path / "p", {"A01": 3})
+    (root / "in" / "acquisition.json").write_text("{not json")
+    assert probe_z_stacks(root).planes == 3
+
+
+def test_mixed_depths_are_flagged(tmp_path):
+    probe = probe_z_stacks(_plate(tmp_path / "p", {"A01": 3, "A02": 5, "B01": 3}))
+    assert (probe.planes, probe.mixed) == (5, True)
+    assert z_probe_sentence(probe) == "Z stacks: 5 planes; wells differ in depth"
+
+
+def test_the_sentence_names_nothing_for_no_probe():
+    assert z_probe_sentence(None) == ""
+    assert z_probe_sentence(ZProbe(None, 0, False, None, None)) == ""
+
+
+# ── the real Analyze tab ─────────────────────────────────────────────────────
+
+def test_the_input_field_reports_stacks_and_probes_off_the_gui_thread(tab, tmp_path, qtbot, monkeypatch):  # noqa: F811
+    import pipeline.zstack as zstack
+
+    real = zstack.page_count
+    threads: list[threading.Thread] = []
+
+    def spy(source):
+        threads.append(threading.current_thread())
+        return real(source)
+
+    monkeypatch.setattr(zstack, "page_count", spy)
+    root = _plate(tmp_path / "plate", {"A01": 3, "A02": 3})
+    tab._input_edit.setText(str(root))
+    qtbot.waitUntil(lambda: "Z stacks: 3 planes" in tab._layout_lbl.text(), timeout=10000)
+    assert tab._z_probe.planes == 3
+    assert threads and all(t is not threading.main_thread() for t in threads)
+    assert "Using the selected folder" in tab._layout_lbl.text() or "using it as input" in tab._layout_lbl.text()
+
+
+def test_a_flat_plate_adds_no_sentence_and_a_stale_answer_is_dropped(tab, tmp_path, qtbot, monkeypatch):  # noqa: F811
+    stacks = _plate(tmp_path / "stacks", {"A01": 3})
+    flat = _plate(tmp_path / "flat", {"A01": 1})
+    gate = threading.Event()
+    import services.input_resolution_service as svc
+
+    real = svc.probe_z_stacks
+    import analyze.domain.input as inp
+
+    def slow(folder, **kw):
+        if "stacks" in str(folder):
+            gate.wait(10)           # the first folder's answer arrives after the user moved on
+        return real(folder, **kw)
+
+    monkeypatch.setattr(inp, "probe_z_stacks", slow)
+    tab._input_edit.setText(str(stacks))
+    qtbot.waitUntil(lambda: tab._z_probe_running.endswith("in") and "stacks" in tab._z_probe_running, timeout=10000)
+    tab._input_edit.setText(str(flat))     # the stacks probe is still in flight
+    gate.set()
+    qtbot.waitUntil(lambda: tab._z_probe is not None and tab._z_probe_folder.endswith("in") and
+                    "flat" in tab._z_probe_folder, timeout=10000)
+    assert tab._z_probe.planes == 1
+    assert "Z stacks" not in tab._layout_lbl.text()
+    assert "in" in tab._layout_lbl.text()          # still the plan's own readout, not blanked

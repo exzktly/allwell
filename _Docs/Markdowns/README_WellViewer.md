@@ -1023,6 +1023,12 @@ input resolves), a line in red if the folder cannot be used, and
 **Copy from a run…**.
 
 
+When the plate's wells hold Z stacks, the same line goes on to say so once the folder has been looked at (a moment
+after the rest, because opening the files takes a little time): `Z stacks: 11 planes, 0.5 µm apart`, or `Z stacks:
+max projection at import (11 planes)` for a dataset whose stacks were projected when it was converted. A plate
+whose wells differ in depth says so. A queued job that meets stacks when it runs measures the max projection unless
+it was given another handling.
+
 The input folder is resolved by
 [`services/input_resolution_service.py`](../../services/input_resolution_service.py).
 **Analyze reads one `<WELL>.zip` archive per well** (`A01.zip`, `B12.zip`, …).

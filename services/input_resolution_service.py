@@ -10,12 +10,14 @@ pipeline refuses on (``pipeline.input_layout.non_zip_input``).
 from __future__ import annotations
 
 import sys
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 from util.dir_scan import files_in
 from util.image_exts import is_run_input_member
-from util.well_token import canonical_well_label, is_well_archive
+from util.well_token import canonical_well_label, is_well_archive, well_archives
+from util.aw_safe import swallowed
 from pipeline.input_layout import PLANNER_MAX_FOLDERS, NonZipInput, ZIP_LOOSE_FOLDER_REMEDY, non_zip_input
 
 
@@ -169,6 +171,116 @@ class InputPlan:
     @property
     def runnable(self) -> bool:
         return self.action in RUNNABLE_ACTIONS
+
+
+@dataclass(frozen=True)
+class ZProbe:
+    """What a plate's well archives say about Z stacks, from a few sampled members.
+
+    *planes* is the deepest member found (1: the sampled members are single images, no stacks) and ``None``
+    when nothing could be read and the acquisition record says nothing either. *sampled* is how many members
+    were opened. *mixed* is set when the sampled members disagree about their depth. *z_step_um* and *z_import*
+    come from ``in/acquisition.json`` when it records them (``z_import`` is ``"kept"``, ``"max_projection"`` or
+    ``None``).
+    """
+
+    planes: int | None
+    sampled: int
+    mixed: bool
+    z_step_um: float | None
+    z_import: str | None
+
+    @property
+    def has_stacks(self) -> bool:
+        """Whether the plate's own members are stacks (an import projection leaves single images)."""
+        return self.z_import != "max_projection" and (self.planes or 0) > 1
+
+
+_NO_PROBE = ZProbe(None, 0, False, None, None)
+
+
+def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None]:
+    """``(z_planes, z_step_um, z_import)`` from the dataset's acquisition record; all ``None`` when absent or unreadable."""
+    from util.acquisition_record import read_record
+
+    dataset = input_dir.parent if input_dir.name.lower() == "in" else input_dir
+    try:
+        record = read_record(dataset)
+    except Exception:
+        swallowed("reading the acquisition record for the Z probe")
+        return None, None, None
+    if not record:
+        return None, None, None
+    planes, step, imported = record.get("z_planes"), record.get("z_step_um"), record.get("z_import")
+    return (planes if isinstance(planes, int) and not isinstance(planes, bool) and planes >= 1 else None,
+            float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0 else None,
+            imported if imported in ("kept", "max_projection") else None)
+
+
+def _archive_depth(archive: Path) -> int | None:
+    """The page count of *archive*'s first TIFF image member, or ``None`` when it has none or it cannot be read.
+
+    The member is chosen by :func:`util.image_exts.is_run_input_member`, the run's own question, so a
+    ``__MACOSX/`` sidecar, ``.DS_Store`` or directory entry never stands for the plate. Pages are counted
+    without decoding pixels (``pipeline.zstack.page_count``), which still reads most of a deflated member.
+    """
+    from pipeline.zstack import page_count
+
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            member = next((i for i in zf.infolist()
+                           if is_run_input_member(i.filename)
+                           and i.filename.lower().endswith((".tif", ".tiff"))), None)
+            if member is None:
+                return None
+            with zf.open(member) as handle:
+                return page_count(handle)
+    except Exception:
+        swallowed(f"counting the planes of the first member of {archive.name}")
+        return None
+
+
+def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
+    """Whether *input_dir*'s wells hold Z stacks, and how deep. Reads files: never call it on the GUI thread.
+
+    *input_dir* is the folder of well archives, or the dataset folder holding ``in/``. The acquisition record is
+    read first; unless it says the stacks were projected at import, the first image member of up to
+    *sample_wells* archives is opened. An unreadable member is skipped, never counted as one page, and a folder
+    with no well archive answers ``planes=None`` (no stacks) rather than raising.
+    """
+    input_dir = Path(input_dir)
+    try:
+        record_planes, step, imported = _record_z(input_dir)
+        sub = input_dir / "in"
+        archives = well_archives(input_dir) or (well_archives(sub) if sub.is_dir() else [])
+    except OSError:
+        swallowed("listing the well archives for the Z probe")
+        return _NO_PROBE
+    depths: list[int] = []
+    if imported != "max_projection":
+        for archive in archives[:max(0, sample_wells)]:
+            depth = _archive_depth(archive)
+            if depth is not None:
+                depths.append(depth)
+    planes = max(depths) if depths else record_planes
+    return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported)
+
+
+def z_probe_sentence(probe: ZProbe | None) -> str:
+    """The layout readout's Z sentence, or ``""`` when the plate has no stacks to report."""
+    if probe is None:
+        return ""
+    n = probe.planes
+    if probe.z_import == "max_projection":
+        return ("Z stacks: max projection at import" + (f" ({n} planes)" if n and n > 1 else ""))
+    if not n or n < 2:
+        return ""
+    text = f"Z stacks: {n} planes"
+    if probe.z_step_um:
+        text += f", {probe.z_step_um:g} µm apart"
+    if probe.mixed:
+        text += "; wells differ in depth"
+    return text
 
 
 def _unreadable_plan(folder: Path, exc: OSError) -> InputPlan:

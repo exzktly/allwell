@@ -28032,6 +28032,19 @@ same nuclei centres, with the kind (`nuclear` / `fluor` / `cytoplasm` / `phase`)
 picking disk radius and intensities, so cytoplasm and phase channels are
 registered with the nuclei the way a real acquisition is.
 
+Skips and cost. The module is marked `slow` (each test loads a segmentation
+model), so the fast lane never picks it up; run it on its own:
+`scripts/test.sh tests/test_segmentation_e2e.py -m ""`. The StarDist tests need
+TensorFlow + StarDist and the Cellpose tests need Torch + Cellpose *and* the
+model weights already cached under `~/.cellpose/models` (or
+`CELLPOSE_LOCAL_MODELS_PATH`) — Cellpose downloads them from cellpose.org on
+first use, which an offline or egress-restricted machine cannot do. Where any of
+that is missing the affected tests skip and `classical_threshold`, which needs
+nothing beyond scipy/skimage, still runs. Availability is probed with
+`importlib.util.find_spec`, never an import: TensorFlow and Torch cannot always
+share a process, and the pipeline keeps each run in its own subprocess precisely
+to avoid that.
+
 Z-stack tests take their files from two modules beside it, `tests/fixtures/zstack_stacks.py` and
 `tests/fixtures/zstack_plate.py`; neither imports `pipeline`, `review`, `analyze`, `datasets` or `services`
 (`tests/test_zstack_fixtures.py` checks the imports), so a fixture cannot agree with the application by
@@ -28054,24 +28067,11 @@ entry, `.DS_Store`, a `__MACOSX/._` sidecar, a text note); `per_plane_files` wri
 multi-channel, a Z stack and a time lapse at once. Four nuclei per field sit at known centres. DAPI is sharp at a
 focal plane that differs between the two fields of a well and moves by one plane between the two timepoints, and
 is blurred in proportion to the distance from it; GFP is a flat disc per nucleus of value `g * f(k)` with
-`f = (1, 3, 7, 4, 2)`, so each cell's mean is exact whatever the mask's edge and page 0, one chosen plane, the
+`f = (1, 3, 7, 4, 2)`, so each cell's mean is exact whatever the mask's edge (the disc is wider than any mask drawn from any plane or reduction, which a test checks with the classical segmenter) and page 0, one chosen plane, the
 maximum, the mean and the best focus give five different numbers; BF has three planes (ragged against the other
-two) and its own sharp plane. The answers are computed in the fixture with numpy from those values. They hold for
+two) and its own sharp plane. `g` is chosen so that most means are not whole numbers and a five-plane sum overflows uint16, so a mean cast to the integer dtype or accumulated in uint16 is rejected. The answers are computed in the fixture with numpy from those values and a measured mean is held to them at relative 1e-6 (`zstack_plate.close`). They hold for
 a run whose measured intensity is the raw one: `--background none --flatfield none --no_tophat_fluor
 --no_tophat_nir` (`zstack_plate.RUN_FLAGS`).
-
-Skips and cost. The module is marked `slow` (each test loads a segmentation
-model), so the fast lane never picks it up; run it on its own:
-`scripts/test.sh tests/test_segmentation_e2e.py -m ""`. The StarDist tests need
-TensorFlow + StarDist and the Cellpose tests need Torch + Cellpose *and* the
-model weights already cached under `~/.cellpose/models` (or
-`CELLPOSE_LOCAL_MODELS_PATH`) — Cellpose downloads them from cellpose.org on
-first use, which an offline or egress-restricted machine cannot do. Where any of
-that is missing the affected tests skip and `classical_threshold`, which needs
-nothing beyond scipy/skimage, still runs. Availability is probed with
-`importlib.util.find_spec`, never an import: TensorFlow and Torch cannot always
-share a process, and the pipeline keeps each run in its own subprocess precisely
-to avoid that.
 
 ### 10.6 Environment bootstrap for remote sessions
 

@@ -147,28 +147,78 @@ def plate(tmp_path_factory):
 
 
 def test_the_plate_answers_match_a_hand_table(plate):
-    """Hand arithmetic, not the fixture's own methods.  A01 f0 t0 has ``z0 = 3``, and nucleus *n* of the plate has
-    ``g = 5 * (40 + index)``; GFP across the planes is ``g * (1, 3, 7, 4, 2)``."""
+    """Hand arithmetic, not the fixture's own methods.  A01 f0 t0 has ``z0 = 3``, and nucleus *i* of the plate has
+    ``g = 4001 + 7 i``; GFP across the planes is ``g * (1, 3, 7, 4, 2)``."""
     a = plate.field("A01", 0, 0)
     assert (a.z0, a.best_focus_index) == (3, 3)
-    assert [n.g_cell for n in a.nuclei] == [200, 205, 210, 215]
+    assert [n.g_cell for n in a.nuclei] == [4001, 4008, 4015, 4022]
     assert [n.centre for n in a.nuclei] == [(24, 24), (24, 72), (72, 24), (72, 72)]
-    # nucleus 0, g = 200: page 0 -> 1g, plane 2 (index 1) -> 3g, max -> 7g, mean -> 3.4g, best focus f(3)=4 -> 4g
-    assert a.gfp_means("page0")[0] == 200
-    assert a.gfp_means("plane")[0] == 600
-    assert a.gfp_means("max")[0] == 1400
-    assert a.gfp_means("mean")[0] == 680
-    assert a.gfp_means("best_focus")[0] == 800
-    # nucleus 1, g = 205
-    assert [a.gfp_means(h)[1] for h in zstack_plate.HANDLINGS] == [205, 615, 1435, 697, 820]
-    assert a.gfp_means("plane", plane_index=4)[1] == 410
+    # nucleus 0, g = 4001: page 0 -> 1g, plane 2 (index 1) -> 3g, max -> 7g, mean -> 3.4g, best focus f(3)=4 -> 4g
+    assert a.gfp_means("page0")[0] == 4001
+    assert a.gfp_means("plane")[0] == 12003
+    assert a.gfp_means("max")[0] == 28007
+    assert a.gfp_means("mean")[0] == pytest.approx(13603.4, rel=1e-12)
+    assert a.gfp_means("best_focus")[0] == 16004
+    # nucleus 1, g = 4008
+    got = [a.gfp_means(h)[1] for h in zstack_plate.HANDLINGS]
+    assert got == pytest.approx([4008, 12024, 28056, 13627.2, 16032], rel=1e-12)
+    assert a.gfp_means("plane", plane_index=4)[1] == 8016
     # the last field of the plate: well B02 (index 1), field 1, timepoint 1 -> z0 = 3 + (1+1+1) % 2 = 4
     b = plate.field("B02", 1, 1)
     assert b.z0 == 4
-    assert [n.g_cell for n in b.nuclei] == [340, 345, 350, 355]
-    assert [b.gfp_means(h)[0] for h in zstack_plate.HANDLINGS] == [340, 1020, 2380, 1156, 680]
+    assert [n.g_cell for n in b.nuclei] == [4197, 4204, 4211, 4218]
+    got = [b.gfp_means(h)[0] for h in zstack_plate.HANDLINGS]
+    assert got == pytest.approx([4197, 12591, 29379, 14269.8, 8394], rel=1e-12)
     with pytest.raises(ValueError):
         a.gfp_means("planes")
+
+
+def _gfp_stack(plate, well, fov, tp):
+    with zipfile.ZipFile(plate.archive(well)) as zf:
+        return tifffile.imread(io.BytesIO(zf.read(plate.member_name("GFP", well, fov, tp))))
+
+
+def test_the_answers_reject_a_wrong_mean(plate):
+    """A mean cast back to the integer dtype, and a mean summed in a uint16 accumulator, are both wrong, and the
+    answers must be able to say so (the values are chosen so 17 g / 5 is rarely whole and 17 g overflows)."""
+    assert 7 * max(n.g_cell for f in plate.fields.values() for n in f.nuclei) <= 65535
+    assert 17 * min(n.g_cell for f in plate.fields.values() for n in f.nuclei) > 65535
+    for (well, fov, tp), field in plate.fields.items():
+        st = _gfp_stack(plate, well, fov, tp)
+        centres = [n.centre for n in field.nuclei]
+        right = [float(st.astype(np.float32).mean(axis=0)[c]) for c in centres]
+        cast = [float(st.mean(axis=0).astype(st.dtype)[c]) for c in centres]
+        wrapped = [float((st.sum(axis=0, dtype=np.uint16) / len(st))[c]) for c in centres]
+        expected = field.gfp_means("mean")
+        key = f"{well} f{fov} t{tp}"
+        assert zstack_plate.close(right, expected), key
+        assert any(not zstack_plate.close(c, e) for c, e in zip(cast, expected)), f"{key}: a cast mean passes"
+        assert any(not zstack_plate.close(c, e) for c, e in zip(wrapped, expected)), f"{key}: a wrapped mean passes"
+    assert not zstack_plate.close(13603.0, 13603.4) and zstack_plate.close(13603.4 * (1 + 1e-7), 13603.4)
+
+
+def test_the_gfp_disc_covers_every_mask(plate):
+    """The GFP value is flat only inside its disc, so a nuclear mask that reaches past ``GFP_RADIUS`` makes a cell's
+    mean inexact.  Segment the most blurred DAPI plane (page 0 of a ``z0 = 4`` field), the maximum and the mean with
+    the pipeline's classical segmenter and require every labelled pixel to lie within the disc of its nucleus."""
+    from process_microscopy import _segment_classical
+
+    yy, xx = np.mgrid[0:plate.size, 0:plate.size]
+    checked = 0
+    for (well, fov, tp), field in plate.fields.items():
+        with zipfile.ZipFile(plate.archive(well)) as zf:
+            dapi = tifffile.imread(io.BytesIO(zf.read(plate.member_name("DAPI", well, fov, tp))))
+        images = {"page0": dapi[0], "max": dapi.max(axis=0), "mean": dapi.mean(axis=0)}
+        for name, img in images.items():
+            lab = _segment_classical(img.astype(np.float32))
+            assert len(np.unique(lab[lab > 0])) == 4, (well, fov, tp, name)
+            dist = np.min([np.hypot(yy - cy, xx - cx) for cy, cx in (n.centre for n in field.nuclei)], axis=0)
+            reach = float(dist[lab > 0].max())
+            assert reach <= zstack_plate.GFP_RADIUS, (
+                f"{well} f{fov} t{tp} {name}: a mask reaches {reach:.1f} px, past the GFP disc of "
+                f"{zstack_plate.GFP_RADIUS} px")
+            checked += 1
+    assert checked == 3 * len(plate.fields)
 
 
 def test_the_plate_answers_differ_by_handling(plate):

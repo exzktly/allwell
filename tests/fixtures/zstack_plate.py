@@ -17,8 +17,13 @@ What each channel holds (96 px square by default):
   classical segmenter draws from any plane of the DAPI stack or any reduction of it (measured: at most 10.6 px
   from the centre, on the most blurred plane) — of value ``g_cell * f(k)`` with ``f = (1, 3, 7, 4, 2)``.
   Because the disc is flat and covers the mask, each cell's mean GFP is exact whatever the mask's edge: maximum
-  ``7 g``, mean ``3.4 g`` (``g`` is a multiple of 5, so every number is an integer), plane *j* ``f(j) g``, best
-  focus ``f(z0) g``, page 0 ``1 g``.  ``g_cell`` is different for every nucleus of the plate.
+  ``7 g``, mean ``3.4 g`` (not a whole number for most nuclei), plane *j* ``f(j) g``, best focus ``f(z0) g``,
+  page 0 ``1 g``.  ``g_cell`` is ``4001 + 7 i`` for nucleus *i* of the plate, different for every nucleus;
+  ``17 g`` exceeds 65535 while ``7 g`` fits uint16, so a mean cast back to the integer dtype and a mean summed
+  in a uint16 accumulator both give wrong numbers (``tests/test_zstack_fixtures.py`` checks that the answers
+  reject them).
+* **Tolerance.** A measured mean is held to the answer at relative ``1e-6`` (:data:`TOLERANCE_REL`, the
+  pipeline's float32 arithmetic): compare with :func:`close`.
 * **BF** (three planes, ragged against the other two) is phase-like: dark cells with a bright rim on a bright
   field, blurred away from its own sharp plane, which is *not* DAPI's ``z0`` (and for a three-plane stack could
   not be), so a phase channel taking its own best-focus plane (§8 Q9) has something to act on.
@@ -37,6 +42,9 @@ radius 100 on a 96 px image is not a no-op, which is why the flags are named).
 maximum, the mean and the best focus — are pairwise different, in every field.  The price of that is that with
 five planes and this ``f`` the only non-colliding ``z0`` are 3 and 4, so the best focus of one timepoint of every
 field is the last plane.
+
+This module's import guard (``tests/test_zstack_fixtures.py``) checks direct imports only: it cannot see an
+application module reached through ``tests.fixtures`` or ``util``.
 """
 
 from __future__ import annotations
@@ -58,6 +66,19 @@ RUN_FLAGS = ("--background", "none", "--flatfield", "none", "--no_tophat_fluor",
 PLANE_INDEX = 1
 #: The GFP profile across its five planes.
 GFP_PROFILE = (1, 3, 7, 4, 2)
+#: ``g_cell`` of nucleus number *i* of the plate is ``GFP_G0 + GFP_G_STEP * i``.  Chosen so that the plate can
+#: reject a wrong mean: most ``17 g / 5`` are not whole numbers (a mean cast back to the integer dtype is wrong),
+#: and ``17 g`` exceeds 65535 while ``7 g`` stays inside uint16 (a mean summed in a uint16 accumulator wraps).
+GFP_G0, GFP_G_STEP = 4001, 7
+#: Relative tolerance a measured mean is held to: the pipeline's float32 arithmetic.
+TOLERANCE_REL = 1e-6
+
+
+def close(measured, expected) -> bool:
+    """Whether *measured* equals *expected* within :data:`TOLERANCE_REL` (relative, no absolute slack).  Every
+    row that compares a run's per-cell GFP mean with :class:`PlateAnswers` goes through this."""
+    return bool(np.all(np.isclose(np.asarray(measured, dtype=np.float64),
+                                  np.asarray(expected, dtype=np.float64), rtol=TOLERANCE_REL, atol=0.0)))
 
 NUCLEUS_RADIUS = 6
 GFP_RADIUS = 12
@@ -90,7 +111,7 @@ def bf_focus(well_index: int, fov: int, timepoint: int, depth: int) -> int:
 @dataclass(frozen=True)
 class NucleusAnswer:
     centre: tuple[int, int]  # (y, x)
-    g_cell: int  # a multiple of 5, different for every nucleus of the plate
+    g_cell: int  # GFP_G0 + GFP_G_STEP * i, different for every nucleus of the plate
 
 
 @dataclass(frozen=True)
@@ -217,7 +238,7 @@ def render_plate(dest, *, wells=("A01", "B02"), fovs=2, timepoints=2, depths=Non
                 z0 = dapi_focus(wi, fov, tp)
                 bz = bf_focus(wi, fov, tp, depths["BF"])
                 index = ((wi * fovs + fov) * timepoints + tp) * len(centres)
-                nuclei = tuple(NucleusAnswer(c, 5 * (40 + index + n)) for n, c in enumerate(centres))
+                nuclei = tuple(NucleusAnswer(c, GFP_G0 + GFP_G_STEP * (index + n)) for n, c in enumerate(centres))
                 sigmas = tuple(_sigma(k, z0) for k in range(depths["DAPI"]))
                 fields[(well, fov, tp)] = FieldAnswer(well, fov, tp, z0, bz, nuclei, sigmas)
                 stem = f"_{well}_f{fov}_t{tp}.tif"

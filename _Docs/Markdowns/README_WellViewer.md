@@ -1833,7 +1833,7 @@ skip what is done".
     such a well when the input holds stacks, and says so before anything is written; on an input with no
     stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
     the app checks the earlier output on this computer before anything is uploaded. `--z_handling volume` and `planes`
-    are refused until they are built, and so is any handling together with tracking or nanowell arrays.
+    are refused until they are built, and so is any handling together with nanowell arrays. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection). Wells tracked before this was built are linked again once on the next tracked run.
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the

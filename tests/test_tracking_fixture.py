@@ -229,6 +229,7 @@ def test_the_record_says_what_made_the_tracks(tracked_dataset):
     assert record["provenance"] == {
         "mode": "greedy", "model": "fixture", "drift_correction": True, "weights_hash": "0" * 20,
         "trackastra_version": "0", "frame_interval_min": 30, "nuclear_token": "DAPI",
+        "z": {"handling": None, "plane_index": None, "range_index": None, "step_every": 1, "phase_plane": False},
     }
     assert record["parameters"]["filename_schema"] == SCHEMA
     assert record["parameters"]["filename_sep"] == SEPARATOR

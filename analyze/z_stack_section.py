@@ -276,7 +276,7 @@ class ZStackSection:
 
     def _z_validation_error(self, *, check_input: bool, for_run: bool = True) -> str | None:
         """What stops a run before it starts, or ``None``: a plane outside the stack, a range reversed, a stride that is
-        not a whole number, and a Z handling beside a mode that cannot read it yet."""
+        not a whole number, and a Z handling beside nanowell mode, which cannot read it yet."""
         from pipeline.cli_args import Z_NOT_YET_WITH
 
         state = self._form_state
@@ -300,7 +300,7 @@ class ZStackSection:
             stride = state.z_step_every.strip()
             if stride and (_whole_number(stride) is None or _whole_number(stride) < 1):
                 problems.append("Use every nth plane must be a whole number, 1 or more, or blank.")
-        if not problems and (state.nanowell_on or self._tracking_option_values().get("track")):
+        if not problems and state.nanowell_on:
             problems.append(Z_NOT_YET_WITH)
         return "\n".join(problems) or None
 

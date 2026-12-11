@@ -331,13 +331,13 @@ def test_a_reversed_range_and_a_bad_stride_are_problems(tab, qtbot, tmp_path):
     assert _problems(tab) == []
 
 
-def test_z_with_tracking_is_a_run_problem(tab, qtbot, tmp_path):
-    """Until the tracking and nanowell readers reduce a stack, the pipeline refuses both together."""
+def test_z_with_tracking_is_not_a_run_problem(tab, qtbot, tmp_path):
+    """The tracking step reads a stack as the run reduced it, so Track cells beside a Z handling is a valid run."""
     _land(tab, qtbot, tmp_path)
     add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
     tab._track_on_cb.setChecked(True)
-    assert _problems(tab) == [Z_NOT_YET_WITH]
+    assert _problems(tab) == []
     tab._track_on_cb.setChecked(False)
     assert _problems(tab) == []
 
@@ -463,6 +463,6 @@ def test_a_dataset_that_kept_only_some_planes_says_what_the_numbers_count(tab, q
 def test_z_with_nanowell_mode_is_a_run_problem(tab, qtbot, tmp_path):
     _land(tab, qtbot, tmp_path)
     tab._form_binder.write("analyze.nanowell_on", True)
-    assert _problems(tab) == [Z_NOT_YET_WITH]
+    assert _problems(tab) == ["Z handling is not yet available with nanowell runs."] == [Z_NOT_YET_WITH]
     tab._form_binder.write("analyze.nanowell_on", False)
     assert _problems(tab) == []

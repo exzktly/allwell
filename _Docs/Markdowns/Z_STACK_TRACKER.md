@@ -11701,6 +11701,15 @@ setting.
 
 These are adopted as written unless §10.1 is amended to say otherwise; a worker uses them exactly. Where two sections proposed different names for one thing, §10.16 says which is used.
 
+#### Names adopted while implementing stage 1
+
+- `nd2_import_compute.resolved_params(params, layout)` (I2), and the same name in `czi_import_compute` (taking the `CziSet`) and `ome_import_compute` (I3, I4): the one place a converter resolves an unset Z choice, used by both the page and the run.
+- `ome_import_compute.z_planes_phrase(layout)` (I4): the readout's " · 11 Z-planes" / " · 3 to 5 Z-planes" fragment, which I10c extends.
+- `OmeLayout.z_depths()` (I4): the shallowest and deepest depth among a file's positions.
+- `CziLayout.z_planes_by_channel`, `CziLayout.short_stacks`, `czi_read.z_description`, `czi_explode.short_stack_summary` (I3).
+- `review.data.zip_members.ZReadError(ValueError)` (R1): a Z read the member cannot meet; reaches `frame_load`'s `decode_errors`.
+- `pipeline.tiff_codecs.MissingCodecError(message, *, codec, name)` (E0).
+
 #### Sections H and S, and M1, M3, M5
 
 - `pipeline.io.colour_or_stack(arr, axes=None) -> tuple[str, np.ndarray]` (H1), moved by S1 to

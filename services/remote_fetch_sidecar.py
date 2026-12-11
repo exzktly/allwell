@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 from pipeline.sidecar import read_user_blocks, restore_user_blocks
 from pipeline.tracking_launch import carry_tracking_block_into, read_tracking_block
-from pipeline.zstack_record import merge_fetched_z_block, read_z_block
+from pipeline.zstack_record import merge_fetched_cell_gating, merge_fetched_z_block, read_prior_z_block
 
 __all__ = ["PriorBlocks", "read_prior_blocks", "restore_prior_blocks"]
 
@@ -29,12 +29,13 @@ class PriorBlocks(NamedTuple):
     tracking: dict | None
     #: The ``z`` block, whose ``page0_wells`` names wells the host's run cannot know about (``{"handling": None}``
     #: when there was none).
-    z: dict = {"handling": None}
+    z: dict = {"handling": None}      # read_prior_z_block's: also its ``z_previous`` and ``no_z_block`` marker
 
 
 def read_prior_blocks(info_path: Path) -> PriorBlocks:
     """Read the blocks of the local sidecar, before the fetch replaces it."""
-    return PriorBlocks(read_user_blocks(info_path), read_tracking_block(info_path), read_z_block(info_path))
+    return PriorBlocks(read_user_blocks(info_path), read_tracking_block(info_path),
+                       read_prior_z_block(info_path))
 
 
 def restore_prior_blocks(info_path: Path, prior: PriorBlocks, local_output_dir: Path,
@@ -46,6 +47,9 @@ def restore_prior_blocks(info_path: Path, prior: PriorBlocks, local_output_dir: 
     """
     if merge_fetched_z_block(info_path, prior.z, measured_wells=measured_wells):
         log_fn("[remote] kept the wells of the local pipeline_info z block that this run did not measure.\n")
+    if merge_fetched_cell_gating(info_path, prior.user.get("cell_gating"), prior.z):
+        log_fn("[remote] kept the local cell_gating: your thresholds and gates stand, and the host's estimates replaced "
+               "only automatic values.\n")
     restored = restore_user_blocks(info_path, prior.user)
     if restored:
         log_fn(f"[remote] restored local pipeline_info block(s) the fetched "

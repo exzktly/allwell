@@ -1324,6 +1324,9 @@ to have been measured on plane 1 when the input holds stacks. What happens to ea
   dataset Review already has open does not reload it by itself.
 - **Colour ranges** saved with heat-map layouts are display settings, and nothing is said about them.
 
+These rules hold for a run on a remote computer too: when its results are fetched, your thresholds, drawn gates and the
+earlier setting are kept, and only automatic values measured on another setting are replaced by the host's estimates.
+
 ### 4. Segmentation
 
 The **Method**, with a one-line note under it saying when to use it (it turns

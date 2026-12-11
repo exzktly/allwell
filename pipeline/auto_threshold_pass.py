@@ -28,15 +28,8 @@ from pipeline.auto_threshold import estimate_thresholds_from_outputs, no_thresho
 from pipeline.threshold_optimize import estimate_thresholds_from_controls
 from pipeline.zstack import ZSpec
 from pipeline.zstack_record import (
-    AUTO_THRESHOLD_KEY, Z_KEYS, is_auto_value, setting_words, z_setting)
+    AUTO_THRESHOLD_KEY, Z_KEYS, estimated_on, is_auto_value, merge_threshold_estimates, setting_words, z_setting)
 from util.json_write import write_json_atomic
-
-
-def _estimated_on(record: dict) -> dict:
-    """The Z setting an automatic value's record says it was estimated on (a record written with only a ``z_handling`` names
-    only the handling)."""
-    return z_setting(block=record["z_setting"]) if isinstance(record.get("z_setting"), dict) \
-        else z_setting(opts={"z_handling": record.get("z_handling")})
 
 
 def _sidecar_path(output_dir: Path) -> Path | None:
@@ -82,35 +75,21 @@ def _apply_thresholds_to_pipeline_info(
         return {}
 
     cell_gating = dict(existing.get("cell_gating") or {})
-    tfo = dict(cell_gating.get("thresh_frac_on") or {})
     auto = {ch: dict(rec) for ch, rec in (cell_gating.get(AUTO_THRESHOLD_KEY) or {}).items() if isinstance(rec, dict)}
+    tfo = cell_gating.get("thresh_frac_on") or {}
     now = z_setting(opts=z_options if z_options is not None else {"z_handling": z_handling})
-    written: dict[str, float] = {}
-    replaced: list[str] = []
-    recorded = False
-    for ch, thr in thresholds.items():
-        if ch in tfo:
-            record = auto.get(ch)
-            if not is_auto_value(tfo[ch], record) or _estimated_on(record) == now:
-                continue                # the user's value, or this pass's own on the same setting
-            replaced.append(f"{ch.upper()} (estimated on {setting_words(_estimated_on(record))})")
-        unchanged = ch in tfo and float(tfo[ch]) == float(thr)
-        tfo[ch] = float(thr)
-        auto[ch] = {"value": float(thr), "z_setting": now}
-        recorded = True
-        if not unchanged:
-            written[ch] = float(thr)
+    cell_gating, written, replaced, recorded = merge_threshold_estimates(
+        cell_gating, {ch: (thr, now) for ch, thr in thresholds.items()})
     if replaced:
-        log.info("Auto-threshold: estimated again on %s for %s.", setting_words(now), ", ".join(replaced))
+        log.info("Auto-threshold: estimated again on %s for %s.", setting_words(now),
+                 ", ".join(f"{ch.upper()} (estimated on {setting_words(was)})" for ch, was in replaced))
     for ch, record in auto.items():
         if (ch not in thresholds and ch in tfo and is_auto_value(tfo[ch], record)
-                and _estimated_on(record) != now):
+                and estimated_on(record) != now):
             log.warning("Auto-threshold: %s keeps the value estimated on %s, because no new estimate was made on %s.",
-                        ch.upper(), setting_words(_estimated_on(record)), setting_words(now))
+                        ch.upper(), setting_words(estimated_on(record)), setting_words(now))
     if not recorded:
         return {}
-    cell_gating[AUTO_THRESHOLD_KEY] = auto
-    cell_gating["thresh_frac_on"] = tfo
     existing["cell_gating"] = cell_gating
     try:
         write_json_atomic(info_path, existing)

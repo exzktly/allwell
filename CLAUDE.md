@@ -806,12 +806,14 @@ prose, written for someone who has not read this conversation. Rewrite the
 affected section rather than appending "EDIT:" notes; the body is a description,
 not a log.
 
-**When a usage limit stops the work, schedule the restart yourself.** If the session reaches its quota,
-arm a `send_later` check-in for the next available opportunity and resume from there. Quotas reset in
-five-hour blocks, so that is the start of the next block, or the reset time the limit message names when it
-names one. The check-in's message says what was in flight (rows, agents, branches, the tracker), so the work
-carries on from the tracker rather than from memory. It needs no permission, under the same standing grant
-as the check-ins below. A time the user gives for a particular restart takes precedence for that restart.
+**Arm the usage-limit restart first, because it cannot be armed afterwards.** Once the session reaches its
+quota it can make no further calls, so a restart scheduled "when the limit hits" is never scheduled. Instead,
+the first thing a session does on long work is arm a `send_later` restart for five hours ahead, when the
+next quota block begins, and keep one armed for as long as the work goes on: when it fires while the session
+is still working, re-arm the next one five hours ahead, and when the work ends, delete it. Its message says
+what was in flight (rows, agents, branches, the tracker), so a session woken after a limit carries on from
+the tracker rather than from memory. It needs no permission, under the same standing grant as the check-ins
+below. A time the user gives for a particular restart replaces it for that restart.
 
 **Scheduling your own check-ins is pre-authorized.** `send_later` (and the
 equivalent self-wakeup tools) needs no permission — standing grant, never ask.

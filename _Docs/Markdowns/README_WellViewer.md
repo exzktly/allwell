@@ -9028,6 +9028,11 @@ channel for every well).
   a Well Label, or the variables it holds), with the same
   which-cell / in-image-corner / color / background-box controls as the scale bar —
   handy for a single-panel figure where the axis strips don't apply.
+  On a dataset measured from Z stacks the label ends with a **Z token** saying which image the
+  picture is: `Z:max` or `Z:mean` for a projection, `Z:6/11` for plane 6 of 11, `Z:focus 4/11` for a
+  best-focus field whose sharpest plane was 4 of 11. The token is present when the picture is the
+  measured image too, so a label with no token only ever means "no stack". The same label is
+  burned into exported figures and movies and written into the PowerPoint text boxes.
 - **Dragging a display range** — between each LUT row's **min** and **max** sits a slider whose track spans
   that channel's data in the last Generate. Drag either end and the numbers follow; let go and the table is
   marked *edited — press Generate*, the same as typing a number. Type into a field for an exact value. Before the

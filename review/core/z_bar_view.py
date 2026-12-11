@@ -42,7 +42,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from pipeline.zstack import plane_number
-from review.domain.z_view import ZView
+from review.domain.z_view import ZView, chip_text
 from ui import text_roles, theme
 from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
@@ -67,6 +67,19 @@ ONE_PLANE = "This field has one plane."
 NEEDS_IN_FOLDER = "Planes need the dataset's in/ folder."
 #: Why the slider is greyed, in the tooltip of the slider and nowhere else.
 SLIDER_GREYED_TIP = "Showing {show}. Step with \u2039 \u203a (keys , and .) to pick a plane."
+
+
+def update_chip(chip, ctx, field_record: dict | None, *, stage: str | None = None, well: str | None = None) -> None:
+    """Say on *chip* what the viewer shows against what the run measured, and hide it when there is nothing to say.
+
+    The words are :func:`review.domain.z_view.chip_text` for the shared view (``ctx.state.image_view.z_view``), the
+    dataset's ``z`` block and the shown field's quality record *field_record* (``None`` when the run recorded none).
+    *stage* is the Stage's name when the viewer is not on its default (``Raw``). A dataset with no Z handling has no
+    chip, so a 2-D dataset draws nothing."""
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    text = chip_text(ctx.state.image_view.z_view, z_block=info.get("z"), field_record=field_record, stage=stage, well=well)
+    chip.setText(text)
+    chip.setVisible(bool(text))
 
 
 class ZBar(QWidget):

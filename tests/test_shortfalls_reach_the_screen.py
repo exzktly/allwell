@@ -36,6 +36,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from review.data.zip_members import ScanResult
+from review.domain.z_view import ZView
 
 
 # ── a status label that records what it was told ─────────────────────────────
@@ -82,7 +83,7 @@ def _render_ctx(*, fluor=None, binary=False):
             base_pil=None, last_fluor_arr=None, include_edit_mode=False,
             crop_edit_mode=False, preserve_view_on_refresh=False,
         ),
-        image_view=SimpleNamespace(lut_by_channel={}),
+        image_view=SimpleNamespace(lut_by_channel={}, z_view=ZView.MEASURED),
         channel=SimpleNamespace(
             active_image_channel="gfp", active_val_col="gfp_mean_intensity",
             active_channel="gfp", fluor_channels=["gfp"],

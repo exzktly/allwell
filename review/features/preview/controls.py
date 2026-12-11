@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from review.core.lazy import lazy as _lazy
+from review.domain.z_view import BINARY_LOOK_ONLY, STAGE_LOOK_ONLY_TIP, STAGE_NAMES, is_look_only
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -27,7 +28,7 @@ review_image_set_color = _lazy(_RI_RENDER, "review_image_set_color")
 reset_review_image_colors = _lazy(_RI_RENDER, "reset_review_image_colors")
 
 #: ``image_source`` value → what the Stage control and its row read.
-STAGES = {"raw": "Raw", "flatfield": "Flat-field", "corrected": "Corrected"}
+STAGES = dict(STAGE_NAMES)
 
 STAGE_TIP = (
     "Image stage shown:\n"
@@ -146,17 +147,37 @@ COLORS: tuple[ControlSpec, ...] = tuple(
 RESET_COLORS = ControlSpec(id="reset_colors", kind=k.ACTION, label="Reset colors", place=k.appearance("Colors"),
                            button=k.DEFAULT, on_press=lambda s: s.reset_colors())
 
+def _look_only(store) -> bool:
+    """Whether the shown Z view is a plane or a projection rather than the measured image."""
+    return is_look_only(store.ctx.state.image_view.z_view)
+
+
+def stage_options(store) -> list[Option]:
+    """The Stage's entries: while the view is a plane or a projection only Raw can be chosen, and Flat-field and Corrected
+    stay in the list, greyed, with the reason (§6.4 rule 4: nothing is hidden)."""
+    look_only = _look_only(store)
+    return [Option(key, label, enabled=not (look_only and key != "raw"),
+                   tip=STAGE_LOOK_ONLY_TIP if look_only and key != "raw" else "")
+            for key, label in STAGES.items()]
+
+
+def binary_disabled(store) -> str | None:
+    """Why the binary render cannot be switched on now, or ``None``."""
+    return BINARY_LOOK_ONLY if _look_only(store) else None
+
+
 SPECS: tuple[ControlSpec, ...] = (
     # Which image is shown — like the Channel, FOV and Timepoint beside it — not how it is drawn, so it is a Data page
     # (``Stage: Corrected ›``). The page is titled for it, so the control carries no caption of its own.
     ControlSpec(id="stage", kind=k.SEGMENTED, label="Stage", place=k.data("Stage"), bind="review_image.image_source",
-                options=tuple(Option(key, label) for key, label in STAGES.items()), tooltip=STAGE_TIP,
+                options=stage_options, tooltip=STAGE_TIP,
                 label_hidden="the page is titled Stage"),
     # Three settings of the picture, each acting at once: switches named for what is true when on.
     ControlSpec(id="outline", kind=k.SWITCH, label="Show outlines", place=k.appearance("Overlays"),
                 bind="review_image.show_outline"),
     ControlSpec(id="binary", kind=k.SWITCH, label="Show as a binary mask", place=k.appearance("Overlays"),
-                bind="review_image.binary_mask", tooltip=BINARY_TIP),
+                bind="review_image.binary_mask", tooltip=BINARY_TIP,
+                disabled=binary_disabled),
     # "Why was this cell removed" — the one surface in the app that answers it.
     ControlSpec(id="layers", kind=k.SWITCH, label="Show why cells were removed", place=k.appearance("Overlays"),
                 bind="review_image.show_exclusion_layers", tooltip=LAYERS_TIP),

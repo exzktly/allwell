@@ -174,3 +174,130 @@ def tiles_note(z_block: dict | None) -> str:
     if page0:
         text += f"; {page0} {'well' if page0 == 1 else 'wells'} on plane 1 (earlier version)"
     return text + "."
+
+
+#: The image stages of the Segmentation page, by the value ``ReviewImageState.image_source`` holds. The Stage control's
+#: options and the chip's ``Raw ·`` prefix both read it, so the two cannot name a stage differently.
+STAGE_NAMES = {"raw": "Raw", "flatfield": "Flat-field", "corrected": "Corrected"}
+#: The stage that needs no mention on the chip: the saved final image a run measured.
+DEFAULT_STAGE = "corrected"
+#: Why Flat-field and Corrected cannot be chosen while a viewer shows anything but the measured image (§6.4 rule 4).
+STAGE_LOOK_ONLY_TIP = "Corrected images exist only as measured."
+#: Why a control that acts on the measured image is greyed while the view is a plane or a projection (§6.4 rule 3).
+EDIT_LOOK_ONLY = "Switch Show to As measured to edit."
+BINARY_LOOK_ONLY = "Switch Show to As measured to use the binary mask."
+THRESHOLD_LOOK_ONLY = "Switch Show to As measured to set the threshold."
+
+
+def is_look_only(view: ZView) -> bool:
+    """Whether *view* is something other than the image the run measured: a plane, or a maximum or a mean, which the
+    outlines, the cell values and the editing tools do not belong to (§6.4 rule 3)."""
+    return view.kind != "measured"
+
+
+def _number(index) -> int:
+    return int(index) + 1
+
+
+def _block_facts(block: dict | None, well: str | None) -> tuple[str | None, int | None, bool]:
+    """``(handling, planes_total, kept_from_page0)`` of a dataset's ``z`` block for one well."""
+    block = block or {}
+    total = block.get("planes_total")
+    page0 = bool(well is not None and well in (block.get("page0_wells") or []))
+    return block.get("handling"), (int(total) if total else None), page0
+
+
+def _of(total: int | None) -> str:
+    return f" of {total}" if total else ""
+
+
+def _measured_as(handling: str | None, block: dict, record: dict | None, total: int | None, page0: bool) -> str:
+    """What the run measured, as the tail of ``As measured · …``: ``max of 11 planes``, ``best-focus plane 4 of 11``,
+    ``plane 6 of 11`` (a ``plane`` run, and a well kept from an earlier version, which was measured on plane 1)."""
+    if page0:
+        return f"plane 1{_of(total)}"
+    if handling == "volume":
+        raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+    if handling in ("max", "mean"):
+        return _subset_text(handling, block.get("plane_indices"), total)
+    if handling == "best_focus":
+        index = (record or {}).get(FOCUS_PLANE_KEY)
+        return "best-focus plane not recorded" if index is None else f"best-focus plane {_number(index)}{_of(total)}"
+    index = block.get("plane_index")
+    return f"plane {_number(index)}{_of(total)}" if index is not None else "one plane"
+
+
+def _measured_on(handling: str | None, block: dict, record: dict | None, page0: bool) -> str:
+    """The tail of ``… · measured on …``: ``max projection``, ``mean projection``, ``best-focus plane 4``, ``plane 6``."""
+    if page0:
+        return "plane 1"
+    if handling == "volume":
+        raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+    if handling in ("max", "mean"):
+        return f"{handling} projection"
+    if handling == "best_focus":
+        index = (record or {}).get(FOCUS_PLANE_KEY)
+        return "best-focus plane" if index is None else f"best-focus plane {_number(index)}"
+    index = block.get("plane_index")
+    return f"plane {_number(index)}" if index is not None else "one plane"
+
+
+def _shown(view: ZView, total: int | None) -> str:
+    """What a display view shows, as the head of the chip: ``Plane 6 of 11``, ``Max of 11 planes``, ``Mean of 11 planes``."""
+    if view.kind == "plane":
+        return f"Plane {_number(view.plane_index)}{_of(total)}"
+    word = "Max" if view.kind == "max" else "Mean"
+    return f"{word} of {total} planes" if total else f"{word} projection"
+
+
+def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, stage: str | None = None,
+              well: str | None = None) -> str:
+    """The words of the chip on a viewer's image: what is shown, and what the run measured (§6.3, §6.4 rule 2).
+
+    ``As measured · max of 11 planes``, ``As measured · best-focus plane 4 of 11``, ``As measured · plane 6 of 11``;
+    for a plane or a projection the user chose, ``Plane 6 of 11 · measured on max projection`` and ``Mean of 11 planes ·
+    measured on max projection``. *stage* is the Stage's name when it is not the default (``Raw``); it leads the chip
+    (``Raw · plane 6 of 11 · measured on max projection``). A dataset with no Z handling (2-D, or from before the
+    work) has no chip: ``""``. *well* names a well the run kept from an earlier version, which was measured on plane 1
+    (``page0_wells``). Plane numbers are 1-based, as a person reads them.
+
+    Raises ``NotImplementedError`` for a whole-volume run, as :func:`resolve` does: its Show has three values.
+    """
+    handling, total, page0 = _block_facts(z_block, well)
+    block = z_block or {}
+    if handling is None and not page0:
+        return ""
+    if is_look_only(view):
+        text = f"{_shown(view, total)} \u00b7 measured on {_measured_on(handling, block, field_record, page0)}"
+    else:
+        text = f"As measured \u00b7 {_measured_as(handling, block, field_record, total, page0)}"
+    if stage:
+        text = f"{stage} \u00b7 {text[0].lower()}{text[1:]}"
+    return text
+
+
+def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None) -> str:
+    """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11`` (§6.4 rule 5).
+
+    Under *As measured* it is the run's handling (``Z:focus 4/11`` for a best-focus run, the plane that field was
+    measured on); under a plane or a projection it is that view. ``""`` for a dataset with no Z handling, so an unmarked
+    image only ever means no stack. Raises ``NotImplementedError`` for a whole-volume run."""
+    handling, total, page0 = _block_facts(z_block, well)
+    if handling is None and not page0:
+        return ""
+    block = z_block or {}
+    if view.kind == "plane":
+        return f"Z:{_number(view.plane_index)}{'/' + str(total) if total else ''}"
+    if view.kind in ("max", "mean"):
+        return f"Z:{view.kind}"
+    if page0:
+        return f"Z:1{'/' + str(total) if total else ''}"
+    if handling == "volume":
+        raise NotImplementedError("Review does not yet label a whole-volume run's frame (the V rows of the Z-stack tracker).")
+    if handling in ("max", "mean"):
+        return f"Z:{handling}"
+    if handling == "best_focus":
+        index = (field_record or {}).get(FOCUS_PLANE_KEY)
+        return "Z:focus" if index is None else f"Z:focus {_number(index)}{'/' + str(total) if total else ''}"
+    index = block.get("plane_index")
+    return "Z:plane" if index is None else f"Z:{_number(index)}{'/' + str(total) if total else ''}"

@@ -2170,6 +2170,8 @@ same one the pipeline uses when the form leaves it empty.
 
 #### H7 — Every input and output image reader goes through one function, held by a roster guard
 
+**From E0's review.** These decode sites call tifffile without E0's codec wrapper and would raise tifffile's bare `ValueError` on an LZW file with no codec: `pipeline/zstack_measure.py` (two reads), `pipeline/nanowell_tiles.py`, `pipeline/tracking.py`, `pipeline/ome_explode.py`. H7 routes the first three through the shared reader; whichever row touches `ome_explode.py` next wraps its read.
+
 **Depends on:** H1, H4 and S1. The tracker lists H1 only; but the function every site is to call is
 `pipeline.zstack.read_plane`, which §10.1 rules and S1 creates, so H7 cannot land before S1 (contradiction
 recorded at the end). H4 lands first because it edits the same lines of `pipeline/auto_threshold.py`.

@@ -445,10 +445,12 @@ def _blank_is_carried(opts) -> bool:
         return False
 
 
-def _digest(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outside_method: bool = False,
-            as_spelled: bool = False) -> str:
-    """The digest of *keys* in *opts*; with *as_spelled*, the :data:`_CANONICAL` options as typed, which is how the
-    build that introduced them recorded them (:func:`legacy_settings_digests` accepts that digest too)."""
+def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outside_method: bool = False,
+             as_spelled: bool = False) -> dict[str, str]:
+    """What *keys* contribute from *opts*, each as the text that is hashed: the one place the normalisation lives, so
+    :func:`_digest` (which hashes it) and :func:`settings_difference` (which compares it) cannot come to disagree.
+    With *as_spelled*, the :data:`_CANONICAL` options as typed, which is how the build that introduced them recorded
+    them (:func:`legacy_settings_digests` accepts that digest too)."""
     payload = {}
     try:
         nanowell = bool(opts["nanowell_format"])
@@ -480,10 +482,32 @@ def _digest(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outsi
             payload[key] = json.dumps(value, sort_keys=True, default=str)
         except (TypeError, ValueError):
             payload[key] = repr(value)
+    return payload
+
+
+def _digest(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outside_method: bool = False,
+            as_spelled: bool = False) -> str:
+    """The digest of *keys* in *opts* (:func:`_payload`, hashed)."""
+    payload = _payload(opts, keys, skip_nanowell_outside_mode=skip_nanowell_outside_mode,
+                       skip_cellpose_outside_method=skip_cellpose_outside_method, as_spelled=as_spelled)
     if not payload:
         return ""
     blob = "|".join(f"{k}={payload[k]}" for k in sorted(payload))
     return hashlib.blake2b(blob.encode(), digest_size=8).hexdigest()
+
+
+def settings_difference(recorded_opts, current_opts) -> list[str]:
+    """The :data:`KEYED_ON` keys whose contribution differs between two configurations, sorted.
+
+    Exactly what :func:`settings_digest` hashes, so ``settings_difference(a, b) == []`` exactly when
+    ``settings_digest(a) == settings_digest(b)``: the same skips (a nanowell option outside nanowell mode, a Cellpose
+    option outside a Cellpose method), the same normalisation. A key present in one and absent from the other counts.
+    """
+    def payload(opts):
+        return _payload(opts, KEYED_ON, skip_nanowell_outside_mode=True, skip_cellpose_outside_method=True)
+
+    before, after = payload(recorded_opts), payload(current_opts)
+    return sorted(k for k in before.keys() | after.keys() if before.get(k) != after.get(k))
 
 
 def settings_match(recorded: str, current: str) -> bool:

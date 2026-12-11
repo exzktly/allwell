@@ -361,7 +361,8 @@ class RunDashboard(PlateProgress):
 
         Driven by the pipeline's own per-well markers (``PARTIAL``, ``NOT
         ATTEMPTED``, a storage failure, "no records produced", "no image groups
-        found", a nanowell well's "N without rows"), every one of which arrives
+        found", a nanowell well's "N without rows", a well whose Z stacks were
+        read at plane 1 only), every one of which arrives
         *before* the well's "— done.". That line still fires, because the well
         wrote a CSV and an out.zip from what it had, and on its own it painted
         the well exactly like a whole one. From here the well carries the

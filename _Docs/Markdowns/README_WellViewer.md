@@ -1751,7 +1751,12 @@ skip what is done".
     the wells that need it. With this chosen, each well's already-recorded pairs
     are read from the output folder and only the missing ones are processed,
     then merged into the existing CSV and archive. Wells with no output at all
-    process in full; complete wells are left untouched. Datasets → *Validate &
+    process in full; complete wells are left untouched. A well measured with
+    other settings than this run's is refused, never added to: the run stops before
+    it writes anything, says what differs when the folder records it, and points at **Force these wells**
+    (to measure that well again in full) or **Redo it**. The same holds on a remote
+    host, including a run the app made incremental itself by downloading wells an
+    earlier attempt finished there. Datasets → *Validate &
     Repair* → **Complete this run in Analyze** chooses this for you.
     A field that was analysed and held no cells counts as recorded — it is not
     processed again, and it does not make its well incomplete — while a field
@@ -2638,7 +2643,9 @@ recently. The log line for a folder the automatic clean-up kept says the same.
   running. The log streams the pipeline's stdout/stderr live.
 - A well whose images hold several Z-planes, run with no Z handling, is measured on plane 1 of each image. The
   log warns once per well, in the warning colour: `Well C01: 2 images hold 3 Z-planes each; this run measured
-  plane 1 of each and ignored the rest.` (`hold 3 to 5 Z-planes each` when the counts differ). Home ▸ Pipeline
+  plane 1 of each and ignored the rest.` (`hold 3 to 5 Z-planes each` when the counts differ). The plate map
+  marks such a well partial (`!`), and its hover text says it was measured on plane 1 of its Z stacks and the
+  other planes were ignored. Home ▸ Pipeline
   Info lists those wells under **Measured on** once the run is loaded.
 - The **plate map** above the log colors each well by the stage it has reached.
   The colors are warm grey (pending), gold (uploaded, remote runs only), plum

@@ -9,10 +9,13 @@ archive per well. This module is the bridge, and it is the CZI half of the pair
 per-well atomic archives, same resume rule, all of it shared through
 :mod:`pipeline.explode_common`.
 
-**Z is collapsed by maximum-intensity projection**, per (scene, tile, T, C) —
-the standard reduction for fluorescence quantification, and the same one the
-OME exploder applies, so a plate converted from either source is measuring the
-same thing.
+**Z is kept by default**: each (scene, tile, T, C) is written as one multi-page member
+holding every plane that coordinate has, in the file's own order, with the original plane
+indices in its metadata. A coordinate with a single plane (a brightfield beside a
+fluorescent stack) is written 2-D, and one holding fewer planes than its own channel does
+elsewhere is written as it is and counted (``ExplodeResult.z_short``), never padded.
+``z_import="max_projection"`` collapses each by maximum-intensity projection instead —
+the reduction the OME exploder applies — and writes the bytes it always did.
 
 **Where the wells come from is the one real difference from the OME importer.**
 A packed OME-TIFF records stage coordinates and leaves the plate layout to be
@@ -40,7 +43,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from pipeline.czi_read import CziReader, CziReadError
+from pipeline.czi_read import CziReader, CziReadError, z_description
 from pipeline.czi_set import CziSet, ScenePosition, read_czi_set
 from pipeline.czi_acquisition import (
     StageReporter, acquisition_publication, source_catalog, frame_comment, prepare_publication, resumable_wells,
@@ -48,10 +51,12 @@ from pipeline.czi_acquisition import (
 from pipeline.explode_common import (
     ExplodeCancelled,
     ExplodeResult,
+    encode_stack,
     encode_tiff,
     pick_workers,
     publishing_total,
     resolve_positions,
+    resolve_z_import,
     shortfall_summary,
     kept_timepoints_note,
     uneven_fields_note,
@@ -277,6 +282,52 @@ def _why_the_file_cannot_name_the_wells(source: CziSet, name: str) -> str:
             f"spot-checked. {advice}")
 
 
+def _z_fields(layout, keep_planes: bool) -> dict:
+    """The Z entries of an :class:`ExplodeResult`: the stored depth and, when channels differ, each one's."""
+    if not keep_planes:
+        return {"z_planes": 1}
+    depths = {name: layout.z_planes_by_channel.get(index, 1)
+              for index, name in enumerate(layout.channel_names)}
+    return {"z_planes": layout.size_z,
+            "z_planes_by_channel": depths if len(set(depths.values())) > 1 else {}}
+
+
+def _read_member(reader: CziReader, position: ScenePosition, t_index: int, channel: int,
+                 keep_planes: bool) -> "tuple[bytes, int | None, int]":
+    """``(member bytes, planes held if the stack is short else None, the channel's depth)``.
+
+    Projected, the bytes are :func:`encode_tiff` of the maximum. Kept, they are the
+    coordinate's planes with their original indices; a coordinate with exactly one plane is
+    written 2-D whatever the plan, so a brightfield beside a stack is not a one-page stack
+    carrying stack metadata. A stack is short when its indices are not ``range(depth of its
+    channel)``. Raises :class:`CziReadError` for a coordinate holding no plane.
+    """
+    if not keep_planes:
+        return encode_tiff(reader.read_projection(
+            position.scene, position.tile, t_index, channel)), None, 1
+    stack = reader.read_stack(position.scene, position.tile, t_index, channel)
+    indices = reader.z_indices(position.scene, position.tile, t_index, channel)
+    depth = reader.layout.z_planes_by_channel.get(channel, 1)
+    short = len(indices) if indices != list(range(depth)) else None
+    data = (encode_tiff(stack[0]) if len(indices) == 1
+            else encode_stack(stack, plane_indices=indices))
+    return data, short, depth
+
+
+def short_stack_summary(z_short: dict) -> str:
+    """One sentence naming the wells that hold a stack shorter than its channel's, or ``""``.
+
+    Said beside the missing-image summary: such a stack is in the dataset as it was
+    acquired, with the plane indices it has, and a closing line that said only how many
+    images were written would read like a plate whose stacks are all whole.
+    """
+    if not z_short:
+        return ""
+    wells = ", ".join(f"{well} ({count})" for well, count in sorted(z_short.items()))
+    return (f"{sum(z_short.values())} stack(s) hold fewer Z-planes than their channel does "
+            f"elsewhere — kept as they are, never padded: {wells}.")
+
+
 def explode_czi(
     czi_path: "Path | str",
     out_in_dir: "Path | str",
@@ -300,6 +351,7 @@ def explode_czi(
     should_abort: "Callable[[], bool] | None" = None,
     well_subset: "tuple[str, ...]" = (),
     resume: bool = False,
+    z_import: "str | None" = "kept",
 ) -> ExplodeResult:
     """Explode *czi_path* into per-well ``<WELL>.zip`` archives in *out_in_dir*.
 
@@ -316,8 +368,15 @@ def explode_czi(
     *timepoint_subset* converts only the named source tokens (empty: all of
     them), with the stride then applied within that selection.
 
-    For every (scene, tile, kept timepoint, channel) the Z stack is max-projected to
-    a 2-D plane and stored as a member named
+    *z_import* is the Z choice: ``"kept"`` (the default) writes every plane of each
+    image as one multi-page member (a one-plane coordinate stays 2-D), ``"max_projection"``
+    writes the one projected plane, and ``None`` is resolved by
+    :func:`pipeline.explode_common.resolve_z_import` (kept when the source is stacked).
+    A source of one plane writes the same bytes either way. A split set whose files differ
+    in stack depth is refused when kept and joined when projected (``czi_set._disagreement``).
+
+    For every (scene, tile, kept timepoint, channel) the Z stack is stored (kept whole, or
+    max-projected to a 2-D plane) as a member named
     ``<experiment>_<channel>_<well>_f<fov>_<timepoint>.tif`` inside that well's
     archive — the default filename schema, which is the layout the pipeline
     reads directly, so no ``well_plate_zipper`` pass is needed afterwards.
@@ -349,14 +408,14 @@ def explode_czi(
     out_in_dir = Path(out_in_dir)
 
     def _log(message: str) -> None:
-        if log_fn:
+        if log_fn and message:
             log_fn(message)
 
     def _abort() -> bool:
         return bool(should_abort and should_abort())
 
     source_paths, source_stamps = source_catalog(czi_path, files)
-    czi_set = read_czi_set(czi_path, files=source_paths)
+    czi_set = read_czi_set(czi_path, files=source_paths, z_import=z_import)
     # Refuse an unsound source before a single archive is written. Everything
     # this catches would otherwise reach the dataset as images that look like
     # data: a well short of a timepoint, two channels under one filename, a
@@ -365,6 +424,9 @@ def explode_czi(
     if czi_set.problem:
         raise ValueError(czi_set.problem)
     layout = czi_set.layout
+    z_choice = resolve_z_import(z_import, layout.size_z)
+    keep_planes = z_choice == "kept"
+    z_note = z_description(layout, z_choice)
 
     well_map = resolve_well_map(
         czi_set, well_source=well_source, grid_rows=grid_rows,
@@ -423,7 +485,7 @@ def explode_czi(
         f"{n_kept_t} timepoint(s)"
         f"{kept_note}, "
         f"{layout.size_c} channel(s)"
-        f"{f', {layout.size_z} Z-plane(s) max-projected' if layout.size_z > 1 else ''}"
+        f"{z_note}"
         f" -- wells from {source}, {n_workers} worker(s).\n"
     )
     uneven = uneven_fields_note(well_map.wells, field_counts, fovs)
@@ -472,6 +534,7 @@ def explode_czi(
         converted: list[str] = []
         resumed: list[str] = []
         missing: dict[str, int] = {}
+        z_short: dict[str, int] = {}
         read_s = write_s = 0.0
         # One reader per file this thread actually touches, opened on first
         # use and closed together at the end. A split-scene plate has one file
@@ -506,9 +569,8 @@ def explode_czi(
                                     raise CziExplodeCancelled()
                                 started = time.perf_counter()
                                 try:
-                                    plane = reader.read_projection(
-                                        position.scene, position.tile,
-                                        t_index, channel)
+                                    data, held, depth = _read_member(
+                                        reader, position, t_index, channel, keep_planes)
                                 except CziReadError:
                                     # A coordinate the file holds no data for.
                                     # Skipped, never substituted: a zero-filled
@@ -540,7 +602,17 @@ def explode_czi(
                                     f"{label}_f{fov}_{acquisition.tokens[t_index]}.tif")
                                 info = zipfile.ZipInfo(member)
                                 info.comment = frame_comment(t_index)
-                                archive.writestr(info, encode_tiff(plane))
+                                if held is not None:
+                                    # Fewer planes than this channel holds elsewhere, or a
+                                    # gap in them: kept as it is, with the indices it has,
+                                    # and counted. Never padded — a zero plane is the silent
+                                    # substitution CLAUDE.md §7 forbids.
+                                    z_short[label] = z_short.get(label, 0) + 1
+                                    _log(
+                                        f"  {label}: field {fov}, {tp_token}, "
+                                        f"{layout.channel_names[channel]} holds "
+                                        f"{held} of {depth} Z-planes — kept as is")
+                                archive.writestr(info, data)
                                 write_s += time.perf_counter() - started
                                 written += 1
                                 well_written += 1
@@ -550,9 +622,10 @@ def explode_czi(
                 if well_progress_fn:
                     well_progress_fn(label, well_total, well_total)
                 converted.append(label)
-        return written, converted, read_s, write_s, resumed, missing
+        return written, converted, read_s, write_s, resumed, missing, z_short
 
     result = ExplodeResult(
+        **_z_fields(layout, keep_planes),
         channels=list(layout.channel_names),
         timepoints=list(tp_tokens),
         fovs_per_well=fovs,
@@ -566,8 +639,9 @@ def explode_czi(
                    for group in worker_groups(selected, n_workers)]
         for future in as_completed(futures):
             (count, wells, read_time, write_time, resumed,
-             short) = future.result()
-            result.images_missing.update(short)
+             missing, z_short) = future.result()
+            result.images_missing.update(missing)
+            result.z_short.update(z_short)
             result.images_written += count
             all_wells.extend(wells)
             all_resumed.extend(resumed)
@@ -593,4 +667,5 @@ def explode_czi(
         # not whole. A closing line that reported only the total written would
         # read exactly like a complete plate (CLAUDE.md §7).
         _log(shortfall_summary(result.images_missing))
+    _log(short_stack_summary(result.z_short))
     return result

@@ -1173,19 +1173,32 @@ class CziLayout:
     #: positions in the wrong file; refused rather than read.
     foreign_part_blocks: int = 0
     #: Images a conversion of this file will write: one per
-    #: (scene, tile, timepoint, channel), because Z is collapsed into each.
-    #: Counted as images rather than as stored tiles on purpose — see
-    #: :attr:`missing_images`.
+    #: (scene, tile, timepoint, channel), whether Z is kept (one multi-page member) or
+    #: collapsed (one projected plane). Counted as images rather than as stored tiles on
+    #: purpose — see :attr:`missing_images`.
     total_images: int = 0
     #: Of those, the ones the file holds no Z plane at all for. The count is
     #: **not** ``total - stored_tiles``: that arithmetic treats the per-axis
     #: maxima as a rectangle, so a perfectly ordinary acquisition with a
     #: 3-plane stack on the fluorescent channel and a single brightfield plane
     #: reads as missing two thirds of its brightfield. Every plane is present;
-    #: only the *stack depths* differ, and Z is projected anyway. The same
-    #: reasoning keeps Z out of :meth:`_ragged_scenes`, and
-    #: :mod:`pipeline.ome_explode` excludes Z from its own ragged check for it.
+    #: only the *stack depths* differ. That holds whether Z is kept or projected: an image
+    #: with **no** plane is missing either way, and an image with *some* planes is not
+    #: missing, only possibly short (:attr:`short_stacks`). The same reasoning keeps Z out
+    #: of :meth:`_ragged_scenes`, and :mod:`pipeline.ome_explode` excludes Z from its own
+    #: ragged check for it.
     missing_images: int = 0
+    #: Channel index → the deepest stack that channel has anywhere in the file
+    #: (``max Z + 1`` over that channel's tiles). A fluorescent channel imaged as a stack
+    #: beside a single brightfield plane reads ``{0: 11, 1: 1}``. Filled with
+    #: :attr:`missing_images`.
+    z_planes_by_channel: dict[int, int] = field(default_factory=dict)
+    #: Coordinates ``(scene, tile, timepoint, channel)`` holding some planes but not exactly
+    #: ``range(depth of their channel)``: a stack with fewer planes than its own channel
+    #: holds elsewhere, or with a gap in it. Counted apart from :attr:`missing_images` because
+    #: projection hid this shortfall and keeping the stack does not. Not an error: a short
+    #: stack is converted as it is, with the plane indices it has.
+    short_stacks: int = 0
     has_metadata: bool = True
     #: Whether the directory segment was readable, or the file had to be walked
     #: segment by segment to find its tiles.
@@ -1418,8 +1431,11 @@ class CziLayout:
             f"and recorded with the converted dataset."
         )
 
-    def describe(self) -> str:
-        """A one-line summary of the file, for the page readout and the log."""
+    def describe(self, z_import: str | None = "kept") -> str:
+        """A one-line summary of the file, for the page readout and the log.
+
+        *z_import* is the Z choice the sentence describes (:func:`z_description`).
+        """
         channels = ", ".join(self.channel_names) if self.channel_names else "?"
         fovs = self.fovs_per_scene
         fov_text = f"{fovs} tile(s) each" if fovs else "a varying number of tiles"
@@ -1436,9 +1452,31 @@ class CziLayout:
         return (
             f"{self.n_scenes} scene(s), {fov_text}, {self.size_t} timepoint(s), "
             f"{self.size_c} channel(s) ({channels})"
-            f"{f', {self.size_z} Z-plane(s) max-projected' if self.size_z > 1 else ''}"
+            f"{z_description(self, z_import)}"
             f", {self.width}×{self.height} {self.dtype}{source}."
         )
+
+
+def z_description(layout: "CziLayout", z_import: str | None = "kept") -> str:
+    """The Z clause of a readout (leading comma included), or ``""`` for a file of one plane.
+
+    Kept (and ``None``, which keeps a stacked source): ``", 11 Z-plane(s), kept"``, or per
+    channel when the depths differ, ``", GFP 11 Z-plane(s), BF 1, kept"``. Projected:
+    ``", 11 Z-plane(s) max-projected"``.
+    """
+    if layout.size_z <= 1:
+        return ""
+    if z_import == "max_projection":
+        return f", {layout.size_z} Z-plane(s) max-projected"
+    depths = layout.z_planes_by_channel
+    if len(set(depths.values())) > 1:
+        parts = []
+        for index in sorted(depths):
+            name = (layout.channel_names[index] if index < len(layout.channel_names)
+                    else f"c{index}")
+            parts.append(f"{name} {depths[index]}" + (" Z-plane(s)" if not parts else ""))
+        return f", {', '.join(parts)}, kept"
+    return f", {layout.size_z} Z-plane(s), kept"
 
 
 def _build_layout(blocks: list[SubBlock], meta: _PlateMetadata, *,
@@ -1494,6 +1532,16 @@ def _build_layout(blocks: list[SubBlock], meta: _PlateMetadata, *,
     projections = {key[:4] for key in keys}
     layout.total_images = (layout.n_positions * layout.size_t * layout.size_c)
     layout.missing_images = max(0, layout.total_images - len(projections))
+    # What a kept conversion adds: the depth each channel has, and the coordinates whose own
+    # stack is shorter than that or has a gap. Counted per coordinate over the planes it holds.
+    depth_of: dict[int, int] = {}
+    held: dict[tuple[int, int, int, int], list[int]] = {}
+    for scene, tile, t, c, z in keys:
+        depth_of[c] = max(depth_of.get(c, 0), z + 1)
+        held.setdefault((scene, tile, t, c), []).append(z)
+    layout.z_planes_by_channel = dict(sorted(depth_of.items()))
+    layout.short_stacks = sum(1 for coordinate, planes in held.items()
+                              if sorted(planes) != list(range(depth_of[coordinate[3]])))
 
     if meta.parse_error:
         layout.warnings.append(
@@ -1965,6 +2013,44 @@ class CziReader:
                                "file is damaged.")
         return _read_exactly(fh, data_size, "image tile")
 
+    def z_indices(self, scene: int, tile: int, t: int, c: int) -> list[int]:
+        """The original (0-based) Z indices this coordinate holds, ascending; ``[]`` if none."""
+        return list(self._z_planes.get((scene, tile, t, c), []))
+
+    def read_stack(self, scene: int, tile: int, t: int, c: int) -> np.ndarray:
+        """Every Z plane this coordinate has, as a ``(Z, Y, X)`` array in Z order.
+
+        The planes it *has*, which need not be every one the file's deepest stack has: a
+        fluorescent channel imaged as a stack beside a single brightfield plane is routine,
+        and a coordinate missing some of its own channel's planes comes back short, never
+        padded (:meth:`z_indices` says which ones). Allocated once at the stack's size and
+        each plane decoded straight into it, so peak memory is one stack plus the plane being
+        decoded; a list of planes stacked afterwards would hold the stack twice. Raises
+        :class:`CziReadError` when the coordinate holds no plane, or the planes differ in
+        shape.
+        """
+        indices = self._z_planes.get((scene, tile, t, c), [])
+        if not indices:
+            raise CziReadError(
+                f"{self._path.name} holds no image for scene {scene}, tile "
+                f"{tile}, timepoint {t}, channel {c}."
+            )
+        import numpy as np
+
+        out: np.ndarray | None = None
+        for slot, z in enumerate(indices):
+            plane = self.read_plane(scene, tile, t, c, z)
+            if out is None:
+                out = np.empty((len(indices), *plane.shape), dtype=plane.dtype)
+            elif plane.shape != out.shape[1:] or plane.dtype != out.dtype:
+                raise CziReadError(
+                    f"{self._path.name}: the Z planes of scene {scene}, tile {tile}, "
+                    f"timepoint {t}, channel {c} differ in shape or pixel type "
+                    f"(plane {z} is {plane.shape} {plane.dtype}, plane {indices[0]} is "
+                    f"{out.shape[1:]} {out.dtype}).")
+            out[slot] = plane
+        return out
+
     def read_projection(self, scene: int, tile: int, t: int, c: int) -> np.ndarray:
         """The Z stack at these coordinates, collapsed by maximum intensity.
 
@@ -1972,21 +2058,9 @@ class CziReader:
         :mod:`pipeline.ome_explode` applies — so a plate converted from a CZI
         and one converted from an OME-TIFF are measuring the same thing.
 
-        Projects the Z planes this coordinate *has*, which need not be every
-        one the file's deepest stack has: a fluorescent channel imaged as a
-        stack beside a single brightfield plane is routine, and both project
-        correctly.
+        The maximum of :meth:`read_stack`, so it projects the Z planes this coordinate
+        *has*: a fluorescent channel imaged as a stack beside a single brightfield plane is
+        routine, and both project correctly.
         """
-        depths = self._z_planes.get((scene, tile, t, c), [])
-        if not depths:
-            raise CziReadError(
-                f"{self._path.name} holds no image for scene {scene}, tile "
-                f"{tile}, timepoint {t}, channel {c}."
-            )
-        planes = [self.read_plane(scene, tile, t, c, z) for z in depths]
-        if len(planes) == 1:
-            return planes[0]
-        import numpy as np
-
-        stack = np.stack(planes, axis=0)
-        return stack.max(axis=0)
+        stack = self.read_stack(scene, tile, t, c)
+        return stack[0] if len(stack) == 1 else stack.max(axis=0)

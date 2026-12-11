@@ -92,6 +92,11 @@ class ExplodeResult:
     z_planes: int = 1
     #: ``{channel: planes}``, filled only when channels differ in depth (I3).
     z_planes_by_channel: dict = field(default_factory=dict)
+    #: ``{well: coordinates written with fewer planes than their own channel holds elsewhere}``,
+    #: for the wells that had any (I3). Such a stack is kept as it is, with the plane indices it
+    #: has, and never padded; it is carried here, beside ``images_missing``, so the run log and
+    #: the closing summary can say which wells hold a short stack.
+    z_short: dict = field(default_factory=dict)
 
 
 def shortfall_summary(missing: dict) -> str:

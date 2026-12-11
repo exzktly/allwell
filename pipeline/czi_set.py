@@ -52,6 +52,7 @@ from pipeline.czi_read import (
     remember_layout,
     remember_plate_metadata,
     wells_from_scenes,
+    z_description,
 )
 
 #: The extension a CZI carries. A tuple for the same reason ``_OME_SUFFIXES``
@@ -213,8 +214,11 @@ class CziSet:
         """
         return [well for well, _scenes in self.scene_well_groups()]
 
-    def describe(self) -> str:
-        """A one-line summary of the set, for the page readout and the log."""
+    def describe(self, z_import: str | None = "kept") -> str:
+        """A one-line summary of the set, for the page readout and the log.
+
+        *z_import* is the Z choice the sentence describes (``CziLayout.describe``).
+        """
         layout = self.layout
         if self.n_files > 1:
             head = (f"{self.n_files} file(s) holding {self.n_scenes} scene(s) "
@@ -234,8 +238,7 @@ class CziSet:
         else:
             source = f", wells named by the file(s) ({len(named)})"
         channels = ", ".join(layout.channel_names) if layout.channel_names else "?"
-        z_note = (f", {layout.size_z} Z-plane(s) max-projected"
-                  if layout.size_z > 1 else "")
+        z_note = z_description(layout, z_import)
         return (
             f"{head}, {fov_text}, {layout.size_t} timepoint(s), "
             f"{layout.size_c} channel(s) ({channels}){z_note}, "
@@ -502,9 +505,11 @@ def siblings_of(source: Path | str) -> list[Path]:
 #: file and is blind to it across a set, because a split member has a single
 #: scene and there is nothing for it to compare.
 #:
-#: Z is absent on purpose — it is projected away, so two files whose stacks are
-#: different depths produce the same images, and ``pipeline.ome_explode`` leaves
-#: Z out of its own ragged check for it.
+#: Z is absent on purpose: it is not a property every conversion needs. A projected
+#: conversion collapses it, so two files whose stacks are different depths produce the same
+#: images, and ``pipeline.ome_explode`` leaves Z out of its own ragged check for it.
+#: A conversion that keeps the stacks writes members of different depth under one filename
+#: schema, so :data:`_MUST_AGREE_WHEN_KEPT` joins the comparison then and only then.
 _MUST_AGREE: tuple[tuple[str, str], ...] = (
     ("fovs_per_scene", "number of tiles per scene"),
     ("size_c", "number of channels"),
@@ -516,10 +521,24 @@ _MUST_AGREE: tuple[tuple[str, str], ...] = (
 )
 
 
+#: Compared only when the Z stacks are kept (any Z choice but ``"max_projection"``).
+_MUST_AGREE_WHEN_KEPT: tuple[tuple[str, str], ...] = (
+    ("size_z", "number of Z-planes"),
+)
+
+
 def _disagreement(first: CziLayout, first_path: Path,
-                  other: CziLayout, other_path: Path) -> str:
-    """The first property these two files disagree about, or ``""``."""
-    for attribute, noun in _MUST_AGREE:
+                  other: CziLayout, other_path: Path, *,
+                  z_import: str | None = "kept") -> str:
+    """The first property these two files disagree about, or ``""``.
+
+    The number of Z-planes is compared unless *z_import* is ``"max_projection"``: a kept
+    stack is a member of that depth, and a plate whose wells hold stacks of different depth
+    under one schema is the mixed plate this refuses. ``None`` (the form's unset choice)
+    keeps a stacked source, so it is compared too.
+    """
+    compared = _MUST_AGREE if z_import == "max_projection" else _MUST_AGREE + _MUST_AGREE_WHEN_KEPT
+    for attribute, noun in compared:
         want = getattr(first, attribute)
         got = getattr(other, attribute)
         if want != got:
@@ -554,7 +573,7 @@ def _wells_for(path: Path, layout: CziLayout, *,
 
 
 def read_czi_set(source: Path | str, *, files: "list[Path] | None" = None,
-                 report=None) -> CziSet:
+                 report=None, z_import: str | None = "kept") -> CziSet:
     """Read *source* — a file, or a folder of them — as one plate.
 
     *files* names the exact set to read, for a caller that has already decided
@@ -568,6 +587,9 @@ def read_czi_set(source: Path | str, *, files: "list[Path] | None" = None,
     member that cannot be read *at all* raises
     :class:`~pipeline.czi_read.CziReadError` from ``read_czi_layout``, which is
     the caller's to catch — that is a broken file rather than a mismatched set.
+
+    *z_import* is the Z choice the set will be converted with; it decides whether files of
+    different stack depth disagree (:func:`_disagreement`).
     """
     paths = list(files) if files is not None else discover_czi_files(source)
     # Before the read, not after it: the root is decided by name, and its plate
@@ -690,7 +712,7 @@ def read_czi_set(source: Path | str, *, files: "list[Path] | None" = None,
         result.shortfall_note = " ".join(shown) + (
             f" {more} further file(s) are short too." if more else "")
     for path, layout in list(zip(paths, result.layouts))[1:]:
-        clash = _disagreement(first, first_path, layout, path)
+        clash = _disagreement(first, first_path, layout, path, z_import=z_import)
         if clash:
             result.problem = clash
             return result
@@ -770,7 +792,7 @@ def read_timepoint_tokens(source: Path | str, *,
 
 def read_czi_set_safely(source: Path | str, *,
                         files: "list[Path] | None" = None,
-                        report=None) -> CziSet:
+                        report=None, z_import: str | None = "kept") -> CziSet:
     """:func:`read_czi_set`, with an unreadable member turned into a *problem*.
 
     For the page, which asks this on every keystroke and has one label to say
@@ -778,7 +800,7 @@ def read_czi_set_safely(source: Path | str, *,
     file that cannot be read is a failure with a traceback worth keeping.
     """
     try:
-        return read_czi_set(source, files=files, report=report)
+        return read_czi_set(source, files=files, report=report, z_import=z_import)
     except CziReadError as exc:
         return CziSet(files=list(files or ()), problem=str(exc))
 

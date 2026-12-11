@@ -20,7 +20,7 @@ top (CLAUDE.md §3/§5).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from datasets.core import convert_marker as marker
@@ -28,6 +28,7 @@ from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
 from pipeline.czi_explode import WELL_SOURCES, resolve_well_map
 from pipeline.czi_read import CziReadError
 from pipeline.explode_common import (
+    resolve_z_import,
     timepoint_plan,
     uneven_fields_note,
     wells_to_convert,
@@ -479,7 +480,7 @@ def read_source(src: Path | str, params: ConversionParams,
     """
     try:
         return read_czi_set_safely(src, files=source_files(src, params),
-                                   report=report)
+                                   report=report, z_import=params.z_import)
     except (CziReadError, OSError) as exc:      # pragma: no cover — defensive
         return CziSet(problem=str(exc))
 
@@ -540,6 +541,17 @@ def plan_conversion(source: CziSet, params: ConversionParams) -> ConversionPlan:
         selected_wells=selected_labels,
         from_file=well_map.from_file,
     )
+
+
+def resolved_params(params: ConversionParams, source: CziSet) -> ConversionParams:
+    """*params* with the Z choice a run on *source* will actually make.
+
+    ``z_import=None`` resolves to ``"kept"`` on a stacked source and stays ``None`` on a
+    2-D one (:func:`pipeline.explode_common.resolve_z_import`). The run, the markers it
+    writes and the page's resume hint all go through this one function, so none of them
+    can disagree about whether one folder is a continuation of another.
+    """
+    return replace(params, z_import=resolve_z_import(params.z_import, source.layout.size_z))
 
 
 # ── Resume marker (shared with the OME converter — datasets.core.convert_marker)

@@ -153,6 +153,19 @@ def test_a_best_focus_field_without_a_record_says_so_rather_than_showing_page_ze
     assert label == frame_load.NO_FOCUS_RECORD
 
 
+def test_a_recorded_plane_the_archive_lacks_is_named_not_a_missing_image(ctx, tmp_path, monkeypatch):
+    ref, _stack = _dataset_member(tmp_path)        # five planes; the record names plane 7
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {("F001", "0"): ref})
+    ctx.state.dataset.pipeline_info = {
+        "z": {"handling": "best_focus", "planes_total": 5},
+        "field_quality": {"wells": {"A01": {"fields": [
+            {"fov": "F001", "timepoint": "0", "best_focus_plane_index": 7}]}}}}
+    _select(ctx)
+    raw, label, key = C._resolve_frame(ctx)
+    assert raw is None and key is None
+    assert label == "The frame the run measured could not be read from its archive."
+
+
 def test_a_whole_volume_run_is_named_not_raised(ctx, tmp_path, monkeypatch):
     ref, _stack = _dataset_member(tmp_path)
     monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {("F001", "0"): ref})
@@ -165,12 +178,12 @@ def test_a_whole_volume_run_is_named_not_raised(ctx, tmp_path, monkeypatch):
 
 # ── the preview ──────────────────────────────────────────────────────────────
 
-def test_the_preview_refuses_a_stack():
+@pytest.mark.parametrize("shape", [(3, 64, 64), (1, 3, 64, 64)])
+def test_the_preview_refuses_a_stack(shape):
     # StarDist is absent in the test environment, where its missing-deps error would come first without the guard.
-    expected = "The preview segments one 2-D frame; this one has shape (3, 64, 64)."
-    with pytest.raises(ValueError) as seg:
-        frame_preview.segment_frame(np.zeros((3, 64, 64)))
-    assert str(seg.value) == expected
-    with pytest.raises(ValueError) as sweep:
-        frame_preview.sweep_frame(np.zeros((3, 64, 64)), [0.5])
-    assert str(sweep.value) == expected
+    expected = f"The preview segments one 2-D frame; this one has shape {shape}."
+    for call in (lambda: frame_preview.segment_frame(np.zeros(shape)),
+                 lambda: frame_preview.sweep_frame(np.zeros(shape), [0.5])):
+        with pytest.raises(Exception) as e:
+            call()
+        assert e.type is ValueError and str(e.value) == expected

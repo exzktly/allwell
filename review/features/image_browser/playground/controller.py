@@ -537,17 +537,24 @@ def _resolve_frame(ctx):
     # The frame the run measured: R1's door resolves ZView.MEASURED per field from the dataset's ``z`` block and the
     # field's recorded plane, so a best-focus dataset shows the plane the run chose on the segmentation channel.
     notes: dict = {}
+    decode_errors: set = set()
     try:
         raw = _load_array(ctx, st.image_cache, st.well, st.channel, st.timepoint,
-                          st.fov, use_tophat=False, z_view=ZView.MEASURED, frame_notes=notes)
+                          st.fov, use_tophat=False, z_view=ZView.MEASURED, frame_notes=notes,
+                          decode_errors=decode_errors)
     except (NotImplementedError, ValueError) as exc:
         # A whole-volume run, a malformed ``z`` block or an unmeetable read raises out of the door rather than
         # reading as a frame that failed to decode; say which, in the status line.
         return None, f"The frame the run measured cannot be shown: {exc}", None
     if raw is None:
-        return (None,
-                notes.get((st.well, str(st.timepoint), str(st.fov))) or "No raw image for the selected frame.",
-                None)
+        field = (st.well, str(st.timepoint), str(st.fov))
+        if field in notes:
+            return None, notes[field], None
+        if field in decode_errors:
+            # Found but undecodable: a plane the run recorded that the archive lacks, or a corrupt member. Said as
+            # such, not as a frame that was never captured.
+            return None, "The frame the run measured could not be read from its archive.", None
+        return None, "No raw image for the selected frame.", None
     # Deliberately NOT passed through ``review.data.mask_source.edit_frame_mask`` (tracker row E4, D14): this stored
     # mask is the reference the live segmentation is compared against while parameters are tuned ("pipeline mask"),
     # and the pipeline regenerates masks from the raw frame, never from the Track editor's corrections, so the

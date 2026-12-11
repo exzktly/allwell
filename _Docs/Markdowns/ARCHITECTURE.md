@@ -12232,7 +12232,7 @@ plate indistinguishable from a 2-D one. The same timepoint holds three keys late
 `z_step_acquired_um` (the source's own spacing, so a cut can recompute the effective step) and `z_step_reason`
 (non-empty text, allowed only beside a `null` `z_step_um`); `validate_record` checks all of them
 (`util.acquisition_record._z_issues`). `util.acquisition_record.dataset_z(record)` is the one reader every
-consumer uses: `z_import`, `z_planes`, `z_step_um` and `z_plane_indices_kept`, each the value every timepoint states or
+consumer uses: `z_import`, `z_planes`, `z_step_um`, `z_plane_indices_kept` and `z_planes_by_channel`, each the value every timepoint states or
 `null` where they disagree, plus `agreed`. All three converters write the keys: `TileSource.z_import` through
 `converter_record.build_record` for ND2 and OME-TIFF (the resolved choice of `explode_common.resolve_z_import`,
 passed into each `_publish_record`), and `czi_acquisition.RecordBuilder(z_import=...)` for CZI, which does not go

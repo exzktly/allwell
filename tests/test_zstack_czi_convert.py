@@ -151,7 +151,7 @@ def test_a_short_stack_is_kept_and_counted_not_missing(tmp_path):
         f"stored plane indices {_stored_indices(short)}, expected [0, 1, 3]")
     assert result.z_short == {"A01": 1}
     assert result.images_missing == {}
-    assert any("A01: field 0, t0, GFP holds 3 of 4 Z-planes — kept as is" in line for line in logged)
+    assert any("A01: GFP, field 0, t0 holds 3 of 4 Z-planes — kept as is" in line for line in logged)
     assert any("1 stack(s) hold fewer Z-planes" in line for line in logged)
     # Every other member is whole.
     others = {name: data for name, data in _members(tmp_path / "out" / "A01.zip").items()
@@ -172,7 +172,8 @@ def _split_set(tmp_path):
 def test_a_split_set_of_different_depth_is_refused_when_kept_and_joined_when_projected(tmp_path):
     folder = _split_set(tmp_path)
     kept = read_czi_set(folder, z_import="kept")
-    assert "disagree about the number of Z-planes: 4 against 3" in kept.problem
+    assert "disagree about the number of Z-planes per channel: GFP 4 against GFP 3" in kept.problem
+    assert "convert with Max projection" in kept.problem
     assert read_czi_set(folder, z_import="max_projection").problem == ""
     # The unresolved choice keeps a stacked source, so it is compared too.
     assert "number of Z-planes" in read_czi_set(folder, z_import=None).problem
@@ -182,10 +183,93 @@ def test_a_split_set_of_different_depth_is_refused_when_kept_and_joined_when_pro
     assert _disagreement(first, folder / "a_A01.czi", second, folder / "b_A02.czi",
                          z_import="max_projection") == ""
 
-    with pytest.raises(ValueError, match="number of Z-planes"):
+    with pytest.raises(ValueError, match="number of Z-planes per channel"):
         explode_czi(folder, tmp_path / "kept", experiment="E", z_import="kept")
     explode_czi(folder, tmp_path / "proj", experiment="E", z_import="max_projection")
     assert (tmp_path / "proj" / "A02.zip").is_file()
+
+
+def _depth_file(folder, name, well, depths):
+    """A single-scene file whose channel ``c`` holds ``depths[c]`` planes (channels GFP, BF)."""
+    folder.mkdir(exist_ok=True)
+    tiles = [Tile(pixels=np.full((4, 6), 100 * (c + 1) + z, dtype="uint16"), c=c, z=z)
+             for c, depth in enumerate(depths) for z in range(depth)]
+    return write_czi(folder / name, tiles,
+                     xml=plate_metadata_xml(scene_wells={0: well}, channels=["GFP", "BF"]))
+
+
+@pytest.mark.parametrize("first, second, want", [
+    # The deepest stack is 4 in both files; only BF differs.
+    ((4, 1), (4, 4), "GFP 4, BF 1 against GFP 4, BF 4"),
+    # BF is 4 in both and GFP is the shorter in the second file: its 3 planes must not pass as whole.
+    ((4, 4), (3, 4), "GFP 4, BF 4 against GFP 3, BF 4"),
+])
+def test_a_split_set_of_different_per_channel_depth_is_refused_when_kept(tmp_path, first, second, want):
+    folder = tmp_path / "set"
+    _depth_file(folder, "a_A01.czi", "A01", first)
+    _depth_file(folder, "b_A02.czi", "A02", second)
+    problem = read_czi_set(folder, z_import="kept").problem
+    assert f"disagree about the number of Z-planes per channel: {want}" in problem, problem
+    assert "convert with Max projection" in problem
+    assert "number of Z-planes" in read_czi_set(folder, z_import=None).problem
+    assert read_czi_set(folder, z_import="max_projection").problem == ""
+    with pytest.raises(ValueError, match="per channel"):
+        explode_czi(folder, tmp_path / "out", experiment="E")
+
+
+def test_a_one_plane_remnant_of_a_deeper_channel_keeps_its_index(tmp_path):
+    # GFP is 4 deep; the first field's timepoint holds only plane 2 (index 2) of it.
+    drop = [(0, 0, 0, 0, z) for z in (0, 1, 3)]
+    src = _plate(tmp_path, wells=1, fovs=1, timepoints=1, drop=drop)
+    result = explode_czi(src, tmp_path / "out", experiment="E")
+    members = _members(tmp_path / "out" / "A01.zip")
+    remnant = members["E_GFP_A01_f0_0h.tif"]
+    assert _stored_indices(remnant) == [2]
+    pages = _pages(remnant)
+    assert len(pages) == 1 and int(pages[0][0, 0]) == _value(0, 0, 0, 0, 2)
+    assert result.z_short == {"A01": 1}
+    # Brightfield of the same plate is a full stack here; a depth-1 channel stays 2-D (see above).
+    assert _stored_indices(members["E_BF_A01_f0_0h.tif"]) == list(range(DEPTH))
+
+
+def test_short_stacks_are_recorded_beside_the_dataset(tmp_path):
+    src = _plate(tmp_path, wells=1, fovs=1, timepoints=1, drop=[(0, 0, 0, 0, 2)])
+    dest = tmp_path / "dest"
+    apply.convert(src, dest, ConversionParams(experiment="E"))
+    text = (dest / "INCOMPLETE_WELLS.txt").read_text(encoding="utf-8")
+    assert "A01\tGFP, field 0, 0h: planes 1, 2, 4 of 4" in text.splitlines(), text
+    # The counts section is for missing images only, and a short stack is not one.
+    from datasets.core.convert_marker import read_gap_record
+
+    assert read_gap_record(dest) == {}
+
+
+def _ragged_plate(tmp_path):
+    tiles = [Tile(pixels=np.full((6, 8) if z == 1 else (8, 8), z + 1, dtype="uint16"), z=z)
+             for z in range(3)]
+    # A whole second channel, so the well still has a member to publish once the ragged one is skipped.
+    tiles.append(Tile(pixels=np.full((8, 8), 9, dtype="uint16"), c=1))
+    return write_czi(tmp_path / "Ragged.czi", tiles,
+                     xml=plate_metadata_xml(scene_wells={0: "A01"}, channels=["GFP", "BF"]))
+
+
+@pytest.mark.parametrize("z_import", ["kept", "max_projection"])
+def test_planes_that_differ_in_shape_are_skipped_with_the_readers_reason(tmp_path, z_import):
+    """Plane 1 is 6x8 and the others 8x8. The image is skipped, and the reason recorded is the
+    reader's own sentence rather than "no data". (Projected, this image used to raise for the
+    whole run; it is now skipped like any unreadable image.)"""
+    src = _ragged_plate(tmp_path)
+    dest = tmp_path / "dest"
+    logged: list[str] = []
+    summary = apply.convert(src, dest, ConversionParams(experiment="E", z_import=z_import),
+                            log=logged.append)
+    record = (dest / "INCOMPLETE_WELLS.txt").read_text(encoding="utf-8")
+    assert "differ in shape or pixel type" in record, record
+    assert "A01\tGFP, field 0, 0h: skipped — " in record
+    assert any("differ in shape or pixel type" in line for line in logged)
+    assert "could not be read" in summary and "had no data in the source" not in summary.split(
+        "(")[0]
+    assert set(_members(dest / "in" / "A01.zip")) == {"E_BF_A01_f0_0h.tif"}
 
 
 def test_max_projection_is_unchanged(tmp_path):

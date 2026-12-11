@@ -34,9 +34,8 @@ from datasets.czi_import.czi_import_compute import (
     write_done_marker,
     write_run_marker,
 )
-from pipeline.czi_explode import explode_czi, short_stack_summary
+from pipeline.czi_explode import czi_shortfall_summary, explode_czi, short_stack_summary
 from pipeline.czi_set import read_czi_set_safely
-from pipeline.explode_common import shortfall_summary
 from datasets.core.convert_marker import write_gap_record
 
 
@@ -157,7 +156,7 @@ def convert(
     # decide whether this dataset may be topped up, so anything added to
     # it changes that answer. And a record of what is missing belongs
     # where somebody opening the folder will see it.
-    write_gap_record(dest, result.images_missing, result.wells)
+    write_gap_record(dest, result.images_missing, result.wells, result.gap_notes)
     clear_run_marker(dest)
     channels = ", ".join(result.channels) if result.channels else "?"
     kept = (f" ({len(result.wells_resumed)} kept from an interrupted run)"
@@ -171,6 +170,6 @@ def convert(
     # shows when the run ends: a closing summary that reported the total
     # written and nothing else would read exactly like a complete plate, which
     # is the silent substitution CLAUDE.md §7 is about.
-    shortfall = " ".join(part for part in (shortfall_summary(result.images_missing),
+    shortfall = " ".join(part for part in (czi_shortfall_summary(result),
                                            short_stack_summary(result.z_short)) if part)
     return f"{summary} {shortfall}" if shortfall else summary

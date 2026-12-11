@@ -509,7 +509,7 @@ def siblings_of(source: Path | str) -> list[Path]:
 #: conversion collapses it, so two files whose stacks are different depths produce the same
 #: images, and ``pipeline.ome_explode`` leaves Z out of its own ragged check for it.
 #: A conversion that keeps the stacks writes members of different depth under one filename
-#: schema, so :data:`_MUST_AGREE_WHEN_KEPT` joins the comparison then and only then.
+#: schema, so :func:`_disagreement` compares each channel's depth then and only then.
 _MUST_AGREE: tuple[tuple[str, str], ...] = (
     ("fovs_per_scene", "number of tiles per scene"),
     ("size_c", "number of channels"),
@@ -521,10 +521,12 @@ _MUST_AGREE: tuple[tuple[str, str], ...] = (
 )
 
 
-#: Compared only when the Z stacks are kept (any Z choice but ``"max_projection"``).
-_MUST_AGREE_WHEN_KEPT: tuple[tuple[str, str], ...] = (
-    ("size_z", "number of Z-planes"),
-)
+def _z_depths(layout: CziLayout) -> str:
+    """``"GFP 4, BF 1"``: each channel's deepest stack, named."""
+    names = layout.channel_names
+    return ", ".join(
+        f"{names[index] if index < len(names) else f'c{index}'} {depth}"
+        for index, depth in sorted(layout.z_planes_by_channel.items()))
 
 
 def _disagreement(first: CziLayout, first_path: Path,
@@ -532,13 +534,15 @@ def _disagreement(first: CziLayout, first_path: Path,
                   z_import: str | None = "kept") -> str:
     """The first property these two files disagree about, or ``""``.
 
-    The number of Z-planes is compared unless *z_import* is ``"max_projection"``: a kept
-    stack is a member of that depth, and a plate whose wells hold stacks of different depth
-    under one schema is the mixed plate this refuses. ``None`` (the form's unset choice)
-    keeps a stacked source, so it is compared too.
+    The Z depth of **each channel** is compared unless *z_import* is ``"max_projection"``:
+    a kept stack is a member of that depth, so a plate whose wells hold stacks of different
+    depth under one filename schema, in any channel, is the mixed plate this refuses (the
+    number of planes of the deepest channel alone would let GFP 4 / BF 1 join GFP 4 / BF 4,
+    and a stack short against its own file's depth would never be counted short). Projected,
+    depth is collapsed away and the files join. ``None`` (the form's unset choice) keeps a
+    stacked source, so it is compared too.
     """
-    compared = _MUST_AGREE if z_import == "max_projection" else _MUST_AGREE + _MUST_AGREE_WHEN_KEPT
-    for attribute, noun in compared:
+    for attribute, noun in _MUST_AGREE:
         want = getattr(first, attribute)
         got = getattr(other, attribute)
         if want != got:
@@ -549,6 +553,17 @@ def _disagreement(first: CziLayout, first_path: Path,
                 f"filename means different things in different wells. Convert "
                 f"them separately, or re-export them with matching settings."
             )
+    if z_import != "max_projection" and (
+            first.size_z != other.size_z
+            or first.z_planes_by_channel != other.z_planes_by_channel):
+        return (
+            f"{first_path.name} and {other_path.name} disagree about the "
+            f"number of Z-planes per channel: {_z_depths(first) or first.size_z} "
+            f"against {_z_depths(other) or other.size_z}. Kept, each image holds "
+            f"every plane it has, so wells of different depth would sit under one "
+            f"filename schema. Convert them separately, re-export them with matching "
+            f"settings, or convert with Max projection."
+        )
     return ""
 
 

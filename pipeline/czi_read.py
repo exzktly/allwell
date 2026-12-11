@@ -147,6 +147,10 @@ class CziReadError(Exception):
     """A user-facing reason a CZI could not be read."""
 
 
+class CziNoImageError(CziReadError):
+    """The file holds no plane at all for a coordinate: the ordinary shortfall, not a failed read."""
+
+
 def _token(raw: bytes) -> str:
     """The ASCII head of a fixed-width, NUL-padded field."""
     return raw.split(b"\0", 1)[0].decode("ascii", "replace").strip()
@@ -2031,7 +2035,7 @@ class CziReader:
         """
         indices = self._z_planes.get((scene, tile, t, c), [])
         if not indices:
-            raise CziReadError(
+            raise CziNoImageError(
                 f"{self._path.name} holds no image for scene {scene}, tile "
                 f"{tile}, timepoint {t}, channel {c}."
             )

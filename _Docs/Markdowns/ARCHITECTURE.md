@@ -6854,6 +6854,24 @@ through the same key resolution. Editing either cutoff
 replots the CDFs; a ThreshFracOn edit used to leave its own line where the old
 value was, on the panel the user was looking at to choose it.
 
+**The focus column and the Z handling.** `qc_edge_focus` is written under every `--z_handling`; it is measured on the
+frame the run segmented, and on a max or mean projection it keeps ordering cells sharp to soft but sits on another scale
+than on a plane (measured: in-focus cells read about 0.5 to 0.8 of their plane value under max, 0.3 to 0.75 under mean).
+`review/data/focus_gate.py::focus_measured_on` reads the dataset's own `pipeline_info["z"]` record (never Analyze's
+form) and names every stack handling through `pipeline.zstack_record.setting_words` (`on the max projection`, `on plane
+3`, `on the best-focus plane`; nothing for page 0, no stacks or `planes_total` of 1). `focus_label(ctx, name)` is what
+`focus_status`, `focus_effect_text`, `recorded_cut_note`, `well_focus_distribution`, the Track inspector's
+`Edge focus` line (`inspector_compute.measures_of`'s `focus_label`) and the Playground's focus caveats use. A cut is
+tied to the Z setting it was set on at three places: Review's `persistence.json` stamp (`FOCUS_CUT_STAMP_KEY`, written
+and reset by `review/persistence/qc_params.py`); the run's record, `qc_options.focus_min_z_setting` (a `z_setting`, from
+the CLI's recorded-only `--focus_min_z_setting`, in `NOT_KEYED_ON`), which `QCParams.from_pipeline_info` compares with
+the dataset's `z` block (`recorded_cut_is_stale`) and does not seed on a difference, Home's notice saying so; and Analyze's
+form, which holds the cut as `(text, setting)` and shows it only while the Z card reads that setting
+(`analyze/qc_section.py::_sync_focus_min_for_z`): typed, restored from a dataset or job, or remembered
+(`analyze/focus_min` beside `analyze/focus_min_z_setting`), it leaves the box with a note when the card moves away and
+returns when the card does, so `--focus_min` and `--focus_min_z_setting` never disagree with the run's Z setting.
+`tests/test_zstack_focus_column.py` holds it.
+
 The QC block's last switch, **Exclude cells touching the image border**, is
 MATLAB's `imclearborder` applied post-hoc. The pipeline emits a per-cell
 `qc_touches_border` flag unconditionally, beside `qc_region_area`:

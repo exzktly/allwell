@@ -1700,6 +1700,21 @@ exclusion actually happens, so a threshold chosen wrongly costs a tick rather
 than a re-run. Leave the box blank unless you have measured a value; see
 [Cell Gating](#cell-gating) for where that number comes from.
 
+The column is written under every **Measure on** setting, and it is measured on the frame the run segmented. When
+the dataset has Z stacks, Review's Cell Gating sentence, the Track inspector's **Edge focus** line and the focus
+distribution say what that frame was: `Focus (on the max projection)`, `(on the mean projection)`, `(on plane 3)`,
+`(on the best-focus plane)`. **Do not compare the column between a projection run and a plane run, because they are not
+on one scale**: a projection still orders cells from sharp to soft, but on another scale (an in-focus nucleus reads
+roughly half to four fifths of its single-plane value under Max, and a third to three quarters under Mean, depending on
+the stack), so a cut chosen on a plane run would misjudge a projection run, and the reverse. Choose the cut on a run
+measured the way you will measure.
+
+A cut belongs to the Z setting it was set on. Analyze remembers the last cut you typed together with that setting and
+fills it in only while the Z stack card reads the same; under another setting the box stays empty and says `The cut you
+used before was set on <setting>, so it is not filled in.` The run records the setting its cut was typed for. In Review,
+when the dataset is re-run on another setting the cut you set is dropped and the run's own recorded one applies (the
+Home page says so). A folder with no stacks, or one measured before Z handling was recorded, is not labelled.
+
 Both apply to the standard per-cell pipeline only. A nanowell run reads
 neither: it always measures each nanowell's **rim** sharpness, and Review's
 **Exclude out-of-focus nanowells** (Cell Gating, mirrored as **Rim focus** on

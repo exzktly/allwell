@@ -128,7 +128,29 @@ class AnalyzePipelineInfoMixin:
             chk("_focus_metric_cb", d.get("measure_focus"))
         if "focus_min" in d and hasattr(self, "_focus_min_edit"):
             cut = _positive_or_none(d.get("focus_min"))
+            # A restored cut is for the setting the run recorded beside it; the form's Z card is restored with it, and
+            # ``_sync_focus_min_for_z`` shows the cut only while the two agree.
+            self._focus_cut = ((str(cut), self._restored_focus_cut_setting(d)) if cut is not None else ("", None))
+            self._focus_synced_for = None
             self._focus_min_edit.setText("" if cut is None else str(cut))
+
+    @staticmethod
+    def _restored_focus_cut_setting(d: dict) -> dict:
+        """The Z setting a restored cut was set for: the one the run recorded beside it (a JSON string or a dict), else
+        the setting the run itself measured on."""
+        import json
+
+        from pipeline.zstack_record import z_setting
+
+        raw = d.get("focus_min_z_setting")
+        if isinstance(raw, str) and raw:
+            try:
+                raw = json.loads(raw)
+            except ValueError:
+                raw = None
+        if isinstance(raw, dict):
+            return z_setting(block=raw)
+        return z_setting(opts=d)
 
     @staticmethod
     def _pinfo_flat(info: dict) -> dict:
@@ -167,6 +189,7 @@ class AnalyzePipelineInfoMixin:
             "qc_min_solidity": qc.get("min_solidity"),
             "measure_focus": qc.get("measure_focus"),
             "focus_min": qc.get("focus_min"),
+            "focus_min_z_setting": qc.get("focus_min_z_setting"),
         }
         return {k: v for k, v in flat.items() if v is not None}
 

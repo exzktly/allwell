@@ -66,7 +66,7 @@ from ui import text_roles, theme
 from services import run_journal
 from services.run_detect import DetectionError, add_detected_channels, resolve_detection
 from pipeline import completeness
-from pipeline.zstack_record import handling_changed, read_z_block, rescale_sentence
+from pipeline.zstack_record import focus_cut_override_set, handling_changed, read_prior_z_block, rescale_sentence
 from core.safe import swallow, swallowed
 from ui import buttons
 
@@ -215,6 +215,8 @@ class AnalyzePreflightMixin:
         #: The output folder's ``z`` block, read when the folder settles: what the earlier run measured on, which the
         #: form's *Measure on* is compared with every time the strip is painted (``_z_rescale_sentence``).
         self._preflight_prior_z: dict = {}
+        #: Whether Review holds a focus cut the user set for this folder (read when it settles).
+        self._preflight_focus_cut: bool = False
         return banner
 
     # ── tier one: the journal, immediately ───────────────────────────────
@@ -251,6 +253,7 @@ class AnalyzePreflightMixin:
             self._preflight_field_quality = ""
             self._preflight_headline_text = ""
             self._preflight_prior_z = {}
+            self._preflight_focus_cut = False
             banner.setVisible(False)
             self._hide_resume_banner()
         self._preflight_dir = target
@@ -300,7 +303,8 @@ class AnalyzePreflightMixin:
             banner.setVisible(False)
             return
         self._preflight_field_quality = _field_quality_line(Path(target))
-        self._preflight_prior_z = read_z_block(Path(target) / "pipeline_info.json")
+        self._preflight_prior_z = read_prior_z_block(Path(target) / "pipeline_info.json")
+        self._preflight_focus_cut = focus_cut_override_set(Path(target))
         self._render_preflight(headline)
         self._start_coverage_scan()
 
@@ -458,13 +462,15 @@ class AnalyzePreflightMixin:
         """The sentence that says the folder's saved settings were set on another intensity scale, or ``""``.
 
         Computed from the form as it reads *now* (``_z_option_values``, the options the run would be given): the folder
-        settles once, and *Measure on* is changed afterwards, so a sentence made at the settle would describe the form
-        as it was. Nothing is said while the form carries no handling (an input with no stacks, or one the scan has
+        settles once, and the Z card or *Auto-threshold* is changed afterwards, so a sentence made at the settle would
+        describe the form as it was. A clause that does not apply is left out (``rescale_sentence``). Nothing is said while the form carries no handling (an input with no stacks, or one the scan has
         not answered for), because then no handling is being compared.
         """
-        handling = self._z_option_values().get("z_handling")
-        words = handling_changed(self._preflight_prior_z, {"z_handling": handling}) if handling else None
-        return rescale_sentence(words) if words else ""
+        opts = self._z_option_values()
+        words = (handling_changed(self._preflight_prior_z, opts, input_depth=self._z_depth())
+                 if opts.get("z_handling") else None)
+        return (rescale_sentence(words, auto_thresholds=bool(self._form_state.auto_threshold),
+                                 focus_cut=self._preflight_focus_cut) if words else "")
 
     def _preflight_z_changed(self) -> None:
         """Repaint the strip when the form's *Measure on* changed what it says about the folder's earlier output."""

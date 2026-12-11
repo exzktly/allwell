@@ -218,9 +218,9 @@ def _with_z_provenance(block: dict[str, Any], existing: dict[str, Any]) -> dict[
     Two keys the user never edits, that the block built from the live state cannot carry: the auto-threshold pass's
     record of the values it wrote (``thresh_frac_on_auto``), kept for each channel whose saved value still equals it —
     a value the user changed is theirs from this save on, and the pass may no longer replace it — and the stamp of
-    the handling the output was measured on (``z_handling_at_save``), written when the sidecar holds a ``z`` block.
+    the Z setting the output was measured on (``z_setting_at_save``), written when the sidecar holds a ``z`` block.
     """
-    from pipeline.zstack_record import AUTO_THRESHOLD_KEY, Z_HANDLING_STAMP_KEY, is_auto_value
+    from pipeline.zstack_record import AUTO_THRESHOLD_KEY, Z_SETTING_STAMP_KEY, is_auto_value, z_setting
 
     out = dict(block)
     prior = existing.get(CELL_GATING_KEY) if isinstance(existing.get(CELL_GATING_KEY), dict) else {}
@@ -231,7 +231,9 @@ def _with_z_provenance(block: dict[str, Any], existing: dict[str, Any]) -> dict[
         out[AUTO_THRESHOLD_KEY] = kept
     z = existing.get("z")
     if isinstance(z, dict):
-        out[Z_HANDLING_STAMP_KEY] = z.get("handling") or None
+        out[Z_SETTING_STAMP_KEY] = z_setting(block=z)
+    elif Z_SETTING_STAMP_KEY in prior:                # no ``z`` block to read: keep the stamp a run left
+        out[Z_SETTING_STAMP_KEY] = prior[Z_SETTING_STAMP_KEY]
     return out
 
 

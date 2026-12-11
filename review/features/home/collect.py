@@ -24,7 +24,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pipeline import completeness
-from pipeline.zstack_record import HANDLING_WORDS, Z_HANDLING_STAMP_KEY, handling_words
+from pipeline.zstack_record import (
+    FOCUS_CUT_STAMP_KEY, HANDLING_WORDS, Z_SETTING_STAMP_KEY, setting_differs, setting_words, z_setting)
 from review.core.lazy import lazy
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
@@ -1028,33 +1029,42 @@ def wells_named_on_figures(ctx) -> int:
 
 
 def z_rescale_notice(ctx) -> dict | None:
-    """The next step that says the gates and thresholds the user saved were set on another intensity scale, or ``None``.
+    """The next step that says what the user saved was set on another intensity scale, or ``None``.
 
-    The dataset's ``z`` block names the handling it was last measured on; the stamp beside the saved gates and
-    thresholds (``cell_gating.z_handling_at_save``) names the one they were saved against. When the two differ, and
-    the output holds stacks, the numbers the user set are on other intensities than the plots now show. A dataset
-    whose gates were saved before the stamp existed has none, and is never told anything.
+    The dataset's ``z`` block records the Z setting the output was last measured on; the stamp beside the saved gates and
+    thresholds (``cell_gating.z_setting_at_save``) and the one beside the focus cut (``qc_params.focus_min_z_setting`` of
+    ``persistence.json``) record the setting each was saved against. When one differs, and the output holds stacks, what
+    the user set is on other intensities than the plots now show; for the focus cut Review has already dropped it
+    (``persistence.qc_params``), and the notice says so. A document saved before the stamps existed has none, and is
+    never told anything.
     """
     from pathlib import Path
 
     from review.domain.gating_state import read_gating_params
+    from review.persistence import _doc
 
     dataset = ctx.state.dataset
     z = (dataset.pipeline_info or {}).get("z")
-    depth = z.get("planes_total") if isinstance(z, dict) else None
-    if not (isinstance(depth, int) and not isinstance(depth, bool) and depth > 1) or not dataset.data_dir:
+    if not dataset.data_dir or not isinstance(z, dict):
         return None
-    block = None
-    with swallow("reading the saved gates for the Z handling stamp"):
+    block = qc = None
+    with swallow("reading the saved gates for the Z setting stamp"):
         block = read_gating_params(Path(dataset.data_dir))
-    if not isinstance(block, dict) or Z_HANDLING_STAMP_KEY not in block:
+    with swallow("reading the saved focus cut for the Z setting stamp"):
+        qc = _doc.get_section(ctx, "qc_params")
+    gates = isinstance(block, dict) and setting_differs(block.get(Z_SETTING_STAMP_KEY), z)
+    cut = isinstance(qc, dict) and setting_differs(qc.get(FOCUS_CUT_STAMP_KEY), z)
+    if not (gates or cut):
         return None
-    saved, now = block[Z_HANDLING_STAMP_KEY] or None, z.get("handling") or None
-    if saved == now:
-        return None
-    return {"severity": "warn", "lead": "Z handling changed.",
-            "text": f"Thresholds you set and gates were set when this output was measured on {handling_words(saved)}; "
-                    f"it is now measured on {handling_words(now)}. Check them.",
+    now = setting_words(z_setting(block=z))
+    stamp = block[Z_SETTING_STAMP_KEY] if gates else qc[FOCUS_CUT_STAMP_KEY]
+    was = setting_words(z_setting(block=stamp))
+    text = (f"Thresholds you set and gates were set when this output was measured on {was}; it is now measured on {now}. "
+            "Check them." if gates else
+            f"This output is now measured on {now}, not {was}.")
+    if cut:
+        text += " The focus cut you set was reset, so the default applies."
+    return {"severity": "warn", "lead": "Z setting changed.", "text": text,
             "action": "gating", "label": "Check them"}
 
 

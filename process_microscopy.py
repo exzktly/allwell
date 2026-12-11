@@ -70,7 +70,7 @@ from pipeline.cli_args import (
 )
 from pipeline.run_settings_log import STARDIST_METHODS, log_segmentation_settings
 from pipeline.zstack import ZSpec
-from pipeline.zstack_record import Page0Reuse, merge_z_block, plate_depth, read_z_block, recorded_z_step
+from pipeline.zstack_record import Page0Reuse, merge_z_block, plate_depth, read_prior_z_block, recorded_z_step
 from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
 from pipeline.tracking_launch import set_tracking_block, track_finished_well, tracking_block_from_options
@@ -2691,7 +2691,7 @@ def main() -> None:
     prior_report = (read_run_report_block(output_dir / PIPELINE_INFO_FILENAME)
                     if args.only_wells else None)
     prior_records = recorded_completeness(output_dir)     # what the skip asks of an unsealed well's output
-    prior_z = read_z_block(output_dir / PIPELINE_INFO_FILENAME)       # the rewrite below drops it
+    prior_z = read_prior_z_block(output_dir / PIPELINE_INFO_FILENAME)       # the rewrite below drops it
     try:
         info_path = write_pipeline_info(
             output_dir,
@@ -2951,7 +2951,7 @@ def main() -> None:
         replaced_wells=() if args.incremental else ran_wells,
     )
     # After the field-quality block: the plate's depth is the deepest z_planes its field records state.
-    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"), prior_block=prior_z, log=log,
+    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"), prior_block=prior_z,
                   measured=[w for w, _p in well_zips if w not in page0.stood], kept={w: dict(well_zips)[w] for w in page0.kept},
                   planes_total=plate_depth(well_zips), z_step_um=recorded_z_step(input_dir))
 

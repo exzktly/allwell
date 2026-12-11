@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 from pipeline.sidecar import read_user_blocks, restore_user_blocks
 from pipeline.tracking_launch import carry_tracking_block_into, read_tracking_block
-from pipeline.zstack_record import forget_focus_cut, merge_fetched_z_block, read_z_block
+from pipeline.zstack_record import merge_fetched_z_block, read_z_block
 
 __all__ = ["PriorBlocks", "read_prior_blocks", "restore_prior_blocks"]
 
@@ -46,9 +46,6 @@ def restore_prior_blocks(info_path: Path, prior: PriorBlocks, local_output_dir: 
     """
     if merge_fetched_z_block(info_path, prior.z, measured_wells=measured_wells):
         log_fn("[remote] kept the wells of the local pipeline_info z block that this run did not measure.\n")
-    note = forget_focus_cut(local_output_dir, prior.z, {"z_handling": read_z_block(info_path).get("handling")})
-    if note:
-        log_fn(f"[remote] {note}\n")
     restored = restore_user_blocks(info_path, prior.user)
     if restored:
         log_fn(f"[remote] restored local pipeline_info block(s) the fetched "

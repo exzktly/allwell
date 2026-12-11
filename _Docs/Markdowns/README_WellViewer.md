@@ -1303,19 +1303,25 @@ with every row greyed and the reason (`This input has no Z stacks.` / `This data
 and the run does not carry it. **Measure on** is not combined with **Track cells** or nanowell arrays yet; Analyze says so
 before the run starts. Home's *Run parameters* card has a **Measured on** row with what the run used.
 
-**Running again on another Z handling.** Maximum, mean and a single plane give different intensities for the same
-cell, so a number set on the output of one is on another scale after a re-run on another. When the output folder holds
-stacks measured on one handling and the card now says another, the strip above the form (the one that says what the folder
-already holds) adds: `This output was measured on Max projection. Thresholds you set and gates were set on those
-intensities; check them after this run. Automatic thresholds are estimated again and the focus cut is reset.` It follows
-the card: change **Measure on** and the sentence comes and goes. What happens to each setting:
+**Running again on another Z setting.** Maximum, mean and a single plane give different intensities for the same
+cell, so a number set on the output of one is on another scale after a re-run on another. The same is true of a different
+plane under **One plane**, a different range of planes, or a different stride. When the output folder holds stacks
+measured on one setting and the card now says another, the strip above the form (the one that says what the folder
+already holds) adds, naming what was measured before (`Max projection`, `plane 2`, `Max projection of planes 3 to 9`,
+`Mean projection, every 2nd plane`): `This output was measured on Max projection. Thresholds you set and gates were set on
+those intensities; check them after this run. Automatic thresholds are estimated again and the focus cut is reset.` A
+clause that does not apply is left out: the automatic thresholds clause when **Auto-threshold** is off, the focus cut
+clause when no focus cut is set. The sentence follows the card. A folder written before the Z setting was recorded is taken
+to have been measured on plane 1 when the input holds stacks. What happens to each setting:
 
 - **Automatic thresholds** (the ON cut-offs the run wrote itself) are estimated again on the new intensities, and each
-  records which handling it was estimated on. One you have typed or edited in Cell Gating is yours and is never changed;
-  under the same handling an automatic value is kept, so it does not drift from run to run.
-- **Thresholds you set and drawn gates** are kept. Home's notice (`Z handling changed.`, button **Check them**, which
-  opens Cell Gating) says they were set when the output was measured on the earlier handling, until you save them again.
-- **The focus cut** you set in the QC view is removed, with a line in the run's log, so the default applies.
+  records which setting it was estimated on. One you have typed or edited in Cell Gating is yours and is never changed;
+  under the same setting an automatic value is kept, so it does not drift from run to run.
+- **Thresholds you set and drawn gates** are kept. Home's notice (`Z setting changed.`, button **Check them**, which
+  opens Cell Gating) says they were set when the output was measured on the earlier setting, until you save them again.
+- **The focus cut** you set in the QC view is dropped when Review next opens the dataset, so the default applies, and
+  Home's notice says so. Review opens the dataset again when you open it or press Reload; a run that finishes into a
+  dataset Review already has open does not reload it by itself.
 - **Colour ranges** saved with heat-map layouts are display settings, and nothing is said about them.
 
 ### 4. Segmentation

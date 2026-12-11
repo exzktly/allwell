@@ -320,7 +320,9 @@ def planes_as_members(
 ) -> dict[tuple[str, str, str], list[str]]:
     """The (channel, fov, timepoint) keys of *names* that hold one file per Z-plane, with their member names.
 
-    Pure, over a namelist: no archive is opened here and no image is decoded. Image members are grouped by
+    Pure, over a namelist: no archive is opened here and no image is decoded. The pipeline groups per nuclear file, so
+    with every channel holding every plane each plane is measured as its own image under one field id (planes without a
+    nuclear partner are dropped); either way the well reads as complete. Image members are grouped by
     (channel, fov, timepoint) as the pipeline groups them. A key with more than one member is returned only when
     its members differ in the schema's ``z`` slot, or in a slot whose values all look like a plane number
     (``z00``, ``Z3``): a member that differs only in, say, an ``ignore`` slot holding a date is today's

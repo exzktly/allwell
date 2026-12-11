@@ -75,6 +75,8 @@ class AnalyzeSchemaSectionMixin:
         self._schema_picker.separator_edit.textChanged.connect(
             lambda _t, st=self._form_state, picker=self._schema_picker: setattr(st, "filename_sep", picker.separator()))
         self._schema_picker.changed.connect(self._refresh_schema_preview)
+        # The layout readout judges per-plane files by this schema, so it is re-planned (after a pause) when it moves.
+        self._schema_picker.changed.connect(self._schedule_layout_refresh)
         self._schema_picker.detectRequested.connect(self._detect_schema_from_input)
         # A standing line, so the control says what it is for before it is
         # pressed. Without it the button is live from launch, can only produce

@@ -69,6 +69,9 @@ class AnalyzeInputMixin:
     _z_probe_signals: _ZProbeSignals | None = None
     _layout_plan = None
     _z_probe_timer: QTimer | None = None
+    #: What the readout was last planned from, and the timer that re-plans it once the schema has stopped changing.
+    _layout_key: tuple | None = None
+    _schema_refresh_timer: QTimer | None = None
 
     def _packed_input_hint(self) -> str | None:
         """Return a message that must block the run, or ``None`` to let it start.
@@ -107,14 +110,33 @@ class AnalyzeInputMixin:
                     "started.")
         return detected.message if detected is not None else None
 
-    def _schema_kwargs(self, opts: dict | None = None) -> dict:
-        """The ``schema`` / ``sep`` the layout planner is asked with: the form's (or the run's *opts*'), unless
-        detection will replace them at run time, when the pipeline's own refusal decides on the detected schema."""
+    def _schedule_layout_refresh(self, *_args) -> None:
+        """Re-plan the readout once the schema or separator has stopped changing.
+
+        The verdict on per-plane files follows the form's schema, so an edit can change it; the plan opens every
+        archive's central directory, so it waits for a pause and re-plans only when what it was planned from differs.
+        """
+        timer = self._schema_refresh_timer
+        if timer is None:
+            timer = self._schema_refresh_timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.setInterval(_Z_PROBE_SETTLE_MS)
+            timer.timeout.connect(self._refresh_output_if_schema_moved)
+        timer.start()
+
+    def _refresh_output_if_schema_moved(self) -> None:
+        raw_str = self._form_state.input_dir.strip()
+        kwargs = self._schema_kwargs()
+        if raw_str and self._layout_key != (raw_str, kwargs.get("schema"), kwargs.get("sep")):
+            self._refresh_output()
+
+    def _schema_kwargs(self) -> dict:
+        """The ``schema`` / ``sep`` the readout asks the layout planner with: the form's, unless detection will
+        replace them at run time, when the form's schema is not the one that will run and the readout judges no planes.
+        Run does not ask this: by then detection has written the schema it found into the run's own opts."""
         if self._auto_detect_on():
             return {}
-        src = opts if opts is not None else {
-            "filename_schema": self._form_state.filename_schema, "filename_sep": self._form_state.filename_sep}
-        return {"schema": str(src.get("filename_schema") or ""), "sep": str(src.get("filename_sep") or "_")}
+        return {"schema": self._form_state.filename_schema, "sep": self._form_state.filename_sep or "_"}
 
     def _resolve_run_dirs_for_runner(self, opts: dict, log_q: queue.Queue) -> tuple | None:
         """Adapter passed to ``PipelineRunner.start``.
@@ -125,7 +147,9 @@ class AnalyzeInputMixin:
         """
         try:
             log_q.put(("zipper_start", self._expected_well_count(opts)))
-            input_dir, output_dir = resolve_input_output(opts["raw"], **self._schema_kwargs(opts))
+            input_dir, output_dir = resolve_input_output(
+                opts["raw"], schema=str(opts.get("filename_schema") or ""),
+                sep=str(opts.get("filename_sep") or "_"))
             # Every resolved well, so none is missing from the plate/rail
             # before the pipeline reports on it.
             for tok in iter_well_tokens(input_dir):
@@ -326,7 +350,9 @@ class AnalyzeInputMixin:
             self._output_row.setVisible(False)
             self._refresh_folder_banners(None, immediate=immediate)
             return
-        plan = plan_input_layout(Path(raw_str), **self._schema_kwargs())
+        kwargs = self._schema_kwargs()
+        self._layout_key = (raw_str, kwargs.get("schema"), kwargs.get("sep"))
+        plan = plan_input_layout(Path(raw_str), **kwargs)
         self._output_lbl.setText(
             str(plan.output_dir) if plan.output_dir is not None else "")
         self._output_row.setVisible(plan.output_dir is not None)

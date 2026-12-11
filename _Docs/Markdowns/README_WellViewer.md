@@ -1058,8 +1058,9 @@ folder it produces. A plate whose per-well zips hold a Z stack as one file per p
 names the first wells (`Well C01 holds one file per Z-plane (11 files for GFP, field F001).`), and the remedy is
 the same tool, which stacks the planes into one multi-page image per channel and field. The check follows the
 **Filename schema** above it (a `z` position, or any position whose values are all plane numbers such as `z00`);
-files that differ only in, say, a date position are not refused. With *Detect schema & channels at run time* on,
-the pipeline makes the check when the run starts. Analyze never moves, groups or deletes anything in your
+files that differ only in, say, a date position are not refused. The line under the field follows the schema as you edit it
+(after a short pause). With *Detect schema & channels at run time* on, the line makes no such check, because the
+schema that will run is not known yet; Run makes it with the schema detection found. Analyze never moves, groups or deletes anything in your
 input folder. That includes adding images to a plate you have already run:
 Analyze no longer folds new loose images into a plate's archives at Run. Put
 the new acquisition into the plate's archives first — Datasets →

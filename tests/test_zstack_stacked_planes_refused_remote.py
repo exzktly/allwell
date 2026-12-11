@@ -28,13 +28,13 @@ def _stage(plate: Path, **kw):
 def test_staging_refuses_before_upload(tmp_path, offline_transport):
     plate = tmp_path / "in"
     plate.mkdir()
-    _zip(plate / "C01.zip", [f"exp_C01_F001_GFP_z{i:02d}.tif" for i in range(11)] + ["exp_C01_F001_DAPI_z00.tif"])
+    _zip(plate / "C01.zip", [f"exp_C01_F001_{c}_z{i:02d}.tif" for c in ("GFP", "DAPI") for i in range(11)])
     _zip(plate / "B02.zip", ["exp_B02_F001_GFP_x.tif", "exp_B02_F001_DAPI_x.tif"])
     for kw in ({}, {"fluor_tokens": ["GFP"]}):
         with pytest.raises(RuntimeError) as exc:
             _stage(plate, **kw)
         assert str(exc.value) == (
-            "Well C01 holds one file per Z-plane (11 files for GFP, field F001). "
+            "Well C01 holds one file per Z-plane (11 files for DAPI, field F001). "
             "The pipeline reads one multi-page image per channel and field. "
             "Stack them with Datasets → Zip loose folder, then run on its output.")
     assert not list(plate.glob("*.tmp")) and sorted(p.name for p in plate.iterdir()) == ["B02.zip", "C01.zip"]

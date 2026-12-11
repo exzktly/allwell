@@ -1,10 +1,11 @@
 """An archive of one file per Z-plane is refused by the pipeline and by Analyze's planner (tracker row S3).
 
-Measured before the refusal existed: ``find_image_groups_in_zip`` keys a group by (field, timepoint) and a channel by
-the channel slot, so eleven members ``exp_C01_F001_GFP_z00.tif`` .. ``z10`` collided and one was kept per channel,
-silently, with the well reading as complete. ``pipeline.input_layout.planes_as_members`` decides, from the namelist
-alone, which collisions are a stack written as files; the pipeline, the Analyze planner and the Run adapter all
-refuse on it, with one sentence.
+Measured before the refusal existed: with every channel holding every plane (``exp_C01_F001_GFP_z00.tif`` ..
+``z10`` and the same for DAPI), ``find_image_groups_in_zip`` returns eleven groups, because the pipeline groups per
+nuclear file: each plane is measured as its own image under the same field id, and the rows of eleven planes pool
+into one field. Planes are dropped only where they have no nuclear partner. Either way the well reads as complete.
+``pipeline.input_layout.planes_as_members`` decides, from the namelist alone, which collisions are a stack written as
+files; the pipeline, the Analyze planner and the Run adapter all refuse on it, with one sentence.
 
 The remote staging half is ``tests/test_zstack_stacked_planes_refused_remote.py`` (remote lane).
 """
@@ -23,8 +24,8 @@ from tests.test_only_wells_run import stubbed_segmenter  # noqa: F401
 from util.schema import parse_schema
 
 SCHEMA = "experiment:well:fov:channel:ignore"
-Z = [f"exp_C01_F001_GFP_z{i:02d}.tif" for i in range(11)]
-SENTENCE = ("Well C01 holds one file per Z-plane (11 files for GFP, field F001). "
+Z = [f"exp_C01_F001_{c}_z{i:02d}.tif" for c in ("GFP", "DAPI") for i in range(11)]
+SENTENCE = ("Well C01 holds one file per Z-plane (11 files for DAPI, field F001). "
             "The pipeline reads one multi-page image per channel and field. "
             "Stack them with Datasets → Zip loose folder, then run on its output.")
 
@@ -44,8 +45,8 @@ def test_planes_as_members_finds_a_z_slot_the_schema_names():
 
 
 def test_planes_as_members_finds_a_z_slot_the_schema_ignores():
-    found = planes_as_members(Z + ["exp_C01_F001_DAPI_z00.tif"], parse_schema(SCHEMA), "_")
-    assert found == {("GFP", "F001", ""): sorted(Z)}
+    found = planes_as_members(Z, parse_schema(SCHEMA), "_")
+    assert found == {(c, "F001", ""): sorted(n for n in Z if f"_{c}_" in n) for c in ("DAPI", "GFP")}
 
 
 def test_a_date_slot_collision_is_not_refused():
@@ -73,6 +74,13 @@ def _plate(tmp_path: Path, per_plane=("C01",), flat=("B02",)) -> Path:
     return plate
 
 
+def test_every_plane_of_every_channel_is_grouped_today_which_is_why_it_is_refused(tmp_path):
+    """The behaviour the refusal replaces: eleven groups, each plane its own image under one field id."""
+    groups, _needed = pm.find_image_groups_in_zip(
+        _zip(tmp_path / "C01.zip", Z), "DAPI", ["GFP"], tmp_path / "d", schema=parse_schema(SCHEMA), sep="_")
+    assert len(groups) == 11
+
+
 def test_the_pipeline_refuses_with_the_sentence(tmp_path, monkeypatch, stubbed_segmenter):  # noqa: F811
     plate = _plate(tmp_path)
 
@@ -98,7 +106,7 @@ def test_the_pipeline_names_three_wells_and_counts_the_rest(tmp_path):
     with pytest.raises(SystemExit) as exc:
         refuse_non_zip_input(plate / "in", find_well_zips(plate / "in"), schema=parse_schema(SCHEMA), sep="_")
     text = str(exc.value.code)
-    assert [w in text for w in wells] == [True, True, True, False, False]
+    assert [f"Well {w} holds" in text for w in wells] == [True, True, True, False, False]
     assert "2 more well(s)" in text and text.endswith(PLANES_AS_FILES_TAIL)
 
 

@@ -226,6 +226,22 @@ def snapshot_image_table(ctx) -> dict:
     return out
 
 
+def _clamp_restored_plane(ctx) -> None:
+    """A pinned plane saved on a deeper stack than this dataset holds is pinned to the last plane, and the status line says
+    so. On a dataset of 2-D images there is nothing to pin: the stored plane stays in the layout, unused."""
+    from review.data.dataset_dims import plane_options
+    from review.features.image_browser.image_table.state import plane_token, plane_view
+
+    held = ctx.state.image_table.fixed_vals
+    view = plane_view(held.get("plane"))
+    depth = len(plane_options(ctx))
+    if view.kind != "plane" or not depth or view.plane_index < depth:
+        return
+    held["plane"] = plane_token("plane", depth - 1)
+    ctx.notify.set_status(f"Image Table: Plane {view.plane_index + 1} is not in this stack ({depth} planes). "
+                          f"Using {depth}.")
+
+
 def apply_image_table(ctx, state: dict) -> None:
     """Restore the Image Table grid (dimensions, per-cell combos, toggles,
     per-channel LUTs) and re-render via image_table_generate."""
@@ -260,6 +276,7 @@ def apply_image_table(ctx, state: dict) -> None:
         copts = dict(state.get("channel_opts") or {})
         ctx.state.image_table.channel_opts = copts
         ctx.state.image_table.fixed_vals = dict(state.get("fixed_vals") or {})
+        _clamp_restored_plane(ctx)
         ctx.runtime.image_table.builder_spec = None
         # Overlay: restore the switch + the selected-channel set the blend
         # iterates. active_channels == the channel_opts keys (spec_to_state_fields

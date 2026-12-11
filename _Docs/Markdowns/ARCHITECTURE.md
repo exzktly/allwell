@@ -1208,7 +1208,26 @@ axis or Fixed, a tray channel under an axis with a root, a nested channel to the
 other axis or back to the tray), each entry running the drop handler a drop
 there runs. On a phone a drag on a chip still carries it, but the sheet is
 several screens long and a carried chip does not scroll it, so a zone off
-screen from the chip was out of reach. The grid's cells share the page's width
+screen from the chip was out of reach. The shelf's root dimensions are defined once,
+in `image_table/state.py` (`_ROOT_DIMS`, with `ROOT_LABEL`); `FIXED_ONLY_DIMS =
+("plane",)` names the one dimension that can be pinned and never put on an axis (rows,
+columns and a Z movie are later work), so no drop target accepts it and its chip has no
+grip. On a dataset of stacks (`dataset_dims.dataset_has_stacks`) `_fixed_dims(spec, ctx)`
+adds the **Plane** chip, whose combo holds the Z bar's Show strings and the plane
+numbers while `fixed_vals["plane"]` stores a token (`measured`, `max`, `mean`,
+`plane:<index>`, `state.plane_token` / `plane_view`) so a restore pins the same plane
+when labels shift. The pin is the table's own and is saved with its layout (the three
+single-frame viewers' `z_view` is session-only); `view_state_io._clamp_restored_plane`
+pins a plane deeper than the dataset to the last one and says so on the status line, and
+on a 2-D dataset a stored plane pins nothing (`image_compose.pinned_z_view`). Every frame
+the table decodes goes through `image_compose._load_array`, which passes
+`pinned_z_view(ctx)` to `load_frame_array` as `z_view`, so the grid, Generate's prefetch,
+auto-LUT, the hover and every export read one plane; the hover's frame cache is keyed on
+the pin. A pinned plane or projection is look-only (displayed against measured, as on the Segmentation page): the
+boundary overlay is dashed with `review_image.renderer.look_only_dash_mask`, the hover's
+MFI is prefixed `measured:`, and `cell_z_token` defaults to the pinned view, so
+`cell_identity_label` (the burned-in label, the PNG title and the pptx frame name) ends
+with the `Z:` token of what was drawn. The grid's cells share the page's width
 (`image_table/_phone_fit.py`): `fit_cell_px` divides what the row labels, the
 facet gaps and each column's spacing leave between the columns, and the zoom
 multiplies that, so 100 % fills the screen and zooming in scrolls sideways (the

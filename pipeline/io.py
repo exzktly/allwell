@@ -38,7 +38,7 @@ from util.well_token import safe_well
 
 import numpy as np
 import imageio.v3 as iio
-from tifffile import imread, imwrite
+from tifffile import TiffFile, imwrite
 from skimage.segmentation import find_boundaries
 
 from util.aw_safe import swallow, swallowed
@@ -48,6 +48,11 @@ from util.state_dir import (
 )
 from util.image_exts import GROUP_IMAGE_EXTS
 from util.zip_write import atomic_zip, fsync_path, staging_path
+
+# The colour-or-stack rule lives with the rest of the Z-stack code; first_2d_plane applies it, and callers
+# have always imported both names from here.
+from pipeline.zstack import ColourImageError, colour_or_stack  # noqa: F401
+from pipeline.run_report import note_page0_read
 
 # Disk-capacity accounting (what the run needs, what is left, and how to say so
 # when a volume fills anyway) lives in its own Qt-free module. The preflight
@@ -78,11 +83,7 @@ log = logging.getLogger("process_microscopy")
 # checkpoints a restart resumes from).
 
 
-class ColourImageError(ValueError):
-    """An input image holds colour, and the pipeline measures one grey plane."""
-
-
-def first_2d_plane(img: np.ndarray, name: object = "") -> np.ndarray:
+def first_2d_plane(img: np.ndarray, name: object = "", *, axes: str | None = None) -> np.ndarray:
     """The one 2-D plane the pipeline measures from whatever a reader returned.
 
     A multi-page stack ``(Z, H, W)`` gives its first page. An image with a
@@ -101,13 +102,24 @@ def first_2d_plane(img: np.ndarray, name: object = "") -> np.ndarray:
     A trailing axis counts as colour only when the other two are both longer
     than 4, which keeps a ``(3, H, W)`` stack — and a degenerate 3-pixel-wide
     one — on the stack rule.
+
+    With ``axes`` (the file's series axes, see :func:`colour_or_stack`) the
+    metadata decides instead: a planar-RGB page (``SYX``) is colour even though
+    its shape is ``(3, H, W)``, and a ``(3, H, W)`` array of ``ZYX`` is a stack.
     """
-    arr = np.asarray(img)
-    while arr.ndim > 3:
-        arr = arr[0]
-    if arr.ndim == 3 and arr.shape[-1] in (3, 4) and min(arr.shape[:2]) > 4:
+    if axes is not None:
+        kind, arr = colour_or_stack(img, axes)
+        if kind == "plane":
+            return arr
+        if kind == "stack":
+            return arr[0]
+    else:
+        arr = np.asarray(img)
+        while arr.ndim > 3:
+            arr = arr[0]
+    if arr.ndim == 3 and arr.shape[-1] in (3, 4) and (axes is not None or min(arr.shape[:2]) > 4):
         first = arr[..., 0]
-        if all(np.array_equal(first, arr[..., c]) for c in (1, 2)):
+        if all(np.array_equal(first, arr[..., c]) for c in range(1, min(3, arr.shape[-1]))):
             return first
         raise ColourImageError(
             f"{name or 'an input image'} is a color image "
@@ -151,8 +163,19 @@ def load_2d_gray_with_ceiling(path) -> tuple[np.ndarray, float | None]:
     """
     # A path, or an open binary file — a zip-mode well hands over a member it
     # read from the archive in place (pipeline.zip_members).
-    img = first_2d_plane(imread(path if hasattr(path, "read") else str(path)),
-                         getattr(path, "name", path))
+    with TiffFile(path if hasattr(path, "read") else str(path)) as tif:
+        series = tif.series[0]
+        pixels = series.asarray()
+        name = getattr(path, "name", path)
+        kind, planes = colour_or_stack(pixels, series.axes)
+        if kind == "stack":
+            # No Z handling is asked of this reader: it measures plane 0. Say so (H2).
+            note_page0_read(Path(str(name)).name, int(planes.shape[0]))
+            img = planes[0]
+        elif kind == "plane":
+            img = planes
+        else:
+            img = first_2d_plane(pixels, name, axes=series.axes)  # colour: equal planes, or ColourImageError
     ceiling: float | None = None
     dt = np.asarray(img).dtype
     if np.issubdtype(dt, np.integer):

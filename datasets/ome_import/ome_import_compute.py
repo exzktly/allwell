@@ -99,6 +99,14 @@ class ConversionParams:
     #: converted before the field existed still matches a run that leaves it
     #: empty.
     timepoint_subset: tuple[str, ...] = ()
+    #: What to do with a Z stack: ``"kept"`` writes every plane of each image as one
+    #: multi-page member, ``"max_projection"`` writes one projected plane, ``None`` means
+    #: the source has one plane or nobody was asked (the form sets it only when the scan
+    #: found more than one plane). Part of the resume signature, because the two choices
+    #: write different archives under the same filenames; left out of the marker at
+    #: ``None`` and ``"max_projection"``, which is what every marker written before stacks
+    #: could be kept means (``convert_marker.OMITTED_AT``).
+    z_import: str | None = None
     frame_order: str = "single"           # single-image files only
     experiment: str = ""                  # blank = derive from the filename
     #: Convert only these wells, leaving the rest of the plate alone; empty
@@ -647,7 +655,7 @@ IN_PROGRESS_MARKER = ".aw_ome_in_progress"
 _MAPPING_FIELDS = ("grid_rows", "grid_cols", "origin", "direction", "serpentine",
                    "fovs_per_well", "frame_order", "experiment", "well_order",
                    "timepoint_stride",
-                   "timepoint_subset")
+                   "timepoint_subset", "z_import")
 
 
 def _mapping_signature(src: Path | str, params: ConversionParams) -> dict:

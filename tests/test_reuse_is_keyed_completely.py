@@ -121,6 +121,13 @@ REUSE_CONTRACTS = {
             "be left holding timepoints its neighbours do not. Recorded only "
             "when set, so a marker written before the field existed still "
             "matches a run that leaves it empty"),
+        "z_import": (
+            "whether each image is written as every plane of its stack or as "
+            "one max-projected plane — different archives under the SAME "
+            "filenames, so a resume across the two leaves half a plate "
+            "projected and half kept. Left out of the marker only at the "
+            "values a marker written before the key existed meant (``None`` "
+            "and ``max_projection``), never at the default ``kept``"),
     },
     "czi_import.resume_state": {
         "well_source": "whether the wells came from the file's scene names or "
@@ -159,6 +166,13 @@ REUSE_CONTRACTS = {
             "be left holding timepoints its neighbours do not. Recorded only "
             "when set, so a marker written before the field existed still "
             "matches a run that leaves it empty"),
+        "z_import": (
+            "whether each image is written as every plane of its stack or as "
+            "one max-projected plane — different archives under the SAME "
+            "filenames, so a resume across the two leaves half a plate "
+            "projected and half kept. Left out of the marker only at the "
+            "values a marker written before the key existed meant (``None`` "
+            "and ``max_projection``), never at the default ``kept``"),
     },
     "nd2_import.resume_state": {
         "well_source": "whether the wells came from the positions' own names "
@@ -192,6 +206,13 @@ REUSE_CONTRACTS = {
             "be left holding timepoints its neighbours do not. Recorded only "
             "when set, so a marker written before the field existed still "
             "matches a run that leaves it empty"),
+        "z_import": (
+            "whether each image is written as every plane of its stack or as "
+            "one max-projected plane — different archives under the SAME "
+            "filenames, so a resume across the two leaves half a plate "
+            "projected and half kept. Left out of the marker only at the "
+            "values a marker written before the key existed meant (``None`` "
+            "and ``max_projection``), never at the default ``kept``"),
     },
     # A nanowell well's kept cell masks (``pipeline.nanowell_masks``): the labels
     # a segmenter returned for one input, handed back for the same input. The

@@ -17,6 +17,8 @@ from __future__ import annotations
 import logging
 import multiprocessing as mp
 import os
+import threading
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -129,12 +131,18 @@ def _cellpose_model(model_type: str = DEFAULT_MODEL):
         # line per call, which says less than the count's own lines; their warnings still pass.
         # Cellpose's models logger stays at INFO so its own timings ("network run in …", "masks created in …") reach
         # _CellposeChatter, which adds them to CELLPOSE_SECONDS and prints none of its INFO lines.
-        for name in ("cellpose.dynamics", "cellpose.models", "cellpose.core"):
-            logging.getLogger(name).setLevel(logging.INFO if name == "cellpose.models" else logging.WARNING)
-            if not any(isinstance(f, _CellposeChatter) for f in logging.getLogger(name).filters):
-                logging.getLogger(name).addFilter(_CellposeChatter())
+        _install_chatter()
         _CELLPOSE_MODELS[key] = model
     return model
+
+
+def _install_chatter() -> None:
+    """Sets Cellpose's three loggers to WARNING (``cellpose.models`` stays at INFO) and adds a ``_CellposeChatter`` to
+    each that has none. Idempotent: a second call adds nothing."""
+    for name in ("cellpose.dynamics", "cellpose.models", "cellpose.core"):
+        logging.getLogger(name).setLevel(logging.INFO if name == "cellpose.models" else logging.WARNING)
+        if not any(isinstance(f, _CellposeChatter) for f in logging.getLogger(name).filters):
+            logging.getLogger(name).addFilter(_CellposeChatter())
 
 
 def planned_precision(device, major: int | None = None) -> str:
@@ -285,16 +293,36 @@ def _load_with_gpu_room(build, device, where: str, key: str):
 CELLPOSE_SECONDS = {"network": 0.0, "masks": 0.0, "timed": 0.0}
 
 
+#: Whether *this thread* is inside a deliberate batch of 2-D crops (``_deliberate_batch``). Cellpose logs synchronously
+#: from the calling thread, and the field ``ThreadPoolExecutor`` may run a deliberate batch and a single call at the
+#: same time, so the flag is per thread: a module-level one would mute both.
+_BATCHING = threading.local()
+
+
+@contextmanager
+def _deliberate_batch():
+    """Marks the calling thread as passing Cellpose a stack of 2-D crops on purpose, for the body of the ``with``;
+    the flag is cleared in a ``finally``, and restored to what it was when batches nest."""
+    before = getattr(_BATCHING, "active", False)
+    _BATCHING.active = True
+    try:
+        yield
+    finally:
+        _BATCHING.active = before
+
+
 class _CellposeChatter(logging.Filter):
     """Keeps Cellpose's own log lines out of the run log, except the warnings worth reading.
 
     Its INFO lines are dropped, after the two that time a call ("network run in 1.23s", "masks created in 0.45s")
-    are added to ``CELLPOSE_SECONDS``. Two warnings are dropped as well, because they are expected, not wrong, on
-    the nanowell count's batched crops, and would otherwise print once per batch and once per empty nanowell: that a
-    stack is segmented per plane (which is the point), and that an image had no seeds (an empty nanowell, recorded
-    as one). Every other warning passes."""
+    are added to ``CELLPOSE_SECONDS``. Two warnings are dropped as well. "no seeds found" (an image with no cell, which
+    a nanowell count records as an empty nanowell and would otherwise print once per empty nanowell) is dropped always
+    (``ALWAYS``). "3D stack used, but stitch_threshold=0 and do_3D=False" is dropped only while the calling thread is
+    inside ``_deliberate_batch`` (``BATCH_ONLY``), where a stack of 2-D crops segmented per plane is the point; the
+    same message for a real 3-D array handed to a 2-D model by mistake passes. Every other warning passes."""
 
-    EXPECTED = ("3D stack used, but stitch_threshold=0 and do_3D=False", "no seeds found in get_masks_torch")
+    BATCH_ONLY = ("3D stack used, but stitch_threshold=0 and do_3D=False",)
+    ALWAYS = ("no seeds found in get_masks_torch",)
     TIMED = (("network run in ", "network"), ("masks created in ", "masks"))
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -307,7 +335,9 @@ class _CellposeChatter(logging.Filter):
                     except ValueError:
                         return False                    # a timing line in a shape this version does not know
             return False
-        return not message.startswith(self.EXPECTED)
+        if message.startswith(self.ALWAYS):
+            return False
+        return not (message.startswith(self.BATCH_ONLY) and getattr(_BATCHING, "active", False))
 
 
 #: The first Torch that runs Cellpose-SAM in bfloat16 on a GPU. Torch 2.0's CUDA kernel for 1-D linear upsampling
@@ -512,9 +542,10 @@ def _segment_cellpose_many(
     from pipeline import cellpose_masks
 
     ours = cellpose_masks.supported(cellpose_masks.installed_version())
-    result = _eval_halving_on_oom(
-        model, str(model_type or DEFAULT_MODEL), stack, diameter=diam, flow_threshold=flow_threshold,
-        cellprob_threshold=cellprob_threshold, normalize=False, compute_masks=not ours, **capped)
+    with _deliberate_batch():
+        result = _eval_halving_on_oom(
+            model, str(model_type or DEFAULT_MODEL), stack, diameter=diam, flow_threshold=flow_threshold,
+            cellprob_threshold=cellprob_threshold, normalize=False, compute_masks=not ours, **capped)
     CELLPOSE_SECONDS["timed"] += len(images)              # a call of several images is one Cellpose 4 times
     if ours:
         masks = _batched_masks(model, result[1], len(images), (h, w), diameter=diam, flow_threshold=flow_threshold,
@@ -603,8 +634,9 @@ def _network_batch(model, key: str) -> int:
     before = torch.cuda.memory_allocated(index)
     torch.cuda.reset_peak_memory_stats(index)
     try:
-        model.eval(np.zeros((PROBE_TILES, 256, 256, 1), np.float32), batch_size=PROBE_TILES, normalize=False,
-                   compute_masks=False)
+        with _deliberate_batch():
+            model.eval(np.zeros((PROBE_TILES, 256, 256, 1), np.float32), batch_size=PROBE_TILES, normalize=False,
+                       compute_masks=False)
         out_of_memory = False
     except RuntimeError as exc:
         if not _is_out_of_memory(exc):

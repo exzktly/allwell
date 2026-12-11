@@ -177,6 +177,8 @@ def build_parser() -> argparse.ArgumentParser:
                        "'channel' and 'well' must each appear exactly once.  "
                        "Slots whose content is not needed should be labelled "
                        "'ignore'.  "
+                       "\"z\" marks a slot that numbers Z-planes of one image; "
+                       "the run refuses such files (Datasets → Zip loose folder stacks them).  "
                        f"Default: '{DEFAULT_SCHEMA}' matches the convention "
                        "Exp01_NIR_B03_F001_02d04h30m.tif"
                    ))

@@ -24,6 +24,7 @@ import re
 import logging
 import os
 import tempfile
+import threading
 from pathlib import Path
 
 from util.aw_safe import swallow, swallowed
@@ -376,6 +377,67 @@ def seal_well_complete(output_dir: Path | str, well_label: str, *, rewritten: bo
     return path
 
 
+# ── Inputs read at page 0 ───────────────────────────────────────────────────
+#
+# A multi-page TIFF member is a Z-stack, and a run given no ``--z_handling``
+# measures its first plane and ignores the rest. That used to be silent. The
+# reader (``pipeline.io.load_2d_gray_with_ceiling``) notes each such member
+# here, and ``write_well_report`` drains the note into the well's record, one
+# warning per well, and ``finalize_run_report`` lists the wells in
+# ``pipeline_info.json``'s ``z.page0_wells``.
+#
+# Scope. The recorder is per process and per well: ``begin_page0_reads`` is
+# called by the well task before any of its groups loads, groups load on a
+# thread pool in that same process (hence the lock), and the well's record is
+# written by the same task. It covers what ``load_2d_gray_with_ceiling``
+# reads. A well whose groups were all skipped by an incremental run re-reads
+# nothing and notes nothing (it keeps its previous record only on an
+# ``--only_wells`` run, through ``prior_block``). A nanowell run reads through
+# ``pipeline.nanowell_task._read_tif`` and is not recorded until that reader
+# goes through the shared one.
+
+_PAGE0_LOCK = threading.Lock()
+#: member name -> page count, for this well. A member is read more than once in a group (the nuclear image is
+#: measured for focus and again for segmentation), so it is keyed by name and counted once.
+_PAGE0: dict[str, int] = {}
+
+
+def begin_page0_reads() -> None:
+    """Forget the page-0 reads of the previous well. Called once per well, before its first group loads."""
+    with _PAGE0_LOCK:
+        _PAGE0.clear()
+
+
+def note_page0_read(member_name: str, pages: int) -> None:
+    """Record that *member_name* held *pages* planes and was read at plane 0 only. One-page members are not noted."""
+    if pages <= 1:
+        return
+    with _PAGE0_LOCK:
+        _PAGE0[str(member_name)] = int(pages)
+
+
+def _drain_page0_reads() -> dict[str, int]:
+    with _PAGE0_LOCK:
+        got = dict(_PAGE0)
+        _PAGE0.clear()
+    return got
+
+
+def page0_sentence(well_label: str, members: int, min_pages: int, max_pages: int) -> str:
+    """The run-log warning for a well that read page 0 of *members* stacks (plane numbers are 1-based)."""
+    pages = f"{max_pages}" if min_pages == max_pages else f"{min_pages} to {max_pages}"
+    if members == 1:
+        return (f"Well {well_label}: 1 image holds {pages} Z-planes; "
+                "this run measured plane 1 of it and ignored the rest.")
+    return (f"Well {well_label}: {members} images hold {pages} Z-planes each; "
+            "this run measured plane 1 of each and ignored the rest.")
+
+
+def page0_wells_of(wells: dict) -> list[str]:
+    """The wells whose record says they were measured at page 0 of a stack."""
+    return sorted(w for w, r in wells.items() if isinstance(r, dict) and r.get("page0_members"))
+
+
 def write_well_report(
     output_dir: Path | str,
     well_label: str,
@@ -433,6 +495,11 @@ def write_well_report(
     if no_cells is not None:
         payload["groups_no_cells"] = len(no_cells)
         payload["no_cells"] = sorted(no_cells)
+    page0 = _drain_page0_reads()
+    if page0:
+        payload["page0_members"] = len(page0)
+        payload["page0_pages"] = max(page0.values())
+        _log.warning("%s", page0_sentence(well_label, len(page0), min(page0.values()), max(page0.values())))
     withdraw_seal(output_dir, well_label)
     try:
         d = _report_dir(output_dir)
@@ -674,6 +741,28 @@ def merge_into_pipeline_info(info_path, block: dict, *, atomic_writer) -> None:
         json.dump(existing, fh, indent=2)
 
 
+def _merge_page0_wells(info_path, wells: dict, *, atomic_writer) -> None:
+    """Write ``z.page0_wells`` (derived from *wells*) into the sidecar, keeping the rest of its ``z`` block.
+
+    :func:`merge_into_pipeline_info` replaces whole top-level keys, so ``{"z": {...}}`` alone would erase a block
+    another writer put there; the block is read, the one key set, and the whole block written back. Nothing is
+    written for a run that has no page-0 wells and no earlier list to clear, so a 2-D run's sidecar is unchanged.
+    """
+    path = Path(info_path)
+    try:
+        existing = json.loads(path.read_text()) if path.exists() else {}
+    except (OSError, ValueError):
+        existing = {}
+    z = existing.get("z") if isinstance(existing, dict) else None
+    z = dict(z) if isinstance(z, dict) else {}
+    listed = page0_wells_of(wells)
+    if not listed and "page0_wells" not in z:
+        return
+    z.setdefault("handling", None)
+    z["page0_wells"] = listed
+    merge_into_pipeline_info(path, {"z": z}, atomic_writer=atomic_writer)
+
+
 def finalize_run_report(output_dir, info_path, *, atomic_writer, log,
                         prior_block: dict | None = None,
                         ran_wells=()) -> None:
@@ -706,6 +795,7 @@ def finalize_run_report(output_dir, info_path, *, atomic_writer, log,
         if report.get("wells"):
             merge_into_pipeline_info(
                 info_path, {"run_report": report}, atomic_writer=atomic_writer)
+            _merge_page0_wells(info_path, report["wells"], atomic_writer=atomic_writer)
             message = summarize(report)
             if message:
                 log.warning("%s", message)
@@ -770,6 +860,11 @@ def merge_fetched_run_report(info_path, prior_block: dict | None) -> bool:
     if merged == fetched_wells:
         return False
     info["run_report"] = block_of(merged)
+    # Derived from the merged records, so a well a remote run skipped keeps its page-0 mark.
+    z = info.get("z") if isinstance(info.get("z"), dict) else {}
+    listed = page0_wells_of(merged)
+    if listed or "page0_wells" in z:
+        info["z"] = {"handling": None, **z, "page0_wells": listed}
     try:
         write_json_atomic(path, info)
     except OSError:

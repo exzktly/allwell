@@ -161,6 +161,10 @@ def read_pipeline_info(
         # from it to say what a pixel range is in µm (``review.features.qc.size_class_view.pixel_sizes``).
         "acquisition": (dict(data["acquisition"])
                         if isinstance(data.get("acquisition"), dict) else None),
+        # How the run treated a Z-stack (``handling``, ``page0_wells``, ...; Z_STACK_TRACKER §10.1). A sidecar
+        # written before Z handling existed reads as ``{"handling": None}``. Read by Pipeline Info's
+        # "Measured on" row.
+        "z": dict(data["z"]) if isinstance(data.get("z"), dict) else {"handling": None},
     }
 
     if fov_idx >= 0 and tp_idx >= 0 and fov_idx == tp_idx:

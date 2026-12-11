@@ -20,12 +20,12 @@ unit-testable without an event loop and the page stays a thin shell on top
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
-from pipeline.explode_common import timepoint_plan, wells_to_convert
+from pipeline.explode_common import resolve_z_import, timepoint_plan, wells_to_convert
 from pipeline.nd2_explode import WELL_SOURCES, resolve_well_map, timepoint_tokens
 from pipeline.nd2_read import Nd2Layout, Nd2ReadError, read_nd2_layout
 from util.channel_roles import (  # noqa: F401 (re-export for the view)
@@ -50,7 +50,7 @@ IN_PROGRESS_MARKER = ".aw_nd2_in_progress"
 _MAPPING_FIELDS = ("well_source", "grid_rows", "grid_cols", "origin",
                    "direction", "serpentine", "fovs_per_well", "experiment",
                    "timepoint_stride",
-                   "timepoint_subset")
+                   "timepoint_subset", "z_import")
 
 
 class Nd2ImportError(Exception):
@@ -108,6 +108,14 @@ class ConversionParams:
     #: converted before the field existed still matches a run that leaves it
     #: empty.
     timepoint_subset: tuple[str, ...] = ()
+    #: What to do with a Z stack: ``"kept"`` writes every plane of each image as one
+    #: multi-page member, ``"max_projection"`` writes one projected plane, ``None`` means
+    #: the source has one plane or nobody was asked (the form sets it only when the scan
+    #: found more than one plane). Part of the resume signature, because the two choices
+    #: write different archives under the same filenames; left out of the marker at
+    #: ``None`` and ``"max_projection"``, which is what every marker written before stacks
+    #: could be kept means (``convert_marker.OMITTED_AT``).
+    z_import: str | None = None
     experiment: str = ""                  # blank = derive from the filename
     #: Convert only these wells, leaving the rest of the plate alone; empty
     #: converts all of them. Canonical labels (``A01``), matched case- and
@@ -418,6 +426,17 @@ def plan_conversion(source: Nd2Layout, params: ConversionParams) -> ConversionPl
         selected_wells=selected_labels,
         from_file=well_map.from_file,
     )
+
+
+def resolved_params(params: ConversionParams, source: Nd2Layout) -> ConversionParams:
+    """*params* with the Z choice a run on *source* will actually make.
+
+    ``z_import=None`` resolves to ``"kept"`` on a stacked source and stays ``None`` on a
+    2-D one (:func:`pipeline.explode_common.resolve_z_import`). The run, the markers it
+    writes and the page's resume hint all go through this one function, so none of them
+    can disagree about whether one folder is a continuation of another.
+    """
+    return replace(params, z_import=resolve_z_import(params.z_import, source.size_z))
 
 
 # ── Resume marker (shared with the other converters — datasets.core.convert_marker)

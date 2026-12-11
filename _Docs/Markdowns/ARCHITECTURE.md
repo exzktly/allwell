@@ -1222,8 +1222,14 @@ pins a plane deeper than the dataset to the last one and says so on the status l
 on a 2-D dataset a stored plane pins nothing (`image_compose.pinned_z_view`). Every frame
 the table decodes goes through `image_compose._load_array`, which passes
 `pinned_z_view(ctx)` to `load_frame_array` as `z_view`, so the grid, Generate's prefetch,
-auto-LUT, the hover and every export read one plane; the hover's frame cache is keyed on
-the pin. A pinned plane or projection is look-only (displayed against measured, as on the Segmentation page): the
+auto-LUT, the hover and every export read one plane. That plane is the one the grid was
+*drawn* at, not the chip's present value: the chip writes `fixed_vals["plane"]` a moment
+after it moves, long before Generate, so `image_table_generate` snapshots it first
+(`image_compose.snapshot_drawn_plane` into `ImageTableState.drawn_plane`, reset with the
+caches) and `pinned_plane_token` / `pinned_z_view` read the snapshot once one exists. The
+hover's frame cache is keyed on it. A restore that clamped a saved plane also leaves
+`ImageTableState.plane_clamp`, which Generate's status line repeats
+(`plane_clamp_clause`) because the load's own "Loaded n wells" replaces the restore's. A pinned plane or projection is look-only (displayed against measured, as on the Segmentation page): the
 boundary overlay is dashed with `review_image.renderer.look_only_dash_mask`, the hover's
 MFI is prefixed `measured:`, and `cell_z_token` defaults to the pinned view, so
 `cell_identity_label` (the burned-in label, the PNG title and the pptx frame name) ends

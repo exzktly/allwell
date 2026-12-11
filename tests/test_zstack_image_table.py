@@ -240,3 +240,107 @@ def test_the_hover_says_measured_for_the_cell_value_on_a_pinned_plane():
     assert IC.measured_mfi_suffix(_ctx(PLANE_RUN), "  MFI:12.0") == "  MFI:12.0"
     assert IC.measured_mfi_suffix(pinned, "") == ""
     assert IC.pinned_plane_token(pinned) == "plane:3" and IC.pinned_plane_token(_ctx(PLANE_RUN)) is None
+
+
+# ── what the grid shows is what Generate drew, not what the chip says now ────────────────────────────────────────
+
+def _generated(ctx):
+    """Generate has run at the chip's present value."""
+    IC.snapshot_drawn_plane(ctx)
+
+
+def test_moving_the_chip_without_generate_changes_nothing_that_describes_the_drawn_grid(tmp_path, monkeypatch):
+    ctx = _ctx({**PLANE_RUN, "planes_total": DEPTH}, {"plane": "plane:2"})
+    _generated(ctx)                                                # drawn at plane number 3: disc 30, background 1
+    ctx.state.image_table.fixed_vals["plane"] = "plane:3"          # the chip moved; the layout applied; no Generate
+    assert _pixel(ctx, tmp_path, monkeypatch) == (30.0, 1.0)       # not the new plane's (40, 9)
+    assert IC.cell_identity_label(ctx, CELL).endswith("  Z:3/5")   # not Z:4/5
+    assert IC.pinned_plane_token(ctx) == "plane:2"
+    assert IC.measured_mfi_suffix(ctx, "  MFI:1.0") == "  measured: MFI:1.0"
+    _generated(ctx)                                                # Generate again: now it is drawn at plane number 4
+    assert _pixel(ctx, tmp_path, monkeypatch) == (40.0, 9.0)
+    assert IC.cell_identity_label(ctx, CELL).endswith("  Z:4/5")
+
+
+def test_moving_the_chip_back_to_measured_is_not_seen_until_generate():
+    ctx = _ctx(PLANE_RUN, {"plane": "plane:2"})
+    _generated(ctx)
+    ctx.state.image_table.fixed_vals["plane"] = "measured"
+    assert IC.pinned_z_view(ctx) == ZView("plane", 2)
+
+
+# ── dashed outlines, through cell_display_rgb ────────────────────────────────────────────────────────────────────
+
+def _display_outline_pixels(monkeypatch, ctx) -> int:
+    arr = np.full((64, 64), 5.0, np.float32)
+    mask = np.zeros((64, 64), np.int32)
+    mask[10:50, 10:50] = 1
+    monkeypatch.setattr(IC, "_row_display_opts", lambda c, r, tok=None: (False, True, ""))
+    monkeypatch.setattr(IC, "_parse_lut", lambda c, r, tok: (0.0, 10.0))
+    monkeypatch.setattr(IC, "_row_cmap_name", lambda c, r, tok: "Greys")
+    monkeypatch.setattr(IC, "_row_log_scale", lambda c, r, tok: False)
+    monkeypatch.setattr(IC, "_row_label_colors", lambda c, r, tok: False)
+    monkeypatch.setattr(IC, "_load_mask_array", lambda *a, **k: mask)
+    rgb = IC.cell_display_rgb(ctx, {}, CELL, 0, None, arr)
+    return int(np.all(rgb == 255, axis=-1).sum())
+
+
+def test_cell_display_rgb_dashes_outlines_under_a_pinned_plane(monkeypatch):
+    solid = _display_outline_pixels(monkeypatch, _ctx(PLANE_RUN))
+    dashed = _display_outline_pixels(monkeypatch, _ctx(PLANE_RUN, {"plane": "plane:3"}))
+    assert solid == 156
+    assert 0.3 * solid < dashed < 0.7 * solid
+
+
+# ── the hover, through the cell's real event filter ──────────────────────────────────────────────────────────────
+
+def _hover(monkeypatch, ctx, tmp_path):
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QLabel, QToolTip
+
+    from review.features.image_browser.image_table import controller as C
+
+    ref = _member(tmp_path)
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *a, **k: {("F001", "0"): ref})
+    monkeypatch.setattr(C, "_row_display_opts", lambda c, r, tok=None: (False, False, ""))
+    monkeypatch.setattr(C, "_find_ratio_for_channel", lambda c, ch: None)
+    monkeypatch.setattr(C, "_cell_mfi", lambda *a, **k: 12.5)
+    C._HOVER_ARRAY = ((), None)
+    shown: list[str] = []
+    monkeypatch.setattr(QToolTip, "showText", staticmethod(lambda pt, text, *a: shown.append(text)))
+    lbl = QLabel()
+    lbl.resize(W, H)
+    lbl.setPixmap(QPixmap(W, H))
+    lbl._raw_shape = (H, W)
+    C._install_cell_events(ctx, lbl, None, "A01", "GFP", "0", "F001")
+
+    class _Move:
+        type = staticmethod(lambda: QEvent.MouseMove)
+        position = staticmethod(lambda: QPointF(6, 5))
+        globalPosition = staticmethod(lambda: QPointF(6, 5))
+
+    def read() -> str:
+        lbl._image_table_event_filter.eventFilter(lbl, _Move)
+        return shown[-1]
+    return read, lbl
+
+
+def test_the_hover_reads_the_drawn_plane_and_prefixes_the_measured_value(tmp_path, monkeypatch):
+    ctx = _ctx(PLANE_RUN, {"plane": "plane:2"})
+    _generated(ctx)
+    read, lbl = _hover(monkeypatch, ctx, tmp_path)
+    text = read()
+    assert "(6, 5) = 30" in text and text.endswith("measured: MFI:12.5")
+    ctx.state.image_table.fixed_vals["plane"] = "plane:3"          # moved, not generated: the same cell reads the same
+    assert "(6, 5) = 30" in read()
+    _generated(ctx)                                                # generated: the held frame must not be served stale
+    assert "(6, 5) = 40" in read()
+
+
+def test_the_hover_of_a_measured_grid_has_no_measured_prefix(tmp_path, monkeypatch):
+    ctx = _ctx(PLANE_RUN)
+    _generated(ctx)
+    read, _lbl = _hover(monkeypatch, ctx, tmp_path)
+    text = read()
+    assert "(6, 5) = 20" in text and text.endswith("  MFI:12.5") and "measured:" not in text

@@ -67,7 +67,7 @@ from review.features.image_browser.image_table.image_compose import (  # noqa: F
     _format_pixel_intensity,
     _is_nuc_seg,
     _load_array,
-    measured_mfi_suffix, pinned_plane_token,
+    measured_mfi_suffix, pinned_plane_token, plane_clamp_clause, snapshot_drawn_plane,
     _load_mask_array,
     _load_ratio_array,
     _load_well_channel,
@@ -820,7 +820,7 @@ def generate_status_message(ctx, cells, n, rendered, unrendered, failed,
     # refused cell is indistinguishable from one the user never asked a bar for.
     # This is the only thing that says otherwise; the sentence lives in
     # image_compose so the saved figure states it in the same words.
-    msg += scale_bar_refusal_clause(ctx) + edit_notice_clause(ctx, cells)
+    msg += scale_bar_refusal_clause(ctx) + edit_notice_clause(ctx, cells) + plane_clamp_clause(ctx)
     return msg
 
 
@@ -854,7 +854,7 @@ def image_table_generate(ctx, *, retry_missing: bool = False) -> None:
     empty = getattr(ctx.runtime.image_table, "empty_state", None)
     if empty is not None:
         empty.setVisible(False)
-
+    snapshot_drawn_plane(ctx)            # before anything is read: the Plane chip may move later without a Generate
     # Persist the decoded-image cache across Generates so crop / zoom / LUT /
     # threshold re-renders re-composite from memory instead of re-reading and
     # re-decoding every cell from its zip. Invalidated on dataset load

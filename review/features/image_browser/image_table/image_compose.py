@@ -52,28 +52,46 @@ from review.features.image_browser.image_table._colour_key import ColourKey, met
 logger = logging.getLogger(__name__)
 
 
-def pinned_z_view(ctx):
-    """The :class:`~review.domain.z_view.ZView` the table's *Plane* chip pins (``ZView.MEASURED`` when it holds none).
+def pinned_plane_token(ctx):
+    """The ``fixed_vals["plane"]`` token the grid is drawn at: the snapshot Generate took (``ImageTableState.drawn_plane``),
+    or, before any Generate, the chip's own value. ``None`` when no plane was ever set.
 
-    ``fixed_vals["plane"]`` is the table's own plane, held with its layout (not the session-only ``z_view`` the three
-    single-frame viewers share). On a dataset of 2-D images a stored plane pins nothing: it stays in the saved layout and
-    the table shows what it always showed.
+    It is part of what identifies the pixels a cell shows, so a cache of one cell's frame is keyed on it, and it is the
+    snapshot rather than the chip because the chip is written when it is moved and Generate may not have run since."""
+    table = getattr(getattr(ctx, "state", None), "image_table", None)
+    drawn = getattr(table, "drawn_plane", None)
+    return drawn if drawn is not None else (getattr(table, "fixed_vals", None) or {}).get("plane")
+
+
+def snapshot_drawn_plane(ctx) -> None:
+    """Record the Plane chip's value as the plane the grid about to be drawn is drawn at (see :func:`pinned_plane_token`)."""
+    table = ctx.state.image_table
+    table.drawn_plane = (table.fixed_vals or {}).get("plane") or "measured"
+
+
+def pinned_z_view(ctx):
+    """The :class:`~review.domain.z_view.ZView` the grid is drawn at (``ZView.MEASURED`` when the Plane chip holds none).
+
+    The table's own plane, held with its layout (not the session-only ``z_view`` the three single-frame viewers share), and
+    read from the snapshot Generate took (:func:`pinned_plane_token`). On a dataset of 2-D images a stored plane pins
+    nothing: it stays in the saved layout and the table shows what it always showed.
     """
     from review.data.dataset_dims import dataset_has_stacks
     from review.domain.z_view import ZView
     from review.features.image_browser.image_table.state import plane_view
 
-    held = (getattr(getattr(getattr(ctx, "state", None), "image_table", None), "fixed_vals", None) or {}).get("plane")
+    held = pinned_plane_token(ctx)
     if not held or held == "measured":
         return ZView.MEASURED
     view = plane_view(held)
     return view if view.kind != "measured" and dataset_has_stacks(ctx) else ZView.MEASURED
 
 
-def pinned_plane_token(ctx):
-    """The stored ``fixed_vals["plane"]`` token (``None`` when the Plane chip was never set): part of what identifies the
-    pixels a cell shows, so a cache of one cell's frame is keyed on it."""
-    return (getattr(getattr(getattr(ctx, "state", None), "image_table", None), "fixed_vals", None) or {}).get("plane")
+def plane_clamp_clause(ctx) -> str:
+    """`` Plane 4 is not in this stack (3 planes). Using 3.`` while the grid is drawn at the plane a restore clamped to
+    (the restore's own status line does not outlive the load that follows it), else ``""``."""
+    clamp = getattr(getattr(getattr(ctx, "state", None), "image_table", None), "plane_clamp", None)
+    return f" {clamp[1]}" if clamp and clamp[0] == pinned_plane_token(ctx) else ""
 
 
 def measured_mfi_suffix(ctx, suffix: str) -> str:

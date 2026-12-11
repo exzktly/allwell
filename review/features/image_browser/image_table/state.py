@@ -245,6 +245,15 @@ class ImageTableState:
     #: written) after it, and a cell drawn for the previous dataset quotes no MFI.
     generation: int = 0
 
+    #: The ``fixed_vals["plane"]`` token the grid on screen was drawn at, taken when Generate starts (``None`` before any
+    #: Generate of this dataset). The Plane chip writes ``fixed_vals`` a moment after it is moved, long before Generate, so
+    #: everything that describes or re-reads the drawn cells (the hover, the labels, the exports) reads this, never the chip.
+    drawn_plane: str | None = None
+    #: ``(token it was clamped to, sentence)`` when a restore pinned a saved plane deeper than this dataset to its last
+    #: plane. The status line a restore sets is replaced by the load's own "Loaded n wells", so Generate says it again
+    #: (``plane_clamp_clause``) for as long as the grid is drawn at that plane.
+    plane_clamp: tuple[str, str] | None = None
+
     def clear_caches(self) -> None:
         """Drop every per-dataset render / image / hover cache (the load calls this).
 
@@ -253,6 +262,8 @@ class ImageTableState:
         an orphan instead of into the new dataset's cache.
         """
         self.generation += 1
+        self.drawn_plane = None
+        self.plane_clamp = None
         self.last_render = {}
         self.outlines_stale = False
         self.image_cache = {}

@@ -238,8 +238,9 @@ def _clamp_restored_plane(ctx) -> None:
     if view.kind != "plane" or not depth or view.plane_index < depth:
         return
     held["plane"] = plane_token("plane", depth - 1)
-    ctx.notify.set_status(f"Image Table: Plane {view.plane_index + 1} is not in this stack ({depth} planes). "
-                          f"Using {depth}.")
+    sentence = f"Plane {view.plane_index + 1} is not in this stack ({depth} planes). Using {depth}."
+    ctx.state.image_table.plane_clamp = (held["plane"], sentence)
+    ctx.notify.set_status(f"Image Table: {sentence}")
 
 
 def apply_image_table(ctx, state: dict) -> None:

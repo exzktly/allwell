@@ -10163,8 +10163,16 @@ the layout Analyze processes. Do this first, then open the result in Analyze.
    output filenames regardless, but the roles you set here **pre-fill Analyze's
    channel-token fields** when you open the dataset there, so you don't retype them.
 
+
+**Z stacks.** When the source holds a stack, a **Z stacks** row appears among the conversion options (a source of one
+plane has no such row). **Keep all planes**, the default, stores every plane of each image as one multi-page file
+inside the well's archive, so Analyze can choose how to combine them; the readout says what that costs before you
+press Convert, for example `11 Z-planes, kept · about 11× the size`. **Max projection only** stores one
+maximum-intensity image per stack, reads `11 Z-planes, max projection`, and cannot be undone: the other planes are
+not kept. The choice travels with a job you add to the queue and with a saved recipe.
+
 The readout shows how the file splits into wells × FOVs × timepoints and lists the
-channel names (any Z-stack is **maximum-intensity projected**; labels stay within
+channel names (a Z stack is kept whole unless you choose **Max projection only**; labels stay within
 the 96-well plate `A01`–`H12`). It names the **wells at both ends of the order**
 and says which input produced them — `4 well(s) C03→D03 (clicked path)` — so you
 can see at a glance that the run starts where you meant it to, which a count on
@@ -10439,10 +10447,18 @@ is the folder, which is why the page asks about it (step 2 below).
 
 It is the same job [Convert OME-TIFF](#convert-ome-tiff) does for a packed
 OME-TIFF, and it exists so you do not have to export the plate a second time to
-get there. Z stacks are **maximum-intensity projected** and mosaic tiles are
+get there. Z stacks are **kept whole** unless you choose **Max projection only**
+(see below), and mosaic tiles are
 kept as **separate fields of view**, never stitched — stitching is a decision
 about overlap and blending that belongs in ZEN, and a silently stitched image is
 not the image the microscope took.
+
+**Z stacks.** When the source holds a stack, a **Z stacks** row appears among the conversion options (a source of one
+plane has no such row). **Keep all planes**, the default, stores every plane of each image as one multi-page file
+inside the well's archive, so Analyze can choose how to combine them; the readout says what that costs before you
+press Convert, for example `11 Z-planes, kept · about 11× the size`. **Max projection only** stores one
+maximum-intensity image per stack, reads `11 Z-planes, max projection`, and cannot be undone: the other planes are
+not kept. The choice travels with a job you add to the queue and with a saved recipe.
 
 **Where the wells come from is the one thing this page asks that the OME-TIFF
 page asks differently.** A packed OME-TIFF records stage coordinates and leaves
@@ -10827,8 +10843,16 @@ NIS-Elements saves a plate scan as **one file** holding every stage position,
 channel, Z-plane and timepoint of the run. It is the same job
 [Convert OME-TIFF](#convert-ome-tiff) and [Convert CZI](#convert-czi) do for
 their formats, and it exists so you do not have to export the plate a second
-time to get here. Z stacks are **maximum-intensity projected** and each stage
+time to get here. Z stacks are **kept whole** unless you choose **Max projection only**
+(see below), and each stage
 position is kept as its own field of view, never stitched.
+
+**Z stacks.** When the source holds a stack, a **Z stacks** row appears among the conversion options (a source of one
+plane has no such row). **Keep all planes**, the default, stores every plane of each image as one multi-page file
+inside the well's archive, so Analyze can choose how to combine them; the readout says what that costs before you
+press Convert, for example `11 Z-planes, kept · about 11× the size`. **Max projection only** stores one
+maximum-intensity image per stack, reads `11 Z-planes, max projection`, and cannot be undone: the other planes are
+not kept. The choice travels with a job you add to the queue and with a saved recipe.
 
 **Where the wells come from is the same question the CZI page asks.**
 NIS-Elements normally names each stage position after the well it scanned, so

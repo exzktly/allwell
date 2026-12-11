@@ -238,7 +238,12 @@ class CziSet:
         else:
             source = f", wells named by the file(s) ({len(named)})"
         channels = ", ".join(layout.channel_names) if layout.channel_names else "?"
-        z_note = z_description(layout, z_import)
+        depths = [lay.size_z for lay in self.layouts] or [layout.size_z]
+        if z_import == "max_projection" and max(depths) > 1 and min(depths) != max(depths):
+            # Files of different depth joined by projecting: say the range, as the plan's cost sentence does.
+            z_note = f", {min(depths)} to {max(depths)} Z-planes max-projected"
+        else:
+            z_note = z_description(layout, z_import)
         return (
             f"{head}, {fov_text}, {layout.size_t} timepoint(s), "
             f"{layout.size_c} channel(s) ({channels}){z_note}, "
@@ -562,7 +567,7 @@ def _disagreement(first: CziLayout, first_path: Path,
             f"against {_z_depths(other) or other.size_z}. Kept, each image holds "
             f"every plane it has, so wells of different depth would sit under one "
             f"filename schema. Convert them separately, re-export them with matching "
-            f"settings, or convert with Max projection."
+            f"settings, or set Z stacks to Max projection only."
         )
     return ""
 

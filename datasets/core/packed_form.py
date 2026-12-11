@@ -7,6 +7,9 @@ each page renders into its own layout (``datasets/czi_import/view.py``, ``datase
 binder over a :class:`datasets.core.import_form.FormStore`. What differs between the two (the source's name and rule, the
 two tooltips that say *tiles* or *positions*) are arguments.
 
+The *Z stacks* row follows the file too, but only to appear: ``z_offered`` is set by the page's scan and the row is
+hidden for a source of one plane.
+
 Not here: the timepoint picker and the well picker (they follow the file), and CZI's *Convert the whole folder* box,
 whose label and visibility follow what the source turned out to be.
 """
@@ -20,6 +23,9 @@ from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
 RUNNING = "A conversion is running."
+#: The tooltip of the *Z stacks* row, which the OME-TIFF page shows too (``datasets.ome_import.controls``).
+Z_IMPORT_TIP = ("Keep all planes stores the whole stack, so Analyze can choose how to combine it. Max projection only "
+                "keeps one image per stack and cannot be undone.")
 
 
 @dataclass
@@ -38,6 +44,11 @@ class PackedFormState:
     experiment: str = ""
     fovs: str = ""
     stride: str = ""
+    #: What the page does with a Z stack: ``"kept"`` (every plane) or ``"max_projection"``. Only read while
+    #: ``z_offered`` is set; a source of one plane has no such choice and its run carries none.
+    z_import: str = "kept"
+    #: Whether the last scan found a stack (more than one plane), which is when the *Z stacks* row is shown.
+    z_offered: bool = False
     workers: str = ""
     running: bool = False
     #: The destination of the last successful conversion, which *Open dataset in Analyze* opens.
@@ -84,6 +95,10 @@ def packed_specs(*, source_label: str, pick_source: Callable, source_rule: Calla
                     placeholder="auto", disabled=_locked, tooltip=fovs_tip, extra={"sample": "4"}),
         ControlSpec(id="packed_stride", kind=k.TEXT, label="Keep every nth timepoint", place=options,
                     bind="packed.stride", placeholder="all", disabled=_locked, tooltip=stride_tip, extra={"sample": "2"}),
+        ControlSpec(id="packed_z_import", kind=k.CHOICE, label="Z stacks", place=options, bind="packed.z_import",
+                    options=(Option("kept", "Keep all planes"), Option("max_projection", "Max projection only")),
+                    disabled=_locked, visible=lambda store: bool(store.read("packed.z_offered")),
+                    tooltip=Z_IMPORT_TIP),
         ControlSpec(id="packed_workers", kind=k.TEXT, label="Worker threads", place=options, bind="packed.workers",
                     placeholder="auto", disabled=_locked, extra={"sample": "2"}),
         ControlSpec(id="packed_open", kind=k.ACTION, label="Open dataset in Analyze", button=k.DEFAULT,

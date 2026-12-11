@@ -18,7 +18,7 @@ from pathlib import Path
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
 
-from pipeline.explode_common import resolve_z_import, timepoint_plan
+from pipeline.explode_common import resolve_z_import, timepoint_plan, z_cost_phrase
 from pipeline.ome_explode import (
     FRAME_ORDERS,
     OmeLayout,
@@ -156,6 +156,11 @@ class ConversionPlan:
     # come from the grid fields or from a path clicked on the plate, and only
     # one of those is what the user last touched.
     hand_drawn: bool = False
+    #: The deepest and shallowest stacks among the file's positions, and the Z choice (resolved) the run will make
+    #: with them: what the readout's cost sentence is made from. ``z_planes`` of 0 or 1 says nothing.
+    z_planes: int = 0
+    z_planes_shallowest: int = 0
+    z_import: str | None = None
 
     @property
     def n_wells(self) -> int:
@@ -178,9 +183,11 @@ class ConversionPlan:
         # user's clicks or from the file's own coordinates, and calling the
         # second one clicked describes something that did not happen.
         source = " (explicit path)" if self.hand_drawn else " (from the grid)"
+        z_phrase = z_cost_phrase(self.z_planes, self.z_import, shallowest=self.z_planes_shallowest)
+        z_tail = f" · {z_phrase}" if z_phrase else ""
         return (
             f"{self.n_wells} well(s){span}{source} × {self.fovs_per_well} FOV(s) × "
-            f"{self.timepoint_phrase} · channels: {chans}"
+            f"{self.timepoint_phrase} · channels: {chans}{z_tail}"
         )
 
     @property
@@ -267,6 +274,10 @@ class RawFields:
     #: which is where the plate's real labels are known.
     well_subset: tuple[str, ...] = ()
     well_order: tuple[str, ...] = ()
+    #: The Z choice the form made: ``"kept"`` or ``"max_projection"``, or ``None`` when the source holds one plane
+    #: (the form is not offered the choice) — what keeps a two-dimensional source's run marker free of a key no
+    #: earlier marker had.
+    z_import: str | None = None
 
     @property
     def hand_drawn(self) -> bool:
@@ -331,6 +342,7 @@ class RawFields:
             well_order=tuple(self.well_order),
             well_subset=tuple(self.well_subset),
             timepoint_subset=tuple(self.timepoint_subset),
+            z_import=self.z_import,
         )
 
 
@@ -818,6 +830,7 @@ def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPl
                               params.timepoint_subset)
     except ValueError as exc:
         raise OmeImportError(str(exc), source_timepoint_tokens=source_tokens) from exc
+    shallowest_z, deepest_z = layout.z_depths()
     return ConversionPlan(
         single_image=layout.single_image,
         n_positions=n_positions,
@@ -830,6 +843,9 @@ def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPl
         well_labels=well_labels,
         channels=list(layout.channel_names),
         hand_drawn=bool(params.well_order),
+        z_planes=deepest_z,
+        z_planes_shallowest=shallowest_z,
+        z_import=resolve_z_import(params.z_import, deepest_z),
     )
 
 

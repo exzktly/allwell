@@ -1,6 +1,6 @@
 """A remote run carries the Z options and the larger members (tracker row P6).
 
-The argv digest, the batch argv and the upload estimate need no Z rule of their own; the first three tests pin that.
+The argv digest, the batch argv and the upload estimate need no Z rule of their own; tests 1, 3 and 4 pin that.
 The single-flag whitelist of the post-batch auto-threshold pass does, and the remote client's incremental refusal
 accepts the page-0 key exactly where the local one does (``pipeline.settings_record``).
 """
@@ -167,3 +167,16 @@ def test_the_page0_key_is_not_offered_without_a_handling(tmp_path):
     _record_as(out, _argv(inp, out, "--min_nucleus_area_px", "120"))
     argv = _argv(inp, out, "--incremental")
     assert _refused_locally(argv, inp, out) is True and _refused_remotely(argv, inp, out) is True
+
+
+def test_the_page0_key_carries_the_host_s_extra_flags(tmp_path):
+    """Wells measured before Z handling on a host whose override (``extras``) was part of their key: an incremental
+    run that adds a handling on single-page input must still match them, so the page-0 key has to carry the same
+    extras. A page-0 key built from the argv alone would differ from every recorded well and refuse the run."""
+    from services.remote_run_state import refuse_remote_mixed_incremental
+
+    inp, out = _plate(tmp_path, stacks=False)
+    extras = ["--min_nucleus_area_px", "77"]
+    _record_as(out, _argv(inp, out, *extras))
+    argv = _argv(inp, out, "--incremental", "--z_handling", "max")
+    refuse_remote_mixed_incremental(argv, inp, out, extras=extras)

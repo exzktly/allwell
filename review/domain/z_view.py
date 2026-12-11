@@ -211,6 +211,18 @@ def _of(total: int | None) -> str:
     return f" of {total}" if total else ""
 
 
+def _plane_index(block: dict) -> int:
+    """The plane a ``plane`` run measured; a block that says ``plane`` and records none is malformed, and says so as
+    :func:`resolve` does (the chip and the frame must agree: neither guesses a plane)."""
+    if block.get("plane_index") is None:
+        raise ValueError("The dataset's z block says plane but records no plane_index.")
+    return int(block["plane_index"])
+
+
+def _phase_plane(handling: str | None, record: dict | None) -> int | None:
+    return (record or {}).get(PHASE_PLANE_KEY)
+
+
 def _measured_as(handling: str | None, block: dict, record: dict | None, total: int | None, page0: bool) -> str:
     """What the run measured, as the tail of ``As measured · …``: ``max of 11 planes``, ``best-focus plane 4 of 11``,
     ``plane 6 of 11`` (a ``plane`` run, and a well kept from an earlier version, which was measured on plane 1)."""
@@ -223,8 +235,7 @@ def _measured_as(handling: str | None, block: dict, record: dict | None, total: 
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
         return "best-focus plane not recorded" if index is None else f"best-focus plane {_number(index)}{_of(total)}"
-    index = block.get("plane_index")
-    return f"plane {_number(index)}{_of(total)}" if index is not None else "one plane"
+    return f"plane {_number(_plane_index(block))}{_of(total)}"
 
 
 def _measured_on(handling: str | None, block: dict, record: dict | None, page0: bool) -> str:
@@ -238,8 +249,7 @@ def _measured_on(handling: str | None, block: dict, record: dict | None, page0: 
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
         return "best-focus plane" if index is None else f"best-focus plane {_number(index)}"
-    index = block.get("plane_index")
-    return f"plane {_number(index)}" if index is not None else "one plane"
+    return f"plane {_number(_plane_index(block))}"
 
 
 def _shown(view: ZView, total: int | None) -> str:
@@ -251,7 +261,7 @@ def _shown(view: ZView, total: int | None) -> str:
 
 
 def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, stage: str | None = None,
-              well: str | None = None) -> str:
+              well: str | None = None, phase: bool = False) -> str:
     """The words of the chip on a viewer's image: what is shown, and what the run measured (§6.3, §6.4 rule 2).
 
     ``As measured · max of 11 planes``, ``As measured · best-focus plane 4 of 11``, ``As measured · plane 6 of 11``;
@@ -261,13 +271,22 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     work) has no chip: ``""``. *well* names a well the run kept from an earlier version, which was measured on plane 1
     (``page0_wells``). Plane numbers are 1-based, as a person reads them.
 
-    Raises ``NotImplementedError`` for a whole-volume run, as :func:`resolve` does: its Show has three values.
+    *phase* is for a phase channel: under *As measured* of a ``max``, ``mean`` or ``best_focus`` run it was drawn on one
+    plane (``phase_plane_index``), which the chip names as ``Plane 4 of 11 \u00b7 phase channel's best-focus plane``; a
+    plane or projection the user chose is the same on every channel.
+
+    Raises ``NotImplementedError`` for a whole-volume run, as :func:`resolve` does (its Show has three values), and
+    ``ValueError`` for a block :func:`resolve` refuses (a ``plane`` run with no ``plane_index``).
     """
     handling, total, page0 = _block_facts(z_block, well)
     block = z_block or {}
     if handling is None and not page0:
         return ""
-    if is_look_only(view):
+    if phase and not page0 and not is_look_only(view) and handling in ("max", "mean", "best_focus"):
+        index = _phase_plane(handling, field_record)
+        text = ("Phase channel's plane not recorded" if index is None
+                else f"Plane {_number(index)}{_of(total)} \u00b7 phase channel's best-focus plane")
+    elif is_look_only(view):
         text = f"{_shown(view, total)} \u00b7 measured on {_measured_on(handling, block, field_record, page0)}"
     else:
         text = f"As measured \u00b7 {_measured_as(handling, block, field_record, total, page0)}"
@@ -276,7 +295,8 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     return text
 
 
-def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None) -> str:
+def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
+                phase: bool = False) -> str:
     """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11`` (§6.4 rule 5).
 
     Under *As measured* it is the run's handling (``Z:focus 4/11`` for a best-focus run, the plane that field was
@@ -292,6 +312,9 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
         return f"Z:{view.kind}"
     if page0:
         return f"Z:1{'/' + str(total) if total else ''}"
+    if phase and handling in ("max", "mean", "best_focus"):
+        index = _phase_plane(handling, field_record)       # one plane was drawn: the token names it, never "Z:max"
+        return "" if index is None else f"Z:{_number(index)}{'/' + str(total) if total else ''}"
     if handling == "volume":
         raise NotImplementedError("Review does not yet label a whole-volume run's frame (the V rows of the Z-stack tracker).")
     if handling in ("max", "mean"):
@@ -299,5 +322,4 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     if handling == "best_focus":
         index = (field_record or {}).get(FOCUS_PLANE_KEY)
         return "Z:focus" if index is None else f"Z:focus {_number(index)}{'/' + str(total) if total else ''}"
-    index = block.get("plane_index")
-    return "Z:plane" if index is None else f"Z:{_number(index)}{'/' + str(total) if total else ''}"
+    return f"Z:{_number(_plane_index(block))}{'/' + str(total) if total else ''}"

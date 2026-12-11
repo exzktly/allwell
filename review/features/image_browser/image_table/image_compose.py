@@ -1563,7 +1563,8 @@ def cell_z_token(ctx, cell, view=None) -> str:
     unmarked image only ever means no stack, and for a nanowell frame (a picture of the whole well, not of a plane).
     A cell that carries its own ``z_token`` is labelled with that, which is how a view other than the measured one
     reaches the label."""
-    from review.data.frame_load import _field_record
+    from core.safe import swallowed
+    from review.data.frame_load import base_channel, field_record, phase_channel
     from review.domain.z_view import ZView, label_token
 
     if is_nanowell_frame(cell.get("chan")):
@@ -1573,8 +1574,14 @@ def cell_z_token(ctx, cell, view=None) -> str:
     if not block or (block.get("handling") is None and not block.get("page0_wells")):
         return ""
     well = cell.get("well")
-    record = _field_record(ctx, well, cell.get("fov"), cell.get("tp")) if block.get("handling") == "best_focus" else None
-    return label_token(view or ZView.MEASURED, z_block=block, field_record=record, well=well)
+    phase = base_channel(cell.get("chan")).lower() == phase_channel(info)
+    record = (field_record(ctx, well, cell.get("fov"), cell.get("tp"))
+              if block.get("handling") in ("best_focus", "max", "mean") else None)
+    try:
+        return label_token(view or ZView.MEASURED, z_block=block, field_record=record, well=well, phase=phase)
+    except ValueError:
+        swallowed()          # a malformed z block: the frame itself refuses to decode, so the label says nothing
+        return ""
 
 
 def resolve_chrome_plan(ctx, cells):

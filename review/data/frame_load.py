@@ -578,7 +578,7 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
         return None
 
 
-def _field_record(ctx, well: str, fov, tp) -> dict | None:
+def field_record(ctx, well: str, fov, tp) -> dict | None:
     """The field-quality record of one ``(well, fov, timepoint)``, or ``None`` when the run recorded none."""
     from review.data.field_quality_cache import field_quality_block
 
@@ -598,7 +598,7 @@ def _read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> 
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
     z_block = info.get("z") or {"handling": None}
     phase = chan_lower == phase_channel(info)
-    record = (_field_record(ctx, well, fov, tp)
+    record = (field_record(ctx, well, fov, tp)
               if needs_field_record(z_view, z_block=z_block, phase=phase) else None)
     read = resolve(z_view, z_block=z_block, field_record=record, phase=phase, well=well)
     if read is None:

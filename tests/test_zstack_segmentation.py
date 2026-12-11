@@ -168,7 +168,7 @@ def test_the_identity_label_names_a_best_focus_field_s_own_plane(monkeypatch):
     from review.data import frame_load
 
     records = {"1": {"best_focus_plane_index": 3}, "2": {"best_focus_plane_index": 7}}
-    monkeypatch.setattr(frame_load, "_field_record", lambda _ctx, _well, fov, _tp: records[str(fov)])
+    monkeypatch.setattr(frame_load, "field_record", lambda _ctx, _well, fov, _tp: records[str(fov)])
     ctx = _label_ctx(FOCUS_BLOCK)
     one = _identity(ctx, {"well": "A01", "chan": "gfp", "tp": "0", "fov": "1"})
     two = _identity(ctx, {"well": "A01", "chan": "gfp", "tp": "0", "fov": "2"})
@@ -361,7 +361,9 @@ def test_edit_tools_say_switch_show():
     R.apply_look_only(ctx)
     for btn in tools:
         assert btn.isEnabled() and btn.toolTip() == f"{btn.text()} as usual"
-    assert stepper.isEnabled() and stepper.toolTip() == "_review_thresh_frac_stepper as usual"
+    from review.core.channel_state_controller import ON_INTENSITY_TIP
+
+    assert stepper.isEnabled() and stepper.toolTip() == ON_INTENSITY_TIP
 
 
 # ── Stage coupled to Show ────────────────────────────────────────────────────────────────────────────────────────
@@ -446,3 +448,136 @@ def test_the_binary_switch_is_disabled_under_a_plane_with_the_reason():
     binder.refresh()
     assert widget.isEnabled()
     parent.deleteLater()
+
+
+# ── review round 1 ───────────────────────────────────────────────────────────────────────────────────────────────
+
+def test_every_look_only_outline_is_dashed_each_in_its_own_ink(monkeypatch):
+    """Kept, excluded (the layer's ink) and focused outlines: the painted set of each ink, under a plane view."""
+    from review.features.image_browser.review_image import renderer as R
+
+    mask = np.zeros((96, 96), np.int32)
+    mask[8:39, 8:39] = 1                              # kept
+    mask[8:39, 50:81] = 2                             # excluded: out of focus
+    mask[52:83, 30:61] = 3                            # kept and focused
+    arr = np.full((96, 96), 100.0, np.float32)
+    arr[0, 0] = 0.0
+    monkeypatch.setattr(R, "_focused_nucleus_here", lambda _ctx: 3)
+    boundary = _boundary_pixels(mask)
+    yy, xx = np.indices((96, 96))
+    dash = ((yy + xx) // max(2 * 2, round(96 / 25))) % 2 == 0              # t = 2; dash = max(4, 4) = 4
+    layer_ink = np.array(R._rgb_of(R._layer_inks()["out of focus"]), np.uint8)
+    inks = {"kept": np.array([250, 10, 10], np.uint8), "excluded": layer_ink, "focused": np.array([255, 230, 64], np.uint8)}
+    focus = R.focused_outline(boundary, mask, 3)
+    expected = {"kept": boundary & (mask == 1) & dash, "excluded": boundary & (mask == 2) & dash, "focused": focus & dash}
+
+    def painted(view):
+        ctx = _render_ctx()
+        ctx.state.review_image.show_exclusion_layers = True
+        ctx.state.image_view.set_z_view(view)
+        R.draw_review_image(ctx, arr, mask, {1: True, 2: False, 3: True}, exclusion_reasons={2: ("out of focus",)})
+        rgb = ctx.runtime.review_image.base_rgb
+        return {name: (rgb == ink).all(axis=2) for name, ink in inks.items()}
+
+    look_only = painted(PLANE_2)
+    for name in inks:
+        assert (look_only[name] == expected[name]).all(), f"{name}: {int(look_only[name].sum())} pixels, expected {int(expected[name].sum())}"
+    measured = painted(ZView.MEASURED)
+    assert (measured["excluded"] == (boundary & (mask == 2))).all(), "as measured the excluded outline is solid"
+    assert int(measured["excluded"].sum()) == 120 and int(look_only["excluded"].sum()) < 90
+
+
+def test_an_ordinary_refresh_leaves_the_threshold_tip_the_quick_edit_wrote():
+    from review.core.channel_state_controller import ON_COUNT_TIP
+    from review.features.image_browser.review_image import renderer as R
+    from widgets.stepper import Stepper
+
+    stepper = Stepper(None)
+    stepper.setToolTip("build-time tip")
+    ctx = _render_ctx(widgets={"_review_thresh_frac_stepper": stepper})
+    R.apply_look_only(ctx)
+    stepper.setToolTip(ON_COUNT_TIP)                  # what refresh_thresh_frac_quick_edit writes for a spot-count Property
+    R.apply_look_only(ctx)
+    assert stepper.toolTip() == ON_COUNT_TIP and stepper.isEnabled()
+    ctx.state.image_view.set_z_view(PLANE_2)
+    R.apply_look_only(ctx)
+    assert not stepper.isEnabled() and stepper.toolTip() == THRESHOLD_LOOK_ONLY
+    ctx.state.image_view.set_z_view(ZView.MEASURED)
+    R.apply_look_only(ctx)
+    assert stepper.isEnabled() and stepper.toolTip() != THRESHOLD_LOOK_ONLY
+
+
+def test_the_tools_are_greyed_on_a_refresh_that_returns_early():
+    """No well is selected, so the refresh returns before it draws anything: the tools still follow the view."""
+    from review.features.image_browser.review_image import renderer as R
+
+    buttons = _tool_buttons()
+    ctx = _render_ctx(widgets=buttons)
+    ctx.state.preview.selected_well = None
+    ctx.runtime.review_image.label = QLabel()
+    ctx.runtime.review_image.refresh_in_progress = False
+    ctx.state.image_view.set_z_view(PLANE_2)
+    R.refresh_review_image_ctx(ctx)
+    for name, btn in buttons.items():
+        assert not btn.isEnabled(), name
+    assert buttons["_review_image_edit_btn"].toolTip() == EDIT_LOOK_ONLY
+
+
+def test_a_phase_tile_names_the_plane_it_drew():
+    record = {"phase_plane_index": 6, "best_focus_plane_index": 3}
+    for block in (MAX_BLOCK, MEAN_BLOCK, FOCUS_BLOCK):
+        assert label_token(ZView.MEASURED, z_block=block, field_record=record, phase=True) == "Z:7/11"
+        assert chip_text(ZView.MEASURED, z_block=block, field_record=record, phase=True) == \
+            "Plane 7 of 11 · phase channel's best-focus plane"
+    # The segmentation channel of the same field is unchanged, and so is a plane the user chose on the phase channel.
+    assert label_token(ZView.MEASURED, z_block=FOCUS_BLOCK, field_record=record) == "Z:focus 4/11"
+    assert label_token(PLANE_6, z_block=MAX_BLOCK, field_record=record, phase=True) == "Z:6/11"
+    assert label_token(ZView.MEASURED, z_block=MAX_BLOCK, field_record={}, phase=True) == ""
+    assert chip_text(ZView.MEASURED, z_block=MAX_BLOCK, field_record={}, phase=True) == "Phase channel's plane not recorded"
+
+
+def test_a_plane_block_with_no_plane_agrees_with_resolve():
+    from review.domain.z_view import resolve
+
+    bad = {"handling": "plane", "planes_total": 11, "page0_wells": []}
+    with pytest.raises(ValueError, match="records no plane_index"):
+        resolve(ZView.MEASURED, z_block=bad, field_record=None, phase=False, well="A01")
+    for fn in (chip_text, label_token):
+        with pytest.raises(ValueError, match="records no plane_index"):
+            fn(ZView.MEASURED, z_block=bad, field_record=None)
+    from review.core.z_bar_view import update_chip
+    from widgets.status_chip import StatusChip
+
+    chip = StatusChip("stale")
+    update_chip(chip, _chip_ctx(bad), None)
+    assert chip.text() == ""
+    assert _identity(_label_ctx(bad), {"well": "A01", "chan": "gfp", "tp": "0", "fov": "1"}).endswith("FOV:1")
+
+
+def _built_panel(qtbot, view):
+    from PySide6.QtWidgets import QVBoxLayout
+
+    from review.features.preview.panel_view import build_review_image_panel
+    from tests._minimal_shell import minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+    ctx.state.image_view.set_z_view(view)
+    frame = QWidget()
+    QVBoxLayout(frame)
+    window.setCentralWidget(frame)
+    build_review_image_panel(ctx, frame)
+    return ctx
+
+
+def test_the_panel_built_under_a_plane_view_starts_greyed_and_follows_changes(qtbot):
+
+    ctx = _built_panel(qtbot, PLANE_2)
+    stepper = ctx.widgets.get("_review_thresh_frac_stepper")
+    edit = ctx.widgets.get("_review_image_edit_btn")
+    assert not stepper.isEnabled() and stepper.toolTip() == THRESHOLD_LOOK_ONLY
+    assert not edit.isEnabled() and edit.toolTip() == EDIT_LOOK_ONLY
+    ctx.state.image_view.set_z_view(ZView.MEASURED)           # the listener, with no redraw in between
+    assert stepper.isEnabled() and stepper.toolTip() != THRESHOLD_LOOK_ONLY
+    ctx.state.image_view.set_z_view(ZView("max"))
+    assert not stepper.isEnabled() and stepper.toolTip() == THRESHOLD_LOOK_ONLY

@@ -17,6 +17,8 @@ from PySide6.QtWidgets import (
 
 from review.core.inspector_panels import as_display_row, make_popover_button, make_spec_panel
 from review.core.inspector_panels import refresh as _refresh_panel_button
+import weakref
+
 import shiboken6
 from review.core.ui_helpers import (
     add_menu_action, btn_secondary,
@@ -60,6 +62,8 @@ on_review_image_release = _lazy(_RI_CTRL, "on_review_image_release")
 pick_review_image_color = _lazy(_RI_CTRL, "pick_review_image_color")
 refresh_review_image_ctx = _lazy(_RI_RENDER, "refresh_review_image_ctx")
 render_review_image_display = _lazy(_RI_RENDER, "render_review_image_display")
+apply_look_only = _lazy(_RI_RENDER, "apply_look_only")
+apply_threshold_look_only = _lazy(_RI_RENDER, "apply_threshold_look_only")
 # ctx-native review-image callbacks the builder wires to Qt signals (A8 teardown:
 # the whole callback web is ctx now, so the builder names no god-object).
 apply_review_image_cursor = _lazy(_RI_RENDER, "apply_review_image_cursor")
@@ -407,6 +411,18 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     canvas.setWidget(label)
     il.addWidget(canvas, 1)
     il.addWidget(tools_row)
+
+    # The tools and the ON-threshold stepper follow the shared Z view: right at build (the view may already be a plane) and
+    # on every change after (the stepper has no redraw of its own to follow). The listener holds the stepper weakly.
+    apply_look_only(ctx)
+    _stepper_ref = weakref.ref(thresh_stepper)
+
+    def _z_view_changed(_view) -> None:
+        stepper = _stepper_ref()
+        if stepper is not None and shiboken6.isValid(stepper):
+            apply_threshold_look_only(ctx)
+
+    ctx.state.image_view.add_z_view_listener(_z_view_changed)
 
     # Re-fit the image whenever the scroll area is (re)sized. The lazy first
     # build draws before Qt has laid out the canvas, so the initial

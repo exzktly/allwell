@@ -307,6 +307,9 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
 
     widgets = ctx.widgets
     state = ctx.state
+    # First, so every early return below leaves the tools and the stepper right for the shown view; the frame's own
+    # label-map state refines the tools further down.
+    apply_look_only(ctx)
     well = state.preview.selected_well
     status = widgets.get_or_none("_review_image_status")
     if well is None:
@@ -506,8 +509,32 @@ def set_cell_editing(ctx, enabled: bool, why: str | None = None) -> None:
         btn.setToolTip(base if enabled else why)
 
 
+def apply_threshold_look_only(ctx) -> None:
+    """Grey the ON-threshold stepper, with its reason, while the view is a plane or a projection; put it back after.
+
+    The tooltip is touched only here: it is written when this function greys the stepper, and on the way back it is
+    recomputed as ``refresh_thresh_frac_quick_edit`` writes it (the count tip or the intensity tip, which follow the
+    selected Property) rather than restored from a copy taken earlier, so an ordinary refresh under *As measured* leaves
+    whatever the quick-edit last wrote."""
+    from review.core.channel_state_controller import ON_COUNT_TIP, ON_INTENSITY_TIP, quick_edit_cutoff_is_count
+
+    stepper = ctx.widgets.get_or_none("_review_thresh_frac_stepper")
+    if stepper is None:
+        return
+    look_only = is_look_only(ctx.state.image_view.z_view)
+    greyed = bool(stepper.property("lookOnlyGreyed"))
+    if look_only:
+        stepper.setProperty("lookOnlyGreyed", True)
+        stepper.setEnabled(False)
+        stepper.setToolTip(THRESHOLD_LOOK_ONLY)
+    elif greyed:
+        stepper.setProperty("lookOnlyGreyed", False)
+        stepper.setEnabled(True)
+        stepper.setToolTip(ON_COUNT_TIP if quick_edit_cutoff_is_count(ctx) else ON_INTENSITY_TIP)
+
+
 def apply_look_only(ctx, *, has_label_map: bool = True) -> None:
-    """Put the controls that act on the measured image in the state the shown view allows (§6.4 rule 3): the cell tools
+    """Put the controls that act on the measured image in the state the shown view allows (\u00a76.4 rule 3): the cell tools
     and the ON-threshold stepper are greyed, with the reason, while the view is a plane or a projection. A frame with no
     label map keeps its own reason, which switching Show would not fix."""
     look_only = is_look_only(ctx.state.image_view.z_view)
@@ -517,14 +544,7 @@ def apply_look_only(ctx, *, has_label_map: bool = True) -> None:
         set_cell_editing(ctx, False, EDIT_LOOK_ONLY)
     else:
         set_cell_editing(ctx, True)
-    stepper = ctx.widgets.get_or_none("_review_thresh_frac_stepper")
-    if stepper is not None:
-        base = stepper.property("enabledToolTip")
-        if base is None:
-            stepper.setProperty("enabledToolTip", stepper.toolTip())
-            base = stepper.toolTip()
-        stepper.setEnabled(not look_only)
-        stepper.setToolTip(THRESHOLD_LOOK_ONLY if look_only else base)
+    apply_threshold_look_only(ctx)
 
 
 def couple_stage_to_z_view(ctx, view) -> None:

@@ -205,7 +205,7 @@ def test_the_refusal_key_is_the_run_key(tmp_path, monkeypatch, stubbed_segmenter
     """What ``refuse_mixed_incremental`` compares with is the ``settings_key`` ``main`` hands the wells."""
     plate = _plate(tmp_path)
     seen: dict = {}
-    real_refuse = pm.refuse_mixed_incremental
+    from pipeline.settings_record import refuse_mixed_incremental as real_refuse
 
     def spy(args, input_dir, output_dir, error):
         from util.settings_digest import settings_key_for

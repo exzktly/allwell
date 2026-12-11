@@ -150,8 +150,11 @@ def test_a_planar_rgb_page_is_not_a_stack(tmp_path):
 
 def test_a_contradictory_file_is_refused_with_the_sentence(tmp_path):
     # What tifffile writes for a 3-plane array without photometric: one RGB page whose metadata says ZYX.
+    # The ambiguity is the point of this fixture, so the warning pyproject.toml turns into an error is
+    # expected here and asserted rather than hidden.
     p = tmp_path / "bad.tif"
-    tifffile.imwrite(p, _stack(3), metadata={"axes": "ZYX"})
+    with pytest.warns(DeprecationWarning, match="are stored as RGB with separate component planes"):
+        tifffile.imwrite(p, _stack(3), metadata={"axes": "ZYX"})
     with tifffile.TiffFile(p) as t:
         assert t.series[0].axes == "ZYX" and len(t.pages) == 1
     for call in (zstack.read_stack, zstack.page_count):

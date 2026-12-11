@@ -37,6 +37,12 @@ markers = [
 filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::PendingDeprecationWarning",
+    # tifffile stores a (3, H, W) or (4, H, W) array, of any dtype, as ONE planar-RGB page (series axes SYX) unless
+    # ``photometric`` is passed -- ``metadata={'axes': 'ZYX'}`` does not stop it -- and says so with a
+    # DeprecationWarning. A stack writer passes photometric='minisblack'; a colour fixture passes 'rgb'. This entry
+    # comes after the two ignores because the last matching entry wins, and it turns every ambiguous write a test
+    # reaches (a fixture or app code) into an error. It does not reach a pipeline a test runs in a subprocess.
+    "error:.*are stored as RGB with separate component planes:DeprecationWarning",
 ]
 
 [tool.coverage.run]

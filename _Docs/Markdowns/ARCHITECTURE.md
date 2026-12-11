@@ -22300,7 +22300,8 @@ are refused (`plane_conflicts`): neither can be chosen. `plane_base` is 0 when a
 numbered one off from its neighbours, shown in the preview and in both closing summaries (`Planes numbered from 0`), and
 recorded in each archive's comment (`_BASE_TAG`) so a resumed in-place run numbers the wells it still has to zip as the
 wells already zipped were (the indices inside a stack cannot say it: `z0` and `z1` are both index 0); channels of one run
-numbered from 0 and from 1 are refused (`base_conflict`), never shifted; `plane_indices` are the 0-based originals, and `missing_planes` names, per
+numbered from 0 and from 1 are refused (`base_conflict`), never shifted — a channel whose files carry a single plane number
+(a brightfield image taken once, named `z1`) has no stack, does not vote in either, and its files are written as they are; `plane_indices` are the 0-based originals, and `missing_planes` names, per
 stack, the plane numbers its channel's other stacks have and it lacks (a channel's depth is the union of its stacks',
 because channels differ in depth on an ordinary acquisition). Both writers go through the same functions:
 `convert_to_new_destination` plans every well at once, and `_zip_well_folders(folder, filename_schema=…,

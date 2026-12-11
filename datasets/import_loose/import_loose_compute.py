@@ -104,15 +104,20 @@ def stack_groups(paths, schema: list[str], sep: str) -> dict[str, list[Path]]:
 
 
 def plane_base(paths, schema: list[str], sep: str) -> int:
-    """The number the first plane carries: 0 when any file names plane 0 (``z00``), else 1.
+    """The number the first plane carries: 0 when a channel that has a stack names plane 0 (``z00``), else 1.
 
-    Plane indices are 0-based in the original acquisition order (the tracker's §10.1), so a plane's index is its
-    number minus this. It is asked of *every* file of a run, not of one well, so a well that happens to lack plane 0
-    is not numbered one off from its neighbours.
+    A channel whose files carry one plane number only (a brightfield image taken once, named ``z1``) has no stack and
+    does not vote (:func:`channel_bases`); a run with no stack at all falls back to asking every file. Plane indices
+    are 0-based in the original acquisition order (the tracker's §10.1), so a plane's index is its number minus this.
+    It is asked of *every* file of the run, not of one well, so a well that happens to lack plane 0 is not numbered
+    one off from its neighbours.
     """
     z_idx = _field_index(schema, "z")
     if z_idx is None:
         return 1
+    voting = channel_bases(paths, schema, sep)
+    if voting:
+        return 0 if 0 in voting.values() else 1
     for raw in paths:
         if _z_token(Path(raw).name, z_idx, sep) == 0:
             return 0
@@ -174,10 +179,13 @@ def plane_conflicts(groups: dict[str, list[Path]], schema: list[str], sep: str) 
 
 
 def channel_bases(paths, schema: list[str], sep: str) -> dict[str, int]:
-    """``channel -> the number its first plane carries`` (0 when it has a plane numbered 0, else 1)."""
+    """``channel -> the number its first plane carries`` (0 when it has a plane numbered 0, else 1), for the channels
+    that have a stack. A channel whose files carry a single plane number has no stack, so its numbering is moot and
+    it is left out: its files are written as they are."""
     z_idx = _field_index(schema, "z")
     channel_idx = _field_index(schema, "channel")
     lowest: dict[str, int] = {}
+    seen: dict[str, set[int]] = {}
     if z_idx is None:
         return {}
     for raw in paths:
@@ -187,7 +195,8 @@ def channel_bases(paths, schema: list[str], sep: str) -> dict[str, int]:
             continue
         channel = parts[channel_idx] if channel_idx is not None and channel_idx < len(parts) else ""
         lowest[channel] = min(number, lowest.get(channel, number))
-    return {c: 0 if n == 0 else 1 for c, n in lowest.items()}
+        seen.setdefault(channel, set()).add(number)
+    return {c: 0 if n == 0 else 1 for c, n in lowest.items() if len(seen[c]) > 1}
 
 
 def base_conflict(paths, schema: list[str], sep: str) -> str:

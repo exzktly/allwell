@@ -438,3 +438,22 @@ def test_channels_numbered_differently_are_refused_naming_them(tmp_path):
         il_apply.convert_to_new_destination(folder, tmp_path / "dest", filename_schema=SCHEMA, filename_sep=SEP)
     assert str(caught.value) == sentence
     assert not list((tmp_path / "dest").rglob("*.zip"))
+
+
+def test_a_single_plane_channel_does_not_vote_on_the_numbering(tmp_path):
+    """GFP z0..z3 beside a brightfield image taken once and named z1: accepted, GFP numbered from 0, BF written as it is."""
+    folder = tmp_path / "loose"
+    folder.mkdir()
+    for k in range(4):
+        tifffile.imwrite(folder / f"exp_GFP_A01_f0_t0_z{k}.tif", np.full((6, 8), 10 + k, np.uint16))
+    bf = folder / "exp_BF_A01_f0_t0_z1.tif"
+    tifffile.imwrite(bf, np.full((6, 8), 77, np.uint16))
+    preview = ilc.scan_folder(folder, filename_schema=SCHEMA, filename_sep=SEP)
+    assert preview.problem() == "" and preview.plane_base == 0
+    summary = il_apply.convert_to_new_destination(
+        folder, tmp_path / "dest", filename_schema=SCHEMA, filename_sep=SEP)
+    archive = tmp_path / "dest" / "in" / "A01.zip"
+    assert _read_indices(archive, "exp_GFP_A01_f0_t0.tif") == [0, 1, 2, 3]
+    with zipfile.ZipFile(archive) as zf:
+        assert zf.read("exp_BF_A01_f0_t0.tif") == bf.read_bytes()
+    assert "Planes numbered from 0." in summary

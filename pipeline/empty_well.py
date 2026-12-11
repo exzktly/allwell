@@ -40,7 +40,7 @@ import numpy as np
 from pipeline.background import estimate_background_field
 from pipeline.flatfield import estimate_basic_flatfield
 from pipeline.input_layout import find_well_zips
-from pipeline.io import load_2d_reduced
+from pipeline.io import PlaneRequestError, load_2d_reduced
 from pipeline.output_images import is_phase_token
 from util.image_exts import is_run_input_member
 from util.timepoint import parse_hours as _tp_parse_hours
@@ -93,7 +93,8 @@ def _empty_well_field(models, token: str, tp_key: str):
 def _load_image_source(source, z_spec=None, phase: bool = False, *, blank: bool = True) -> np.ndarray | None:
     """Load a 2-D float32 image from either a ``Path`` on disk or a
     ``(zip_path, member_name)`` tuple (a TIFF stored inside a per-well zip).
-    Returns None on any read error so sampling can skip it.
+    Returns None on any read error so sampling can skip it, except a Z request the blank cannot meet
+    (:class:`pipeline.io.PlaneRequestError`), which propagates naming the blank member.
 
     A stack is reduced as *z_spec* asks (:func:`pipeline.io.load_2d_reduced`), so a blank is
     corrected on the same kind of frame the wells it corrects are measured on. *blank* says the frame
@@ -107,6 +108,8 @@ def _load_image_source(source, z_spec=None, phase: bool = False, *, blank: bool 
             data.name = member      # so a refused colour image is named
             return load_2d_reduced(data, z_spec, phase=phase, blank=blank).image
         return load_2d_reduced(source, z_spec, phase=phase, blank=blank).image
+    except PlaneRequestError:
+        raise                      # the run asked for a plane this blank lacks: stop with that reason, not "no frames"
     except (OSError, zipfile.BadZipFile, ValueError, KeyError) as exc:
         log.debug("skipping unreadable image source %r: %s", source, exc)
         return None

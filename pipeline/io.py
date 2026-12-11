@@ -201,6 +201,10 @@ def _load_page0(path) -> tuple[np.ndarray, float | None, int]:
     return img.astype(np.float32), ceiling, int(depth)
 
 
+class PlaneRequestError(ValueError):
+    """The Z handling asks for a plane or range the member does not have (the message names the member)."""
+
+
 @dataclass(frozen=True)
 class ReducedFrame:
     """One input frame after the run's Z handling: the image, and what is only knowable while the planes are still apart.
@@ -257,8 +261,14 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
     label = name or getattr(source, "name", None) or (source if isinstance(source, (str, Path)) else "an input image")
     with open_stack(source if hasattr(source, "read") or isinstance(source, (bytes, bytearray)) else str(source)) as st:
         if st.kind == "colour":
+            if handling == "plane":
+                try:
+                    z_spec.planes(1)
+                except ValueError as exc:
+                    raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
             plane0 = first_2d_plane(st.plane(0), label, axes="YXS")
-            return ReducedFrame(plane0.astype(np.float32), _ceiling_of(plane0.dtype), None, None, 1)
+            return ReducedFrame(plane0.astype(np.float32), _ceiling_of(plane0.dtype), None,
+                                0 if handling == "plane" else None, 1)
         depth = st.depth
         try:
             if depth == 1:
@@ -268,9 +278,9 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
             else:
                 planes = z_spec.planes(depth)
         except ValueError as exc:
-            raise ValueError(f"{Path(str(label)).name}: {exc}") from exc
+            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
         if not planes:
-            raise ValueError(f"{Path(str(label)).name}: no planes are left to measure.")
+            raise PlaneRequestError(f"{Path(str(label)).name}: no planes are left to measure.")
         ceiling = None
         sat: float | None = None
         for i in planes:
@@ -293,7 +303,7 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
         try:
             image = reduce_stack(st, spec, focus_index=chosen)
         except ValueError as exc:
-            raise ValueError(f"{Path(str(label)).name}: {exc}") from exc
+            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
     return ReducedFrame(np.asarray(image).astype(np.float32), ceiling, sat, chosen, depth)
 
 

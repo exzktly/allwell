@@ -303,3 +303,120 @@ def test_a_run_naming_a_plane_that_is_not_there_writes_an_error_file_naming_the_
     assert errors, "a field that could not be read at the asked plane must leave its traceback"
     text = errors[0].read_text()
     assert "exp_DAPI_C01_F001_0h.tif" in text and "Plane 8 is not in this stack (3 planes)" in text
+
+
+# ── review round 1 ───────────────────────────────────────────────────────────
+
+from pipeline.background import estimate_background_field  # noqa: E402
+from pipeline.empty_well import _POOLED_TP  # noqa: E402
+from pipeline.flatfield import estimate_basic_flatfield  # noqa: E402
+from pipeline.io import PlaneRequestError  # noqa: E402
+
+
+def _one_field_plate(tmp_path, blank_stacks: dict, sample_stacks: dict | None = None):
+    """A plate of one sample well (C01) and one blank well (B01), one field each, one stack per channel."""
+    plate = tmp_path / "plate"
+    (plate / "in").mkdir(parents=True)
+    wells = {"C01": sample_stacks or blank_stacks, "B01": blank_stacks}
+    for well, stacks in wells.items():
+        with zipfile.ZipFile(plate / "in" / f"{well}.zip", "w") as zf:
+            for tok, arr in stacks.items():
+                buf = io.BytesIO()
+                tifffile.imwrite(buf, arr, photometric="minisblack")
+                zf.writestr(f"exp_{tok}_{well}_F001_0h.tif", buf.getvalue())
+    return plate
+
+
+@pytest.fixture
+def _models_seen(monkeypatch):
+    seen: dict = {}
+    real = pm._correct_image_group
+
+    def _spy(*a, **k):
+        seen.setdefault("background", k["background_models"])
+        seen.setdefault("flatfield", k["flatfield_models"])
+        return real(*a, **k)
+
+    monkeypatch.setattr(pm, "_correct_image_group", _spy)
+    return seen
+
+
+def test_a_run_builds_its_empty_well_models_from_the_reduced_blank(tmp_path, monkeypatch, stubbed_segmenter,
+                                                                    _models_seen):
+    blank = {"DAPI": _stack(sharp=1), "GFP": _stack(sharp=1)}
+    plate = _one_field_plate(tmp_path, blank, {"DAPI": _stack(sharp=1), "GFP": _stack(sharp=3)})
+    extra = ("--z_handling", "max", "--background", "empty_well", "--background_well", "B01",
+             "--flatfield", "empty_well")
+    assert run_main(monkeypatch, plate, extra=extra) == 0
+    top = blank["GFP"].max(axis=0).astype(np.float32)
+    page0 = blank["GFP"][0].astype(np.float32)
+    want_bg, wrong_bg = estimate_background_field([top]), estimate_background_field([page0])
+    assert not np.array_equal(want_bg, wrong_bg)
+    assert np.array_equal(_models_seen["background"]["gfp"][_POOLED_TP], want_bg)
+    want_ff, wrong_ff = estimate_basic_flatfield([top]), estimate_basic_flatfield([page0])
+    assert not np.array_equal(want_ff, wrong_ff)
+    assert np.array_equal(_models_seen["flatfield"]["gfp"][_POOLED_TP], want_ff)
+
+
+def test_a_basic_flatfield_is_built_from_the_reduced_frames_of_the_plate(tmp_path, monkeypatch, stubbed_segmenter,
+                                                                          _models_seen):
+    stacks = {"DAPI": _stack(sharp=1), "GFP": _stack(sharp=1)}
+    plate = _one_field_plate(tmp_path, stacks)
+    (plate / "in" / "B01.zip").unlink()                     # one well, one field: one frame per channel
+    assert run_main(monkeypatch, plate, extra=("--z_handling", "max", "--flatfield", "basic")) == 0
+    top, page0 = stacks["GFP"].max(axis=0).astype(np.float32), stacks["GFP"][0].astype(np.float32)
+    want, wrong = estimate_basic_flatfield([top]), estimate_basic_flatfield([page0])
+    assert not np.array_equal(want, wrong)
+    assert np.array_equal(_models_seen["flatfield"]["gfp"][_POOLED_TP], want)
+
+
+def test_a_blank_asked_for_a_plane_it_lacks_stops_the_run_naming_the_member(tmp_path):
+    folder = _blank_input(tmp_path, gfp=_stack(sharp=1, depth=3))
+    with pytest.raises(PlaneRequestError, match=r"exp_gfp_B01_F001_0h\.tif: Plane 5 is not in this stack \(3 planes\)"):
+        _blank(folder, _spec("plane", plane_index=4))
+
+
+# ── the phase rule under best focus, and mixed depths ────────────────────────
+
+def test_a_phase_channel_that_is_not_the_segmentation_channel_takes_its_own_plane_under_best_focus(tmp_path):
+    nuclear, fluor, phase = _stack(sharp=3), _stack(sharp=0), _stack(sharp=1)
+    nuc, (gfp, bf) = _group_files(tmp_path, nuclear, gfp=fluor, bf=phase)
+    _nir, raws, acquisition, _c = pm._load_image_group(
+        nuc, [gfp, bf], ["gfp", "bf"], None, _spec("best_focus"), nuclear_token="dapi", phase_token="bf")
+    assert np.array_equal(raws[0], fluor[3].astype(np.float32))          # the readout follows the segmentation plane
+    assert np.array_equal(raws[1], phase[1].astype(np.float32))          # the brightfield does not
+    assert acquisition["phase_plane_index"] == 1 and acquisition["best_focus_plane_index"] == 3
+
+
+def test_a_one_plane_segmentation_channel_with_a_stacked_readout_fails_the_group_under_best_focus(tmp_path):
+    flat = tmp_path / "exp_dapi_A01_F001_0h.tif"
+    tifffile.imwrite(str(flat), _stack(sharp=0)[2])
+    gfp = _write(tmp_path / "exp_gfp_A01_F001_0h.tif", _stack(sharp=1))
+    with pytest.raises(PlaneRequestError) as info:
+        pm._load_image_group(flat, [gfp], ["gfp"], None, _spec("best_focus"), nuclear_token="dapi")
+    text = str(info.value)
+    assert "exp_dapi_A01_F001_0h.tif" in text and "has one plane" in text
+    assert "exp_gfp_A01_F001_0h.tif has 5" in text
+
+
+# ── colour members ───────────────────────────────────────────────────────────
+
+def _grey_rgb(tmp_path, corner: int = 255) -> Path:
+    grey = np.full((SIZE, SIZE), 40, dtype=np.uint8)
+    grey[:4, :4] = corner
+    path = tmp_path / "exp_dapi_A01_F001_0h.tif"
+    tifffile.imwrite(str(path), np.stack([grey] * 3, axis=-1), photometric="rgb")
+    return path
+
+
+def test_a_colour_member_keeps_its_saturation_under_a_handling(tmp_path):
+    nuc = _grey_rgb(tmp_path)
+    acquisition = pm._load_image_group(nuc, [], [], None, _spec("max"), nuclear_token="dapi")[2]
+    assert acquisition["sat_frac"] == 16 / (SIZE * SIZE)
+
+
+def test_a_colour_member_follows_the_plane_rule(tmp_path):
+    nuc = _grey_rgb(tmp_path)
+    assert load_2d_reduced(nuc, _spec("plane", plane_index=0)).plane_index == 0
+    with pytest.raises(PlaneRequestError, match="Plane 2 is not in this stack"):
+        load_2d_reduced(nuc, _spec("plane", plane_index=1))

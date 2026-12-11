@@ -20,7 +20,9 @@ With no handling asked every frame is page 0, exactly as the pipeline always rea
 from __future__ import annotations
 
 from pipeline import field_quality as _field_quality
-from pipeline.io import ReducedFrame, load_2d_reduced
+from pathlib import Path
+
+from pipeline.io import PlaneRequestError, ReducedFrame, load_2d_reduced
 from pipeline.output_images import is_phase_token
 
 
@@ -34,6 +36,7 @@ class GroupLoader:
         self.focus_index: int | None = None
         self.planes_total: int | None = None
         self.phase_plane_index: int | None = None
+        self.segmentation_name = ""
 
     def load(self, source, token: str = "", *, segmentation: bool = False) -> ReducedFrame:
         """One member of the group. The segmentation channel is loaded first: under ``best_focus`` it sets the plane."""
@@ -42,18 +45,26 @@ class GroupLoader:
                                 focus_index=None if segmentation else self.focus_index)
         if self.handling is None:
             return frame
+        member = Path(str(getattr(source, "name", source))).name
         if segmentation:
+            self.segmentation_name = member
             self.planes_total = frame.planes_total
             if self.handling == "best_focus":
                 self.focus_index = frame.plane_index
+        elif (self.handling == "best_focus" and not phase and self.planes_total == 1
+              and frame.planes_total > 1):
+            raise PlaneRequestError(
+                f"The best-focus plane is chosen on the segmentation channel, which has one plane "
+                f"({self.segmentation_name}); {member} has {frame.planes_total}.")
         if phase:
             self.phase_plane_index = frame.plane_index if frame.plane_index is not None else 0
         return frame
 
     def acquisition(self, nuclear: ReducedFrame) -> dict:
         """The pre-correction acquisition metrics of the group, read off the segmentation channel."""
-        sat = (_field_quality.saturated_fraction(nuclear.image, dtype_max=nuclear.ceiling)
-               if self.handling is None else nuclear.sat_frac_planes)
+        sat = None if self.handling is None else nuclear.sat_frac_planes
+        if sat is None:       # no handling, or a member with no planes to read apart (a colour image)
+            sat = _field_quality.saturated_fraction(nuclear.image, dtype_max=nuclear.ceiling)
         return {"sat_frac": sat, "dyn_range": _field_quality.dynamic_range(nuclear.image)}
 
     def planes_record(self) -> dict:

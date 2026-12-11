@@ -804,6 +804,10 @@ WALK_EXEMPT = {
                                                       "editor's own window, not a Review page, so no page walk "
                                                       "reaches it; tests/test_tracking_editor_header.py presses it "
                                                       "through the real editor and checks the Link tool advances",
+    "analyze.z_stack_controls": "the Analyze form's Z stack card (Measure on, Plane, Planes, every nth plane), shown "
+                                "only once the input scan finds stacks, which no page walk's dataset has; "
+                                "tests/test_zstack_card.py drives each row through the real AnalyzeTab on a stack "
+                                "input and reads the flags, the readout, the restore notes and the reasons it greys",
     "review.core.z_bar_view": "one choice spec (Show) on the Z bar, which sits under three single-frame viewers and is "
                               "built with each, not by a page walk; tests/test_zstack_bar.py chooses each entry "
                               "through the real bar and reads the shared view and the slider it leaves",

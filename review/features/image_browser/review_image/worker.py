@@ -64,14 +64,18 @@ def _run(ri, fn, then) -> None:
     ri.z_bridges.append(bridge)
 
 
-def request_decode(ctx, ref, read: ZRead, depth: int, *, redraw) -> None:
+def request_decode(ctx, ref, read: ZRead, depth: int, *, redraw, holder=None, bar_key: str = "_review_image_z_bar") -> None:
     """Decode *read* of *ref* off the UI thread, call ``redraw(ctx)`` on the UI thread when it has landed, then decode the
-    planes beside it. ``Loading planes…`` shows on the bar for the first decode of a member."""
-    ri = ctx.state.review_image
+    planes beside it. ``Loading planes…`` shows on the bar for the first decode of a member.
+
+    *holder* is the object that keeps the step's state (``z_decode_seq``, ``z_warm``, ``z_bridges``): the Segmentation page's
+    ``ReviewImageState`` by default, and the Playground passes its own state with the key of its own bar, so two pages'
+    steps never cancel one another."""
+    ri = holder if holder is not None else ctx.state.review_image
     ri.z_decode_seq += 1
     seq = ri.z_decode_seq
     key = getattr(ref, "full_path_str", None) or id(ref)
-    bar = ctx.widgets.get_or_none("_review_image_z_bar")
+    bar = ctx.widgets.get_or_none(bar_key)
     if bar is not None and key not in ri.z_warm:
         bar.set_loading(True)
 
@@ -81,7 +85,7 @@ def request_decode(ctx, ref, read: ZRead, depth: int, *, redraw) -> None:
             return                                 # a newer step is on its way; it draws and clears the loading mark
         if bar is not None and shiboken6.isValid(bar):
             bar.set_loading(False)
-        with swallow("Z step: redrawing the Segmentation page failed", level=logging.WARNING):
+        with swallow("Z step: redrawing the page after a plane landed failed", level=logging.WARNING):
             redraw(ctx)
         beside = prefetch_reads(read, depth)
         if beside:

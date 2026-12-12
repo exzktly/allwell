@@ -395,6 +395,38 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     return text
 
 
+def tuning_text(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
+                numbers: tuple[int, ...] | None = None, source_total: int | None = None, depth: int | None = None) -> str:
+    """The Playground's statement that its live correction and segmentation run on a frame the run did not measure:
+    ``Tuning on plane 6 of 11; the run measured on max projection.`` (the user's ruling, §8a Q52). ``""`` under *As measured*,
+    where the Playground tunes on what the run measured, and for a dataset with no Z handling that is not a stack (2-D),
+    which has nothing to say. The arguments are :func:`chip_text`'s, and the two sentences name the same planes."""
+    if not is_look_only(view):
+        return ""
+    handling, total, page0 = _block_facts(z_block, well)
+    if handling is None and not page0 and (depth or 0) <= 1:
+        return ""
+    total = source_total or total or (int(depth) if depth and handling is None else None)
+    shown = _shown(view, total, numbers)
+    return f"Tuning on {shown[0].lower()}{shown[1:]}; the run measured on {_measured_on(handling, z_block or {}, field_record, page0, numbers)}."
+
+
+def loose_chip_text(view: ZView, depth: int) -> str:
+    """The chip on a loose stack file, which has no run: ``Max of 11 planes · loose file, not measured``. A loose file opens as its
+    max projection whatever *view* says (*As measured* does not exist for it), so *As measured* reads as the max."""
+    shown = ZView("max") if view.kind == "measured" else view
+    return f"{_shown(shown, depth)} \u00b7 loose file, not measured"
+
+
+def loose_tuning_text(view: ZView, depth: int) -> str:
+    """The Playground's status sentence for a plane or projection of a loose stack: ``Tuning on plane 6 of 11; a loose file has
+    no run.`` ``""`` for a file's default view (its max projection), which is what it opens as."""
+    if view.kind in ("measured", "max"):
+        return ""
+    shown = _shown(view, depth)
+    return f"Tuning on {shown[0].lower()}{shown[1:]}; a loose file has no run."
+
+
 def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
                 phase: bool = False, numbers: tuple[int, ...] | None = None, source_total: int | None = None) -> str:
     """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11`` (§6.4 rule 5).
@@ -478,14 +510,6 @@ def mixed_sentence(n_old: int, n_total: int, handling_words: str) -> str:
             "To re-measure them, run again with Redo it.")
 
 
-def mixed_figure_sentence(n_old: int, n_shown: int) -> str:
-    """The same statement for a figure drawing *n_shown* wells of which *n_old* are old ones: ``""`` when none is."""
-    if not n_old:
-        return ""
-    verb = "was" if n_old == 1 else "were"
-    return f"{n_old} of the {n_shown} wells shown {verb} measured on plane 1 by an earlier version."
-
-
 def rest_handling_words(z_block: dict | None) -> str:
     """What the dataset's other wells were measured on, lower-cased for the middle of a sentence (``max projection``)."""
     from pipeline.zstack_record import setting_words, z_setting
@@ -510,7 +534,7 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
     value = rows.get("Measured on")
     if not value:
         return ""
-    words = str(value)
+    words, sep, mixed = str(value).partition(MIXED_CLAUSE_SEP)    # a mixed dataset's clause is appended after the count
     words = words[0].lower() + words[1:]
     handling = block.get("handling")
     total = rows.get("Z planes")
@@ -530,7 +554,7 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
         words += f" ({'planes' if ',' in str(used) else 'plane'} {used})"
     elif total:
         words += f" ({int(total)} {'plane' if int(total) == 1 else 'planes'})"
-    return f"Measured on: {words}"
+    return f"Measured on: {words}{sep}{mixed}"
 
 
 # ── Home ▸ Pipeline info: the Z rows ──────────────────────────────────────────────────────────────────────────────
@@ -571,6 +595,19 @@ def _planes_used(block: dict, handling: str | None, all_page0: bool = False, kep
     shown = ", ".join(str(plane_number(i)) for i in planes)
     of = acquired if cut else total
     return f"{shown} of {of}" if of else shown
+
+
+#: What joins the handling's words to the count of old wells in a mixed dataset's ``Measured on`` row.
+MIXED_CLAUSE_SEP = "; "
+
+
+def mixed_clause(z_block: dict | None, wells) -> str:
+    """``12 wells on plane 1 (earlier version)`` for a dataset measured two ways (:func:`mixed_wells`), ``""`` otherwise.
+
+    The one place the clause is worded: Pipeline info's ``Measured on`` row carries it after the handling, and the Plotting
+    band's line and the saved-plot note, built from that row, carry it too."""
+    n = len(mixed_wells(z_block, wells))
+    return f"{n} {'well' if n == 1 else 'wells'} on plane 1 (earlier version)" if n else ""
 
 
 def _measured_on_row(block: dict, handling: str | None, import_state: dict, all_page0: bool = False) -> str | None:
@@ -624,9 +661,13 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     step = block.get("z_step_um")
     kept = imported.get("z_plane_indices_kept")
     cut = bool(kept) and planes is not None and len(kept) == planes and bool(imported.get("z_planes"))
+    measured_on = _measured_on_row(block, handling, imported, all_page0)
+    clause = mixed_clause(block, wells)
+    if measured_on and clause:
+        measured_on = f"{measured_on}{MIXED_CLAUSE_SEP}{clause}"
     rows: list[tuple[str, object]] = [
         ("Z planes", f"{planes} of {int(imported['z_planes'])}" if cut else planes),
-        ("Measured on", _measured_on_row(block, handling, imported, all_page0)),
+        ("Measured on", measured_on),
         ("Planes used", _planes_used(block, handling, all_page0, imported.get("z_plane_indices_kept"),
                                      imported.get("z_planes"))),
         ("Z step", None if step is None else f"{float(step):g} µm"),

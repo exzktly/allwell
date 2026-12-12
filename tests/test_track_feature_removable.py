@@ -422,6 +422,10 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                      "is not on disk is never opened (the staleness check skips it)",
     "tests/test_track_finished_note.py": "the one test that reads the section's note skips itself when "
                                          "``analyze.tracking_section`` is absent",
+    "tests/test_frame_load_decode_failure.py": "the one test that drives the tracking viewer skips itself (``importorskip``) "
+                                              "when ``review.features.tracking`` is absent",
+    "tests/test_zstack_focus_column.py": "the one test that reads the track inspector skips itself (``importorskip``) when "
+                                         "``review.features.tracking`` is absent",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
                                           "``analyze.tracking_section`` is absent",
 }

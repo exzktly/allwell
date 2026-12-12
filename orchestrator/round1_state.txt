@@ -69,3 +69,6 @@ P15 ACCEPTED round 3 (zstack/p15-round2 f96d2a65b) — merge after P7 test run; 
 [18:29 UTC] R11 done; tracker 8c35a151d (R7b,I12b,R11 done). R10 REJECT -> fixes to a9577cf454e2659a5 (r10_fix.md; ruling: Z note in chip tooltip + inspector summary). R15b r2 review a1fbcadc0b21c2e6b. Opus: R8 a2f0ccd99b985767e, I13a a4ecca9ce1533bb38, R15b. Sonnet: I12a, N9, R10 fixes.
 [18:37 UTC] H9 added (Q85), tracker pushed. R15b r2 REJECT (tests only) -> ad8cbe85ac623ad5b (r15b_fix2.md). I12a built 2290a736e -> review a4f21e9a601f98316. Opus: R8, I13a, I12a. Sonnet: N9, R10 fixes, R15b tests. H9 after R10+I12a merge.
 [18:40 UTC] I13a ACCEPT r2, merged 24edfd033 locally (+ uncommitted docstring/log fixups), test run bp2gpocwi. R8 REJECT -> afd69a1d2036dccd4 (r8_fix.md: cut-dataset bar mapping, swap test, worker decode). R15b r3 tests 18d047992 -> verify+merge myself. Opus: I12a only.
+[18:42 UTC] I12a REJECT -> aa6609159f1c0d5ab (i12a_fix.md, shared z-block merge). Dup audit (Opus) ab60733af2faa99bb -> dup_audit.md, to expand H9. Briefs gained no-duplication rules. save_transcripts.sh now saves reviews/ + orchestrator/ (briefs, fixes, state) to zstack/agent-transcripts; run after each hand-back.
+[18:43 UTC] R8 r2 built 20f66f879 -> Opus review. Opus: audit, R8 r2.
+[18:45 UTC] I12a r2 built 1fce022a3 -> Opus review. Opus at cap: audit, R8 r2, I12a r2.

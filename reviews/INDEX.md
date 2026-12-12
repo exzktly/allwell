@@ -29,6 +29,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3ee7af4d8811b4a7` | Review I11c (Subset Z page) |
 | `agent-a41a27452fabbf89b` | Review P15 (gating save refusal) |
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
+| `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
 | `agent-a4ecca9ce1533bb38` | Review I13a round 2 |
 | `agent-a4f21e9a601f98316` | Review I12a (Concatenate Z) |
@@ -38,6 +39,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a61b71402602bebec` | Review S2 (schema z field) |
 | `agent-a63db9f2bd4dd0629` | Review H1 (decode rule) |
 | `agent-a63e7f630ac1ad2ec` | Review H7 (one decode door) |
+| `agent-a6765341df8a9c281` | Review R8 round 2 |
 | `agent-a685c8ff436e16e78` | Review S3 (planes as files refused) |
 | `agent-a6a19c8a0c3482f82` | Review R6 (Image Table Z) |
 | `agent-a6a24a86be0bba690` | Review I10a (Z-plane picker) |
@@ -48,6 +50,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a8f098bc3dd873168` | Review I11b (Subset refuses Z cut) |
 | `agent-a91580dace2b01c9e` | Review E1 (public data lane) |
 | `agent-a922e9d7a446cf8fa` | Review H4 (auto_threshold) |
+| `agent-a9807ad9ec5e67aba` | Review I12a round 2 |
 | `agent-aa003011bd2bc2698` | Review tabs 2-D assumptions survey |
 | `agent-aa4ec878ab752a539` | Review R15b (mixed wells clause) |
 | `agent-aa5bb9b236184c08a` | Review P4 (input scan detects stacks) |

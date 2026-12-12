@@ -67,6 +67,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ab52004663d216e76` | Review I10d (recipes drop plane pick) |
 | `agent-ab60733af2faa99bb` | Review: Z-stack duplication audit |
 | `agent-ab89f1e00718aa2e2` | Review T6 (legacy datasets) |
+| `agent-abc36c7a7cce42933` | Review H9c (first-image depth) |
 | `agent-abd329065473adff2` | Review H5 (cellpose warning) |
 | `agent-abf477f4d4cabd774` | Review S6 (best-focus score) |
 | `agent-abfd34b05d1061477` | Review S1 (shared stack reader) |
@@ -83,6 +84,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae7591be0e2c65a03` | Review P13+P17 (cut-dataset planes) |
 | `agent-ae764c9f1082710eb` | Review T1 (stack fixtures) |
 | `agent-af1e97543debc0e14` | Review I5 (record states Z import) |
+| `agent-af3b62163b870d655` | Review H9d (bar sync, page map) |
 | `agent-af6750252223fe3fb` | Review R16 (unmeasured planes) |
 | `agent-af8bca3dc978868c6` | Review R3 (Z bar widget) |
 | `agent-afddea61b9cd47db0` | Review I7 (Zip Loose stacks) |

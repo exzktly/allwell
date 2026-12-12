@@ -1472,6 +1472,14 @@ Z_VIEWER_VIOLATIONS = {
         "def f(ctx, parent):\n"
         "    return z_bar_view.ZBar(ctx, parent)\n"
     ),
+    "a bar marked unavailable by hand": (
+        "def f(bar):\n"
+        "    bar.set_unavailable('no input')\n"
+    ),
+    "a read built acquisition by hand": (
+        "def f(i):\n"
+        "    return ZRead('plane', i, acquisition=True)\n"
+    ),
     "a read marked acquisition by hand": (
         "def f(read, kept):\n"
         "    return replace(read, acquisition=True, kept=kept)\n"
@@ -1493,6 +1501,10 @@ Z_VIEWER_CLEAN = {
     "a read replaced without marking it": (
         "def f(read):\n"
         "    return replace(read, acquisition=False)\n"
+    ),
+    "a plain read built directly": (
+        "def f(i):\n"
+        "    return ZRead('plane', i)\n"
     ),
     "a read marked by the one helper": (
         "def f(read, kept):\n"
@@ -1565,6 +1577,8 @@ def test_z_viewer_guard_clears(shape):
     ("review/data/dataset_dims.py", "def f(numbers, i):\n    return numbers.index(i + 1)\n"),
     ("review/core/z_bar_view.py", "def f(bar, ctx):\n    bar.set_planes(1)\n    return ZBar(ctx)\n"),
     ("review/data/frame_load.py", "def f(read, kept):\n    return replace(read, acquisition=True, kept=kept)\n"),
+    ("review/core/z_bar_view.py", "def f(self):\n    self.set_unavailable('x')\n"),
+    ("review/data/frame_load.py", "def f(i):\n    return ZRead('plane', i, acquisition=True)\n"),
 ])
 def test_z_viewer_guard_lets_each_owner_do_its_own_step(owner, source):
     from tests.test_zstack_shared_helpers import z_viewer_offenders_in

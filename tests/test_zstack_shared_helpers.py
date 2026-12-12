@@ -614,6 +614,38 @@ def test_the_smfish_bar_opens_on_the_first_page_when_the_file_does_not_hold_the_
     assert ctx.widgets.get("_smfish_z_bar").scrubber.readout.text() == "3 / 11"
 
 
+def test_the_smfish_status_line_of_a_cut_dataset_names_the_acquisitions_planes(qtbot, tmp_path):
+    """The file holds acquisition planes 3, 5, 7, 9, 11 of 11 and the run measured plane 7 (index 6, the file's fourth page).
+    The status line said ``plane 4 of 5`` (the page, of the file) beside a bar that read ``7 / 11``; it names the
+    acquisition's planes, as the bar does."""
+    from review.domain.z_view import ZView
+    from tests.test_zstack_smfish import _page
+
+    write_record_file(tmp_path / "in" / "acquisition.json", _record(CUT))
+    ctx = _page(qtbot, tmp_path, {"handling": "plane", "plane_index": 6, "planes_total": 5})
+    status = ctx.widgets.get("_smfish_status_label")
+    assert ctx.widgets.get("_smfish_z_bar").scrubber.readout.text() == "7 / 11"
+    assert status.text().endswith("As measured \u00b7 plane 7 of 11")
+    ctx.state.image_view.set_z_view(ZView("plane", 1))          # the file's second page: acquisition plane 5
+    assert "Plane 5 of 11 \u00b7 " in status.text() and "of 5" not in status.text()
+
+
+def test_build_bar_installs_the_step_keys_on_the_page_it_is_given(qtbot, monkeypatch):
+    """``,`` and ``.`` step the bar while the focus is in *page*, which is not always the bar's parent."""
+    from PySide6.QtWidgets import QWidget
+
+    from review.core.z_bar_view import ZBar, build_bar
+    from tests._minimal_shell import minimal_shell
+
+    ctx, window = minimal_shell(qtbot)
+    parent, page = QWidget(window), QWidget(window)
+    installed: list[QWidget] = []
+    monkeypatch.setattr(ZBar, "install_keys", lambda self, host: installed.append(host))
+    build_bar(ctx, "_probe_page_bar", parent, page=page)
+    build_bar(ctx, "_probe_default_bar", parent)
+    assert installed == [page, parent]
+
+
 # ── one measured read ────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_measured_read_marks_a_read_as_the_acquisitions_own():
     from review.data.frame_load import measured_read
@@ -655,7 +687,12 @@ def _name_of(node: ast.AST) -> str:
 def z_viewer_offenders_in(source, path: str) -> list[str]:
     """Every place *source* (a module's text or tree) does what only one module may: map an acquisition plane to a page
     (``numbers.index(...)``, ``<x> + 1 in numbers``), call ``set_planes`` on a bar, construct a ``ZBar``, or build a read with
-    ``acquisition=True``. *path* decides which of the four are the module's own (:data:`_PAGE_OWNER` and the rest)."""
+    ``acquisition=True`` (through ``replace(...)`` or a ``ZRead(...)`` built directly), or mark a bar unavailable with
+    ``set_unavailable``. *path* decides which of these are the module's own (:data:`_PAGE_OWNER` and the rest).
+
+    Known limit: this holds the four steps one module each, not A19's one frame resolver. A fourth viewer that rebuilds
+    ``field_record`` + ``resolve`` + ``measured_page`` + ``source_numbering`` itself, without spelling any of the four
+    patterns above, passes this guard; keeping viewers on ``frame_load.resolve_frame`` is held by review, not by this test."""
     tree = source if isinstance(source, ast.Module) else ast.parse(source, path)
     out: list[str] = []
     for n in ast.walk(tree):
@@ -665,6 +702,8 @@ def z_viewer_offenders_in(source, path: str) -> list[str]:
                            "use review.data.dataset_dims.measured_page (through frame_load.resolve_frame)")
             if n.func.attr == "set_planes" and path != _BAR_OWNER:
                 out.append(f"{path}:{n.lineno} sets a bar's planes by hand; use ZBar.sync")
+            if n.func.attr == "set_unavailable" and path != _BAR_OWNER:
+                out.append(f"{path}:{n.lineno} marks a bar unavailable by hand; use ZBar.sync(no_input_reason=...)")
         if (isinstance(n, ast.Compare) and any(isinstance(op, ast.In) for op in n.ops)
                 and isinstance(n.left, ast.BinOp) and isinstance(n.left.op, ast.Add)
                 and any(_name_of(c) == "numbers" for c in n.comparators) and path != _PAGE_OWNER):
@@ -672,7 +711,7 @@ def z_viewer_offenders_in(source, path: str) -> list[str]:
                        "review.data.dataset_dims.measured_page")
         if isinstance(n, ast.Call) and _name_of(n.func) == "ZBar" and path != _BAR_OWNER:
             out.append(f"{path}:{n.lineno} constructs a ZBar; use review.core.z_bar_view.build_bar")
-        if (isinstance(n, ast.Call) and _name_of(n.func) == "replace" and path != _READ_OWNER
+        if (isinstance(n, ast.Call) and _name_of(n.func) in ("replace", "ZRead") and path != _READ_OWNER
                 and any(k.arg == "acquisition" and isinstance(k.value, ast.Constant) and k.value.value is True
                         for k in n.keywords)):
             out.append(f"{path}:{n.lineno} marks a read acquisition=True by hand; use review.data.frame_load.measured_read")

@@ -800,7 +800,8 @@ def _smfish_loaded_text(ctx, well: str, fov_raw: str, tp_raw: str, view, z) -> s
         return text
     z_block = (ctx.state.dataset.pipeline_info or {}).get("z")
     try:
-        chip = chip_text(view, z_block=z_block, field_record=z.record, stage=None, well=well)
+        chip = chip_text(view, z_block=z_block, field_record=z.record, stage=None, well=well,
+                         numbers=z.numbers, source_total=z.total, depth=z.depth)
     except (ValueError, NotImplementedError) as exc:
         logger.warning("smFISH: Z chip not drawn: %s", exc)
         chip = ""

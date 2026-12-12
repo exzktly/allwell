@@ -8,8 +8,10 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a0639e82791dc03e6` | Review R12 (Pipeline info Z rows) |
 | `agent-a09e7ed2b6acfbb09` | Review R15 (mixed-well Home notice) |
 | `agent-a0deb6cc938214b5c` | Review R7 (cell tiles read measured) |
+| `agent-a0f94dc6adc51c941` | Review H9b (header helpers) |
 | `agent-a12298a7e41da47ce` | Review R7b (Scatter popup chip) |
 | `agent-a125baca89dd8e447` | Review P2 (pipeline reduces Z) |
+| `agent-a1316a6bb0b85dd9d` | Review N9 (Nanowells Z bar) |
 | `agent-a19f6e0c65145e222` | Review P9 (rescale warning) |
 | `agent-a1a2451d944e61937` | Review P7 (Playground Z) |
 | `agent-a1a711b76a8545870` | Review I1 (shared explode code) |
@@ -53,6 +55,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9807ad9ec5e67aba` | Review I12a round 2 |
 | `agent-aa003011bd2bc2698` | Review tabs 2-D assumptions survey |
 | `agent-aa4ec878ab752a539` | Review R15b (mixed wells clause) |
+| `agent-aa587264daf51ead3` | Review H9h (converter copies) |
 | `agent-aa5bb9b236184c08a` | Review P4 (input scan detects stacks) |
 | `agent-aa7a7f7ac87853d14` | Review I3a (resume keeps shortfall) |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
@@ -70,6 +73,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-acedb932a318fd95e` | Review N1 (nanowell geometry plane) |
 | `agent-ad68ff23e9bca5773` | Review E0 (LZW TIFF decode) |
 | `agent-adb6cb52ad569d9ce` | Review R11 (Nanowells reads Z) |
+| `agent-add7a55be2dc2731e` | Review H9a (kept planes) |
 | `agent-ae06e4142275041d8` | Review P8 (edge best focus) |
 | `agent-ae35e1fd629be4ce1` | Review P3 (run Z record) |
 | `agent-ae6904b45247cfdf7` | Review R1 (Review decode door) |

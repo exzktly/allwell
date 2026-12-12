@@ -73,3 +73,7 @@ P15 ACCEPTED round 3 (zstack/p15-round2 f96d2a65b) — merge after P7 test run; 
 [18:43 UTC] R8 r2 built 20f66f879 -> Opus review. Opus: audit, R8 r2.
 [18:45 UTC] I12a r2 built 1fce022a3 -> Opus review. Opus at cap: audit, R8 r2, I12a r2.
 [18:57 UTC] R8 done a5abd79ad; I12a merged dae756c63 + done. Running: Opus audit ab60733af2faa99bb, R10 r2 review a47e7e674619913c0; Sonnet N9 a3eaba380a05a9436. TODO: remote lane after R10 merge; H9 after audit+R10.
+[19:07 UTC] Audit done -> H9a-H9h + future-row notes (0d98f4008). R10 merged 34f5ae7bd (dedup fixed by me 110f0083e); test+remote run -> scratchpad/r10m.log. Fixed integration test_tracking_bundle (S6a broke it) 12c5d63ee. Sonnet: N9 a3eaba380a05a9436, H9a aed05849b2458c1f9, H9b a8a7aba25f425ba93, H9h ac0506c8c3a6c967d. Next H9: c after a; d,e after a; f after a; g after a+b.
+[19:19 UTC] H9h built 9cc5bb54d -> review aa587264daf51ead3. H9a built 8f3678991 -> review. Fixed subset hand-built (81f4fb8ae). R10 merged: 4 order-dependent failures in test_zstack_tracking_reads -> serial run bdsb33d5p (r10serial.log). H9c,H9d,H9f can start once H9a merges.
+[19:21 UTC] N9 built 1fac9f9e6 -> review a1316a6bb0b85dd9d; Q86 recorded (rings keep styles). Opus at cap: H9h, H9a, N9 reviews. Sonnet: H9b.
+[19:21 UTC] H9b built 68310dea8 -> QUEUED for Opus review (cap). Note: H9a and H9b both create tests/test_zstack_shared_helpers.py (merge conflict expected).

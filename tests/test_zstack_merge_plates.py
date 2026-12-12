@@ -52,12 +52,62 @@ def test_a_depth_difference_merges_and_warns(tmp_path):
     assert "Note: Dataset 1 has 11 Z-planes and dataset 2 has 9." in log
 
 
-def test_kept_and_projected_merge_and_warn(tmp_path):
-    ds1, ds2, dest = _pair(tmp_path, {"z_planes": 11, "z_import": "kept"},
-                           {"z_planes": 11, "z_import": "max_projection"})
+KEPT_FIRST = ("Dataset 1's stacks were kept and dataset 2's were max-projected at import, so dataset "
+              "2's wells will be measured on projections whatever Analyze is asked.")
+KEPT_SECOND = ("Dataset 1's stacks were max-projected at import and dataset 2's were kept, so dataset "
+               "1's wells will be measured on projections whatever Analyze is asked.")
+
+
+@pytest.mark.parametrize("import1, import2, sentence", [
+    ("kept", "max_projection", KEPT_FIRST),
+    ("max_projection", "kept", KEPT_SECOND),
+])
+def test_kept_and_projected_merge_and_warn(tmp_path, import1, import2, sentence):
+    ds1, ds2, dest = _pair(tmp_path, {"z_planes": 11, "z_import": import1}, {"z_planes": 11, "z_import": import2})
     plan = mpc.build_plate_merge_plan(ds1, ds2, dest)
-    assert plan.z_warning == ("Dataset 1's stacks were kept and dataset 2's were max-projected at import, so dataset "
-                              "2's wells will be measured on projections whatever Analyze is asked.")
+    assert plan.z_warning == sentence
+
+
+def test_a_cut_dataset_compares_by_what_it_holds(tmp_path):
+    cut = {"z_planes": 11, "z_plane_indices_kept": [0, 1, 2, 3, 4], "z_import": "kept"}
+    ds1, ds2, dest = _pair(tmp_path, cut, {"z_planes": 5, "z_import": "kept"})
+    plan = mpc.build_plate_merge_plan(ds1, ds2, dest)
+    assert plan.z_warning is None
+    assert mpc.source_z_line(ds1) == "5 Z-planes, Z step not recorded"
+    mp_apply.execute_plan(plan)
+    meta = json.loads((dest / "in" / "acquisition.json").read_text())["timepoints"]["0h"]
+    # 11 acquired against 5 acquired: neither is claimed for the merged plate.
+    assert (meta["z_planes"], meta["z_plane_indices_kept"]) == (None, None)
+
+
+def test_a_cut_dataset_against_an_uncut_one_warns_and_claims_no_depth(tmp_path):
+    cut = {"z_planes": 11, "z_plane_indices_kept": [0, 1, 2, 3, 4], "z_import": "kept"}
+    ds1, ds2, dest = _pair(tmp_path, cut, {"z_planes": 11, "z_import": "kept"})
+    plan = mpc.build_plate_merge_plan(ds1, ds2, dest)
+    assert plan.z_warning == "Dataset 1 has 5 Z-planes and dataset 2 has 11."
+    mp_apply.execute_plan(plan)
+    meta = json.loads((dest / "in" / "acquisition.json").read_text())["timepoints"]["0h"]
+    assert meta["z_planes"] == 11 and meta["z_plane_indices_kept"] is None  # z_planes agrees; no kept list claimed
+
+
+def test_an_unknown_z_step_merges_with_a_known_one_and_says_so(tmp_path):
+    ds1, ds2, dest = _pair(tmp_path, {}, {"z_planes": 11, "z_step_um": 0.5})
+    old = json.loads((ds1 / "in" / "acquisition.json").read_text())
+    for key in ("z_planes", "z_import", "z_step_um", "z_plane_indices_kept", "z_step_reason", "z_step_acquired_um"):
+        old["timepoints"]["0h"].pop(key, None)
+    (ds1 / "in" / "acquisition.json").write_text(json.dumps(old))
+    plan = mpc.build_plate_merge_plan(ds1, ds2, dest)
+    assert plan.z_warning == "The Z step (0.5 µm) is recorded for dataset 2 only, so the merged record states none."
+    mp_apply.execute_plan(plan)
+    merged = json.loads((dest / "in" / "acquisition.json").read_text())
+    assert merged["timepoints"]["0h"]["z_step_um"] is None
+    assert merged["source_records"][1]["timepoints"]["0h"]["z_step_um"] == 0.5
+
+
+def test_a_flat_plate_merges_with_a_stack_and_warns_only_about_depth(tmp_path):
+    ds1, ds2, dest = _pair(tmp_path, {"z_planes": 1, "z_step_um": None}, {"z_planes": 11, "z_step_um": 0.5})
+    plan = mpc.build_plate_merge_plan(ds1, ds2, dest)
+    assert plan.z_warning == "Dataset 1 has 1 Z-plane and dataset 2 has 11."
 
 
 def test_identical_z_records_merge_silently(tmp_path):
@@ -108,5 +158,10 @@ def test_the_page_states_each_source(qapp, tmp_path):
     assert page._z_lines.text() == ("Dataset 1: 11 Z-planes, 0.5 µm apart, measured on max projection\n"
                                     "Dataset 2: 9 Z-planes, 0.5 µm apart")
     assert page._z_warning.text() == "Dataset 1 has 11 Z-planes and dataset 2 has 9."
+    assert not page._z_lines.isHidden()
     assert not page._z_warning.isHidden()
+    # An invalid dataset field hides both again.
+    page._ds2_field.set_path(str(tmp_path / "nowhere"))
+    page._on_input_changed()
+    assert page._z_lines.isHidden() and page._z_warning.isHidden()
     ctrl.shutdown()

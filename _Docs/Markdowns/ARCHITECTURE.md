@@ -23081,14 +23081,17 @@ block via `merge_plates_compute.block_shift_well_map`).
 
 **Z in a merge.** Two things differ in Z between plates and the merge treats them differently. The Z *step* is
 calibration: `util/acquisition_record._CALIBRATION_KEYS` holds `z_step_um` and `z_step_acquired_um`, so two plates
-whose records state different spacings for one timepoint are refused with the calibration sentence, naming the key.
+whose records state two different *known* spacings for one timepoint are refused with the calibration sentence,
+naming the key. A spacing stated by one record only (`None`, or absent from a record written before the key) is
+unknown on the other side, not a conflict (`_Z_STEP_KEYS`): the plates merge, the merged timepoint states none, and
+`z_record_differences` says the step is recorded for one dataset only (unless the unknown side holds one plane).
 What was *done* to Z at import (`_Z_RECORD_KEYS`: `z_planes`, `z_planes_by_channel`, `z_import`,
 `z_plane_indices_kept`, `z_step_reason`) never refuses: `merge_plate_records` leaves those keys out of the conflict
 test, and in the merged timepoint each one that differs between the two records is `None` (unknown for the plate as
 a whole) while `source_records` keeps both originals. A key absent from one record (a plate converted before the Z
 keys existed) reads as unknown on that side, so a flat plate converted before them merges with one converted after,
 with no sentence. `z_record_differences(first, second)` words what both records state and differ in, in dataset
-terms (`Dataset 1 has 11 Z-planes and dataset 2 has 9.`; kept against max-projected at import), `build_plate_merge_plan`
+terms (`Dataset 1 has 11 Z-planes and dataset 2 has 9.`, depth being the kept planes' count for a cut dataset, as the page shows it; kept against max-projected at import), `build_plate_merge_plan`
 carries it as `PlateMergePlan.z_warning`, and `execute_plan` emits it as a `Note:` in the run log beside the timepoint
 and dropped-blocks notes. The merged sidecar is a copy of dataset 1's, so `_merge_z_block` makes the `z` block's
 `page0_wells` the union of both plates' lists with dataset 2's wells at their remapped positions (`check_compatible`

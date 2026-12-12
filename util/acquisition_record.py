@@ -543,9 +543,14 @@ def filter_record_to_planes(record, kept) -> dict:
 
 #: A timepoint's calibration: what the image files state about scale and tiling, as opposed to its clock.
 #: A different Z spacing is a different calibration (the merged timepoint can state one), so the two Z step keys
-#: join the xy ones.
+#: join the xy ones, but only as a conflict between two *known* values (:data:`_Z_STEP_KEYS`).
 _CALIBRATION_KEYS = frozenset({"pixel_size_um", "tile_size_px", "objective", "declared_overlap_percent",
                                "z_step_um", "z_step_acquired_um"})
+
+#: The Z spacing keys. Unlike the xy calibration, an unstated spacing (``None``, or a record written before the key)
+#: is unknown on that side rather than a disagreement: two different known steps refuse, a known one against an
+#: unknown one merges, and the merged timepoint states none (``source_records`` keeps what each said).
+_Z_STEP_KEYS = frozenset({"z_step_um", "z_step_acquired_um"})
 
 #: What was done to Z at import, per timepoint. Two plates may differ in any of these and still be joined: a
 #: depth difference is warned about (:func:`z_record_differences`), never refused, and a key absent from one record
@@ -558,17 +563,24 @@ def _planes_phrase(count: int) -> str:
     return f"{count} Z-plane" + ("" if count == 1 else "s")
 
 
+def _kept_depth(z: dict):
+    """The depth a dataset holds: its kept planes' count when cut, else the acquired depth; ``None`` when unstated."""
+    kept = z["z_plane_indices_kept"]
+    return len(kept) if kept else z["z_planes"]
+
+
 def z_record_differences(first, second) -> list[str]:
     """The sentences a merge of two plates shows when their Z records differ, in dataset terms.
 
     Only what both records state is compared: a record with no depth (one written before the Z keys, or a plate
-    whose timepoints disagree) is unknown, so it never produces a sentence, and ``None`` is never printed.
+    whose timepoints disagree) is unknown, so it never produces a sentence, and ``None`` is never printed. Depth is
+    what a dataset *holds* (the kept planes' count when it was cut), the same count the page shows for it.
     """
     if first is None or second is None:
         return []
     one, two = dataset_z(first), dataset_z(second)
     sentences = []
-    depth1, depth2 = one["z_planes"], two["z_planes"]
+    depth1, depth2 = _kept_depth(one), _kept_depth(two)
     if depth1 is not None and depth2 is not None and depth1 != depth2:
         sentences.append(f"Dataset 1 has {_planes_phrase(depth1)} and dataset 2 has {depth2}.")
     kept1, kept2 = one["z_import"], two["z_import"]
@@ -579,6 +591,13 @@ def z_record_differences(first, second) -> list[str]:
         else:
             sentences.append("Dataset 1's stacks were max-projected at import and dataset 2's were kept, so dataset "
                              "1's wells will be measured on projections whatever Analyze is asked.")
+    step1, step2 = one["z_step_um"], two["z_step_um"]
+    if (step1 is None) != (step2 is None):
+        known, unknown_side = (1, two) if step1 is not None else (2, one)
+        if _kept_depth(unknown_side) != 1:  # a one-plane plate has no spacing to state
+            step = step1 if step1 is not None else step2
+            sentences.append(f"The Z step ({step:g} µm) is recorded for dataset {known} only, so the merged "
+                             "record states none.")
     return sentences
 
 
@@ -591,9 +610,10 @@ def merge_plate_records(first, second, well_map) -> dict | None:
         raise AcquisitionRecordError("Merge Plates requires both acquisition records or neither; one input has no record")
     for token in first["timepoints"].keys() & second["timepoints"].keys():
         left, right = first["timepoints"][token], second["timepoints"][token]
-        differences = sorted(key for key in left.keys() | right.keys()
-                             if key != "source_timepoint_index" and key not in _Z_RECORD_KEYS
-                             and left.get(key) != right.get(key))
+        differences = sorted(
+            key for key in left.keys() | right.keys()
+            if key != "source_timepoint_index" and key not in _Z_RECORD_KEYS and left.get(key) != right.get(key)
+            and (key not in _Z_STEP_KEYS or (left.get(key) is not None and right.get(key) is not None)))
         if differences and set(differences) <= _CALIBRATION_KEYS:
             # Same clock, different calibration: one source stated a scale or tile size the other did not
             # (or another one). The merged record can describe only one per timepoint, and taking the known
@@ -619,7 +639,7 @@ def merge_plate_records(first, second, well_map) -> dict | None:
             else:
                 merged = result["timepoints"][token]
                 merged["source_timepoint_index"] = None
-                for key in _Z_RECORD_KEYS:
+                for key in _Z_RECORD_KEYS | _Z_STEP_KEYS:
                     if merged.get(key) != metadata.get(key):
                         merged[key] = None
         for original in payload["tiles"]:

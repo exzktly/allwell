@@ -108,8 +108,8 @@ def test_a_load_that_finishes_after_another_click_is_dropped(qtbot, plate_ctx, m
     viewer.reload()                           # the first click's load
     viewer.reload()                           # the second click's load
     first, second = pending
-    second[1](CellCrops(problem="second"))
-    first[1](CellCrops(problem="first"))      # finishes late
+    second[1]((CellCrops(problem="second"), {}))
+    first[1]((CellCrops(problem="first"), {}))      # finishes late
     assert viewer._img_label.text() == "second"
 
 

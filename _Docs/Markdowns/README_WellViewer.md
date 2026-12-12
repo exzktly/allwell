@@ -11966,7 +11966,8 @@ so. A spacing recorded for only one of them is not a conflict; the merged record
 joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9.*): above the status panel it
 states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
 recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
-merged plate lists the wells of both, dataset 2's at their new positions.
+merged plate lists the wells of both, dataset 2's at their new positions. The merged plate's saved Z settings leave blank any of the planes' range, stride, depth or step that the two
+plates do not share, so they never state one plate's range for the other's wells.
 
 When nothing needs remapping, the merge is a pure copy — nothing about a
 well's images, measurements, or filenames is rewritten. When wells are

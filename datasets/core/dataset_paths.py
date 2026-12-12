@@ -25,8 +25,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from pipeline.zstack import page_count, plane_number
-from util.acquisition_record import dataset_z, planes_phrase, read_record
+from pipeline.zstack import plane_number
+from pipeline.zstack_record import first_member_depth
+from util.acquisition_record import dataset_z, kept_depth, planes_phrase, read_record
 from util.aw_safe import swallow
 from util.csv_gz import csv_stem, glob_csvs
 from util.dir_scan import zip_files_in
@@ -683,26 +684,6 @@ def merge_z_blocks(z1, z2, *, well_map: dict | None = None) -> dict | None:
     return merged
 
 
-def _first_member_depth(in_dir: Path) -> int | None:
-    """The plane count of the first image in *in_dir* (an archive's member, or a loose file), from its header only.
-
-    ``None`` when there is no image, or it is not a stack file this module can count (a colour image).
-    """
-    with swallow(f"read a plane count from the images in {in_dir}"):
-        for zip_path in zip_files_in(in_dir):
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                for name in zf.namelist():
-                    if is_run_input_member(name):
-                        with zf.open(name) as member:
-                            return page_count(member)
-        folders = [in_dir, *sorted(e for e in in_dir.iterdir() if e.is_dir())]
-        for folder in folders:
-            for path in sorted(folder.iterdir()):
-                if path.is_file() and is_run_input_member(path.name):
-                    return page_count(path)
-    return None
-
-
 def dataset_depth(ds: DatasetPaths, *, read_images: bool = True) -> tuple[int | None, bool]:
     """How many Z-planes a dataset holds, and whether that was read from its images: ``(depth, from_images)``.
 
@@ -713,14 +694,17 @@ def dataset_depth(ds: DatasetPaths, *, read_images: bool = True) -> tuple[int | 
     """
     with swallow(f"read {ds.root}'s acquisition record for its depth"):
         z = dataset_z(read_record(ds.root))
-        kept = z["z_plane_indices_kept"]
-        depth = len(kept) if kept else z["z_planes"]
+        depth = kept_depth(z)
         if depth is not None:
             return int(depth), False
     if read_images:
-        depth = _first_member_depth(ds.in_dir)
-        if depth is not None:
-            return depth, True
+        # The plate's depth as the run reads it (:func:`pipeline.zstack_record.first_member_depth`): the first image by
+        # name in the first well archive, or in the loose images of ``in/``. ``None`` where there is nothing to read.
+        zips = zip_files_in(ds.in_dir)
+        if zips:
+            return first_member_depth(zips[0]), True
+        if ds.in_dir.is_dir() and any(ds.in_dir.rglob("*")):
+            return first_member_depth(ds.in_dir), True
     return None, False
 
 

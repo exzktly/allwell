@@ -314,3 +314,46 @@ def test_merge_plates_states_no_z_for_a_flat_plate_either(tmp_path):
 
     _analysed(tmp_path / "flat", {"0h": {"z_planes": 1, "z_step_um": None}})
     assert mpc.source_z_line(tmp_path / "flat") == ""
+
+
+def test_a_raw_plate_s_depth_is_the_one_the_run_reads(tmp_path):
+    """The first image *by name* decides, as in ``first_member_depth``: GFP (11 planes) is written first, BF (1 plane)
+    sorts first, so the plate is flat to the run and Concatenate must agree."""
+    from pipeline.zstack_record import first_member_depth
+
+    for name in ("d1", "d2"):
+        (tmp_path / name / "in").mkdir(parents=True)
+        with zipfile.ZipFile(tmp_path / name / "in" / "A01.zip", "w") as archive:
+            archive.writestr("E_GFP_A01_f0_0h.tif", _stack_bytes(11) + bytes(name, "ascii"))
+            archive.writestr("E_BF_A01_f0_0h.tif", _stack_bytes(1) + bytes(name, "ascii"))
+    from datasets.core.dataset_paths import dataset_depth
+
+    paths = DatasetPaths(root=tmp_path / "d1", in_dir=tmp_path / "d1" / "in", out_dir=tmp_path / "d1" / "out")
+    assert first_member_depth(tmp_path / "d1" / "in" / "A01.zip") == 1
+    assert dataset_depth(paths) == (1, True)
+    assert _summary(tmp_path / "d1") == ""
+
+
+def test_a_loose_folder_plate_depth_is_read_too(tmp_path):
+    from datasets.core.dataset_paths import dataset_depth
+
+    well = tmp_path / "d1" / "in" / "A01"
+    well.mkdir(parents=True)
+    (well / "E_GFP_A01_f0_0h.tif").write_bytes(_stack_bytes(6))
+    paths = DatasetPaths(root=tmp_path / "d1", in_dir=tmp_path / "d1" / "in", out_dir=tmp_path / "d1" / "out")
+    assert dataset_depth(paths) == (6, True)
+
+
+def test_merge_plates_nulls_the_extent_that_differs(tmp_path):
+    """A merged plate's sidecar never states dataset 1's range for dataset 2's wells (Merge Plates and Concatenate
+    join their ``z`` blocks with one function)."""
+    from datasets.merge_plates import merge_plates_compute as mpc
+
+    block1 = {**BLOCK}
+    block2 = {**BLOCK, "planes_total": 9, "plane_indices": list(range(9)), "range_index": [0, 8]}
+    for name, block, well in (("d1", block1, "A01"), ("d2", block2, "C05")):
+        build_dataset(tmp_path / name, wells=[well], timepoints=["0h"], info_extra={"z": block})
+    plan = mpc.build_plate_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "dest")
+    z = plan.merged_info["z"]
+    assert z["range_index"] is None and z["planes_total"] is None and z["plane_indices"] is None
+    assert z["handling"] == "max" and z["step_every"] == 1 and z["z_step_um"] == 0.5

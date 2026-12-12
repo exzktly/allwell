@@ -39,7 +39,7 @@ from pathlib import Path
 
 from util.aw_safe import swallow
 from pipeline.sidecar import without_per_run_blocks
-from util.acquisition_record import AcquisitionRecordError, planes_phrase, read_record
+from util.acquisition_record import AcquisitionRecordError, depth_difference, read_record
 from util.csv_gz import open_csv_text
 from util.timepoint import parse_hours, sort_key
 from domain.image_identity import PipelineSchema, load_schema
@@ -511,6 +511,23 @@ def recorded_gap_hours(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict,
 _SCALE_TOLERANCE = 0.01
 
 
+def _join_entries(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -> tuple[dict | None, dict | None]:
+    """The acquisition records' entries at the join: dataset 1's last timepoint and dataset 2's first.
+
+    ``{}`` for a dataset with no record or no entry for that timepoint; ``None`` for one whose record cannot be read.
+    What :func:`scale_warning` and :func:`z_warnings` both compare.
+    """
+    def entry(ds: DatasetPaths, token: str) -> dict | None:
+        try:
+            record = read_record(ds.root)
+        except AcquisitionRecordError:
+            return None
+        return ((record or {}).get("timepoints") or {}).get(token) or {}
+
+    return (entry(ds1, _timepoint_hours(info1, label="dataset 1")[-1][0]),
+            entry(ds2, _timepoint_hours(info2, label="dataset 2")[0][0]))
+
+
 def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -> str:
     """A sentence when the two acquisitions were taken at different pixel sizes.
 
@@ -520,19 +537,11 @@ def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict
     magnifications may not compare, so the page says so. ``""`` when the
     sizes agree or either is not recorded: an unknown size is not a mismatch.
     """
-    def size(ds: DatasetPaths, token: str) -> tuple[float | None, float | None] | None:
-        try:
-            record = read_record(ds.root)
-        except AcquisitionRecordError:
-            return None
-        entry = ((record or {}).get("timepoints") or {}).get(token) or {}
-        scale = entry.get("pixel_size_um") or {}
-        return scale.get("x"), scale.get("y")
-
-    first = size(ds1, _timepoint_hours(info1, label="dataset 1")[-1][0])
-    second = size(ds2, _timepoint_hours(info2, label="dataset 2")[0][0])
-    if not first or not second:
+    entries = _join_entries(ds1, ds2, info1, info2)
+    if None in entries:
         return ""
+    first, second = (((e.get("pixel_size_um") or {}).get("x"), (e.get("pixel_size_um") or {}).get("y"))
+                     for e in entries)
     for axis, a, b in (("x", first[0], second[0]), ("y", first[1], second[1])):
         if a is not None and b is not None and abs(a - b) > _SCALE_TOLERANCE * max(a, b):
             return (f"The two datasets were imaged at different pixel sizes "
@@ -545,29 +554,22 @@ def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict
 def z_warnings(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -> tuple[str, ...]:
     """Sentences when the two acquisitions differ in Z; the pair is joined either way (a warning, never a refusal).
 
-    The Z step is compared at the join, as :func:`scale_warning` compares the pixel size: dataset 1's last
-    timepoint against dataset 2's first, from the acquisition records, to the same 1% tolerance. A step either
-    record does not state (``None``, or a record written before the key) is unknown, never a difference. Depth is
-    what each dataset *holds*: its kept planes when a Subset cut it, otherwise its acquired depth, read from the
-    images when no record states one (:func:`~datasets.core.dataset_paths.dataset_depth`), so two raw datasets of
-    different depth warn too. Only what both datasets state is compared.
+    The Z step is compared at the join, as :func:`scale_warning` compares the pixel size
+    (:func:`_join_entries`), to the same 1% tolerance. A step either record does not state (``None``, or a record
+    written before the key) is unknown, never a difference. Depth is what each dataset *holds*: its kept planes
+    when a Subset cut it, otherwise its acquired depth, read from the images when no record states one
+    (:func:`~datasets.core.dataset_paths.dataset_depth`), so two raw datasets of different depth warn too, in the
+    wording Merge Plates uses (:func:`util.acquisition_record.depth_difference`). Only what both datasets state is
+    compared.
     """
-    def step(ds: DatasetPaths, token: str) -> float | None:
-        try:
-            record = read_record(ds.root)
-        except AcquisitionRecordError:
-            return None
-        value = (((record or {}).get("timepoints") or {}).get(token) or {}).get("z_step_um")
-        return float(value) if value else None
-
     sentences: list[str] = []
-    first = step(ds1, _timepoint_hours(info1, label="dataset 1")[-1][0])
-    second = step(ds2, _timepoint_hours(info2, label="dataset 2")[0][0])
+    entries = _join_entries(ds1, ds2, info1, info2)
+    first, second = (float(e["z_step_um"]) if e and e.get("z_step_um") else None for e in entries)
     if first is not None and second is not None and abs(first - second) > _SCALE_TOLERANCE * max(first, second):
         sentences.append(f"Z step differs: {first:g} µm in dataset 1, {second:g} µm in dataset 2.")
-    depth1, depth2 = dataset_depth(ds1)[0], dataset_depth(ds2)[0]
-    if depth1 is not None and depth2 is not None and depth1 != depth2:
-        sentences.append(f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {depth2}.")
+    depth = depth_difference(dataset_depth(ds1)[0], dataset_depth(ds2)[0])
+    if depth:
+        sentences.append(depth)
     return tuple(sentences)
 
 

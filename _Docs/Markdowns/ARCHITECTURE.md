@@ -8013,6 +8013,19 @@ Each clear writes through `PersistenceRegistry.save` rather than
 `schedule_save`: the reload that follows would otherwise race the debounce timer
 and read the pre-reset value back.
 
+**Datasets written before Z stacks were handled load unchanged, and the one shape no current code can produce is a committed fixture.**
+`tests/test_backwards_compat.py` reads two. `tests/fixtures/legacy_dataset/` is a sidecar and a CSV from before the
+newer sidecar keys. `tests/fixtures/legacy_projected_dataset/` is a plate **projected at import**, written once by the
+converter and the pipeline as they were before any Z-stack work (the commit and the commands that made it are in the test
+module's docstring): two wells of one-page members, an acquisition record, a done marker and a sidecar with no Z keys, and
+one finished run. It is binary on purpose, because it must be what the old code wrote and a converter that now keeps the planes
+cannot write it; a test copies it and never regenerates it. What the tests hold: a sidecar with no `z` block reads as
+`{"handling": None}`; the old record reads as `z_import` `None`, never `"max_projection"` (it cannot say it was projected, and a 2-D
+source reads the same); the old done marker still resumes a run that projects, leaving every converted well's archive
+byte for byte as it was, and is refused by a run that keeps the planes; the settings digest this build computes for the old run's
+arguments equals the one the old build recorded, so a plain re-run skips every well (the Z flags default to `None`, which the digest
+leaves out); and the dataset offers no plane list and no Z control, with the measured view resolving to plane 0 for every well.
+
 ### 5.8 The Export Style sidebar
 
 Each plot page registers its figure's style with `ui_helpers.make_style_button`.
@@ -28898,19 +28911,6 @@ a mean all differ, and so does the background. `well_archive` writes a well zip 
 depth per channel and, unless told not to, the entries a real archive carries that are not images (a directory
 entry, `.DS_Store`, a `__MACOSX/._` sidecar, a text note); `per_plane_files` writes loose per-plane files whose
 `z` numbers are unpadded, so `z10` sorts before `z2`, and can leave a plane out to make a short stack.
-
-**Datasets written before Z stacks were handled load unchanged, and the one shape no current code can produce is a committed fixture.**
-`tests/test_backwards_compat.py` reads two. `tests/fixtures/legacy_dataset/` is a sidecar and a CSV from before the
-newer sidecar keys. `tests/fixtures/legacy_projected_dataset/` is a plate **projected at import**, written once by the
-converter and the pipeline as they were before any Z-stack work (the commit and the commands that made it are in the test
-module's docstring): two wells of one-page members, an acquisition record, a done marker and a sidecar with no Z keys, and
-one finished run. It is binary on purpose, because it must be what the old code wrote and a converter that now keeps the planes
-cannot write it; a test copies it and never regenerates it. What the tests hold: a sidecar with no `z` block reads as
-`{"handling": None}`; the old record reads as `z_import` `None`, never `"max_projection"` (it cannot say it was projected, and a 2-D
-source reads the same); the old done marker still resumes a run that projects, leaving every converted well's archive
-byte for byte as it was, and is refused by a run that keeps the planes; the settings digest this build computes for the old run's
-arguments equals the one the old build recorded, so a plain re-run skips every well (the Z flags default to `None`, which the digest
-leaves out); and the dataset offers no plane list and no Z control, with the measured view resolving to plane 0 for every well.
 
 `render_plate` renders a two-well, two-field, two-timepoint plate of DAPI, GFP and BF stacks under
 `in/<well>.zip`, with its acquisition record, and returns `PlateAnswers`: no public dataset is multi-field,

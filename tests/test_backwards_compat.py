@@ -15,7 +15,7 @@ record and sidecar carry Z keys), so it is committed, binary, and never regenera
 from commit ``810f2f35ff84351bee5cd068ca62ef8a9ff2a0cf`` (``origin/main`` at "Version 11.7.0 (#1414)", before any Z-stack
 row) in a worktree of that commit, with this script run from its root as ``python gen.py <empty dir>`` and the
 pipeline command below. The only departure from what the old code does on its own is the painted disc: the fixture
-source's planes are constant, which segments to nothing and writes no CSV, so one 154-pixel object is added to every
+source's planes are constant, which segments to nothing and writes no CSV, so one 149-pixel object is added to every
 plane to give the run a measurement::
 
     import sys, pathlib
@@ -231,7 +231,10 @@ def test_a_projected_import_reads_as_two_d():
     from datasets.core import convert_marker
     from util.acquisition_record import dataset_z, read_record
 
-    z = dataset_z(read_record(PROJECTED / "in"))
+    record = read_record(PROJECTED)             # takes the dataset folder: it adds ``in/`` itself
+    assert record is not None, "the fixture's acquisition record was not found, so every check below would read nothing"
+    assert sorted(record["timepoints"]) == ["t0", "t1"]
+    z = dataset_z(record)
     # The old record cannot say it was projected, and nothing may claim it did: a 2-D source reads the same.
     assert z["z_import"] is None
     assert z["z_import"] != "max_projection"
@@ -356,3 +359,36 @@ def test_an_old_run_is_reused_by_a_run_without_z_flags(tmp_path, monkeypatch, ca
     skipped = [line for line in caplog.text.splitlines() if "SKIP well" in line and "output already exists" in line]
     assert len(skipped) == 2 and "Zip mode complete. 2 skipped." in caplog.text, caplog.text[-1500:]
     assert {p.name: p.read_bytes() for p in (dest / "out").glob("measurements_*.csv.gz")} == csvs
+
+
+def test_an_old_interrupted_conversion_finishes_the_missing_well(tmp_path):
+    """The commoner interrupted state: the in-progress marker only (no done marker, no run), one well converted and one
+    not. A run that projects writes the missing well and leaves the finished one byte for byte and mtime for mtime."""
+    import os
+
+    from datasets.nd2_import import apply
+    from datasets.nd2_import.nd2_import_compute import Nd2ImportError, resume_state
+
+    src, dest = _source_and_dest(tmp_path)
+    (dest / ".aw_converted").unlink()
+    shutil.rmtree(dest / "out")
+    (dest / "in" / "A02.zip").unlink()
+    done = dest / "in" / "A01.zip"
+    before = (done.read_bytes(), os.stat(done).st_mtime_ns)
+
+    assert resume_state(dest, src, _params(z_import="kept")).mismatched
+    with pytest.raises(Nd2ImportError):
+        apply.convert(src, dest, _params(z_import="kept"))
+    assert not (dest / "in" / "A02.zip").exists()
+
+    state = resume_state(dest, src, _params(z_import="max_projection"))
+    assert state.resumable and state.wells_done == 1
+    summary = apply.convert(src, dest, _params(z_import="max_projection"))
+    assert "1 kept from an interrupted run" in summary, summary
+    assert (done.read_bytes(), os.stat(done).st_mtime_ns) == before
+    from pipeline.zstack import page_count
+
+    with zipfile.ZipFile(dest / "in" / "A02.zip") as zf:
+        names = sorted(zf.namelist())
+        assert len(names) == 4
+        assert {page_count(io.BytesIO(zf.read(n))) for n in names} == {1}   # projected, as the marker said

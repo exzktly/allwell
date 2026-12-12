@@ -40,6 +40,7 @@ from review.domain.acquisition_time import (
 )
 from review.features.nanowell.background_compute import well_mode
 from review.domain.qc_params import AREA_COLS
+from util.acquisition_record import dataset_z
 # A measurable timepoint at which the nanowell's own rim was out of focus: named by the rule's module, because the
 # app-wide inclusion layer reaches the same verdict and may not import this feature.
 from review.domain.nanowell_rim_focus import OUT_OF_FOCUS  # noqa: F401 — re-exported for the page's modules
@@ -131,6 +132,13 @@ class NanowellData:
     #: The dataset's ``pipeline_info.json`` ``z`` block (``{}`` for a run from before Z handling): what the readers of
     #: the raw tiles need to tell which plane each image is.
     z_block: dict = field(default_factory=dict)
+    #: The dataset's acquisition record (``None`` when absent): what the sentence naming the Z handling counts planes
+    #: against, and where :attr:`z_kept` comes from.
+    z_record: dict | None = None
+    #: The acquisition's 0-based index of each page of a file a converter cut (``z_plane_indices_kept``), or ``None`` for
+    #: a dataset whose files hold every plane. The ``z`` block's indices are the acquisition's, and a read of a tile
+    #: carries this so the decode door finds the page that holds each.
+    z_kept: tuple | None = None
     #: Every well with a nanowell table in the folder, read or not: the tables are read only for the wells asked
     #: for (:func:`load_nanowell_data`), and this is what tells a well that was not read from one with no table.
     available: list = field(default_factory=list)
@@ -508,6 +516,20 @@ def load_nanowell_data(data_dir, wells=None, parts: dict | None = None, on_well=
     return _assemble(data_dir, folder, sidecar, [parts[w] for w in asked], available)
 
 
+def _z_record_and_kept(data_dir) -> tuple[dict | None, tuple | None]:
+    """The acquisition record and the plane indices the dataset kept.
+
+    The kept list is what maps a recorded (acquisition) plane index to the
+    page that holds it in a stack a cut shortened; None when the record names
+    none.
+    """
+    record, _why = read_acquisition_record(data_dir)
+    kept = dataset_z(record).get("z_plane_indices_kept") if record else None
+    if isinstance(kept, list) and kept:
+        return record, tuple(int(i) for i in kept)
+    return record, None
+
+
 def _assemble(data_dir: Path, folder: Path, sidecar: dict, parts: list, available: list) -> NanowellData:
     """The wells of *parts* (in name order) put together as one :class:`NanowellData`."""
     frames = [p.table for p in parts if p.table is not None]
@@ -540,6 +562,7 @@ def _assemble(data_dir: Path, folder: Path, sidecar: dict, parts: list, availabl
     acquisition = dict(sidecar.get("acquisition")) if isinstance(sidecar.get("acquisition"), dict) else {}
     acquisition = _with_pattern_calibration(acquisition, sidecar, timepoints)
     in_dir = in_dir_for(data_dir)
+    z_record, z_kept = _z_record_and_kept(data_dir)
     options = sidecar.get("execution_options") if isinstance(sidecar.get("execution_options"), dict) else {}
     return NanowellData(sites=sites, grids=grids, times_h=times_h, time_source=source, time_note=note,
                         out_dir=folder.parent, in_dir=in_dir, acquisition=acquisition,
@@ -547,6 +570,7 @@ def _assemble(data_dir: Path, folder: Path, sidecar: dict, parts: list, availabl
                         separator=str(options.get("filename_sep") or sidecar.get("separator") or ""),
                         phase_token=str(options.get("phase_token") or sidecar.get("phase_token") or ""),
                         z_block=dict(sidecar["z"]) if isinstance(sidecar.get("z"), dict) else {},
+                        z_record=z_record, z_kept=z_kept,
                         channels=channels, image_channels=image_channels, unmeasured_channels=unmeasured,
                         problems=problems, roster_rules=roster_rules, fluor_backgrounds=backgrounds,
                         empty_well=str(((sidecar.get("nanowell") or {}).get("settings") or {}).get("empty_well")

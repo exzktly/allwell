@@ -870,7 +870,7 @@ def z_sentence(data, channel: str) -> str:
     handling, so a 2-D dataset's sentences and footers are unchanged."""
     from review.domain.z_view import nanowell_z_sentence
 
-    return nanowell_z_sentence(getattr(data, "z_block", None), channel)
+    return nanowell_z_sentence(getattr(data, "z_block", None), channel, getattr(data, "z_record", None))
 
 
 def page_image_channel(st) -> str:

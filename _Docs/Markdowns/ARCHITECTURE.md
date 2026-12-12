@@ -15465,10 +15465,20 @@ handling through `z_view.resolve`, where under `best_focus` the tile's located p
 (`TileReads.channel` follows the same plane when it measures). A run with a handling whose tile has no recorded
 located plane gives `None`, and the reader says `the plane the wells were located on is not recorded for tile F1`
 (a crop's note, `TileStore.failed`) rather than reading page 0. `NanowellData.z_block` carries the sidecar's `z` block
-to these readers; `TileStore(source, view, data)` takes the view and the dataset. The sentence that says it,
-`z_view.nanowell_z_sentence(z_block, channel)` (`Wells located on each tile's best-focus phase plane; GFP measured on
-max projection (11 planes).`, `""` for a 2-D dataset), is appended to the Full resolution status line, to the Extremes
-and window crop notes, and to the Details notes of the Distribution view and of the Rare responders test.
+to these readers, with `z_record` (the acquisition record) and `z_kept` (the dataset's `z_plane_indices_kept`, from
+`util.acquisition_record.dataset_z`). The plane indices a block records are the acquisition's, so every read of a
+measured view that goes through a handling or a located plane (the phase plane, a fluorescence channel, a max or mean
+over `plane_indices`) carries `acquisition=True` and `kept=data.z_kept`, and the door maps the index to the page that
+holds it in a stack a Subset or converter cut; only page 0 (no handling, or a well in `page0_wells`) is read as a page.
+`TileStore(source, view, *, data)` takes the dataset as a required keyword, so a store built without it fails at
+construction rather than reading page 0. A whole-volume handling and a malformed block (`resolve` raises
+`NotImplementedError` and `ValueError`) are caught where the tile is read and become a stated refusal, never an
+exception out of a crop or a tile load. The sentence that says it, `z_view.nanowell_z_sentence(z_block, channel,
+acquisition)`, is built from the same `LOCATED_ON_WORDS` and `measured_on_sentence` as Pipeline info and the plot line
+(`Wells located on each tile's best-focus phase plane; GFP measured on max projection (7 of 11 planes).`), with
+`; N wells on plane 1 (earlier version)` for `page0_wells` and `""` for a 2-D dataset. It is appended to the Full
+resolution status line, to the Extremes and window crop notes, and to the Details notes of the Distribution view and of
+the Rare responders test.
 
 **The Distribution window** (`window_compute`, `_window_controller`, `_window_render`, `window_view`) selects
 nanowells by where their values fall on the Distribution figure and shows them in the pop-out. `window_compute` is

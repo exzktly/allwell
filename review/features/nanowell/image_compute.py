@@ -27,7 +27,7 @@ import io
 import logging
 import math
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -376,7 +376,14 @@ def _owner_tile(zf, names, data, well, tp, owner, tifffile, channel: str = "", *
     member = _member_for(names, data, well, tp, owner, channel)
     if member is None:
         return None
-    read = tile_read(data, well, tp, owner, channel, view)
+    try:
+        read = tile_read(data, well, tp, owner, channel, view)
+    except (NotImplementedError, ValueError) as exc:
+        # A whole-volume run (not yet shown) or a malformed ``z`` block: said, never a crash and never another plane.
+        log.warning("Nanowells: %s (%s at %s)", exc, well, tp)
+        if why is not None:
+            why.append(str(exc))
+        return None
     if read is None:
         sentence = no_plane_sentence(owner)
         log.warning("Nanowells: %s (%s at %s)", sentence, well, tp)
@@ -418,8 +425,15 @@ def tile_read(data, well: str, tp: str, tile: str, channel: str, view: ZView = Z
     row = next((t for t in grid.get("tiles") or [] if isinstance(t, dict) and str(t.get("tile")) == str(tile)), {})
     located = row.get(GEOMETRY_PLANE_KEY)
     if phase:
-        return None if located is None else ZRead("plane", int(located))
-    return resolve(view, z_block=block, field_record={FOCUS_PLANE_KEY: located}, phase=False, well=well)
+        read = None if located is None else ZRead("plane", int(located))
+    else:
+        read = resolve(view, z_block=block, field_record={FOCUS_PLANE_KEY: located}, phase=False, well=well)
+    if read is None:
+        return None
+    # Every index the run recorded is the acquisition's, so the door finds the page holding it (a file a converter cut
+    # holds only some planes): through the member's own plane list, else the dataset's kept list. Plane 0 of the
+    # acquisition is not page 0 of a cut file.
+    return replace(read, acquisition=True, kept=getattr(data, "z_kept", None))
 
 
 def read_tile(archive: Path, member: str, read: ZRead | None) -> np.ndarray:

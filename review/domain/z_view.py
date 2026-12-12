@@ -428,35 +428,32 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     return f"Z:{_plane_index(block) + 1}{'/' + str(total) if total else ''}"
 
 
-def nanowell_z_sentence(z_block: dict | None, channel: str) -> str:
-    """What a Nanowells image or figure is of along Z, for a dataset run with a Z handling: where the wells were
-    located and what *channel* was measured on, e.g. ``Wells located on each tile's best-focus phase plane; GFP
-    measured on max projection (11 planes).`` ``""`` for a dataset with no handling, whose wells were located and
-    measured on page 0 as before. With no *channel* (the phase image) it says only where the wells were located,
-    which is the plane the phase image is shown at.
+def nanowell_z_sentence(z_block: dict | None, channel: str, acquisition: dict | None = None) -> str:
+    """What a Nanowells image or figure is of along Z: where the wells were located and what *channel* was measured on, e.g.
+    ``Wells located on each tile's best-focus phase plane; GFP measured on max projection (11 planes).``; ``""`` for a 2-D
+    dataset and one written before the ``z`` block.
 
-    Every handling locates on each tile's sharpest phase plane (the geometry rule of ``pipeline.nanowell_tiles``), so
-    the first clause is the same for all of them.
+    The measured clause is the plot line's (:func:`measured_on_sentence`, which is Pipeline info's ``Measured on`` row with
+    its plane count), given *acquisition* (the dataset's acquisition record) so a dataset a converter cut counts against
+    the planes acquired; the located clause is Pipeline info's (:data:`LOCATED_ON_WORDS`), the rule of every handling. With
+    no *channel* (the phase image) the sentence says only where the wells were located. Wells a run kept from an earlier
+    version (``page0_wells``) were located and measured on plane 1, which is said after the sentence as :func:`tiles_note`
+    says it, ``; 2 wells on plane 1 (earlier version)``; a dataset with no handling and such wells says only that.
     """
-    block = z_block or {}
+    block = z_block if isinstance(z_block, dict) else {}
     handling = block.get("handling")
+    page0 = len(block.get("page0_wells") or [])
     if handling is None:
-        return ""
-    located = "Wells located on each tile's best-focus phase plane"
-    if not channel:
-        return located + "."
-    indices, total = block.get("plane_indices"), block.get("planes_total")
-    if handling in ("max", "mean"):
-        used = len(indices) if indices else total
-        count = "" if not used else (f" ({used} planes)" if not total or used == int(total) else f" ({used} of {total} planes)")
-        measured = f"{handling} projection{count}"
-    elif handling == "best_focus":
-        measured = "each tile's best-focus plane"
-    elif handling == "plane":
-        measured = f"plane {_plane_index(block) + 1}{_of(total)}"
+        return "Wells shown on plane 1 of each stack (measured by an earlier version)." if page0 else ""
+    located = f"Wells located on {LOCATED_ON_WORDS}"
+    if channel:
+        measured = measured_on_sentence(block, acquisition).removeprefix("Measured on: ")
+        text = f"{located}; {channel} measured on {measured}" if measured else located
     else:
-        measured = "the whole volume"
-    return f"{located}; {channel} measured on {measured}."
+        text = located
+    if page0:
+        text += f"; {page0} {'well' if page0 == 1 else 'wells'} on plane 1 (earlier version)"
+    return text + "."
 
 
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
@@ -526,6 +523,8 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
         words += " of each field"
     if "(" in words or (handling == "plane" and total):
         pass
+    elif used and str(used).startswith("all ") and " of " in str(used):
+        words += f" ({str(used)[4:]} planes)"     # a cut dataset: every plane the file holds, counted against the acquisition's
     elif used and not str(used).startswith("all"):
         # A run over part of the stack: its plane numbers, ``planes 3, 4, 5 of 11`` (``plane 4 of 11`` for one).
         words += f" ({'planes' if ',' in str(used) else 'plane'} {used})"

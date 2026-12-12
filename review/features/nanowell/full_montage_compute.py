@@ -173,10 +173,11 @@ class TileStore:
     builds a pyramid before taking it, so the GUI never waits on a decode.
     """
 
-    def __init__(self, source: MontageSource, view: ZView = ZView.MEASURED, data=None):
+    def __init__(self, source: MontageSource, view: ZView = ZView.MEASURED, *, data):
         self.source = source
         #: The Z view the tiles are read at, and the dataset whose ``z`` block and per-tile located planes say what
-        #: ``measured`` means (:func:`image_compute.tile_read`). Without *data* every tile is page 0.
+        #: ``measured`` means (:func:`image_compute.tile_read`). *data* is required: a store built without it would
+        #: read page 0 of every stack in silence.
         self.view = view
         self.data = data
         self._coarse: dict[str, dict[int, np.ndarray]] = {}
@@ -197,12 +198,13 @@ class TileStore:
         """One tile's pixels through the decode door, un-cached (the store holds its own pyramids). A tile whose
         plane cannot be told raises ``ValueError`` naming it, so :meth:`load` records it as failed and the figure
         says so, rather than drawing another plane."""
-        read = None
-        if self.data is not None:
-            name = getattr(tile, "tile", "")
+        name = getattr(tile, "tile", "")
+        try:
             read = tile_read(self.data, self.source.well, self.source.timepoint, name, self.source.channel, self.view)
-            if read is None:
-                raise ValueError(no_plane_sentence(name))
+        except NotImplementedError as exc:             # a whole-volume run: said, as a tile that could not be read
+            raise ValueError(str(exc)) from exc
+        if read is None:
+            raise ValueError(no_plane_sentence(name))
         return read_tile(self.source.archive, tile.member, read)
 
     def load(self, names, *, level: int | None = None) -> None:

@@ -7905,7 +7905,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     resolution. Where tiles overlap,
     the later tile is shown, not a blend. Full resolution needs the dataset's `in/` folder beside its results.
     On a Z-stack dataset the status line and **Details** also say which plane each image is of: *Wells located
-    on each tile's best-focus phase plane; GFP measured on max projection (11 planes).* The phase image and its
+    on each tile's best-focus phase plane; GFP measured on max projection (11 planes).* (The same words as the
+    plot line and Pipeline info; a dataset cut to some of its planes says, for example, *7 of 11 planes*.) The phase image and its
     crops are the plane each tile's wells were located on; a fluorescence channel is shown as the run measured it.
     If a run did not record the plane a tile was located on, that tile is left out and named, never shown at another plane.
   - **Positions** — *Measured*: each nanowell where the run found it, over the image. *Lattice*: each

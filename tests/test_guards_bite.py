@@ -1375,6 +1375,76 @@ def test_safe_helper_guard_clears(shape):
     assert not found, f"the guard fired on a legitimate {shape}: {found}"
 
 
+# ── the raw kept list of a dataset_z result ──────────────────────────────────
+
+KEPT_VIOLATIONS = {
+    "subscript of a bound result": (
+        "from util.acquisition_record import dataset_z\n"
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    return z['z_plane_indices_kept']\n"
+    ),
+    "get on a bound result": (
+        "def f(record):\n"
+        "    z = dataset_z(record) if record else {}\n"
+        "    return z.get('z_plane_indices_kept')\n"
+    ),
+    "subscript of the call": (
+        "def f(record):\n"
+        "    return dataset_z(record)['z_plane_indices_kept']\n"
+    ),
+    "get on a module-qualified call": (
+        "def f(record):\n"
+        "    return acquisition_record.dataset_z(record).get('z_plane_indices_kept')\n"
+    ),
+    "a bound result read inside a function nested in the binder": (
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    def g():\n"
+        "        return z['z_plane_indices_kept']\n"
+        "    return g\n"
+    ),
+}
+KEPT_CLEAN = {
+    "the normalised key": (
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    return z['kept']\n"
+    ),
+    "the raw key of a timepoint": (
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    return [m.get('z_plane_indices_kept') for m in record['timepoints'].values()]\n"
+    ),
+    "the raw key of a dict that is not a dataset_z result": (
+        "def f(meta):\n"
+        "    return meta['z_plane_indices_kept']\n"
+    ),
+    # The name ``z`` is a dataset_z result in ``f`` only: another function's ``z`` is its own dict.
+    "the same name bound to another dict in another function": (
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    return z['kept']\n"
+        "def g(meta):\n"
+        "    z = dict(meta)\n"
+        "    return z['z_plane_indices_kept']\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(KEPT_VIOLATIONS))
+def test_kept_planes_guard_catches(shape):
+    from tests.test_zstack_shared_helpers import offenders_in
+    assert offenders_in(KEPT_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
+
+
+@pytest.mark.parametrize("shape", sorted(KEPT_CLEAN))
+def test_kept_planes_guard_clears(shape):
+    from tests.test_zstack_shared_helpers import offenders_in
+    found = offenders_in(KEPT_CLEAN[shape], "probe.py")
+    assert not found, f"the guard fired on a legitimate {shape}: {found}"
+
+
 # ── a disabled feature's state slice ─────────────────────────────────────────
 #
 # `AppState.__getattr__` raises for a removable feature's slice when that
@@ -7492,3 +7562,14 @@ def test_the_one_image_reader_roster_liveness_catches_a_stale_entry(monkeypatch,
     monkeypatch.setattr(guard, "parse_source", lambda p: parse_text("def other(x):\n    return x\n", "m.py"))
     with pytest.raises(AssertionError, match=r"pipeline/zstack\.py::gone"):
         guard.test_the_allowed_roster_is_live()
+
+
+def test_kept_planes_guard_names_the_function_that_holds_the_read():
+    from tests.test_zstack_shared_helpers import offenders_in
+    source = ("def outer(record):\n"
+              "    z = dataset_z(record)\n"
+              "    def inner():\n"
+              "        return z['z_plane_indices_kept']\n"
+              "    return inner\n")
+    found = offenders_in(source, "probe.py")
+    assert len(found) == 1 and found[0].startswith("probe.py:4 ") and " in inner;" in found[0], found

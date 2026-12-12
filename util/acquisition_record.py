@@ -185,30 +185,82 @@ def record_plane_cut(metadata: dict, kept, *, z_import) -> None:
     metadata["z_step_reason"] = reason
 
 
+def normalised_kept(value) -> tuple[int, ...] | None:
+    """The one reading of a record's ``z_plane_indices_kept``: a non-empty list of non-negative ints as a tuple, else
+    ``None`` (every plane kept, absent, empty or malformed). Nothing outside this module normalises the key."""
+    if isinstance(value, (list, tuple)) and value and all(type(i) is int and i >= 0 for i in value):
+        return tuple(value)
+    return None
+
+
+def _held_depth(kept, z_planes):
+    """The depth a stack holds: the kept planes' count when cut, else the acquired depth (``None`` when unstated)."""
+    return len(kept) if kept else z_planes
+
+
+def held_planes(kept, depth: int) -> list[int]:
+    """The acquisition indices a stack of acquired *depth* holds: the kept ones below *depth*, else every plane."""
+    return [i for i in kept if i < depth] if kept else list(range(depth))
+
+
+def timepoint_depth(metadata, channel: str | None = None) -> int | None:
+    """How many planes one timepoint's *channel* images hold, from that timepoint's own entry; ``None`` when it states no
+    depth. A channel named in ``z_planes_by_channel`` (case and surrounding space ignored) has that depth, any other
+    channel (or none asked for) has ``z_planes``; a stack a cut left with only some planes holds those below its depth."""
+    if not isinstance(metadata, dict):
+        return None
+    depth = None
+    by_channel = metadata.get("z_planes_by_channel")
+    if channel is not None and isinstance(by_channel, dict) and by_channel:
+        depth = {str(name).strip().lower(): n for name, n in by_channel.items()}.get(channel.strip().lower())
+    if depth is None:
+        depth = metadata.get("z_planes")
+    if type(depth) is not int or depth < 1:
+        return None
+    kept = normalised_kept(metadata.get("z_plane_indices_kept"))
+    return len(held_planes(kept, depth)) if kept and depth > 1 else depth
+
+
 def dataset_z(record) -> dict:
     """The dataset-level reading of a record's Z, for every consumer of it.
 
-    Each of ``z_import``, ``z_planes``, ``z_step_um``, ``z_plane_indices_kept`` and ``z_planes_by_channel``
-    (``None`` when absent: every channel has the one depth) is the value every
-    timepoint states, or ``None`` where they disagree; ``agreed`` is ``False`` then. A record that predates
-    the Z keys (or has no timepoints) reads as ``z_import=None`` and agreed, which is "no Z stack was seen".
+    Each of ``z_import``, ``z_planes``, ``z_step_um`` and ``z_planes_by_channel`` (``None`` when absent: every channel
+    has the one depth) is the value every timepoint states, or ``None`` where they disagree; ``agreed`` is ``False``
+    then. A record that predates the Z keys (or has no timepoints) reads as ``z_import=None`` and agreed, which is
+    "no Z stack was seen".
+
+    The kept planes are read once, here, and nobody else normalises them: ``kept`` is the acquisition index of each page
+    a cut left in every file (:func:`normalised_kept`, a tuple), ``None`` when no timepoint was cut or the timepoints
+    keep different planes; ``kept_differs`` is true for that last case (some timepoint is cut, and no single list
+    describes the dataset); ``kept_depth`` is the depth the files hold, the kept planes' count when cut, else
+    ``z_planes`` (``None`` when unstated). The kept list is judged apart from ``z_planes``: timepoints that keep the
+    same planes but state different acquired depths have a ``kept`` and no ``z_planes``.
     """
     timepoints = [m for m in ((record or {}).get("timepoints") or {}).values() if isinstance(m, dict)]
     out: dict = {}
     agreed = True
-    for key in ("z_import", "z_planes", "z_step_um", "z_plane_indices_kept"):
+    for key in ("z_import", "z_planes", "z_step_um"):
         values = {json.dumps(m.get(key)) for m in timepoints}
         if len(values) > 1:
             out[key] = None
             agreed = False
         else:
             out[key] = timepoints[0].get(key) if timepoints else None
+    kept_values = {json.dumps(m.get("z_plane_indices_kept")) for m in timepoints}
+    if len(kept_values) > 1:
+        out["kept"] = None
+        out["kept_differs"] = any(normalised_kept(m.get("z_plane_indices_kept")) for m in timepoints)
+        agreed = False
+    else:
+        out["kept"] = normalised_kept(timepoints[0].get("z_plane_indices_kept")) if timepoints else None
+        out["kept_differs"] = False
     by_channel = {json.dumps(m.get("z_planes_by_channel"), sort_keys=True) for m in timepoints}
     if len(by_channel) > 1:
         out["z_planes_by_channel"] = None
         agreed = False
     else:
         out["z_planes_by_channel"] = timepoints[0].get("z_planes_by_channel") if timepoints else None
+    out["kept_depth"] = _held_depth(out["kept"], out["z_planes"])
     out["agreed"] = agreed
     return out
 
@@ -564,13 +616,6 @@ def planes_phrase(count: int) -> str:
     return f"{count} Z-plane" + ("" if count == 1 else "s")
 
 
-def kept_depth(z: dict):
-    """The depth a dataset holds, from :func:`dataset_z`'s reading: its kept planes' count when cut, else the
-    acquired depth; ``None`` when unstated."""
-    kept = z["z_plane_indices_kept"]
-    return len(kept) if kept else z["z_planes"]
-
-
 def depth_difference(depth1, depth2) -> str | None:
     """The sentence for two datasets that hold different numbers of Z-planes, in dataset terms; ``None`` when they
     agree or either does not state a depth (unknown is never a difference, and ``None`` is never printed)."""
@@ -590,7 +635,7 @@ def z_record_differences(first, second) -> list[str]:
         return []
     one, two = dataset_z(first), dataset_z(second)
     sentences = []
-    depth1, depth2 = kept_depth(one), kept_depth(two)
+    depth1, depth2 = one["kept_depth"], two["kept_depth"]
     depth_sentence = depth_difference(depth1, depth2)
     if depth_sentence:
         sentences.append(depth_sentence)
@@ -605,7 +650,7 @@ def z_record_differences(first, second) -> list[str]:
     step1, step2 = one["z_step_um"], two["z_step_um"]
     if (step1 is None) != (step2 is None):
         known, unknown_side = (1, two) if step1 is not None else (2, one)
-        if kept_depth(unknown_side) != 1:  # a one-plane plate has no spacing to state
+        if unknown_side["kept_depth"] != 1:  # a one-plane plate has no spacing to state
             step = step1 if step1 is not None else step2
             sentences.append(f"The Z step ({step:g} µm) is recorded for dataset {known} only, so the merged "
                              "record states none.")
@@ -650,7 +695,7 @@ def merge_plate_records(first, second, well_map) -> dict | None:
             else:
                 merged = result["timepoints"][token]
                 merged["source_timepoint_index"] = None
-                held = [m.get("z_plane_indices_kept") and len(m["z_plane_indices_kept"]) or m.get("z_planes")
+                held = [_held_depth(normalised_kept(m.get("z_plane_indices_kept")), m.get("z_planes"))
                         for m in (merged, metadata)]
                 for key in _Z_RECORD_KEYS | _Z_STEP_KEYS:
                     if merged.get(key) != metadata.get(key):

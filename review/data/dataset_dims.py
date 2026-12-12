@@ -176,23 +176,33 @@ def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
     *kept* is the 0-based acquisition indices the files hold, in file order (``z_plane_indices_kept``, which a Subset cut or a
     stride at conversion writes), and *total* the acquired stack's plane count (``z_planes``). Both are ``None`` for a dataset
     whose files hold every plane the acquisition had (no cut), whose record is absent or unreadable, or whose timepoints
-    disagree: the files' own numbering is then the original one. The record is read from the dataset folder, one file.
+    disagree about *which* planes they keep: the files' own numbering is then the original one. When the timepoints agree on the kept
+    planes but state different ``z_planes`` (or the one cut timepoint states only a depth per channel), *kept* is returned and
+    *total* is ``None``: the plane numbers are known and the acquired count is not, so a caller prints the numbers without a total.
+    The record is read from the dataset folder, one file.
     """
     data_dir = getattr(ctx.state.dataset, "data_dir", None)
     if data_dir is None:
         return None, None
     from review.domain.acquisition_time import read_acquisition_record
-    from util.acquisition_record import dataset_z
 
     record, _why = read_acquisition_record(data_dir)
+    return planes_of_record(record)
+
+
+def planes_of_record(record: dict | None) -> tuple[tuple[int, ...] | None, int | None]:
+    """``(kept, total)`` of an acquisition *record* already in hand, as :func:`source_planes` reads it from the dataset
+    folder: ``(None, None)`` for no record or one that does not describe a cut."""
     if record is None:
         return None, None
+    from util.acquisition_record import dataset_z
+
     z = dataset_z(record)
-    kept = z.get("z_plane_indices_kept")
-    total = z.get("z_planes")
-    if not isinstance(kept, list) or not kept or not isinstance(total, int) or isinstance(total, bool) or total < 1:
+    kept = z["kept"]
+    if kept is None:
         return None, None
-    return tuple(int(i) for i in kept), total
+    total = z["z_planes"]
+    return kept, (total if isinstance(total, int) and not isinstance(total, bool) and total >= 1 else None)
 
 
 def original_numbers(kept: tuple[int, ...] | None, depth: int) -> tuple[int, ...] | None:

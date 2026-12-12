@@ -8013,6 +8013,19 @@ Each clear writes through `PersistenceRegistry.save` rather than
 `schedule_save`: the reload that follows would otherwise race the debounce timer
 and read the pre-reset value back.
 
+**Datasets written before Z stacks were handled load unchanged, and the one shape no current code can produce is a committed fixture.**
+`tests/test_backwards_compat.py` reads two. `tests/fixtures/legacy_dataset/` is a sidecar and a CSV from before the
+newer sidecar keys. `tests/fixtures/legacy_projected_dataset/` is a plate **projected at import**, written once by the
+converter and the pipeline as they were before any Z-stack work (the commit and the commands that made it are in the test
+module's docstring): two wells of one-page members, an acquisition record, a done marker and a sidecar with no Z keys, and
+one finished run. It is binary on purpose, because it must be what the old code wrote and a converter that now keeps the planes
+cannot write it; a test copies it and never regenerates it. What the tests hold: a sidecar with no `z` block reads as
+`{"handling": None}`; the old record reads as `z_import` `None`, never `"max_projection"` (it cannot say it was projected, and a 2-D
+source reads the same); the old done marker still resumes a run that projects, leaving every converted well's archive
+byte for byte as it was, and is refused by a run that keeps the planes; the settings digest this build computes for the old run's
+arguments equals the one the old build recorded, so a plain re-run skips every well (the Z flags default to `None`, which the digest
+leaves out); and the dataset offers no plane list and no Z control, with the measured view resolving to plane 0 for every well.
+
 ### 5.8 The Export Style sidebar
 
 Each plot page registers its figure's style with `ui_helpers.make_style_button`.
@@ -12343,12 +12356,33 @@ resets the rows to their defaults rather than keeping the previous job's; and
 `datasets/core/converter_dashboard.py` holds the plate map, which was already
 identical bar a class name and an object name.
 
-The **pages** are not shared, and that is a measurement rather than an
-oversight. Hashing each view method's normalised AST across the CZI and ND2
-pages put only five of thirty-one shared names byte-identical, and the large
-ones — `_build_params`, `_build_ui`, `refresh_readout` — diverge substantially.
-A common view base would be a base full of flags, which is the shape
-`datasets/core/tool_controller.py`'s own docstring warns against.
+The three converter pages share more than the pieces above, because hashing each method's normalised AST
+across them found the copies identical bar a format name or a form-store prefix. Two mixins hold the shared
+page code:
+
+- `datasets/core/z_rows_page.py`'s `ZRowsMixin`, which all three pages (CZI, ND2 and OME) list first: the
+  bound-control helpers (`_spec_widget`, `_put`, `_sub_heading`), `params`, `show_open_in_analyze`, the Z-stack
+  rows (`_set_z_offered`, `_plane_fields`) and the restorers a queued job uses (`_restore_z_rows`, then
+  `_restore_timepoints`). A page names its form-store prefix with `_BIND` (`"packed"` for CZI and ND2, `"ome"`
+  for OME), which is the only way `_put` differs between them.
+- `datasets/core/packed_page.py`'s `PackedConverterPage(ZRowsMixin)`, which CZI and ND2 list first: the *Which
+  well is which?* and *Conversion options* blocks (`_build_params`), the channel-role block, the foot row, the
+  status section, the run gate, and the one `raw_fields` and `set_params` both pages use. A page names its
+  format with `_FORMAT`, its plate map with `_DASHBOARD` and its `RawFields` class with `_RAW_FIELDS`; CZI adds
+  its *whole folder* box through the `_extra_raw_fields` and `_restore_extra` hooks.
+
+The compute half is in `datasets/core/packed_form.py`: `parse_count`, `packed_problems` (what the CZI and ND2
+`RawFields.problems` return, over the format's own `WELL_SOURCES`), `timepoint_phrase`, `params_for_depth`
+(what every `resolved_params` does with the source's depth) and `per_well_progress` (the per-well progress
+adapter every `apply.convert` hands the explode call). OME's compute calls `timepoint_phrase`,
+`params_for_depth` and `per_well_progress` too. `tests/test_zstack_shared_converter_helpers.py` spies on each
+shared method for all three formats.
+
+What stays in each page is what really differs, and each kept OME method says so beside it. The scan, the
+source picker and rule, the readout (`refresh_readout`) and the page layout (`_build_ui`) stay in every page.
+OME keeps its own `_build_params`, `_build_status_section`, `_set_verdict` (another tone type), `_can_convert`,
+`set_well_fraction`, `source_path` and `set_destination_path` (it has no plate dashboard and does not strip
+paths), and its own `parse_count`, which accepts `0` as a count where the shared one reads it as no count.
 
 **The Z step and plane count in the converters' records.** `TileSource` carries `z_step_um` and
 `z_planes` beside the pixel size, and `build_record` agrees them per timepoint exactly as it does the pixel
@@ -12372,8 +12406,15 @@ plate indistinguishable from a 2-D one. The same timepoint holds three keys late
 `z_step_acquired_um` (the source's own spacing, so a cut can recompute the effective step) and `z_step_reason`
 (non-empty text, allowed only beside a `null` `z_step_um`); `validate_record` checks all of them
 (`util.acquisition_record._z_issues`). `util.acquisition_record.dataset_z(record)` is the one reader every
-consumer uses: `z_import`, `z_planes`, `z_step_um`, `z_plane_indices_kept` and `z_planes_by_channel`, each the value every timepoint states or
-`null` where they disagree, plus `agreed`. All three converters write the keys: `TileSource.z_import` through
+consumer uses: `z_import`, `z_planes`, `z_step_um` and `z_planes_by_channel`, each the value every timepoint states or
+`null` where they disagree, plus `agreed`. It is also the one place the kept planes are read: `kept` (the acquisition index of each page a cut
+left, a tuple, or `null` for no cut or timepoints that keep different planes; `util.acquisition_record.normalised_kept`, a non-empty list of
+non-negative ints), `kept_differs` (some timepoint is cut and no single list describes the dataset, which is the case Analyze refuses a plane
+number for) and `kept_depth` (the depth the files hold: the kept planes' count when cut, else `z_planes`). The kept list is judged apart from
+`z_planes`, so two timepoints that keep the same planes from stacks of different depth (a Concatenate of two cut datasets) have a `kept` and no
+`z_planes`. The raw key is not in the reading, and no module outside `util/acquisition_record.py` indexes it from a `dataset_z` result
+(`tests/test_zstack_shared_helpers.py`); a per-timepoint, per-channel depth is `timepoint_depth(metadata, channel)` and the planes a channel of a
+given depth holds `held_planes(kept, depth)`, both in the same module. All three converters write the keys: `TileSource.z_import` through
 `converter_record.build_record` for ND2 and OME-TIFF (the resolved choice of `explode_common.resolve_z_import`,
 passed into each `_publish_record`), and `czi_acquisition.RecordBuilder(z_import=...)` for CZI, which does not go
 through `build_record` and records `z_import` when any of a timepoint's files holds a stack, so a projected
@@ -15469,8 +15510,7 @@ handling through `z_view.resolve`, where under `best_focus` the tile's located p
 (`TileReads.channel` follows the same plane when it measures). A run with a handling whose tile has no recorded
 located plane gives `None`, and the reader says `the plane the wells were located on is not recorded for tile F1`
 (a crop's note, `TileStore.failed`) rather than reading page 0. `NanowellData.z_block` carries the sidecar's `z` block
-to these readers, with `z_record` (the acquisition record) and `z_kept` (the dataset's `z_plane_indices_kept`, from
-`util.acquisition_record.dataset_z`). The plane indices a block records are the acquisition's, so every read of a
+to these readers, with `z_record` (the acquisition record) and `z_kept` (the dataset's kept planes, `dataset_z(...)["kept"]`). The plane indices a block records are the acquisition's, so every read of a
 measured view that goes through a handling or a located plane (the phase plane, a fluorescence channel, a max or mean
 over `plane_indices`) carries `acquisition=True` and `kept=data.z_kept`, and the door maps the index to the page that
 holds it in a stack a Subset or converter cut; only page 0 (no handling, or a well in `page0_wells`) is read as a page.
@@ -15483,6 +15523,34 @@ acquisition)`, is built from the same `LOCATED_ON_WORDS` and `measured_on_senten
 `; N wells on plane 1 (earlier version)` for `page0_wells` and `""` for a 2-D dataset. It is appended to the Full
 resolution status line, to the Extremes and window crop notes, and to the Details notes of the Distribution view and of
 the Rare responders test.
+
+**The page's own Z view and its bar.** While the Array view draws its raw tiles (`layers.image == "tiles"`, not the
+lattice) on a dataset whose `z` block records a handling Review can show (`max`, `mean`, `best_focus`, `plane`), or whose run
+predates the `z` block and whose tiles hold more than one page (counted once, from the first tile's TIFF header, as
+`MontageSource.depth`; such a run measured page 0, so it reads *As measured · plane 1 of N*, as Segmentation does; 1-page
+tiles with no handling are 2-D and have no bar), the page offers a Z bar under the figure, a `review.core.z_bar_view.ZBar` built `shared=False`. What it chooses is
+`NanowellState.z_view`, a `ZView` that is session-only (`to_config` and `view_state_io` never write it) and goes back to
+*As measured* with `reset_data`, i.e. on a new dataset. It is the page's own, as the page holds its own timepoint, and
+not `ImageViewState.z_view`, which the Segmentation, Playground and smFISH viewers share: a plane picked here must not
+move another page's image, and a plane picked there must not move this one, because the two pages look at different
+images (this one at the raw tiles, located on a plane of their own). The bar's choice reaches `controller.set_z_view`
+through `ZBar`'s `on_view`; that stores the view and releases the tile store, and `_array_image` builds the next
+`TileStore(source, st.z_view, data=…)` under a `tile_key` of `(well, timepoint, channel, view)`, so the view is also part of
+what the held store is for. `z_bar_compute` (Qt-free) decides whether the bar is offered, its plane count and numbering
+(a cut dataset's pages are numbered as the acquisition numbered them, through `dataset_dims.original_numbers`,
+`planes_of_record` and `measured_page`, the helpers the other viewers use), and the chip; `z_bar_view` builds the
+bar, the chip and the Shift + wheel hook (`_nw_z_scrub`, called from `controller.on_scroll` before the zoom, over
+`review.core.z_bar_view.scrub_from_scroll`, the one matplotlib scrub smFISH uses too), and
+registers `_nw_z_refresh`, which `refresh_controls` and `_after_array_draw` call. *Show* is in the phone's Controls sheet
+through `add_phone_show(..., shared=False)`, which follows this bar's `viewChosen` instead of the shared view. The chip
+over the figure's top-right corner is `z_view.nanowell_chip_text(view, z_block, channel)`: what the wells were located on
+beside what is shown (`Located on phase, best-focus plane · showing GFP, plane 6 of 11`). The bar changes only the
+picture. No count, metric, table or observation on the page depends on it (those are the run's); while the view is a plane or
+a projection the figure's footer says so in the chip's words, and a nanowell's hover value (the readout chip and the card)
+is led by `measured: ` (`array_hover_compute.MEASURED_PREFIX`, `render_array(look_only=)`). The nanowell rings keep
+their registered positions and their state styles: those styles already spend solid, dashed and dotted on meaning
+(*fused*, *clipped*, *absent*), so a look is not drawn by dashing them. The Extremes and window crops and the Image
+Table's `MONTAGE <CH>` frame still read the measured plane; they follow the page's view in a later change.
 
 **The Distribution window** (`window_compute`, `_window_controller`, `_window_render`, `window_view`) selects
 nanowells by where their values fall on the Distribution figure and shows them in the pop-out. `window_compute` is
@@ -24413,8 +24481,11 @@ depth (2-D) it has none. The Segmentation renderer's `z_frame` sets `ZFrame.unme
 paints no outline of any kind (kept, excluded, size class or focused cell), draws no legend, leaves `label._mask_arr` unset so the
 hover and a click find no cell, and writes `UNMEASURED_PLANE_STATUS`; the cell tools stay greyed with `EDIT_LOOK_ONLY`.
 
-**Original plane numbers.** `dataset_dims.source_planes(ctx)` reads the acquisition record (`dataset_z`) for `z_plane_indices_kept`
-and `z_planes`, and `original_numbers(kept, depth)` turns them into the number of each page of a file that holds only some of the
+**Original plane numbers.** `dataset_dims.source_planes(ctx)` reads the acquisition record (`dataset_z`) for `kept` and `z_planes`: the kept planes are
+returned whenever the timepoints agree on them, and the total is `None` when the timepoints state different `z_planes` (or one cut timepoint states
+only a depth per channel), so the numbers stay the acquisition's and every surface drops the total rather than print the held count in its place:
+the chip and the tuning sentence read `Plane 7 · measured on max projection`, the label `Z:7`, the bar's readout `7`, and a triage end-plane row
+`Best focus on the last plane (7).` (`Best focus on the last plane measured (5).` when a range or stride left planes out), Pipeline info's `Planes used` `3, 5, 7`, the tiles note `(plane 5)` and the Nanowells sentence `measured on plane 5`; all of them take the rule from `z_view._planes_total` / `_total_against` `original_numbers(kept, depth)` turns them into the number of each page of a file that holds only some of the
 acquired planes (`None`, so the file's own numbering from 1, when there is no cut or the record does not describe a file of that
 depth). `plane_options(ctx)` labels with those numbers and appends `NOT_MEASURED_SUFFIX` to each plane `measured_planes` says was
 not measured (of a best-focus run, whose plane differs by field, only the planes outside its `plane_indices`). The label is

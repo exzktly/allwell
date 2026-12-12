@@ -30,7 +30,7 @@ from pathlib import Path
 
 from datasets.core.dataset_paths import DatasetPaths, collect_input_image_stems, in_containers, schema_values_from_stems
 from pipeline import zstack
-from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, validate_against_archives
+from util.acquisition_record import AcquisitionRecordError, dataset_z, held_planes, read_record, validate_against_archives
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema, validate_schema
@@ -197,8 +197,8 @@ def _plane_info(paths: DatasetPaths, record: dict | None, fields: list[str], sep
     if z and z["agreed"] and z["z_import"] == "max_projection":
         return {"available_plane_indices": [], "plane_indices_by_channel": {}, "plane_indices_sampled": False}
     if z and z["agreed"] and z["z_import"] == "kept" and type(z["z_planes"]) is int and z["z_planes"] > 1:
-        held = list(z["z_plane_indices_kept"] or range(z["z_planes"]))
-        by_channel = {str(ch).strip().lower(): [i for i in held if i < depth]
+        held = held_planes(z["kept"], z["z_planes"])
+        by_channel = {str(ch).strip().lower(): held_planes(z["kept"], depth)
                       for ch, depth in (z["z_planes_by_channel"] or {}).items() if depth > 1}
         return {"available_plane_indices": held, "plane_indices_by_channel": by_channel,
                 "plane_indices_sampled": False}

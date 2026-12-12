@@ -66,8 +66,9 @@ def test_an_old_record_reads_as_no_z():
     for key in ("z_import", "z_plane_indices_kept", "z_step_reason", "z_step_acquired_um"):
         del record["timepoints"]["0h"][key]
     assert validate_record(record).ok
-    assert dataset_z(record) == {"z_import": None, "z_planes": None, "z_step_um": None,
-                                 "z_plane_indices_kept": None, "z_planes_by_channel": None, "agreed": True}
+    assert dataset_z(record) == {"z_import": None, "z_planes": None, "z_step_um": None, "kept": None,
+                                 "kept_differs": False, "z_planes_by_channel": None, "kept_depth": None,
+                                 "agreed": True}
     assert dataset_z(new_record())["z_import"] is None and dataset_z(None)["agreed"] is True
 
 

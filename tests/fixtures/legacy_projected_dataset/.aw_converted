@@ -1,0 +1,14 @@
+{
+  "well_source": "grid",
+  "grid_rows": 1,
+  "grid_cols": 2,
+  "origin": "A01",
+  "direction": "row",
+  "serpentine": true,
+  "fovs_per_well": null,
+  "experiment": "",
+  "timepoint_stride": 1,
+  "source": "/tmp/claude-0/s/965629431244/scratchpad/gen/d/plate.nd2",
+  "source_size": 42836,
+  "source_mtime_ns": 1797103953012216546
+}

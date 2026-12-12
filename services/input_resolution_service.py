@@ -242,11 +242,8 @@ def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bo
     # Per timepoint in the record, so the dataset-level reading is the one that agrees across them.
     z = dataset_z(record)
     planes, step, imported = z["z_planes"], z["z_step_um"], z["z_import"]
-    kept = z["z_plane_indices_kept"]
-    kept = tuple(int(i) for i in kept) if isinstance(kept, list) and kept else None
-    subset = kept is not None or any(
-        isinstance(m, dict) and m.get("z_plane_indices_kept")
-        for m in ((record or {}).get("timepoints") or {}).values())
+    kept = z["kept"]
+    subset = kept is not None or z["kept_differs"]
     return (planes if isinstance(planes, int) and not isinstance(planes, bool) and planes >= 1 else None,
             float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0 else None,
             imported if imported in ("kept", "max_projection") else None, False, kept, subset)

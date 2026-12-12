@@ -123,6 +123,44 @@ def _grey_with_outline(crop: np.ndarray, window, outline_mask) -> np.ndarray:
     return rgb
 
 
+def measured_chips(ctx, address, channels: list[str]) -> dict[str, str]:
+    """Each channel's chip sentence for this cell's field: the words every viewer's chip uses for the measured image.
+
+    The popup always shows the image the run measured (``ZView.MEASURED``), so the sentence is
+    :func:`review.domain.z_view.chip_text` for it with the dataset's ``z`` block and the field's quality record, named
+    by the arguments the Segmentation page's chip is given (the shown channel's plane count, the acquisition's numbering of
+    a cut file, whether the channel is the phase channel). ``""`` for a channel of a dataset of 2-D images, and for a
+    ``z`` block the decode door refuses (logged). Reads page counts only, so it is safe off the GUI thread."""
+    from review.data import frame_load
+    from review.data.dataset_dims import dataset_has_stacks, source_numbering
+    from review.data.image_repository import ImageRepository
+    from review.domain.z_view import ZView, chip_text
+
+    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+    z_block = info.get("z")
+    handling = (z_block or {}).get("handling")
+    # ``read_pipeline_info`` always yields a block (``{"handling": None}`` before the Z work), so the gate is the handling and,
+    # without one, whether the dataset's images are stacks: a 2-D dataset does no scan per click.
+    if not handling and not (z_block or {}).get("page0_wells") and not dataset_has_stacks(ctx):
+        return {}
+    record = frame_load.field_record(ctx, address.well, address.fov, address.tp) if handling else None
+    phase_chan = frame_load.phase_channel(info)
+    chips: dict[str, str] = {}
+    for channel in channels:
+        lower = str(channel).strip().lower()
+        fluor = frame_load.load_well_channel(ctx, {}, address.well, lower, use_tophat=False)
+        ref, _kind = frame_load.match_image_ref(fluor, address.fov, address.tp) if fluor else (None, "")
+        depth = ImageRepository.page_count(ref) if ref is not None else 0
+        numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
+        try:
+            chips[channel] = chip_text(ZView.MEASURED, z_block=z_block, field_record=record, stage=None, well=address.well,
+                                       phase=lower == phase_chan, numbers=numbers, source_total=total, depth=depth)
+        except ValueError as exc:
+            _logger.warning("Z chip not drawn: %s", exc)
+            chips[channel] = ""
+    return chips
+
+
 class ScatterCellViewer(QWidget):
     """The slide-out: header, channel and source, the image, its brightness."""
 
@@ -131,6 +169,7 @@ class ScatterCellViewer(QWidget):
         self.ctx = ctx
         self.address: CellAddress | None = None
         self._crops = None
+        self._chips: dict[str, str] = {}
         self._request = 0
         self._bridge = None
         self._build_ui()
@@ -285,6 +324,7 @@ class ScatterCellViewer(QWidget):
         self._request += 1
         request = self._request
         self._crops = None
+        self._chips = {}
         self._img_label.setPixmap(QPixmap())
         self._img_label.setText("Loading…")
         self._window_note.setText("")
@@ -293,14 +333,15 @@ class ScatterCellViewer(QWidget):
         use_tophat = self._source_dropdown.currentData() == "corrected"
 
         def _load():
-            return load_cell(ctx, well=address.well, fov=address.fov, tp=address.tp,
-                             nucleus_id=address.nucleus_id, channels=channels,
-                             use_tophat=use_tophat, z_view=ZView.MEASURED)
+            crops = load_cell(ctx, well=address.well, fov=address.fov, tp=address.tp,
+                              nucleus_id=address.nucleus_id, channels=channels,
+                              use_tophat=use_tophat, z_view=ZView.MEASURED)
+            return crops, measured_chips(ctx, address, list(crops.crops))
 
-        def _done(crops, _request=request):
+        def _done(loaded, _request=request):
             if _request != self._request:
                 return            # another point was clicked while this one loaded
-            self._on_loaded(crops)
+            self._on_loaded(*loaded)
 
         def _failed(message, _request=request):
             if _request != self._request:
@@ -310,8 +351,9 @@ class ScatterCellViewer(QWidget):
 
         self._bridge = run_off_thread(_load, on_done=_done, on_failed=_failed)
 
-    def _on_loaded(self, crops) -> None:
+    def _on_loaded(self, crops, chips: dict[str, str] | None = None) -> None:
         self._crops = crops
+        self._chips = dict(chips or {})
         if crops.problem:
             self._show_problem(crops.problem)
             return
@@ -355,13 +397,15 @@ class ScatterCellViewer(QWidget):
         finite = finite[np.isfinite(finite)]
         self._lut_slider.setExtent(*((float(finite.min()), float(finite.max())) if finite.size else (None, None)))
         self._lut_slider.setValues(*window)
+        chip = self._chips.get(channel, "")
         note = ("Brightness: automatic for this cell (1st–99th percentile)"
                 if rule == AUTO_WINDOW else
                 f"Brightness: the shared {channel} window, as in the Cell Browser and Image Table")
         missing = [f"{c}: {why}" for c, why in crops.missing.items()]
         if missing:
             note += "\nNot shown — " + "; ".join(missing)
-        self._window_note.setText(note)
+        # On a stack dataset the first line says which image this is (the run's own, §6.4 rule 6), as every viewer's chip does.
+        self._window_note.setText(f"{chip}\n{note}" if chip else note)
         rgb = np.ascontiguousarray(_grey_with_outline(crop, window, crops.outline))
         h, w, _ = rgb.shape
         qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()

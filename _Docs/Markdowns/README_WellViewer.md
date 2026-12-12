@@ -11608,10 +11608,14 @@ say — the raw log says so and the findings are unaffected.
    For a dataset with Z stacks, Validate also opens each image to count its
    planes and compares the count with the acquisition record. An image with
    fewer planes than its channel should have is listed as
-   `A03 FOV 2, 4 h, GFP: 9 of 11 Z-planes`, and its well is marked `!` on the
-   plate (still green-or-amber by completeness, with the count in the
-   tooltip). A record that disagrees with the archives (more planes than it
+   `A03 FOV 2, 4 h, GFP: 9 of 11 Z-planes`, and its well is marked `!` and
+   drawn amber on the plate, never green, with the count in the tooltip (a
+   well that is also missing fields stays as partial as it was). A record that disagrees with the archives (more planes than it
    says, or stacks it says were kept stored as single planes) is an error.
+   When the dataset has no acquisition record the expected depth is the
+   most common depth of that channel across the whole dataset, and each
+   finding says so; this cannot see a plate whose images are all equally
+   short, and on a plate merged from two depths it flags the minority depth.
    Images stored uncompressed are all checked; compressed ones are checked
    only up to a limit, and the findings say how many were left unopened.
    These findings are never repaired by **Apply repairs**: re-convert or

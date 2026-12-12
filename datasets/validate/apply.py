@@ -11,7 +11,7 @@ measured value.
 It never writes the dataset's Z record: not the acquisition record's Z keys and not the sidecar's ``z`` block. Those
 say what the import kept and what the analysis measured on, and Validate now measures both against the archives
 (``short_stack``, ``z_record_mismatch``); a disagreement is for the person to resolve by re-converting or re-zipping
-the source, because a repair cannot invent planes the images do not hold. :data:`NOT_REPAIRED_Z_FINDINGS` names them.
+the source, because a repair cannot invent planes the images do not hold.
 
 Rebuilding the availability lists **read-modify-writes the
 already-loaded sidecar dict** rather than mimicking
@@ -110,10 +110,6 @@ def _prune_stale_overrides(paths) -> int:
         payload = {"version": data.get("version", 2), "overrides": kept}
         write_json_atomic(overrides_path, payload, indent=None)
     return dropped
-
-
-#: The Z findings of the disk probe, none of which a repair touches (see the module docstring).
-NOT_REPAIRED_Z_FINDINGS = ("short_stack", "z_record_mismatch")
 
 
 def apply_repairs(root: Path | str, report: DatasetReport,

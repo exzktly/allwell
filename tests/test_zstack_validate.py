@@ -24,6 +24,7 @@ from pipeline.converter_record import TileSource, build_record
 from tests.fixtures.dataset_builder import build_dataset
 from util.acquisition_record import write_record
 
+NOT_REPAIRED = "Re-convert or re-zip the source; Validate does not invent planes."
 FOVS = ("F001", "F002")
 TPS = ("0h", "4h")
 
@@ -83,7 +84,7 @@ def test_a_short_stack_is_found_with_its_coordinates(tmp_path):
     found = _codes(report, "short_stack")
     # Exactly one: every BF member is 2-D and the record says BF is 2-D, so none of them is short.
     assert len(found) == 1, f"expected 1 short_stack finding, got {len(found)}: {[f.message for f in found]}"
-    assert found[0].message == "A03 FOV 2, 4 h, GFP: 9 of 11 Z-planes"
+    assert found[0].message == f"A03 FOV 2, 4 h, GFP: 9 of 11 Z-planes. {NOT_REPAIRED}"
     assert found[0].well == "A03" and found[0].severity == "warning"
     assert {w.well: w.short_stacks for w in report.wells} == {"A02": 0, "A03": 1}
 
@@ -103,7 +104,8 @@ def test_without_a_record_the_depth_is_inferred_and_said(tmp_path):
     _dataset(tmp_path, record=None, short={"exp_GFP_A03_F002_4h.tif": 9})
     found = _codes(vc.build_report(tmp_path), "short_stack")
     assert [f.message for f in found] == [
-        "A03 FOV 2, 4 h, GFP: 9 of 11 Z-planes (expected 11, the most common depth for GFP; no Z record)"]
+        "A03 FOV 2, 4 h, GFP: 9 of 11 Z-planes (expected 11, the most common depth for GFP; no Z record). "
+        + NOT_REPAIRED]
 
 
 def test_a_kept_record_over_two_d_archives_is_a_mismatch(tmp_path):
@@ -179,7 +181,6 @@ def test_repairs_never_touch_z(tmp_path):
     assert result.rebuilt_availability
     assert record_path.read_bytes() == record_before
     assert json.dumps(json.loads(info_path.read_text())["z"]) == z_before
-    assert set(vapply.NOT_REPAIRED_Z_FINDINGS) == {"short_stack", "z_record_mismatch"}
 
 
 def test_the_dashboard_marks_a_short_well(qapp, tmp_path):
@@ -224,3 +225,74 @@ def test_an_unreadable_member_is_counted_not_hidden(tmp_path, name):
     report = vc.build_report(tmp_path)
     assert [f.message for f in _codes(report, "z_probe_coverage")] == [
         "Checked the depth of 15 of 16 images; the rest could not be read as images."]
+
+
+def _short_a03(tmp_path, a03_depths):
+    """No record. A02's four GFP stacks hold 11 planes; A03's hold *a03_depths* (in member order)."""
+    _dataset(tmp_path, record=None)
+    members = _members("A03")
+    gfp = sorted(n for n in members if "_GFP_" in n)
+    for name, depth in zip(gfp, a03_depths):
+        members[name] = _stack(depth)
+    _write_zip(tmp_path / "in" / "A03.zip", members)
+    return gfp
+
+
+def test_without_a_record_the_depth_is_the_datasets_mode_not_the_wells(tmp_path):
+    # Every GFP stack of A03 is 9 planes. Judged by its own well they would all agree and nothing would be found;
+    # against the dataset's 11 they are all short.
+    gfp = _short_a03(tmp_path, [9, 9, 9, 9])
+    report = vc.build_report(tmp_path)
+    found = _codes(report, "short_stack")
+    assert sorted(f.message.split(":")[0] for f in found) == sorted(
+        f"A03 FOV {n}, {t} h, GFP" for n in (1, 2) for t in (0, 4))
+    assert len(found) == len(gfp) == 4 and all(f.well == "A03" for f in found)
+    assert {w.well: w.short_stacks for w in report.wells} == {"A02": 0, "A03": 4}
+
+
+def test_three_short_of_four_are_the_three_that_are_flagged(tmp_path):
+    _short_a03(tmp_path, [9, 9, 11, 9])
+    found = _codes(vc.build_report(tmp_path), "short_stack")
+    assert [f.message.split(":")[0] for f in found] == [
+        "A03 FOV 1, 0 h, GFP", "A03 FOV 1, 4 h, GFP", "A03 FOV 2, 4 h, GFP"]
+
+
+def test_a_well_changed_by_the_datasets_mode_is_reported_again_to_the_live_plate(tmp_path):
+    _short_a03(tmp_path, [9, 9, 9, 9])
+    seen = []
+    report = vc.build_report(tmp_path, progress=vc.ScanProgress(on_well_done=seen.append))
+    last = {}
+    for w in seen:
+        last[w.well] = w
+    assert last == {w.well: w for w in report.wells}
+    assert last["A03"].short_stacks == 4
+
+
+def test_every_member_unreadable_is_still_stated(tmp_path):
+    build_dataset(tmp_path, wells=["A01"], timepoints=["0h"], fovs=("F001", "F002", "F003"))   # members are b"img"
+    found = _codes(vc.build_report(tmp_path), "z_probe_coverage")
+    assert [f.message for f in found] == [
+        "Checked the depth of 0 of 3 images; the rest could not be read as images."]
+
+
+def test_a_schema_with_no_timepoint_leaves_it_out_of_the_label(tmp_path):
+    info = {"schema": "experiment:channel:well:fov", "schema_fields": ["experiment", "channel", "well", "fov"],
+            "tp_index": None, "available_timepoints": []}
+    build_dataset(tmp_path, wells=["A03"], timepoints=["0h"], fovs=("F001",), info_extra=info)
+    members = {f"exp_GFP_A03_F00{n}.tif": _stack(11) for n in (1, 2, 3)}
+    members["exp_GFP_A03_F003.tif"] = _stack(9)
+    _write_zip(tmp_path / "in" / "A03.zip", members)
+    found = _codes(vc.build_report(tmp_path), "short_stack")
+    assert [f.message for f in found] == [
+        "A03 FOV 3, GFP: 9 of 11 Z-planes (expected 11, the most common depth for GFP; no Z record). " + NOT_REPAIRED]
+
+
+def test_a_record_of_one_plane_says_one_z_plane_not_one_z_planes(tmp_path):
+    _dataset(tmp_path, depth=1, short={"exp_GFP_A02_F001_0h.tif": 3})
+    rec = vc.read_record(tmp_path)
+    for meta in rec["timepoints"].values():
+        meta["z_planes"], meta["z_planes_by_channel"] = 1, {"GFP": 1, "BF": 1}
+    write_record(tmp_path, rec)
+    found = _codes(vc.build_report(tmp_path), "z_record_mismatch")
+    assert [f.message for f in found] == [
+        "The record says 1 Z-plane; 1 image(s) hold more, e.g. exp_GFP_A02_F001_0h.tif holds 3. " + NOT_REPAIRED]

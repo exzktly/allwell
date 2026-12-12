@@ -393,6 +393,7 @@ class _ProbeBudget:
 class _Probed:
     """One image member whose plane count was read, and what the Z record says it should hold (``None``: no claim)."""
 
+    well: str
     name: str
     channel: str
     fov: str
@@ -494,46 +495,80 @@ def _timepoint_text(token: str) -> str:
     return f"{hours:g} h" if hours is not None else token
 
 
+_NOT_REPAIRED = "Re-convert or re-zip the source; Validate does not invent planes."
+
+
+def _planes_noun(n: int) -> str:
+    return f"{n} Z-plane" + ("" if n == 1 else "s")
+
+
+def _short_label(item: _Probed) -> str:
+    """``A03 FOV 2, 4 h, GFP``: the member's coordinates, leaving out a field the schema does not have."""
+    parts = [f"{item.well} FOV {_fov_text(item.fov)}"]
+    if item.timepoint:
+        parts.append(_timepoint_text(item.timepoint))
+    if item.channel:
+        parts.append(item.channel)
+    return ", ".join(parts)
+
+
+def _short_finding(item: _Probed, expected: int, *, inferred: bool) -> Finding:
+    text = f"{_short_label(item)}: {item.depth} of {_planes_noun(expected)}"
+    if inferred:
+        text += f" (expected {expected}, the most common depth for {item.channel or 'this dataset'}; no Z record)"
+    return Finding(severity="warning", code="short_stack", message=f"{text}. {_NOT_REPAIRED}", well=item.well)
+
+
 def _probe_well(
     well: str, depths: dict[str, int | None], *, schema_fields, sep: str, record,
 ) -> tuple[list[Finding], list[_Probed]]:
-    """The depth of every stack-capable member of one well against what the record, or the well itself, says.
+    """The depth of every stack-capable member of one well, and a ``short_stack`` warning for each shorter than the
+    record says.
 
     The expected depth is the record's when it states one for the member's channel and timepoint
-    (:func:`_expected_depth`). Otherwise it is the most common depth among this well's probed members of the same
-    channel (the deepest when two tie), and the finding says it was inferred, so nobody reads a guess as the
-    record. One ``short_stack`` warning per member holding fewer planes than that, with its field, timepoint and
-    channel: channels routinely differ in depth, and a shortfall in one is not a shortfall in the others.
+    (:func:`_expected_depth`). A member the record says nothing about is returned with ``expected=None`` and judged
+    once the whole dataset has been scanned (:func:`_inferred_short_findings`), because its expected depth is the
+    channel's most common depth across the dataset and no one well can know that.
     """
     if not depths:
         return [], []
     schema = PipelineSchema(fields=tuple(schema_fields), sep=sep)
     probed: list[_Probed] = []
+    findings: list[Finding] = []
     for name, depth in depths.items():
         if depth is None:
             continue
         parsed = parse_image_filename(name, schema=schema)
         timepoint = parsed.fields.get("timepoint", "")
-        probed.append(_Probed(
-            name=name, channel=parsed.fields.get("channel", "") or parsed.channel, fov=parsed.fields.get("fov", ""), timepoint=timepoint, depth=depth,
-            expected=_expected_depth(record, parsed.channel, timepoint)))
-    modal: dict[str, int] = {}
-    for channel in {p.channel.lower() for p in probed}:
-        counts = Counter(p.depth for p in probed if p.channel.lower() == channel)
-        modal[channel] = max(counts, key=lambda d: (counts[d], d))
-    findings: list[Finding] = []
-    for item in probed:
-        expected = item.expected if item.expected is not None else modal[item.channel.lower()]
-        if item.depth >= expected:
-            continue
-        label = f"{well} FOV {_fov_text(item.fov)}, {_timepoint_text(item.timepoint)}"
-        if item.channel:
-            label += f", {item.channel}"
-        text = f"{label}: {item.depth} of {expected} Z-planes"
-        if item.expected is None:
-            text += f" (expected {expected}, the most common depth for {item.channel or 'this well'}; no Z record)"
-        findings.append(Finding(severity="warning", code="short_stack", message=text, well=well))
+        item = _Probed(
+            well=well, name=name, channel=parsed.fields.get("channel", "") or parsed.channel,
+            fov=parsed.fields.get("fov", ""), timepoint=timepoint, depth=depth,
+            expected=_expected_depth(record, parsed.channel, timepoint))
+        probed.append(item)
+        if item.expected is not None and depth < item.expected:
+            findings.append(_short_finding(item, item.expected, inferred=False))
     return findings, probed
+
+
+def _inferred_short_findings(members: list[_Probed]) -> dict[str, list[Finding]]:
+    """``short_stack`` findings, by well, for members the Z record says nothing about.
+
+    The expected depth is the most common depth of that channel across every such member of the dataset (the deepest
+    when two tie), and the finding says it was inferred, so nobody reads a guess as the record. Inference cannot see a
+    plate whose images are all equally short, and on a plate merged from two depths with no record it flags the
+    minority depth: the record is what states which one is right.
+    """
+    unstated = [m for m in members if m.expected is None]
+    modal: dict[str, int] = {}
+    for channel in {m.channel.lower() for m in unstated}:
+        counts = Counter(m.depth for m in unstated if m.channel.lower() == channel)
+        modal[channel] = max(counts, key=lambda d: (counts[d], d))
+    out: dict[str, list[Finding]] = {}
+    for item in sorted(unstated, key=lambda m: (m.well, m.name)):
+        expected = modal[item.channel.lower()]
+        if item.depth < expected:
+            out.setdefault(item.well, []).append(_short_finding(item, expected, inferred=True))
+    return out
 
 
 @dataclass(frozen=True)
@@ -1182,6 +1217,22 @@ def _scan_wells(
     with ThreadPoolExecutor(max_workers=pick_workers(workers, len(all_wells))) as ex:
         results = list(ex.map(_scan, all_wells))
 
+    # Members the record says nothing about are judged against their channel's most common depth over the whole
+    # dataset, which no single well's thread knows; the wells they change are reported again, so a plate painted from
+    # the live callbacks still ends up agreeing with the finished report.
+    inferred = _inferred_short_findings(budget.members)
+    if inferred:
+        patched = []
+        for well, (report, well_findings, members) in zip(all_wells, results):
+            extra = inferred.get(well)
+            if extra:
+                report = replace(report, short_stacks=report.short_stacks + len(extra))
+                well_findings = [*well_findings, *extra]
+                if progress is not None and progress.on_well_done is not None:
+                    progress.on_well_done(report)
+            patched.append((report, well_findings, members))
+        results = patched
+
     well_reports = [report for report, _findings, _members in results]
     findings: list[Finding] = [
         f for _report, well_findings, _members in results for f in well_findings
@@ -1441,16 +1492,16 @@ def _z_disk_findings(record, budget: _ProbeBudget) -> list[Finding]:
         first = over[0]
         findings.append(Finding(
             "error", "z_record_mismatch",
-            f"The record says {first.expected} Z-planes; {len(over)} image(s) hold more, "
-            f"e.g. {first.name} holds {first.depth}. Re-convert or re-zip the source; Validate does not invent planes."))
+            f"The record says {_planes_noun(first.expected)}; {len(over)} image(s) hold more, "
+            f"e.g. {first.name} holds {first.depth}. {_NOT_REPAIRED}"))
     kept = [p for p in stated if p.expected > 1]
     if kept and all(p.depth == 1 for p in kept):
         depth = max(p.expected for p in kept)
         findings.append(Finding(
             "error", "z_record_mismatch",
-            f"The record says {depth} Z-planes were kept; the archives hold one plane per image. "
-            "Re-convert or re-zip the source; Validate does not invent planes."))
-    if budget.images and (budget.skipped or (budget.probed and budget.unreadable)):
+            f"The record says {_planes_noun(depth)} were kept; the archives hold one plane per image. "
+            f"{_NOT_REPAIRED}"))
+    if budget.images and (budget.skipped or budget.unreadable):
         head = f"Checked the depth of {budget.probed:,} of {budget.images:,} images; "
         compressed = f"{'the rest are' if not budget.unreadable else f'{budget.skipped:,} are'} compressed and were not opened"
         unreadable = f"{'the rest' if not budget.skipped else f'{budget.unreadable:,}'} could not be read as images"

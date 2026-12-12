@@ -43,6 +43,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
 | `agent-a329e31a6ca1391dc` | Review R9 (smFISH and Z) |
 | `agent-a338bd6c945668087` | Implement R3 (Z bar widget) |
+| `agent-a3469c85987d9a6b7` | Review H9g (shared reductions) |
 | `agent-a351b7fe3c151fa7a` | Fix H9b round 2 |
 | `agent-a3631c4f1b0f5c545` | Review R5 (segmentation Z bar) |
 | `agent-a36bbbbb6e12543c4` | Implement R16 (plane numbering) |
@@ -58,6 +59,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
+| `agent-a4a7f5f2d62980ff7` | Review H9f (Z words) |
 | `agent-a4ecca9ce1533bb38` | Review I13a round 2 |
 | `agent-a4eec06f2bf62bfe4` | Fix R9 after review |
 | `agent-a4f21e9a601f98316` | Review I12a (Concatenate Z) |
@@ -162,6 +164,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ad9062f7895c7e5d5` | Implement H7 (one decode door) |
 | `agent-ad999a1041b93e7c9` | Implement R7 (cell crops read planes) |
 | `agent-adb6cb52ad569d9ce` | Review R11 (Nanowells reads Z) |
+| `agent-adcd2cfe58f071474` | Fix H9d round 2 |
 | `agent-add7a55be2dc2731e` | Review H9a (kept planes) |
 | `agent-ae06e4142275041d8` | Review P8 (edge best focus) |
 | `agent-ae35e1fd629be4ce1` | Review P3 (run Z record) |
@@ -181,6 +184,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-af8bca3dc978868c6` | Review R3 (Z bar widget) |
 | `agent-afb9e6c305a1fd95c` | Implement P16 (loader keeps field_quality) |
 | `agent-afc963e513e454b88` | Implement S4 (Z step in the record) |
+| `agent-afcc23862eadc705d` | Review R14 (stacks page tour) |
 | `agent-afd69a1d2036dccd4` | Implement R8 (Playground Z) |
 | `agent-afdd50ae3d090826e` | Fix N9 round 2 |
 | `agent-afddea61b9cd47db0` | Review I7 (Zip Loose stacks) |

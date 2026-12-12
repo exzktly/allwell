@@ -1,7 +1,7 @@
 """The public Fluo-N3DH-CHO stacks as an All-Well dataset, run end to end at each 2-D Z handling (public-data lane, tracker row E2).
 
-``Fluo-N3DH-CHO/01`` and ``/02`` become the two fields of one well ``A01`` of a plate (three timepoints in the short
-form every test uses, 92 in the full form the ``slow`` cases use) by two routes, the two shapes the world has:
+``Fluo-N3DH-CHO/01`` and ``/02`` become the two fields of one well ``A01`` of a plate (timepoints t000, t014 and t032 in the
+short form every test uses, 92 in the full form the ``slow`` cases use) by two routes, the two shapes the world has:
 
 * ``multipage``: each ``t###.tif`` is already a five-page stack, so Zip Loose Folder keeps the file as it is;
 * ``per_plane``: each page is written as its own file (``..._z1.tif`` to ``..._z5.tif``) and Zip Loose Folder stacks them.
@@ -14,10 +14,11 @@ their ``_labels`` members must be equal to it. (The CSV is compared as text beca
 
 The sharpness score the *best-focus* oracle uses is the one ``pipeline.zstack.best_focus_index`` documents (variance of
 the Laplacian of Gaussian at sigma 3 px over the plane's variance, section 8a Q70), written out again here, not called.
-Q50 of section 8a, which the tracker's row first named, is superseded by it (it picks plane 4 on five of these six
-frames); on the six short-form fields every plane picked is plane 0, so the short form alone cannot tell *best focus*
-from "page 0" or "once per well" -- the full form (planes 0, 3, 4, 2 and 6 chosen across 184 frames) does, and the
-``max`` / ``mean`` / ``plane`` oracles reject a reducer that takes page 0 under every handling.
+Q50 of section 8a, which the tracker's row first named, is superseded by it. The short form's timepoints are chosen so
+that the sharpest plane is not always plane 0: it is plane 3 at ``f0`` t014 and plane 2 at ``f1`` t032, and plane 0 at
+the other four frames. Across all 184 frames the planes chosen are 0 (170 frames), 4 (8), 3 (4) and 2 (2); the CHO
+frames hold planes 0 to 4. A reducer that reads page 0 under every handling fails the ``max`` / ``mean`` / ``plane``
+oracles, and one that always picks plane 0 or picks once per well fails the best-focus test.
 """
 from __future__ import annotations
 
@@ -49,7 +50,7 @@ SEQUENCE = {"f0": "01", "f1": "02"}
 HANDLINGS = ("max", "mean", "best_focus", "plane")
 PLANE = 2                          # --z_plane_index for the "plane" handling
 FORMS = ("multipage", "per_plane")
-SHORT, FULL = 3, 92
+SHORT, FULL = (0, 14, 32), tuple(range(92))
 
 
 def _workdir(prefix: str) -> Path:
@@ -62,16 +63,16 @@ def _name(field: str, t: int, suffix: str = "") -> str:
 
 
 class _Plate:
-    """The CHO frames of the first ``n_t`` timepoints of both sequences, and the runs made on them (cached)."""
+    """The CHO frames of the given timepoints of both sequences, and the runs made on them (cached)."""
 
-    def __init__(self, n_t: int) -> None:
-        self.n_t = n_t
-        self.root = _workdir(f"cho-{n_t}")
-        members = [f"Fluo-N3DH-CHO/{SEQUENCE[f]}/t{t:03d}.tif" for f in FIELDS for t in range(n_t)]
+    def __init__(self, times: tuple[int, ...]) -> None:
+        self.times = times
+        self.root = _workdir(f"cho-{len(times)}")
+        members = [f"Fluo-N3DH-CHO/{SEQUENCE[f]}/t{t:03d}.tif" for f in FIELDS for t in times]
         paths = extract(require("cho"), members, self.root / "source")
         self.source_files: dict[tuple[str, int], Path] = {}
         self.stacks: dict[tuple[str, int], np.ndarray] = {}
-        for (f, t), path in zip(((f, t) for f in FIELDS for t in range(n_t)), paths):
+        for (f, t), path in zip(((f, t) for f in FIELDS for t in times), paths):
             self.source_files[(f, t)] = path
             self.stacks[(f, t)] = tifffile.imread(path)     # the oracle's input, read by tifffile directly
         self._plates: dict[str, Path] = {}
@@ -158,13 +159,13 @@ def _sharpest_plane(stack: np.ndarray) -> int:
     return int(np.argmax(scores))
 
 
-_PLATES: dict[int, _Plate] = {}
+_PLATES: dict[tuple[int, ...], _Plate] = {}
 
 
-def _plate(n_t: int) -> _Plate:
-    if n_t not in _PLATES:
-        _PLATES[n_t] = _Plate(n_t)
-    return _PLATES[n_t]
+def _plate(times: tuple[int, ...]) -> _Plate:
+    if times not in _PLATES:
+        _PLATES[times] = _Plate(times)
+    return _PLATES[times]
 
 
 @pytest.fixture(scope="module")
@@ -223,9 +224,9 @@ def test_multipage_files_become_a_stack_dataset(short):
     folder = short.root / "loose-multipage"
     preview = ilc.scan_folder(folder, filename_schema=SCHEMA_2D, filename_sep="_", probe_pages=True)
     assert preview.summary().endswith("Multi-page TIFs: 5 planes each"), preview.summary()
-    with zipfile.ZipFile(short.form("multipage").parent / "in" / "A01.zip") as z:
+    with zipfile.ZipFile(short.form("multipage") / "A01.zip") as z:
         members = sorted(z.namelist())
-        assert members == sorted(_name(f, t) for f in FIELDS for t in range(SHORT))
+        assert members == sorted(_name(f, t) for f in FIELDS for t in SHORT)
         # Zip Loose writes a single-file group as it is: no re-encode, so each member is the source file's bytes.
         for (f, t), path in short.source_files.items():
             assert z.read(_name(f, t)) == path.read_bytes(), (f, t)
@@ -234,7 +235,7 @@ def test_multipage_files_become_a_stack_dataset(short):
 def test_per_plane_files_are_stacked_in_plane_order(short):
     archive = short.form("per_plane") / "A01.zip"
     with zipfile.ZipFile(archive) as z:
-        assert sorted(z.namelist()) == sorted(_name(f, t) for f in FIELDS for t in range(SHORT))
+        assert sorted(z.namelist()) == sorted(_name(f, t) for f in FIELDS for t in SHORT)
         for (f, t), stack in short.stacks.items():
             member = z.read(_name(f, t))
             assert zstack.page_count(member) == DEPTH, (f, t)
@@ -286,9 +287,12 @@ def _check_best_focus(plate: _Plate, form: str) -> dict[tuple[str, int], int]:
 @pytest.mark.parametrize("form", FORMS)
 def test_best_focus_picks_the_sharpest_plane_per_field(short, form):
     chosen = _check_best_focus(short, form)
-    # Stated, not hidden: all six short-form fields pick plane 0, so this fixture alone cannot reject a best focus
-    # chosen once per well, nor one that reads page 0; the full form's test below can, and max/mean/plane do for page 0.
-    assert set(chosen.values()) == {0}
+    # Read off the data (variance of the LoG at sigma 3 over plane variance; the sharpest plane's lead over the next
+    # is 1.29 at f0 t014 and 1.17 at f1 t032): the timepoints were chosen so that the planes differ.
+    assert chosen == {("f0", 0): 0, ("f0", 14): 3, ("f0", 32): 0, ("f1", 0): 0, ("f1", 14): 0, ("f1", 32): 2}
+    assert len(set(chosen.values())) > 1
+    # The two fields differ at t014 and at t032, so a plane chosen once per well (or per timepoint) is wrong for one.
+    assert chosen[("f0", 14)] != chosen[("f1", 14)] and chosen[("f0", 32)] != chosen[("f1", 32)]
 
 
 @pytest.mark.parametrize("handling", HANDLINGS)
@@ -307,7 +311,7 @@ def test_each_run_records_what_it_did(short, form, handling):
     rows = [line.split(",") for line in _csv_text(out).splitlines()]
     header = rows[0]
     seen = {(r[header.index("fov")], r[header.index("timepoint")]) for r in rows[1:]}
-    assert seen == {(f, f"t{t:03d}") for f in FIELDS for t in range(SHORT)}
+    assert seen == {(f, f"t{t:03d}") for f in FIELDS for t in SHORT}
 
 
 # -- the full sequence (92 timepoints), by hand: scripts/test.sh tests/test_zstack_public_cho.py -m "" ---------------------

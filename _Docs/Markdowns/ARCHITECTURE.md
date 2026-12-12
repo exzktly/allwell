@@ -29214,7 +29214,7 @@ download link of each.
 - **What runs.** `tests/test_zstack_public_data.py`, which checks each archive's shape (member counts, page counts,
   dimensions, dtype, compression, OME sizes) by reading it with `zipfile` and `tifffile` directly.
 - **`tests/test_zstack_public_cho.py`** makes the CHO stacks an All-Well dataset (one well `A01`, the two sequences
-  as fields `f0` and `f1`, three timepoints; the 92-timepoint form is a `slow` case run by hand with `-m ""`) two
+  as fields `f0` and `f1`, timepoints t000, t014 and t032; the 92-timepoint form is a `slow` case run by hand with `-m ""`) two
   ways, through `datasets.import_loose.apply.convert_to_new_destination`: from the five-page files as they are
   (kept byte for byte) and from one file per page (stacked, page *k* equal to source page *k*). Each dataset is run
   through `process_microscopy.py` in a subprocess at `max`, `mean`, `best_focus` and `plane` (plane index 2), and each
@@ -29222,9 +29222,10 @@ download link of each.
   builds from the source pixels with numpy (`stack.max(axis=0)`, page 2, the float64 mean cast to float32, the plane
   the test's own score picks), run with no Z flag. The oracles never go through `pipeline.zstack`'s reducer, so a
   reducer that read page 0 under every handling fails them. The best-focus oracle is the score
-  `pipeline.zstack.best_focus_index` documents, written out again in the test; on the short form all six fields pick
-  plane 0, so only the full form (planes 0, 2, 3, 4 and 6 across 184 frames) can tell per-field focus from one plane
-  per well. Each run's `pipeline_info.json` `z` block and the plane recorded per field are asserted too.
+  `pipeline.zstack.best_focus_index` documents, written out again in the test. The short form's timepoints are chosen so the sharpest plane differs by field
+  and timepoint (plane 3 at `f0` t014, plane 2 at `f1` t032, plane 0 at the other four frames), so a best focus that
+  always picks plane 0, or picks once per well, fails it; the full form chooses planes 0, 2, 3 and 4 across 184 frames
+  (the frames hold planes 0 to 4) and asserts more than one is chosen. Each run's `pipeline_info.json` `z` block and the plane recorded per field are asserted too.
 
 ## 11. How-to guides
 

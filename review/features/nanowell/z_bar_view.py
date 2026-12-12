@@ -17,7 +17,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 
-from review.core.z_bar_view import ONE_PLANE, ZBar, add_phone_show, sync_phone_show
+from review.core.z_bar_view import ONE_PLANE, ZBar, build_bar, sync_phone_show
 from review.core.z_bar_view import scrub_from_scroll as scrub_bar
 from review.features.nanowell import z_bar_compute as zbc
 from ui import theme
@@ -36,12 +36,8 @@ def build_z_bar(ctx, *, band, layout, page: QWidget, canvas, on_view, channel_of
     of, and ``,`` and ``.`` step the bar while the keyboard focus is in *page*. Registers ``_nw_z_refresh``, which the
     page calls whenever what it offers may have changed."""
     reg = ctx.widgets
-    bar = reg.register(BAR_KEY, ZBar(ctx, layout.parentWidget(), shared=False, on_view=on_view))
-    bar.setContentsMargins(theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)
-    bar.hide()
-    bar.install_keys(page)
-    layout.addWidget(bar)
-    add_phone_show(ctx, band, bar, key=PHONE_SHOW_KEY, shared=False)
+    bar = build_bar(ctx, BAR_KEY, layout.parentWidget(), page=page, layout=layout, band=band, phone_key=PHONE_SHOW_KEY,
+                    shared=False, on_view=on_view)
     chip = reg.register(CHIP_KEY, StatusChip("", canvas))
     chip.setAttribute(Qt.WA_TransparentForMouseEvents)
     chip.hide()
@@ -63,18 +59,13 @@ def sync_z_bar(ctx, st, bar: ZBar, chip: StatusChip, canvas, channel: str) -> No
     a Z handling are drawn; the bar disabled with its reason where the tiles hold one plane; and otherwise holding the
     tiles' depth and the page's own view.
 
-    The state of the bar is written here, as it is in each viewer (``review_image.renderer.sync_z_bar``, smFISH's, the
-    Playground's); the one shared ``ZBar.sync`` is §10.18 A20, row H9d, and does not exist yet."""
+    The state of the bar is ``ZBar.sync``'s, as it is in each viewer; the page's own view is put back after it."""
     offered = zbc.offered(st)
-    bar.setVisible(offered)
-    if offered:
-        shown = zbc.plan(st.data, zbc.tile_depth(st))      # the bar's state is set here until ZBar.sync exists (§10.18 A20, row H9d)
-        if shown.depth <= 1:
-            bar.set_unavailable(ONE_PLANE)
-        else:
-            bar.set_planes(shown.depth, measured_index=shown.measured_index, numbers=shown.numbers, total=shown.total)
-        if bar.view() != st.z_view:
-            bar.set_view(st.z_view)                      # the page's view was put back (a new dataset), or chosen elsewhere
+    shown = zbc.plan(st.data, zbc.tile_depth(st)) if offered else zbc.ZBarPlan()
+    bar.sync(stacks=offered, depth=shown.depth, measured_index=shown.measured_index, numbers=shown.numbers,
+             total=shown.total, no_input_reason=ONE_PLANE)       # a page with no tile to count says what a one-plane page says
+    if offered and bar.view() != st.z_view:
+        bar.set_view(st.z_view)                      # the page's view was put back (a new dataset), or chosen elsewhere
     sync_phone_show(ctx.widgets.get_or_none(PHONE_SHOW_KEY), bar)
     text = zbc.chip(st, channel)
     chip.setText(text)

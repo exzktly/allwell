@@ -399,3 +399,284 @@ def test_the_nanowell_sentence_prints_no_total_when_the_acquired_depth_is_unknow
     assert nanowell_z_sentence(_ALL_THREE, "GFP", _unknown_record) == head + "max projection (planes 3, 5, 7)."
     cut = nanowell_z_sentence({"handling": "plane", "plane_index": 4, "planes_total": 5}, "GFP", _record(CUT))
     assert cut == head + "plane 5 of 11."
+
+
+# ══ H9d: one acquisition-index-to-page mapping, one frame resolver, one bar sync, one bar construction ══════════════════
+# A file a converter cut holds five planes of an eleven-plane acquisition: its pages are acquisition planes 3, 5, 7, 9, 11
+# (indices 2, 4, 6, 8, 10). The run records the acquisition's index, and every viewer's bar steps the file's pages.
+_CUT_FILE_DEPTH = 5
+_PLANE_RUN = {"handling": "plane", "plane_index": 4, "planes_total": 5}           # acquisition plane 5: page 1 of the file
+_NOT_HELD_RUN = {"handling": "plane", "plane_index": 5, "planes_total": 5}        # acquisition plane 6: no page holds it
+
+
+def _frame_ctx(qtbot, tmp_path: Path, z_block: dict, *, timepoints=(CUT,)):
+    """A production ctx (the minimal shell) a viewer can resolve a frame from: the dataset's sidecar, and the record in
+    ``in/`` beside its folder."""
+    from tests._minimal_shell import minimal_shell
+
+    ctx, _window = minimal_shell(qtbot)
+    ctx.state.dataset.data_dir = _dataset(tmp_path, timepoints)
+    ctx.state.dataset.pipeline_info = {"z": z_block}
+    ctx.state.review_image.has_stacks = True
+    return ctx
+
+
+@pytest.mark.parametrize("z_block, timepoints, page, numbers, total", [
+    (_PLANE_RUN, (CUT,), 1, (3, 5, 7, 9, 11), 11),            # held: acquisition plane 5 is the file's second page
+    (_NOT_HELD_RUN, (CUT,), None, (3, 5, 7, 9, 11), 11),      # not held: the old inline mapping kept index 5, past the file
+    ({**_PLANE_RUN, "plane_index": 10}, (CUT,), 4, (3, 5, 7, 9, 11), 11),
+    ({**_PLANE_RUN, "plane_index": 7}, (UNCUT,), None, None, None),   # an uncut file of 5 pages has no page 7
+    (_PLANE_RUN, (UNCUT,), 4, None, None),                    # an uncut file's pages are the acquisition's own
+])
+def test_resolve_frame_maps_the_recorded_plane_to_the_page_that_holds_it(qtbot, tmp_path, z_block, timepoints, page, numbers, total):
+    from review.data.frame_load import resolve_frame
+
+    ctx = _frame_ctx(qtbot, tmp_path, z_block, timepoints=timepoints)
+    frame = resolve_frame(ctx, well="A01", fov="1", tp="24h", chan_lower="gfp", depth=_CUT_FILE_DEPTH)
+    assert (frame.measured_index, frame.numbers, frame.total) == (page, numbers, total)
+    assert frame.depth == _CUT_FILE_DEPTH and frame.phase is False and frame.record is None
+
+
+def test_resolve_frame_of_a_projection_run_has_no_measured_page_and_of_no_handling_has_no_record(qtbot, tmp_path):
+    from review.data.frame_load import resolve_frame
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "max", "planes_total": 5, "plane_indices": [2, 4, 6, 8, 10]})
+    assert resolve_frame(ctx, well="A01", fov="1", tp="24h", chan_lower="gfp", depth=5).measured_index is None
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": None})
+    frame = resolve_frame(ctx, well="A01", fov="1", tp="24h", chan_lower="gfp", depth=5)
+    assert (frame.measured_index, frame.record) == (None, None)
+    assert frame.numbers == (3, 5, 7, 9, 11)             # the numbering is the file's, whatever the run did
+
+
+def test_resolve_frame_asks_phase_of_the_channel_unless_told(qtbot, tmp_path):
+    from review.data.frame_load import resolve_frame
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "max", "planes_total": 5, "plane_indices": [2, 4, 6, 8, 10]})
+    ctx.state.dataset.pipeline_info["phase_token"] = "BF"
+    assert resolve_frame(ctx, well="A01", fov="1", tp="24h", chan_lower="bf", depth=5).phase is True
+    assert resolve_frame(ctx, well="A01", fov="1", tp="24h", chan_lower="gfp", depth=5).phase is False
+    assert resolve_frame(ctx, well="A01", fov="1", tp="24h", chan_lower="bf", depth=5, phase=False).phase is False
+
+
+@pytest.fixture
+def _viewers(monkeypatch):
+    """The three viewers' frame resolvers, each with only the lookup of the member stubbed (the member holds five pages):
+    ``name -> callable(ctx) -> the page its bar opens at``. Everything between the member and the bar is the real code."""
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+    from review.features.image_browser.playground import zbar_view as playground
+    from review.features.image_browser.review_image import renderer
+    from review.features.smfish import controller as smfish
+
+    ref = object()
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: _CUT_FILE_DEPTH))
+    monkeypatch.setattr(renderer, "resolve_ref_by_fov_tp", lambda *_a, **_k: ref, raising=False)
+    monkeypatch.setattr("review.data.image_resolver.resolve_ref_by_fov_tp", lambda *_a, **_k: ref)
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {"member": ref})
+    monkeypatch.setattr(frame_load, "match_image_ref", lambda *_a, **_k: (ref, ""))
+    monkeypatch.setattr(smfish, "input_depth", lambda *_a, **_k: _CUT_FILE_DEPTH)
+
+    def segmentation(ctx):
+        ctx.state.channel.active_image_channel = "gfp"
+        ctx.state.preview.fluor = {}
+        zf = renderer.z_frame(ctx, well="A01", fov_raw="1", tp_raw="24h")
+        return zf.measured_index, zf.numbers, zf.total
+
+    def smfish_field(ctx):
+        z = smfish.z_field(ctx, "A01", "mcherry", "24h", "1")
+        return z.measured_index, z.numbers, z.total
+
+    def playground_frame(ctx):
+        z = playground.dataset_z(ctx, {}, "A01", "GFP", "24h", "1")
+        return z.measured_index, z.numbers, z.total
+
+    return {"Segmentation": segmentation, "smFISH": smfish_field, "Playground": playground_frame}
+
+
+@pytest.mark.parametrize("viewer", ["Segmentation", "smFISH", "Playground"])
+@pytest.mark.parametrize("z_block, timepoints, expected", [
+    (_PLANE_RUN, (CUT,), (1, (3, 5, 7, 9, 11), 11)),
+    (_NOT_HELD_RUN, (CUT,), (None, (3, 5, 7, 9, 11), 11)),
+    ({**_PLANE_RUN, "plane_index": 7}, (UNCUT,), (None, None, None)),
+])
+def test_every_viewer_opens_its_bar_on_the_page_that_holds_the_recorded_plane(qtbot, tmp_path, _viewers, viewer, z_block,
+                                                                              timepoints, expected):
+    """Segmentation and smFISH kept the acquisition's index as the page when the file did not hold the plane (a page past the
+    file, so the bar opened on its last page); the Playground already said ``None``. All three go through one mapping now."""
+    assert _viewers[viewer](_frame_ctx(qtbot, tmp_path, z_block, timepoints=timepoints)) == expected
+
+
+# ── ZBar.sync: the one state every viewer's bar is put in ────────────────────────────────────────────────────────────────
+def _bar(qtbot, *, shared: bool = False):
+    from review.core.app_state import AppState
+    from review.core.z_bar_view import ZBar
+
+    ctx = SimpleNamespace(state=AppState())
+    bar = ZBar(ctx, shared=shared)
+    qtbot.addWidget(bar)
+    return ctx, bar
+
+
+def test_sync_hides_the_bar_of_a_dataset_of_two_d_images(qtbot):
+    _ctx_, bar = _bar(qtbot)
+    bar.show()
+    bar.sync(stacks=False, depth=5)
+    assert bar.isHidden()
+    bar.sync(stacks=True, depth=5)
+    assert not bar.isHidden() and bar.unavailable_reason() == ""
+
+
+def test_sync_says_why_a_bar_with_no_planes_is_unavailable(qtbot):
+    from review.core.z_bar_view import NEEDS_IN_FOLDER, ONE_PLANE
+
+    _ctx_, bar = _bar(qtbot)
+    bar.sync(stacks=True, depth=0, no_input_reason="No raw input.")
+    assert bar.unavailable_reason() == "No raw input."
+    bar.sync(stacks=True, depth=0)
+    assert bar.unavailable_reason() == NEEDS_IN_FOLDER
+    bar.sync(stacks=True, depth=1, no_input_reason="No raw input.")
+    assert bar.unavailable_reason() == ONE_PLANE
+
+
+def test_sync_numbers_a_cut_file_by_the_acquisition(qtbot):
+    """The smFISH bar passed no numbering, so a cut file's plane read ``2 / 5``."""
+    _ctx_, bar = _bar(qtbot)
+    bar.sync(stacks=True, depth=5, measured_index=1, numbers=(3, 5, 7, 9, 11), total=11)
+    assert bar.scrubber.readout.text() == "5 / 11"
+    bar.sync(stacks=True, depth=5, measured_index=None, numbers=(3, 5, 7, 9, 11), total=11)
+    assert bar.scrubber.readout.text() == "3 / 11"                  # no measured page: the first page, never the last
+    bar.sync(stacks=True, depth=5, measured_index=3)
+    assert bar.scrubber.readout.text() == "4 / 5"                   # an uncut file's pages are numbered from 1
+
+
+def test_sync_of_a_one_plane_field_hears_a_dataset_swaps_reset_of_the_shared_view(qtbot):
+    """``set_unavailable`` does not look at the shared view; ``sync`` tells the bar the field has one plane first, so a swap
+    that reset the view while the bar sat on a one-plane field is heard (the Playground did this; Segmentation and smFISH did
+    not)."""
+    from review.domain.z_view import ZView
+
+    ctx, bar = _bar(qtbot, shared=True)
+    bar.sync(stacks=True, depth=5)
+    ctx.state.image_view.set_z_view(ZView("plane", 3))
+    assert bar.view() == ZView("plane", 3)
+    ctx.state.image_view.z_view = ZView.MEASURED                  # what a dataset swap does, without announcing it
+    bar.sync(stacks=True, depth=1)
+    assert bar.view() == ZView.MEASURED
+
+
+# ── the construction ─────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_build_bar_registers_hides_places_and_offers_show(qtbot):
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from review.core.z_bar_view import ZBar, build_bar
+    from tests._minimal_shell import minimal_shell
+    from ui import theme
+    from widgets.control_band import ControlBand
+
+    ctx, window = minimal_shell(qtbot)
+    page = QWidget(window)
+    layout = QVBoxLayout(page)
+    band = ControlBand(page)
+    bar = build_bar(ctx, "_probe_z_bar", page, layout=layout, band=band, phone_key="_probe_phone_show")
+    assert isinstance(bar, ZBar) and ctx.widgets.get("_probe_z_bar") is bar
+    assert bar.isHidden() and layout.indexOf(bar) == 0
+    assert bar.contentsMargins().left() == theme.Metrics.page_inset and bar.contentsMargins().top() == theme.Spacing.xs
+    assert ctx.widgets.get_or_none("_probe_phone_show") is not None            # Show, offered in a phone's Controls sheet
+    assert len(bar._shortcuts) == 2                                            # ``,`` and ``.``
+    bare = build_bar(ctx, "_probe_bare_bar", page, margins=(0, 3, 0, 0))
+    assert bare.contentsMargins().left() == 0 and bare.contentsMargins().top() == 3
+    assert ctx.widgets.get_or_none("_probe_bare_phone") is None and layout.indexOf(bare) == -1
+
+
+# ── the cut dataset's smFISH page, through the real builder ──────────────────────────────────────────────────────────────
+def test_the_smfish_bar_of_a_cut_dataset_reads_the_acquisitions_numbers(qtbot, tmp_path):
+    """The five-page input of a dataset cut to planes 3, 5, 7, 9, 11 of 11: the run measured acquisition plane 5, the file's
+    second page, and the bar says ``5 / 11``. smFISH's bar was handed no numbering, so it read ``2 / 5``."""
+    from tests.test_zstack_smfish import _page
+
+    write_record_file(tmp_path / "in" / "acquisition.json", _record(CUT))
+    ctx = _page(qtbot, tmp_path, _PLANE_RUN)
+    bar = ctx.widgets.get("_smfish_z_bar")
+    assert not bar.isHidden() and bar.scrubber.readout.text() == "5 / 11"
+
+
+def test_the_smfish_bar_opens_on_the_first_page_when_the_file_does_not_hold_the_measured_plane(qtbot, tmp_path):
+    """Acquisition plane 6 is in no page of the cut file. The inline mapping kept index 5 as the page, past the five pages, so
+    the bar opened on its last (``11 / 11``) and read as measured on a plane the run did not measure there."""
+    from tests.test_zstack_smfish import _page
+
+    write_record_file(tmp_path / "in" / "acquisition.json", _record(CUT))
+    ctx = _page(qtbot, tmp_path, _NOT_HELD_RUN)
+    assert ctx.widgets.get("_smfish_z_bar").scrubber.readout.text() == "3 / 11"
+
+
+# ── one measured read ────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_measured_read_marks_a_read_as_the_acquisitions_own():
+    from review.data.frame_load import measured_read
+    from review.domain.z_view import ZRead
+
+    marked = measured_read(ZRead("plane", 4), (2, 4, 6, 8, 10))
+    assert (marked.kind, marked.plane_index, marked.acquisition, marked.kept) == ("plane", 4, True, (2, 4, 6, 8, 10))
+    assert measured_read(ZRead("max"), None).kept is None and measured_read(ZRead("max"), None).acquisition is True
+
+
+def test_the_frame_load_and_the_nanowell_tiles_mark_their_measured_reads_the_same_way(qtbot, tmp_path):
+    from review.data.frame_load import read_for_field
+    from review.domain.z_view import ZView
+    from review.features.nanowell.image_compute import tile_read
+
+    expected = ("plane", 4, True, (2, 4, 6, 8, 10))
+    ctx = _frame_ctx(qtbot, tmp_path, _PLANE_RUN)
+    read = read_for_field(ctx, ZView.MEASURED, "A01", "gfp", "24h", "1")
+    assert (read.kind, read.plane_index, read.acquisition, read.kept) == expected
+    data = SimpleNamespace(z_block=_PLANE_RUN, z_kept=(2, 4, 6, 8, 10), grids={})
+    read = tile_read(data, "A01", "24h", "1", "gfp")
+    assert (read.kind, read.plane_index, read.acquisition, read.kept) == expected
+
+
+# ── the guard ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Four rules, each held by the module that owns it: the page of an acquisition plane is ``dataset_dims.measured_page``'s;
+# a bar's planes are ``ZBar.sync``'s to set; a bar is built by ``build_bar``; a measured read is marked by
+# ``frame_load.measured_read``. A fifth copy of any of them is how Segmentation and smFISH came to disagree with the
+# Playground. The exemptions are whole modules because each owner is one module.
+_PAGE_OWNER = "review/data/dataset_dims.py"
+_BAR_OWNER = "review/core/z_bar_view.py"
+_READ_OWNER = "review/data/frame_load.py"
+
+
+def _name_of(node: ast.AST) -> str:
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+
+
+def z_viewer_offenders_in(source, path: str) -> list[str]:
+    """Every place *source* (a module's text or tree) does what only one module may: map an acquisition plane to a page
+    (``numbers.index(...)``, ``<x> + 1 in numbers``), call ``set_planes`` on a bar, construct a ``ZBar``, or build a read with
+    ``acquisition=True``. *path* decides which of the four are the module's own (:data:`_PAGE_OWNER` and the rest)."""
+    tree = source if isinstance(source, ast.Module) else ast.parse(source, path)
+    out: list[str] = []
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+            if n.func.attr == "index" and _name_of(n.func.value) == "numbers" and path != _PAGE_OWNER:
+                out.append(f"{path}:{n.lineno} maps an acquisition plane to a page with numbers.index(); "
+                           "use review.data.dataset_dims.measured_page (through frame_load.resolve_frame)")
+            if n.func.attr == "set_planes" and path != _BAR_OWNER:
+                out.append(f"{path}:{n.lineno} sets a bar's planes by hand; use ZBar.sync")
+        if (isinstance(n, ast.Compare) and any(isinstance(op, ast.In) for op in n.ops)
+                and isinstance(n.left, ast.BinOp) and isinstance(n.left.op, ast.Add)
+                and any(_name_of(c) == "numbers" for c in n.comparators) and path != _PAGE_OWNER):
+            out.append(f"{path}:{n.lineno} asks `<index> + 1 in numbers` (is the plane held?); use "
+                       "review.data.dataset_dims.measured_page")
+        if isinstance(n, ast.Call) and _name_of(n.func) == "ZBar" and path != _BAR_OWNER:
+            out.append(f"{path}:{n.lineno} constructs a ZBar; use review.core.z_bar_view.build_bar")
+        if (isinstance(n, ast.Call) and _name_of(n.func) == "replace" and path != _READ_OWNER
+                and any(k.arg == "acquisition" and isinstance(k.value, ast.Constant) and k.value.value is True
+                        for k in n.keywords)):
+            out.append(f"{path}:{n.lineno} marks a read acquisition=True by hand; use review.data.frame_load.measured_read")
+    return out
+
+
+def test_one_module_owns_each_of_the_viewers_z_steps():
+    found: list[str] = []
+    for path in python_sources():
+        found.extend(z_viewer_offenders_in(parse_source(path), rel(path)))
+    assert not found, "\n".join(found)

@@ -8859,7 +8859,7 @@ recorded was measured on its first plane: its chip is always shown, reading `As 
 Plane lists use the numbers the acquisition gave its planes. A dataset converted with a plane cut holds only some of the
 acquired planes (source planes 3 to 9 of 11, say): the readout of its first plane is `3 / 11` and its list starts at `3`, not
 `1 / 7`, because the numbers come from the acquisition record's kept planes and the total from its plane count; the chip and the
-image label (`Z:3/11`) use the same numbers. Where a plane
+image label (`Z:3/11`) use the same numbers, on the smFISH page's bar and the Playground's as on this one. A bar opens on the page the run measured; where the run measured a plane the file does not hold (a dataset cut after the run) it opens on the first page. Where a plane
 list names the planes of a run that measured only some of them (every 2nd plane, a range), each plane the run left out carries
 `(not measured)` after its number.
 

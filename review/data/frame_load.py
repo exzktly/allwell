@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     import numpy as np
 
 import logging
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from review.data import nanowell_images as _nanowell_images
@@ -613,13 +614,59 @@ def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> Z
     if read == ZRead("plane", 0):
         return None
     if z_view.kind == "measured" and z_block.get("handling") is not None and well not in (z_block.get("page0_wells") or []):
-        # What the run recorded is the acquisition's index; the decode door finds the page holding it.
-        from dataclasses import replace
-
         from review.data.dataset_dims import source_planes
 
-        read = replace(read, acquisition=True, kept=source_planes(ctx)[0])
+        read = measured_read(read, source_planes(ctx)[0])
     return read
+
+
+def measured_read(read: ZRead, kept: tuple[int, ...] | None) -> ZRead:
+    """*read*, a plane or projection the run recorded, marked as the acquisition's own: every index the run records is an
+    acquisition index, so the decode door finds the page holding it (a file a converter cut holds only some planes), through
+    the member's own plane list, else *kept*, the dataset's kept planes (``dataset_z(record)["kept"]``). Plane 0 of the
+    acquisition is not page 0 of a cut file. The one place a measured read is made (§10.18 A22): the Review frame and the
+    Nanowells tiles both mark theirs here."""
+    return replace(read, acquisition=True, kept=kept)
+
+
+@dataclass(frozen=True)
+class FrameZ:
+    """What one field's frame rests on along Z, resolved once for a viewer (§10.18 A19)."""
+
+    #: The planes of the field's raw member (``0``: the dataset's ``in/`` holds none).
+    depth: int
+    #: The *page* of the member the run measured the field on (what the bar opens at), ``None`` for a projection run, a
+    #: dataset from before the work, and a plane the member does not hold (``dataset_dims.measured_page``).
+    measured_index: int | None
+    #: The field's quality record (``None`` when the run recorded none or no handling), for the chip.
+    record: dict | None
+    phase: bool
+    #: The acquisition's number of each of the *depth* pages and the acquired stack's plane count, for a member a converter
+    #: cut (``dataset_dims.source_numbering``); ``None`` when the member's own numbering is the acquisition's.
+    numbers: tuple[int, ...] | None
+    total: int | None
+
+
+def resolve_frame(ctx, *, well: str, fov, tp, chan_lower: str, depth: int, phase: bool | None = None) -> FrameZ:
+    """Resolve what the field's Z handling comes to for a viewer whose member holds *depth* pages: the field's record, the
+    page the run measured, and the numbering of a cut member. Every viewer that steps a bar through a field's planes
+    (Segmentation, smFISH, the Playground) asks this and nothing else, so a plane the member does not hold is a ``None``
+    page in all of them. *phase* is whether the shown channel is the phase channel (``None``: asked of *chan_lower*).
+
+    Raises ``ValueError`` / ``NotImplementedError`` for a ``z`` block the decode door refuses
+    (``review.domain.z_view.resolve``)."""
+    from review.data.dataset_dims import measured_page, source_numbering
+
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    z_block = info.get("z") or {"handling": None}
+    handling = z_block.get("handling")
+    if phase is None:
+        phase = chan_lower == phase_channel(info)
+    record = field_record(ctx, well, fov, tp) if handling else None
+    measured = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=phase, well=well)
+    index = measured.plane_index if handling and measured is not None and measured.kind == "plane" else None
+    numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
+    return FrameZ(depth, measured_page(index, depth, numbers), record, phase, numbers, total)
 
 
 def _frame_key(well: str, token: str, tp) -> tuple:

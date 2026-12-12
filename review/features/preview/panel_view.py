@@ -20,7 +20,7 @@ from review.core.inspector_panels import refresh as _refresh_panel_button
 import weakref
 
 import shiboken6
-from review.core.z_bar_view import ZBar, add_phone_show
+from review.core.z_bar_view import build_bar
 from review.core.ui_helpers import (
     add_menu_action, btn_secondary,
     make_action_menu_button,
@@ -418,16 +418,11 @@ def build_review_image_panel(ctx, parent: QWidget) -> None:
     # The Z bar: its own row directly under the image, above the tool row (the tool row is an OverflowRow, which would move a
     # stretching slider into its ⋯ menu). Hidden until a refresh finds the dataset holds stacks, so a dataset of 2-D images
     # looks as it always did. What the image shows against what the run measured is the chip over its top-left corner.
-    z_bar = reg.register("_review_image_z_bar", ZBar(ctx, inner))
-    z_bar.setContentsMargins(theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)
-    z_bar.hide()
-    z_bar.install_keys(inner)
-    il.addWidget(z_bar)
+    z_bar = build_bar(ctx, "_review_image_z_bar", inner, layout=il, band=ctrl, phone_key="_review_image_phone_show")
     il.addWidget(tools_row)
     z_chip = reg.register("_review_image_z_chip", StatusChip("", canvas.viewport()))
     z_chip.setAttribute(Qt.WA_TransparentForMouseEvents)
     z_chip.hide()
-    add_phone_show(ctx, ctrl, z_bar, key="_review_image_phone_show")
 
     # What follows the shared Z view: Stage (forced to Raw while it is a plane or a projection), the chip, the tools and the
     # ON-threshold stepper, and the image itself, through the renderer. The listener holds the page's label weakly.

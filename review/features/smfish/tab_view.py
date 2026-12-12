@@ -788,7 +788,7 @@ def _smfish_z_of_field(ctx, well: str, tp_raw: str, fov_raw: str):
         zbar_view.sync_z_bar(ctx, stacks=False, depth=0, measured_index=None, no_input_reason=NEEDS_IN_FOLDER)
         return view, None
     zbar_view.sync_z_bar(ctx, stacks=z.stacks, depth=z.depth, measured_index=z.measured_index,
-                         no_input_reason=NEEDS_IN_FOLDER)
+                         no_input_reason=NEEDS_IN_FOLDER, numbers=z.numbers, total=z.total)
     return view, z
 
 

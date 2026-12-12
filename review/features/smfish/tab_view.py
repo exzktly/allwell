@@ -40,11 +40,16 @@ from ui import theme
 from review.features.smfish import controls
 from review.features.smfish.controls import selected as _selected
 from review.data.image_resolver import resolve_ref_by_fov_tp
+from review.domain.z_view import chip_text, is_look_only, ragged_text
+from review.features.smfish import zbar_view
 from review.features.smfish.controller import (
     SmfishImgRef as _ImgRef,  # noqa: F401 - re-exported for callers
     make_classifier,
     read_image_arrays,
+    read_input_view,
+    read_labels,
     scan_well_zip,
+    z_field,
 )
 from review.features.smfish.worker import apply_global_threshold_async
 from review.data.smfish_frames import fov_tp_extractor
@@ -210,7 +215,7 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
         "smfish.lut_min": _smfish_redraw,
         "smfish.lut_max": _smfish_redraw,
         "smfish.show_overlays": _smfish_redraw,
-        "smfish.apply": _smfish_apply_to_all,
+        "smfish.apply": _smfish_apply_pressed,
         "smfish.refresh": _smfish_redraw,
     })
     render_band(ctrl, controls.placed("channel", "fov", "timepoint", "threshold"), binder, registry=reg)
@@ -242,7 +247,7 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
 
     # On the page's Display page, not the band (the user's decision, #1375, kept in UX review U14): it opens a view of
     # the frame on screen and changes no analysis, so it sits with the LUT range and overlays it is read beside.
-    cdf_btn = buttons.default("This frame CDF", display_panel)
+    cdf_btn = reg.register("_smfish_cdf_btn", buttons.default("This frame CDF", display_panel))
     cdf_btn.clicked.connect(lambda _=False: _smfish_open_cdf_popup(ctx))
     display_lay.addWidget(cdf_btn)
     ctrl.add_action(display_btn)
@@ -283,6 +288,9 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     plot_host_l.setSpacing(0)
     plot_host_l.addWidget(canvas_img, 1)
     plot_host_l.addWidget(toolbar)
+    # Under the image and its toolbar: which plane of the channel's input the page shows (hidden for a dataset of 2-D images).
+    zbar_view.build_z_bar(ctx, ctrl, plot_host_l, parent)
+    ctx.state.image_view.add_z_view_listener(_z_view_listener(ctx, plot_host))
 
     # This tab used to paint its warnings as matplotlib text on the axes — bare
     # muted strings, no glyph and no hint, so they read as a different kind of
@@ -326,6 +334,23 @@ def build_smfish_tab(ctx, parent: QWidget) -> None:
     _smfish_refresh_controls(ctx)
 
 
+def _z_view_listener(ctx, host: QWidget):
+    """The shared Z view changed (a step on this bar, or another viewer's): reload the frame when the page is on screen. A
+    page that is not shown reloads when it is next opened (``smfish_sync_from_app``). Holds the page's widget weakly."""
+    import weakref
+
+    import shiboken6
+
+    ref = weakref.ref(host)
+
+    def _changed(_view) -> None:
+        shown = ref()
+        if shown is not None and shiboken6.isValid(shown) and shown.isVisible():
+            _smfish_load_selected_images(ctx, refit=False)
+
+    return _changed
+
+
 # ── public API ────────────────────────────────────────────────────────────
 
 
@@ -337,6 +362,8 @@ def smfish_sync_from_app(ctx) -> None:
     """
     if ctx.runtime.smfish.channel_cb is None:
         return  # tab not built yet
+
+    ctx.runtime.smfish.frame_cache = None     # the input members found for the last dataset mean nothing for this one
 
     out_dir = ctx.state.dataset.data_dir or ctx.runtime.smfish.out_dir
     if out_dir is None:
@@ -544,8 +571,10 @@ def _smfish_update_cdf_plot(ctx) -> None:
     if ctx.runtime.smfish.cdf_fig is not None:
         ctx.runtime.smfish.cdf_fig.patch.set_facecolor(bg_panel)
 
+    if ctx.state.smfish.looking_at_input:
+        log_img = None
     if log_img is None or labels is None:
-        ax.text(0.5, 0.5, "No smFISH image loaded.", transform=ax.transAxes,
+        ax.text(0.5, 0.5, controls.SPOTS_OFF if ctx.state.smfish.looking_at_input else "No smFISH image loaded.", transform=ax.transAxes,
                 ha="center", va="center", color=txt_mut, fontsize=theme.PlotType.emph)
         if ctx.runtime.smfish.cdf_canvas is not None:
             ctx.runtime.smfish.cdf_canvas.draw_idle()
@@ -698,7 +727,10 @@ def _smfish_refresh_fov_tp_values(ctx) -> None:
     _smfish_load_selected_images(ctx)
 
 
-def _smfish_load_selected_images(ctx) -> None:
+def _smfish_load_selected_images(ctx, *, refit: bool = True) -> None:
+    """Load the frame the band selects and draw it. *refit* is whether the view is fitted to the image: a step of the Z bar
+    passes ``False`` so the plane changes under the zoom and pan the user set (a first draw is always fitted)."""
+    refit = refit or ctx.runtime.smfish.current_log_img is None
     smfish, mask = _smfish_scan_selected_zip(ctx)
     fov_raw = _selected(ctx, "fov").strip()
     tp_raw = _selected(ctx, "timepoint").strip()
@@ -723,6 +755,13 @@ def _smfish_load_selected_images(ctx) -> None:
             ctx, "No smFISH/mask pair found for the current well / FOV / timepoint."
         )
         return
+    well = _smfish_selected_well_token(ctx) or "N/A"
+    view, z = _smfish_z_of_field(ctx, well, tp_raw, fov_raw)
+    looking = z is not None and z.stacks and is_look_only(view)
+    _smfish_set_looking_at_input(ctx, looking)
+    if looking:
+        _smfish_load_input_view(ctx, mk_ref, well, fov_raw, tp_raw, view, z, refit)
+        return
     result = read_image_arrays(sm_ref, mk_ref)
     if result is None:
         _smfish_set_status(ctx, "")
@@ -730,9 +769,93 @@ def _smfish_load_selected_images(ctx) -> None:
         return
     (ctx.runtime.smfish.current_log_img, ctx.runtime.smfish.current_labels,
      ctx.runtime.smfish.current_sorted_vals) = result
-    well = _smfish_selected_well_token(ctx) or "N/A"
-    _smfish_set_status(ctx, f"Loaded {well}, field {fov_raw}, {timepoint_label(tp_raw)}.")
-    ctx.state.smfish.fit_on_next_redraw = True
+    _smfish_set_status(ctx, _smfish_loaded_text(ctx, well, fov_raw, tp_raw, view, z))
+    ctx.state.smfish.fit_on_next_redraw = refit
+    _smfish_redraw(ctx)
+
+
+def _smfish_z_of_field(ctx, well: str, tp_raw: str, fov_raw: str):
+    """``(view, z)``: the shared Z view and what the shown field's Z handling comes to (``None`` when the ``z`` block cannot
+    be read, in which case the page draws the measured image as before). The bar is put in the state the field allows."""
+    from review.core.z_bar_view import NEEDS_IN_FOLDER
+
+    view = ctx.state.image_view.z_view
+    try:
+        z = z_field(ctx, well, _selected(ctx, "channel").strip().lower(), tp_raw, fov_raw)
+    except (ValueError, NotImplementedError) as exc:
+        logger.info("smFISH: the Z block cannot be read for well %s, so the measured image is shown: %s", well, exc)
+        zbar_view.sync_z_bar(ctx, stacks=False, depth=0, measured_index=None, no_input_reason=NEEDS_IN_FOLDER)
+        return view, None
+    zbar_view.sync_z_bar(ctx, stacks=z.stacks, depth=z.depth, measured_index=z.measured_index,
+                         no_input_reason=NEEDS_IN_FOLDER)
+    return view, z
+
+
+def _smfish_loaded_text(ctx, well: str, fov_raw: str, tp_raw: str, view, z) -> str:
+    """The status line: which frame is loaded and, for a dataset of stacks, the chip's sentence (what is shown against what
+    the run measured)."""
+    text = f"Loaded {well}, field {fov_raw}, {timepoint_label(tp_raw)}."
+    if z is None or not z.stacks:
+        return text
+    z_block = (ctx.state.dataset.pipeline_info or {}).get("z")
+    try:
+        chip = chip_text(view, z_block=z_block, field_record=z.record, stage=None, well=well)
+    except (ValueError, NotImplementedError) as exc:
+        logger.warning("smFISH: Z chip not drawn: %s", exc)
+        chip = ""
+    return f"{text} {chip}" if chip else text
+
+
+def _smfish_set_looking_at_input(ctx, looking: bool) -> None:
+    """The page shows the input image (or the measured one again): the spot tools say so and are greyed, or come back."""
+    ctx.state.smfish.looking_at_input = bool(looking)
+    _smfish_refresh_controls(ctx)
+    cdf = ctx.widgets.get_or_none("_smfish_cdf_btn")
+    if cdf is not None:
+        cdf.setEnabled(not looking)
+        cdf.setToolTip(controls.SPOTS_OFF if looking else "")
+
+
+def _smfish_load_input_view(ctx, mk_ref, well: str, fov_raw: str, tp_raw: str, view, z, refit: bool) -> None:
+    """Draw the smFISH channel's raw input at *view*, with the mask's outlines dashed. The run's spot counts belong to the
+    measured LoG image, so nothing is counted here (the tools are greyed with the reason). A frame that cannot be read at
+    the view says why in the image's place and never shows another plane."""
+    from review.core.z_bar_view import NEEDS_IN_FOLDER
+    from pipeline.zstack import plane_number
+
+    channel = _selected(ctx, "channel").strip().lower()
+    notes: dict = {}
+    sm = ctx.runtime.smfish
+    sm.current_log_img = sm.current_labels = sm.current_sorted_vals = None
+    if z.depth == 0:
+        reason = NEEDS_IN_FOLDER
+    elif view.kind == "plane" and view.plane_index >= z.depth:
+        reason = ragged_text(plane_number(view.plane_index), channel.upper(), z.depth)
+    else:
+        reason = ""
+    image = labels = None
+    if not reason:
+        try:
+            image = read_input_view(ctx, well, channel, tp_raw, fov_raw, view, notes=notes)
+        except (ValueError, NotImplementedError) as exc:
+            reason = str(exc)
+        else:
+            labels = read_labels(mk_ref)
+            if image is None:
+                reason = next(iter(notes.values()), "Failed to load the selected image data.")
+            elif labels is None:
+                reason = "Failed to load the selected image data."
+            elif image.shape != labels.shape:
+                reason = (f"The input image is {image.shape} but the mask is {labels.shape}, so the outlines "
+                          "cannot be drawn on it.")
+    if reason:
+        _smfish_set_status(ctx, "")
+        _smfish_paint_empty(ctx, reason)
+        return
+    sm.current_log_img, sm.current_labels = image, labels
+    sm.current_sorted_vals = np.array([], dtype=np.float32)
+    _smfish_set_status(ctx, _smfish_loaded_text(ctx, well, fov_raw, tp_raw, view, z))
+    ctx.state.smfish.fit_on_next_redraw = refit
     _smfish_redraw(ctx)
 
 
@@ -778,8 +901,9 @@ def _smfish_redraw(ctx) -> None:
         lut_max = float(lut_max_txt) if lut_max_txt else None
     except ValueError:
         lut_max = None
-    spot_mask = (log_img > thr) & (labels > 0)
-    ys, xs = np.where(spot_mask)
+    looking = ctx.state.smfish.looking_at_input
+    # The input image has no spots: the threshold is the measured LoG image's, so nothing is counted against it.
+    ys, xs = (np.array([], dtype=int), np.array([], dtype=int)) if looking else np.where((log_img > thr) & (labels > 0))
 
     ctx.runtime.smfish.ax_img.clear()
     ctx.runtime.smfish.ax_img.imshow(log_img, cmap="gray", vmin=lut_min, vmax=lut_max)
@@ -789,7 +913,13 @@ def _smfish_redraw(ctx) -> None:
     # doesn't pay the cost.
     from skimage.segmentation import find_boundaries
     bnd = find_boundaries(labels, mode="outer")
-    if ctx.state.smfish.show_overlays:
+    if looking:
+        # Look-only (§6.4 rule 3): the outlines belong to the measured image, so they are drawn dashed (a pattern, not a
+        # colour) whatever the overlay switch says, and no spot is drawn.
+        ctx.runtime.smfish.ax_img.contour(
+            bnd.astype(np.uint8), levels=[0.5], colors="red", linewidths=0.5, linestyles="dashed"
+        )
+    elif ctx.state.smfish.show_overlays:
         ctx.runtime.smfish.ax_img.contour(
             bnd.astype(np.uint8), levels=[0.5], colors="red", linewidths=0.5
         )
@@ -798,7 +928,8 @@ def _smfish_redraw(ctx) -> None:
                 xs, ys, s=20, facecolors="none", edgecolors="cyan", linewidths=0.6
             )
     ctx.runtime.smfish.ax_img.set_title(
-        f"Spots above threshold: {int(xs.size)}", color=txt_pri, fontsize=theme.PlotType.emph
+        controls.SPOTS_OFF if looking else f"Spots above threshold: {int(xs.size)}",
+        color=txt_pri, fontsize=theme.PlotType.emph,
     )
     ctx.runtime.smfish.ax_img.set_xticks([])
     ctx.runtime.smfish.ax_img.set_yticks([])
@@ -854,6 +985,9 @@ def _smfish_on_img_hover(ctx, event) -> None:
 
 
 def _smfish_on_img_scroll(ctx, event) -> None:
+    if zbar_view.shift_held(event):
+        zbar_view.scrub_from_scroll(ctx, event)     # Shift + wheel steps a plane a notch; the plain wheel zooms
+        return
     if event.inaxes != ctx.runtime.smfish.ax_img or event.xdata is None or event.ydata is None:
         return
     scale = 1 / 1.2 if event.button == "up" else 1.2
@@ -896,6 +1030,15 @@ def _smfish_on_img_drag(ctx, event) -> None:
     ctx.runtime.smfish.ax_img.set_xlim(xlim0[0] - dx, xlim0[1] - dx)
     ctx.runtime.smfish.ax_img.set_ylim(ylim0[0] - dy, ylim0[1] - dy)
     ctx.runtime.smfish.canvas_img.draw_idle()
+
+
+def _smfish_apply_pressed(ctx) -> None:
+    """The band's *Apply global threshold*: counts belong to the measured image, so it does nothing while the page shows the
+    input (the button is greyed with the reason; this is for a press that reached it anyway)."""
+    if ctx.state.smfish.looking_at_input:
+        _smfish_set_status(ctx, controls.SPOTS_OFF)
+        return
+    _smfish_apply_to_all(ctx)
 
 
 def _smfish_apply_to_all(ctx) -> None:

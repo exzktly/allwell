@@ -333,11 +333,12 @@ def _read_requested(stack, z: ZRead | None):
     if stack.depth == 1 or z is None:
         return stack.plane(0)
     try:
+        page = _page_finder(stack, z)
         if z.kind == "plane":
-            return stack.plane(z.plane_index)
+            return stack.plane(page(z.plane_index))
         if z.planes is None:
             return reduce_stack(stack, ZSpec(z.kind))
-        return _reduce_planes(stack, z.kind, z.planes)
+        return _reduce_planes(stack, z.kind, [page(i) for i in z.planes])
     except MissingCodecError:
         # An install problem, not an unmeetable Z read: it reaches open_imgref_as_array's handler, which logs
         # the sentence once and, because a Z read was asked, raises it on so frame_load records the frame in
@@ -345,6 +346,27 @@ def _read_requested(stack, z: ZRead | None):
         raise
     except (IndexError, ValueError) as exc:
         raise ZReadError(f"{exc} (read: {z})") from exc
+
+
+def _page_finder(stack, z: ZRead):
+    """The function that turns an index of ``z`` into a page of *stack*: the identity for a page the user picked, and for an
+    index the run recorded (``z.acquisition``) the page holding that acquisition plane, found through the member's own
+    ``plane_indices`` and failing that the dataset's kept list when it fits the member."""
+    if not z.acquisition:
+        return lambda i: i
+    held = stack.plane_indices
+    if held is None and z.kept is not None and len(z.kept) == stack.depth:
+        held = list(z.kept)
+    if held is None:
+        return lambda i: i
+    return lambda i: _held_page(held, i)
+
+
+def _held_page(held, index: int) -> int:
+    if index not in held:
+        raise ValueError(f"Plane {index + 1} is not held by this file (it holds planes "
+                         f"{', '.join(str(h + 1) for h in held)}).")
+    return list(held).index(index)
 
 
 def _reduce_planes(stack, kind: str, planes) -> np.ndarray:

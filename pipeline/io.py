@@ -209,7 +209,9 @@ class PlaneRequestError(ValueError):
 class ReducedFrame:
     """One input frame after the run's Z handling: the image, and what is only knowable while the planes are still apart.
 
-    ``plane_index`` is the plane the frame *is* (0-based) when the handling names one (``plane``, ``best_focus``, or a
+    ``plane_index`` is the plane the frame *is* (0-based, its **acquisition** index, which on a member that kept only some
+    planes is not its page; ``kept`` is the acquisition index of each page of the member, ``None`` when it holds every
+    plane) when the handling names one (``plane``, ``best_focus``, or a
     phase channel's own best plane) and ``None`` for a projection or when no handling is asked; ``planes_total`` is
     the member's depth (1 for a 2-D member); ``sat_frac_planes`` is the largest per-plane fraction of pixels at the
     sensor ceiling over the planes considered, or ``None`` when no handling is asked or the type has no ceiling.
@@ -220,6 +222,7 @@ class ReducedFrame:
     sat_frac_planes: float | None
     plane_index: int | None
     planes_total: int
+    kept: tuple[int, ...] | None = None
 
 
 def _ceiling_of(dtype) -> float | None:
@@ -246,7 +249,7 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
 
     * ``phase=True`` (a phase or brightfield channel) takes its own best-focus plane under ``max``, ``mean`` and
       ``best_focus`` (a projection of brightfield is not an image anyone reads), and the named plane under ``plane``.
-    * ``focus_index`` is the plane chosen on the segmentation channel, which every other channel follows under
+    * ``focus_index`` is the plane (acquisition index) chosen on the segmentation channel, which every other channel follows under
       ``best_focus``; when none is given the plane is chosen on this stack.
     * ``blank=True`` is an empty-well frame: it has no nuclei to be sharp on, so under ``best_focus`` it takes the
       middle of the considered planes (the upper middle when their number is even) instead of a sharpest one.
@@ -271,19 +274,27 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
                                 0 if handling == "plane" else None, 1)
         depth = st.depth
         try:
+            own = st.plane_indices
+        except ValueError as exc:
+            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+        # The member's own record of the acquisition planes its pages hold is the one that describes it.
+        spec = z_spec if own is None else z_spec.with_kept(own)
+        held = spec.held(depth)
+        try:
             if depth == 1:
                 if handling == "plane":
-                    z_spec.planes(1)
-                planes = [0]
+                    spec.planes(1)
+                planes = [held[0]]
             else:
-                planes = z_spec.planes(depth)
+                planes = spec.planes(depth)
         except ValueError as exc:
             raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
         if not planes:
             raise PlaneRequestError(f"{Path(str(label)).name}: no planes are left to measure.")
+        pages = [0] if depth == 1 else [held.index(i) for i in planes]
         ceiling = None
         sat: float | None = None
-        for i in planes:
+        for i in pages:
             plane = st.plane(i)
             if ceiling is None:
                 ceiling = _ceiling_of(plane.dtype)
@@ -291,20 +302,20 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
             if frac is not None:
                 sat = frac if sat is None else max(sat, frac)
         chosen: int | None = None
-        spec = z_spec
         if depth > 1 and handling in ("max", "mean", "best_focus") and (phase or handling == "best_focus"):
             if phase or focus_index is None:
-                chosen = planes[len(planes) // 2] if blank and not phase else best_focus_index(st, planes)
+                chosen = planes[len(planes) // 2] if blank and not phase else held[best_focus_index(st, pages)]
             else:
                 chosen = focus_index
-            spec = replace(z_spec, handling="best_focus")
+            spec = replace(spec, handling="best_focus")
         elif handling == "plane":
-            chosen = z_spec.plane_index if depth > 1 else 0
+            chosen = z_spec.plane_index if depth > 1 else held[0]
         try:
             image = reduce_stack(st, spec, focus_index=chosen)
         except ValueError as exc:
             raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
-    return ReducedFrame(np.asarray(image).astype(np.float32), ceiling, sat, chosen, depth)
+    return ReducedFrame(np.asarray(image).astype(np.float32), ceiling, sat, chosen, depth,
+                        spec.kept if spec.kept is not None and len(spec.kept) == depth else None)
 
 
 def default_scratch_base() -> Path | None:

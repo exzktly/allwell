@@ -463,3 +463,62 @@ def test_the_record_merges_into_pipeline_info_without_losing_it(tmp_path):
     out = json.loads(info.read_text())
     assert out["schema"] == "a:b:c" and out["fluor_tokens"] == ["GFP"]
     assert out["run_report"]["incomplete_wells"] == ["C02"]
+
+
+def _announcements(tmp_path, wells: dict) -> list[str]:
+    """What Review's load announces for a written sidecar: the real loader's dict, then the real announcement."""
+    pytest.importorskip("PySide6")
+    from types import SimpleNamespace
+
+    from pipeline.run_report import block_of
+    from review.core import load_controller as lc
+    from review.domain.viewer_state import read_pipeline_info
+
+    (tmp_path / "pipeline_info.json").write_text(json.dumps({
+        "schema": "{well}_{channel}", "separator": "_", "tp_index": 1, "run_report": block_of(wells)}))
+    said: list[str] = []
+    ctx = SimpleNamespace(
+        state=SimpleNamespace(dataset=SimpleNamespace(
+            well_paths={w: Path(f"{w}.csv") for w in wells},
+            pipeline_info=read_pipeline_info(tmp_path)[3])),
+        notify=SimpleNamespace(set_status=lambda m: said.append("status: " + m),
+                               toast=lambda m, **k: said.append(m)))
+    lc._report_incomplete_wells(ctx)
+    return said
+
+
+def test_unaddressed_nanowell_timepoints_are_not_announced_as_failed_groups(tmp_path):
+    """A sealed nanowell well (reached 5 of 5 timepoints, 3 with an ``ok`` verdict) says so in its own line."""
+    said = _announcements(tmp_path, {
+        "C02": {"groups_total": 5, "groups_covered": 3, "groups_reached": 5},
+    })
+    assert "2 timepoint(s) not addressed — see QC Triage" in said
+    assert not any("incomplete" in m or "FOV-group" in m for m in said), said
+
+
+def test_failed_groups_keep_their_warning_and_both_are_said_when_both_apply(tmp_path):
+    failed = "1 well(s) are incomplete (D03) — 3 FOV-group(s) missing from their results"
+    addressed = "2 timepoint(s) not addressed — see QC Triage"
+    said = _announcements(tmp_path, {
+        "C02": {"groups_total": 5, "groups_covered": 3, "groups_reached": 5},
+        "D03": {"groups_total": 4, "groups_covered": 1},
+    })
+    toasts = [m for m in said if not m.startswith("status: ")]
+    assert len(toasts) == 1, f"toasts are not stacked, so both lines go in one: {toasts}"
+    assert failed in toasts[0] and addressed in toasts[0]
+    only_failed = _announcements(tmp_path, {"D03": {"groups_total": 4, "groups_covered": 1}})
+    assert failed in only_failed
+    assert not any("not addressed" in m for m in only_failed)
+
+
+def test_a_nanowell_well_is_split_into_groups_not_reached_and_timepoints_not_addressed(tmp_path):
+    """total 5, reached 3, covered 2: two groups never reached, one reached and not addressed."""
+    said = _announcements(tmp_path, {"C02": {"groups_total": 5, "groups_covered": 2, "groups_reached": 3}})
+    toast = next(m for m in said if not m.startswith("status: "))
+    assert "1 well(s) are incomplete (C02) — 2 FOV-group(s) missing from their results" in toast
+    assert "1 timepoint(s) not addressed — see QC Triage" in toast
+
+
+def test_a_well_with_nothing_missing_is_not_listed_as_incomplete(tmp_path):
+    said = _announcements(tmp_path, {"C02": {"groups_total": 5, "groups_covered": 3, "groups_reached": 5}})
+    assert not any("incomplete" in m for m in said), said

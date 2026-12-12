@@ -1289,7 +1289,7 @@ on:
 - **Measure on.** **Max projection** (the default: each pixel is its brightest value through the stack), **Mean
   projection**, **Best-focus plane** (for each field and timepoint, the sharpest plane of the segmentation channel, so
   fields and frames may sit at different depths) or **One plane**. For a fluorescence channel the sharpest plane is the one whose cell outlines show the most structure at nucleus scale after the plane's overall brightness is divided out, so a dim, nearly empty plane is not chosen just because it is noisy (it assumes nuclei at least about 10 pixels across, which a 10x objective on a 6.25 micrometre camera pixel gives for any nucleus of 10 micrometres or more); a phase or label-free channel is scored the same way, but that has not been tested on real phase-contrast images (no public phase-contrast Z stack with a known focus plane was found), so check the plane it chose on your own data.
-- **Plane.** Only for **One plane**: the plane to measure on, counted from 1 (the box says `1 to 11`). A plane outside the
+- **Plane.** Only for **One plane**: the plane to measure on, counted from 1 as the acquisition counted (the box says `1 to 11`, or `3 to 9 of 11` on a dataset that kept only those planes). A plane outside the
   stack is refused before the run starts.
 - **Planes.** The first and last plane to consider, counted from 1, and by default the whole stack. Hidden for **One
   plane**.
@@ -1304,7 +1304,7 @@ separately are not offered yet.
 When the card is folded its title carries what it holds (`Max projection · 11 planes`, `One plane · 6 of 11`,
 `Best-focus plane · planes 3 to 9`). **Copy from a run**, a preset and a queued job's **Edit** restore the card from what
 they recorded: a plane beyond the stack is put on its last plane and the card says so (`Plane 14 is not in this stack
-(11 planes). Using 11.`; a range beyond the stack, a recorded value that cannot be read and a handling the card does not offer yet are said the same way). A dataset whose import kept only some of the acquired planes says that plane numbers count the planes it kept. If the input holds no stacks, or was projected when it was converted, a restored setting is shown
+(11 planes). Using 11.`; a range beyond the stack, a recorded value that cannot be read and a handling the card does not offer yet are said the same way). A dataset a converter or Subset cut to only some of the acquired planes numbers them as the acquisition did: one keeping planes 3 to 9 of 11 offers 3 to 9 (the *Plane* box reads `3 to 9 of 11`), refuses a plane it does not hold with the reason (`Plane 2 was not kept in this dataset. It holds planes 3 to 9 of 11.`), and says under the card which planes it kept. When its timepoints keep different planes no plane number means one plane, so choosing a plane, narrowing the range or setting a stride is refused and a projection over every plane still runs. If the input holds no stacks, or was projected when it was converted, a restored setting is shown
 with every row greyed and the reason (`This input has no Z stacks.` / `This dataset was projected when it was converted.`),
 and the run does not carry it. In a nanowell run **Measure on** applies to the cells and the fluorescence; the wells themselves are always located on each tile's sharpest phase plane (see *Nanowell arrays*). Home's *Run parameters* card has a **Measured on** row with what the run used.
 
@@ -1325,8 +1325,12 @@ to have been measured on plane 1 when the input holds stacks. What happens to ea
 - **Thresholds you set and drawn gates** are kept. Home's notice (`Z setting changed.`, button **Check them**, which
   opens Cell Gating) says they were set when the output was measured on the earlier setting, until you save them again.
 - **The focus cut** you set in the QC view is dropped when Review next opens the dataset (including a cut saved by an earlier version), so
-  the default applies, and Home's notice says so for that session, with a button to the QC controls on Cell Gating. Review opens the dataset again when you open it or press Reload; a run that finishes into a
-  dataset Review already has open does not reload it by itself.
+  the default applies, and Home's notice says so for that session, with a button to the QC controls on Cell Gating. Review opens the dataset again when you open it or press Reload; a run that fails or is suspended
+  does not reload a dataset Review already has open.
+- **An edit made after a run rewrote the thresholds under an open Review** is refused. When a run that was not handed to
+  Review (it failed, was suspended, or the dataset was not reloaded) has changed the saved cell gating, the next Cell
+  Gating edit is not saved: Review shows the saved values instead and the status line says "This dataset's cell gating
+  changed on disk after it was opened here", so make the edit again if you still want it (or press Reload).
 - **Colour ranges** saved with heat-map layouts are display settings, and nothing is said about them.
 
 **A folder that mixes wells measured by an earlier version with wells you have run again.** An earlier version of All-Well
@@ -1335,6 +1339,13 @@ dataset can hold wells measured two ways. Home's notice then reads, for example,
 earlier version; the rest on max projection. To re-measure them, run again with Redo it.` **Show wells** selects exactly those
 wells on the plate. An image from one of them is labelled `Plane 1 of 11 · measured by an earlier version`. To measure them on the
 same setting as the rest, run again with *If a well already has output* set to *Redo it*.
+
+**Where a plot says what it was measured on.** For a dataset measured from Z-stacks, the Plotting band shows one line under its
+controls on every plot page, for example `Measured on: max projection (11 planes)`, `Measured on: best-focus plane of each field (11
+planes)` or `Measured on: plane 6 of 11`, the same handling Home's Pipeline info lists under *Measured on*. The note saved with a plot
+(Saved Plots, and Batch Export's records) carries the same line, so a plot you restore later still says what it was measured on when you
+saved it, and so does the `#` header of an exported per-cell CSV (`# Measured on: …`). A run over part of the stack names its planes, for example
+`planes 3, 4, 5 of 11`. Nothing is written on the figure itself, so an exported image is unchanged. A dataset without stacks shows no line.
 
 These rules hold for a run on a remote computer too: when its results are fetched, your thresholds, drawn gates and the
 earlier setting are kept, and only automatic values measured on another setting are replaced by the host's estimates.
@@ -6070,6 +6081,12 @@ average intensity of the ON cells and there are none to average.
   exhaust a full internal one. Free space (or point the Analyze tab's **Scratch
   disk** field at the roomy volume) and re-run with **incremental**, which
   reprocesses only the missing groups and merges them in.
+- **"N timepoint(s) not addressed — see QC Triage" at load** — a nanowell well with timepoints the run
+  reached but did not address (no lattice found, or no address under these settings); a nanowell well also
+  missing timepoints the run never reached is counted in the "incomplete" message for those only. Nothing
+  failed and running the well again alone will not change it; **QC Triage** lists the timepoints and why. This is
+  said on its own line, apart from the "incomplete" message above, which stays for FOV-groups that failed; a
+  dataset with both gets both, in one notice.
 - **"No space left on device" when there is clearly space free** — the yardstick
   is misleading rather than the disk. Your `in/` archives are compressed, and
   nothing else in a run is: while a well is being processed its staging holds
@@ -9358,6 +9375,14 @@ exact correction and segmentation code).
   sample, so the `empty_well` and `basic` correction modes cannot run on one —
   the status line says which correction was skipped rather than showing you an
   uncorrected frame labelled as corrected.
+- **A stack** — on a dataset whose run measured a Z stack, the Playground
+  shows and tunes on the image the run measured: the plane a *Best focus* run
+  chose for that field, or the projection a *Max* or *Mean* run made, never page
+  0. A *Whole volume* run, or a best-focus field the run recorded no plane for,
+  says so where the image would be. A loose multi-plane TIFF opened with **Open
+  image…** has no run to say which plane was measured, so it is opened as its
+  **max projection**, and the status line names it ("`name.tif`: max projection
+  of 11 planes"). A single-page file is read exactly as before.
 - **Correct up to** — the first control in the Correction section, and the one
   that decides what everything below it does: **Raw** shows the unprocessed
   frame and runs no correction at all, **Flat-field only** applies the
@@ -9508,6 +9533,16 @@ Operates on **one well at a time** (spot detection is per-frame).
   slider beneath them, which spans the frame on screen. On the right: **Apply Global
   Threshold** to push one threshold across the whole dataset, **Refresh**,
   **Hide Overlays**, and **This frame CDF**.
+- **A dataset of Z stacks.** Spots are counted on the **measured** image: the
+  run's LoG-filtered output, which exists only as the run measured it (one
+  plane, or one projection, per field). A **Show** choice and a plane scrubber
+  under the image (keys `,` and `.`, Shift + wheel; the plain wheel still
+  zooms) offer the channel's raw *input* at another plane or as a projection
+  instead. That image has no spots to draw, so the outlines are drawn dashed,
+  **Threshold**, **Show overlays**, **This frame CDF** and **Apply Global
+  Threshold** are greyed with "Switch Show to As measured to count spots.", and
+  the status line says what is shown against what the run measured. A dataset
+  of 2-D images has no bar.
 - **Apply to All progress** — the run counts spots in every well, then writes
   the counts into the per-well CSVs. Both passes drive the progress bar in the
   status row at the bottom of the window — the same bar a dataset load uses —

@@ -25,7 +25,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from pipeline.zstack import plane_number
+from pipeline.zstack import page_count, plane_number
+from util.acquisition_record import dataset_z, read_record
 from util.aw_safe import swallow
 from util.csv_gz import csv_stem, glob_csvs
 from util.dir_scan import zip_files_in
@@ -645,6 +646,76 @@ def z_measurement_description(info: dict, *, planes: str = "") -> str:
 
 #: How many page-0 wells a description names before it says "and N more".
 PAGE0_WELLS_NAMED = 8
+
+
+def planes_phrase(count: int) -> str:
+    """``11 Z-planes``, ``1 Z-plane``: the one wording for a depth, shared by every tool that states one."""
+    return f"{count} Z-plane" + ("" if count == 1 else "s")
+
+
+def _first_member_depth(in_dir: Path) -> int | None:
+    """The plane count of the first image in *in_dir* (an archive's member, or a loose file), from its header only.
+
+    ``None`` when there is no image, or it is not a stack file this module can count (a colour image).
+    """
+    with swallow(f"read a plane count from the images in {in_dir}"):
+        for zip_path in zip_files_in(in_dir):
+            with zipfile.ZipFile(zip_path, "r") as zf:
+                for name in zf.namelist():
+                    if is_run_input_member(name):
+                        with zf.open(name) as member:
+                            return page_count(member)
+        folders = [in_dir, *sorted(e for e in in_dir.iterdir() if e.is_dir())]
+        for folder in folders:
+            for path in sorted(folder.iterdir()):
+                if path.is_file() and is_run_input_member(path.name):
+                    return page_count(path)
+    return None
+
+
+def dataset_depth(ds: DatasetPaths, *, read_images: bool = True) -> tuple[int | None, bool]:
+    """How many Z-planes a dataset holds, and whether that was read from its images: ``(depth, from_images)``.
+
+    Depth is what the dataset *holds*: the kept planes' count for a dataset a Subset cut, otherwise the acquired
+    depth its acquisition record states (``dataset_z``). A dataset with no record, or whose timepoints state
+    different depths, is read from the first image's header when *read_images* (one header, no pixel decoded);
+    ``(None, False)`` when that is declined or finds nothing. ``None`` is unknown, never a depth of its own.
+    """
+    with swallow(f"read {ds.root}'s acquisition record for its depth"):
+        z = dataset_z(read_record(ds.root))
+        kept = z["z_plane_indices_kept"]
+        depth = len(kept) if kept else z["z_planes"]
+        if depth is not None:
+            return int(depth), False
+    if read_images:
+        depth = _first_member_depth(ds.in_dir)
+        if depth is not None:
+            return depth, True
+    return None, False
+
+
+def z_summary(ds: DatasetPaths, info: dict, *, read_images: bool = True) -> str:
+    """One dataset's Z in a person's words, for a page before a run: ``11 Z-planes, 0.5 µm apart, measured on max
+    projection``.
+
+    Depth and step come from the acquisition record (``dataset_z``), the last clause from the sidecar's ``z``
+    block and only for an analysed dataset (*info* has one). ``Z step not recorded`` when the step is ``None``; a
+    depth read from the images (:func:`dataset_depth`) says ``(read from the images)`` and a dataset whose images
+    hold one plane each says nothing. ``""`` for a dataset that states no depth, or that is not (yet) a readable
+    dataset: a page calls this while a path is being picked, so it never raises.
+    """
+    depth, from_images = dataset_depth(ds, read_images=read_images)
+    if depth is None or (from_images and depth <= 1):
+        return ""
+    step = None
+    with swallow(f"read {ds.root}'s Z step"):
+        step = dataset_z(read_record(ds.root))["z_step_um"]
+    line = planes_phrase(depth) + (f", {step:g} µm apart" if step else ", Z step not recorded")
+    if from_images:
+        line += " (read from the images)"
+    if isinstance(info.get("z"), dict):
+        line += f", measured on {z_measurement_phrase(z_measurement(info))}"
+    return line
 
 
 def check_compatible(info1: dict, info2: dict, *, error_cls: type[Exception]) -> None:

@@ -56,6 +56,9 @@ from datasets.core.dataset_paths import (
     well_spelling_collisions,
     check_compatible as _check_compatible,
     known_channel_tokens as _known_channel_tokens,
+    dataset_depth,
+    planes_phrase,
+    z_summary,
 )
 from datasets.core.member_names import rewrite_member_field
 from datasets.core.nanowell_tables import (
@@ -539,6 +542,35 @@ def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict
     return ""
 
 
+def z_warnings(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -> tuple[str, ...]:
+    """Sentences when the two acquisitions differ in Z; the pair is joined either way (a warning, never a refusal).
+
+    The Z step is compared at the join, as :func:`scale_warning` compares the pixel size: dataset 1's last
+    timepoint against dataset 2's first, from the acquisition records, to the same 1% tolerance. A step either
+    record does not state (``None``, or a record written before the key) is unknown, never a difference. Depth is
+    what each dataset *holds*: its kept planes when a Subset cut it, otherwise its acquired depth, read from the
+    images when no record states one (:func:`~datasets.core.dataset_paths.dataset_depth`), so two raw datasets of
+    different depth warn too. Only what both datasets state is compared.
+    """
+    def step(ds: DatasetPaths, token: str) -> float | None:
+        try:
+            record = read_record(ds.root)
+        except AcquisitionRecordError:
+            return None
+        value = (((record or {}).get("timepoints") or {}).get(token) or {}).get("z_step_um")
+        return float(value) if value else None
+
+    sentences: list[str] = []
+    first = step(ds1, _timepoint_hours(info1, label="dataset 1")[-1][0])
+    second = step(ds2, _timepoint_hours(info2, label="dataset 2")[0][0])
+    if first is not None and second is not None and abs(first - second) > _SCALE_TOLERANCE * max(first, second):
+        sentences.append(f"Z step differs: {first:g} µm in dataset 1, {second:g} µm in dataset 2.")
+    depth1, depth2 = dataset_depth(ds1)[0], dataset_depth(ds2)[0]
+    if depth1 is not None and depth2 is not None and depth1 != depth2:
+        sentences.append(f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {depth2}.")
+    return tuple(sentences)
+
+
 def default_gap(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict,
                 info2: dict) -> GapDefault:
     """Pre-fill order: the recorded gap, then dataset 1's interval, then nothing."""
@@ -626,7 +658,8 @@ class GapPreview:
     default_source: str | None = None      # GAP_RECORDED / GAP_INTERVAL / None
     note: str = ""                         # why the default is absent or weaker
     labels: tuple[str, ...] = ()           # dataset 2's timepoint labels after the merge
-    warning: str = ""                      # entered gap disagrees with the records
+    warning: str = ""                      # entered gap disagrees with the records, or the Z differs (z_warnings)
+    z_lines: tuple[str, str] = ("", "")    # each dataset's Z in a person's words (z_summary); "" for a flat one
     error: str = ""                        # the merge cannot proceed as typed
 
 
@@ -693,6 +726,21 @@ def open_pair_cached(ds1_root: Path | str, ds2_root: Path | str):
     return _open_pair_for_preview(ds1_root, ds2_root)
 
 
+#: What the page states about Z for a pair, kept like :func:`_open_pair_for_preview`'s reading: a raw dataset's depth
+#: is read from an image header, which the page would otherwise repeat on every keystroke of the gap field.
+_z_previews: dict = {}
+
+
+def _z_preview_cached(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict):
+    """``((line1, line2), warnings)`` for the pair, remembered while neither dataset changes on disk."""
+    key = (_disk_signature(ds1.root), _disk_signature(ds2.root))
+    if key not in _z_previews:
+        _z_previews[key] = ((z_summary(ds1, info1), z_summary(ds2, info2)), z_warnings(ds1, ds2, info1, info2))
+        while len(_z_previews) > _PREVIEW_PAIRS_KEPT:
+            _z_previews.pop(next(iter(_z_previews)))
+    return _z_previews[key]
+
+
 def gap_preview(ds1_root: Path | str, ds2_root: Path | str, text: str) -> GapPreview:
     """The default, the resulting labels and any warning, before anything is copied.
 
@@ -717,8 +765,9 @@ def gap_preview(ds1_root: Path | str, ds2_root: Path | str, text: str) -> GapPre
             [str(t) for t in info1.get("available_timepoints", []) or []])
         labels = tuple(remap_timepoint_label(str(t).strip(), offset, fmt)
                        for t in info2.get("available_timepoints", []) or [] if str(t).strip())
-        warning = " ".join(w for w in (choice.warning or "", scale) if w)
-        return GapPreview(**shown, labels=labels, warning=warning)
+        z_lines, z_notes = _z_preview_cached(ds1, ds2, info1, info2)
+        warning = " ".join(w for w in (choice.warning or "", scale, *z_notes) if w)
+        return GapPreview(**shown, labels=labels, warning=warning, z_lines=z_lines)
     except ConcatError as exc:
         return GapPreview(error=str(exc))
 
@@ -760,7 +809,27 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
     )
     for key in _UNION_LIST_KEYS:
         merged[key] = _ordered_union(info1.get(key, []) or [], info2.get(key, []) or [])
+    _merge_z_block(merged, info1, info2)
     return merged
+
+
+#: The ``z`` block's fields that describe one dataset's planes rather than how the plate was measured. The
+#: measurement itself (handling, volume method, smFISH filter, plane, fallbacks) cannot differ between two datasets
+#: that were allowed to join (:func:`~datasets.core.dataset_paths.check_compatible`).
+_Z_EXTENT_FIELDS = ("planes_total", "plane_indices", "range_index", "step_every", "z_step_um")
+
+
+def _merge_z_block(merged: dict, info1: dict, info2: dict) -> None:
+    """Make the merged sidecar's ``z`` block claim only what holds for both datasets' timepoints.
+
+    The block is dataset 1's, which says nothing true of dataset 2's timepoints where their range, stride, depth or
+    step differ; each such field is ``None`` (unknown for the merged plate) and the others are kept. Only two
+    ``z`` blocks are compared: a dataset without one states nothing about its planes.
+    """
+    z1, z2 = info1.get("z"), info2.get("z")
+    if not (isinstance(z1, dict) and isinstance(z2, dict)):
+        return
+    merged["z"] = {**z1, **{field: None for field in _Z_EXTENT_FIELDS if z1.get(field) != z2.get(field)}}
 
 
 def known_channel_tokens(info1: dict, info2: dict) -> tuple[str, ...]:
@@ -866,6 +935,8 @@ class MergePlan:
     format_warning: str | None = None
     gap_warning: str | None = None
     scale_warning: str = ""
+    #: How the two differ in Z (:func:`z_warnings`); empty when they agree or state nothing to compare.
+    z_warnings: tuple[str, ...] = ()
     #: Both datasets are raw (``in/`` only): the merge writes a raw ``in/`` and
     #: no ``out/`` at all, and is verified on its images rather than on rows.
     raw: bool = False
@@ -1027,6 +1098,7 @@ def plan_pair(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict, ki
         gap_source=gap.source,
         gap_warning=gap.warning,
         scale_warning=scale_warning(ds1, ds2, info1, info2),
+        z_warnings=z_warnings(ds1, ds2, info1, info2),
         wells_ds1_only=tuple(sorted(wells1 - wells2)),
         wells_ds2_only=tuple(sorted(wells2 - wells1)),
         ds2_blocks_dropped=ds2_blocks_dropped,

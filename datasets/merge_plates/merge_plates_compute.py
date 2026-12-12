@@ -34,7 +34,7 @@ from datasets.core.well_block import block_shift_well_map as _block_shift
 from pathlib import Path
 
 from util.acquisition_record import (
-    AcquisitionRecordError, dataset_z, merge_plate_records, read_record, z_record_differences,
+    AcquisitionRecordError, merge_plate_records, read_record, z_record_differences,
 )
 from pipeline.sidecar import without_per_run_blocks
 from util.timepoint import parse_hours, sort_key as tp_sort_key
@@ -53,7 +53,7 @@ from datasets.core.dataset_paths import (
     out_zips,
 )
 from datasets.core.dataset_paths import (
-    check_compatible, known_channel_tokens, z_measurement, z_measurement_phrase,
+    check_compatible, known_channel_tokens, z_summary,
 )
 from util.aw_safe import swallow
 from domain.nanowell_roster import mixed_rules_note
@@ -340,26 +340,17 @@ def _merge_z_block(merged_info: dict, info1: dict, info2: dict, well_map: dict) 
 
 def source_z_line(root: Path | str) -> str:
     """One dataset's Z in a person's words for the page, before the run: ``11 Z-planes, 0.5 µm apart, measured on
-    max projection``. Depth and step come from the acquisition record (``dataset_z``), the last clause from the
-    sidecar's ``z`` block and only for an analysed dataset. ``""`` for a dataset that states no depth, or that is
-    not (yet) a readable dataset: the page calls this while a path is being picked, so it never raises.
+    max projection`` (:func:`datasets.core.dataset_paths.z_summary`, which Concatenate's page uses too). Only a
+    depth the acquisition record states is shown: Merge Plates does not read images for it. ``""`` for a dataset
+    that states no depth, or that is not (yet) a readable dataset: the page calls this while a path is being
+    picked, so it never raises.
     """
     root = Path(root)
     paths = DatasetPaths(root=root, in_dir=root / "in", out_dir=root / "out")
-    with swallow("preview a dataset's Z for Merge Plates"):
-        z = dataset_z(read_record(root))
-        kept = z["z_plane_indices_kept"]
-        planes = len(kept) if kept else z["z_planes"]
-        if planes is None:
-            return ""
-        step = z["z_step_um"]
-        line = f"{planes} Z-plane{'' if planes == 1 else 's'}"
-        line += f", {step:g} µm apart" if step else ", Z step not recorded"
+    info: dict = {}
+    with swallow("read a dataset's sidecar for its Z line"):
         info = read_info(paths, label="dataset")
-        if isinstance(info.get("z"), dict):
-            line += f", measured on {z_measurement_phrase(z_measurement(info))}"
-        return line
-    return ""
+    return z_summary(paths, info, read_images=False)
 
 
 def z_preview(root1: Path | str, root2: Path | str) -> tuple[str, str, str | None]:

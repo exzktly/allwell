@@ -30,6 +30,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3631c4f1b0f5c545` | Review R5 (segmentation Z bar) |
 | `agent-a39ba77d422c1f668` | Review T4 (max oracle) |
 | `agent-a3ee7af4d8811b4a7` | Review I11c (Subset Z page) |
+| `agent-a4032d3d554101431` | Review E2 (public CHO e2e) |
 | `agent-a41a27452fabbf89b` | Review P15 (gating save refusal) |
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
 | `agent-a47e7e674619913c0` | Review R10 round 2 |

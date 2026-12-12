@@ -637,7 +637,9 @@ def draw_window_popout(ctx, st, fig) -> None:
         st.popout_tiles = render_composite(
             fig, comp, _page_crops(st, sites, shown_tps), shown_tps, n_total=len(rows),
             inks=inks, key=key, key_title=key_title, corner=corner, corner_said=corner_said,
-            display_range=nwc.display_range(ctx), note=strip_text(st), cells=st.crop_cells, view=st.composite_view,
+            display_range=nwc.display_range(ctx),
+            note=" ".join(filter(None, [strip_text(st), nwc.z_sentence(st.data, nwc.page_image_channel(st))])),
+            cells=st.crop_cells, view=st.composite_view,
             labels=st.popout_labels)
         _nwc()._call(ctx, "_nw_popout_zoom_refresh")
         return
@@ -656,7 +658,8 @@ def draw_window_popout(ctx, st, fig) -> None:
     st.popout_hits = render_site_rows(
         fig, model, [(f"Rows {first + 1}–{first + len(shown)} of {len(rows):,}", shown)],
         _page_crops(st, sites, columns),
-        label=label, empty=strip_text(st), head=strip_text(st),
+        label=label, empty=strip_text(st),
+        head=" ".join(filter(None, [strip_text(st), nwc.z_sentence(st.data, image_channel)])),
         # The window ranks the Distribution's values, which are moving averages while that is on: the title says so.
         title=" · ".join(filter(None, [f"Distribution window · {label}", nwc.moving_tag(
             "distribution", metric=metric, channel=channel, moving=st.moving, baseline_moving=st.baseline_moving,

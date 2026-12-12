@@ -482,6 +482,8 @@ def execute_plan(
 
     if plan.timepoint_warning:
         emit(f"Note: {plan.timepoint_warning}")
+    if plan.z_warning:
+        emit(f"Note: {plan.z_warning}")
     if plan.blocks_warning:
         emit(f"Note: {plan.blocks_warning}")
         # Also carried into the run's summary below, which is what reaches the

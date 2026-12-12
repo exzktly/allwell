@@ -278,7 +278,8 @@ def test_the_array_view_reads_a_tile_at_plane_one_and_its_size_from_the_page(tmp
     from review.features.nanowell import full_montage_compute as fm
 
     archive = _zip(tmp_path / "A01.zip", {"t.tif": _three_pages(), "c.tif": _planar_grey()})
-    store = fm.TileStore(SimpleNamespace(archive=archive, tiles=()))
+    store = fm.TileStore(SimpleNamespace(archive=archive, tiles=(), well="A01", timepoint="0h", channel=""),
+                         data=SimpleNamespace(grids={}, z_block={}))
     _assert_plane_one(store._read(SimpleNamespace(member="t.tif")))
     assert fm._tile_shape(archive, "t.tif") == (H, W)
     assert fm._tile_shape(archive, "c.tif") == (H, W)          # (3, H) for a planar page read from `.shape`

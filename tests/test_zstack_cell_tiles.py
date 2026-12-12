@@ -205,3 +205,84 @@ def test_the_popup_refusal_reads_as_one_sentence(ctx, qtbot, monkeypatch):
     viewer.address = SimpleNamespace(well="A01", fov="F001", tp="0", nucleus_id=NUCLEUS)
     viewer.reload()
     assert viewer._img_label.text() == "No channel could be shown — no best-focus plane is recorded for this field."
+
+
+def _popup(ctx, qtbot, monkeypatch):
+    from core import worker_bridge
+    from review.features.scatter import cell_viewer_view as cv
+
+    monkeypatch.setattr(worker_bridge, "run_off_thread",
+                        lambda fn, on_done, on_failed=None, **_k: on_done(fn()))
+    monkeypatch.setattr(cv, "popup_channels", lambda _ctx: ["gfp"])
+    viewer = cv.ScatterCellViewer(None, ctx)
+    qtbot.addWidget(viewer)
+    viewer.address = SimpleNamespace(well="A01", fov="F001", tp="0", nucleus_id=NUCLEUS)
+    viewer.reload()
+    return viewer
+
+
+def test_the_popup_says_as_measured(ctx, qtbot, monkeypatch):
+    """Best focus: the chip names this field's plane (index 3 is plane 4 of 5), not just the run's handling, on a line of its own."""
+    viewer = _popup(ctx, qtbot, monkeypatch)
+    lines = viewer._window_note.text().split("\n")
+    assert lines[0] == "As measured \u00b7 best-focus plane 4 of 5"
+    assert lines[1].startswith("Brightness:")
+
+
+def test_the_popup_chip_follows_the_fields_own_plane(ctx, qtbot, monkeypatch):
+    ctx.state.dataset.pipeline_info["field_quality"]["wells"]["A01"]["fields"][0]["best_focus_plane_index"] = 1
+    viewer = _popup(ctx, qtbot, monkeypatch)
+    assert viewer._window_note.text().split("\n")[0] == "As measured \u00b7 best-focus plane 2 of 5"
+
+
+def test_the_popup_chip_for_a_projection_run(ctx, qtbot, monkeypatch):
+    ctx.state.dataset.pipeline_info = {"z": {"handling": "max", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4]}}
+    viewer = _popup(ctx, qtbot, monkeypatch)
+    assert viewer._window_note.text().split("\n")[0] == "As measured \u00b7 max of 5 planes"
+
+
+def test_the_popup_chip_for_a_stack_from_before_the_z_work(ctx, qtbot, monkeypatch):
+    """No ``z`` block and a 5-plane member: it was measured on plane 1 (Q76), and the popup says so."""
+    from review.data import dataset_dims
+
+    ctx.state.dataset.pipeline_info = {"z": {"handling": None}}      # the shape read_pipeline_info always yields
+    monkeypatch.setattr(dataset_dims, "dataset_has_stacks", lambda _ctx: True)      # the fake ctx lists no wells to count
+    viewer = _popup(ctx, qtbot, monkeypatch)
+    assert viewer._window_note.text().split("\n")[0] == "As measured \u00b7 plane 1 of 5"
+
+
+def test_the_popup_of_a_2d_dataset_has_no_chip(ctx, qtbot, monkeypatch):
+    from review.data import dataset_dims
+
+    ctx.state.dataset.pipeline_info = {"z": {"handling": None}}
+    monkeypatch.setattr(dataset_dims, "dataset_has_stacks", lambda _ctx: False)
+    reads = frame_load.load_well_channel
+    scans = []
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *a, **k: scans.append(1) or reads(*a, **k))
+    viewer = _popup(ctx, qtbot, monkeypatch)
+    assert viewer._chips == {}
+    assert scans == [1]                     # load_cell's own read of the one channel; the chip added none
+    assert viewer._window_note.text().startswith("Brightness:")
+
+
+def test_the_popup_chip_of_a_subset_cut_stack_names_the_acquisitions_plane(ctx, qtbot, monkeypatch):
+    """The file holds source planes 4 to 8 of 11; the field's recorded plane is acquisition index 5, so the chip reads plane 6 of
+    11 (without the numbering it reads "plane 6 of 5")."""
+    from review.data import dataset_dims
+
+    ctx.state.dataset.pipeline_info = {"z": {"handling": "best_focus"},
+                                       "field_quality": {"wells": {"A01": {"fields": [
+                                           {"fov": "F001", "timepoint": "0", "best_focus_plane_index": 5}]}}}}
+    monkeypatch.setattr(dataset_dims, "source_planes", lambda _ctx: ((3, 4, 5, 6, 7), 11))
+    viewer = _popup(ctx, qtbot, monkeypatch)
+    assert viewer._window_note.text().split("\n")[0] == "As measured \u00b7 best-focus plane 6 of 11"
+
+
+def test_the_popup_chip_of_the_phase_channel_names_its_own_plane(ctx, qtbot, monkeypatch):
+    """Phase is drawn on one plane under a max run (``phase_plane_index``), which the chip names for that channel."""
+    ctx.state.dataset.pipeline_info = {"phase_token": "GFP",
+                                       "z": {"handling": "max", "planes_total": 5, "plane_indices": [0, 1, 2, 3, 4]},
+                                       "field_quality": {"wells": {"A01": {"fields": [
+                                           {"fov": "F001", "timepoint": "0", "phase_plane_index": 2}]}}}}
+    viewer = _popup(ctx, qtbot, monkeypatch)
+    assert viewer._window_note.text().split("\n")[0] == "Plane 3 of 5 \u00b7 phase channel's best-focus plane"

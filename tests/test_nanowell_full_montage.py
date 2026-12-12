@@ -66,9 +66,10 @@ def _data(tmp_path, *, grids=None, in_dir=True, broken=(), tile_size=True):
 
 
 def _store(tmp_path, **kw):
-    source, why = fmc.montage_source(_data(tmp_path, **kw), "A01", "t_c")
+    data = _data(tmp_path, **kw)
+    source, why = fmc.montage_source(data, "A01", "t_c")
     assert source is not None, why
-    return fmc.TileStore(source)
+    return fmc.TileStore(source, data=data)
 
 
 #: The well-wide stretch maps the four tiles' values to these (1st percentile 1000, 99.5th 4000).

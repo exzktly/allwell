@@ -7904,6 +7904,11 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     The run montage is phase only: with a fluorescence channel chosen, the footer says so and points to Full
     resolution. Where tiles overlap,
     the later tile is shown, not a blend. Full resolution needs the dataset's `in/` folder beside its results.
+    On a Z-stack dataset the status line and **Details** also say which plane each image is of: *Wells located
+    on each tile's best-focus phase plane; GFP measured on max projection (11 planes).* (The same words as the
+    plot line and Pipeline info; a dataset cut to some of its planes says, for example, *7 of 11 planes*.) The phase image and its
+    crops are the plane each tile's wells were located on; a fluorescence channel is shown as the run measured it.
+    If a run did not record the plane a tile was located on, that tile is left out and named, never shown at another plane.
   - **Positions** — *Measured*: each nanowell where the run found it, over the image. *Lattice*: each
     nanowell in its place on an ideal lattice of the well's pitch, so it keeps its place as you move the
     slider, even if the plate went back on the stage rotated. The image, the tiles and the anchor have no
@@ -9340,7 +9345,8 @@ actually looks like at the single-cell level.
   11 planes)." A tile that cannot be drawn (for example a best-focus field with no recorded
   plane) is counted under the count with the reason, such as "1 tile not shown: No
   best-focus plane is recorded for this field." There is no Z control on the Cell Browser. The Scatter cell popup cuts
-  its crop from the same measured image.
+  its crop from the same measured image and states it on the first line under the picture, in the same words as
+  an image's corner chip, for example "As measured · best-focus plane 4 of 11".
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a
@@ -11925,6 +11931,13 @@ Two plates analysed with different settings are refused, and that includes the Z
 cannot be merged with one measured on the mean projection, or on another plane. The message names both (*These datasets were measured
 differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run one so they match.*). Plates measured the same way over
 different plane ranges are not refused.
+
+The Z step is part of the calibration: two plates whose records state two different spacings between planes are refused, saying
+so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
+joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9.*): above the status panel it
+states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
+recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
+merged plate lists the wells of both, dataset 2's at their new positions.
 
 When nothing needs remapping, the merge is a pure copy — nothing about a
 well's images, measurements, or filenames is rewritten. When wells are

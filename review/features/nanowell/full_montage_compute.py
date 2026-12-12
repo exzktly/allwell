@@ -39,8 +39,8 @@ from pathlib import Path
 
 import numpy as np
 
-from pipeline.nanowell_tiles import read_native
-from review.features.nanowell.image_compute import _member_for
+from review.domain.z_view import ZView
+from review.features.nanowell.image_compute import _member_for, no_plane_sentence, read_tile, tile_read
 
 #: Levels this coarse and coarser (1/4 resolution, 1/8, …) are kept for every tile once it is read.
 KEEP_FROM_LEVEL = 2
@@ -173,8 +173,13 @@ class TileStore:
     builds a pyramid before taking it, so the GUI never waits on a decode.
     """
 
-    def __init__(self, source: MontageSource):
+    def __init__(self, source: MontageSource, view: ZView = ZView.MEASURED, *, data):
         self.source = source
+        #: The Z view the tiles are read at, and the dataset whose ``z`` block and per-tile located planes say what
+        #: ``measured`` means (:func:`image_compute.tile_read`). *data* is required: a store built without it would
+        #: read page 0 of every stack in silence.
+        self.view = view
+        self.data = data
         self._coarse: dict[str, dict[int, np.ndarray]] = {}
         self._fine: OrderedDict[tuple[str, int], np.ndarray] = OrderedDict()     # (tile, level) -> pixels
         self._fine_bytes = 0
@@ -190,8 +195,17 @@ class TileStore:
         self.cancelled = False
 
     def _read(self, tile: PlacedTile) -> np.ndarray:
-        with zipfile.ZipFile(self.source.archive) as zf:
-            return read_native(zf.read(tile.member))
+        """One tile's pixels through the decode door, un-cached (the store holds its own pyramids). A tile whose
+        plane cannot be told raises ``ValueError`` naming it, so :meth:`load` records it as failed and the figure
+        says so, rather than drawing another plane."""
+        name = getattr(tile, "tile", "")
+        try:
+            read = tile_read(self.data, self.source.well, self.source.timepoint, name, self.source.channel, self.view)
+        except NotImplementedError as exc:             # a whole-volume run: said, as a tile that could not be read
+            raise ValueError(str(exc)) from exc
+        if read is None:
+            raise ValueError(no_plane_sentence(name))
+        return read_tile(self.source.archive, tile.member, read)
 
     def load(self, names, *, level: int | None = None) -> None:
         """Read *names* (tile ids): their coarse levels and, with *level* finer than those, that level too.

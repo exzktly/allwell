@@ -271,3 +271,129 @@ def test_correction_applies_to_a_plane(ctx, tmp_path, monkeypatch):
     assert not np.array_equal(corrected_4, st.raw_arr), "plane 4 was not corrected"
     assert not np.array_equal(corrected_4, measured), "the measured frame's correction was served"
     assert "Tuning on plane 4 of 5; the run measured on plane 2." in ctx.statuses[-1]
+
+
+# ── a cut dataset: the bar steps the file's pages, the run recorded the acquisition's index ───────────────────────────
+
+def _write_cut_record(root, kept, total):
+    from util.acquisition_record import new_record, new_timepoint, write_record
+
+    record = new_record(source_files=["a.czi"])
+    meta = new_timepoint()
+    meta.update(z_planes=total, z_import="kept", z_plane_indices_kept=list(kept))
+    record["timepoints"]["0h"] = meta
+    record["tiles"].append({"well": "A01", "field": "f0", "timepoint": "0h", "mosaic_xy_px": None,
+                            "stage_xy_um": None, "source_file": "a.czi"})
+    (root / "in").mkdir(exist_ok=True)
+    write_record(root, record)
+
+
+def _with_dataset_and_bar(ctx, tmp_path, monkeypatch, qapp, z, field_plane=None):
+    from PySide6.QtWidgets import QLabel
+
+    _write_cut_record(tmp_path, kept=range(2, 7), total=11)         # the file's five pages are source planes 3 to 7 of 11
+    _dataset(ctx, tmp_path, monkeypatch, z=z)
+    if field_plane is not None:
+        info = ctx.state.dataset.pipeline_info
+        info["field_quality"] = {"wells": {"A01": {"fields": [
+            {"fov": "F001", "timepoint": "0", "best_focus_plane_index": field_plane}]}}}
+    bar = _bar(ctx, qapp, planes=5)
+    ctx.state.image_view._z_view_listeners.clear()
+    label = QLabel()
+    label.show()
+    bar._label = label
+    ctx.state.image_view.add_z_view_listener(zbar_view.z_view_listener(ctx, label, C.playground_on_change))
+    return bar
+
+
+@pytest.mark.parametrize("z, field_plane", [
+    ({"handling": "plane", "plane_index": 4, "planes_total": 11}, None),
+    ({"handling": "best_focus", "planes_total": 11}, 4),
+], ids=["plane run", "best-focus run"])
+def test_a_cut_dataset_opens_on_the_page_the_run_measured(ctx, tmp_path, monkeypatch, qapp, qtbot, z, field_plane):
+    bar = _with_dataset_and_bar(ctx, tmp_path, monkeypatch, qapp, z, field_plane)
+    C.playground_on_change(ctx)
+    assert _disc_value(ctx.drawn[-1]) == 30.0               # acquisition plane 5 is the file's third page
+    assert bar.scrubber.readout.text() == "5 / 11", "the readout names the acquisition's plane 5, not 7 / 11"
+    bar._step_if_usable(1)
+    bar.flush()
+    qtbot.waitUntil(lambda: not ctx.state.playground.z_bridges and _disc_value(ctx.drawn[-1]) == 40.0, timeout=5000)
+    assert bar.scrubber.readout.text() == "6 / 11"
+    assert ctx.state.image_view.z_view == ZView("plane", 3)
+
+
+def test_a_measured_index_is_never_pointed_past_the_file():
+    from review.data.dataset_dims import measured_page
+
+    assert measured_page(4, 5, (3, 4, 5, 6, 7)) == 2
+    assert measured_page(9, 5, (3, 4, 5, 6, 7)) is None       # a plane the cut file does not hold
+    assert measured_page(9, 5, None) is None                  # an index past the file
+    assert measured_page(3, 5, None) == 3
+    assert measured_page(None, 5, None) is None
+
+
+# ── a dataset swap with a plane chosen ───────────────────────────────────────
+
+def test_a_dataset_swap_reads_as_measured_in_the_bar_and_the_image(ctx, tmp_path, monkeypatch, qapp):
+    _dataset(ctx, tmp_path, monkeypatch)
+    bar = _bar(ctx, qapp)
+    ctx.state.image_view.set_z_view(PLANE_4)
+    assert bar.view() == PLANE_4 and _disc_value(ctx.drawn[-1]) == 40.0
+    ctx.state.image_view.reset_for_new_dataset()            # the swap resets the view without announcing it
+    ctx.state.playground.clear_caches()
+    D.invalidate_decode_cache()
+    C.playground_on_change(ctx)
+    assert bar.view() == ZView.MEASURED
+    assert bar.show_combo.currentText() == "As measured"
+    assert _disc_value(ctx.drawn[-1]) == 50.0               # the max the run measured, not plane 4
+
+
+def test_a_dataset_swap_onto_a_one_plane_field_reads_as_measured(ctx, tmp_path, monkeypatch, qapp):
+    from review.core.z_bar_view import ONE_PLANE
+
+    _dataset(ctx, tmp_path, monkeypatch)
+    bar = _bar(ctx, qapp)
+    ctx.state.image_view.set_z_view(PLANE_4)
+    ctx.state.image_view.reset_for_new_dataset()
+    ctx.state.playground.clear_caches()
+    D.invalidate_decode_cache()
+    flat = tmp_path / "flat"
+    flat.mkdir()
+    ref, _stack = _member(flat)
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, np.full((H, W), 7, np.uint16))
+    with zipfile.ZipFile(flat / "A01.zip", "w") as zf:
+        zf.writestr("A01_GFP_F001_0.tif", buf.getvalue())
+    ref = D.ImgRef(zip_path=flat / "A01.zip", zip_member="A01_GFP_F001_0.tif")
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {("F001", "0"): ref})
+    C.playground_on_change(ctx)
+    assert bar.unavailable_reason() == ONE_PLANE
+    assert bar.view() == ZView.MEASURED, "a bar that was not told stays on plane 4 beside an image that is measured"
+
+
+# ── a step decodes off the UI thread ─────────────────────────────────────────
+
+def test_a_step_decodes_off_the_ui_thread_and_the_last_plane_wins(ctx, tmp_path, monkeypatch, qapp, qtbot):
+    import threading
+
+    from review.data.image_repository import ImageRepository
+
+    bar = _with_dataset_and_bar(ctx, tmp_path, monkeypatch, qapp, {"handling": "max", "planes_total": 5,
+                                                                      "plane_indices": [0, 1, 2, 3, 4]})
+    C.playground_on_change(ctx)
+    ctx.state.playground.z_warm.clear()
+    threads = []
+    real = ImageRepository.array
+
+    def spy(*args, **kwargs):
+        threads.append(threading.current_thread() is threading.main_thread())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(ImageRepository, "array", staticmethod(spy))
+    D.invalidate_decode_cache()
+    ctx.drawn.clear()
+    bar.set_view(PLANE_2)
+    bar.set_view(PLANE_4)                                    # asked before plane 2 has landed
+    qtbot.waitUntil(lambda: not ctx.state.playground.z_bridges and len(ctx.drawn) >= 1, timeout=5000)
+    assert threads and not any(threads), "a step decoded on the calling thread"
+    assert [_disc_value(a) for a in ctx.drawn] == [40.0], "plane 2's frame was drawn after plane 4 was asked for"

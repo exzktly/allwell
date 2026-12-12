@@ -61,6 +61,8 @@ class PlaygroundZ:
     total: int | None = None
     #: A loose file, which has no run.
     loose: bool = False
+    #: The shown member's reference (``None`` for a loose file or when none was found), for the step's decode.
+    ref: object = None
 
 
 def shared_view(ctx) -> ZView:
@@ -94,7 +96,7 @@ def dataset_z(ctx, cache: dict, well: str, chan_upper: str, tp, fov) -> Playgrou
     A dataset of 2-D images gives ``stacks=False``, so it reads and draws as it always did. Raises ``ValueError`` /
     ``NotImplementedError`` for a ``z`` block the decode door refuses (``review.domain.z_view.resolve``)."""
     from review.data import frame_load
-    from review.data.dataset_dims import source_numbering
+    from review.data.dataset_dims import measured_page, source_numbering
     from review.data.image_repository import ImageRepository
     from review.data.nanowell_images import is_nanowell_frame
 
@@ -116,8 +118,9 @@ def dataset_z(ctx, cache: dict, well: str, chan_upper: str, tp, fov) -> Playgrou
     measured = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=phase, well=well)
     measured_index = measured.plane_index if handling and measured is not None and measured.kind == "plane" else None
     numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
+    measured_index = measured_page(measured_index, depth, numbers)       # the run recorded the acquisition's index; the bar steps pages
     return PlaygroundZ(stacks=depth > 1 or (ref is not None and bool(handling)), depth=depth, view=view, read=read,
-                       measured_index=measured_index, record=record, phase=phase, well=well, numbers=numbers, total=total)
+                       measured_index=measured_index, record=record, phase=phase, well=well, numbers=numbers, total=total, ref=ref)
 
 
 def tuning_line(ctx) -> str:
@@ -201,17 +204,45 @@ def place_chip(ctx) -> None:
         chip.raise_()
 
 
-def z_view_listener(ctx, label: QWidget, on_change):
+def z_view_listener(ctx, label: QWidget, redraw):
     """The shared Z view changed (a step on this bar, or another viewer's): redraw when the page is on screen. A page that is
-    not shown redraws when it is next opened. Holds the page's label weakly."""
+    not shown redraws when it is next opened. Holds the page's label weakly.
+
+    A dataset frame's plane is decoded off the UI thread first (``review_image.worker.request_decode``, the Segmentation page's
+    own path, with this tab's state as its holder), so a step on a large stack does not stall the bar; *redraw* runs when the
+    plane has landed, and a plane no longer the newest request is not drawn. A loose file, a projection that cannot be told, or
+    a view the door refuses is redrawn at once (the redraw says why)."""
     ref = weakref.ref(label)
 
     def _changed(_view) -> None:
         shown = ref()
-        if shown is not None and shiboken6.isValid(shown) and shown.isVisible():
-            on_change(ctx)
+        if shown is None or not shiboken6.isValid(shown) or not shown.isVisible():
+            return
+        request = _decode_request(ctx)
+        if request is None:
+            redraw(ctx)
+            return
+        from review.features.image_browser.review_image.worker import request_decode
+
+        member, read, depth = request
+        request_decode(ctx, member, read, depth, redraw=redraw, holder=ctx.state.playground, bar_key=BAR_KEY)
 
     return _changed
+
+
+def _decode_request(ctx) -> tuple | None:
+    """``(member, read, depth)`` to decode for the shown dataset frame under the shared view, or ``None`` when the redraw can
+    go ahead at once (a loose file, a 2-D frame, no frame addressed, a view the door refuses)."""
+    st = ctx.state.playground
+    if str(st.loose_image_path or "").strip() or not (st.well and st.channel and st.timepoint and st.fov):
+        return None
+    try:
+        z = dataset_z(ctx, st.image_cache, st.well, st.channel, st.timepoint, st.fov)
+    except (ValueError, NotImplementedError):
+        return None
+    if z.ref is None or z.read is None or z.depth <= 1:
+        return None
+    return z.ref, z.read, z.depth
 
 
 def sync_z(ctx) -> None:
@@ -224,6 +255,7 @@ def sync_z(ctx) -> None:
     bar.setVisible(stacks)
     if stacks:
         if z.depth == 1:
+            bar.set_planes(1)                  # hears a dataset swap's reset of the shared view, which set_unavailable does not
             bar.set_unavailable(ONE_PLANE)
         else:
             bar.set_planes(z.depth, measured_index=z.measured_index, numbers=z.numbers, total=z.total)

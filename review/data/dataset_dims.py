@@ -221,6 +221,20 @@ def source_numbering(ctx, depth: int) -> tuple[tuple[int, ...] | None, int | Non
     return numbers, (total if numbers is not None else None)
 
 
+def measured_page(measured_index: int | None, depth: int, numbers: tuple[int, ...] | None) -> int | None:
+    """The page of a *depth*-page file that the run's recorded plane is, for a bar that steps pages.
+
+    The run records the acquisition's plane index; a file holding only some of the acquired planes (*numbers*, the acquisition's
+    number of each page) numbers its pages differently, so the page is where that plane number sits in *numbers*. ``None``
+    (the bar opens on its first page) for no recorded plane, for a plane the file does not hold, and for an index past the
+    file, so the bar is never pointed past the last page."""
+    if measured_index is None:
+        return None
+    if numbers is not None:
+        return numbers.index(measured_index + 1) if measured_index + 1 in numbers else None
+    return measured_index if 0 <= measured_index < depth else None
+
+
 def plane_options(ctx) -> list[tuple[str, int]]:
     """The planes of the dataset's stacks as ``(label, plane index)``, the label being the plane *number*.
 

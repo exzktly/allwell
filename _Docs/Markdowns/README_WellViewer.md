@@ -9389,6 +9389,20 @@ exact correction and segmentation code).
   image…** has no run to say which plane was measured, so it is opened as its
   **max projection**, and the status line names it ("`name.tif`: max projection
   of 11 planes"). A single-page file is read exactly as before.
+- **The Z bar** — on a stack, a bar under the image (**Show**, ‹ ›, a slider; keys
+  `,` and `.`, Shift + wheel over the image) chooses what the Playground works on:
+  *As measured* (the default), one plane, or the max or mean projection. The
+  Playground's live correction (**Correct up to**) and live segmentation
+  (**Segment**) run on **the frame shown**, whatever the run measured, and the
+  status line says so: "Tuning on plane 6 of 11; the run measured on max
+  projection." — so parameters tuned on one plane are not carried into a run that
+  measured another without your knowing. The run's own outlines (the pipeline
+  mask) belong to the measured frame, so on any other view they are drawn
+  **dashed**. A chip over the image's corner says what is shown against what
+  the run measured. A loose stack has no run: its **As measured** entry is greyed
+  ("A loose file has no run; it opens as its max projection."), and its chip reads
+  "Max of 11 planes · loose file, not measured". On a phone, **Show** is in the
+  controls panel.
 - **Correct up to** — the first control in the Correction section, and the one
   that decides what everything below it does: **Raw** shows the unprocessed
   frame and runs no correction at all, **Flat-field only** applies the

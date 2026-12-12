@@ -395,6 +395,38 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     return text
 
 
+def tuning_text(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
+                numbers: tuple[int, ...] | None = None, source_total: int | None = None, depth: int | None = None) -> str:
+    """The Playground's statement that its live correction and segmentation run on a frame the run did not measure:
+    ``Tuning on plane 6 of 11; the run measured on max projection.`` (the user's ruling, §8a Q52). ``""`` under *As measured*,
+    where the Playground tunes on what the run measured, and for a dataset with no Z handling that is not a stack (2-D),
+    which has nothing to say. The arguments are :func:`chip_text`'s, and the two sentences name the same planes."""
+    if not is_look_only(view):
+        return ""
+    handling, total, page0 = _block_facts(z_block, well)
+    if handling is None and not page0 and (depth or 0) <= 1:
+        return ""
+    total = source_total or total or (int(depth) if depth and handling is None else None)
+    shown = _shown(view, total, numbers)
+    return f"Tuning on {shown[0].lower()}{shown[1:]}; the run measured on {_measured_on(handling, z_block or {}, field_record, page0, numbers)}."
+
+
+def loose_chip_text(view: ZView, depth: int) -> str:
+    """The chip on a loose stack file, which has no run: ``Max of 11 planes · loose file, not measured``. A loose file opens as its
+    max projection whatever *view* says (*As measured* does not exist for it), so *As measured* reads as the max."""
+    shown = ZView("max") if view.kind == "measured" else view
+    return f"{_shown(shown, depth)} \u00b7 loose file, not measured"
+
+
+def loose_tuning_text(view: ZView, depth: int) -> str:
+    """The Playground's status sentence for a plane or projection of a loose stack: ``Tuning on plane 6 of 11; a loose file has
+    no run.`` ``""`` for a file's default view (its max projection), which is what it opens as."""
+    if view.kind in ("measured", "max"):
+        return ""
+    shown = _shown(view, depth)
+    return f"Tuning on {shown[0].lower()}{shown[1:]}; a loose file has no run."
+
+
 def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
                 phase: bool = False, numbers: tuple[int, ...] | None = None, source_total: int | None = None) -> str:
     """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11`` (§6.4 rule 5).

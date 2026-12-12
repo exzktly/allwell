@@ -1,0 +1,16 @@
+{
+  "well": "A02",
+  "format": 1,
+  "digest": "fc3278898d1fc0b7",
+  "groups": [
+    [
+      "f0",
+      "t0"
+    ],
+    [
+      "f0",
+      "t1"
+    ]
+  ],
+  "no_cells": []
+}

@@ -509,12 +509,11 @@ def _raw_member_for(label_member: str, raw: dict[str, str], in_zip: Path) -> str
 
 
 def _header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...], np.dtype]:
-    """A TIFF member's shape and dtype from its header; no pixel is decoded."""
-    import tifffile
+    """A TIFF member's ``(rows, columns)`` and dtype from its header; no pixel is decoded."""
+    from pipeline.zstack import stack_header
 
-    with tifffile.TiffFile(io.BytesIO(archive.read(member))) as tif:
-        page = tif.pages[0]
-        return tuple(page.shape), np.dtype(page.dtype)
+    rows, columns, dtype, _depth = stack_header(archive.read(member))
+    return (rows, columns), dtype
 
 
 def _read_2d(archive: zipfile.ZipFile, member: str, shape: tuple[int, ...]) -> np.ndarray:
@@ -562,30 +561,23 @@ def _read_raw_plane(
     A plane or range beyond the member's depth is :class:`FieldSkipped`, naming the member and the depth; the shape
     check against the field's other frames follows.
     """
-    from pipeline.io import ColourImageError, PlaneRequestError, first_2d_plane, load_2d_reduced
+    from pipeline.io import ColourImageError, PlaneRequestError, load_2d_reduced
     from pipeline.tiff_codecs import MissingCodecError
-    from pipeline.zstack import page_count, read_plane
+    from pipeline.zstack import native_dtype, page_count, read_page0_2d, stack_header
 
     data = archive.read(member)
     index: int | None
     try:
         if z_spec is None or z_spec.handling is None:
-            plane = read_plane(data, 0)
-            if plane.ndim == 3:
-                plane = first_2d_plane(plane, member, axes="YXS")
+            plane = read_page0_2d(data, member)
             index = 0 if page_count(data) > 1 else None
         else:
-            import tifffile
-
-            with tifffile.TiffFile(io.BytesIO(data)) as tif:
-                dtype = np.dtype(tif.pages[0].dtype)
+            dtype = stack_header(data)[2]
             reduced = load_2d_reduced(io.BytesIO(data), z_spec, phase=phase, name=member)
             plane = reduced.image
             index = reduced.plane_index if reduced.planes_total > 1 else None
             if z_spec.handling != "mean" or reduced.plane_index is not None:
-                cast = plane.astype(dtype)
-                if np.array_equal(cast.astype(np.float32), plane):
-                    plane = cast
+                plane = native_dtype(plane, dtype)
     except MissingCodecError:
         raise                       # an install problem, said as one, not a field to skip
     except ColourImageError as exc:
@@ -619,20 +611,14 @@ def _size_text(n_bytes: int) -> str:
 
 
 def _raw_header(archive: zipfile.ZipFile, member: str) -> tuple[tuple[int, ...], np.dtype, int]:
-    """A raw member's first page's shape and dtype and its depth in planes, from its headers; no pixel is decoded."""
-    import tifffile
+    """A raw member's ``(rows, columns)`` and dtype and its depth in planes, from its headers; no pixel is decoded."""
+    from pipeline.zstack import stack_header
 
-    from pipeline.zstack import page_count
-
-    data = archive.read(member)
-    with tifffile.TiffFile(io.BytesIO(data)) as tif:
-        page = tif.pages[0]
-        shape, dtype = tuple(page.shape), np.dtype(page.dtype)
     try:
-        depth = page_count(data)
+        rows, columns, dtype, depth = stack_header(archive.read(member))
     except ValueError as exc:        # the reader would not guess at this file (axes it cannot read): say why
         raise FieldSkipped(f"{member}: {exc}") from exc
-    return shape, dtype, depth
+    return (rows, columns), dtype, depth
 
 
 def read_field_stacks(

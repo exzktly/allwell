@@ -29,7 +29,6 @@ Qt-free; reading tiles is file work, so the page's controller calls :meth:`TileS
 
 from __future__ import annotations
 
-import io
 import math
 import threading
 import zipfile
@@ -137,14 +136,14 @@ def _tile_shape(archive: Path, member: str) -> tuple[int, int] | None:
     """``(rows, columns)`` of one tile image, from its TIFF header."""
     import tifffile
 
+    from pipeline.zstack import stack_header
+
     try:
-        with zipfile.ZipFile(archive) as zf, tifffile.TiffFile(io.BytesIO(zf.read(member))) as tif:
-            # The page's own size: a planar-colour page's `shape` leads with its colour planes.
-            page = tif.pages[0]
-            shape = (page.imagelength, page.imagewidth)
+        with zipfile.ZipFile(archive) as zf:
+            rows, columns, _dtype, _depth = stack_header(zf.read(member))
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError):
         return None
-    return int(shape[0]), int(shape[1])
+    return rows, columns
 
 
 def pyramid(image: np.ndarray) -> list[np.ndarray]:

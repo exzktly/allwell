@@ -59,6 +59,7 @@ from pipeline.zstack import (  # noqa: F401
     colour_or_stack,
     open_stack,
     plane_number,
+    read_page0_2d,
     reduce_stack,
 )
 from pipeline import field_quality as _field_quality
@@ -183,15 +184,10 @@ def _load_page0(path) -> tuple[np.ndarray, float | None, int]:
     name = getattr(path, "name", path)
     with open_stack(path if hasattr(path, "read") else str(path)) as stack:
         depth, kind = stack.depth, stack.kind
-        pixels = stack.plane(0)
+        img = read_page0_2d(stack, name)   # colour: equal planes, or ColourImageError
     if kind == "stack":
         # No Z handling is asked of this reader: it measures plane 0. Say so (H2).
         note_page0_read(Path(str(name)).name, int(depth))
-        img = pixels
-    elif kind == "plane":
-        img = pixels
-    else:
-        img = first_2d_plane(pixels, name, axes="YXS")  # colour: equal planes, or ColourImageError
     ceiling: float | None = None
     dt = np.asarray(img).dtype
     if np.issubdtype(dt, np.integer):

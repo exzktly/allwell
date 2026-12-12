@@ -32,6 +32,8 @@ from review.features.nanowell.distribution_compute import (
     METRICS, PER_NANOWELL, TIME, WELLS, distribution_model, match_channel, metric_column, metric_label,
 )
 from review.features.nanowell import full_montage_compute as fmc
+from review.features.nanowell import z_bar_compute as zbc
+from review.domain.z_view import ZView
 from review.features.nanowell.array_compute import array_scene, field_sites, one_to_one
 from review.features.nanowell import array_hover_compute as ahc
 from review.features.nanowell import extremes_compute as ec
@@ -752,7 +754,8 @@ def _redraw(ctx) -> None:
         if st.region_for != (well, st.layers.positions):         # another well, or the other frame: fit it
             st.region, st.region_for = None, (well, st.layers.positions)
         image, image_note = _array_image(ctx, st, well, timepoint)
-        array = {"layers": drawn_layers(st), "image": image, "image_note": image_note, "region": st.region}
+        array = {"layers": drawn_layers(st), "image": image, "image_note": image_note, "region": st.region,
+                 "look_only": zbc.looking(st)}
         hidden = OVERLAYS_HIDDEN_NOTE if st.overlays_hidden else ""
         note = " ".join(filter(None, [hidden, st.array_message, note]))
     groups = page_groups(ctx)
@@ -789,6 +792,7 @@ def _after_array_draw(ctx, st, model, well: str) -> bool:
     readout. ``False`` when it was drawn again instead, zoomed onto the nanowell the *Nanowell* box asked for
     (:func:`_centre_array_goto`) — that draw has done all of this, and the caller stops."""
     st.drawn = model
+    _call(ctx, "_nw_z_refresh")                          # the bar and its chip follow the picture just drawn
     if st.array_goto is not None and _centre_array_goto(st, model):
         _redraw(ctx)
         return False
@@ -1067,7 +1071,7 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
                   decoration: Decoration | None = None, names: dict | None = None,
                   swarm_spacing: float = 0.0, footer_out: bool = False, sizes=None, dist_style: str = "auto",
                   violin_smooth: int = 100, hist_bins: int = 30, hist_log: bool = False,
-                  stamped: str = "") -> tuple[object, object]:
+                  stamped: str = "", look_only: bool = False) -> tuple[object, object]:
     """The composition :func:`draw_view` stamps; see it for every keyword. *stamped* is the label that will be written
     at the figure's top left afterwards (``renderer.stamp_subset``), ``""`` for none; the Rare responders page leaves
     room for every line it wraps to."""
@@ -1101,7 +1105,7 @@ def _compose_view(fig, view: str, metrics, data, *, groups: dict, metric: str, c
         drawn = draw_array(fig, all_metrics, data, well=well, timepoint=well_timepoint, metric=metric,
                            channel=channel, layers=layers, image=image, image_note=image_note, region=region,
                            selected=selected, note=note, dimmed=dimmed, gate=gate, name=names.get(well, ""),
-                           sizes=sizes)
+                           sizes=sizes, look_only=look_only)
         return (drawn.hits if drawn is not None else None), drawn
     if filtered is not None:
         note = " ".join(filter(None, [_named(ss.note(filtered), sizes), note]))
@@ -1406,12 +1410,15 @@ def batch_array_layers() -> ArrayLayers:
 
 def draw_array(fig, metrics, data, *, well: str, timepoint: str, metric: str, channel: str | None,
                layers: ArrayLayers | None = None, image=None, image_note: str = "", region=None, selected=(),
-               note: str = "", dimmed=frozenset(), gate=None, name: str = "", sizes=None) -> ArrayDrawn | None:
+               note: str = "", dimmed=frozenset(), gate=None, name: str = "", sizes=None,
+               look_only: bool = False) -> ArrayDrawn | None:
     """**The one composition of the Array view**, for the page and for Batch Export (through :func:`draw_view`).
 
     *layers* says what is drawn (the lattice map when none are given); *image* is the run montage or the tile
     store the caller holds for the well frame, *image_note* what it says about it (still reading, or why there is
-    none). ``None`` when there is nothing at all to draw, and the figure then says why.
+    none). ``None`` when there is nothing at all to draw, and the figure then says why. *look_only* says the image is a
+    plane or a projection the run did not locate the wells on (the page's Z bar): the nanowells stay where they were
+    registered and their hover values are marked as the run's (``renderer.render_array``).
     """
     sizes = getattr(gate, "sizes", None) if sizes is None else sizes      # names the size classes in the label
     layers = layers or batch_array_layers()
@@ -1439,7 +1446,7 @@ def draw_array(fig, metrics, data, *, well: str, timepoint: str, metric: str, ch
         render_message(fig, says, gid="nw-array-missing")
         return None
     return render_array(fig, scene, layers, label=_label(metric, channel, data, sizes), image=image, image_note=image_note,
-                        selected=selected, region=region, note=note, dimmed=dimmed)
+                        selected=selected, region=region, note=note, dimmed=dimmed, look_only=look_only)
 
 
 def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
@@ -1447,8 +1454,8 @@ def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
     montage, read on a worker once; or the raw tiles, held in a store whose tiles are read as the view asks."""
     kind = st.layers.image if not st.layers.lattice() else "off"
     channel = page_image_channel(st)
-    if kind != "tiles" or st.tile_key != (well, timepoint, channel):
-        st.release_tiles()                               # another well, timepoint or channel, or no tiles: let them go
+    if kind != "tiles" or st.tile_key != (well, timepoint, channel, st.z_view):
+        st.release_tiles()                               # another well, timepoint, channel or plane, or no tiles: let them go
     if kind == "off":
         return None, ""
     if kind == "montage":
@@ -1467,9 +1474,9 @@ def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
                failed=lambda message: (None, f"The montage could not be read: {message}"))
         return None, " ".join(filter(None, [phase_only, "Reading the montage…"]))
     if st.tile_key is None:
-        st.tile_key = (well, timepoint, channel)
+        st.tile_key = (well, timepoint, channel, st.z_view)
         source, st.tile_why = fmc.montage_source(st.data, well, timepoint, channel)
-        st.tile_store = fmc.TileStore(source, data=st.data) if source is not None else None
+        st.tile_store = fmc.TileStore(source, st.z_view, data=st.data) if source is not None else None
         if source is not None:
             _load_tiles(ctx, [t.tile for t in source.tiles], level=None)
     store = st.tile_store
@@ -1484,6 +1491,8 @@ def _array_image(ctx, st, well: str, timepoint: str) -> tuple[object, str]:
     z_said = z_sentence(st.data, channel)
     if z_said:
         said.append(z_said)
+    if zbc.looking(st):
+        said.append(f"{zbc.chip(st, channel)}.")           # the picture says it is a look, in the figure the page saves too
     if read + len(failed) < total:
         said.append(f"Reading tiles: {read} of {total}…")
     placed = {str(t.get("tile")) for t in ((st.data.grids.get(well) or {}).get(timepoint) or {}).get("tiles") or []}
@@ -1870,7 +1879,8 @@ def _array_hover(ctx, st, event) -> None:
                           value=scene.sites.values[k], label=drawn.label,
                           why=scene.why.get((site[1], site[2]), ""), channels=list(st.data.channels),
                           rule=st.rim_focus_rule(), name=scene.name, state=str(scene.sites.state[k]),
-                          sizes=getattr(getattr(st, "gate", None), "sizes", None))
+                          sizes=getattr(getattr(st, "gate", None), "sizes", None),
+                          prefix=ahc.MEASURED_PREFIX if drawn.look_only else "")
     tip.point((scene.well, scene.timepoint, tuple(site)), text)
 
 
@@ -1914,6 +1924,9 @@ def on_scroll(ctx, event) -> None:
     if st is not None and st.view == "identity":
         idc.on_scroll(ctx, event)                # every Identity sub-view zooms its own panels
         return
+    scrub = ctx.widgets.get_or_none("_nw_z_scrub")
+    if st is not None and st.view == "array" and callable(scrub) and scrub(event):
+        return                                   # Shift + wheel steps a plane; the plain wheel zooms
     drawn = st.drawn if st is not None and st.view == "array" else None
     steps = notches(event)
     if drawn is None or drawn.region is None or not steps:
@@ -2917,6 +2930,18 @@ def set_image_channel(ctx, channel: str) -> None:
     st.release_tiles()
     _save_soon(ctx)
     _call(ctx, "_nw_refresh_controls")
+    redraw(ctx)
+
+
+def set_z_view(ctx, view: ZView) -> None:
+    """The Z bar's choice: which plane of each raw tile the full-resolution layer draws. The tiles read so far are of the
+    old plane, so they are let go and read again at the new one (``TileStore`` is built for one view). Nothing else on the
+    page changes: the counts, metrics and tables are the run's, whatever is shown."""
+    st = _state(ctx)
+    if st is None or st.z_view == view:
+        return
+    st.z_view = view
+    st.release_tiles()
     redraw(ctx)
 
 

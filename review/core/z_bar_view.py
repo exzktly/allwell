@@ -94,8 +94,11 @@ def update_chip(chip, ctx, field_record: dict | None, *, stage: str | None = Non
     chip.setVisible(bool(text))
 
 
-def add_phone_show(ctx, band, bar: "ZBar", *, key: str):
+def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
     """The Show choice in a page's Controls sheet, for a phone, where the bar has no room for it (§6.7).
+
+    *shared* is the bar's own (``ZBar(shared=False)`` keeps its own view): the item then follows that bar's choices
+    (``viewChosen``) and not the view the single-frame viewers share.
 
     The band has no item that is shown on a phone only, so the choice is a scope control whose form is declared here: hidden
     at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
@@ -134,8 +137,12 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str):
 
     ctx.widgets.register(key, item)
     form_registry.register(item, apply)
-    follow(ctx.state.image_view.z_view)
-    ctx.state.image_view.add_z_view_listener(follow)
+    if shared:
+        follow(ctx.state.image_view.z_view)
+        ctx.state.image_view.add_z_view_listener(follow)
+    else:
+        follow(bar.view())
+        bar.viewChosen.connect(follow)
     return item
 
 

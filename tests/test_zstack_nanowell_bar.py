@@ -1,0 +1,243 @@
+"""The Nanowells page's Z bar: a look through the stack the wells were located on (tracker N9). Builds the real page.
+
+The bar is the page's **display** control. It changes which plane of each raw tile the Array view's *Full resolution* layer
+draws, it is the page's own view (``NanowellState.z_view``, never the one the three single-frame viewers share), and the
+chip over the figure names what the wells were located on beside what is shown. The fixture is a three-plane stack per
+tile whose planes hold different constants, so a tile's value says which plane it was read at; every tile is located on
+plane 2 (the last), so *As measured* (plane 2) and the first step of the bar (plane 1) read different values.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+
+import numpy as np
+import pytest
+import tifffile
+
+pytest.importorskip("PySide6")
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+
+from review.domain.z_view import ZView, nanowell_chip_text  # noqa: E402
+from review.features.nanowell import controller as nwc  # noqa: E402
+from tests.test_nanowell_full_montage import PHASE as PHASE_TOKEN  # noqa: E402
+from tests.test_nanowell_full_montage import SIDE as TILE_SIDE  # noqa: E402
+from tests.test_nanowell_full_montage import VALUES, _full, montage_page  # noqa: E402,F401  (the page fixture)
+
+LOCATED_PLANE = 2
+Z_MAX = {"handling": "max", "planes_total": 3, "plane_indices": [0, 1, 2], "plane_index": None}
+
+
+def _plane_value(tile: str, plane: int, *, channel: str = "") -> int:
+    """Phase tile *tile* at *plane* holds its constant plus 100 a plane; GFP holds twice that, so a read of the wrong channel
+    cannot pass for the right plane."""
+    return (VALUES[tile] + 100 * plane) * (2 if channel else 1)
+
+
+def _stack(tile: str, channel: str = "") -> bytes:
+    buffer = io.BytesIO()
+    tifffile.imwrite(buffer, np.stack([np.full((TILE_SIDE, TILE_SIDE), _plane_value(tile, k, channel=channel), np.uint16)
+                                       for k in range(3)]), photometric="minisblack")
+    return buffer.getvalue()
+
+
+@pytest.fixture
+def stack_page(montage_page):
+    """The montage page, its raw tiles rewritten as three-plane phase and GFP stacks and its run recorded as ``max``."""
+    ctx, in_dir = montage_page
+    st = ctx.state.feature_slice("nanowell")
+    with zipfile.ZipFile(in_dir / "A01.zip", "w") as zf:
+        for tp in ("t_c", "t_a"):
+            for tile in VALUES:
+                zf.writestr(f"exp-{PHASE_TOKEN}-A01-{tile}-{tp}.tif", _stack(tile))
+                zf.writestr(f"exp-GFP-A01-{tile}-{tp}.tif", _stack(tile, "GFP"))
+    st.data.z_block = dict(Z_MAX)
+    for block in st.data.grids["A01"].values():
+        for tile in block.get("tiles") or []:
+            tile["geometry_plane_index"] = LOCATED_PLANE
+    nwc._call(ctx, "_nw_refresh_controls")
+    return ctx
+
+
+def _coarse(st, tile: str) -> list:
+    levels = st.tile_store._coarse[tile]
+    return np.unique(levels[max(levels)]).tolist()
+
+
+def _press(qtbot, ctx, key) -> None:
+    """A key as a person types it, with the keyboard focus on the figure (the page's own widget)."""
+    canvas = ctx.widgets.get("_nw_canvas")
+    canvas.setFocus()
+    QTest.keyClick(canvas, key)
+
+
+def _step_to_tiles(qtbot, ctx):
+    return _full(qtbot, ctx)
+
+
+def test_the_bar_shows_on_the_tiles_layer_only(stack_page, qtbot):
+    ctx = stack_page
+    st = ctx.state.feature_slice("nanowell")
+    bar, chip = ctx.widgets.get("_nw_z_bar"), ctx.widgets.get("_nw_z_chip")
+    image_cb = ctx.widgets.get("_nw_image_cb")
+    assert st.layers.image != "tiles" and not bar.isVisible() and not chip.isVisible()
+    image_cb.setCurrentIndex(image_cb.findData("montage"))
+    assert not bar.isVisible() and not chip.isVisible()          # the run montage is a 2-D picture: no reason needed
+    _step_to_tiles(qtbot, ctx)
+    assert bar.isVisible() and chip.isVisible()
+    image_cb.setCurrentIndex(image_cb.findData("montage"))
+    assert not bar.isVisible() and not chip.isVisible()
+    nwc.set_view(ctx, "distribution")
+    assert not bar.isVisible()                                   # and on no other view
+
+
+def test_a_two_d_dataset_has_no_bar_and_a_chosen_plane_is_not_offered(stack_page, qtbot):
+    ctx = stack_page
+    st = ctx.state.feature_slice("nanowell")
+    st.data.z_block = {}                                         # a run with no Z handling: page 0, as it always was
+    _step_to_tiles(qtbot, ctx)
+    assert not ctx.widgets.get("_nw_z_bar").isVisible() and not ctx.widgets.get("_nw_z_chip").isVisible()
+    assert st.z_view == ZView.MEASURED and _coarse(st, "F0") == [float(_plane_value("F0", 0))]     # page 0, not plane 2
+
+
+def test_one_page_of_tiles_disables_the_bar_with_its_reason(stack_page, qtbot):
+    from review.core.z_bar_view import ONE_PLANE
+
+    ctx = stack_page
+    ctx.state.feature_slice("nanowell").data.z_block = {**Z_MAX, "planes_total": 1}
+    _step_to_tiles(qtbot, ctx)
+    bar = ctx.widgets.get("_nw_z_bar")
+    assert bar.isVisible() and not bar.isEnabled() and bar.unavailable_reason() == ONE_PLANE == "This field has one plane."
+
+
+def test_a_step_rebuilds_the_store_at_that_plane(stack_page, qtbot):
+    ctx = stack_page
+    st = _step_to_tiles(qtbot, ctx)
+    bar = ctx.widgets.get("_nw_z_bar")
+    assert st.z_view == ZView.MEASURED and st.tile_store.view == ZView.MEASURED
+    assert _coarse(st, "F0") == [float(_plane_value("F0", LOCATED_PLANE))]        # as measured: the located plane
+    before = st.tile_store
+    _press(qtbot, ctx, Qt.Key_Period)                            # `.` from As measured on a max run: plane 2 of 3 (index 1)
+    bar.flush()
+    assert st.z_view == ZView("plane", 1) and bar.scrubber.readout.text() == "2 / 3"
+    assert st.tile_store is not before and before.cancelled and st.tile_store.view == ZView("plane", 1)      # never the old store's plane
+    qtbot.waitUntil(lambda: st.tile_store.loaded() == len(VALUES) and not st.tile_pending, timeout=20000)
+    for tile in VALUES:
+        assert _coarse(st, tile) == [float(_plane_value(tile, 1))], tile
+    assert st.tile_key[-1] == ZView("plane", 1)
+    # And the other controls of the real bar: Show → Max projection reads every plane's maximum, As measured goes back.
+    bar.show_combo.setCurrentIndex(bar.show_combo.findText("Max projection"))
+    qtbot.waitUntil(lambda: st.tile_store.view == ZView("max") and st.tile_store.loaded() == len(VALUES), timeout=20000)
+    assert _coarse(st, "F1") == [float(_plane_value("F1", 2))]
+    bar.show_combo.setCurrentIndex(bar.show_combo.findText("As measured"))
+    qtbot.waitUntil(lambda: st.tile_store.view == ZView.MEASURED and st.tile_store.loaded() == len(VALUES), timeout=20000)
+    assert _coarse(st, "F0") == [float(_plane_value("F0", LOCATED_PLANE))]
+
+
+def test_the_view_is_the_page_s_own(stack_page, qtbot):
+    ctx = stack_page
+    st = _step_to_tiles(qtbot, ctx)
+    bar = ctx.widgets.get("_nw_z_bar")
+    bar.set_view(ZView("plane", 0))
+    assert st.z_view == ZView("plane", 0) and ctx.state.image_view.z_view == ZView.MEASURED
+    bar.set_view(ZView.MEASURED)
+    ctx.state.image_view.set_z_view(ZView("plane", 2))           # another viewer's bar
+    assert st.z_view == ZView.MEASURED and bar.view() == ZView.MEASURED
+    assert ctx.state.image_view.z_view == ZView("plane", 2)
+
+
+def test_a_new_dataset_puts_the_view_back_to_as_measured(stack_page, qtbot):
+    ctx = stack_page
+    st = _step_to_tiles(qtbot, ctx)
+    ctx.widgets.get("_nw_z_bar").set_view(ZView("plane", 0))
+    assert st.z_view == ZView("plane", 0)
+    st.reset_data()
+    assert st.z_view == ZView.MEASURED
+
+
+def test_the_chip_names_the_located_and_shown_images(stack_page, qtbot):
+    ctx = stack_page
+    st = _step_to_tiles(qtbot, ctx)
+    chip, bar = ctx.widgets.get("_nw_z_chip"), ctx.widgets.get("_nw_z_bar")
+    located = "Located on phase, best-focus plane"
+    assert chip.text() == f"{located} · showing phase as measured (best-focus plane)"
+    nwc.set_image_channel(ctx, "GFP")
+    qtbot.waitUntil(lambda: st.tile_store is not None and st.tile_store.loaded() == len(VALUES), timeout=20000)
+    assert chip.text() == f"{located} · showing GFP as measured (max of 3 planes)"
+    bar.set_view(ZView("plane", 1))
+    assert chip.text() == f"{located} · showing GFP, plane 2 of 3" and chip.toolTip() == chip.text()
+    bar.set_view(ZView("mean"))
+    assert chip.text() == f"{located} · showing GFP, mean of 3 planes"
+
+
+def test_the_chip_words_every_handling_and_a_cut_dataset():
+    located = "Located on phase, best-focus plane · showing "
+    view = ZView.MEASURED
+    assert nanowell_chip_text(view, {"handling": "mean", "planes_total": 11, "plane_indices": [2, 3, 4]}, "GFP") == (
+        located + "GFP as measured (mean of planes 3–5 of 11)")
+    assert nanowell_chip_text(view, {"handling": "best_focus", "planes_total": 11}, "GFP") == (
+        located + "GFP as measured (each tile's best-focus plane)")
+    assert nanowell_chip_text(view, {"handling": "plane", "plane_index": 5, "planes_total": 11}, "GFP") == (
+        located + "GFP as measured (plane 6 of 11)")
+    assert nanowell_chip_text(ZView("plane", 5), {"handling": "max", "planes_total": 11}, "GFP") == (
+        located + "GFP, plane 6 of 11")
+    # A file holding acquisition planes 3 to 9 of 11: its page 1 is plane 4 of 11.
+    cut = nanowell_chip_text(ZView("plane", 1), {"handling": "max", "planes_total": 7}, "GFP",
+                             numbers=tuple(range(3, 10)), source_total=11)
+    assert cut == located + "GFP, plane 4 of 11"
+    assert nanowell_chip_text(view, {"handling": None}, "GFP") == "" == nanowell_chip_text(ZView("plane", 1), {}, "")
+    with pytest.raises(NotImplementedError):
+        nanowell_chip_text(view, {"handling": "volume", "planes_total": 11}, "GFP")
+
+
+def test_a_look_marks_the_hover_values_as_the_run_s(stack_page, qtbot):
+    from review.features.nanowell import array_hover_compute as ahc
+
+    ctx = stack_page
+    st = _step_to_tiles(qtbot, ctx)
+    nwc.redraw(ctx)
+    ax = st.drawn.ax
+    site = st.drawn.scene.sites.sites[0]
+    x, y = st.drawn.scene.sites.x[0], st.drawn.scene.sites.y[0]
+    plain = ax._aw_hover_label(x, y)
+    assert ahc.MEASURED_PREFIX not in plain and not st.drawn.look_only
+    ctx.widgets.get("_nw_z_bar").set_view(ZView("plane", 0))
+    nwc.redraw(ctx)
+    ax = st.drawn.ax
+    looked = ax._aw_hover_label(x, y)
+    assert st.drawn.look_only and ahc.MEASURED_PREFIX == "measured: "
+    assert looked == plain.replace(plain.split(" · ")[-1], f"measured: {plain.split(' · ')[-1]}") and site is not None
+    footer = " ".join(nwc_footer(ctx))
+    assert "showing phase, plane 1 of 3" in footer           # the saved figure says it is a look too
+
+
+def nwc_footer(ctx):
+    from tests.test_nanowell_page import _texts
+
+    return _texts(ctx, "nw-array-footer")
+
+
+def test_the_counts_do_not_change_with_the_bar(stack_page, qtbot):
+    ctx = stack_page
+    st = _step_to_tiles(qtbot, ctx)
+    nwc.redraw(ctx)
+    before = (st.metrics.copy(), list(st.drawn.scene.sites.values), list(map(str, st.drawn.scene.sites.state)))
+    ctx.widgets.get("_nw_z_bar").set_view(ZView("plane", 0))
+    nwc.redraw(ctx)
+    assert st.metrics.equals(before[0])
+    assert list(st.drawn.scene.sites.values) == before[1] and list(map(str, st.drawn.scene.sites.state)) == before[2]
+
+
+def test_the_view_is_never_saved(stack_page, qtbot):
+    from review.features.nanowell.view_state_io import snapshot_nanowell
+
+    ctx = stack_page
+    st = _step_to_tiles(qtbot, ctx)
+    ctx.widgets.get("_nw_z_bar").set_view(ZView("plane", 1))
+    assert st.z_view == ZView("plane", 1)
+    saved = json.dumps(snapshot_nanowell(ctx), default=str)
+    assert saved and "z_view" not in saved and "plane" not in json.dumps(list(snapshot_nanowell(ctx)))
+    assert not [key for key in snapshot_nanowell(ctx) if "z" == key.lower()[:1] and "view" in key.lower()]

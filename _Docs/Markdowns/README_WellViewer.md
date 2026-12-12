@@ -7909,6 +7909,17 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     plot line and Pipeline info; a dataset cut to some of its planes says, for example, *7 of 11 planes*.) The phase image and its
     crops are the plane each tile's wells were located on; a fluorescence channel is shown as the run measured it.
     If a run did not record the plane a tile was located on, that tile is left out and named, never shown at another plane.
+    **Z bar.** With **Full resolution** on a Z-stack dataset, a bar under the figure lets you look through the stack:
+    **Show** (*As measured*, *One plane*, *Max projection*, *Mean projection*), the ‹ › buttons, and a slider
+    (keys `,` and `.` step, Shift + wheel over the figure steps; the plain wheel still zooms). *As measured* is
+    what the run measured; stepping or dragging shows one plane, numbered as the acquisition numbered it. On a phone,
+    **Show** is in the Controls sheet. The bar is the page's own: it does not move the plane another page shows, and it
+    is not saved with the page. A chip over the figure says what the wells were located on beside what you are looking
+    at (*Located on phase, best-focus plane · showing GFP, plane 6 of 11*). Only the picture changes: the wells
+    stay where they were registered, **no count, value or table changes with the bar**, and while you are looking at a
+    plane or a projection a nanowell's hover value begins *measured:* to say it is the run's. The bar is absent on
+    the run montage, on the other views and on a dataset with no Z handling, and is greyed with *This field has one plane.*
+    when the tiles hold one plane. The crops (Extremes, the window) and the Image Table frame stay as measured.
   - **Positions** — *Measured*: each nanowell where the run found it, over the image. *Lattice*: each
     nanowell in its place on an ideal lattice of the well's pitch, so it keeps its place as you move the
     slider, even if the plate went back on the stage rotated. The image, the tiles and the anchor have no

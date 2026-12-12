@@ -456,6 +456,48 @@ def nanowell_z_sentence(z_block: dict | None, channel: str, acquisition: dict | 
     return text + "."
 
 
+#: The chip's first half on the Nanowells page: what the wells were located on, whatever the page shows.
+NANOWELL_LOCATED_CHIP = "Located on phase, best-focus plane"
+
+
+def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbers: tuple[int, ...] | None = None,
+                       source_total: int | None = None) -> str:
+    """The chip over the Nanowells page's full-resolution image: what the wells were located on, and what the page shows.
+
+    ``Located on phase, best-focus plane · showing GFP, plane 6 of 11`` for a plane the user chose, and
+    ``Located on phase, best-focus plane · showing GFP, max of 11 planes`` for a projection;
+    ``Located on phase, best-focus plane · showing GFP as measured (max of 11 planes)`` under *As measured*, where the words
+    in brackets are what the run measured the channel on (a best-focus run: ``each tile's best-focus plane``). The phase
+    image is ``phase``, and as measured it is the plane each tile was located on (``as measured (best-focus plane)``).
+    ``""`` for a dataset with no Z handling, so a 2-D dataset has no chip.
+
+    *numbers* and *source_total* are the acquisition's number of each page of a file a converter cut and the acquired
+    stack's plane count, as for :func:`chip_text`, so a plane reads the number the bar's readout reads. Raises
+    ``NotImplementedError`` for a whole-volume run, as :func:`chip_text` does, and ``ValueError`` for a ``plane`` run with no
+    ``plane_index``."""
+    block = z_block if isinstance(z_block, dict) else {}
+    handling = block.get("handling")
+    if handling is None:
+        return ""
+    if handling == "volume":
+        raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+    total = source_total or (int(block["planes_total"]) if block.get("planes_total") else None)
+    shown_channel = channel or "phase"
+    if view.kind == "plane":
+        showing = f"{shown_channel}, plane {_number(view.plane_index, numbers)}{_of(total)}"
+    elif view.kind in ("max", "mean"):
+        showing = f"{shown_channel}, {view.kind} of {total} planes" if total else f"{shown_channel}, {view.kind} projection"
+    elif not channel:
+        showing = f"{shown_channel} as measured (best-focus plane)"
+    elif handling == "best_focus":
+        showing = f"{shown_channel} as measured (each tile's best-focus plane)"
+    elif handling == "plane":
+        showing = f"{shown_channel} as measured (plane {_plane_index(block) + 1}{_of(total)})"
+    else:
+        showing = f"{shown_channel} as measured ({_subset_text(handling, block.get('plane_indices'), total)})"
+    return f"{NANOWELL_LOCATED_CHIP} · showing {showing}"
+
+
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
     """The wells an earlier version measured at page 0, when the dataset also holds wells it did not (§6.12).
 

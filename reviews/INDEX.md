@@ -28,6 +28,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
 | `agent-a329e31a6ca1391dc` | Review R9 (smFISH and Z) |
 | `agent-a3631c4f1b0f5c545` | Review R5 (segmentation Z bar) |
+| `agent-a39ba77d422c1f668` | Review T4 (max oracle) |
 | `agent-a3ee7af4d8811b4a7` | Review I11c (Subset Z page) |
 | `agent-a41a27452fabbf89b` | Review P15 (gating save refusal) |
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
@@ -64,6 +65,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ab07e4002b0196b86` | Review I3b (Subset gap notes) |
 | `agent-ab52004663d216e76` | Review I10d (recipes drop plane pick) |
 | `agent-ab60733af2faa99bb` | Review: Z-stack duplication audit |
+| `agent-ab89f1e00718aa2e2` | Review T6 (legacy datasets) |
 | `agent-abd329065473adff2` | Review H5 (cellpose warning) |
 | `agent-abf477f4d4cabd774` | Review S6 (best-focus score) |
 | `agent-abfd34b05d1061477` | Review S1 (shared stack reader) |

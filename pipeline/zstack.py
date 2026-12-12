@@ -79,6 +79,14 @@ def plane_index(number: int) -> int:
     return number - 1
 
 
+def numbers_text(indices: Sequence[int]) -> str:
+    """Plane *numbers* of 0-based *indices* as a person reads them: ``3 to 9`` for a run, else ``1, 3, 5, 7, 9``."""
+    numbers = [plane_number(i) for i in indices]
+    if len(numbers) > 2 and numbers == list(range(numbers[0], numbers[-1] + 1)):
+        return f"{numbers[0]} to {numbers[-1]}"
+    return ", ".join(str(n) for n in numbers)
+
+
 def _not_in_stack(index: int, depth: int) -> str:
     if index < 0:
         return f"Plane index {index} is not in this stack ({depth} plane{'' if depth == 1 else 's'})."
@@ -102,12 +110,19 @@ class ZSpec:
     :data:`REDUCTIONS`, or one of :data:`EVERY_PLANE`. ``range_index`` is
     ``(first, last)`` inclusive and 0-based; ``step_every`` takes every *n*th
     plane of it starting at its first.
+
+    Every index a spec holds and :meth:`planes` returns is an **acquisition** index, never a member page. ``kept`` is
+    what ties the two together for a dataset whose converter kept only some of the acquired planes: the acquisition
+    index of each page of the member (``z_plane_indices_kept`` of the acquisition record), in page order, or ``None``
+    when the member holds every plane, where an index is its page. It is not an option of the run and never reaches
+    the settings digest; the run sets it from the record (:meth:`with_kept`).
     """
 
     handling: str | None = None
     plane_index: int | None = None
     range_index: tuple[int, int] | None = None
     step_every: int = 1
+    kept: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
         if self.handling == "planes":
@@ -144,21 +159,58 @@ class ZSpec:
             step_every=1 if step is None else int(step),
         )
 
-    def planes(self, depth: int) -> list[int]:
-        """The plane indices this spec considers in a stack of ``depth`` planes, in order.
+    def with_kept(self, kept: Sequence[int] | None) -> ZSpec:
+        """This spec for members whose pages hold the acquisition planes *kept* (``None``: every plane)."""
+        from dataclasses import replace
 
-        A range or a plane index past the stack is refused with plane *numbers*,
-        never clipped: clipping measures a different set from the one asked for.
+        return replace(self, kept=None if kept is None else tuple(int(i) for i in kept))
+
+    def held(self, depth: int) -> tuple[int, ...]:
+        """The acquisition index of each of a member's *depth* pages: ``kept`` when it describes a member of this
+        depth, else every page its own index (a record that does not fit the member is not guessed at)."""
+        if self.kept is not None and len(self.kept) == depth:
+            return self.kept
+        return tuple(range(depth))
+
+    def page_of(self, index: int, depth: int) -> int:
+        """The page of a *depth*-page member that holds acquisition plane *index*. Refuses a plane the member lacks."""
+        held = self.held(depth)
+        if index not in held:
+            raise ValueError(self._not_held(index, held, depth))
+        return held.index(index)
+
+    def pages(self, depth: int) -> list[int]:
+        """The member pages of the planes :meth:`planes` considers, in order."""
+        return [self.page_of(i, depth) for i in self.planes(depth)]
+
+    @staticmethod
+    def _not_held(index: int, held: Sequence[int], depth: int) -> str:
+        if tuple(held) == tuple(range(depth)):
+            return _not_in_stack(index, depth)
+        if index < 0:
+            return f"Plane index {index} is not in this stack."
+        return (f"Plane {plane_number(index)} was not kept in this dataset. "
+                f"It holds planes {numbers_text(held)}.")
+
+    def planes(self, depth: int) -> list[int]:
+        """The acquisition indices this spec considers in a member of ``depth`` pages, in order.
+
+        A range or a plane index the member does not hold is refused with plane *numbers*,
+        never clipped: clipping measures a different set from the one asked for. On a member that kept only some
+        planes (``kept``), the stride counts the *kept* planes of the range, and a plane or a range end that was not
+        kept is refused naming the planes that were.
         """
-        if self.plane_index is not None and self.plane_index >= depth:
-            raise ValueError(_not_in_stack(self.plane_index, depth))
+        held = self.held(depth)
+        if self.plane_index is not None and self.plane_index not in held:
+            raise ValueError(self._not_held(self.plane_index, held, depth))
         if self.range_index is None:
-            chosen = list(range(0, depth, self.step_every))
+            chosen = list(held[::self.step_every])
         else:
             first, last = self.range_index
-            if last >= depth:
-                raise ValueError(_not_in_stack(last, depth))
-            chosen = list(range(first, last + 1, self.step_every))
+            for end in (last, first):
+                if end not in held:
+                    raise ValueError(self._not_held(end, held, depth))
+            chosen = [i for i in held if first <= i <= last][::self.step_every]
         if self.plane_index is not None and self.plane_index not in chosen:
             raise ValueError(
                 f"Plane {plane_number(self.plane_index)} is not among the planes asked for "
@@ -419,7 +471,8 @@ def reduce_stack(stack, spec: ZSpec, *, focus_index: int | None = None) -> np.nd
     ``plane`` returns that plane; ``best_focus`` returns ``focus_index`` (which
     the caller chose with :func:`best_focus_index` and records); no handling
     returns plane 0, as the pipeline always has. A depth-1 stack returns its one
-    plane for every reduction.
+    plane for every reduction. ``spec`` and ``focus_index`` speak in acquisition indices; ``spec.kept`` says which
+    page of a cut stack holds each, and the pages are what is read.
     """
     if spec.handling in EVERY_PLANE:
         raise ValueError(f"{spec.handling} keeps every plane; it is not a reduction")
@@ -428,19 +481,18 @@ def reduce_stack(stack, spec: ZSpec, *, focus_index: int | None = None) -> np.nd
         return _plane_of(stack, 0)
     if spec.handling == "plane":
         spec.planes(depth)
-        return _plane_of(stack, spec.plane_index)
+        return _plane_of(stack, spec.page_of(spec.plane_index, depth))
     if spec.handling == "best_focus":
         if focus_index is None:
             raise ValueError("best_focus needs the chosen plane (focus_index); choose it with best_focus_index.")
-        if not 0 <= focus_index < depth:
-            raise ValueError(_not_in_stack(focus_index, depth))
+        page = spec.page_of(focus_index, depth)
         if focus_index not in spec.planes(depth):
             raise ValueError(
                 f"Plane {plane_number(focus_index)} is not among the planes asked for "
                 f"(plane numbers {', '.join(str(plane_number(i)) for i in spec.planes(depth))})."
             )
-        return _plane_of(stack, focus_index)
-    planes = spec.planes(depth)
+        return _plane_of(stack, page)
+    planes = spec.pages(depth)
     if not planes:
         raise ValueError("No planes are left to reduce.")
     if spec.handling == "max":

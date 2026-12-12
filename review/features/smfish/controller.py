@@ -114,7 +114,12 @@ def z_field(ctx, well: str, channel: str, tp: str, fov: str) -> ZField:
     if handling:
         read = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=False, well=well)
         if read is not None and read.kind == "plane":
-            measured_index = read.plane_index
+            measured_index = read.plane_index           # the acquisition's index; the bar steps the file's pages
+            from review.data.dataset_dims import source_numbering
+
+            numbers = source_numbering(ctx, depth)[0] if depth > 1 else None
+            if numbers is not None and measured_index + 1 in numbers:
+                measured_index = numbers.index(measured_index + 1)
     return ZField(bool(handling) or depth > 1, depth, measured_index, record)
 
 

@@ -808,9 +808,11 @@ not a log.
 
 **Arm the usage-limit restart first, because it cannot be armed afterwards.** Once the session reaches its
 quota it can make no further calls, so a restart scheduled "when the limit hits" is never scheduled. Instead,
-the first thing a session does on long work is arm a `send_later` restart for five hours ahead, when the
-next quota block begins, and keep one armed for as long as the work goes on: when it fires while the session
-is still working, re-arm the next one five hours ahead, and when the work ends, delete it. Its message says
+the first thing a session does on long work is arm a `send_later` restart for five and a half hours after the session
+starts, so it lands after the next quota block has begun rather than before it (a quota block is five hours,
+and a restart set for exactly five fired while the limit was still in force), and keep one armed for as long
+as the work goes on: when it fires while the session is still working, re-arm the next one five and a half
+hours ahead, and when the work ends, delete it. Its message says
 what was in flight (rows, agents, branches, the tracker), so a session woken after a limit carries on from
 the tracker rather than from memory. It needs no permission, under the same standing grant as the check-ins
 below. A time the user gives for a particular restart replaces it for that restart.

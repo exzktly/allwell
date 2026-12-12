@@ -6,7 +6,7 @@ saved-plot note, never on the canvas.
 
 from __future__ import annotations
 
-from review.domain.z_view import mixed_figure_sentence, mixed_wells
+from review.domain.z_view import measured_on_sentence, mixed_figure_sentence, mixed_wells
 
 
 def mixed_line(ctx, wells) -> str:
@@ -18,3 +18,18 @@ def mixed_line(ctx, wells) -> str:
     old = set(mixed_wells(z if isinstance(z, dict) else None, dict(getattr(dataset, "well_paths", None) or {})))
     shown = {str(w) for w in wells or ()}
     return mixed_figure_sentence(len(old & shown), len(shown))
+
+
+def measured_on_line(ctx) -> str:
+    """What the loaded dataset's plots were measured on (``Measured on: max projection (11 planes)``); ``""`` for a 2-D or a
+    legacy dataset. The one place the line is built for the Plotting band's note and the note saved with a plot, so the two
+    cannot disagree; the words come from :func:`review.domain.z_view.measured_on_sentence`."""
+    dataset = ctx.state.dataset
+    z = (getattr(dataset, "pipeline_info", None) or {}).get("z")
+    data_dir = getattr(dataset, "data_dir", None)
+    acquisition = None
+    if data_dir:
+        from review.domain.acquisition_time import read_acquisition_record
+        acquisition = read_acquisition_record(data_dir)[0]
+    return measured_on_sentence(z if isinstance(z, dict) else None, acquisition,
+                                wells=dict(getattr(dataset, "well_paths", None) or {}))

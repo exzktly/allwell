@@ -689,6 +689,11 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     record = frame_load.field_record(ctx, well, fov_raw, tp_raw) if handling else None
     measured = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=phase, well=well)
     measured_index = measured.plane_index if handling and measured is not None and measured.kind == "plane" else None
+    from review.data.dataset_dims import source_numbering
+
+    numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
+    if measured_index is not None and numbers is not None and measured_index + 1 in numbers:
+        measured_index = numbers.index(measured_index + 1)      # the run recorded the acquisition's index; the bar steps pages
     read = frame_load.read_for_field(ctx, view, well, chan, tp_raw, fov_raw)
     placeholder = ""
     if read is False:
@@ -703,10 +708,8 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
         elif view.kind == "plane" and view.plane_index >= depth:
             placeholder = ragged_text(plane_number(view.plane_index), chan.upper(), depth)
     unmeasured = (not placeholder and depth > 0 and view.kind == "plane"
-                  and not is_measured_plane(view.plane_index, z_block, field_record=record, well=well))
-    from review.data.dataset_dims import source_numbering
-
-    numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
+                  and not is_measured_plane(view.plane_index, z_block, field_record=record, well=well,
+                                            numbers=numbers))
     return ZFrame(read, depth, measured_index, record, phase, True, placeholder, unmeasured, numbers, total)
 
 

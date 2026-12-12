@@ -11,7 +11,6 @@ import types
 
 import pytest
 
-from review.core.z_note import mixed_line
 from review.domain.z_view import ZView, chip_text, mixed_wells
 from review.features.home import collect as hc
 from review.features.home.controller import run_home_action
@@ -124,18 +123,6 @@ def test_show_wells_leaves_out_a_page0_well_that_has_no_results():
     ctx = _ctx(z={**Z, "page0_wells": ["A02", "B03", "ZZ9"]})
     run_home_action(ctx, "show_wells")
     assert ctx.state.selection.selected_wells == {"A02", "B03"}
-
-
-def test_a_figure_says_so_only_when_it_includes_an_old_well():
-    ctx = _ctx()
-    assert mixed_line(ctx, ["A01", "A02"]) == "1 of the 2 wells shown was measured on plane 1 by an earlier version."
-    assert mixed_line(ctx, ["A01", "A03"]) == ""
-    assert mixed_line(ctx, ["A02", "B03", "A01", "A03"]) == (
-        "2 of the 4 wells shown were measured on plane 1 by an earlier version.")
-
-
-def test_a_figure_of_an_unmixed_dataset_says_nothing():
-    assert mixed_line(_ctx(z={**Z, "page0_wells": list(PLATE)}), ["A02"]) == ""
 
 
 def test_the_old_well_chip():

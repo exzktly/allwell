@@ -24366,9 +24366,7 @@ for a well that is not loaded is not counted). `chip_text(..., well=)` reads suc
 `mixed_sentence(n_old, n_total, handling_words)` and its action is `show_wells`; the notice dict carries no wells, and
 `controller.run_home_action("show_wells")` recomputes `collect.z_mixed_wells(ctx)` and passes it to
 `selection_controller.set_selected_wells`, so the count in the sentence and the selection come from the same function. The tone is
-`warn`, which the notice paints as its attention severity. `review/core/z_note.mixed_line(ctx, wells)` is the same statement
-restricted to the wells a figure draws (`1 of the 2 wells shown was measured on plane 1 by an earlier version.`), `""` when the
-figure holds none of the old wells.
+`warn`, which the notice paints as its attention severity.
 `z_view.mixed_clause(z_block, wells)` words the dataset-wide count once (`12 wells on plane 1 (earlier version)`, `1 well on …`):
 `pipeline_info_z_rows` appends it to a mixed dataset's `Measured on` row after a `; `, and `measured_on_sentence` carries it, after the
 plane count, into the Plotting band's line, the note saved with a plot and the per-cell export's `#` header (`Measured on: max

@@ -450,14 +450,6 @@ def mixed_sentence(n_old: int, n_total: int, handling_words: str) -> str:
             "To re-measure them, run again with Redo it.")
 
 
-def mixed_figure_sentence(n_old: int, n_shown: int) -> str:
-    """The same statement for a figure drawing *n_shown* wells of which *n_old* are old ones: ``""`` when none is."""
-    if not n_old:
-        return ""
-    verb = "was" if n_old == 1 else "were"
-    return f"{n_old} of the {n_shown} wells shown {verb} measured on plane 1 by an earlier version."
-
-
 def rest_handling_words(z_block: dict | None) -> str:
     """What the dataset's other wells were measured on, lower-cased for the middle of a sentence (``max projection``)."""
     from pipeline.zstack_record import setting_words, z_setting

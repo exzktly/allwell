@@ -359,3 +359,43 @@ def test_the_triage_end_plane_row_of_a_cut_dataset_of_unknown_acquired_depth_nam
     assert ranged.startswith("Best focus on the last plane measured (5). ")
     assert _focus_edge_detail({"best_focus_plane_index": 6, "z_planes": 3}, z, kept, 11).startswith(
         "Best focus on the last plane (7 of 11).")
+
+
+# The surfaces that are given the kept planes and the acquired count rather than page numbers (tracker §8a Q88).
+_ALL_THREE = {"handling": "max", "planes_total": 3, "plane_indices": [2, 4, 6]}
+_TWO_OF_THREE = {"handling": "max", "planes_total": 3, "plane_indices": [2, 4]}
+_ONE_PLANE = {"handling": "plane", "plane_index": 4, "planes_total": 3}
+
+
+@pytest.fixture(params=sorted(UNKNOWN_TOTAL_RECORDS))
+def _unknown_record(request):
+    return _record(*UNKNOWN_TOTAL_RECORDS[request.param])
+
+
+def test_pipeline_info_planes_used_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_record):
+    from review.domain.z_view import pipeline_info_z_rows
+
+    assert dict(pipeline_info_z_rows(_ALL_THREE, _unknown_record))["Planes used"] == "3, 5, 7"
+    known = dict(pipeline_info_z_rows({"handling": "max", "planes_total": 5, "plane_indices": [2, 4]}, _record(CUT)))
+    assert known["Planes used"] == "3, 5 of 11"
+
+
+def test_the_tiles_note_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_total):
+    from review.domain.z_view import tiles_note
+
+    kept, total = (2, 4, 6), _unknown_total[1]          # ``source_planes`` of the record, which the fixture asserts
+    assert tiles_note(_ONE_PLANE, kept, total) == "Tiles show the measured image (plane 5)."
+    assert tiles_note(_TWO_OF_THREE, kept, total) == "Tiles show the measured image (max of 2 planes)."
+    one_of_five = {"handling": "plane", "plane_index": 4, "planes_total": 5}
+    assert tiles_note(one_of_five, (2, 4, 6, 8, 10), 11) == "Tiles show the measured image (plane 5 of 11)."
+
+
+def test_the_nanowell_sentence_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_record):
+    from review.domain.z_view import nanowell_z_sentence
+
+    head = "Wells located on each tile's best-focus phase plane; GFP measured on "
+    assert nanowell_z_sentence(_ONE_PLANE, "GFP", _unknown_record) == head + "plane 5."
+    assert nanowell_z_sentence(_TWO_OF_THREE, "GFP", _unknown_record) == head + "max projection (planes 3, 5)."
+    assert nanowell_z_sentence(_ALL_THREE, "GFP", _unknown_record) == head + "max projection (planes 3, 5, 7)."
+    cut = nanowell_z_sentence({"handling": "plane", "plane_index": 4, "planes_total": 5}, "GFP", _record(CUT))
+    assert cut == head + "plane 5 of 11."

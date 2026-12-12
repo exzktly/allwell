@@ -87,7 +87,8 @@ def test_a_cut_dataset_against_an_uncut_one_warns_and_claims_no_depth(tmp_path):
     assert plan.z_warning == "Dataset 1 has 5 Z-planes and dataset 2 has 11."
     mp_apply.execute_plan(plan)
     meta = json.loads((dest / "in" / "acquisition.json").read_text())["timepoints"]["0h"]
-    assert meta["z_planes"] == 11 and meta["z_plane_indices_kept"] is None  # z_planes agrees; no kept list claimed
+    # Neither 11 planes nor a kept list is claimed for wells holding 5 and wells holding 11.
+    assert (meta["z_planes"], meta["z_plane_indices_kept"]) == (None, None)
 
 
 def test_an_unknown_z_step_merges_with_a_known_one_and_says_so(tmp_path):

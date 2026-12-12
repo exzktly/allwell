@@ -639,9 +639,15 @@ def merge_plate_records(first, second, well_map) -> dict | None:
             else:
                 merged = result["timepoints"][token]
                 merged["source_timepoint_index"] = None
+                held = [m.get("z_plane_indices_kept") and len(m["z_plane_indices_kept"]) or m.get("z_planes")
+                        for m in (merged, metadata)]
                 for key in _Z_RECORD_KEYS | _Z_STEP_KEYS:
                     if merged.get(key) != metadata.get(key):
                         merged[key] = None
+                if held[0] != held[1]:
+                    # The wells hold different numbers of planes (one cut, say): the acquired depth would state
+                    # the deeper plate's for wells holding fewer, so it is unknown here too.
+                    merged["z_planes"] = None
         for original in payload["tiles"]:
             tile = copy.deepcopy(original)
             if ordinal == 2:

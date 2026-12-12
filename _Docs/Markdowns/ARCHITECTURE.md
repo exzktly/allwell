@@ -23088,7 +23088,8 @@ unknown on the other side, not a conflict (`_Z_STEP_KEYS`): the plates merge, th
 What was *done* to Z at import (`_Z_RECORD_KEYS`: `z_planes`, `z_planes_by_channel`, `z_import`,
 `z_plane_indices_kept`, `z_step_reason`) never refuses: `merge_plate_records` leaves those keys out of the conflict
 test, and in the merged timepoint each one that differs between the two records is `None` (unknown for the plate as
-a whole) while `source_records` keeps both originals. A key absent from one record (a plate converted before the Z
+a whole), and so is `z_planes` whenever the two sides hold different numbers of planes (a cut dataset against an uncut one),
+because the acquired depth would otherwise state the deeper plate's for wells holding fewer; `source_records` keeps both originals. A key absent from one record (a plate converted before the Z
 keys existed) reads as unknown on that side, so a flat plate converted before them merges with one converted after,
 with no sentence. `z_record_differences(first, second)` words what both records state and differ in, in dataset
 terms (`Dataset 1 has 11 Z-planes and dataset 2 has 9.`, depth being the kept planes' count for a cut dataset, as the page shows it; kept against max-projected at import), `build_plate_merge_plan`

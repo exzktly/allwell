@@ -9342,7 +9342,8 @@ actually looks like at the single-cell level.
   11 planes)." A tile that cannot be drawn (for example a best-focus field with no recorded
   plane) is counted under the count with the reason, such as "1 tile not shown: No
   best-focus plane is recorded for this field." There is no Z control on the Cell Browser. The Scatter cell popup cuts
-  its crop from the same measured image.
+  its crop from the same measured image and states it on the first line under the picture, in the same words as
+  an image's corner chip, for example "As measured · best-focus plane 4 of 11".
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a

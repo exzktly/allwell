@@ -39,7 +39,7 @@ from pathlib import Path
 
 from util.aw_safe import swallow
 from pipeline.sidecar import without_per_run_blocks
-from util.acquisition_record import AcquisitionRecordError, read_record
+from util.acquisition_record import AcquisitionRecordError, depth_difference, read_record
 from util.csv_gz import open_csv_text
 from util.timepoint import parse_hours, sort_key
 from domain.image_identity import PipelineSchema, load_schema
@@ -56,6 +56,9 @@ from datasets.core.dataset_paths import (
     well_spelling_collisions,
     check_compatible as _check_compatible,
     known_channel_tokens as _known_channel_tokens,
+    dataset_depth,
+    merge_z_blocks,
+    z_summary,
 )
 from datasets.core.member_names import rewrite_member_field
 from datasets.core.nanowell_tables import (
@@ -508,6 +511,23 @@ def recorded_gap_hours(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict,
 _SCALE_TOLERANCE = 0.01
 
 
+def _join_entries(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -> tuple[dict | None, dict | None]:
+    """The acquisition records' entries at the join: dataset 1's last timepoint and dataset 2's first.
+
+    ``{}`` for a dataset with no record or no entry for that timepoint; ``None`` for one whose record cannot be read.
+    What :func:`scale_warning` and :func:`z_warnings` both compare.
+    """
+    def entry(ds: DatasetPaths, token: str) -> dict | None:
+        try:
+            record = read_record(ds.root)
+        except AcquisitionRecordError:
+            return None
+        return ((record or {}).get("timepoints") or {}).get(token) or {}
+
+    return (entry(ds1, _timepoint_hours(info1, label="dataset 1")[-1][0]),
+            entry(ds2, _timepoint_hours(info2, label="dataset 2")[0][0]))
+
+
 def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -> str:
     """A sentence when the two acquisitions were taken at different pixel sizes.
 
@@ -517,19 +537,11 @@ def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict
     magnifications may not compare, so the page says so. ``""`` when the
     sizes agree or either is not recorded: an unknown size is not a mismatch.
     """
-    def size(ds: DatasetPaths, token: str) -> tuple[float | None, float | None] | None:
-        try:
-            record = read_record(ds.root)
-        except AcquisitionRecordError:
-            return None
-        entry = ((record or {}).get("timepoints") or {}).get(token) or {}
-        scale = entry.get("pixel_size_um") or {}
-        return scale.get("x"), scale.get("y")
-
-    first = size(ds1, _timepoint_hours(info1, label="dataset 1")[-1][0])
-    second = size(ds2, _timepoint_hours(info2, label="dataset 2")[0][0])
-    if not first or not second:
+    entries = _join_entries(ds1, ds2, info1, info2)
+    if None in entries:
         return ""
+    first, second = (((e.get("pixel_size_um") or {}).get("x"), (e.get("pixel_size_um") or {}).get("y"))
+                     for e in entries)
     for axis, a, b in (("x", first[0], second[0]), ("y", first[1], second[1])):
         if a is not None and b is not None and abs(a - b) > _SCALE_TOLERANCE * max(a, b):
             return (f"The two datasets were imaged at different pixel sizes "
@@ -537,6 +549,28 @@ def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict
                     "kept as recorded, but intensities taken at different "
                     "magnifications may not be comparable.")
     return ""
+
+
+def z_warnings(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -> tuple[str, ...]:
+    """Sentences when the two acquisitions differ in Z; the pair is joined either way (a warning, never a refusal).
+
+    The Z step is compared at the join, as :func:`scale_warning` compares the pixel size
+    (:func:`_join_entries`), to the same 1% tolerance. A step either record does not state (``None``, or a record
+    written before the key) is unknown, never a difference. Depth is what each dataset *holds*: its kept planes
+    when a Subset cut it, otherwise its acquired depth, read from the images when no record states one
+    (:func:`~datasets.core.dataset_paths.dataset_depth`), so two raw datasets of different depth warn too, in the
+    wording Merge Plates uses (:func:`util.acquisition_record.depth_difference`). Only what both datasets state is
+    compared.
+    """
+    sentences: list[str] = []
+    entries = _join_entries(ds1, ds2, info1, info2)
+    first, second = (float(e["z_step_um"]) if e and e.get("z_step_um") else None for e in entries)
+    if first is not None and second is not None and abs(first - second) > _SCALE_TOLERANCE * max(first, second):
+        sentences.append(f"Z step differs: {first:g} µm in dataset 1, {second:g} µm in dataset 2.")
+    depth = depth_difference(dataset_depth(ds1)[0], dataset_depth(ds2)[0])
+    if depth:
+        sentences.append(depth)
+    return tuple(sentences)
 
 
 def default_gap(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict,
@@ -626,7 +660,8 @@ class GapPreview:
     default_source: str | None = None      # GAP_RECORDED / GAP_INTERVAL / None
     note: str = ""                         # why the default is absent or weaker
     labels: tuple[str, ...] = ()           # dataset 2's timepoint labels after the merge
-    warning: str = ""                      # entered gap disagrees with the records
+    warning: str = ""                      # entered gap disagrees with the records, or the Z differs (z_warnings)
+    z_lines: tuple[str, str] = ("", "")    # each dataset's Z in a person's words (z_summary); "" for a flat one
     error: str = ""                        # the merge cannot proceed as typed
 
 
@@ -693,6 +728,21 @@ def open_pair_cached(ds1_root: Path | str, ds2_root: Path | str):
     return _open_pair_for_preview(ds1_root, ds2_root)
 
 
+#: What the page states about Z for a pair, kept like :func:`_open_pair_for_preview`'s reading: a raw dataset's depth
+#: is read from an image header, which the page would otherwise repeat on every keystroke of the gap field.
+_z_previews: dict = {}
+
+
+def _z_preview_cached(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict):
+    """``((line1, line2), warnings)`` for the pair, remembered while neither dataset changes on disk."""
+    key = (_disk_signature(ds1.root), _disk_signature(ds2.root))
+    if key not in _z_previews:
+        _z_previews[key] = ((z_summary(ds1, info1), z_summary(ds2, info2)), z_warnings(ds1, ds2, info1, info2))
+        while len(_z_previews) > _PREVIEW_PAIRS_KEPT:
+            _z_previews.pop(next(iter(_z_previews)))
+    return _z_previews[key]
+
+
 def gap_preview(ds1_root: Path | str, ds2_root: Path | str, text: str) -> GapPreview:
     """The default, the resulting labels and any warning, before anything is copied.
 
@@ -706,19 +756,21 @@ def gap_preview(ds1_root: Path | str, ds2_root: Path | str, text: str) -> GapPre
         default_text = format_gap(default.hours) if default.hours is not None else ""
         shown = dict(default_text=default_text, default_source=default.source,
                      note=default.note)
+        # Each dataset's Z does not depend on the gap, so it is stated even while the gap field cannot be read.
+        z_lines, z_notes = _z_preview_cached(ds1, ds2, info1, info2)
         try:
             entered = parse_gap_hours(text) if (text or "").strip() else None
             choice = choose_gap(ds1, ds2, info1, info2, entered)
         except ConcatError as exc:
-            return GapPreview(**shown, error=str(exc))
+            return GapPreview(**shown, z_lines=z_lines, error=str(exc))
         offset, _last, _interval = compute_offset(info1, info2, gap_hours=choice.hours)
         scale = scale_warning(ds1, ds2, info1, info2)
         fmt, _warn = detect_timepoint_format(
             [str(t) for t in info1.get("available_timepoints", []) or []])
         labels = tuple(remap_timepoint_label(str(t).strip(), offset, fmt)
                        for t in info2.get("available_timepoints", []) or [] if str(t).strip())
-        warning = " ".join(w for w in (choice.warning or "", scale) if w)
-        return GapPreview(**shown, labels=labels, warning=warning)
+        warning = " ".join(w for w in (choice.warning or "", scale, *z_notes) if w)
+        return GapPreview(**shown, labels=labels, warning=warning, z_lines=z_lines)
     except ConcatError as exc:
         return GapPreview(error=str(exc))
 
@@ -760,6 +812,9 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
     )
     for key in _UNION_LIST_KEYS:
         merged[key] = _ordered_union(info1.get(key, []) or [], info2.get(key, []) or [])
+    block = merge_z_blocks(info1.get("z"), info2.get("z"))
+    if block is not None:
+        merged["z"] = block
     return merged
 
 
@@ -866,6 +921,8 @@ class MergePlan:
     format_warning: str | None = None
     gap_warning: str | None = None
     scale_warning: str = ""
+    #: How the two differ in Z (:func:`z_warnings`); empty when they agree or state nothing to compare.
+    z_warnings: tuple[str, ...] = ()
     #: Both datasets are raw (``in/`` only): the merge writes a raw ``in/`` and
     #: no ``out/`` at all, and is verified on its images rather than on rows.
     raw: bool = False
@@ -1027,6 +1084,7 @@ def plan_pair(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict, ki
         gap_source=gap.source,
         gap_warning=gap.warning,
         scale_warning=scale_warning(ds1, ds2, info1, info2),
+        z_warnings=z_warnings(ds1, ds2, info1, info2),
         wells_ds1_only=tuple(sorted(wells1 - wells2)),
         wells_ds2_only=tuple(sorted(wells2 - wells1)),
         ds2_blocks_dropped=ds2_blocks_dropped,

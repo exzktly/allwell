@@ -1554,16 +1554,12 @@ def z_spec_from_record(record: Mapping) -> tuple[object, bool]:
     ``(None, False)`` for a format-1 record (which has no ``z``) and for a run with no handling. The pair is what
     :func:`read_field_stacks` is given to read the frames as the step saw them, for a reader that shows them.
     """
-    z = (record.get("provenance") or {}).get("z")
-    if not isinstance(z, Mapping) or z.get("handling") is None:
-        return None, False
     from pipeline.zstack import ZSpec
 
-    rng = z.get("range_index")
-    spec = ZSpec(
-        handling=z["handling"], plane_index=z.get("plane_index"),
-        range_index=None if rng is None else (int(rng[0]), int(rng[1])), step_every=int(z.get("step_every") or 1),
-    )
+    z = (record.get("provenance") or {}).get("z")
+    spec = ZSpec.from_block(z)
+    if spec is None:
+        return None, False
     return spec, bool(z.get("phase_plane"))
 
 

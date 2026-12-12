@@ -110,6 +110,7 @@ def test_the_distribution_names_what_it_was_measured_on():
 
 
 def test_the_track_inspector_names_what_edge_focus_was_measured_on():
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     from review.features.tracking import inspector_compute as ic
 
     row = {"qc_edge_focus": 0.31}

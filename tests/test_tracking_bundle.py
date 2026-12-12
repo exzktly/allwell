@@ -341,9 +341,16 @@ def test_the_bundle_sends_the_frames_the_step_linked(tmp_path, memo):
     assert tifffile.imread(other / "nuclear.tif")[5, 8, 23] == 1500
 
 
+_FOCUS_BLUR = 5
+
+
 def _as_focus_stacks(zip_path: Path) -> None:
     """Replace each raw nuclear member of field ``002`` by three planes: the member blurred, the member itself (the
-    sharp plane) and the member blurred and raised by 700 (the brightest)."""
+    sharp plane) and the member blurred and raised by 700 (the brightest).
+
+    The blur is wide enough that the shared best-focus score (``pipeline.zstack.best_focus_index``, a LoG at nucleus
+    scale) picks the sharp plane; a narrow blur leaves a blob the LoG answers to more strongly than to the sharp
+    frame's small features, and the test would then measure the score rather than which plane the bundle sends."""
     from scipy import ndimage
 
     prefix = f"exp_DAPI_{WELL}_{FOV}_"
@@ -353,7 +360,7 @@ def _as_focus_stacks(zip_path: Path) -> None:
         for name, data in members:
             if name.startswith(prefix) and name.endswith(".tif"):
                 frame = tifffile.imread(io.BytesIO(data))
-                blurred = np.rint(ndimage.gaussian_filter(frame.astype(np.float64), 2)).astype(np.uint16)
+                blurred = np.rint(ndimage.gaussian_filter(frame.astype(np.float64), _FOCUS_BLUR)).astype(np.uint16)
                 buffer = io.BytesIO()
                 tifffile.imwrite(buffer, np.stack([blurred, frame, blurred + np.uint16(700)]),
                                  photometric="minisblack", metadata={"axes": "ZYX"})

@@ -93,7 +93,7 @@ def test_page0_covering_every_well_with_results_reads_plane_1_whatever_the_handl
 def test_page0_covering_only_some_wells_reads_the_handling():
     block = _block("max", total=3, page0=["C01"])
     rows = _values(pipeline_info_z_rows(block, None, None, ["C01", "C02"]))
-    assert rows["Measured on"] == "Max projection"
+    assert rows["Measured on"] == "Max projection; 1 well on plane 1 (earlier version)"
     assert rows["Planes used"] == "all 3"
     # Wells not given: coverage is undecidable, and a handling that was recorded is reported as recorded.
     assert _values(pipeline_info_z_rows(block, None))["Measured on"] == "Max projection"
@@ -216,4 +216,5 @@ def test_the_tree_reads_page0_against_the_dataset_s_wells(qapp, tmp_path):
     assert (shown["Measured on"], shown["Planes used"]) == ("Plane 1 (earlier version)", "1 of 3")
     ctx, _host = _build(tmp_path, wells=("A01", "B01", "C01"))      # a well with results that was not kept at page 0
     shown = {name: item.text(1) for name, item in _acquisition_items(ctx).items()}
-    assert (shown["Measured on"], shown["Planes used"]) == ("Max projection", "all 3")
+    assert (shown["Measured on"], shown["Planes used"]) == (
+        "Max projection; 2 wells on plane 1 (earlier version)", "all 3")

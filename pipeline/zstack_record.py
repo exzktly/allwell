@@ -237,17 +237,28 @@ def read_z_block(info_path) -> dict:
     return dict(block) if isinstance(block, dict) else {"handling": None}
 
 
-def first_member_depth(zip_path) -> int:
-    """How many planes the first image member of the well archive *zip_path* holds (1 when it holds none, or cannot
-    be read). Reads the header only."""
+def first_member_depth(source) -> int:
+    """How many planes the first image of *source* holds (1 when it holds none, or cannot be read). Reads the header only.
+
+    *source* is a well archive, or a folder of loose images (searched through its sub-folders). The first image is
+    the first by name, never by the order an archive was written in, so a plate's depth is one answer wherever it
+    is asked.
+    """
     import zipfile
+    from pathlib import Path
 
     from pipeline.zstack import page_count
     from util.image_exts import is_run_input_member
 
     depth = 1
-    with swallow(f"counting the planes of the first image in {zip_path}"):
-        with zipfile.ZipFile(zip_path) as zf:
+    with swallow(f"counting the planes of the first image in {source}"):
+        if Path(source).is_dir():
+            files = sorted((p for p in Path(source).rglob("*") if p.is_file() and is_run_input_member(p.name)),
+                           key=lambda p: p.name)
+            if files:
+                depth = page_count(files[0])
+            return depth
+        with zipfile.ZipFile(source) as zf:
             for name in sorted(zf.namelist()):
                 if is_run_input_member(name):
                     with zf.open(name) as fh:

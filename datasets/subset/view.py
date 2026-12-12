@@ -732,19 +732,7 @@ class SubsetPage(LogPanelMixin, QWidget):
 
     def _show_planes(self, indices: list[int], *, hint: str, shown: bool) -> None:
         """Rebuild the Z-plane boxes from *indices* (all ticked); *hint* is shown when there are none to tick."""
-        while self._z_flow.count():
-            item = self._z_flow.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.setParent(None)
-                w.deleteLater()
-        self._z_checks.clear()
-        for index in indices:
-            cb = QCheckBox(str(plane_number(index)), self._z_host)
-            cb.setChecked(True)
-            cb.toggled.connect(self._on_input_changed)
-            self._z_flow.addWidget(cb)
-            self._z_checks[index] = cb
+        self._fill_checks(self._z_flow, self._z_checks, [(index, str(plane_number(index))) for index in indices])
         self._z_hint.setText(hint)
         self._z_hint.setVisible(shown and not indices)
         self._z_heading.setVisible(shown)
@@ -896,6 +884,12 @@ class SubsetPage(LogPanelMixin, QWidget):
     def _rebuild_checks(
         self, flow: FlowLayout, store: dict, labels: list[str], hint: QLabel,
     ) -> None:
+        self._fill_checks(flow, store, [(label, label) for label in labels])
+        hint.setVisible(not labels)
+
+    def _fill_checks(self, flow: FlowLayout, store: dict, items: list) -> None:
+        """Replace *flow*'s boxes with one ticked box per ``(key, label)`` of *items*, kept in *store* by key: the one
+        place the page builds a filter's boxes (timepoints, FOVs, channels and Z-planes alike)."""
         while flow.count():
             item = flow.takeAt(0)
             w = item.widget()
@@ -903,13 +897,12 @@ class SubsetPage(LogPanelMixin, QWidget):
                 w.setParent(None)
                 w.deleteLater()
         store.clear()
-        for label in labels:
+        for key, label in items:
             cb = QCheckBox(label, flow.parentWidget())
             cb.setChecked(True)
             cb.toggled.connect(self._on_input_changed)
             flow.addWidget(cb)
-            store[label] = cb
-        hint.setVisible(not labels)
+            store[key] = cb
 
     def _inputs_ready(self) -> bool:
         if self.interrupted_edit() is not None:

@@ -182,6 +182,7 @@ class SummaryState:
     lost_timepoint: str | None = None            # the previous frame, where the lost cells are
     by_track: bool = False                       # the outlines are by track: the link-state rows key no outline
     extras: tuple[lc.Entry, ...] = ()            # the key's entries besides the link states (track, peek, ghost)
+    z_note: str = ""                             # which image of a stack the frame is (``As measured · max of 11 planes``)
 
 
 @dataclass(frozen=True)
@@ -489,6 +490,7 @@ def build_summary(
     reading: bool = False,
     by_track: bool = False,
     peeking: bool = False,
+    z_note: str = "",
 ) -> SummaryState:
     """The summary of the frame *timepoint*: its cells counted by link state, the cells it lost (cells of the frame before),
     the problems at or after it (*problems* maps each ``problem_search_compute`` kind to every address of the field, which is
@@ -506,7 +508,7 @@ def build_summary(
         timepoint=timepoint, frame=here + 1 if timepoint is not None else 0, frames=len(timepoints), cells=len(cell_states),
         counts=counts, lost=lost_cells, problems=ahead, edits=edits, saved=saved_words(edits, reading),
         reading=reading, lost_timepoint=before, by_track=by_track,
-        extras=lc.extra_entries(by_track, peeking, bool(lost_cells)))
+        extras=lc.extra_entries(by_track, peeking, bool(lost_cells)), z_note=z_note)
 
 
 # ── what a folded section says on its header ────────────────────────────────────────────────────────────────

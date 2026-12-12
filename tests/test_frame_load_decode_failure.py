@@ -33,6 +33,7 @@ def test_a_corrupt_member_reaches_decode_errors(corrupt_ref):
 
 
 def test_the_tracking_viewer_says_the_frame_could_not_be_read(corrupt_ref):
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     from review.features.tracking import _film_load
     from review.features.tracking.film_compute import Frame
 

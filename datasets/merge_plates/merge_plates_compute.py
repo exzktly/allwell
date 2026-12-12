@@ -34,7 +34,7 @@ from datasets.core.well_block import block_shift_well_map as _block_shift
 from pathlib import Path
 
 from util.acquisition_record import (
-    AcquisitionRecordError, dataset_z, merge_plate_records, read_record, z_record_differences,
+    AcquisitionRecordError, merge_plate_records, read_record, z_record_differences,
 )
 from pipeline.sidecar import without_per_run_blocks
 from util.timepoint import parse_hours, sort_key as tp_sort_key
@@ -53,7 +53,7 @@ from datasets.core.dataset_paths import (
     out_zips,
 )
 from datasets.core.dataset_paths import (
-    check_compatible, known_channel_tokens, z_measurement, z_measurement_phrase,
+    check_compatible, known_channel_tokens, merge_z_blocks, z_summary,
 )
 from util.aw_safe import swallow
 from domain.nanowell_roster import mixed_rules_note
@@ -321,45 +321,30 @@ class PlateMergePlan:
 
 
 def _merge_z_block(merged_info: dict, info1: dict, info2: dict, well_map: dict) -> None:
-    """Make the merged ``z`` block's ``page0_wells`` the union of both plates', dataset 2's at their new positions.
+    """Put the joined ``z`` block on *merged_info* (:func:`~datasets.core.dataset_paths.merge_z_blocks`).
 
     The merged sidecar is a copy of dataset 1's, so without this a join that :func:`check_compatible` allows
     (two plates that both hold page-0 wells under one handling) would list only dataset 1's wells, leaving the
-    other plate's page-0 numbers unmarked. A plate with no page-0 wells on either side changes nothing.
+    other plate's page-0 numbers unmarked, and would state dataset 1's range for wells of another depth.
     """
-    def wells(info, mapped):
-        listed = ((info.get("z") or {}).get("page0_wells") or []) if isinstance(info.get("z"), dict) else []
-        return {well_map.get(str(w), str(w)) if mapped else str(w) for w in listed}
-
-    union = wells(info1, False) | wells(info2, True)
-    if not union:
-        return
-    # ``check_compatible`` has already required both plates to hold page-0 wells or neither, so dataset 1 has a block.
-    merged_info["z"] = {**info1["z"], "page0_wells": sorted(union)}
+    block = merge_z_blocks(info1.get("z"), info2.get("z"), well_map=well_map)
+    if block is not None:
+        merged_info["z"] = block
 
 
 def source_z_line(root: Path | str) -> str:
     """One dataset's Z in a person's words for the page, before the run: ``11 Z-planes, 0.5 µm apart, measured on
-    max projection``. Depth and step come from the acquisition record (``dataset_z``), the last clause from the
-    sidecar's ``z`` block and only for an analysed dataset. ``""`` for a dataset that states no depth, or that is
-    not (yet) a readable dataset: the page calls this while a path is being picked, so it never raises.
+    max projection`` (:func:`datasets.core.dataset_paths.z_summary`, which Concatenate's page uses too). Only a
+    depth the acquisition record states is shown: Merge Plates does not read images for it. ``""`` for a dataset
+    that states no depth, or that is not (yet) a readable dataset: the page calls this while a path is being
+    picked, so it never raises.
     """
     root = Path(root)
     paths = DatasetPaths(root=root, in_dir=root / "in", out_dir=root / "out")
-    with swallow("preview a dataset's Z for Merge Plates"):
-        z = dataset_z(read_record(root))
-        kept = z["z_plane_indices_kept"]
-        planes = len(kept) if kept else z["z_planes"]
-        if planes is None:
-            return ""
-        step = z["z_step_um"]
-        line = f"{planes} Z-plane{'' if planes == 1 else 's'}"
-        line += f", {step:g} µm apart" if step else ", Z step not recorded"
+    info: dict = {}
+    with swallow("read a dataset's sidecar for its Z line"):
         info = read_info(paths, label="dataset")
-        if isinstance(info.get("z"), dict):
-            line += f", measured on {z_measurement_phrase(z_measurement(info))}"
-        return line
-    return ""
+    return z_summary(paths, info, read_images=False)
 
 
 def z_preview(root1: Path | str, root2: Path | str) -> tuple[str, str, str | None]:

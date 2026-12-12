@@ -250,18 +250,23 @@ def build_z_line(ctx, band) -> QLabel:
     else:
         band.add_scope("", label)
     ctx.widgets.register("_plotting_z_line", label)
+    # Which wells a figure draws follows the selection and group visibility, so the line does too.
+    bus = getattr(ctx, "bus", None)
+    if bus is not None:
+        bus.selection_changed.connect(lambda *_: refresh_z_line(ctx))
     return label
 
 
-def refresh_z_line(ctx) -> None:
-    """Re-read the line from the loaded dataset: called wherever the band follows a load or a leaf switch."""
+def refresh_z_line(ctx, title: str | None = None) -> None:
+    """Re-read the line from the loaded dataset and the wells the leaf *title* (the current one when ``None``) draws: called
+    wherever the band follows a load or a leaf switch, and when the well or group selection changes."""
     import shiboken6
 
     label = ctx.widgets.get_or_none("_plotting_z_line")
     if label is None or not shiboken6.isValid(label):
         return
-    from review.core.z_note import measured_on_line
+    from review.core.z_note import figure_wells, measured_on_line
 
-    text = measured_on_line(ctx)
+    text = measured_on_line(ctx, figure_wells(ctx, title))
     label.setText(text)
     label.setVisible(bool(text))

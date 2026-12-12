@@ -34,13 +34,14 @@ def _build_dock(qapp, monkeypatch, height: int) -> QWidget:
     from ui import theme
     from review.core.widget_registry import WidgetRegistry
     from review.features.image_browser.playground import tab_view as T
+    from review.core.image_view_state import ImageViewState
     from review.features.image_browser.playground.state import PlaygroundState
 
     # Neither needs a dataset to lay the panel out; both would need one to run.
     monkeypatch.setattr(T, "playground_repopulate_dropdowns", lambda *_a: None)
     monkeypatch.setattr(T, "render_playground_display", lambda *_a: None)
     win = types.SimpleNamespace(
-        _app_state=types.SimpleNamespace(playground=PlaygroundState()))
+        _app_state=types.SimpleNamespace(playground=PlaygroundState(), image_view=ImageViewState()))
     ctx = types.SimpleNamespace(window=win, widgets=WidgetRegistry(),
                                 state=win._app_state)
     win._ctx = ctx

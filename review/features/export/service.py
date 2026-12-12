@@ -1302,7 +1302,7 @@ def _scope_block(ctx, scope, *, wells, missing_verdicts, header_len: int,
     ]
     # What the cells were measured on, for a Z-stack dataset (the same line the Plotting band and a saved plot carry).
     from review.core.z_note import measured_on_line
-    measured_on = measured_on_line(ctx)
+    measured_on = measured_on_line(ctx, [w for _g, w in wells])
     if measured_on:
         lines.append(f"# {measured_on}")
     core = [c for c in missing_verdicts if c in csc.VERDICT_COLUMNS]

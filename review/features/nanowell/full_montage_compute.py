@@ -153,6 +153,8 @@ def _tile_shape(archive: Path, member: str) -> tuple[int, int] | None:
 
 def _tile_depth(archive: Path, member: str) -> int:
     """How many pages one tile image holds, decoding no pixel; 1 for an image that cannot be read (the read says so itself)."""
+    # Not ImageRepository.page_count: that reads the member into Review's decode cache, which the nanowell stores avoid
+    # (read_tile uses cache=False), and it must count the shown channel's own tile (Q87), not the archive's first member.
     import tifffile
 
     from pipeline.zstack import page_count

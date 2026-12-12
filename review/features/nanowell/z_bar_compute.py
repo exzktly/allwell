@@ -60,7 +60,7 @@ def plan(data, pages: int = 0) -> ZBarPlan:
 
     The depth is the run's ``planes_total``, or *pages* for a run with no handling. The numbering is the shared one
     (:func:`review.data.dataset_dims.original_numbers`, ``planes_of_record``), and the page the run measured is
-    :func:`review.data.dataset_dims.measured_page` (§10.18 A19), which Segmentation, smFISH and the Playground use too."""
+    :func:`review.data.dataset_dims.measured_page` (§10.18 A19), which the Playground uses too (Segmentation and smFISH still map inline until H9d)."""
     if not has_z(data, pages):
         return ZBarPlan()
     block = getattr(data, "z_block", None) or {}

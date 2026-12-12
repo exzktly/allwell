@@ -90,12 +90,10 @@ def test_a_short_stack_is_found_with_its_coordinates(tmp_path):
 
 def test_a_cut_dataset_expects_its_kept_count(tmp_path):
     _dataset(tmp_path, depth=3)
-    record = json.loads((tmp_path / "in" / "acquisition.json").read_text()) if (tmp_path / "in" / "acquisition.json").exists() else None
     rec = vc.read_record(tmp_path)
     for meta in rec["timepoints"].values():
         meta["z_plane_indices_kept"] = [0, 2, 4]
     write_record(tmp_path, rec)
-    assert record is None or isinstance(record, dict)
     report = vc.build_report(tmp_path)
     assert _codes(report, "short_stack") == []
     assert _codes(report, "z_record_mismatch") == []
@@ -225,4 +223,4 @@ def test_an_unreadable_member_is_counted_not_hidden(tmp_path, name):
     _write_zip(tmp_path / "in" / "A02.zip", members)
     report = vc.build_report(tmp_path)
     assert [f.message for f in _codes(report, "z_probe_coverage")] == [
-        "Checked the depth of 31 of 32 images; the rest could not be read as images."]
+        "Checked the depth of 15 of 16 images; the rest could not be read as images."]

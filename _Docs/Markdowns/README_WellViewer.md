@@ -11605,6 +11605,17 @@ say — the raw log says so and the findings are unaffected.
    are put on the force list when you complete the run.
    Tick **Show raw log** for the line-by-line record: one line per well as
    it's read, and a final line stating what the check concluded.
+   For a dataset with Z stacks, Validate also opens each image to count its
+   planes and compares the count with the acquisition record. An image with
+   fewer planes than its channel should have is listed as
+   `A03 FOV 2, 4 h, GFP: 9 of 11 Z-planes`, and its well is marked `!` on the
+   plate (still green-or-amber by completeness, with the count in the
+   tooltip). A record that disagrees with the archives (more planes than it
+   says, or stacks it says were kept stored as single planes) is an error.
+   Images stored uncompressed are all checked; compressed ones are checked
+   only up to a limit, and the findings say how many were left unopened.
+   These findings are never repaired by **Apply repairs**: re-convert or
+   re-zip the source, because Validate does not invent planes.
 2. If any findings are metadata-only (the sidecar's timepoint/FOV lists don't
    match what's on disk, or stale cell overrides), **Apply repairs** fixes
    just that metadata. It never touches measurement CSVs or images — gating

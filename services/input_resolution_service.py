@@ -209,6 +209,9 @@ class ZProbe:
     #: Whether any timepoint of the record keeps only some of the acquired planes (true when the timepoints disagree
     #: even though *planes_kept* is ``None``).
     planes_subset: bool = False
+    #: The acquired stack's plane count, from the record's ``z_planes`` (so a dataset keeping planes 3 to 9 of 11 reads
+    #: ``planes`` 7 and ``acquired_planes`` 11), or ``None`` when the record states none.
+    acquired_planes: int | None = None
 
     @property
     def has_stacks(self) -> bool:
@@ -300,7 +303,8 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
             elif depth is not None:
                 depths.append(depth)
     planes = max(depths) if depths else record_planes
-    return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset)
+    return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset,
+                  record_planes)
 
 
 def _wells(count: int) -> str:

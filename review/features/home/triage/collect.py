@@ -400,12 +400,14 @@ def _field_quality_rows(ctx) -> list[TriageRow]:
     return rows
 
 
-def _focus_edge_detail(rec: dict, z: dict) -> str:
+def _focus_edge_detail(rec: dict, z: dict, kept: tuple[int, ...] | None = None, acquired: int | None = None) -> str:
     """The Problem text of one end-plane field, in plane *numbers*.
 
     The field's own depth (``z_planes``) and the run's range and stride rebuild the set of planes it considered
     (``ZSpec.planes``), so a plate of mixed depths is worded per field and a narrowed range is named. When that set
-    cannot be rebuilt the text says "an end plane" and names neither end.
+    cannot be rebuilt the text says "an end plane" and names neither end. The recorded indices are the acquisition's, so on
+    a dataset a converter cut, *kept* (the acquisition index of each page) rebuilds the set, and the numbers read "of
+    *acquired*", the planes acquired.
     """
     from pipeline.field_quality_record import FOCUS_PLANE_KEY
     from pipeline.zstack import ZSpec, plane_number
@@ -414,22 +416,23 @@ def _focus_edge_detail(rec: dict, z: dict) -> str:
     try:
         considered = ZSpec(handling=z.get("handling"), plane_index=None,
                            range_index=tuple(rng) if rng else None,
-                           step_every=z.get("step_every") or 1).planes(depth)
+                           step_every=z.get("step_every") or 1, kept=kept).planes(depth)
     except (TypeError, ValueError):
         considered = []
     if not isinstance(index, int) or not considered or index not in (considered[0], considered[-1]):
         return "Best focus on an end plane. The stack may have missed focus."
     first = index == considered[0]
-    where = f"({plane_number(index)} of {depth})"
+    first_held, last_held = (kept[0], kept[-1]) if kept and len(kept) == depth else (0, depth - 1)
+    where = f"({plane_number(index)} of {acquired if kept and len(kept) == depth and acquired else depth})"
     end = "first" if first else "last"
     if first:
-        outside = considered[0] > 0
+        outside = considered[0] > first_held
         advice = (f"Focus may lie outside planes {plane_number(considered[0])} to {plane_number(considered[-1])}; "
                   "try a wider range.")
     else:
         # A stride starts at the range's first plane, so only the last end can be the stride's doing.
-        range_last = rng[1] if rng else depth - 1
-        by_range, by_stride = range_last < depth - 1, considered[-1] < range_last
+        range_last = rng[1] if rng else last_held
+        by_range, by_stride = range_last < last_held, considered[-1] < range_last
         outside = by_range or by_stride
         if by_range and by_stride:
             advice = (f"Focus may lie on planes skipped after it or outside planes {plane_number(considered[0])} to "
@@ -449,6 +452,7 @@ def _focus_edge_rows(ctx) -> list[TriageRow]:
 
     The key is the field's identity alone; the wording is :func:`_focus_edge_detail`'s.
     """
+    from review.data.dataset_dims import source_planes
     from review.data.field_quality_cache import field_quality_block, untrusted_wells
 
     block = field_quality_block(ctx)
@@ -457,6 +461,7 @@ def _focus_edge_rows(ctx) -> list[TriageRow]:
     info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
     z = info.get("z") if isinstance(info.get("z"), dict) else {}
     untrusted = set(untrusted_wells(ctx))
+    held = source_planes(ctx)
     rows = []
     for well_id, record in (block.get("wells") or {}).items():
         for rec in ((record or {}).get("fields") or []):
@@ -469,7 +474,7 @@ def _focus_edge_rows(ctx) -> list[TriageRow]:
                 key=_key(KIND_FOCUS_EDGE, well, fov, tp), kind=KIND_FOCUS_EDGE,
                 stage=STAGE_ACQUISITION, severity="warn", well=well, fov=fov,
                 timepoint=tp, can_exclude=not refusal, exclude_refusal=refusal,
-                detail=_focus_edge_detail(rec, z)))
+                detail=_focus_edge_detail(rec, z, *held)))
     return rows
 
 

@@ -610,7 +610,16 @@ def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> Z
     read = resolve(z_view, z_block=z_block, field_record=record, phase=phase, well=well)
     if read is None:
         return False
-    return None if read == ZRead("plane", 0) else read
+    if read == ZRead("plane", 0):
+        return None
+    if z_view.kind == "measured" and z_block.get("handling") is not None and well not in (z_block.get("page0_wells") or []):
+        # What the run recorded is the acquisition's index; the decode door finds the page holding it.
+        from dataclasses import replace
+
+        from review.data.dataset_dims import source_planes
+
+        read = replace(read, acquisition=True, kept=source_planes(ctx)[0])
+    return read
 
 
 def _frame_key(well: str, token: str, tp) -> tuple:

@@ -184,7 +184,7 @@ def test_a_best_focus_run_marks_the_planes_outside_its_range():
 
 def test_plane_options_use_original_numbers_for_a_cut_dataset(tmp_path):
     _write_cut_record(tmp_path, kept=range(2, 9), total=11)         # source indexes 2 to 8 of 11: numbers 3 to 9
-    block = {"handling": "max", "planes_total": 7, "plane_indices": [0, 1, 2, 3, 4, 5, 6]}
+    block = {"handling": "max", "planes_total": 7, "plane_indices": list(range(2, 9))}
     options = dataset_dims.plane_options(_ctx(block, tmp_path))
     assert options == [(str(n), i) for i, n in enumerate(range(3, 10))]
     assert options[0] == ("3", 0), "numbered from the cut file's own first page"
@@ -197,7 +197,7 @@ def test_the_readout_of_a_cut_file_reads_the_source_numbers(qtbot, tmp_path):
     from PySide6.QtCore import Qt
 
     _write_cut_record(tmp_path, kept=range(2, 9), total=11)
-    block = {"handling": "max", "planes_total": 7, "plane_indices": list(range(7)), "page0_wells": []}
+    block = {"handling": "max", "planes_total": 7, "plane_indices": list(range(2, 9)), "page0_wells": []}
     world = _World(qtbot, tmp_path, block=block, depth=7)
     world.ctx.state.review_image.source_planes = None                 # the record was written after the first refresh
     world.refresh()
@@ -279,7 +279,7 @@ def test_chip_label_and_readout_agree_on_a_cut_file(qtbot, tmp_path):
     from review.features.image_browser.image_table.image_compose import cell_z_token
 
     _write_cut_record(tmp_path, kept=range(2, 9), total=11)
-    block = {"handling": "max", "planes_total": 7, "plane_indices": list(range(7)), "page0_wells": []}
+    block = {"handling": "max", "planes_total": 7, "plane_indices": list(range(2, 9)), "page0_wells": []}
     world = _World(qtbot, tmp_path, block=block, depth=7)
     world.ctx.state.review_image.source_planes = None                 # the record was written after the first refresh
     view = ZView("plane", 0)
@@ -294,7 +294,7 @@ def test_chip_label_and_readout_agree_on_a_cut_file(qtbot, tmp_path):
 
 def test_the_text_of_a_cut_file_uses_the_source_numbers():
     numbers = tuple(range(3, 10))
-    block = {"handling": "plane", "planes_total": 7, "plane_index": 1, "plane_indices": [1]}
+    block = {"handling": "plane", "planes_total": 7, "plane_index": 3, "plane_indices": [3]}
     kw = {"numbers": numbers, "source_total": 11}
     assert chip_text(ZView("plane", 4), z_block=block, field_record=None, **kw) == "Plane 7 of 11 · not measured (measured on plane 4)"
     assert chip_text(ZView.MEASURED, z_block=block, field_record=None, **kw) == "As measured · plane 4 of 11"

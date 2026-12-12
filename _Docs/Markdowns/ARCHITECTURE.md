@@ -12355,8 +12355,9 @@ depth is recorded as unknown and never as one tile's depth. The sources are an O
 calibration when the file flags that axis calibrated, otherwise the Z-stack loop's own step
 (`ZStackLoop.parameters.stepUm`), otherwise `null`, and never the uncalibrated placeholder `1.0`
 (`nd2_read.read_stage_calibration`'s third value, which does not depend on the X/Y calibration being
-present), with the layout's `size_z`; and a CZI's Z distance (above). `_CALIBRATION_KEYS` in
-`util/acquisition_record.py` does not list the Z keys, so two plates whose timepoints differ in a Z key are refused by Merge Plates with the general "acquisition metadata conflicts" message, not the calibration one; whether they should merge is decided where Merge Plates reads the record.
+present), with the layout's `size_z`; and a CZI's Z distance (above). `merge_plate_records` treats the Z step (`z_step_um`, `z_step_acquired_um`) as calibration, so two plates
+whose steps differ are refused with the calibration sentence naming the key; a difference in `_Z_RECORD_KEYS`
+(`z_planes`, `z_planes_by_channel`, `z_import`, `z_plane_indices_kept`, `z_step_reason`) is not a conflict (see Merge Plates, §6b).
 
 **What the conversion did to Z, in the record.** Each timepoint carries `z_import` (`"kept"`, `"max_projection"` or
 `null`), beside `z_planes` (always the *acquired* depth, so a projected plate still says how deep its stacks were)
@@ -23077,6 +23078,28 @@ so it is **refused**, not merged, unless the user remaps dataset 2's wells
 onto free positions first (a block-placement control — "place dataset 2
 starting at well E01" — translating dataset 2's occupied wells as a rigid
 block via `merge_plates_compute.block_shift_well_map`).
+
+**Z in a merge.** Two things differ in Z between plates and the merge treats them differently. The Z *step* is
+calibration: `util/acquisition_record._CALIBRATION_KEYS` holds `z_step_um` and `z_step_acquired_um`, so two plates
+whose records state two different *known* spacings for one timepoint are refused with the calibration sentence,
+naming the key. A spacing stated by one record only (`None`, or absent from a record written before the key) is
+unknown on the other side, not a conflict (`_Z_STEP_KEYS`): the plates merge, the merged timepoint states none, and
+`z_record_differences` says the step is recorded for one dataset only (unless the unknown side holds one plane).
+What was *done* to Z at import (`_Z_RECORD_KEYS`: `z_planes`, `z_planes_by_channel`, `z_import`,
+`z_plane_indices_kept`, `z_step_reason`) never refuses: `merge_plate_records` leaves those keys out of the conflict
+test, and in the merged timepoint each one that differs between the two records is `None` (unknown for the plate as
+a whole), and so is `z_planes` whenever the two sides hold different numbers of planes (a cut dataset against an uncut one),
+because the acquired depth would otherwise state the deeper plate's for wells holding fewer; `source_records` keeps both originals. A key absent from one record (a plate converted before the Z
+keys existed) reads as unknown on that side, so a flat plate converted before them merges with one converted after,
+with no sentence. `z_record_differences(first, second)` words what both records state and differ in, in dataset
+terms (`Dataset 1 has 11 Z-planes and dataset 2 has 9.`, depth being the kept planes' count for a cut dataset, as the page shows it; kept against max-projected at import), `build_plate_merge_plan`
+carries it as `PlateMergePlan.z_warning`, and `execute_plan` emits it as a `Note:` in the run log beside the timepoint
+and dropped-blocks notes. The merged sidecar is a copy of dataset 1's, so `_merge_z_block` makes the `z` block's
+`page0_wells` the union of both plates' lists with dataset 2's wells at their remapped positions (`check_compatible`
+has already required both plates to hold page-0 wells or neither, under one handling), so the page-0 wells of
+either plate stay marked. The page states each source before the run: `MergePlatesPage._update_status_preview` shows
+`Dataset N: <depth>, <step> apart[, measured on <handling>]` (`merge_plates_compute.source_z_line`, from the record's
+`dataset_z` and the sidecar's `z` block) and, in the attention tone, the plan's `z_warning` (`z_preview`).
 
 `MergePlatesPage.set_running` locks the dataset 1/dataset 2/destination
 `PathField`s (`setLocked`, disabling only each field's Browse button, not

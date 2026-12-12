@@ -11913,6 +11913,13 @@ cannot be merged with one measured on the mean projection, or on another plane. 
 differently: Dataset 1 on max projection, Dataset 2 on mean projection. Re-run one so they match.*). Plates measured the same way over
 different plane ranges are not refused.
 
+The Z step is part of the calibration: two plates whose records state two different spacings between planes are refused, saying
+so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
+joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9.*): above the status panel it
+states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
+recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
+merged plate lists the wells of both, dataset 2's at their new positions.
+
 When nothing needs remapping, the merge is a pure copy — nothing about a
 well's images, measurements, or filenames is rewritten. When wells are
 remapped, every value tied to that well moves together: the images' file

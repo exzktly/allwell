@@ -318,10 +318,8 @@ def recorded_plane_kept(input_dir) -> tuple[int, ...] | None:
     kept = None
     with swallow(f"reading the kept planes from the acquisition record of {input_dir}"):
         record = read_record_file(Path(input_dir) / RECORD_FILENAME)
-        kept = dataset_z(record)["z_plane_indices_kept"] if record else None
-    if not isinstance(kept, list) or not kept or not all(type(i) is int and i >= 0 for i in kept):
-        return None
-    return tuple(kept)
+        kept = dataset_z(record)["kept"] if record else None
+    return kept
 
 
 def plate_kept(well_zips, input_dir) -> tuple[int, ...] | None:
@@ -370,10 +368,7 @@ def recorded_planes_differ(input_dir) -> bool:
     differ = False
     with swallow(f"reading the kept planes from the acquisition record of {input_dir}"):
         record = read_record_file(Path(input_dir) / RECORD_FILENAME)
-        if record:
-            cut = any(isinstance(m, dict) and m.get("z_plane_indices_kept")
-                      for m in (record.get("timepoints") or {}).values())
-            differ = cut and not dataset_z(record)["z_plane_indices_kept"]
+        differ = bool(record) and dataset_z(record)["kept_differs"]
     return differ
 
 

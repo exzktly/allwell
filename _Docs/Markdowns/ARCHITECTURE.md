@@ -12372,8 +12372,15 @@ plate indistinguishable from a 2-D one. The same timepoint holds three keys late
 `z_step_acquired_um` (the source's own spacing, so a cut can recompute the effective step) and `z_step_reason`
 (non-empty text, allowed only beside a `null` `z_step_um`); `validate_record` checks all of them
 (`util.acquisition_record._z_issues`). `util.acquisition_record.dataset_z(record)` is the one reader every
-consumer uses: `z_import`, `z_planes`, `z_step_um`, `z_plane_indices_kept` and `z_planes_by_channel`, each the value every timepoint states or
-`null` where they disagree, plus `agreed`. All three converters write the keys: `TileSource.z_import` through
+consumer uses: `z_import`, `z_planes`, `z_step_um` and `z_planes_by_channel`, each the value every timepoint states or
+`null` where they disagree, plus `agreed`. It is also the one place the kept planes are read: `kept` (the acquisition index of each page a cut
+left, a tuple, or `null` for no cut or timepoints that keep different planes; `util.acquisition_record.normalised_kept`, a non-empty list of
+non-negative ints), `kept_differs` (some timepoint is cut and no single list describes the dataset, which is the case Analyze refuses a plane
+number for) and `kept_depth` (the depth the files hold: the kept planes' count when cut, else `z_planes`). The kept list is judged apart from
+`z_planes`, so two timepoints that keep the same planes from stacks of different depth (a Concatenate of two cut datasets) have a `kept` and no
+`z_planes`. The raw key is not in the reading, and no module outside `util/acquisition_record.py` indexes it from a `dataset_z` result
+(`tests/test_zstack_shared_helpers.py`); a per-timepoint, per-channel depth is `timepoint_depth(metadata, channel)` and the planes a channel of a
+given depth holds `held_planes(kept, depth)`, both in the same module. All three converters write the keys: `TileSource.z_import` through
 `converter_record.build_record` for ND2 and OME-TIFF (the resolved choice of `explode_common.resolve_z_import`,
 passed into each `_publish_record`), and `czi_acquisition.RecordBuilder(z_import=...)` for CZI, which does not go
 through `build_record` and records `z_import` when any of a timepoint's files holds a stack, so a projected
@@ -15469,8 +15476,7 @@ handling through `z_view.resolve`, where under `best_focus` the tile's located p
 (`TileReads.channel` follows the same plane when it measures). A run with a handling whose tile has no recorded
 located plane gives `None`, and the reader says `the plane the wells were located on is not recorded for tile F1`
 (a crop's note, `TileStore.failed`) rather than reading page 0. `NanowellData.z_block` carries the sidecar's `z` block
-to these readers, with `z_record` (the acquisition record) and `z_kept` (the dataset's `z_plane_indices_kept`, from
-`util.acquisition_record.dataset_z`). The plane indices a block records are the acquisition's, so every read of a
+to these readers, with `z_record` (the acquisition record) and `z_kept` (the dataset's kept planes, `dataset_z(...)["kept"]`). The plane indices a block records are the acquisition's, so every read of a
 measured view that goes through a handling or a located plane (the phase plane, a fluorescence channel, a max or mean
 over `plane_indices`) carries `acquisition=True` and `kept=data.z_kept`, and the door maps the index to the page that
 holds it in a stack a Subset or converter cut; only page 0 (no handling, or a well in `page0_wells`) is read as a page.
@@ -24413,8 +24419,9 @@ depth (2-D) it has none. The Segmentation renderer's `z_frame` sets `ZFrame.unme
 paints no outline of any kind (kept, excluded, size class or focused cell), draws no legend, leaves `label._mask_arr` unset so the
 hover and a click find no cell, and writes `UNMEASURED_PLANE_STATUS`; the cell tools stay greyed with `EDIT_LOOK_ONLY`.
 
-**Original plane numbers.** `dataset_dims.source_planes(ctx)` reads the acquisition record (`dataset_z`) for `z_plane_indices_kept`
-and `z_planes`, and `original_numbers(kept, depth)` turns them into the number of each page of a file that holds only some of the
+**Original plane numbers.** `dataset_dims.source_planes(ctx)` reads the acquisition record (`dataset_z`) for `kept` and `z_planes`: the kept planes are
+returned whenever the timepoints agree on them, and the total is `None` when the timepoints state different `z_planes`, so the numbers stay the
+acquisition's and the chip states no total. `original_numbers(kept, depth)` turns them into the number of each page of a file that holds only some of the
 acquired planes (`None`, so the file's own numbering from 1, when there is no cut or the record does not describe a file of that
 depth). `plane_options(ctx)` labels with those numbers and appends `NOT_MEASURED_SUFFIX` to each plane `measured_planes` says was
 not measured (of a best-focus run, whose plane differs by field, only the planes outside its `plane_indices`). The label is

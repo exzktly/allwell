@@ -659,7 +659,7 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
         planes = None
     all_page0 = _all_page0(block, wells)
     step = block.get("z_step_um")
-    kept = imported.get("z_plane_indices_kept")
+    kept = imported["kept"]
     cut = bool(kept) and planes is not None and len(kept) == planes and bool(imported.get("z_planes"))
     measured_on = _measured_on_row(block, handling, imported, all_page0)
     clause = mixed_clause(block, wells)
@@ -668,7 +668,7 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     rows: list[tuple[str, object]] = [
         ("Z planes", f"{planes} of {int(imported['z_planes'])}" if cut else planes),
         ("Measured on", measured_on),
-        ("Planes used", _planes_used(block, handling, all_page0, imported.get("z_plane_indices_kept"),
+        ("Planes used", _planes_used(block, handling, all_page0, imported["kept"],
                                      imported.get("z_planes"))),
         ("Z step", None if step is None else f"{float(step):g} µm"),
     ]

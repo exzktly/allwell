@@ -188,11 +188,11 @@ def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
     if record is None:
         return None, None
     z = dataset_z(record)
-    kept = z.get("z_plane_indices_kept")
-    total = z.get("z_planes")
-    if not isinstance(kept, list) or not kept or not isinstance(total, int) or isinstance(total, bool) or total < 1:
+    kept = z["kept"]
+    if kept is None:
         return None, None
-    return tuple(int(i) for i in kept), total
+    total = z["z_planes"]
+    return kept, (total if isinstance(total, int) and not isinstance(total, bool) and total >= 1 else None)
 
 
 def original_numbers(kept: tuple[int, ...] | None, depth: int) -> tuple[int, ...] | None:

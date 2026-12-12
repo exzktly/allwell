@@ -20,11 +20,17 @@ unit-testable without an event loop and the page stays a thin shell on top
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from datasets.core import convert_marker as marker
 from datasets.core.convert_marker import ResumeState  # noqa: F401 (re-export)
+from datasets.core.packed_form import (
+    packed_problems,
+    params_for_depth,
+    parse_count,
+    timepoint_phrase,
+)
 from pipeline.explode_common import (
     plane_plan,
     resolve_z_import,
@@ -202,14 +208,7 @@ class ConversionPlan:
         it would otherwise print is indistinguishable from a plate that only
         ever had four timepoints (CLAUDE.md §7).
         """
-        if (not self.n_source_timepoints
-                or self.n_timepoints >= self.n_source_timepoints):
-            return f"{self.n_timepoints} timepoint(s)"
-        shown = ", ".join(self.timepoint_tokens[:4])
-        if len(self.timepoint_tokens) > 4:
-            shown += f", … {self.timepoint_tokens[-1]}"
-        return (f"{self.n_timepoints} of {self.n_source_timepoints} "
-                f"timepoint(s) ({shown})")
+        return timepoint_phrase(self.n_timepoints, self.n_source_timepoints, self.timepoint_tokens)
 
     @property
     def timepoint_warning(self) -> str:
@@ -259,24 +258,6 @@ class ConversionPlan:
         )
 
 
-def parse_count(text: object) -> tuple[int | None, bool]:
-    """``(value, ok)`` for a small positive integer typed into a field.
-
-    Blank is ``(None, True)`` — a field left empty means "take it from the
-    file", which is a valid answer and not an error. Anything else that is not
-    a positive whole number is ``(None, False)``, so a caller can tell "not
-    set" from "set to nonsense" rather than treating both as a default.
-    """
-    raw = str(text or "").strip()
-    if not raw:
-        return None, True
-    try:
-        value = int(raw)
-    except ValueError:
-        return None, False
-    return (value, True) if value > 0 else (None, False)
-
-
 @dataclass(frozen=True)
 class RawFields:
     """The page's fields exactly as typed, before any of them is trusted.
@@ -322,33 +303,7 @@ class RawFields:
 
     def problems(self) -> list[str]:
         """Everything wrong with the fields as they stand, in reading order."""
-        out: list[str] = []
-        if self.well_source not in WELL_SOURCES:
-            out.append(f"Unknown well source {self.well_source!r}.")
-        if self.well_source == "grid":
-            rows, rows_ok = parse_count(self.rows)
-            cols, cols_ok = parse_count(self.cols)
-            if not rows_ok or not cols_ok:
-                out.append("Grid rows and columns must be positive whole numbers.")
-            elif rows is None or cols is None:
-                out.append("Enter the imaged well-grid rows and columns.")
-        if not parse_count(self.fovs)[1]:
-            out.append("FOVs per well must be a positive whole number, or blank "
-                       "to take it from the file.")
-        if not parse_count(self.workers)[1]:
-            out.append("Worker threads must be a positive whole number, or "
-                       "blank for automatic.")
-        if not parse_count(self.timepoint_stride)[1]:
-            out.append("Keep every nth timepoint must be a positive whole "
-                       "number, or blank to convert every timepoint.")
-        if not self.timepoints_ticked:
-            out.append("Tick at least one timepoint to convert.")
-        if self.z_import is not None:
-            if not parse_count(self.z_plane_stride)[1]:
-                out.append("Keep every nth Z-plane must be a positive whole number, or blank to keep every plane.")
-            if not self.z_planes_ticked:
-                out.append("Tick at least one Z-plane to convert.")
-        return out
+        return packed_problems(self, WELL_SOURCES)
 
     def to_params(self) -> ConversionParams:
         """These fields as a :class:`ConversionParams`, defaults filled in."""
@@ -501,10 +456,7 @@ def resolved_params(params: ConversionParams, source: Nd2Layout) -> ConversionPa
     writes and the page's resume hint all go through this one function, so none of them
     can disagree about whether one folder is a continuation of another.
     """
-    resolved = replace(params, z_import=resolve_z_import(params.z_import, source.size_z))
-    if source.size_z <= 1:
-        resolved = replace(resolved, z_plane_stride=1, z_plane_indices=())
-    return resolved
+    return params_for_depth(params, source.size_z)
 
 
 # ── Resume marker (shared with the other converters — datasets.core.convert_marker)

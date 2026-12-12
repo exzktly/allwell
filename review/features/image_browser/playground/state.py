@@ -168,6 +168,10 @@ class PlaygroundState:
     # Single slot: this tab shows one frame at a time.
     last_correction_key: tuple | None = None
     last_corrected_arr: object = None
+    # What the frame shown rests on along Z (a ``zbar_view.PlaygroundZ``; ``None`` with no frame addressed), written by
+    # ``controller._resolve_frame`` and read by the Z bar, the chip and the status line. Held as ``object`` for the reason
+    # ``seg_labels`` is.
+    z_frame: object = None
 
     def clear_caches(self) -> None:
         """Drop per-frame caches + reference fields (call on dataset swap)."""
@@ -181,6 +185,7 @@ class PlaygroundState:
         self.ref_missing.clear()
         self.last_correction_key = None
         self.last_corrected_arr = None
+        self.z_frame = None
         # Loading a plate is a deliberate "work on this dataset" act, so it ends
         # loose-image mode rather than leaving the tab showing a stray file while
         # the sidebar plate appears to drive it.

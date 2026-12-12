@@ -37,6 +37,7 @@ from review.features.image_browser.playground.controller import (
     playground_sweep_now,
     playground_sweep_stop,
 )
+from review.features.image_browser.playground import zbar_view
 from review.features.image_browser.playground.renderer import render_playground_display
 from review.features.image_browser.playground.nanowell_view import build_nanowell_section
 from ui import buttons
@@ -195,6 +196,13 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     body = build_bandless_body(parent, inset=theme.Metrics.page_inset, horizontal=True)
     on_change = partial(playground_on_change, ctx)
 
+    # The canvas and the Z bar under it share a column; the bar is built here so the dock's phone-only Show row can drive it.
+    canvas_column = QWidget(body)
+    column_layout = QVBoxLayout(canvas_column)
+    column_layout.setContentsMargins(0, 0, 0, 0)
+    column_layout.setSpacing(0)
+    z_bar = zbar_view.create_bar(ctx, canvas_column)
+
     # ── The controls dock (mounted on the right, below) ──────────────────────
     # Dressed as a right-hand inspector, matching ``ExportStyleSidebar``: the
     # rail fill, a hairline down its left edge, and the shared dock width.
@@ -256,6 +264,8 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     # ``on_selection_changed`` hook in ``features/registry.py``). No in-tab plate:
     # the one on the left rail is the picker, so we don't duplicate it here.
     _form("channel", "timepoint", "fov")
+    # *Show* in a phone's controls (the bar has no room for it there); hidden at the desk, where the bar holds it.
+    zbar_view.add_dock_show(ctx, z_bar, lambda text: _row(controls_panel, text))
 
     # A second frame source: any image file on disk (see ``controls``).
     file_row, _ = render_action_row([specs["open_image"], specs["use_dataset"]], binder, parent=controls_panel)
@@ -479,7 +489,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     cl.addStretch(1)
 
     # ── The canvas, then the dock — the dock is on the right ─────────────────
-    canvas = QScrollArea(body)
+    canvas = QScrollArea(canvas_column)
     canvas.setWidgetResizable(False)
     canvas.setAlignment(Qt.AlignCenter)
     label = QLabel(canvas)
@@ -487,9 +497,12 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     label.setMouseTracking(True)
     label.setProperty("textRole", "help")   # the reason a frame could not be shown is written here (show_canvas_message)
     canvas.setWidget(label)
-    body.layout().addWidget(canvas, 1)
+    column_layout.addWidget(canvas, 1)
+    zbar_view.attach(ctx, z_bar, column_layout, canvas, label)
+    body.layout().addWidget(canvas_column, 1)
     body.layout().addWidget(dock)
-    _stack = _StackWhenNarrow(body, canvas, dock)
+    ctx.state.image_view.add_z_view_listener(zbar_view.z_view_listener(ctx, label, playground_on_change))
+    _stack = _StackWhenNarrow(body, canvas_column, dock)
     _stack.apply()
     app._playground_image_canvas = canvas
     app._playground_image_label = label
@@ -501,6 +514,7 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     def _on_canvas_resize(ev) -> None:
         _orig_canvas_resize(ev)
         render_playground_display(ctx)
+        zbar_view.place_chip(ctx)
     canvas.resizeEvent = _on_canvas_resize
 
     # Click-drag to pan; hover (no button) shows the pixel intensity tooltip.

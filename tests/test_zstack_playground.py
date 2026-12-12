@@ -27,6 +27,7 @@ from review.core.widget_registry import WidgetRegistry
 from review.data import frame_load
 from review.data import image_discovery as D
 from review.domain.viewer_state import read_pipeline_info
+from review.domain.z_view import ZRead
 from review.features.image_browser.playground import controller as C
 from review.features.image_browser.playground.state import PlaygroundState
 from services import frame_preview
@@ -101,11 +102,11 @@ def test_a_single_page_status_does_not_claim_a_projection(ctx, tmp_path):
 def test_the_loose_cache_key_names_the_view(ctx, tmp_path):
     path = _loose_stack(tmp_path)
     C._load_loose_frame(ctx, str(path))
-    assert ("loose", str(path), "max") in ctx.state.playground.image_cache
+    assert ("loose", str(path), ZRead("max")) in ctx.state.playground.image_cache
     assert ("loose", str(path)) not in ctx.state.playground.image_cache
     ctx.state.playground.loose_image_path = str(path)
     _raw, _label, key = C._resolve_frame(ctx)
-    assert key == ("loose", str(path), "max")
+    assert key == ("loose", str(path), ZRead("max"))
 
 
 # ── dataset frames ───────────────────────────────────────────────────────────
@@ -149,7 +150,7 @@ def test_a_dataset_frame_is_the_run_s_measured_frame(ctx, tmp_path, monkeypatch)
     _select(ctx)
     raw, label, key = C._resolve_frame(ctx)
     assert label == "A01 GFP t0 fovF001"
-    assert key == ("A01", "GFP", "0", "F001")
+    assert key == ("A01", "GFP", "0", "F001", ZRead("plane", 3, acquisition=True))
     assert float(raw[25, 25] - raw[0, 0]) == 40.0, "the disc holds plane 3's value (40), not page 0's (10) or the max's (50)"
     assert np.array_equal(raw, stack[3].astype(np.float32))        # plane 3: not page 0, plane 1 or the max
 

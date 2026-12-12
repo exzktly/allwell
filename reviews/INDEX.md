@@ -4,78 +4,163 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 
 | Agent | Task |
 |---|---|
+| `agent-a00718550dca1206c` | Implement H8 (planar colour pages) |
+| `agent-a02e4db3ac867bf76` | Implement P5 (Analyze Z stack card) |
 | `agent-a02f952b2051d5e63` | Review P5 (Analyze Z stack card) |
 | `agent-a0639e82791dc03e6` | Review R12 (Pipeline info Z rows) |
 | `agent-a09e7ed2b6acfbb09` | Review R15 (mixed-well Home notice) |
+| `agent-a0c2c9e49c2f4647d` | Implement I11a (Subset cuts planes) |
 | `agent-a0deb6cc938214b5c` | Review R7 (cell tiles read measured) |
 | `agent-a0f94dc6adc51c941` | Review H9b (header helpers) |
+| `agent-a11bb5873b239b25b` | Implement E2 |
 | `agent-a12298a7e41da47ce` | Review R7b (Scatter popup chip) |
 | `agent-a125baca89dd8e447` | Review P2 (pipeline reduces Z) |
 | `agent-a1316a6bb0b85dd9d` | Review N9 (Nanowells Z bar) |
+| `agent-a1444193ec6aeab74` | Implement I11b (Subset refuses Z cut) |
+| `agent-a14b70517102465d8` | Implement P12 (refuse mixed reruns) |
+| `agent-a16452bbac6628483` | Implement I10d (recipes drop plane pick) |
+| `agent-a189cfc93a8359f0b` | Implement I5 (record states Z import) |
+| `agent-a18cdc9006a4249b2` | Implement T1 (stack fixtures) |
 | `agent-a19f6e0c65145e222` | Review P9 (rescale warning) |
 | `agent-a1a2451d944e61937` | Review P7 (Playground Z) |
 | `agent-a1a711b76a8545870` | Review I1 (shared explode code) |
 | `agent-a1b2cbc6bf01b4ae5` | Review R10 (Tracking and Z) |
+| `agent-a1b71cfac889d89c8` | Implement R6 (Image Table Z) |
+| `agent-a1c5f8fa15bd1eb8b` | Implement P9 (rescale warning) |
 | `agent-a1fbcadc0b21c2e6b` | Review R15b round 2 |
+| `agent-a200fbcbeedc9912e` | Implement I11c (Subset Z page) |
 | `agent-a2217856427addc6f` | Review I12b (Merge Plates Z) |
 | `agent-a233e139df1e187c9` | Review H8 (planar colour pages) |
 | `agent-a254d448f08834055` | Review P16 (loader keeps blocks) |
+| `agent-a26865ab447058492` | Implement T4 |
+| `agent-a275e6a5f077f6f6c` | Implement P14 (remote keeps gating) |
 | `agent-a27dae4e965f82115` | Review I10c (converter Z readouts) |
 | `agent-a2b58e389fdac8f85` | Review H3 (schema guesser) |
 | `agent-a2db4d380db9b098c` | Review H6 (remote channel slot) |
+| `agent-a2df21ac5b521a203` | Implement P1 (Z run flags) |
 | `agent-a2e8fce89bfcc395b` | Review I4 (OME keeps planes) |
 | `agent-a2f0ccd99b985767e` | Review R8 (Playground Z) |
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
 | `agent-a329e31a6ca1391dc` | Review R9 (smFISH and Z) |
+| `agent-a338bd6c945668087` | Implement R3 (Z bar widget) |
+| `agent-a351b7fe3c151fa7a` | Fix H9b round 2 |
 | `agent-a3631c4f1b0f5c545` | Review R5 (segmentation Z bar) |
+| `agent-a36bbbbb6e12543c4` | Implement R16 (plane numbering) |
 | `agent-a39ba77d422c1f668` | Review T4 (max oracle) |
+| `agent-a3aeeec9f9fff85c8` | Implement R4 (Z view label) |
+| `agent-a3eaba380a05a9436` | Implement N9 (Nanowells Z bar) |
 | `agent-a3ee7af4d8811b4a7` | Review I11c (Subset Z page) |
+| `agent-a3f7ac2cd88b06f9e` | Fix P16 after review |
 | `agent-a4032d3d554101431` | Review E2 (public CHO e2e) |
+| `agent-a4084bac4f75c54b6` | Implement P4 (input scan detects stacks) |
 | `agent-a41a27452fabbf89b` | Review P15 (gating save refusal) |
+| `agent-a41f63ee78e5ead46` | Fix R12 after review |
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
 | `agent-a4ecca9ce1533bb38` | Review I13a round 2 |
+| `agent-a4eec06f2bf62bfe4` | Fix R9 after review |
 | `agent-a4f21e9a601f98316` | Review I12a (Concatenate Z) |
+| `agent-a4f666e1b60f1d03d` | Implement R13 (plots say measured on) |
+| `agent-a542c7e7f71d54f17` | Implement S3 (Z slot collisions) |
 | `agent-a57d244f69061152d` | Review I8 (Datasets tools and Z) |
 | `agent-a57fff28152fc2863` | Review R2 (Z view state) |
+| `agent-a593c11a44b75ca44` | Implement R14 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
 | `agent-a61b71402602bebec` | Review S2 (schema z field) |
 | `agent-a63db9f2bd4dd0629` | Review H1 (decode rule) |
 | `agent-a63e7f630ac1ad2ec` | Review H7 (one decode door) |
+| `agent-a63ec4fcf53af92ba` | Implement R12 (Pipeline info Z rows) |
+| `agent-a65ac9aba6662dec0` | Implement S2 (schema z field) |
+| `agent-a668222691c10a0dd` | Implement I7 (Zip Loose stacks) |
+| `agent-a66e13132893754d9` | Implement P6 (remote Z runs) |
 | `agent-a6765341df8a9c281` | Review R8 round 2 |
 | `agent-a685c8ff436e16e78` | Review S3 (planes as files refused) |
+| `agent-a68b2f06443582c41` | Implement T6 |
 | `agent-a6a19c8a0c3482f82` | Review R6 (Image Table Z) |
 | `agent-a6a24a86be0bba690` | Review I10a (Z-plane picker) |
+| `agent-a6c57294a14737359` | Implement K0 (tracking on stacks) |
+| `agent-a6da213b3053ca164` | Implement H9g |
 | `agent-a6e5e69779235d04c` | Review I13a (Validate Z) |
+| `agent-a700f6d12bcb177aa` | Implement E1 (public data fetch) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
+| `agent-a8196492836361c94` | Implement P3 (run Z record) |
 | `agent-a825faa3ac76dd510` | Review I10b (Z-plane stride and pick) |
+| `agent-a86e02cd754437aef` | Implement R1 (Review decode door) |
+| `agent-a87ad9e52034f52ad` | Implement P13 then P17 |
+| `agent-a88e381443564eb4b` | Implement H10 (deferred imports) |
+| `agent-a8a7aba25f425ba93` | Implement H9b (TIFF header) |
+| `agent-a8cd4d64f268d2475` | Implement R2 (Z view state) |
 | `agent-a8d816dd3424bee47` | Review I3 (CZI keeps planes) |
+| `agent-a8dfab685fb0f40ff` | Implement P8 (edge best focus flagged) |
+| `agent-a8e6755785d1dbd9a` | Implement I10b (Z-plane stride and pick) |
 | `agent-a8f098bc3dd873168` | Review I11b (Subset refuses Z cut) |
+| `agent-a900c4910fa3d3fd5` | Fix H9h round 2 |
 | `agent-a91580dace2b01c9e` | Review E1 (public data lane) |
 | `agent-a922e9d7a446cf8fa` | Review H4 (auto_threshold) |
+| `agent-a9261d48d083139e5` | Implement S5 (capacity for stacks) |
+| `agent-a93061be9b4659a07` | Implement E0 (LZW TIFF decode) |
+| `agent-a9577cf454e2659a5` | Implement R10 (Tracking and Z) |
+| `agent-a96669fc0412863e0` | Implement I2 (ND2 keeps planes) |
 | `agent-a9807ad9ec5e67aba` | Review I12a round 2 |
+| `agent-a9a0e2ec6a3e55d8d` | Implement H2 (page-0 record) |
+| `agent-a9ab40bb2c28eece1` | Implement R15 (Home Z notices) |
+| `agent-a9d0ef9f789391d32` | Implement H9f |
+| `agent-a9f0dd114de0d2c3c` | Implement I3 (CZI keeps planes) |
+| `agent-a9f65d54e9ff56a37` | Implement R9 (smFISH and Z) |
+| `agent-a9fcf62b1ecfac6c9` | Implement S6a (phase best focus) |
 | `agent-aa003011bd2bc2698` | Review tabs 2-D assumptions survey |
+| `agent-aa0bfd0701668827b` | Fix H9a round 2 |
+| `agent-aa12ecc14bd1b1190` | Implement I1 (shared explode code) |
+| `agent-aa1f996dec7f20f54` | Implement R7b (Scatter popup chip) |
+| `agent-aa3962be6c2eac81c` | Implement P2 (pipeline reduces Z) |
 | `agent-aa4ec878ab752a539` | Review R15b (mixed wells clause) |
 | `agent-aa587264daf51ead3` | Review H9h (converter copies) |
 | `agent-aa5bb9b236184c08a` | Review P4 (input scan detects stacks) |
+| `agent-aa6609159f1c0d5ab` | Implement I12a (Concatenate Z) |
 | `agent-aa7a7f7ac87853d14` | Review I3a (resume keeps shortfall) |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |
 | `agent-aaf08ad16082daec3` | Review S5 (capacity for stacks) |
 | `agent-ab07e4002b0196b86` | Review I3b (Subset gap notes) |
+| `agent-ab08c25a15587366c` | Implement H4 (auto_threshold slicing) |
+| `agent-ab4db2afe8662358a` | Implement P10 (focus column) |
 | `agent-ab52004663d216e76` | Review I10d (recipes drop plane pick) |
 | `agent-ab60733af2faa99bb` | Review: Z-stack duplication audit |
+| `agent-ab6bf35a52b88fa9c` | Implement H6 (remote channel slot) |
 | `agent-ab89f1e00718aa2e2` | Review T6 (legacy datasets) |
+| `agent-aba04fff914fce7c7` | Implement H5 (cellpose warning) |
+| `agent-aba402a4e0bf4d3c6` | Implement I4 (OME keeps planes) |
+| `agent-abc3057500454457e` | Implement H9c |
 | `agent-abc36c7a7cce42933` | Review H9c (first-image depth) |
 | `agent-abd329065473adff2` | Review H5 (cellpose warning) |
+| `agent-abe64c6a791022e65` | Implement I10a (Z-plane picker) |
+| `agent-abedaa882ca09c020` | Implement I3a (resume keeps shortfall) |
+| `agent-abef8476387251595` | Fix P15 after review |
 | `agent-abf477f4d4cabd774` | Review S6 (best-focus score) |
+| `agent-abfd038a60c9f2d41` | Implement I12b (Merge Plates and Z) |
 | `agent-abfd34b05d1061477` | Review S1 (shared stack reader) |
+| `agent-ac0506c8c3a6c967d` | Implement H9h (converter copies) |
+| `agent-ac1723e72b38b141d` | Implement I10c (converter Z readouts) |
+| `agent-ac2e210b99fe46b01` | Implement I6 (converter Z forms) |
+| `agent-ac348f9220af3a4e1` | Implement S6 (best-focus score) |
+| `agent-ac4e21fa1170a9bb7` | Implement S1 (shared stack reader) |
 | `agent-ac6becc8e2cdcb11a` | Review K0 (tracking on stacks) |
+| `agent-ac6c6007a7ba7ecb2` | Fix I11c after review |
 | `agent-ac7f30cf8bd23ef3e` | Review P6 (remote Z runs) |
 | `agent-acd2b1c7f8282b863` | Review S4 (Z step in record) |
+| `agent-acd6cfee55c50f264` | Implement H1 (decode rule) |
+| `agent-acea101dd92a275c2` | Implement P7 (Playground Z) |
+| `agent-aced25b7f6c672458` | Implement N1 (nanowell geometry plane) |
 | `agent-acedb932a318fd95e` | Review N1 (nanowell geometry plane) |
+| `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
+| `agent-ad4c880b7ab958414` | Implement H9d |
 | `agent-ad68ff23e9bca5773` | Review E0 (LZW TIFF decode) |
+| `agent-ad6ebcf40054bbbef` | Implement R11 |
+| `agent-ad71dfe83f7fa702b` | Implement I13a (Validate Z) |
+| `agent-ad8cbe85ac623ad5b` | Implement R15b |
+| `agent-ad9062f7895c7e5d5` | Implement H7 (one decode door) |
+| `agent-ad999a1041b93e7c9` | Implement R7 (cell crops read planes) |
 | `agent-adb6cb52ad569d9ce` | Review R11 (Nanowells reads Z) |
 | `agent-add7a55be2dc2731e` | Review H9a (kept planes) |
 | `agent-ae06e4142275041d8` | Review P8 (edge best focus) |
@@ -83,10 +168,21 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae6904b45247cfdf7` | Review R1 (Review decode door) |
 | `agent-ae7591be0e2c65a03` | Review P13+P17 (cut-dataset planes) |
 | `agent-ae764c9f1082710eb` | Review T1 (stack fixtures) |
+| `agent-aed05849b2458c1f9` | Implement H9a (kept planes) |
+| `agent-aef986c8f80f6c714` | Fix R16 after review |
+| `agent-af013a7ba2a7f172f` | Implement I8 (Datasets tools and Z) |
+| `agent-af066c5c4ad36841e` | Implement P17 (Analyze original numbers) |
+| `agent-af1b4613614f58a47` | Implement I3b (Subset keeps gap notes) |
 | `agent-af1e97543debc0e14` | Review I5 (record states Z import) |
+| `agent-af206dd24e6f919f7` | Implement R5 (segmentation Z bar) |
 | `agent-af3b62163b870d655` | Review H9d (bar sync, page map) |
 | `agent-af6750252223fe3fb` | Review R16 (unmeasured planes) |
+| `agent-af6f7189d211163ff` | Implement P15 (Review reloads after run) |
 | `agent-af8bca3dc978868c6` | Review R3 (Z bar widget) |
+| `agent-afb9e6c305a1fd95c` | Implement P16 (loader keeps field_quality) |
+| `agent-afc963e513e454b88` | Implement S4 (Z step in the record) |
+| `agent-afd69a1d2036dccd4` | Implement R8 (Playground Z) |
+| `agent-afdd50ae3d090826e` | Fix N9 round 2 |
 | `agent-afddea61b9cd47db0` | Review I7 (Zip Loose stacks) |
 | `agent-aff12b95d4b978e72` | Review R13 (plots say measured on) |
 | `agent-affe219babcceaa9a` | Review S6a (phase best focus) |

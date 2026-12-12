@@ -15,9 +15,11 @@ import io
 
 import pytest
 
+from pipeline import auto_threshold
+
 from tests._zstack_oracle import (
-    KEYS_A_HANDLING_ADDS, WELLS, convert, csv_text, field_records, first_difference, focus_plane, label_members,
-    run_plate, write_czi_source, write_source, without_handling_keys,
+    BF_PLANE, KEYS_A_HANDLING_ADDS, SATURATED_PATCH, SIZE, WELLS, convert, csv_text, field_records, first_difference,
+    label_members, run_plate, thresholds, write_czi_source, write_source, without_handling_keys,
 )
 
 DEPTH = 5
@@ -41,6 +43,11 @@ def _both(kind, tmp_path, monkeypatch, *, source=None, channels=("DAPI", "GFP"),
     return kept, projected
 
 
+def _saturated(depth):
+    """The saturated fraction of the projection of *depth* planes that each saturate a patch of their own."""
+    return depth * SATURATED_PATCH ** 2 / (SIZE * SIZE)
+
+
 def _assert_same_plate(kept, projected, wells):
     for well in wells:
         a, b = csv_text(kept, well), csv_text(projected, well)
@@ -51,6 +58,7 @@ def _assert_same_plate(kept, projected, wells):
             assert left and sorted(left) == sorted(right), f"{well}: the {marker} members are not the same set"
             for name in left:
                 assert left[name] == right[name], f"{well}: {name} differs between the kept and the projected run"
+        assert thresholds(kept) == thresholds(projected), f"{well}: the auto-threshold pass estimated other thresholds"
         kept_fields, projected_fields = field_records(kept, well), field_records(projected, well)
         assert [without_handling_keys(r) for r in kept_fields] == projected_fields, (
             f"{well}: the field-quality records differ beyond {KEYS_A_HANDLING_ADDS}")
@@ -65,10 +73,15 @@ def test_kept_max_equals_projected(kind, tmp_path, monkeypatch):
         # comparison drops are really there to be dropped.
         assert {r["z_planes"] for r in field_records(kept, well)} == {DEPTH}
         assert all("z_planes" not in r for r in field_records(projected, well))
+        # Every plane saturates a patch of its own: the saturated fraction is the union over the planes, in both runs
+        # (the largest single plane would be a fifth of it), and it is not zero, so comparing it compares something.
+        assert {r["sat_frac"] for r in field_records(kept, well)} == {_saturated(DEPTH)}
+        assert {r["sat_frac"] for r in field_records(projected, well)} == {_saturated(DEPTH)}
     # And the answer is not page 0: the same kept plate with no Z flag reads page 0 and measures something else.
     page0 = run_plate(monkeypatch, tmp_path / "kept" / "in", tmp_path / "page0" / "out")
     well = WELLS[kind][0]
     assert csv_text(page0, well) != csv_text(projected, well)
+    assert {r["sat_frac"] for r in field_records(page0, well)} == {_saturated(1)}
 
 
 def test_ragged_czi_channels_agree_too(tmp_path, monkeypatch):
@@ -77,24 +90,43 @@ def test_ragged_czi_channels_agree_too(tmp_path, monkeypatch):
     kept, projected = _both("czi", tmp_path, monkeypatch, source=source)
     _assert_same_plate(kept, projected, WELLS["czi"])
     assert {r["z_planes"] for r in field_records(kept, "A01")} == {3}      # the segmentation channel's depth
+    assert {r["sat_frac"] for r in field_records(kept, "A01")} == {_saturated(3)}
 
 
 def test_a_phase_channel_does_not_follow_max(tmp_path, monkeypatch):
     """§8 Q9: under ``max`` a phase channel takes its own best-focus plane, so a kept run measures it differently."""
     pytest.importorskip("nd2")
+    read = []
+
+    def _spy(source, z_spec, **kwargs):
+        frame = real_load(source, z_spec, **kwargs)
+        read.append((kwargs.get("phase"), frame.plane_index))
+        return frame
+
+    real_load = auto_threshold.load_2d_reduced
+    monkeypatch.setattr(auto_threshold, "load_2d_reduced", _spy)
     kept, projected = _both("nd2", tmp_path, monkeypatch, channels=("DAPI", "GFP", "BF"), fluor=("GFP", "BF"),
                             extra=("--phase_token", "BF"))
+    # The auto-threshold pass reads the kept run's phase frames from the input archive (the phase channel archives no
+    # _tophat), one per field and timepoint, and reduces each as the run did: on the BF stack's own plane.  The
+    # projected run has no handling, so it reads none through the reducer.
+    assert read == [(True, BF_PLANE)] * 4
     a, b = csv_text(kept, "B02"), csv_text(projected, "B02")
     rows_kept, rows_projected = (list(csv.DictReader(io.StringIO(text))) for text in (a, b))
     assert len(rows_kept) == len(rows_projected) > 4
     bf_columns = [c for c in rows_kept[0] if c.startswith("bf_")]
     assert bf_columns
+    differing = {}
     for rk, rp in zip(rows_kept, rows_projected):
         assert {c: v for c, v in rk.items() if c not in bf_columns} == {c: v for c, v in rp.items() if c not in bf_columns}
-        assert rk["bf_mean_intensity"] != rp["bf_mean_intensity"], (
-            f"{rk['filename']} cell {rk['nucleus_id']}: the phase channel was projected like the others")
-    # The kept run names the plane it took, field by field, the plane the BF stack is sharp at.
+        key = (rk["fov"], rk["timepoint"])
+        differing[key] = differing.get(key, 0) + (rk["bf_mean_intensity"] != rp["bf_mean_intensity"])
+    # A cell the brightfield is bright over on every plane measures the same under both; every field has cells it does not.
+    assert len(differing) == 4 and all(n > 0 for n in differing.values()), (
+        f"cells whose phase measurement differs, by field: {differing}: the phase channel was projected like the others")
+    # The kept run names the plane it took, field by field: the BF stack's own sharp plane, which is never the plane the
+    # nuclear channel is sharp on, page 0, or the middle one.
     fields = field_records(kept, "B02")
     assert [(r["fov"], r["timepoint"], r["phase_plane_index"]) for r in fields] == [
-        (f"f{pos}", f"t{t}", focus_plane(pos, t, DEPTH)) for pos in range(2) for t in range(2)]
+        (f"f{pos}", f"t{t}", BF_PLANE) for pos in range(2) for t in range(2)]
     assert all("phase_plane_index" not in r for r in field_records(projected, "B02"))

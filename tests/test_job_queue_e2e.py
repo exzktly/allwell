@@ -40,7 +40,7 @@ _run_worker_to_completion = run_worker_to_completion
 def test_subset_then_validate_chain_runs_against_subsets_real_output(qapp, tmp_path):
     src = tmp_path / "src"
     dest = tmp_path / "dest"
-    build_dataset(src, wells=["A01", "B02"], timepoints=["0h", "24h"], fovs=("F001",))
+    build_dataset(src, wells=["A01", "B02"], timepoints=["0h", "24h"], fovs=("F001",), real_images=True)
 
     subset_ctrl = SubsetController(on_open_in_review=lambda _p: None)
     validate_ctrl = ValidateController(on_open_in_analyze=lambda _p: None)
@@ -144,8 +144,8 @@ def test_concatenate_validate_subset_three_kind_chain_runs_against_real_output(q
     # "copies unique wells and shifts ds2-only" path: ds1's last timepoint
     # (24h) plus its own median interval (24h) pushes every ds2 timepoint
     # (0h/24h) to continue the plate at 48h/72h.
-    build_dataset(ds1, wells=["A01", "B02"], timepoints=["0h", "24h"])
-    build_dataset(ds2, wells=["C03", "D04"], timepoints=["0h", "24h"])
+    build_dataset(ds1, wells=["A01", "B02"], timepoints=["0h", "24h"], real_images=True)
+    build_dataset(ds2, wells=["C03", "D04"], timepoints=["0h", "24h"], real_images=True)
 
     concat_ctrl = ConcatenateController(on_open_in_review=lambda _p: None)
     validate_ctrl = ValidateController(on_open_in_analyze=lambda _p: None)

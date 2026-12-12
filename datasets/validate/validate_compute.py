@@ -44,7 +44,9 @@ from __future__ import annotations
 import csv
 import json
 import math
+import threading
 import zipfile
+from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -64,13 +66,15 @@ from pipeline.completeness import (
     reduce_csv_state,
 )
 from pipeline.incremental_keys import fov_keys_from_member_names
+from pipeline import zstack
 from pipeline.zstack import plane_number
 from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, validate_against_archives
 from util.timepoint import parse_hours, sort_key as tp_sort_key
 from util.aw_safe import swallow
+from util.image_exts import is_run_input_member
 from util.csv_gz import GZ_READ_ERRORS, csv_stem, glob_csvs, open_csv_text
 from util.well_token import canonical_well_label
-from domain.image_identity import load_schema
+from domain.image_identity import PipelineSchema, load_schema, parse_image_filename
 from domain.tp_match import tp_close
 from datasets.core.dataset_paths import (
     DatasetPathsError,
@@ -133,6 +137,10 @@ class WellReport:
     #: Covered groups the well's record of finished groups (``pipeline.done_groups``) says were processed to the
     #: end and held no cells: in ``covered_any``, in no CSV row. Zero for a well with no such record.
     no_cells: int = 0
+    #: Image members holding fewer Z-planes than the record (or, with no record, their channel's usual depth) says.
+    #: Zero for a well that was not probed. Never part of :attr:`complete`: the well's (fov, timepoint) pairs are all
+    #: present, one of them is just not the stack it should be (:func:`_probe_well`).
+    short_stacks: int = 0
 
     @property
     def complete(self) -> bool:
@@ -225,7 +233,10 @@ class ScanProgress:
     of wells the scan will cover — that is the scan's real scope, which a
     caller can only otherwise guess at.
 
-    ``on_well_done`` fires once per well as that well's diff finishes.
+    ``on_well_done`` fires once per well as that well's diff finishes, and a
+    second time, after every well is scanned, for a well whose report the
+    dataset-wide depth inference changed (members the acquisition record says
+    nothing about, judged against each channel's most common depth).
 
     **Threading.** ``on_wells`` is called on the calling thread;
     ``on_well_done`` is called on whichever pool thread scanned that well, in
@@ -309,17 +320,258 @@ def _read_csv_rows(path: Path) -> tuple[list[dict], list[str], str]:
     return rows, fieldnames, "ok"
 
 
-def _member_names(container: Path) -> set[str] | None:
+def _member_names(
+    container: Path, *, depths: dict[str, int | None] | None = None, budget: _ProbeBudget | None = None,
+) -> set[str] | None:
     """Every member/file name in *container*, or ``None`` if it can't be read
-    (zero-member/corrupt zip)."""
+    (zero-member/corrupt zip).
+
+    When *depths* is given it is filled with each stack-capable member's plane count (:func:`_member_depths`) from the
+    same open of the archive, so a probe costs no second open: the scan reads each container once.
+    """
     if container.is_dir():
-        return {p.name for p in container.iterdir() if p.is_file()}
+        names = {p.name for p in container.iterdir() if p.is_file()}
+        if depths is not None:
+            depths.update(_member_depths(container, names, budget))
+        return names
     try:
         with zipfile.ZipFile(container) as zf:
             names = {Path(n).name for n in zf.namelist() if not n.endswith("/")}
+            if depths is not None and names:
+                depths.update(_member_depths(container, names, budget, archive=zf))
     except (OSError, zipfile.BadZipFile):
         return None
     return names if names else None
+
+
+#: The most compressed (``ZIP_DEFLATED``) stack members Validate opens to count their planes, over the whole dataset.
+#: A member stored without compression is read by seeking to its page directory, a few kilobytes whatever its size,
+#: so every one is probed; a compressed member can only be positioned by decompressing it from the start, which for a
+#: plate is a full read of the images. The bound is shared by every well's thread (:class:`_ProbeBudget`), and what it
+#: leaves unchecked is said in a ``z_probe_coverage`` finding rather than dropped.
+SHORT_STACK_DEFLATED_PROBES = 64
+
+_STACK_SUFFIXES = (".tif", ".tiff")
+
+
+class _ProbeBudget:
+    """The deflated-member allowance of one scan, and what the probe saw, shared by every well's thread.
+
+    One lock guards every counter, so two wells scanned at once cannot both spend the last probe, and the totals the
+    coverage finding states are the sum of what every well did.
+    """
+
+    def __init__(self, deflated: int) -> None:
+        self._lock = threading.Lock()
+        self._left = max(0, int(deflated))
+        self.images = 0        # stack-capable members the scan met
+        self.probed = 0        # of those, how many gave a plane count
+        self.skipped = 0       # compressed, and past the allowance: never opened
+        self.members: list[_Probed] = []   # every member whose plane count was read, from every well
+
+    def take_deflated(self) -> bool:
+        with self._lock:
+            if self._left <= 0:
+                return False
+            self._left -= 1
+            return True
+
+    @property
+    def unreadable(self) -> int:
+        """Members that were opened (or whose archive was) and gave no plane count: not a TIFF, or truncated."""
+        return self.images - self.probed - self.skipped
+
+    def add_members(self, items) -> None:
+        with self._lock:
+            self.members.extend(items)
+
+    def add(self, *, images=0, probed=0, skipped=0) -> None:
+        with self._lock:
+            self.images += images
+            self.probed += probed
+            self.skipped += skipped
+
+
+@dataclass(frozen=True)
+class _Probed:
+    """One image member whose plane count was read, and what the Z record says it should hold (``None``: no claim)."""
+
+    well: str
+    name: str
+    channel: str
+    fov: str
+    timepoint: str
+    depth: int
+    expected: int | None
+
+
+def _is_stack_member(name: str) -> bool:
+    return is_run_input_member(name) and name.lower().endswith(_STACK_SUFFIXES)
+
+
+def _member_depths(
+    container: Path, names, budget: _ProbeBudget | None = None, *, archive: zipfile.ZipFile | None = None,
+) -> dict[str, int | None]:
+    """The plane count of each stack-capable member of *container*, read without decoding a pixel.
+
+    Every member stored uncompressed (and every file of a folder) is read; a compressed one only while *budget*
+    allows (``None`` is unbounded). A member that is not probed, or cannot be read as a TIFF, maps to ``None`` and is
+    counted on *budget*, never silently dropped. Reads go through ``zstack.page_count`` on the open member. *archive*
+    is the container already open, when its caller has it.
+    """
+    wanted = sorted(n for n in names if _is_stack_member(n))
+    depths: dict[str, int | None] = dict.fromkeys(wanted)
+    if budget is not None:
+        budget.add(images=len(wanted))
+    if not wanted:
+        return depths
+    if archive is None and container.is_dir():
+        for name in wanted:
+            with swallow(f"count the planes of {container / name}"):
+                depths[name] = zstack.page_count(container / name)
+    else:
+        try:
+            opened = archive if archive is not None else zipfile.ZipFile(container)
+        except (OSError, zipfile.BadZipFile):
+            return depths                    # counted as unreadable: images with no depth and none skipped
+        infos = {}
+        for info in opened.infolist():
+            infos.setdefault(Path(info.filename).name, info)
+        try:
+            for name in wanted:
+                info = infos.get(name)
+                if info is None:
+                    continue
+                if info.compress_type != zipfile.ZIP_STORED and budget is not None and not budget.take_deflated():
+                    budget.add(skipped=1)
+                    continue
+                with swallow(f"count the planes of {container.name}/{name}"):
+                    with opened.open(info) as member:
+                        depths[name] = zstack.page_count(member)
+        finally:
+            if archive is None:
+                opened.close()
+    if budget is not None:
+        budget.add(probed=sum(1 for n in wanted if depths[n] is not None))
+    return depths
+
+def _expected_depth(record, channel: str, timepoint: str) -> int | None:
+    """How many planes the acquisition record says a *channel* image of *timepoint* holds, or ``None`` for no claim.
+
+    Read from the timepoint's own entry: a channel named in ``z_planes_by_channel`` has that depth (channels differ in
+    depth, so a brightfield plane beside a GFP stack is not short), any other channel has ``z_planes``, narrowed by
+    ``z_plane_indices_kept`` when a stride or a cut left only some of the planes (the depth of a cut dataset is the
+    count it kept, from each channel's own depth). A timepoint imported as a projection holds one plane per image, and
+    one with no Z in its record, or absent from it, states nothing: the caller then infers a depth from the images.
+    """
+    meta = ((record or {}).get("timepoints") or {}).get(timepoint)
+    if not isinstance(meta, dict):
+        return None
+    z_import = meta.get("z_import")
+    if z_import == "max_projection":
+        return 1
+    if z_import != "kept":
+        return None
+    depth = None
+    by_channel = meta.get("z_planes_by_channel")
+    if isinstance(by_channel, dict) and by_channel:
+        lowered = {str(name).strip().lower(): n for name, n in by_channel.items()}
+        depth = lowered.get(channel.strip().lower())
+    if depth is None:
+        depth = meta.get("z_planes")
+    if type(depth) is not int or depth < 1:
+        return None
+    kept = meta.get("z_plane_indices_kept")
+    if isinstance(kept, list) and depth > 1:
+        return len([i for i in kept if type(i) is int and i < depth])
+    return depth
+
+
+def _fov_text(token: str) -> str:
+    """A field token as a person reads it: ``F002`` and ``2`` are field 2."""
+    digits = token.lstrip("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-")
+    return str(int(digits)) if digits.isdigit() else (token or "1")
+
+
+def _timepoint_text(token: str) -> str:
+    hours = parse_hours(token)
+    return f"{hours:g} h" if hours is not None else token
+
+
+_NOT_REPAIRED = "Re-convert or re-zip the source; Validate does not invent planes."
+
+
+def _planes_noun(n: int) -> str:
+    return f"{n} Z-plane" + ("" if n == 1 else "s")
+
+
+def _short_label(item: _Probed) -> str:
+    """``A03 FOV 2, 4 h, GFP``: the member's coordinates, leaving out a field the schema does not have."""
+    parts = [f"{item.well} FOV {_fov_text(item.fov)}"]
+    if item.timepoint:
+        parts.append(_timepoint_text(item.timepoint))
+    if item.channel:
+        parts.append(item.channel)
+    return ", ".join(parts)
+
+
+def _short_finding(item: _Probed, expected: int, *, inferred: bool) -> Finding:
+    text = f"{_short_label(item)}: {item.depth} of {_planes_noun(expected)}"
+    if inferred:
+        text += f" (expected {expected}, the most common depth for {item.channel or 'this dataset'}; no Z record)"
+    return Finding(severity="warning", code="short_stack", message=f"{text}. {_NOT_REPAIRED}", well=item.well)
+
+
+def _probe_well(
+    well: str, depths: dict[str, int | None], *, schema_fields, sep: str, record,
+) -> tuple[list[Finding], list[_Probed]]:
+    """The depth of every stack-capable member of one well, and a ``short_stack`` warning for each shorter than the
+    record says.
+
+    The expected depth is the record's when it states one for the member's channel and timepoint
+    (:func:`_expected_depth`). A member the record says nothing about is returned with ``expected=None`` and judged
+    once the whole dataset has been scanned (:func:`_inferred_short_findings`), because its expected depth is the
+    channel's most common depth across the dataset and no one well can know that.
+    """
+    if not depths:
+        return [], []
+    schema = PipelineSchema(fields=tuple(schema_fields), sep=sep)
+    probed: list[_Probed] = []
+    findings: list[Finding] = []
+    for name, depth in depths.items():
+        if depth is None:
+            continue
+        parsed = parse_image_filename(name, schema=schema)
+        timepoint = parsed.fields.get("timepoint", "")
+        item = _Probed(
+            well=well, name=name, channel=parsed.fields.get("channel", "") or parsed.channel,
+            fov=parsed.fields.get("fov", ""), timepoint=timepoint, depth=depth,
+            expected=_expected_depth(record, parsed.channel, timepoint))
+        probed.append(item)
+        if item.expected is not None and depth < item.expected:
+            findings.append(_short_finding(item, item.expected, inferred=False))
+    return findings, probed
+
+
+def _inferred_short_findings(members: list[_Probed]) -> dict[str, list[Finding]]:
+    """``short_stack`` findings, by well, for members the Z record says nothing about.
+
+    The expected depth is the most common depth of that channel across every such member of the dataset (the deepest
+    when two tie), and the finding says it was inferred, so nobody reads a guess as the record. Inference cannot see a
+    plate whose images are all equally short, and on a plate merged from two depths with no record it flags the
+    minority depth: the record is what states which one is right.
+    """
+    unstated = [m for m in members if m.expected is None]
+    modal: dict[str, int] = {}
+    for channel in {m.channel.lower() for m in unstated}:
+        counts = Counter(m.depth for m in unstated if m.channel.lower() == channel)
+        modal[channel] = max(counts, key=lambda d: (counts[d], d))
+    out: dict[str, list[Finding]] = {}
+    for item in sorted(unstated, key=lambda m: (m.well, m.name)):
+        expected = modal[item.channel.lower()]
+        if item.depth < expected:
+            out.setdefault(item.well, []).append(_short_finding(item, expected, inferred=True))
+    return out
 
 
 @dataclass(frozen=True)
@@ -751,6 +1003,7 @@ def _scan_one_well(
     well: str, *, in_map, zip_map, folder_map, csv_candidates, schema_fields, sep: str,
     fov_field_present: bool, evidence_map: dict[str, WellEvidence] | None = None,
     nanowell_dir: Path | None = None, out_dir: Path | None = None,
+    record: dict | None = None, probe_budget: _ProbeBudget | None = None,
 ) -> tuple[WellReport, list[Finding], set[str] | None]:
     """Read-only per-well diff: intent (from the input container) vs. done
     (from the CSV/out-zip/out-folder). Pulled out of :func:`_scan_wells` so
@@ -766,7 +1019,8 @@ def _scan_one_well(
     findings: list[Finding] = []
     evidence = (evidence_map or {}).get(well, WellEvidence())
     container = in_map.get(well)
-    members = _member_names(container) if container is not None else None
+    depths: dict[str, int | None] = {}
+    members = _member_names(container, depths=depths, budget=probe_budget) if container is not None else None
     csvs = csv_candidates.get(well, [])
     parsed_csvs = {path: _read_csv_rows(path) for path in csvs}
 
@@ -907,6 +1161,12 @@ def _scan_one_well(
     if csv_state == "ok" and container is not None:
         findings.extend(_row_content_findings(well, container, members, parsed_csvs))
 
+    short, probed = _probe_well(well, depths, schema_fields=schema_fields, sep=sep, record=record)
+    findings.extend(short)
+    if probe_budget is not None:
+        probe_budget.add_members(probed)
+    if short:
+        report = replace(report, short_stacks=len(short))
     return report, findings, members
 
 
@@ -914,9 +1174,14 @@ def _scan_wells(
     paths, *, schema_fields, sep: str, fov_field_present: bool,
     csv_candidates: dict[str, list[Path]], workers: int = 0,
     progress: ScanProgress | None = None,
-    evidence_map: dict[str, WellEvidence] | None = None,
+    evidence_map: dict[str, WellEvidence] | None = None, record: dict | None = None,
+    probe_budget: _ProbeBudget | None = None,
 ) -> tuple[list[WellReport], list[Finding], dict[Path, set[str]]]:
     """Diff every well, returning ``(reports, findings, members_by_container)``.
+
+    *probe_budget* is the one :class:`_ProbeBudget` every well's thread shares, so the bound on compressed members
+    holds for the dataset and not for each well; it also collects what the probe read (``probe_budget.members``) for
+    :func:`_z_disk_findings`.
 
     The third value is each input container's member names as this pass read
     them, so :func:`_check_sidecar_availability` can answer its own question
@@ -930,12 +1195,15 @@ def _scan_wells(
     if progress is not None and progress.on_wells is not None:
         progress.on_wells(tuple(all_wells))
 
+    budget = probe_budget if probe_budget is not None else _ProbeBudget(SHORT_STACK_DEFLATED_PROBES)
+
     def _scan(well: str) -> tuple[WellReport, list[Finding], set[str] | None]:
         result = _scan_one_well(
             well, in_map=in_map, zip_map=zip_map, folder_map=folder_map,
             csv_candidates=csv_candidates, schema_fields=schema_fields, sep=sep,
             fov_field_present=fov_field_present, evidence_map=evidence_map,
             nanowell_dir=paths.out_dir / "nanowells", out_dir=paths.out_dir,
+            record=record, probe_budget=budget,
         )
         if progress is not None and progress.on_well_done is not None:
             progress.on_well_done(result[0])
@@ -951,6 +1219,22 @@ def _scan_wells(
     # though on_well_done fires in completion order.
     with ThreadPoolExecutor(max_workers=pick_workers(workers, len(all_wells))) as ex:
         results = list(ex.map(_scan, all_wells))
+
+    # Members the record says nothing about are judged against their channel's most common depth over the whole
+    # dataset, which no single well's thread knows; the wells they change are reported again, so a plate painted from
+    # the live callbacks still ends up agreeing with the finished report.
+    inferred = _inferred_short_findings(budget.members)
+    if inferred:
+        patched = []
+        for well, (report, well_findings, members) in zip(all_wells, results):
+            extra = inferred.get(well)
+            if extra:
+                report = replace(report, short_stacks=report.short_stacks + len(extra))
+                well_findings = [*well_findings, *extra]
+                if progress is not None and progress.on_well_done is not None:
+                    progress.on_well_done(report)
+            patched.append((report, well_findings, members))
+        results = patched
 
     well_reports = [report for report, _findings, _members in results]
     findings: list[Finding] = [
@@ -1134,10 +1418,15 @@ def build_report(
         prior = evidence_map.get(well, WellEvidence())
         evidence_map[well] = replace(
             prior, journal_state=state, journal_reason=reason)
+    try:
+        record = read_record(paths.root)
+    except (AcquisitionRecordError, OSError):
+        record = None      # the same failure is reported once, by _acquisition_findings
+    probe_budget = _ProbeBudget(SHORT_STACK_DEFLATED_PROBES)
     well_reports, well_findings, members_by_container = _scan_wells(
         paths, schema_fields=schema_fields, sep=sep,
         fov_field_present=fov_field_present, csv_candidates=csv_candidates,
-        workers=workers, progress=progress, evidence_map=evidence_map,
+        workers=workers, progress=progress, evidence_map=evidence_map, record=record, probe_budget=probe_budget,
     )
     stale_tps, missing_tps, stale_fovs, missing_fovs, availability_findings = (
         _check_sidecar_availability(
@@ -1154,6 +1443,7 @@ def build_report(
                 *availability_findings, *override_findings]
 
     findings.extend(_acquisition_findings(paths.root, schema_fields, sep, info))
+    findings.extend(_z_disk_findings(record, probe_budget))
     findings.extend(Finding(*f) for f in nanowell_findings(paths, in_containers(paths), schema_fields, sep))
     findings.extend(Finding(*f) for f in track_findings(
         paths.out_dir, [w.well for w in well_reports], schema_fields, sep))
@@ -1188,6 +1478,42 @@ def _acquisition_findings(root, schema, sep, info=None):
     else:
         findings = [Finding("error", "acquisition_mismatch", issue) for issue in validation.issues]
     return [*findings, *_z_record_findings(record, info)]
+
+
+def _z_disk_findings(record, budget: _ProbeBudget) -> list[Finding]:
+    """What the probe found about the Z record as a whole, and what it did not look at.
+
+    ``z_record_mismatch`` (an error) when the archives contradict a record that states a depth: an image holding
+    more planes than the record says, or a record saying stacks were kept over archives that hold one plane per
+    image. ``z_probe_coverage`` (information) whenever some images were not given a depth, so a clean answer is never
+    read as covering more than was opened. Neither is repaired: Validate does not invent planes.
+    """
+    findings: list[Finding] = []
+    stated = [p for p in budget.members if p.expected is not None]
+    over = [p for p in stated if p.depth > p.expected]
+    if over:
+        first = over[0]
+        findings.append(Finding(
+            "error", "z_record_mismatch",
+            f"The record says {_planes_noun(first.expected)}; {len(over)} image(s) hold more, "
+            f"e.g. {first.name} holds {first.depth}. {_NOT_REPAIRED}"))
+    kept = [p for p in stated if p.expected > 1]
+    if kept and all(p.depth == 1 for p in kept):
+        depth = max(p.expected for p in kept)
+        findings.append(Finding(
+            "error", "z_record_mismatch",
+            f"The record says {_planes_noun(depth)} were kept; the archives hold one plane per image. "
+            f"{_NOT_REPAIRED}"))
+    if budget.images and (budget.skipped or budget.unreadable):
+        head = f"Checked the depth of {budget.probed:,} of {budget.images:,} images; "
+        compressed = f"{'the rest are' if not budget.unreadable else f'{budget.skipped:,} are'} compressed and were not opened"
+        unreadable = f"{'the rest' if not budget.skipped else f'{budget.unreadable:,}'} could not be read as images"
+        if budget.skipped and budget.unreadable:
+            body = f"{compressed}, and {unreadable}"
+        else:
+            body = compressed if budget.skipped else unreadable
+        findings.append(Finding("info", "z_probe_coverage", head + body + "."))
+    return findings
 
 
 def _planes_text(indices) -> str:

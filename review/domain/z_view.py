@@ -151,7 +151,7 @@ def _subset_text(handling: str, indices: list[int] | None, total: int | None, nu
     return f"{handling} of {len(planes)} of {total} planes" if total else f"{handling} of {len(planes)} planes"
 
 
-def tiles_note(z_block: dict | None) -> str:
+def tiles_note(z_block: dict | None, kept=None, acquired: int | None = None) -> str:
     """The sentence under a cell surface's count saying its tiles are the measured image; ``""`` for a 2-D dataset.
 
     Cell tiles are always as measured (the outline and the measurement belong to that image), so the sentence
@@ -159,7 +159,9 @@ def tiles_note(z_block: dict | None) -> str:
     best-focus plane, or one plane. Wells a run kept from an earlier version (``page0_wells``) were measured on
     plane 1, and the sentence says so: alone for a dataset with no handling, after the handling sentence as
     ``; N wells on plane 1 (earlier version)`` otherwise. A dataset written before the ``z`` block existed and a
-    whole-volume run (whose tiles are a later row's) give ``""``.
+    whole-volume run (whose tiles are a later row's) give ``""``. The recorded indices are the acquisition's, so on a dataset a
+    converter cut (*kept*, the acquisition index of each page, and *acquired*, its plane count) the planes read against the
+    planes acquired: ``max of planes 3\u20139 of 11``, ``plane 5 of 11``.
     """
     block = z_block or {}
     handling = block.get("handling")
@@ -169,6 +171,8 @@ def tiles_note(z_block: dict | None) -> str:
     if handling not in ("max", "mean", "best_focus", "plane"):
         return ""
     total = block.get("planes_total")
+    if kept and total and len(kept) == int(total) and acquired:
+        total = acquired
     if handling in ("max", "mean"):
         if not block.get("plane_indices") and not total:
             text = "Tiles show the measured image"          # no count recorded: say no more than is known
@@ -482,6 +486,8 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
     words = words[0].lower() + words[1:]
     handling = block.get("handling")
     total = rows.get("Z planes")
+    if isinstance(total, str):          # a cut dataset's "7 of 11": the planes acquired are what the sentence counts against
+        total = int(total.rsplit(" ", 1)[-1])
     used = rows.get("Planes used")
     if handling == "plane" and total and "(" not in words:
         words = f"{words} of {int(total)}"
@@ -586,8 +592,10 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
         planes = None
     all_page0 = _all_page0(block, wells)
     step = block.get("z_step_um")
+    kept = imported.get("z_plane_indices_kept")
+    cut = bool(kept) and planes is not None and len(kept) == planes and bool(imported.get("z_planes"))
     rows: list[tuple[str, object]] = [
-        ("Z planes", planes),
+        ("Z planes", f"{planes} of {int(imported['z_planes'])}" if cut else planes),
         ("Measured on", _measured_on_row(block, handling, imported, all_page0)),
         ("Planes used", _planes_used(block, handling, all_page0, imported.get("z_plane_indices_kept"),
                                      imported.get("z_planes"))),

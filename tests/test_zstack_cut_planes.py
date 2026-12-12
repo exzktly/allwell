@@ -295,3 +295,64 @@ def test_review_finds_the_page_of_a_recorded_acquisition_plane():
             assert float(mean[0, 0]) == 6000.0
             with pytest.raises(ZReadError, match="Plane 1 is not held by this file"):
                 _read_requested(stack, ZRead("plane", 0, acquisition=True, kept=tuple(KEPT)))
+
+
+# ── the words Review wraps round a cut dataset's record ─────────────────────────────────────────────────────────────
+
+def _cut_block(**kw) -> dict:
+    return z_block_for_run(kw, planes_total=7, z_step_um=None, plane_kept=KEPT)
+
+
+def test_the_tiles_note_of_a_cut_dataset_counts_against_the_planes_acquired():
+    from review.domain.z_view import tiles_note
+
+    kept = tuple(KEPT)
+    assert tiles_note(_cut_block(z_handling="max"), kept, 11) == "Tiles show the measured image (max of planes 3–9 of 11)."
+    assert tiles_note(_cut_block(z_handling="plane", z_plane_index=4), kept, 11) == \
+        "Tiles show the measured image (plane 5 of 11)."
+    assert tiles_note(_cut_block(z_handling="max")) == "Tiles show the measured image (max of planes 3–9 of 7)."   # no record: as before
+
+
+def test_the_gallery_reads_the_tiles_note_through_the_datasets_kept_planes(tmp_path):
+    from types import SimpleNamespace
+
+    from review.features.image_browser.cell_browser.controller import _tiles_note_line
+
+    write_record(tmp_path, _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT))
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
+        data_dir=tmp_path, pipeline_info={"z": _cut_block(z_handling="plane", z_plane_index=4)}),
+        review_image=None))
+    assert _tiles_note_line(ctx) == "\nTiles show the measured image (plane 5 of 11)."
+
+
+def test_pipeline_infos_z_planes_row_of_a_cut_dataset_is_pages_of_planes_acquired(tmp_path):
+    from review.domain.z_view import measured_on_sentence, pipeline_info_z_rows
+
+    record = _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT)
+    block = _cut_block(z_handling="plane", z_plane_index=4)
+    assert dict(pipeline_info_z_rows(block, record))["Z planes"] == "7 of 11"
+    assert dict(pipeline_info_z_rows(_cut_block(z_handling="max"), None))["Z planes"] == 7      # no record: the pages
+    assert measured_on_sentence(block, record) == "Measured on: plane 5 of 11"
+
+
+def test_qc_triage_end_plane_rows_read_the_datasets_kept_planes(tmp_path):
+    from types import SimpleNamespace
+
+    from review.features.home.triage import collect
+
+    write_record(tmp_path, _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT))
+    rec = {"well": "C01", "fov": "F001", "timepoint": "0h", "best_focus_plane_index": 7, "z_planes": 7,
+           "best_focus_edge": True}
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
+        data_dir=tmp_path, pipeline_info={"z": _cut_block(z_handling="best_focus", z_range_index="3:7")}),
+        review_image=None))
+    import review.data.field_quality_cache as fq
+
+    fq_block = {"wells": {"C01": {"fields": [rec]}}}
+    orig = (fq.field_quality_block, fq.untrusted_wells)
+    fq.field_quality_block, fq.untrusted_wells = (lambda c: fq_block), (lambda c: [])
+    try:
+        rows = collect._focus_edge_rows(ctx)
+    finally:
+        fq.field_quality_block, fq.untrusted_wells = orig
+    assert [r.detail for r in rows][0].startswith("Best focus on the last plane measured (8 of 11).")

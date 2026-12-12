@@ -8360,6 +8360,18 @@ on its own, so a track never crosses from one field to another. A well that fail
 record and in the log, and does not stop the run or stop the well being sealed. On the run dashboard a tracked run gains a
 **Tracking** row.
 
+#### Stacks: which image Tracking shows, and which it re-measures
+
+When the images are Z stacks, the Tracking page draws every frame of a track (the films, the strip and the editor) from the
+plane or projection the run measured, whatever the Z bar's choice is for the other pages, and says so: the editor's frame
+chip reads, for example, `02h00m · 5 / 12 · As measured · max of 11 planes`, and the film page's note says the same once for
+the whole track. There is no Z control on the page: the track and its outlines belong to the measured image. A dataset of
+flat (2-D) images shows no such words. **Re-measuring** a cell you redrew reads the raw frames the way the run read them (the
+same planes, reduced the same way, and under best focus the plane the run recorded for that field and timepoint) so its
+numbers are the run's kind of numbers. A well the run kept from before Z handling existed is re-measured from its first
+plane, as its numbers were. Re-measuring says why it cannot, and writes nothing, when a best-focus field has no recorded
+plane or when the run measured the whole volume.
+
 #### The tracking files
 
 Each tracked well adds up to five files to `<output_dir>/tracks/`, named for the well. They are fetched from the host with

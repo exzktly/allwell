@@ -39,9 +39,11 @@ def frame_words(timepoint: str | None, index: int, count: int) -> str:
     return " · ".join(part for part in (str(timepoint or ""), place) if part)
 
 
-def frame_chip(timepoint: str | None, index: int = -1, count: int = 0) -> str:
-    """The toolbar's frame chip: :func:`frame_words`, or ``"No frame"`` before one is drawn."""
-    return frame_words(timepoint, index, count) or "No frame"
+def frame_chip(timepoint: str | None, index: int = -1, count: int = 0, z_note: str = "") -> str:
+    """The toolbar's frame chip: :func:`frame_words`, or ``"No frame"`` before one is drawn, then ``" · "`` and *z_note*
+    (which image of a stack the frame is, ``As measured · max of 11 planes``) when there is one."""
+    words = frame_words(timepoint, index, count) or "No frame"
+    return f"{words} · {z_note}" if z_note else words
 
 
 def save_state(edits: int, refused: bool) -> tuple[str, str]:

@@ -17,12 +17,34 @@ from dataclasses import dataclass
 import numpy as np
 
 from review.data import effective_mask, frame_load
+from review.domain.z_view import ZView, chip_text
 from review.features.tracking import film_compute
 from review.features.tracking.film_compute import Frame
 
 log = logging.getLogger(__name__)
 
 OUTLINE_UNREADABLE = "The cell's outline could not be read just now."
+
+#: Tracking has no Z control: the track, its outlines and its masks belong to the image the run measured (§6.4 rule 6),
+#: so every frame it draws is read as that, whatever the shared Z view says.
+TRACKING_Z_VIEW = ZView.MEASURED
+
+
+def measured_z_note(ctx, well: str, fov: str, timepoint: str, channel: str) -> str:
+    """What the frame of *well*, *fov*, *timepoint* in *channel* is, said in the Z words of the Review viewers:
+    ``As measured · max of 11 planes``. Empty for a dataset whose images are 2-D and whose run asked for no handling,
+    so a 2-D dataset's text is unchanged. Never reads an image: it is the run's ``z`` block and the field's record.
+    """
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    z_block = info.get("z") or {"handling": None}
+    phase = bool(channel) and channel.strip().lower() == frame_load.phase_channel(info)
+    record = frame_load.field_record(ctx, well, fov, timepoint) if z_block.get("handling") is not None else None
+    try:
+        return chip_text(TRACKING_Z_VIEW, z_block=z_block, field_record=record, stage=None, well=well, phase=phase)
+    except (NotImplementedError, ValueError):
+        # A whole-volume run (no frame of it is read here) or a malformed block: say what is true of every frame.
+        log.warning("Tracking: no Z words for %s field %s, %s", well, fov, timepoint, exc_info=True)
+        return "As measured"
 
 
 @dataclass(frozen=True)
@@ -65,7 +87,8 @@ def load_frames(ctx, cache: dict, well: str, frames, channel: str, source: str, 
         try:
             image = frame_load.load_frame_array(ctx, cache, well, channel.upper(), frame.timepoint, frame.fov,
                                                 use_tophat=use_tophat, scan_misses=misses, partial_scans=partials,
-                                                decode_errors=decode_errors)
+                                                decode_errors=decode_errors,
+                                                z_view=TRACKING_Z_VIEW)    # §6.4 rule 6: the track is the measured image's
             if image is None:
                 if misses or partials or decode_errors:
                     out.append(_unreadable(frame, well))

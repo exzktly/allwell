@@ -31,6 +31,8 @@ from review.core.z_bar_view import ONE_PLANE, ZBar, add_phone_show, sync_phone_s
 from review.domain.z_view import (
     ZRead, ZView, is_look_only, loose_chip_text, loose_tuning_text, resolve, tuning_text,
 )
+from review.features.image_browser.review_image.renderer import look_only_dash_mask
+from review.features.image_browser.review_image.worker import request_decode
 from ui import theme
 
 BAR_KEY = "_playground_z_bar"
@@ -140,7 +142,6 @@ def tuning_line(ctx) -> str:
 def paint_dashed_outline(rgb: np.ndarray, mask, color=(255, 255, 255)) -> np.ndarray:
     """Paint *mask*'s label boundaries into *rgb* dashed, in place: the pipeline's outlines on a frame it did not measure."""
     from review.core.frame_render import boundary_mask
-    from review.features.image_browser.review_image.renderer import look_only_dash_mask
 
     boundary = boundary_mask(mask, rgb.shape[:2])
     if boundary is not None:
@@ -222,8 +223,6 @@ def z_view_listener(ctx, label: QWidget, redraw):
         if request is None:
             redraw(ctx)
             return
-        from review.features.image_browser.review_image.worker import request_decode
-
         member, read, depth = request
         request_decode(ctx, member, read, depth, redraw=redraw, holder=ctx.state.playground, bar_key=BAR_KEY)
 

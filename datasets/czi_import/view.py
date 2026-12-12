@@ -29,23 +29,16 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
     QHBoxLayout,
-    QLabel,
-    QVBoxLayout,
     QWidget,
 )
 
-from core.safe import swallow
 from datasets.core.channel_roles_row import ChannelRolesMixin
-from datasets.core.import_form import FormStore, follow
+from datasets.core.import_form import FormStore
 from datasets.core.packed_form import PackedFormState
+from datasets.core.packed_page import PackedConverterPage
 from datasets.czi_import.controls import build_specs
-from ui.controls import spec as k
-from ui.controls.binding import Binder, bound_of
-from ui.controls.build import build_control, render_actions
-from datasets.core.dataset_fields import promote_open_button
+from ui.controls.binding import Binder
 from datasets.core.log_panel import LogPanelMixin
-from datasets.core.timepoint_picker import TimepointPicker
-from datasets.core.z_plane_picker import ZPlanePicker, show_while_offered
 from datasets.czi_import.metadata_readout import source_metadata_summary, recorded_metadata_summary
 from datasets.czi_import.dashboard import CziImportDashboard
 from datasets.czi_import.czi_import_compute import (
@@ -64,21 +57,11 @@ from datasets.czi_import.czi_import_compute import (
 )
 from core.worker_bridge import run_off_thread
 from pipeline.czi_set import CZI_SUFFIXES, CziSet, siblings_of
-from datasets.core.tool_page import cards, foot_row, tool_page
-from widgets.form_grid import FormGrid
-from ui import theme
+from datasets.core.tool_page import cards, tool_page
 from widgets._support import set_variant
 from widgets.path_field import folder_picker
-from ui import text_roles
 from ui import buttons
-from widgets.field_fit import fit_field_width
 
-
-#: Widths of the small numeric boxes. Named rather than written at the call
-#: site, both because ARCHITECTURE §8 asks for it and because a literal passed
-#: through a helper's parameter is invisible to the pixel guard that enforces it.
-_FIELD_W = 48
-_ORIGIN_W = 56
 
 _WELL_SOURCE_LABELS = {
     "file": "The file's own scene names",
@@ -97,8 +80,12 @@ def _is_destination(root) -> str:
     return destination_problem(root)
 
 
-class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
+class CziImportPage(PackedConverterPage, ChannelRolesMixin, LogPanelMixin, QWidget):
     """The Convert CZI feature body."""
+
+    _FORMAT = "CZI"
+    _DASHBOARD = CziImportDashboard
+    _RAW_FIELDS = RawFields
 
     runRequested = Signal()
     queueRequested = Signal()
@@ -166,30 +153,6 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._build_ui()
         self.refresh_readout()
 
-    def _spec_widget(self, spec_id: str, *, after=None, width: int = 0):
-        """The widget for the spec *spec_id*, bound to the page's binder and followed into the state on every
-        change (a path field reports its own through ``stateChanged``)."""
-        spec = self._specs[spec_id]
-        widget, adapter = build_control(spec, None, store=self._binder.store)
-        bound = self._binder.attach(spec, widget, adapter, home=spec.place.home)
-        name = spec.bind.split(".", 1)[1]
-        if spec.kind == k.PATH:
-            widget.stateChanged.connect(lambda: setattr(self._state, name, widget.path()))
-        else:
-            follow(bound, self._binder.store, after or self.refresh_readout)
-        if width:
-            fit_field_width(widget, width)      # no narrower than "auto" or its value needs, at any text size
-        return widget
-
-    def _put(self, name: str, value) -> None:
-        """Set a form field from code (a queued job being shown): the state, the control showing it, and — when it
-        changed — the readout, as the box's own change signal used to."""
-        path = f"packed.{name}"
-        changed = self._binder.store.read(path) != value
-        self._binder.write(path, value)
-        if changed:
-            self.refresh_readout()
-
     # ── construction ─────────────────────────────────────────────────────────
     def _build_ui(self) -> None:
         # Wrapped in a scroll area for the same reason every other Datasets
@@ -246,150 +209,6 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         cards(outer, ("Folders", 1, 4), ("Plate", 5, 9), ("Channels", 12, 13))
         self._build_status_section(outer)
 
-    def _sub_heading(self, text: str, outer: QVBoxLayout) -> QLabel:
-        label = QLabel(text, self)
-        label.setProperty("textRole", "sectionHeading")
-        outer.addWidget(label)
-        return label
-
-    def _build_params(self, outer: QVBoxLayout) -> None:
-        self._sub_heading("Which well is which?", outer)
-
-        source_row = QWidget(self)
-        source_layout = QHBoxLayout(source_row)
-        source_layout.setContentsMargins(0, 0, 0, 0)
-        source_layout.setSpacing(theme.Spacing.sm)
-        source_layout.addWidget(QLabel("Well labels from", source_row))
-        self._well_source_cb = self._spec_widget("packed_well_source", after=self._on_well_source_changed)
-        source_layout.addWidget(self._well_source_cb)
-        source_layout.addStretch(1)
-        outer.addWidget(source_row)
-
-        # Everything below this point is the grid fallback, hidden while the
-        # wells are coming out of the file. Hidden rather than merely disabled:
-        # a row of greyed-out grid boxes reads as settings that apply and are
-        # locked, which is the opposite of what is true.
-        self._grid_host = QWidget(self)
-        grid_outer = QVBoxLayout(self._grid_host)
-        grid_outer.setContentsMargins(0, 0, 0, 0)
-        grid_outer.setSpacing(theme.Spacing.sm)
-
-        grid_hint = QLabel(
-            "The acquisition order is laid over this block of the plate: the "
-            "first stage position becomes the origin well, and the scan snakes "
-            "or rasters from there.", self._grid_host)
-        grid_hint.setProperty("textRole", "help")
-        grid_hint.setWordWrap(True)
-        grid_outer.addWidget(grid_hint)
-
-        self._grid_row = QWidget(self._grid_host)
-        grid = QHBoxLayout(self._grid_row)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(theme.Spacing.sm)
-        grid.addWidget(QLabel("Rows", self._grid_row))
-        self._rows_edit = self._spec_widget("packed_rows", width=_FIELD_W)
-        grid.addWidget(self._rows_edit)
-        grid.addWidget(QLabel("Columns", self._grid_row))
-        self._cols_edit = self._spec_widget("packed_cols", width=_FIELD_W)
-        grid.addWidget(self._cols_edit)
-        grid.addWidget(QLabel("Origin well", self._grid_row))
-        self._origin_edit = self._spec_widget("packed_origin", width=_ORIGIN_W)
-        grid.addWidget(self._origin_edit)
-        grid.addWidget(QLabel("Order", self._grid_row))
-        self._direction_cb = self._spec_widget("packed_direction")
-        grid.addWidget(self._direction_cb)
-        self._serpentine_cb = self._spec_widget("packed_serpentine")
-        grid.addWidget(self._serpentine_cb)
-        grid.addStretch(1)
-        grid_outer.addWidget(self._grid_row)
-        outer.addWidget(self._grid_host)
-        # Hidden from the first paint, not only once the choice changes:
-        # the well source starts at "file", so a visible grid on a fresh
-        # page offers settings that do not apply to the run it would start.
-        self._grid_host.setVisible(self.well_source() == "grid")
-
-        self._sub_heading("Conversion options", outer)
-        # A form grid, one setting a row (widgets.form_grid): beside each other in one line they held the page
-        # wider than a tool page's column (Metrics.tool_page_w).
-        options = FormGrid(self)
-        self._experiment_edit = self._spec_widget("packed_experiment")
-        options.add_row("Experiment name", self._experiment_edit)
-        self._fovs_edit = self._spec_widget("packed_fovs", width=_FIELD_W)
-        options.add_row("FOVs per well", self._fovs_edit)
-        self._stride_edit = self._spec_widget("packed_stride", width=_FIELD_W)
-        options.add_row("Keep every nth timepoint", self._stride_edit)
-        # Lists the source's own tokens once a plan resolves; until then it
-        # holds whatever selection was restored, which the plan then checks.
-        self._timepoint_pick = TimepointPicker(options)
-        self._timepoint_pick.changed.connect(self._on_readout_input_changed)
-        options.add_row("Timepoints", self._timepoint_pick)
-        # Shown once a scan finds a stack (``z_offered``): a source of one plane has no choice to make.
-        self._z_import_cb = self._spec_widget("packed_z_import")
-        self._z_label = options.add_row("Z stacks", self._z_import_cb)
-        self._binder.attach_group(self._z_label, [bound_of(self._z_import_cb)])
-        self._z_stride_edit = self._spec_widget("packed_z_stride", width=_FIELD_W)
-        self._z_stride_label = options.add_row("Keep every nth Z-plane", self._z_stride_edit)
-        self._binder.attach_group(self._z_stride_label, [bound_of(self._z_stride_edit)])
-        # Planes are listed by number; the params carry their 0-based indices.
-        self._plane_pick = ZPlanePicker(options)
-        self._plane_pick.changed.connect(self._on_readout_input_changed)
-        self._plane_label = options.add_row("Z-planes", self._plane_pick)
-        show_while_offered(self._binder, lambda: self._state.z_offered, self._plane_label, self._plane_pick)
-        self._workers_edit = self._spec_widget("packed_workers", width=_FIELD_W)
-        options.add_row("Worker threads", self._workers_edit)
-        outer.addWidget(options)
-
-        self._readout = QLabel("", self)
-        self._readout.setProperty("textRole", "help")
-        self._readout.setWordWrap(True)
-        outer.addWidget(self._readout)
-
-        self._verdict = QLabel("", self)
-        self._verdict.setWordWrap(True)
-        self._verdict.setVisible(False)
-        outer.addWidget(self._verdict)
-
-    def _build_channels(self, outer: QVBoxLayout) -> None:
-        self._channels_caption = QLabel(
-            "Channel roles — assign each channel a role (seeded from its "
-            "name). These pre-fill Analyze's channel tokens when you open the "
-            "dataset there; the CZI's channel names are always what goes into "
-            "the filenames.", self,
-        )
-        self._channels_caption.setProperty("textRole", "help")
-        self._channels_caption.setWordWrap(True)
-        self._channels_caption.setVisible(False)
-        outer.addWidget(self._channels_caption)
-        self._channels_host = QWidget(self)
-        self._channels_lay = QVBoxLayout(self._channels_host)
-        self._channels_lay.setContentsMargins(0, 0, 0, 0)
-        self._channels_lay.setSpacing(theme.Spacing.xs)
-        outer.addWidget(self._channels_host)
-        self._channels_host.setVisible(False)       # shown with its rows, once a file is read
-
-
-
-    def _build_actions(self, outer: QVBoxLayout) -> None:
-        # The foot row (datasets/core/tool_page.py): why it cannot convert yet, Add to queue, then Convert last;
-        # "Open dataset in Analyze", shown once a conversion has finished, sits between them.
-        (self._open_btn,) = render_actions([self._specs["packed_open"]], self._binder)
-        self._action_row = foot_row(self, "Convert", on_run=self.runRequested.emit, on_queue=self.queueRequested.emit,
-                                    queue_tip="Add this conversion to the Job Queue instead of running it now",
-                                    after=(self._open_btn,))
-        outer.addWidget(self._action_row)
-        self._binder.refresh()
-
-    def _build_status_section(self, outer: QVBoxLayout) -> None:
-        self.build_log_header(outer, "Convert CZI output")
-        self._dashboard = CziImportDashboard(self)
-        # Picking wells on the plate is how a subset conversion is chosen. It
-        # already shows the mapping the settings resolve to, so a selection
-        # cannot name a well the source does not have. Nothing selected is the
-        # whole plate.
-        self._dashboard.wellsSelected.connect(self._on_readout_input_changed)
-        outer.addWidget(self._dashboard)
-        self.build_log_tail(outer, placeholder="Status will appear here.")
-
     # ── pickers ──────────────────────────────────────────────────────────────
     def _pick_source(self, current: str, parent: QWidget | None = None) -> str:
         """Pick a ``.czi`` file — the Browse button beside the source field.
@@ -441,23 +260,9 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._dest_field.set_path(str(default_dest(src, self.params())))
         self.refresh_readout()
 
-    def _on_dest_changed(self) -> None:
-        self._dest_user_set = bool(self._state.destination.strip())
-        self.refresh_readout()
-
-    def _on_readout_input_changed(self, *_args) -> None:
-        self.refresh_readout()
-
     def _on_folder_box_toggled(self, _checked: bool) -> None:
         self._folder_touched = True
         self.refresh_readout()
-
-    def _on_well_source_changed(self, *_args) -> None:
-        self._grid_host.setVisible(self.well_source() == "grid")
-        self.refresh_readout()
-
-    def well_source(self) -> str:
-        return str(self._state.well_source or "file")
 
     def use_folder(self) -> bool:
         """Whether the run converts every ``.czi`` beside the selected one.
@@ -521,19 +326,6 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             with QSignalBlocker(self._folder_cb):
                 self._folder_cb.setChecked(True)
 
-    def planned_wells(self) -> list[str]:
-        """The wells the plate map shows the conversion writing, or ``[]``
-        before the source has been read. Recorded on a queued job so the
-        next step can offer them (``PackedConverterController.collect_spec``).
-        """
-        return list(self._dashboard.well_ids())
-
-    def source_path(self) -> str:
-        return self._state.source.strip()
-
-    def destination_path(self) -> str:
-        return self._state.destination.strip()
-
     def set_source_path(self, path: str) -> None:
         self._src_field.set_path(path or "")
         self._scan_key = None
@@ -542,84 +334,17 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._refresh_folder_box()
         self.refresh_readout()
 
-    def set_destination_path(self, path: str) -> None:
-        self._dest_field.set_path(path or "")
-        self._dest_user_set = bool((path or "").strip())
-        self.refresh_readout()
+    def _extra_raw_fields(self) -> dict:
+        return {"use_folder": self.use_folder()}
 
-    def raw_fields(self) -> RawFields:
-        """The fields exactly as typed, for validation that can say what is missing."""
-        return RawFields(
-            well_source=self.well_source(),
-            rows=self._state.rows,
-            cols=self._state.cols,
-            fovs=self._state.fovs,
-            origin=self._state.origin,
-            workers=self._state.workers,
-            timepoint_stride=self._state.stride,
-            timepoint_subset=self._timepoint_pick.subset() or (),
-            timepoints_ticked=self._timepoint_pick.subset() is not None,
-            direction=str(self._state.direction or "row"),
-            serpentine=self._state.serpentine,
-            experiment=self._state.experiment,
-            well_subset=tuple(self._dashboard.selected_wells()),
-            use_folder=self.use_folder(),
-            # Only a stacked source is asked: a two-dimensional one carries no choice into its params, so its run
-            # marker has no key an earlier marker lacks and an interrupted run still resumes.
-            z_import=self._state.z_import if self._state.z_offered else None,
-            **self._plane_fields(),
-        )
-
-    def _plane_fields(self) -> dict:
-        """The plane stride and pick, carried only while the *Z stacks* rows are offered (a flat source has none)."""
-        if not self._state.z_offered:
-            return {}
-        pick = self._plane_pick.subset()
-        return {"z_plane_stride": self._state.z_stride, "z_plane_indices": pick or (),
-                "z_planes_ticked": pick is not None}
-
-    def params(self) -> ConversionParams:
-        return self.raw_fields().to_params()
-
-    def set_params(self, params: ConversionParams) -> None:
-        """Repopulate every field from *params* — the Job Queue's edit path."""
-        if params.well_source in ("file", "grid"):
-            self._put("well_source", params.well_source)
-        self._put("rows", str(params.grid_rows or ""))
-        self._put("cols", str(params.grid_cols or ""))
-        self._put("origin", params.origin or "A01")
-        self._put("fovs", "" if params.fovs_per_well is None
-                                else str(params.fovs_per_well))
-        self._put("workers", str(params.workers or ""))
-        self._put("stride",
-            "" if params.timepoint_stride in (0, 1)
-            else str(params.timepoint_stride))
-        self._timepoint_pick.set_subset(params.timepoint_subset)
-        if params.direction in ("row", "col"):
-            self._put("direction", params.direction)
-        self._put("serpentine", bool(params.serpentine))
-        self._put("experiment", params.experiment or "")
-        # A job that carries a Z choice came from a stacked source, so the choice stands before the scan has read
-        # the files again (a queued job is shown and launched back to back).
-        self._set_z_offered(params.z_import is not None)
-        self._put("z_import", params.z_import or "kept")
-        self._put("z_stride", "" if params.z_plane_stride in (0, 1) else str(params.z_plane_stride))
-        self._plane_pick.set_subset(params.z_plane_indices)
-        self._dashboard.set_selected_wells(params.well_subset)
+    def _restore_extra(self, params: ConversionParams) -> None:
         # A spec's answer is an answer, so it sticks the way a click does.
         self._folder_touched = True
         with QSignalBlocker(self._folder_cb):
             self._folder_cb.setChecked(bool(params.use_folder))
         self._refresh_folder_box()
-        self._grid_host.setVisible(self.well_source() == "grid")
-        self.refresh_readout()
 
     # ── run-state display ────────────────────────────────────────────────────
-    def set_well_fraction(self, well_id: str, done: int, total: int) -> None:
-        self._dashboard.set_well_progress(well_id, done, total)
-
-    def clear_well_fractions(self) -> None:
-        self._dashboard.reset()
 
     def set_outcome(self, outcome: str, message: str = "") -> None:
         """Show how the run ended: ``done`` / ``failed`` / ``cancelled``."""
@@ -633,9 +358,6 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             self._dashboard.set_cancelled(message)
         else:
             self._dashboard.set_failed(message)
-
-    def clear_outcome(self) -> None:
-        self._dashboard.clear_outcome()
 
     def set_progress(self, done: int, total: int) -> None:
         """Report the run's image count — as text, deliberately not as the bar.
@@ -683,22 +405,7 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._src_field.setLocked(running)
         self._dest_field.setLocked(running)
 
-    def show_open_in_analyze(self, dest_root: str) -> None:
-        self._state.dest_root = dest_root
-        self._binder.refresh()
-        promote_open_button(self._open_btn, self._run_btn)
-
     # ── readout ──────────────────────────────────────────────────────────────
-    def _set_reading(self, reading: bool) -> None:
-        """Tell both pickers the source is being read (or no longer is)."""
-        self._timepoint_pick.set_reading(reading)
-        self._plane_pick.set_reading(reading)
-
-    def _set_z_offered(self, offered: bool) -> None:
-        """Show the *Z stacks* row when the files hold a stack, hide it when they do not."""
-        if self._state.z_offered != offered:
-            self._state.z_offered = offered
-            self._binder.refresh()
 
     def _scan_key_now(self) -> tuple:
         """What a scan is of: the source, whether the folder was widened, and whether the set is read as projected.
@@ -726,27 +433,6 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
             # says nothing about this one. (Once the scan of this source is under way a queued job's own choice stands.)
             params = replace(params, z_import=None)
         return destination_problem(root, src, params)
-
-    def is_scanning(self) -> bool:
-        """True while a background source scan has yet to land.
-
-        Public because a caller that drives this page — a test, or anything
-        that wants to know whether the readout is settled — otherwise has to
-        guess at a duration, and a guess is either a flake or a delay.
-        """
-        return self._scanning
-
-    def stop_scanning(self) -> None:
-        """Make any scan in flight land on the floor instead of on a widget.
-
-        Bumps the generation, which every handler checks before it touches
-        anything, and **keeps** the bridges: dropping them here is what the
-        dict above exists to prevent, and a result that arrives after teardown
-        must be free to arrive and be ignored rather than free the object it
-        arrives on.
-        """
-        self._scan_generation += 1
-        self._scanning = False
 
     def _begin_scan(self, src: str) -> None:
         """Read the plate off the UI thread, drawing what the headers say first.
@@ -915,16 +601,6 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         self._dashboard.set_wells([])
         self._update_run_gate(False)
 
-    def _set_verdict(self, text: str, tone: str) -> None:
-        self._verdict.setText(text)
-        text_roles.set_role(self._verdict, text_roles.HELP, tone=text_roles.FAILURE if tone == "error" else None)
-        self._verdict.setVisible(bool(text))
-        # Re-polish: an object name set after the widget is shown does not
-        # repaint on its own, so the second verdict would wear the first's tone.
-        with swallow("czi verdict restyle"):
-            self._verdict.style().unpolish(self._verdict)
-            self._verdict.style().polish(self._verdict)
-
     def refresh_readout(self) -> None:
         """Recompute the readout, the plate preview and the Run gate.
 
@@ -1062,23 +738,6 @@ class CziImportPage(ChannelRolesMixin, LogPanelMixin, QWidget):
         if not self.source_path() or self._source_problem:
             return False
         return not self.raw_fields().problems()
-
-    def _update_run_gate(self, ready: bool) -> None:
-        # The destination is part of "can this run", not merely a hint under
-        # its own field. Without this the buttons stayed live for a folder
-        # already holding a converted plate, for a finished dataset, and for a
-        # resume whose settings had changed — the run then refused on the
-        # worker thread, and **Add to queue** put a job in the queue that was
-        # guaranteed to fail. The OME-TIFF page has always gated on it.
-        if ready and self._dest_rule(self.destination_path()):
-            ready = False
-        self._ready = bool(ready)
-        enabled = ready and not self._running
-        self._run_btn.setEnabled(enabled)
-        self._queue_btn.setEnabled(enabled)
-
-    def _can_convert(self) -> bool:
-        return bool(getattr(self, "_ready", False))
 
 
 #: What the verdict says while the plate is being read and Convert is already

@@ -12356,6 +12356,23 @@ resets the rows to their defaults rather than keeping the previous job's; and
 `datasets/core/converter_dashboard.py` holds the plate map, which was already
 identical bar a class name and an object name.
 
+Convert CZI and Convert ND2 share more than the three pieces above, because
+hashing each method's normalised AST across the two pages found them identical
+bar the format's name. The page half is `datasets/core/packed_page.py`'s
+`PackedConverterPage`, a mixin both pages list first: the *Which well is which?*
+and *Conversion options* blocks (`_build_params`), the channel-role block, the
+foot row, the status section, the bound-control helpers (`_spec_widget`,
+`_put`), the Z-stack rows' two switches (`_set_z_offered`, `_set_reading`,
+`_plane_fields`) and the run gate. A page names its format with `_FORMAT` and
+its plate map with `_DASHBOARD`; the scan, the source picker and rule, CZI's
+*whole folder* box and the readout stay in each page because they really
+differ. The compute half is in `datasets/core/packed_form.py`: `parse_count`,
+`packed_problems` (what both `RawFields.problems` return, over the format's own
+`WELL_SOURCES`), `timepoint_phrase`, `params_for_depth` (what both
+`resolved_params` do with the source's depth) and `per_well_progress` (the
+per-well progress adapter both `apply.convert` hand the explode call).
+`tests/test_zstack_shared_converter_helpers.py` spies on each for both formats.
+
 The **pages** are not shared, and that is a measurement rather than an
 oversight. Hashing each view method's normalised AST across the CZI and ND2
 pages put only five of thirty-one shared names byte-identical, and the large

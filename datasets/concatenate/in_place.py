@@ -403,7 +403,7 @@ def _preamble(plan: MergePlan, items: list[WellAppend], emit) -> None:
     emit(f"Adding dataset 2 to dataset 1 in place ({plan.ds1.root}). Dataset 1's last "
          f"timepoint is {hours_label(plan.ds1_last_hours)}; dataset 2 follows {hours_label(plan.gap_hours)} later "
          f"({plan.gap_source}) → dataset 2 shifted by {hours_label(plan.offset_hours)}.")
-    for note in (plan.gap_warning, plan.scale_warning, plan.format_warning):
+    for note in (plan.gap_warning, plan.scale_warning, *plan.z_warnings, plan.format_warning):
         if note:
             emit(f"Note: {note}")
     created = sum(1 for item in items if item.creates)

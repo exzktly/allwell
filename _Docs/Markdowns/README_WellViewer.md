@@ -11412,6 +11412,16 @@ What it does to the data:
   timepoint keeps its own acquisition record, so Analyze places each
   timepoint's tiles from its own geometry. A pixel size differing by more than
   1 % is flagged in the log, because it is almost always a different objective.
+  The Z step is held to the same 1 % (dataset 1's last timepoint against dataset 2's first); depth is compared
+  exactly, with no tolerance:
+  datasets of different numbers of Z-planes are joined, and the page and the log say so (*Dataset 1 has 11 Z-planes and
+  dataset 2 has 9.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). A step that either dataset does not
+  record is unknown, never a difference. Under the two dataset fields the page states what each holds
+  (*Dataset 1: 11 Z-planes, 0.5 µm apart, measured on max projection*); a raw dataset with no acquisition record has
+  its depth read from the first image's header and says *(read from the images)*, and a dataset that was cut
+  with Subset is counted by the planes it holds. The merged acquisition record keeps each timepoint's own Z record,
+  and the merged dataset's saved Z settings leave blank any of the planes' range, stride, depth or step that the two
+  datasets do not share.
   The merge is verified on the images themselves: every shifted name, with the
   size and checksum of the original, must be present in the destination
   archive. When the datasets carry `in/acquisition.json`, the merged record is
@@ -11956,7 +11966,8 @@ so. A spacing recorded for only one of them is not a conflict; the merged record
 joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9.*): above the status panel it
 states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
 recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
-merged plate lists the wells of both, dataset 2's at their new positions.
+merged plate lists the wells of both, dataset 2's at their new positions. The merged plate's saved Z settings leave blank any of the planes' range, stride, depth or step that the two
+plates do not share, so they never state one plate's range for the other's wells.
 
 When nothing needs remapping, the merge is a pure copy — nothing about a
 well's images, measurements, or filenames is rewritten. When wells are

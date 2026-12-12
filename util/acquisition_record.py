@@ -559,14 +559,24 @@ _Z_STEP_KEYS = frozenset({"z_step_um", "z_step_acquired_um"})
 _Z_RECORD_KEYS = frozenset({"z_planes", "z_planes_by_channel", "z_import", "z_plane_indices_kept", "z_step_reason"})
 
 
-def _planes_phrase(count: int) -> str:
+def planes_phrase(count: int) -> str:
+    """``11 Z-planes``, ``1 Z-plane``: the one wording for a depth, shared by every tool that states one."""
     return f"{count} Z-plane" + ("" if count == 1 else "s")
 
 
-def _kept_depth(z: dict):
-    """The depth a dataset holds: its kept planes' count when cut, else the acquired depth; ``None`` when unstated."""
+def kept_depth(z: dict):
+    """The depth a dataset holds, from :func:`dataset_z`'s reading: its kept planes' count when cut, else the
+    acquired depth; ``None`` when unstated."""
     kept = z["z_plane_indices_kept"]
     return len(kept) if kept else z["z_planes"]
+
+
+def depth_difference(depth1, depth2) -> str | None:
+    """The sentence for two datasets that hold different numbers of Z-planes, in dataset terms; ``None`` when they
+    agree or either does not state a depth (unknown is never a difference, and ``None`` is never printed)."""
+    if depth1 is None or depth2 is None or depth1 == depth2:
+        return None
+    return f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {depth2}."
 
 
 def z_record_differences(first, second) -> list[str]:
@@ -580,9 +590,10 @@ def z_record_differences(first, second) -> list[str]:
         return []
     one, two = dataset_z(first), dataset_z(second)
     sentences = []
-    depth1, depth2 = _kept_depth(one), _kept_depth(two)
-    if depth1 is not None and depth2 is not None and depth1 != depth2:
-        sentences.append(f"Dataset 1 has {_planes_phrase(depth1)} and dataset 2 has {depth2}.")
+    depth1, depth2 = kept_depth(one), kept_depth(two)
+    depth_sentence = depth_difference(depth1, depth2)
+    if depth_sentence:
+        sentences.append(depth_sentence)
     kept1, kept2 = one["z_import"], two["z_import"]
     if kept1 is not None and kept2 is not None and kept1 != kept2:
         if kept1 == "kept":
@@ -594,7 +605,7 @@ def z_record_differences(first, second) -> list[str]:
     step1, step2 = one["z_step_um"], two["z_step_um"]
     if (step1 is None) != (step2 is None):
         known, unknown_side = (1, two) if step1 is not None else (2, one)
-        if _kept_depth(unknown_side) != 1:  # a one-plane plate has no spacing to state
+        if kept_depth(unknown_side) != 1:  # a one-plane plate has no spacing to state
             step = step1 if step1 is not None else step2
             sentences.append(f"The Z step ({step:g} µm) is recorded for dataset {known} only, so the merged "
                              "record states none.")

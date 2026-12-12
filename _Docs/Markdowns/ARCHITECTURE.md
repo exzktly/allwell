@@ -9936,7 +9936,7 @@ the acquired depth), a plane or a range end that was not kept is refused with "P
 to 9 of 11.", the note under the card names the kept planes (`kept_note`), and the stride counts the kept planes of the range. The
 run options carry the same original indices (`--z_plane_index 4` for plane 5). When the timepoints keep different planes
 (`planes_subset` with no `planes_kept`, or a kept list that does not fit the stacks' depth, `z_kept_unknown`) no number means one plane:
-a plane choice and a narrowed range are refused with `PLANES_DIFFER`, and a projection over every plane runs as usual.
+a plane choice, a narrowed range and a stride are refused with `PLANES_DIFFER` (the pipeline refuses them too), and a projection over every plane runs as usual.
 
 **One decision is not enough if the rule inside it is stated somewhere else.**
 What a plan refuses is `pipeline.input_layout.non_zip_input`'s verdict — the
@@ -24656,11 +24656,16 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   `z_plane_indices_kept` (`zstack_record.recorded_plane_kept`, set in `process_microscopy.main`). `ZSpec.held(depth)`,
   `page_of(index, depth)` and `pages(depth)` map an acquisition index to its page; with `kept`, `planes()` counts the stride
   over the kept planes of the range and refuses a plane or a range end that was not kept ("Plane 1 was not kept in this
-  dataset. It holds planes 3 to 9."). `load_2d_reduced` and `reduce_stack` read by page. What a run **records** for Review is
-  the page: `ReducedFrame.plane_index`, the field record's `best_focus_plane_index` and the `z` block's `plane_index`,
-  `range_index` and `plane_indices` (`z_block_for_run(plane_kept=…)`) index into the member, and Review turns them into plane
-  numbers through the same kept list (`review.data.dataset_dims.source_numbering`), so a dataset keeping planes 3 to 9 of 11
-  and run on plane 5 (`--z_plane_index 4`) records `plane_index` 2 and Review says "plane 5 of 11".
+  dataset. It holds planes 3 to 9."). `load_2d_reduced` and `reduce_stack` read by page. What a run **records** is the
+  acquisition's index, never the page: `ReducedFrame.plane_index` (with `ReducedFrame.kept`, the member's list), the field
+  record's `best_focus_plane_index` and the `z` block's `plane_index`, `range_index` and `plane_indices`
+  (`z_block_for_run(plane_kept=…)`, worked out against the first member's own list, `zstack_record.plate_kept`), so a dataset
+  keeping planes 3 to 9 of 11 and run on plane 5 (`--z_plane_index 4`) records `plane_index` 4. Review finds the page when it
+  reads: `ZRead.acquisition` marks a read whose indices are the run's, and the decode door (`zip_members._page_finder`) maps
+  each through the member's own `plane_indices`, else `ZRead.kept` (the acquisition record's list); the chips, Pipeline info,
+  the run receipt and QC Triage's end-plane rows print the recorded indices as numbers directly. A dataset whose timepoints keep
+  different planes refuses a plane, a narrowed range and a stride before any well runs (`zstack_record.run_z_spec`,
+  `PLANES_DIFFER`), as the Analyze card does.
   `planes()` returns the range and stride's indices for every handling except `plane`, which
   returns just `[plane_index]` (what the run records as the planes measured). A `plane_index`
   the range and stride do not select is refused with "Plane N is not among the planes asked

@@ -209,9 +209,9 @@ class PlaneRequestError(ValueError):
 class ReducedFrame:
     """One input frame after the run's Z handling: the image, and what is only knowable while the planes are still apart.
 
-    ``plane_index`` is the plane the frame *is* (0-based, the **page** of the member, which on a member that kept only some
-    planes is not the plane's acquisition index; Review turns the pages the record names into plane numbers through the
-    acquisition record's kept list) when the handling names one (``plane``, ``best_focus``, or a
+    ``plane_index`` is the plane the frame *is* (0-based, its **acquisition** index, which on a member that kept only some
+    planes is not its page; ``kept`` is the acquisition index of each page of the member, ``None`` when it holds every
+    plane) when the handling names one (``plane``, ``best_focus``, or a
     phase channel's own best plane) and ``None`` for a projection or when no handling is asked; ``planes_total`` is
     the member's depth (1 for a 2-D member); ``sat_frac_planes`` is the largest per-plane fraction of pixels at the
     sensor ceiling over the planes considered, or ``None`` when no handling is asked or the type has no ceiling.
@@ -222,6 +222,7 @@ class ReducedFrame:
     sat_frac_planes: float | None
     plane_index: int | None
     planes_total: int
+    kept: tuple[int, ...] | None = None
 
 
 def _ceiling_of(dtype) -> float | None:
@@ -248,7 +249,7 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
 
     * ``phase=True`` (a phase or brightfield channel) takes its own best-focus plane under ``max``, ``mean`` and
       ``best_focus`` (a projection of brightfield is not an image anyone reads), and the named plane under ``plane``.
-    * ``focus_index`` is the page chosen on the segmentation channel, which every other channel follows under
+    * ``focus_index`` is the plane (acquisition index) chosen on the segmentation channel, which every other channel follows under
       ``best_focus``; when none is given the plane is chosen on this stack.
     * ``blank=True`` is an empty-well frame: it has no nuclei to be sharp on, so under ``best_focus`` it takes the
       middle of the considered planes (the upper middle when their number is even) instead of a sharpest one.
@@ -300,13 +301,12 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
             frac = _field_quality.saturated_fraction(plane, dtype_max=ceiling)
             if frac is not None:
                 sat = frac if sat is None else max(sat, frac)
-        # *chosen* is the acquisition index ``reduce_stack`` reads by; the frame reports its page.
         chosen: int | None = None
         if depth > 1 and handling in ("max", "mean", "best_focus") and (phase or handling == "best_focus"):
             if phase or focus_index is None:
                 chosen = planes[len(planes) // 2] if blank and not phase else held[best_focus_index(st, pages)]
-            else:        # a page past the member is left as it is, for reduce_stack to refuse
-                chosen = held[focus_index] if 0 <= focus_index < depth else focus_index
+            else:
+                chosen = focus_index
             spec = replace(spec, handling="best_focus")
         elif handling == "plane":
             chosen = z_spec.plane_index if depth > 1 else held[0]
@@ -314,8 +314,8 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
             image = reduce_stack(st, spec, focus_index=chosen)
         except ValueError as exc:
             raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
-        page = None if chosen is None else held.index(chosen)
-    return ReducedFrame(np.asarray(image).astype(np.float32), ceiling, sat, page, depth)
+    return ReducedFrame(np.asarray(image).astype(np.float32), ceiling, sat, chosen, depth,
+                        spec.kept if spec.kept is not None and len(spec.kept) == depth else None)
 
 
 def default_scratch_base() -> Path | None:

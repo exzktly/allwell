@@ -1,10 +1,10 @@
 """A dataset a converter cut keeps the acquisition's plane numbers all the way through a run (tracker rows P13 and P17).
 
 A Subset cut or an import stride leaves each member holding only some of the acquired planes, and writes which
-(``plane_indices`` in the member, ``z_plane_indices_kept`` in the acquisition record). Every flag and every setting the run
-keys on speaks in the acquisition's 0-based indices, and the member's pages are found through that list; what the run
-records for Review (the ``z`` block, the field record's focus plane) is the member's page, which Review turns back into the
-acquisition's number through the same list. The fixtures here keep
+(``plane_indices`` in the member, ``z_plane_indices_kept`` in the acquisition record). Every flag, every setting the run keys
+on and everything it records (the ``z`` block, the field record's focus plane) speaks in the acquisition's 0-based
+indices; the member's pages are found through its own plane list, else the acquisition record's, and Review finds the page
+the same way when it reads. The fixtures here keep
 acquisition planes 3 to 9 of 11 (indices 2 to 8, seven pages), with plane ``k`` holding ``1000 * (k + 1)`` so every wrong
 page gives a different number: page 4 is acquisition plane 7, and page 2 is acquisition plane 5.
 """
@@ -29,6 +29,13 @@ from util.acquisition_record import write_record
 KEPT = list(range(2, 9))          # acquisition indices 2..8: planes 3 to 9 of 11
 
 
+def _focus_score(plane) -> float:
+    from scipy import ndimage
+
+    p = plane.astype(np.float32)
+    return float(ndimage.gaussian_laplace(p, sigma=3.0).var()) / float(p.var()) if p.var() else 0.0
+
+
 def _cut_member(base: int = 1000, *, kept=KEPT, size: int = 48, says_which: bool = True) -> bytes:
     stack = np.stack([np.full((size, size), base * (k + 1), dtype=np.uint16) for k in kept])
     buf = io.BytesIO()
@@ -36,13 +43,15 @@ def _cut_member(base: int = 1000, *, kept=KEPT, size: int = 48, says_which: bool
     return buf.getvalue()
 
 
-def _cut_plate(tmp_path: Path, *, record: bool = True, members_say_which: bool = True) -> Path:
+def _cut_plate(tmp_path: Path, *, record: bool = True, members_say_which: bool = True,
+               timepoints=("0h",)) -> Path:
     plate = tmp_path / "plate"
     (plate / "in").mkdir(parents=True)
     with zipfile.ZipFile(plate / "in" / "C01.zip", "w") as zf:
         for fov in ("F001", "F002"):
             for channel, base in (("DAPI", 100), ("GFP", 1000)):
-                zf.writestr(f"exp_{channel}_C01_{fov}_0h.tif", _cut_member(base, says_which=members_say_which))
+                for tp in timepoints:
+                    zf.writestr(f"exp_{channel}_C01_{fov}_{tp}.tif", _cut_member(base, says_which=members_say_which))
     if record:
         rec = _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT)
         rec["tiles"] = [{**rec["tiles"][0], "well": "C01", "field": fov} for fov in ("F001", "F002")]
@@ -107,36 +116,38 @@ def test_a_kept_list_that_does_not_fit_the_member_is_not_guessed_at():
     assert ZSpec("plane", plane_index=1).with_kept(KEPT).planes(11) == [1]      # 11 pages, a 7-plane list: identity
 
 
-def test_the_run_record_names_the_pages_that_hold_the_planes_asked_for():
+def test_the_run_record_names_acquisition_planes():
     block = z_block_for_run({"z_handling": "mean", "z_range_index": "3:7", "z_step_every": 2},
                             planes_total=7, z_step_um=None, plane_kept=KEPT)
-    # Acquisition planes 4, 6, 8 (indices 3, 5, 7) sit on pages 1, 3, 5 of the seven the member holds.
-    assert (block["plane_indices"], block["range_index"], block["planes_total"]) == ([1, 3, 5], [1, 5], 7)
+    # Acquisition planes 4, 6, 8 (indices 3, 5, 7), which sit on pages 1, 3, 5 of the seven the member holds.
+    assert (block["plane_indices"], block["range_index"], block["planes_total"]) == ([3, 5, 7], [3, 7], 7)
     one = z_block_for_run({"z_handling": "plane", "z_plane_index": 4}, planes_total=7, z_step_um=None, plane_kept=KEPT)
-    assert (one["plane_index"], one["plane_indices"]) == (2, [2])
-    assert z_block_for_run({}, planes_total=7, z_step_um=None, plane_kept=KEPT)["plane_indices"] == [0]
+    assert (one["plane_index"], one["plane_indices"]) == (4, [4])
+    assert z_block_for_run({}, planes_total=7, z_step_um=None, plane_kept=KEPT)["plane_indices"] == [2]
     uncut = z_block_for_run({"z_handling": "plane", "z_plane_index": 4}, planes_total=7, z_step_um=None)
     assert (uncut["plane_index"], uncut["plane_indices"]) == (4, [4])
 
 
 # ── the reader ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_best_focus_on_a_cut_member_records_the_acquisition_plane(tmp_path):
+def test_best_focus_on_a_cut_member_reports_the_acquisition_plane_of_the_sharp_page():
     from tests.test_zstack_reduce_run import _stack
     stack = _stack(sharp=4, depth=7)                            # page 4 is the sharp one
     buf = io.BytesIO()
     write_stack(buf, stack, z_step_um=None, plane_indices=KEPT)
     frame = load_2d_reduced(io.BytesIO(buf.getvalue()), ZSpec("best_focus"))
-    assert frame.plane_index == 4                               # the page; acquisition plane 7 is index 6
+    assert frame.plane_index == 6                               # page 4 is acquisition plane 7, index 6
     assert np.array_equal(frame.image, stack[4].astype(np.float32))
-    ranged = load_2d_reduced(io.BytesIO(buf.getvalue()), ZSpec("best_focus", range_index=(2, 5)))
-    assert ranged.plane_index in (0, 1, 2, 3)                   # pages of acquisition planes 3 to 6: the range
+    # Acquisition planes 3 to 5 (indices 2 to 4) are pages 0 to 2, and the sharp page 4 is outside them: the best of those.
+    ranged = load_2d_reduced(io.BytesIO(buf.getvalue()), ZSpec("best_focus", range_index=(2, 4)))
+    expected = max(range(3), key=lambda page: (_focus_score(stack[page]), -page))
+    assert ranged.plane_index == KEPT[expected]
 
 
 def test_a_member_that_records_its_planes_decides_over_the_run_record():
     member = _cut_member()
     frame = load_2d_reduced(io.BytesIO(member), ZSpec("plane", plane_index=4).with_kept(list(range(7))))
-    assert (frame.plane_index, float(frame.image[0, 0])) == (2, 5000.0)          # the member says it holds 3 to 9
+    assert (frame.plane_index, float(frame.image[0, 0])) == (4, 5000.0)          # the member says it holds 3 to 9
 
 
 def test_a_plane_not_held_fails_the_group_naming_the_member_and_the_kept_planes():
@@ -154,8 +165,8 @@ def test_plane_5_of_a_cut_dataset_reads_the_page_holding_original_plane_5(tmp_pa
                                                "--no_tophat_fluor")) == 0
     assert seen == [5000.0, 5000.0]          # 1000 x (index 4 + 1): page 2. Page 4 would read 7000, page 0 3000
     z = _info(plate)["z"]
-    assert (z["handling"], z["plane_index"], z["plane_indices"], z["planes_total"]) == ("plane", 2, [2], 7)
-    # Review's reading of that record, through the numbers of the planes the member holds: plane 5 of the 11 acquired.
+    assert (z["handling"], z["plane_index"], z["plane_indices"], z["planes_total"]) == ("plane", 4, [4], 7)
+    # Review's reading of that record: plane 5 of the 11 acquired, on the member's page 2.
     from review.domain.z_view import ZView, chip_text
     numbers = tuple(range(3, 10))
     assert chip_text(ZView.MEASURED, z_block=z, field_record=None, numbers=numbers,
@@ -169,7 +180,7 @@ def test_a_range_and_stride_of_a_cut_dataset_are_acquisition_indices(tmp_path, m
                                                "--z_step_every", "2", "--no_tophat_fluor")) == 0
     assert seen == [6000.0, 6000.0]          # planes 4, 6, 8 (indices 3, 5, 7): (4000 + 6000 + 8000) / 3
     z = _info(plate)["z"]
-    assert (z["range_index"], z["plane_indices"]) == ([1, 5], [1, 3, 5])
+    assert (z["range_index"], z["plane_indices"]) == ([3, 7], [3, 5, 7])
 
 
 def test_asking_for_a_plane_that_was_cut_leaves_an_error_naming_what_was_kept(tmp_path, monkeypatch, stubbed_segmenter):
@@ -185,6 +196,7 @@ def test_the_member_alone_decides_when_the_run_has_no_record(tmp_path, monkeypat
     assert run_main(monkeypatch, plate, extra=("--z_handling", "plane", "--z_plane_index", "4",
                                                "--no_tophat_fluor")) == 0
     assert seen == [5000.0, 5000.0]
+    assert _info(plate)["z"]["plane_indices"] == [4]       # the members said which planes they hold; there is no record
 
 
 def test_the_acquisition_record_maps_members_that_do_not_say_which_planes_they_hold(tmp_path, monkeypatch,
@@ -194,3 +206,92 @@ def test_the_acquisition_record_maps_members_that_do_not_say_which_planes_they_h
     assert run_main(monkeypatch, plate, extra=("--z_handling", "plane", "--z_plane_index", "4",
                                                "--no_tophat_fluor")) == 0
     assert seen == [5000.0, 5000.0]
+
+
+def _differing_plate(tmp_path: Path) -> Path:
+    plate = _cut_plate(tmp_path, record=False, timepoints=("0h", "1h"))
+    rec = _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT)
+    rec["tiles"] = [{**rec["tiles"][0], "well": "C01", "field": fov} for fov in ("F001", "F002")]
+    from util.acquisition_record import new_timepoint
+
+    second = new_timepoint()
+    second.update(z_planes=11, z_import="kept", z_plane_indices_kept=[0, 2, 4])
+    rec["timepoints"]["1h"] = second
+    rec["tiles"] += [{**t, "timepoint": "1h"} for t in rec["tiles"]]
+    write_record(plate, rec)
+    return plate
+
+
+@pytest.mark.parametrize("flags", [("--z_handling", "plane", "--z_plane_index", "4"),
+                                   ("--z_handling", "max", "--z_range_index", "3:7"),
+                                   ("--z_handling", "max", "--z_step_every", "2")])
+def test_timepoints_that_keep_different_planes_refuse_a_plane_a_range_and_a_stride(tmp_path, monkeypatch,
+                                                                                  stubbed_segmenter, capsys, flags):
+    from pipeline.zstack_record import PLANES_DIFFER
+
+    plate = _differing_plate(tmp_path)
+    assert run_main(monkeypatch, plate, extra=flags) == 2          # argparse's exit code for a refused option
+    assert PLANES_DIFFER in capsys.readouterr().err
+    assert not list((plate / "out").glob("*.zip")) and not (plate / "out" / "errors").exists()   # no well was run
+
+
+def test_timepoints_that_keep_different_planes_still_allow_a_projection_over_every_plane(tmp_path, monkeypatch,
+                                                                                         stubbed_segmenter):
+    seen = _measured(monkeypatch)
+    assert run_main(monkeypatch, _differing_plate(tmp_path), extra=("--z_handling", "max", "--no_tophat_fluor")) == 0
+    assert seen == [9000.0] * 4
+
+
+# ── what Review says of a cut dataset's record ───────────────────────────────────────────────────────────────────────
+
+def _cut_run(tmp_path, monkeypatch, *flags) -> tuple[Path, dict]:
+    _measured(monkeypatch)
+    plate = _cut_plate(tmp_path)
+    assert run_main(monkeypatch, plate, extra=(*flags, "--no_tophat_fluor")) == 0
+    return plate, _info(plate)
+
+
+def test_pipeline_info_and_the_receipt_name_original_planes(tmp_path, monkeypatch, stubbed_segmenter):
+    from review.domain.z_view import pipeline_info_z_rows
+
+    plate, info = _cut_run(tmp_path, monkeypatch, "--z_handling", "max", "--z_range_index", "3:7", "--z_step_every", "2")
+    rows = dict(pipeline_info_z_rows(info["z"], _record_of(plate)))
+    assert rows["Planes used"] == "4, 6, 8 of 11"
+    plate2, info2 = _cut_run(tmp_path / "b", monkeypatch, "--z_handling", "plane", "--z_plane_index", "4")
+    rows2 = dict(pipeline_info_z_rows(info2["z"], _record_of(plate2)))
+    assert (rows2["Measured on"], rows2["Planes used"]) == ("Plane 5", "5 of 11")
+    from review.features.home.collect import _measured_on_row
+
+    assert _measured_on_row(info2, {})["value"].endswith("(plane 5)")
+
+
+def _record_of(plate: Path) -> dict:
+    from util.acquisition_record import read_record
+
+    return read_record(plate)
+
+
+def test_triage_end_plane_wording_uses_original_numbers():
+    from review.features.home.triage.collect import _focus_edge_detail
+
+    z = {"handling": "best_focus", "range_index": [3, 7], "step_every": 1}
+    rec = {"best_focus_plane_index": 7, "z_planes": 7}            # acquisition plane 8: the range's last
+    text = _focus_edge_detail(rec, z, tuple(KEPT), 11)
+    assert text.startswith("Best focus on the last plane measured (8 of 11).")
+    assert "outside planes 4 to 8" in text
+
+
+def test_review_finds_the_page_of_a_recorded_acquisition_plane():
+    from pipeline.zstack import open_stack
+    from review.data.zip_members import ZReadError, _read_requested
+    from review.domain.z_view import ZRead
+
+    for member in (_cut_member(), _cut_member(says_which=False)):
+        with open_stack(io.BytesIO(member)) as stack:
+            recorded = ZRead("plane", 4, acquisition=True, kept=tuple(KEPT))
+            assert float(_read_requested(stack, recorded)[0, 0]) == 5000.0         # plane 5 is page 2
+            assert float(_read_requested(stack, ZRead("plane", 4))[0, 0]) == 7000.0    # a page the user picked stays a page
+            mean = _read_requested(stack, ZRead("mean", planes=(3, 5, 7), acquisition=True, kept=tuple(KEPT)))
+            assert float(mean[0, 0]) == 6000.0
+            with pytest.raises(ZReadError, match="Plane 1 is not held by this file"):
+                _read_requested(stack, ZRead("plane", 0, acquisition=True, kept=tuple(KEPT)))

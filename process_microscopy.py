@@ -69,8 +69,7 @@ from pipeline.cli_args import (
     tracking_options_from_args, z_options_from_args,
 )
 from pipeline.run_settings_log import STARDIST_METHODS, log_segmentation_settings
-from pipeline.zstack import ZSpec
-from pipeline.zstack_record import Page0Reuse, merge_z_block, plate_depth, read_prior_z_block, recorded_plane_kept, recorded_z_step
+from pipeline.zstack_record import Page0Reuse, merge_z_block, plate_depth, plate_kept, read_prior_z_block, recorded_z_step, run_z_spec
 from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
 from pipeline.tracking_launch import set_tracking_block, track_finished_well, tracking_block_from_options
@@ -846,7 +845,7 @@ def _load_image_group(nuclear_path, fluor_paths, fluor_tokens, open_image=None, 
         fluor_raws.append(img)
         log.info("  load fluor:  %.1f s  %s", time.perf_counter() - _t, fp.name)
     acquisition.update(loader.planes_record())
-    _field_quality.note_end_plane(acquisition, z_spec)
+    _field_quality.note_end_plane(acquisition, loader.spec())
     return nir_raw, fluor_raws, acquisition, ceilings
 
 
@@ -2795,7 +2794,7 @@ def main() -> None:
         cellpose_flow_threshold=args.cellpose_flow_threshold,
         cellpose_cellprob_threshold=args.cellpose_cellprob_threshold,
         cellpose_nuclei_channel=args.cellpose_nuclei_channel,
-        z_spec=ZSpec.from_args(args).with_kept(recorded_plane_kept(input_dir)),
+        z_spec=run_z_spec(args, input_dir, parser.error),
         _nanowell=nanowell,
         _track=tracking,         # private like _nanowell: read by process_well_zip_task only
         # Private (leading _) so it's filtered out of the process_image_group
@@ -2954,7 +2953,7 @@ def main() -> None:
     # After the field-quality block: the plate's depth is the deepest z_planes its field records state.
     merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"), prior_block=prior_z,
                   measured=[w for w, _p in well_zips if w not in page0.stood], kept={w: dict(well_zips)[w] for w in page0.kept},
-                  planes_total=plate_depth(well_zips), z_step_um=recorded_z_step(input_dir), plane_kept=recorded_plane_kept(input_dir))
+                  planes_total=plate_depth(well_zips), z_step_um=recorded_z_step(input_dir), plane_kept=plate_kept(well_zips, input_dir))
 
     # Auto-threshold: every well is processed and the output zips, per-well CSVs
     # and sidecar are on disk, so write the default ThreshFracOn cut per channel

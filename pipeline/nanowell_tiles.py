@@ -314,7 +314,7 @@ class TileReads:
         return self.tiles.tile(key, member, read)
 
     def _record(self, tile_key, frame) -> None:
-        considered = geometry_spec(self.z_spec).pages(frame.planes_total) if frame.planes_total > 1 else [0]
+        considered = geometry_spec(self.z_spec).with_kept(frame.kept).planes(frame.planes_total) if frame.planes_total > 1 else [0]
         plane = frame.plane_index if frame.plane_index is not None else 0
         self.planes[tile_key] = plane
         self.edges[tile_key] = frame.planes_total > 1 and plane in (considered[0], considered[-1])

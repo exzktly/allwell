@@ -534,8 +534,7 @@ def test_a_cut_datasets_planes_that_are_not_next_to_each_other_refuse_the_ones_b
 
 def test_timepoints_that_keep_different_planes_refuse_a_plane_choice_and_a_narrowed_range(tab, qtbot, tmp_path):
     _land_differing(tab, qtbot, tmp_path)
-    reason = ("The timepoints of this dataset keep different planes, so a plane number would mean a different plane in "
-              "each. Measure on a projection or the best-focus plane, over every plane.")
+    from pipeline.zstack_record import PLANES_DIFFER as reason
     assert _problems(tab) == []                                            # the whole range under a projection is fine
     _choose(tab, "plane")
     tab._z_plane_edit.setText("1")
@@ -545,6 +544,10 @@ def test_timepoints_that_keep_different_planes_refuse_a_plane_choice_and_a_narro
     tab._z_range_control.low.setValue(2)
     assert _problems(tab) == [reason]
     tab._z_range_control.low.setValue(1)
+    assert _problems(tab) == []
+    tab._z_step_edit.setText("2")                                          # a stride counts planes the same way
+    assert _problems(tab) == [reason]
+    tab._z_step_edit.setText("")
     assert _problems(tab) == []
 
 

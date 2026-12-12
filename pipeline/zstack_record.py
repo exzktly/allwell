@@ -313,44 +313,103 @@ def recorded_plane_kept(input_dir) -> tuple[int, ...] | None:
     return tuple(kept)
 
 
+def plate_kept(well_zips, input_dir) -> tuple[int, ...] | None:
+    """The acquisition index of each page of the plate's members, as the first member of the first well states it
+    (``plane_indices`` in the TIFF), else the acquisition record's list (:func:`recorded_plane_kept`), else ``None``.
+
+    The run reads each member by its own list first, so the block is worked out against what the members hold and not
+    against a record that may be absent or may name a different cut."""
+    if well_zips:
+        own = first_member_kept(well_zips[0][1])
+        if own is not None:
+            return own
+    return recorded_plane_kept(input_dir)
+
+
+def first_member_kept(zip_path) -> tuple[int, ...] | None:
+    """The plane indices the first image member of *zip_path* records for itself, or ``None`` (none recorded, or unreadable)."""
+    import zipfile
+
+    from pipeline.zstack import read_plane_indices
+    from util.image_exts import is_run_input_member
+
+    kept = None
+    with swallow(f"reading the plane indices of the first image in {zip_path}"):
+        with zipfile.ZipFile(zip_path) as zf:
+            for name in sorted(zf.namelist()):
+                if is_run_input_member(name):
+                    with zf.open(name) as fh:
+                        own = read_plane_indices(fh)
+                    kept = None if own is None else tuple(own)
+                    break
+    return kept
+
+
+#: Why a plane, a narrowed range or a stride is refused on a dataset whose timepoints keep different planes (Analyze's
+#: card says it too, ``analyze.z_stack_section``): a number would mean a different plane in each timepoint.
+PLANES_DIFFER = ("The timepoints of this dataset keep different planes, so a plane number, a narrowed range or a stride "
+                 "would mean a different plane in each. Measure on a projection or the best-focus plane, over every plane.")
+
+
+def recorded_planes_differ(input_dir) -> bool:
+    """Whether the acquisition record in *input_dir* says the timepoints keep different planes: some timepoint keeps only
+    some planes and no single list describes the dataset."""
+    from util.acquisition_record import RECORD_FILENAME, dataset_z, read_record_file
+
+    differ = False
+    with swallow(f"reading the kept planes from the acquisition record of {input_dir}"):
+        record = read_record_file(Path(input_dir) / RECORD_FILENAME)
+        if record:
+            cut = any(isinstance(m, dict) and m.get("z_plane_indices_kept")
+                      for m in (record.get("timepoints") or {}).values())
+            differ = cut and not dataset_z(record)["z_plane_indices_kept"]
+    return differ
+
+
+def run_z_spec(args, input_dir, refuse):
+    """The run's ``ZSpec``: the flags as given, with the acquisition record's kept planes. A plane, a narrowed range or a
+    stride on a dataset whose timepoints keep different planes is passed to *refuse* (``parser.error``) with
+    :data:`PLANES_DIFFER`, before any well is run."""
+    from pipeline.zstack import ZSpec
+
+    spec = ZSpec.from_args(args)
+    if (spec.plane_index is not None or spec.range_index is not None or spec.step_every > 1) \
+            and recorded_planes_differ(input_dir):
+        refuse(PLANES_DIFFER)
+    return spec.with_kept(recorded_plane_kept(input_dir))
+
+
 def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | None, fallbacks=(),
                     plane_kept: Sequence[int] | None = None) -> dict:
     """The ``z`` block a run writes: every key of :data:`BLOCK_KEYS`, ``page0_wells`` empty (the caller fills it).
 
-    ``planes_total`` is the member's depth in pages, and ``plane_index``, ``range_index`` and ``plane_indices`` are
-    **indices into the member** (its pages), never renumbered after a stride or a range. On a member that holds every
-    acquired plane a page is the plane's acquisition index; on one a converter cut, a page is not, and the block says
-    which pages, not which acquisition planes: ``--z_plane_index 4`` on a dataset keeping acquisition planes 3 to 9 (pages
-    0 to 6) is written as ``plane_index`` 2, the page holding plane 5. Review reads the block as pages and turns each into
-    the acquisition's number through the acquisition record's ``z_plane_indices_kept``
-    (``review.data.dataset_dims.source_numbering``); the flags and the settings digest keep the acquisition indices.
-    *plane_kept* is that list (:func:`recorded_plane_kept`; ``None`` when every plane is kept). With no handling
-    ``plane_indices`` is ``[0]``, the page a run of that kind actually reads, and ``[]`` when the depth is unknown.
-    ``volume_method`` and ``smfish_filter_z`` stay ``None`` until the whole-volume rows write them.
-    ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the remote client imports it).
+    ``plane_indices`` are the acquisition indices (0-based, never renumbered after a stride, a range or a Subset cut) the
+    handling considers, and ``plane_index`` and ``range_index`` are the flags' own acquisition indices; ``planes_total`` is
+    the member's depth in pages. On a dataset a converter cut, a member holds fewer pages than planes were acquired, so
+    *plane_kept* (the acquisition index each page holds, :func:`plate_kept`; ``None`` when every plane is kept) is what
+    ``plane_indices`` is worked out against: a dataset keeping acquisition planes 3 to 9 and run on plane 5
+    (``--z_plane_index 4``) records ``plane_index`` 4 and ``plane_indices`` ``[4]``, never the page 2 that holds it. Review
+    finds the page through the member's own ``plane_indices`` or the acquisition record's ``z_plane_indices_kept``. With no
+    handling ``plane_indices`` is ``[0]`` on an uncut stack and the first kept plane on a cut one (the page a run of that
+    kind reads), and ``[]`` when the depth is unknown. ``volume_method`` and ``smfish_filter_z`` stay ``None`` until the
+    whole-volume rows write them. ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the
+    remote client imports it).
     """
     from pipeline.zstack import ZSpec
 
     handling = opts.get("z_handling")
     spec = ZSpec.from_args(_namespace(opts)).with_kept(plane_kept)
-    depth = int(planes_total) if planes_total else 0
-    indices: list[int] = [0] if handling is None and planes_total else []
-    plane = opts.get("z_plane_index")
-    rng = opts.get("z_range_index")
-    pages_range = [int(p) for p in str(rng).split(":")] if rng else None
+    indices: list[int] = [spec.held(int(planes_total))[0]] if handling is None and planes_total else []
     if handling is not None and planes_total:
         with swallow("listing the planes the Z handling considers"):     # a plane past the stack: the groups refused it
-            indices = spec.pages(depth)
-            if plane is not None:
-                plane = spec.page_of(int(plane), depth)
-            if pages_range is not None:
-                pages_range = [spec.page_of(p, depth) for p in pages_range]
+            indices = [int(i) for i in spec.planes(int(planes_total))]
+    rng = opts.get("z_range_index")
     return {
         "handling": handling,
         "planes_total": None if planes_total is None else int(planes_total),
         "plane_indices": indices,
-        "plane_index": plane,
-        "range_index": pages_range,
+        "plane_index": opts.get("z_plane_index"),
+        "range_index": [int(p) for p in str(rng).split(":")] if rng else None,
         "step_every": int(opts.get("z_step_every") or 1),
         "z_step_um": None if z_step_um is None else float(z_step_um),
         "volume_method": opts.get("z_volume_method"),

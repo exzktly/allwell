@@ -63,6 +63,11 @@ class ZRead:
     kind: Literal["plane", "max", "mean"]
     plane_index: int | None = None
     planes: tuple[int, ...] | None = None
+    #: The indices are the acquisition's (what the run recorded), not pages of the file; the decode door finds each page
+    #: through the member's own ``plane_indices``, else *kept* (the dataset's ``z_plane_indices_kept``). A read of a page the
+    #: user picked leaves both unset.
+    acquisition: bool = False
+    kept: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in ("plane", "max", "mean"):
@@ -132,10 +137,11 @@ def ragged_text(number: int, channel: str, depth: int) -> str:
 
 def _subset_text(handling: str, indices: list[int] | None, total: int | None, numbers: tuple[int, ...] | None = None) -> str:
     """``max of 11 planes``, or ``max of planes 3–9 of 11`` (1-based) when the run used a run of the stack's planes.
-    *numbers* (a cut file's) turns the file's indices into the acquisition's before the words are chosen."""
+    *indices* are the run's recorded plane indices, which are the acquisition's already (the cut file's pages are found through
+    its kept list when the frame is read), so *numbers* does not touch them."""
     if not indices:
         return f"{handling} of {total} planes" if total else handling
-    planes = sorted(_number(i, numbers) - 1 for i in indices)
+    planes = sorted(int(i) for i in indices)
     if total is not None and planes == list(range(int(total))):
         return f"{handling} of {len(planes)} planes"
     first, last = planes[0], planes[-1]
@@ -235,11 +241,16 @@ def measured_planes(z_block: dict | None, *, field_record: dict | None = None, w
     return None
 
 
-def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | None = None, well: str | None = None) -> bool:
-    """Whether plane *index* (0-based, of the file) is one the run measured. ``True`` when the block cannot say
-    (:func:`measured_planes`): a plane is called unmeasured only when the run's own record says it was not."""
+def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | None = None, well: str | None = None,
+                      numbers: tuple[int, ...] | None = None) -> bool:
+    """Whether plane *index* (0-based, a page of the file) is one the run measured. The run records the acquisition's
+    indices, so a cut file's page is first turned into its acquisition index through *numbers*. ``True`` when the block cannot
+    say (:func:`measured_planes`): a plane is called unmeasured only when the run's own record says it was not."""
     planes = measured_planes(z_block, field_record=field_record, well=well)
-    return True if planes is None else int(index) in planes
+    if planes is None:
+        return True
+    acquisition = numbers[int(index)] - 1 if numbers is not None and 0 <= int(index) < len(numbers) else int(index)
+    return acquisition in planes
 
 
 def _number(index, numbers: tuple[int, ...] | None = None) -> int:
@@ -285,8 +296,8 @@ def _measured_as(handling: str | None, block: dict, record: dict | None, total: 
         return _subset_text(handling, block.get("plane_indices"), total, numbers)
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
-        return "best-focus plane not recorded" if index is None else f"best-focus plane {_number(index, numbers)}{_of(total)}"
-    return f"plane {_number(_plane_index(block), numbers)}{_of(total)}"
+        return "best-focus plane not recorded" if index is None else f"best-focus plane {int(index) + 1}{_of(total)}"
+    return f"plane {_plane_index(block) + 1}{_of(total)}"
 
 
 def _measured_on(handling: str | None, block: dict, record: dict | None, page0: bool,
@@ -301,8 +312,8 @@ def _measured_on(handling: str | None, block: dict, record: dict | None, page0: 
         return f"{handling} projection"
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
-        return "best-focus plane" if index is None else f"best-focus plane {_number(index, numbers)}"
-    return f"plane {_number(_plane_index(block), numbers)}"
+        return "best-focus plane" if index is None else f"best-focus plane {int(index) + 1}"
+    return f"plane {_plane_index(block) + 1}"
 
 
 def _shown(view: ZView, total: int | None, numbers: tuple[int, ...] | None = None) -> str:
@@ -319,11 +330,11 @@ def _where_measured(handling: str | None, block: dict, record: dict | None, numb
     belong to the projection, and a dataset from before the ``z`` block has no handling to name), and for a best-focus field with
     no record, whose plane is not known."""
     if handling == "plane" and block.get("plane_index") is not None:
-        return f" (measured on plane {_number(block['plane_index'], numbers)})"
+        return f" (measured on plane {int(block['plane_index']) + 1})"
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
         if index is not None:
-            return f" (measured on best-focus plane {_number(index, numbers)})"
+            return f" (measured on best-focus plane {int(index) + 1})"
     return ""
 
 
@@ -356,7 +367,8 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     handling, total, page0 = _block_facts(z_block, well)
     total = source_total or total or (int(depth) if depth and handling is None else None)
     block = z_block or {}
-    unmeasured = (view.kind == "plane" and not is_measured_plane(view.plane_index, block, field_record=field_record, well=well))
+    unmeasured = (view.kind == "plane" and not is_measured_plane(view.plane_index, block, field_record=field_record, well=well,
+                                                                numbers=numbers))
     stacked_legacy = handling is None and not page0 and (depth or 0) > 1       # measured on its first page, whatever Show says
     if handling is None and not page0 and not stacked_legacy and not unmeasured:
         return ""
@@ -369,7 +381,7 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     elif phase and not is_look_only(view) and handling in ("max", "mean", "best_focus"):
         index = _phase_plane(handling, field_record)
         text = ("Phase channel's plane not recorded" if index is None
-                else f"Plane {_number(index, numbers)}{_of(total)} \u00b7 phase channel's best-focus plane")
+                else f"Plane {int(index) + 1}{_of(total)} \u00b7 phase channel's best-focus plane")
     elif is_look_only(view):
         text = f"{_shown(view, total, numbers)} \u00b7 measured on {_measured_on(handling, block, field_record, page0, numbers)}"
     else:
@@ -401,15 +413,15 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     if phase and handling in ("max", "mean", "best_focus"):
         index = _phase_plane(handling, field_record)       # one plane was drawn: the token names it, never "Z:max"
         # No plane recorded for this phase field: "Z:focus", as its segmentation-channel twin reads without a record.
-        return "Z:focus" if index is None else f"Z:{_number(index, numbers)}{'/' + str(total) if total else ''}"
+        return "Z:focus" if index is None else f"Z:{int(index) + 1}{'/' + str(total) if total else ''}"
     if handling == "volume":
         raise NotImplementedError("Review does not yet label a whole-volume run's frame (the V rows of the Z-stack tracker).")
     if handling in ("max", "mean"):
         return f"Z:{handling}"
     if handling == "best_focus":
         index = (field_record or {}).get(FOCUS_PLANE_KEY)
-        return "Z:focus" if index is None else f"Z:focus {_number(index, numbers)}{'/' + str(total) if total else ''}"
-    return f"Z:{_number(_plane_index(block), numbers)}{'/' + str(total) if total else ''}"
+        return "Z:focus" if index is None else f"Z:focus {int(index) + 1}{'/' + str(total) if total else ''}"
+    return f"Z:{_plane_index(block) + 1}{'/' + str(total) if total else ''}"
 
 
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
@@ -499,23 +511,30 @@ def _all_page0(block: dict, wells) -> bool:
     return bool(loaded) and loaded <= listed
 
 
-def _planes_used(block: dict, handling: str | None, all_page0: bool = False) -> str | None:
+def _planes_used(block: dict, handling: str | None, all_page0: bool = False, kept: list | None = None,
+                 acquired: int | None = None) -> str | None:
     """``3, 5, 7, 9 of 11`` (plane numbers, never the 0-based indices the record stores), ``all 11`` when every plane,
     ``1 of 11`` when every well was kept at page 0 whatever the handling, ``None`` when the run took no handling or the
-    block records no planes."""
+    block records no planes. The recorded indices are the acquisition's, so on a dataset a converter cut (*kept*, the
+    acquisition's index of each page, and *acquired*, its plane count) they read against the planes acquired:
+    ``4, 5, 6, 7, 8 of 11``, ``all 7 of 11`` for every plane the file holds."""
     from pipeline.zstack import plane_number
     total = block.get("planes_total")
     total = int(total) if total else None
+    cut = bool(kept) and total is not None and len(kept) == total and bool(acquired)
     if all_page0:
         return f"1 of {total}" if total else "1"
     indices = block.get("plane_indices")
     if handling is None or not indices:
         return None
     planes = sorted(int(i) for i in indices)
-    if total is not None and planes == list(range(total)):
+    if cut and planes == sorted(int(i) for i in kept):
+        return f"all {total} of {acquired}"
+    if not cut and total is not None and planes == list(range(total)):
         return f"all {total}"
     shown = ", ".join(str(plane_number(i)) for i in planes)
-    return f"{shown} of {total}" if total else shown
+    of = acquired if cut else total
+    return f"{shown} of {of}" if of else shown
 
 
 def _measured_on_row(block: dict, handling: str | None, import_state: dict, all_page0: bool = False) -> str | None:
@@ -570,7 +589,8 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     rows: list[tuple[str, object]] = [
         ("Z planes", planes),
         ("Measured on", _measured_on_row(block, handling, imported, all_page0)),
-        ("Planes used", _planes_used(block, handling, all_page0)),
+        ("Planes used", _planes_used(block, handling, all_page0, imported.get("z_plane_indices_kept"),
+                                     imported.get("z_planes"))),
         ("Z step", None if step is None else f"{float(step):g} µm"),
     ]
     if grids is not None:

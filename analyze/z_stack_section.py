@@ -22,11 +22,10 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import z_stack_controls as zc
 from pipeline.zstack import plane_index, plane_number
+from pipeline.zstack_record import PLANES_DIFFER
 
 TITLE = "Z stack"
 PHASE_NOTE = "The phase channel uses its own best-focus plane."
-PLANES_DIFFER = ("The timepoints of this dataset keep different planes, so a plane number would mean a different plane "
-                 "in each. Measure on a projection or the best-focus plane, over every plane.")
 _UNOFFERED = {"volume": "the whole volume", "planes": "each plane separately"}
 #: The handlings whose phase channel is measured on its own best-focus plane (§8 Q9); *One plane* applies to it too.
 _PHASE_NOTED = ("max", "mean", "best_focus")
@@ -365,7 +364,8 @@ class ZStackSection:
                 problems.append(f"Plane {number} was not kept in this dataset. It holds planes {top}.")
         else:
             held = state.z_range
-            if held is not None and state.z_kept_unknown and not self._z_is_whole(held, depth):
+            stride_set = (_whole_number(state.z_step_every) or 1) > 1
+            if state.z_kept_unknown and ((held is not None and not self._z_is_whole(held, depth)) or stride_set):
                 problems.append(PLANES_DIFFER)
             elif held is not None and held[0] > held[1]:
                 problems.append(f"Planes run from a first plane to a later one, not {held[0]} to {held[1]}.")

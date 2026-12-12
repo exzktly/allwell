@@ -1508,6 +1508,8 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q80 | Pipeline info's `Z planes` row for a dataset a converter projected at import | **The acquired plane count** from the dataset's acquisition record (the same count `Measured on` names), not `not recorded` | R12 |
 | Q81 | Where each plot page's `Measured on` line sits | **In the help row under the Plotting band** on every plot page, at the desk and on the phone page; not inside the phone Controls sheet | R13 |
 | Q82 | Whether the per-cell CSV export's `#` header also says what the data was measured on | **Yes**: a `# Measured on: …` line beside the existing scope lines, from the same sentence as the plot line | R13 |
+| Q83 | The run record stores original plane numbers on a dataset Subset cut; Review maps them to file pages when it reads | P13 review: a page-space record made Pipeline info, the receipt and QC Triage print page numbers as planes | P13, P17 |
+| Q84 | Where a cut dataset's timepoints keep different planes, a plane, a narrowed range and a stride are all refused, in Analyze and in the pipeline | P13 review | P13, P17 |
 
 ## 9. Later work, not in this tracker
 

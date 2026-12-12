@@ -1339,6 +1339,10 @@ dataset can hold wells measured two ways. Home's notice then reads, for example,
 earlier version; the rest on max projection. To re-measure them, run again with Redo it.` **Show wells** selects exactly those
 wells on the plate. An image from one of them is labelled `Plane 1 of 11 · measured by an earlier version`. To measure them on the
 same setting as the rest, run again with *If a well already has output* set to *Redo it*.
+Pipeline info's *Measured on* row, the Plotting band's *Measured on* line, the note saved with a plot and the `#` header of a per-cell
+CSV export then add the count, for example `Measured on: max projection (11 planes); 12 wells on plane 1 (earlier version)`. Pipeline
+info counts the whole dataset; the other three count only the wells that plot draws, so a plot of re-run wells says nothing about it
+(Heat Map and Nanowells count the whole dataset).
 
 **Where a plot says what it was measured on.** For a dataset measured from Z-stacks, the Plotting band shows one line under its
 controls on every plot page, for example `Measured on: max projection (11 planes)`, `Measured on: best-focus plane of each field (11

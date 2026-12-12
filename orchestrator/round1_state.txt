@@ -84,3 +84,4 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [19:43 UTC] T6 built fd3e2a639 -> Opus review ab89f1e00718aa2e2. Fixed README <setting> (P10 regression). Sonnet running 5.
 [19:43 UTC] H9a r2 59c5f6b6c -> resumed reviewer add7a55be2dc2731e. Opus 3 (T4, T6, H9a). Sonnet 4 (H9b, H9h, N9, E2).
 [19:44 UTC] N9 r2 0ba4cc993 QUEUED for review (resume a1316a6bb0b85dd9d). Fixed stale best-focus loader test (06b46d690). R14 Sonnet a593c11a44b75ca44. Sonnet 4: H9b,H9h,E2,R14. Opus 3: T4,T6,H9a.
+[19:50 UTC] T4 REJECT (Q89 sat union; t4_fix.md) QUEUED -> resume a26865ab447058492. T6 REJECT (t6_fix.md) QUEUED -> resume a68b2f06443582c41. H9a r2 REJECT (3 surfaces) -> resumed aa0bfd0701668827b (h9a_fix3.md). H9h r2 70091f8a4 -> review resumed aa587264daf51ead3. Opus 2 (N9, H9h). Sonnet 4 (H9b, E2, R14, H9a).

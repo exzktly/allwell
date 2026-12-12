@@ -24840,7 +24840,10 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   and `mean` (float32, accumulated in float64) over `spec.planes(depth)` one plane at a
   time, so a source is never held whole; `plane`; `best_focus`, which returns the plane the
   caller chose with `best_focus_index` and recorded; no handling is plane 0, as the
-  pipeline has always read it.
+  pipeline has always read it. The max/mean arithmetic is `reduce_pages(stack, kind, pages)`, which
+  Review's reader (`review/data/zip_members`) calls with the pages a `ZRead` names; the plane-by-plane maximum
+  itself is `running_max(planes)`, which the ND2 and OME projections at import call too (it copies the first
+  plane, because a plane read from a memory map dies with the file's handle).
 - `best_focus_index(stack, planes)` picks, for every channel kind, the plane that
   maximises the variance of the Laplacian of Gaussian at sigma `FOCUS_LOG_SIGMA` = 3 px divided
   by the plane's variance (float, a zero-variance plane scores 0, ties go to the lowest index).

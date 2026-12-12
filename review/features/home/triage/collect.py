@@ -414,9 +414,7 @@ def _focus_edge_detail(rec: dict, z: dict, kept: tuple[int, ...] | None = None, 
 
     index, depth, rng = rec.get(FOCUS_PLANE_KEY), rec.get("z_planes"), z.get("range_index")
     try:
-        considered = ZSpec(handling=z.get("handling"), plane_index=None,
-                           range_index=tuple(rng) if rng else None,
-                           step_every=z.get("step_every") or 1, kept=kept).planes(depth)
+        considered = (ZSpec.from_block(z) or ZSpec()).with_kept(kept).planes(depth)
     except (TypeError, ValueError):
         considered = []
     if not isinstance(index, int) or not considered or index not in (considered[0], considered[-1]):

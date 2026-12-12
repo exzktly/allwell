@@ -41,6 +41,7 @@ from pathlib import Path
 import numpy as np
 
 from pipeline.explode_common import TimeScan
+from pipeline.zstack import running_max
 from util.filename_token import safe_token
 from util.well_token import canonical_well_label
 
@@ -606,21 +607,13 @@ class Nd2Reader:
         # way ``ome_explode`` and ``czi_read`` gather theirs. Reduced in the
         # loop rather than stacked and maxed at the end, so peak memory is two
         # planes however deep the stack is.
-        out: np.ndarray | None = None
-        for z in (range(max(1, self._layout.size_z)) if planes is None else planes):
-            plane = self._read_z_plane(position, t, z, channel)
-            if out is None:
-                # **Copied, not referenced.** ``read_frame`` hands back a view
-                # into the file's memory map, so a plane returned as-is dies
-                # when the handle closes — a segfault with no Python
-                # traceback, in a caller that did nothing wrong. A stack
-                # happened to be safe because ``np.maximum`` allocates, which
-                # made the single-plane case (the common one) the only one
-                # that could crash. Found by a test reading the plane after
-                # the ``with`` block, which is what any caller may do.
-                out = np.array(plane, copy=True)
-            else:
-                np.maximum(out, plane, out=out)
+        # ``running_max`` **copies** the first plane: ``read_frame`` hands back a view into the file's memory map,
+        # so a plane returned as-is dies when the handle closes — a segfault with no Python traceback, in a caller
+        # that did nothing wrong. (A stack happened to be safe because ``np.maximum`` allocates, which made the
+        # single-plane case, the common one, the only one that could crash; found by a test reading the plane
+        # after the ``with`` block, which is what any caller may do.)
+        out = running_max(self._read_z_plane(position, t, z, channel)
+                          for z in (range(max(1, self._layout.size_z)) if planes is None else planes))
         if out is None:      # pragma: no cover — the range is never empty
             raise Nd2ReadError(
                 f"{self._path.name}: no Z plane at position {position}, "

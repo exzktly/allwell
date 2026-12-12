@@ -557,15 +557,41 @@ def reduce_stack(stack, spec: ZSpec, *, focus_index: int | None = None) -> np.nd
     planes = spec.pages(depth)
     if not planes:
         raise ValueError("No planes are left to reduce.")
-    if spec.handling == "max":
-        acc = _plane_of(stack, planes[0]).copy()
-        for i in planes[1:]:
-            np.maximum(acc, _plane_of(stack, i), out=acc)
-        return acc
-    total = _plane_of(stack, planes[0]).astype(np.float64)
-    for i in planes[1:]:
+    return reduce_pages(stack, spec.handling, planes)
+
+
+def reduce_pages(stack, kind: str, pages: Sequence[int]) -> np.ndarray:
+    """``max`` or ``mean`` over exactly the *pages* of *stack* (any set, in the order given), one page at a time.
+
+    The one reduction arithmetic: ``max`` keeps the dtype, ``mean`` accumulates in float64 and returns float32.
+    :func:`reduce_stack` calls it with the pages its spec names, and Review's reader (``review.data.zip_members``)
+    with the pages a ``ZRead`` names, so the two can never disagree on a dtype or an order. *pages* must not be empty
+    (the callers refuse that in their own words first).
+    """
+    if kind == "max":
+        return running_max(_plane_of(stack, i) for i in pages)
+    total = _plane_of(stack, pages[0]).astype(np.float64)
+    for i in pages[1:]:
         total += _plane_of(stack, i)
-    return (total / len(planes)).astype(np.float32)
+    return (total / len(pages)).astype(np.float32)
+
+
+def running_max(planes: Iterator[np.ndarray] | Sequence[np.ndarray]) -> np.ndarray | None:
+    """The element-wise maximum of *planes*, taken as they arrive so only the running maximum and one plane are held.
+
+    The dtype is the planes' own. The first plane is **copied**, never referenced: a plane read from a memory-mapped
+    file is a view that dies with the file's handle, and the maximum of one plane is the common case. ``None`` for no
+    planes, which the caller words in its own error. :func:`reduce_pages` and the converters' projections
+    (``pipeline.nd2_read``, ``pipeline.ome_explode``), whose planes come from a reader rather than a
+    :func:`open_stack` source, are all this one loop.
+    """
+    out: np.ndarray | None = None
+    for plane in planes:
+        if out is None:
+            out = np.array(plane, copy=True)
+        else:
+            np.maximum(out, plane, out=out)
+    return out
 
 
 #: Scale, in pixels, of the Laplacian of Gaussian the fluorescence focus score uses.

@@ -7612,3 +7612,54 @@ def test_the_header_guard_clears_what_is_not_a_hand_read_shape(shape):
     from tests.test_zstack_shared_helpers import _header_reads
 
     assert _header_reads(ast.parse(HEADER_READ_CLEAN[shape])) == []
+
+
+# -- the H9g guard (tests/test_zstack_shared_helpers.py, tracker H9g): a max loop, a ZSpec from a block, a range split --
+
+SINGLES_VIOLATIONS = {
+    "a_max_loop_over_planes": ("import numpy as np\n\n\ndef f(planes):\n    acc = planes[0].copy()\n"
+                               "    for p in planes[1:]:\n        np.maximum(acc, p, out=acc)\n    return acc\n"),
+    "a_max_loop_spelled_numpy": ("import numpy\n\n\ndef f(planes, acc):\n    for p in planes:\n"
+                                 "        numpy.maximum(acc, p, out=acc)\n"),
+    "a_zspec_from_get": ("def f(z):\n    return ZSpec(handling=z.get('handling'), range_index=tuple(z['range_index']))\n"),
+    "a_zspec_from_a_subscript": "def f(z):\n    return ZSpec(z['handling'], None, None)\n",
+    "a_range_split_by_hand": "def f(opts):\n    return [int(p) for p in str(opts['z_range_index']).split(':')]\n",
+    "a_range_split_of_a_span": "def f(span):\n    return span.split(':')\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(SINGLES_VIOLATIONS))
+def test_the_singles_guard_catches_a_copy(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _singles_reads
+
+    assert _singles_reads(ast.parse(SINGLES_VIOLATIONS[shape])), f"the {shape} copy went uncaught"
+
+
+SINGLES_CLEAN = {
+    "a_clip_with_out": "import numpy as np\n\n\ndef f(a):\n    np.maximum(a, 0, out=a)\n",
+    "a_zspec_of_values": "def f(kind, i):\n    return ZSpec(kind, i)\n",
+    "from_block": "def f(z):\n    return ZSpec.from_block(z)\n",
+    "a_split_of_a_schema": "def f(schema):\n    return schema.split(':')\n",
+    "parse_range": "def f(opts):\n    return parse_range(opts['z_range_index'])\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(SINGLES_CLEAN))
+def test_the_singles_guard_clears_what_is_not_a_copy(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _singles_reads
+
+    assert _singles_reads(ast.parse(SINGLES_CLEAN[shape])) == []
+
+
+def test_the_singles_guard_exempts_only_the_home_of_the_helpers():
+    import ast
+
+    from tests.test_zstack_shared_helpers import _singles_reads
+
+    home = SINGLES_VIOLATIONS["a_zspec_from_get"] + SINGLES_VIOLATIONS["a_max_loop_over_planes"]
+    assert _singles_reads(ast.parse(home), home=True) == []
+    assert len(_singles_reads(ast.parse(home), home=False)) >= 2

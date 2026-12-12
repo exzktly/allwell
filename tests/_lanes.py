@@ -208,6 +208,7 @@ NANOWELL_E2E_FILES = {
 #: above. ``scripts/test.sh --nanowell-features``. The description is each file's
 #: own docstring; membership is by subject, so no further reason is owed.
 NANOWELL_FEATURE_FILES: dict[str, str] = {
+    "test_zstack_nanowell_bar.py": "the Nanowells page's Z bar and its chip: shown with the raw tiles of a Z dataset only, a step reads each tile again at that plane, the view is the page's own and never saved, the hover values say they are the run's (tracker N9); builds nanowell data and the page",
     "test_zstack_nanowell_reads.py": "the Nanowells page's raw-tile readers go through the decode door at the plane each image is of: phase on the plane the wells were located on, fluorescence as measured, and the sentences that say so (tracker R11); builds nanowell data and the page",
     "test_zstack_nanowell_reuse_rule.py": "a located result found on another kind of image is refused for reuse, naming both rules (tracker N1)",
     "test_nanowell_test_helpers_stay_cheap.py": "the synthetic-plate painter and tile renderer: exact, and cheap",

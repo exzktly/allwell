@@ -38,8 +38,8 @@ import weakref
 from collections.abc import Callable
 
 import shiboken6
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from pipeline.zstack import plane_number
@@ -49,7 +49,7 @@ from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
 from ui.controls.build import build_control
 from widgets import form_registry, touch_glyph
-from widgets.step_scrubber import StepScrubber, WheelStepper
+from widgets.step_scrubber import WHEEL_NOTCH, StepScrubber, WheelStepper
 
 _logger = logging.getLogger("review")
 
@@ -94,8 +94,11 @@ def update_chip(chip, ctx, field_record: dict | None, *, stage: str | None = Non
     chip.setVisible(bool(text))
 
 
-def add_phone_show(ctx, band, bar: "ZBar", *, key: str):
+def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
     """The Show choice in a page's Controls sheet, for a phone, where the bar has no room for it (§6.7).
+
+    *shared* is the bar's own (``ZBar(shared=False)`` keeps its own view): the item then follows that bar's choices
+    (``viewChosen``) and not the view the single-frame viewers share.
 
     The band has no item that is shown on a phone only, so the choice is a scope control whose form is declared here: hidden
     at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
@@ -134,9 +137,36 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str):
 
     ctx.widgets.register(key, item)
     form_registry.register(item, apply)
-    follow(ctx.state.image_view.z_view)
-    ctx.state.image_view.add_z_view_listener(follow)
+    if shared:
+        follow(ctx.state.image_view.z_view)
+        ctx.state.image_view.add_z_view_listener(follow)
+    else:
+        follow(bar.view())
+        bar.viewChosen.connect(follow)
     return item
+
+
+def shift_held(event) -> bool:
+    """Whether a matplotlib scroll *event* was made with Shift held (``event.key``, else the Qt event behind it)."""
+    if str(getattr(event, "key", None) or "").lower() == "shift":
+        return True
+    gui = getattr(event, "guiEvent", None)
+    return bool(gui is not None and hasattr(gui, "modifiers") and gui.modifiers() & Qt.ShiftModifier)
+
+
+def scrub_from_scroll(bar: "ZBar", event) -> bool:
+    """Shift + wheel over a matplotlib figure: one plane a notch through *bar* (which clamps at the ends and ignores the wheel
+    while it is unavailable). The wheel event the bar reads is the Qt one behind *event* when there is one, otherwise one made
+    from the matplotlib step, and only when Shift is held. ``True`` when the bar took the event. The one scrub every
+    matplotlib page shares (§10.18 A21)."""
+    gui = getattr(event, "guiEvent", None)
+    if not (gui is not None and hasattr(gui, "angleDelta") and hasattr(gui, "modifiers")):
+        if not shift_held(event):
+            return False
+        up = getattr(event, "button", "") == "up" or float(getattr(event, "step", 0) or 0) > 0
+        gui = QWheelEvent(QPointF(0, 0), QPointF(0, 0), QPoint(0, 0), QPoint(0, WHEEL_NOTCH if up else -WHEEL_NOTCH),
+                          Qt.NoButton, Qt.ShiftModifier, Qt.NoScrollPhase, False)
+    return bar.scrub_from_wheel(gui)
 
 
 def sync_phone_show(item, bar) -> None:

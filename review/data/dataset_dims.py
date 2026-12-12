@@ -182,11 +182,18 @@ def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
     if data_dir is None:
         return None, None
     from review.domain.acquisition_time import read_acquisition_record
-    from util.acquisition_record import dataset_z
 
     record, _why = read_acquisition_record(data_dir)
+    return planes_of_record(record)
+
+
+def planes_of_record(record: dict | None) -> tuple[tuple[int, ...] | None, int | None]:
+    """``(kept, total)`` of an acquisition *record* already in hand, as :func:`source_planes` reads it from the dataset
+    folder: ``(None, None)`` for no record or one that does not describe a cut."""
     if record is None:
         return None, None
+    from util.acquisition_record import dataset_z
+
     z = dataset_z(record)
     kept = z.get("z_plane_indices_kept")
     total = z.get("z_planes")

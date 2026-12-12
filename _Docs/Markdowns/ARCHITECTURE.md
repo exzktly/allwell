@@ -15484,6 +15484,34 @@ acquisition)`, is built from the same `LOCATED_ON_WORDS` and `measured_on_senten
 resolution status line, to the Extremes and window crop notes, and to the Details notes of the Distribution view and of
 the Rare responders test.
 
+**The page's own Z view and its bar.** While the Array view draws its raw tiles (`layers.image == "tiles"`, not the
+lattice) on a dataset whose `z` block records a handling Review can show (`max`, `mean`, `best_focus`, `plane`), or whose run
+predates the `z` block and whose tiles hold more than one page (counted once, from the first tile's TIFF header, as
+`MontageSource.depth`; such a run measured page 0, so it reads *As measured · plane 1 of N*, as Segmentation does; 1-page
+tiles with no handling are 2-D and have no bar), the page offers a Z bar under the figure, a `review.core.z_bar_view.ZBar` built `shared=False`. What it chooses is
+`NanowellState.z_view`, a `ZView` that is session-only (`to_config` and `view_state_io` never write it) and goes back to
+*As measured* with `reset_data`, i.e. on a new dataset. It is the page's own, as the page holds its own timepoint, and
+not `ImageViewState.z_view`, which the Segmentation, Playground and smFISH viewers share: a plane picked here must not
+move another page's image, and a plane picked there must not move this one, because the two pages look at different
+images (this one at the raw tiles, located on a plane of their own). The bar's choice reaches `controller.set_z_view`
+through `ZBar`'s `on_view`; that stores the view and releases the tile store, and `_array_image` builds the next
+`TileStore(source, st.z_view, data=…)` under a `tile_key` of `(well, timepoint, channel, view)`, so the view is also part of
+what the held store is for. `z_bar_compute` (Qt-free) decides whether the bar is offered, its plane count and numbering
+(a cut dataset's pages are numbered as the acquisition numbered them, through `dataset_dims.original_numbers`,
+`planes_of_record` and `measured_page`, the helpers the other viewers use), and the chip; `z_bar_view` builds the
+bar, the chip and the Shift + wheel hook (`_nw_z_scrub`, called from `controller.on_scroll` before the zoom, over
+`review.core.z_bar_view.scrub_from_scroll`, the one matplotlib scrub smFISH uses too), and
+registers `_nw_z_refresh`, which `refresh_controls` and `_after_array_draw` call. *Show* is in the phone's Controls sheet
+through `add_phone_show(..., shared=False)`, which follows this bar's `viewChosen` instead of the shared view. The chip
+over the figure's top-right corner is `z_view.nanowell_chip_text(view, z_block, channel)`: what the wells were located on
+beside what is shown (`Located on phase, best-focus plane · showing GFP, plane 6 of 11`). The bar changes only the
+picture. No count, metric, table or observation on the page depends on it (those are the run's); while the view is a plane or
+a projection the figure's footer says so in the chip's words, and a nanowell's hover value (the readout chip and the card)
+is led by `measured: ` (`array_hover_compute.MEASURED_PREFIX`, `render_array(look_only=)`). The nanowell rings keep
+their registered positions and their state styles: those styles already spend solid, dashed and dotted on meaning
+(*fused*, *clipped*, *absent*), so a look is not drawn by dashing them. The Extremes and window crops and the Image
+Table's `MONTAGE <CH>` frame still read the measured plane; they follow the page's view in a later change.
+
 **The Distribution window** (`window_compute`, `_window_controller`, `_window_render`, `window_view`) selects
 nanowells by where their values fall on the Distribution figure and shows them in the pop-out. `window_compute` is
 Qt-free: a `DistributionWindow` is a metric column, an axis, a tuple of column *keys* (`column_key`: the timepoint

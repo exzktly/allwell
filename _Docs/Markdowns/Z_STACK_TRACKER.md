@@ -1519,6 +1519,7 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q83 | The run record stores original plane numbers on a dataset Subset cut; Review maps them to file pages when it reads | P13 review: a page-space record made Pipeline info, the receipt and QC Triage print page numbers as planes | P13, P17 |
 | Q84 | Where a cut dataset's timepoints keep different planes, a plane, a narrowed range and a stride are all refused, in Analyze and in the pipeline | P13 review | P13, P17 |
 | Q85 | The duplicated Z-stack steps (kept planes and depth, the TIFF header, the measured-image note's numbering) are extracted into shared helpers in stage 1, as row H9 | user, after the duplication survey of the stage-1 code | H9 |
+| Q86 | On the Nanowells Array view, a plane the run did not measure keeps the rings' fused/clipped/absent styles; the look is said by the chip ('showing GFP, plane 6 of 11'), the 'measured:' prefix on hover values and the figure footer, not by dashing every ring | N9's worker (the spec's dashed rings would erase the ring key), user | N9 |
 
 ## 9. Later work, not in this tracker
 

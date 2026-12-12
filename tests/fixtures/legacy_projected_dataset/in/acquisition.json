@@ -1,0 +1,92 @@
+{
+  "format_version": 1,
+  "source_files": [
+    "plate.nd2"
+  ],
+  "timepoints": {
+    "t0": {
+      "started_at": null,
+      "start_reason": "The converter names timepoints by elapsed time and does not record an absolute acquisition start",
+      "tiles_without_time": 0,
+      "source_timepoint_index": null,
+      "pixel_size_um": {
+        "x": null,
+        "y": null
+      },
+      "tile_size_px": {
+        "x": 32,
+        "y": 32
+      },
+      "objective": null,
+      "declared_overlap_percent": {
+        "x": null,
+        "y": null
+      }
+    },
+    "t1": {
+      "started_at": null,
+      "start_reason": "The converter names timepoints by elapsed time and does not record an absolute acquisition start",
+      "tiles_without_time": 0,
+      "source_timepoint_index": null,
+      "pixel_size_um": {
+        "x": null,
+        "y": null
+      },
+      "tile_size_px": {
+        "x": 32,
+        "y": 32
+      },
+      "objective": null,
+      "declared_overlap_percent": {
+        "x": null,
+        "y": null
+      }
+    }
+  },
+  "tiles": [
+    {
+      "well": "A01",
+      "field": "f0",
+      "timepoint": "t0",
+      "mosaic_xy_px": null,
+      "stage_xy_um": [
+        0.0,
+        0.0
+      ],
+      "source_file": "plate.nd2"
+    },
+    {
+      "well": "A01",
+      "field": "f0",
+      "timepoint": "t1",
+      "mosaic_xy_px": null,
+      "stage_xy_um": [
+        0.0,
+        0.0
+      ],
+      "source_file": "plate.nd2"
+    },
+    {
+      "well": "A02",
+      "field": "f0",
+      "timepoint": "t0",
+      "mosaic_xy_px": null,
+      "stage_xy_um": [
+        100.0,
+        0.0
+      ],
+      "source_file": "plate.nd2"
+    },
+    {
+      "well": "A02",
+      "field": "f0",
+      "timepoint": "t1",
+      "mosaic_xy_px": null,
+      "stage_xy_um": [
+        100.0,
+        0.0
+      ],
+      "source_file": "plate.nd2"
+    }
+  ]
+}

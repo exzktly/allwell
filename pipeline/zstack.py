@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import contextlib
 import io
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -165,7 +165,7 @@ class ZSpec:
         :func:`pipeline.zstack_record.z_block_for_run`); ``None`` for a block that records no handling (a dataset from
         before Z handling existed, or a run that read page 0), which readers treat as page 0.
         """
-        if not isinstance(block, dict) or block.get("handling") is None:
+        if not isinstance(block, Mapping) or block.get("handling") is None:
             return None
         rng = block.get("range_index")
         return cls(

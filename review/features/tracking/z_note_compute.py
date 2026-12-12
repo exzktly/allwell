@@ -27,8 +27,12 @@ _depth_memo: tuple[object, int] | None = None
 
 
 def _legacy_depth(ctx, info: dict) -> int:
-    """The plane count of a dataset with no ``z`` block, 1 when its images cannot be counted just now (a share that
-    dropped: the note then says nothing about planes, and is asked again on the next frame)."""
+    """The plane count of a dataset with no ``z`` block, counted once per loaded dataset (memoised on its info dict).
+
+    An image that cannot be counted counts as one plane (``imgref_page_count`` already answers 1 for an unreadable
+    member), so the note then says nothing about planes rather than claiming a count; the memo keeps that answer for
+    the dataset's life. The depth is the dataset's first image's, not the shown channel's.
+    """
     global _depth_memo
     if _depth_memo is None or _depth_memo[0] is not info:
         try:

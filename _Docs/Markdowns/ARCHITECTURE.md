@@ -15453,6 +15453,34 @@ read in one worker fetch (`_fetch(…, deliver=…)` merges the result into `st.
 reads) through `image_compute.crops_for_sites`; a failed read stores its reason under `""`, which each panel
 of those rows prints. Batch Export does not offer this view, since it reads the input archives.
 
+**The raw-tile readers and Z.** The two readers of raw input tiles on the Nanowells page — `image_compute._owner_tile`
+(the crops of Extremes, the window views and the site detail) and `full_montage_compute.TileStore._read` (the Array
+view's Full resolution layer and the Image Table's `MONTAGE <CH>` frame, `table_frame_compute.channel_frame`) — read
+through Review's decode door (`ImageRepository.array(ImgRef(zip_path, zip_member), z=…, cache=False)`, via
+`image_compute.read_tile`), never `tifffile`, and never into Review's decode cache: the tile store and the crop cut hold
+their own pixels. Which plane a tile is read at is `image_compute.tile_read(data, well, tp, tile, channel, view)`,
+a `ZRead` or `None`. For a `measured` view it is page 0 with no Z handling (and for a well in the `z` block's
+`page0_wells`); for the phase image, the plane the tile's wells were **located** on, which the grid block records per
+tile (`geometry_plane_index`, `pipeline.nanowell_tiles.GEOMETRY_PLANE_KEY`); for a fluorescence channel, the run's own
+handling through `z_view.resolve`, where under `best_focus` the tile's located plane stands in for the field record
+(`TileReads.channel` follows the same plane when it measures). A run with a handling whose tile has no recorded
+located plane gives `None`, and the reader says `the plane the wells were located on is not recorded for tile F1`
+(a crop's note, `TileStore.failed`) rather than reading page 0. `NanowellData.z_block` carries the sidecar's `z` block
+to these readers, with `z_record` (the acquisition record) and `z_kept` (the dataset's `z_plane_indices_kept`, from
+`util.acquisition_record.dataset_z`). The plane indices a block records are the acquisition's, so every read of a
+measured view that goes through a handling or a located plane (the phase plane, a fluorescence channel, a max or mean
+over `plane_indices`) carries `acquisition=True` and `kept=data.z_kept`, and the door maps the index to the page that
+holds it in a stack a Subset or converter cut; only page 0 (no handling, or a well in `page0_wells`) is read as a page.
+`TileStore(source, view, *, data)` takes the dataset as a required keyword, so a store built without it fails at
+construction rather than reading page 0. A whole-volume handling and a malformed block (`resolve` raises
+`NotImplementedError` and `ValueError`) are caught where the tile is read and become a stated refusal, never an
+exception out of a crop or a tile load. The sentence that says it, `z_view.nanowell_z_sentence(z_block, channel,
+acquisition)`, is built from the same `LOCATED_ON_WORDS` and `measured_on_sentence` as Pipeline info and the plot line
+(`Wells located on each tile's best-focus phase plane; GFP measured on max projection (7 of 11 planes).`), with
+`; N wells on plane 1 (earlier version)` for `page0_wells` and `""` for a 2-D dataset. It is appended to the Full
+resolution status line, to the Extremes and window crop notes, and to the Details notes of the Distribution view and of
+the Rare responders test.
+
 **The Distribution window** (`window_compute`, `_window_controller`, `_window_render`, `window_view`) selects
 nanowells by where their values fall on the Distribution figure and shows them in the pop-out. `window_compute` is
 Qt-free: a `DistributionWindow` is a metric column, an axis, a tuple of column *keys* (`column_key`: the timepoint

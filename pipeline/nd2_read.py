@@ -612,8 +612,13 @@ class Nd2Reader:
         # that did nothing wrong. (A stack happened to be safe because ``np.maximum`` allocates, which made the
         # single-plane case, the common one, the only one that could crash; found by a test reading the plane
         # after the ``with`` block, which is what any caller may do.)
-        out = running_max(self._read_z_plane(position, t, z, channel)
-                          for z in (range(max(1, self._layout.size_z)) if planes is None else planes))
+        out = None
+        for z in (range(max(1, self._layout.size_z)) if planes is None else planes):
+            plane = self._read_z_plane(position, t, z, channel)
+            if out is None:
+                out = np.array(plane, copy=True)
+            else:
+                np.maximum(out, plane, out=out)
         if out is None:      # pragma: no cover — the range is never empty
             raise Nd2ReadError(
                 f"{self._path.name}: no Z plane at position {position}, "

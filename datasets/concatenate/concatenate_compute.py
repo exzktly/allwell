@@ -39,7 +39,7 @@ from pathlib import Path
 
 from util.aw_safe import swallow
 from pipeline.sidecar import without_per_run_blocks
-from util.acquisition_record import AcquisitionRecordError, read_record
+from util.acquisition_record import AcquisitionRecordError, planes_phrase, read_record
 from util.csv_gz import open_csv_text
 from util.timepoint import parse_hours, sort_key
 from domain.image_identity import PipelineSchema, load_schema
@@ -57,7 +57,7 @@ from datasets.core.dataset_paths import (
     check_compatible as _check_compatible,
     known_channel_tokens as _known_channel_tokens,
     dataset_depth,
-    planes_phrase,
+    merge_z_blocks,
     z_summary,
 )
 from datasets.core.member_names import rewrite_member_field
@@ -754,18 +754,19 @@ def gap_preview(ds1_root: Path | str, ds2_root: Path | str, text: str) -> GapPre
         default_text = format_gap(default.hours) if default.hours is not None else ""
         shown = dict(default_text=default_text, default_source=default.source,
                      note=default.note)
+        # Each dataset's Z does not depend on the gap, so it is stated even while the gap field cannot be read.
+        z_lines, z_notes = _z_preview_cached(ds1, ds2, info1, info2)
         try:
             entered = parse_gap_hours(text) if (text or "").strip() else None
             choice = choose_gap(ds1, ds2, info1, info2, entered)
         except ConcatError as exc:
-            return GapPreview(**shown, error=str(exc))
+            return GapPreview(**shown, z_lines=z_lines, error=str(exc))
         offset, _last, _interval = compute_offset(info1, info2, gap_hours=choice.hours)
         scale = scale_warning(ds1, ds2, info1, info2)
         fmt, _warn = detect_timepoint_format(
             [str(t) for t in info1.get("available_timepoints", []) or []])
         labels = tuple(remap_timepoint_label(str(t).strip(), offset, fmt)
                        for t in info2.get("available_timepoints", []) or [] if str(t).strip())
-        z_lines, z_notes = _z_preview_cached(ds1, ds2, info1, info2)
         warning = " ".join(w for w in (choice.warning or "", scale, *z_notes) if w)
         return GapPreview(**shown, labels=labels, warning=warning, z_lines=z_lines)
     except ConcatError as exc:
@@ -809,27 +810,10 @@ def merge_info(info1: dict, info2: dict, *, offset_hours: float, tp_format: Time
     )
     for key in _UNION_LIST_KEYS:
         merged[key] = _ordered_union(info1.get(key, []) or [], info2.get(key, []) or [])
-    _merge_z_block(merged, info1, info2)
+    block = merge_z_blocks(info1.get("z"), info2.get("z"))
+    if block is not None:
+        merged["z"] = block
     return merged
-
-
-#: The ``z`` block's fields that describe one dataset's planes rather than how the plate was measured. The
-#: measurement itself (handling, volume method, smFISH filter, plane, fallbacks) cannot differ between two datasets
-#: that were allowed to join (:func:`~datasets.core.dataset_paths.check_compatible`).
-_Z_EXTENT_FIELDS = ("planes_total", "plane_indices", "range_index", "step_every", "z_step_um")
-
-
-def _merge_z_block(merged: dict, info1: dict, info2: dict) -> None:
-    """Make the merged sidecar's ``z`` block claim only what holds for both datasets' timepoints.
-
-    The block is dataset 1's, which says nothing true of dataset 2's timepoints where their range, stride, depth or
-    step differ; each such field is ``None`` (unknown for the merged plate) and the others are kept. Only two
-    ``z`` blocks are compared: a dataset without one states nothing about its planes.
-    """
-    z1, z2 = info1.get("z"), info2.get("z")
-    if not (isinstance(z1, dict) and isinstance(z2, dict)):
-        return
-    merged["z"] = {**z1, **{field: None for field in _Z_EXTENT_FIELDS if z1.get(field) != z2.get(field)}}
 
 
 def known_channel_tokens(info1: dict, info2: dict) -> tuple[str, ...]:

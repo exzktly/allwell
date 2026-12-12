@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pipeline.zstack import page_count, plane_number
-from util.acquisition_record import dataset_z, read_record
+from util.acquisition_record import dataset_z, planes_phrase, read_record
 from util.aw_safe import swallow
 from util.csv_gz import csv_stem, glob_csvs
 from util.dir_scan import zip_files_in
@@ -648,9 +648,39 @@ def z_measurement_description(info: dict, *, planes: str = "") -> str:
 PAGE0_WELLS_NAMED = 8
 
 
-def planes_phrase(count: int) -> str:
-    """``11 Z-planes``, ``1 Z-plane``: the one wording for a depth, shared by every tool that states one."""
-    return f"{count} Z-plane" + ("" if count == 1 else "s")
+#: The ``z`` block's fields that describe one dataset's planes rather than how the plate was measured. The
+#: measurement itself (handling, volume method, smFISH filter, plane, fallbacks) cannot differ between two datasets
+#: that were allowed to join (:func:`check_compatible`).
+Z_EXTENT_FIELDS = ("planes_total", "plane_indices", "range_index", "step_every", "z_step_um")
+
+
+def merge_z_blocks(z1, z2, *, well_map: dict | None = None) -> dict | None:
+    """The ``z`` block of a sidecar that joins two datasets (Concatenate, Merge Plates), or ``None`` for no change.
+
+    The result is dataset 1's block with: each of :data:`Z_EXTENT_FIELDS` set to ``None`` where the two differ, or
+    where dataset 2 has no ``z`` block at all (its planes are then unknown, and dataset 1's range must not be
+    claimed for them); and ``page0_wells`` the sorted union of both datasets' (dataset 2's at their positions in
+    *well_map*, when given), so the wells still measured on a stack's first plane stay marked. ``None`` when
+    dataset 1 has no block: there is nothing of its to extend, and :func:`check_compatible` has already required
+    the two to be measured the same way.
+    """
+    if not isinstance(z1, dict):
+        return None
+    merged = dict(z1)
+    if isinstance(z2, dict):
+        for field in Z_EXTENT_FIELDS:
+            if z1.get(field) != z2.get(field):
+                merged[field] = None
+    else:
+        for field in Z_EXTENT_FIELDS:
+            merged[field] = None
+    mapping = well_map or {}
+    union = {str(w) for w in z1.get("page0_wells") or []}
+    if isinstance(z2, dict):
+        union |= {mapping.get(str(w), str(w)) for w in z2.get("page0_wells") or []}
+    if union:
+        merged["page0_wells"] = sorted(union)
+    return merged
 
 
 def _first_member_depth(in_dir: Path) -> int | None:
@@ -700,13 +730,13 @@ def z_summary(ds: DatasetPaths, info: dict, *, read_images: bool = True) -> str:
 
     Depth and step come from the acquisition record (``dataset_z``), the last clause from the sidecar's ``z``
     block and only for an analysed dataset (*info* has one). ``Z step not recorded`` when the step is ``None``; a
-    depth read from the images (:func:`dataset_depth`) says ``(read from the images)`` and a dataset whose images
-    hold one plane each says nothing. ``""`` for a dataset that states no depth, or that is not (yet) a readable
+    depth read from the images (:func:`dataset_depth`) says ``(read from the images)``, and a dataset of one plane per
+    image, whether its record or its images say so, says nothing. ``""`` for a dataset that states no depth, or that is not (yet) a readable
     dataset: a page calls this while a path is being picked, so it never raises.
     """
     depth, from_images = dataset_depth(ds, read_images=read_images)
-    if depth is None or (from_images and depth <= 1):
-        return ""
+    if depth is None or depth <= 1:
+        return ""      # a flat plate (the converters record z_planes: 1) has no Z to state
     step = None
     with swallow(f"read {ds.root}'s Z step"):
         step = dataset_z(read_record(ds.root))["z_step_um"]

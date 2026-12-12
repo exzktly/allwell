@@ -53,7 +53,7 @@ from datasets.core.dataset_paths import (
     out_zips,
 )
 from datasets.core.dataset_paths import (
-    check_compatible, known_channel_tokens, z_summary,
+    check_compatible, known_channel_tokens, merge_z_blocks, z_summary,
 )
 from util.aw_safe import swallow
 from domain.nanowell_roster import mixed_rules_note
@@ -321,21 +321,15 @@ class PlateMergePlan:
 
 
 def _merge_z_block(merged_info: dict, info1: dict, info2: dict, well_map: dict) -> None:
-    """Make the merged ``z`` block's ``page0_wells`` the union of both plates', dataset 2's at their new positions.
+    """Put the joined ``z`` block on *merged_info* (:func:`~datasets.core.dataset_paths.merge_z_blocks`).
 
     The merged sidecar is a copy of dataset 1's, so without this a join that :func:`check_compatible` allows
     (two plates that both hold page-0 wells under one handling) would list only dataset 1's wells, leaving the
-    other plate's page-0 numbers unmarked. A plate with no page-0 wells on either side changes nothing.
+    other plate's page-0 numbers unmarked, and would state dataset 1's range for wells of another depth.
     """
-    def wells(info, mapped):
-        listed = ((info.get("z") or {}).get("page0_wells") or []) if isinstance(info.get("z"), dict) else []
-        return {well_map.get(str(w), str(w)) if mapped else str(w) for w in listed}
-
-    union = wells(info1, False) | wells(info2, True)
-    if not union:
-        return
-    # ``check_compatible`` has already required both plates to hold page-0 wells or neither, so dataset 1 has a block.
-    merged_info["z"] = {**info1["z"], "page0_wells": sorted(union)}
+    block = merge_z_blocks(info1.get("z"), info2.get("z"), well_map=well_map)
+    if block is not None:
+        merged_info["z"] = block
 
 
 def source_z_line(root: Path | str) -> str:

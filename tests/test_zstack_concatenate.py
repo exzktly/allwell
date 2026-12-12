@@ -13,10 +13,11 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import tifffile
 
 from datasets.concatenate import apply, in_place
 from datasets.concatenate import concatenate_compute as cc
-from datasets.core.dataset_paths import DatasetPaths, read_info, z_summary
+from datasets.core.dataset_paths import DatasetPaths, merge_z_blocks, read_info, z_summary
 from pipeline.zstack import write_stack
 from tests._datasets_worker import run_worker_to_completion
 from tests.fixtures.dataset_builder import build_dataset
@@ -47,13 +48,16 @@ def _analysed(root: Path, per_timepoint: dict, *, z_block=None) -> Path:
 def _stack_bytes(depth: int) -> bytes:
     buffer = io.BytesIO()
     stack = np.arange(depth * 4 * 4, dtype=np.uint16).reshape(depth, 4, 4)
-    write_stack(buffer, stack, z_step_um=None)
+    if depth == 1:
+        tifffile.imwrite(buffer, stack[0])           # a flat plate's image: one page, no Z axis
+    else:
+        write_stack(buffer, stack, z_step_um=None)
     return buffer.getvalue()
 
 
 def _raw(root: Path, *, depth: int | None, per_timepoint: dict | None = None,
          timepoints=("0h",)) -> Path:
-    """A raw plate whose images are real stacks of *depth* planes (``None``: 2-D placeholder bytes)."""
+    """A raw plate whose images are real stacks of *depth* planes (``None``: placeholder bytes; ``1``: real one-page TIFFs)."""
     (root / "in").mkdir(parents=True)
     with zipfile.ZipFile(root / "in" / "A01.zip", "w") as archive:
         archive.writestr(".DS_Store", b"junk")                       # debris sorts before every image
@@ -142,6 +146,23 @@ def test_the_per_source_lines(tmp_path):
     assert _summary(tmp_path / "raw") == "7 Z-planes, Z step not recorded (read from the images)"
     _raw(tmp_path / "flat", depth=None)
     assert _summary(tmp_path / "flat") == ""
+    _raw(tmp_path / "flat1", depth=1)                     # real one-page TIFFs: read from the images, one plane
+    assert _summary(tmp_path / "flat1") == ""
+    _raw(tmp_path / "flatrec", depth=None, per_timepoint={"0h": {"z_planes": 1, "z_step_um": None}})
+    assert _summary(tmp_path / "flatrec") == ""           # what the converters record for a 2-D plate
+    _analysed(tmp_path / "flatan", {"0h": {"z_planes": 1, "z_step_um": None}})
+    assert _summary(tmp_path / "flatan") == ""
+
+
+def test_a_flat_raw_plate_has_no_z_line_and_no_depth_warning_against_another_flat_one(tmp_path):
+    _raw(tmp_path / "d1", depth=1)
+    _raw(tmp_path / "d2", depth=1)
+    plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "dest", gap_hours=24.0)
+    assert plan.z_warnings == ()
+    assert cc.gap_preview(tmp_path / "d1", tmp_path / "d2", "24h").z_lines == ("", "")
+    _raw(tmp_path / "d3", depth=4)
+    stack_plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d3", tmp_path / "dest3", gap_hours=24.0)
+    assert stack_plan.z_warnings == ("Dataset 1 has 1 Z-plane and dataset 2 has 4.",)
 
 
 # ── the merged record and sidecar ────────────────────────────────────────────────────────────────────────────────
@@ -230,3 +251,66 @@ def test_the_page_hides_the_lines_for_flat_datasets(qapp, tmp_path):
         field.changed.emit()
     assert page._z_lines.isHidden()
     ctrl.shutdown()
+
+
+def test_the_z_lines_stay_while_the_gap_text_is_unreadable(qapp, tmp_path):
+    from datasets.concatenate.controller import ConcatenateController
+
+    _analysed(tmp_path / "d1", {"0h": _z(11, 0.5)})
+    _analysed(tmp_path / "d2", {"0h": _z(9, 0.5)})
+    lines = ("11 Z-planes, 0.5 µm apart", "9 Z-planes, 0.5 µm apart")
+    assert cc.gap_preview(tmp_path / "d1", tmp_path / "d2", "6h30").z_lines == lines
+    ctrl = ConcatenateController(on_open_in_review=lambda _p: None)
+    page = ctrl.page
+    page._ds1_field.set_path(str(tmp_path / "d1"))
+    page._ds2_field.set_path(str(tmp_path / "d2"))
+    for field in (page._ds1_field, page._ds2_field):
+        field.changed.emit()
+    page._gap_edit.setText("6h30")                        # refused as ambiguous: the preview is an error
+    assert page._gap_preview.error
+    assert page._z_lines.text() == f"Dataset 1: {lines[0]}\nDataset 2: {lines[1]}"
+    assert not page._z_lines.isHidden()
+    ctrl.shutdown()
+
+
+# ── the shared join of two z blocks ──────────────────────────────────────────────────────────────────────────────
+BLOCK = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11)), "plane_index": None,
+         "range_index": [0, 10], "step_every": 1, "z_step_um": 0.5, "page0_wells": []}
+
+
+def test_the_page0_wells_of_both_datasets_stay_marked():
+    merged = merge_z_blocks({**BLOCK, "page0_wells": ["A01"]}, {**BLOCK, "page0_wells": ["B02"]})
+    assert merged["page0_wells"] == ["A01", "B02"]
+    assert merged["range_index"] == [0, 10]               # agreeing fields are kept
+    mapped = merge_z_blocks({**BLOCK, "page0_wells": ["A01"]}, {**BLOCK, "page0_wells": ["B02"]},
+                            well_map={"B02": "D07"})
+    assert mapped["page0_wells"] == ["A01", "D07"]
+
+
+def test_the_page0_wells_survive_a_concatenate_run(tmp_path):
+    _analysed(tmp_path / "d1", {"0h": _z(11)}, z_block={**BLOCK, "page0_wells": ["A01"]})
+    _analysed(tmp_path / "d2", {"0h": _z(11)}, z_block={**BLOCK, "page0_wells": ["B02"]})
+    plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "dest", gap_hours=24.0)
+    assert plan.merged_info["z"]["page0_wells"] == ["A01", "B02"]
+
+
+def test_a_z_block_on_one_side_only_claims_no_range():
+    only1 = merge_z_blocks({**BLOCK, "page0_wells": ["A01"]}, None)
+    assert only1["handling"] == "max" and only1["page0_wells"] == ["A01"]
+    assert all(only1[f] is None for f in ("planes_total", "plane_indices", "range_index", "step_every", "z_step_um"))
+    assert merge_z_blocks(None, BLOCK) is None            # nothing of dataset 1's to extend
+
+
+def test_a_z_block_on_one_side_only_in_a_concatenate_run(tmp_path):
+    _analysed(tmp_path / "d1", {"0h": _z(11)}, z_block={**BLOCK, "handling": None})
+    _analysed(tmp_path / "d2", {"0h": _z(11)})            # no z block: measured the same way (neither has a handling)
+    plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "dest", gap_hours=24.0)
+    z = plan.merged_info["z"]
+    assert z["handling"] is None and z["range_index"] is None and z["planes_total"] is None
+
+
+def test_merge_plates_states_no_z_for_a_flat_plate_either(tmp_path):
+    from datasets.merge_plates import merge_plates_compute as mpc
+
+    _analysed(tmp_path / "flat", {"0h": {"z_planes": 1, "z_step_um": None}})
+    assert mpc.source_z_line(tmp_path / "flat") == ""

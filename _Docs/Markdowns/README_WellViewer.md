@@ -11394,7 +11394,8 @@ What it does to the data:
   timepoint keeps its own acquisition record, so Analyze places each
   timepoint's tiles from its own geometry. A pixel size differing by more than
   1 % is flagged in the log, because it is almost always a different objective.
-  The Z step is held to the same 1 % (dataset 1's last timepoint against dataset 2's first), and so is depth:
+  The Z step is held to the same 1 % (dataset 1's last timepoint against dataset 2's first); depth is compared
+  exactly, with no tolerance:
   datasets of different numbers of Z-planes are joined, and the page and the log say so (*Dataset 1 has 11 Z-planes and
   dataset 2 has 9.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). A step that either dataset does not
   record is unknown, never a difference. Under the two dataset fields the page states what each holds

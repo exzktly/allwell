@@ -559,7 +559,8 @@ _Z_STEP_KEYS = frozenset({"z_step_um", "z_step_acquired_um"})
 _Z_RECORD_KEYS = frozenset({"z_planes", "z_planes_by_channel", "z_import", "z_plane_indices_kept", "z_step_reason"})
 
 
-def _planes_phrase(count: int) -> str:
+def planes_phrase(count: int) -> str:
+    """``11 Z-planes``, ``1 Z-plane``: the one wording for a depth, shared by every tool that states one."""
     return f"{count} Z-plane" + ("" if count == 1 else "s")
 
 
@@ -582,7 +583,7 @@ def z_record_differences(first, second) -> list[str]:
     sentences = []
     depth1, depth2 = _kept_depth(one), _kept_depth(two)
     if depth1 is not None and depth2 is not None and depth1 != depth2:
-        sentences.append(f"Dataset 1 has {_planes_phrase(depth1)} and dataset 2 has {depth2}.")
+        sentences.append(f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {depth2}.")
     kept1, kept2 = one["z_import"], two["z_import"]
     if kept1 is not None and kept2 is not None and kept1 != kept2:
         if kept1 == "kept":

@@ -13,12 +13,13 @@ from __future__ import annotations
 import csv
 import io
 
+import numpy as np
 import pytest
 
 from pipeline import auto_threshold
 
 from tests._zstack_oracle import (
-    BF_PLANE, KEYS_A_HANDLING_ADDS, SATURATED_PATCH, SIZE, WELLS, convert, csv_text, field_records, first_difference,
+    BF_PLANE, KEYS_A_HANDLING_ADDS, stack, SATURATED_PATCH, SIZE, WELLS, convert, csv_text, field_records, first_difference,
     label_members, run_plate, thresholds, write_czi_source, write_source, without_handling_keys,
 )
 
@@ -105,12 +106,27 @@ def test_a_phase_channel_does_not_follow_max(tmp_path, monkeypatch):
 
     real_load = auto_threshold.load_2d_reduced
     monkeypatch.setattr(auto_threshold, "load_2d_reduced", _spy)
+    sampled = []
+
+    def _sample_spy(labels, fluor, **kwargs):
+        sampled.append(np.asarray(fluor))
+        return real_sample(labels, fluor, **kwargs)
+
+    real_sample = auto_threshold.sample_cell_and_bg
+    monkeypatch.setattr(auto_threshold, "sample_cell_and_bg", _sample_spy)
     kept, projected = _both("nd2", tmp_path, monkeypatch, channels=("DAPI", "GFP", "BF"), fluor=("GFP", "BF"),
                             extra=("--phase_token", "BF"))
     # The auto-threshold pass reads the kept run's phase frames from the input archive (the phase channel archives no
     # _tophat), one per field and timepoint, and reduces each as the run did: on the BF stack's own plane.  The
     # projected run has no handling, so it reads none through the reducer.
     assert read == [(True, BF_PLANE)] * 4
+    # ...and what the pass samples is that plane itself, not a frame it read beside the reduction (§7.4 #1): each field's
+    # BF sharp plane reaches the sampler.
+    for pos in range(2):
+        for t in range(2):
+            want = stack(pos, t, "BF", 5)[BF_PLANE].astype(np.float64)
+            assert any(a.shape == want.shape and np.array_equal(a.astype(np.float64), want) for a in sampled), (
+                f"the auto-threshold pass never sampled field f{pos} t{t}'s BF plane {BF_PLANE}")
     a, b = csv_text(kept, "B02"), csv_text(projected, "B02")
     rows_kept, rows_projected = (list(csv.DictReader(io.StringIO(text))) for text in (a, b))
     assert len(rows_kept) == len(rows_projected) > 4

@@ -60,7 +60,7 @@ from PySide6.QtWidgets import (
 from core.worker_bridge import run_off_thread
 from domain.image_identity import normalize_fov
 from review.data import frame_load, track_join
-from review.features.tracking._film_load import TRACKING_Z_VIEW, measured_z_note
+from review.features.tracking.z_note_compute import TRACKING_Z_VIEW, measured_z_note
 from review.data.cell_crop import normalise
 from review.features.tracking import _viewer_phone, editor_compute, editor_lineage_compute, overlay_compute, strip_compute
 from review.features.tracking import editor_items_view as items

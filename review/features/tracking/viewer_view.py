@@ -55,6 +55,7 @@ from review.data.cell_crop import normalise, outline
 from review.features.tracking import _film_load, _viewer_phone, film_compute, link_state_compute
 from review.features.tracking._film_load import Loaded
 from review.features.tracking._page_reads import chosen
+from review.features.tracking.z_note_compute import measured_z_note
 from ui import buttons, theme
 from ui.controls import spec as control
 from ui.controls.build import build_control
@@ -1407,7 +1408,7 @@ class TrackViewer(QWidget):
         shown = on_show if on_show is not None else next((f for f in self._frames if f is not None), None)
         if shown is None or self._well is None or not self._channel_name():
             return ""
-        return _film_load.measured_z_note(self.ctx, self._well, shown.fov, shown.timepoint, self._channel_name())
+        return measured_z_note(self.ctx, self._well, shown.fov, shown.timepoint, self._channel_name())
 
     def _update_note(self) -> None:
         lines = []

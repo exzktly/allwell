@@ -101,8 +101,7 @@ def _run_z_spec(info: dict, in_dir: Path | None, well: str, fov: str, timepoint:
     if canonical_well_label(well) in page0:
         return None, None
     if spec.handling == "volume":
-        raise rc.RemeasureRefused("this run measured the whole volume, which re-measuring does not read; "
-                                  "masks of a whole-volume run cannot be re-measured here")
+        raise rc.RemeasureRefused("this run measured the whole volume, which re-measuring does not read")
     if in_dir is not None:          # the block's indices are the acquisition's; a member that kept only some planes says which
         spec = spec.with_kept(recorded_plane_kept(Path(in_dir)))
     if spec.handling != "best_focus":
@@ -142,7 +141,9 @@ def _corrected_frames(out_dir: Path, in_dir: Path | None, well: str, fov: str, t
                               f"{timepoint}; which one the run measured is not decidable")
         nuc, fluor = matching[0]
         with ZipMemberReader(zip_path) as members:
-            nir_raw = load_2d_reduced(members.open(nuc), z_spec, phase=False, focus_index=focus, name=nuc.name).image
+            # A label-free run's nuclear channel is its phase channel, which takes its own best plane (as GroupLoader.load).
+            nir_phase = is_phase_token(settings.nuclear_token, settings.phase_token)
+            nir_raw = load_2d_reduced(members.open(nuc), z_spec, phase=nir_phase, focus_index=focus, name=nuc.name).image
             fluor_raws = []
             for i, path in enumerate(fluor):
                 token = settings.fluor_tokens[i] if i < len(settings.fluor_tokens) else ""

@@ -32,12 +32,15 @@ from review.core.dataset_state import DatasetState
 from review.data import effective_mask
 from review.data import image_discovery as D
 from review.features.tracking import _film_load, _remeasure_reads as reads
+from review.features.tracking import z_note_compute
 from review.features.tracking import controller as trc
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking import editor_view
 from review.features.tracking import remeasure_compute as rc
 from review.features.tracking.film_compute import Frame
 from review.domain.z_view import ZView
+from tests.test_zstack_input_probe import _z_record
+from util.acquisition_record import write_record
 from util.schema import parse_schema
 
 H, W, DEPTH = 16, 20, 5
@@ -110,34 +113,72 @@ def test_films_read_the_measured_frame(monkeypatch, tmp_path):
     assert float(dark[0].crop.max()) == 0.0
 
 
-def test_the_header_says_as_measured():
-    note = "As measured · plane 3 of 5"
-    assert hc.frame_chip("02h00m", 4, 12, z_note=note) == f"02h00m · 5 / 12 · {note}"
-    assert hc.frame_chip(None, z_note=note) == f"No frame · {note}"
-    assert hc.frame_chip("02h00m", 4, 12, z_note="") == "02h00m · 5 / 12" == hc.frame_chip("02h00m", 4, 12)
-    assert hc.frame_chip(None) == "No frame"
+def test_the_frame_chip_keeps_its_two_d_text():
+    """The Z note is the chip's tooltip and the inspector's line, never the chip's words (the row's width)."""
+    assert hc.frame_chip("02h00m", 4, 12) == "02h00m · 5 / 12" and hc.frame_chip(None) == "No frame"
+    with pytest.raises(TypeError):
+        hc.frame_chip("02h00m", 4, 12, z_note="As measured")
 
 
 def test_the_note_is_the_viewers_words_and_empty_for_a_two_d_dataset():
     max_run = {"z": {"handling": "max", "planes_total": 11, "plane_indices": list(range(11))}}
-    assert _film_load.measured_z_note(_ctx(max_run), "A01", "1", "0", "GFP") == "As measured · max of 11 planes"
+    assert z_note_compute.measured_z_note(_ctx(max_run), "A01", "1", "0", "GFP") == "As measured · max of 11 planes"
     best = {"z": {"handling": "best_focus", "planes_total": 11},
             "field_quality": {"wells": {"A01": {"fields": [
                 {"fov": "1", "timepoint": "0", "best_focus_plane_index": 3}]}}}}
-    assert _film_load.measured_z_note(_ctx(best), "A01", "1", "0", "GFP") == "As measured · best-focus plane 4 of 11"
-    assert _film_load.measured_z_note(_ctx({}), "A01", "1", "0", "GFP") == ""
+    assert z_note_compute.measured_z_note(_ctx(best), "A01", "1", "0", "GFP") == "As measured · best-focus plane 4 of 11"
+    assert z_note_compute.measured_z_note(_ctx({}), "A01", "1", "0", "GFP") == ""
 
 
-def test_the_editor_header_shows_the_note_through_the_real_editor(qtbot, tmp_path):
+MAX_11 = {"z": {"handling": "max", "planes_total": 11, "plane_indices": list(range(11))}}
+
+
+def test_the_editor_says_the_note_in_the_tooltip_and_the_inspector_and_stays_as_wide(qtbot, tmp_path):
     from tests.test_tracking_editor_tools import TP, Page
 
     page = Page(qtbot, tmp_path)
-    header = page.editor.header()
-    assert header.frame_text() == f"{TP[0]} · 1 / 12"                       # a 2-D dataset: today's text, byte for byte
-    page.ctx.state.dataset.pipeline_info["z"] = {"handling": "max", "planes_total": 11,
-                                                 "plane_indices": list(range(11))}
+    header, inspector = page.editor.header(), page.editor.cell_inspector
+    assert header.frame_text() == f"{TP[0]} · 1 / 12" and header.frame_chip().toolTip() == ""
     page.goto(1)
-    assert header.frame_text() == f"{TP[1]} · 2 / 12 · As measured · max of 11 planes"
+    width_two_d = header.minimumSizeHint()                              # the same frame, so the same digits
+    page.ctx.state.dataset.pipeline_info["z"] = MAX_11["z"]
+    page.goto(2)
+    page.goto(1)
+    note = "As measured · max of 11 planes"
+    assert header.frame_text() == f"{TP[1]} · 2 / 12"                    # the chip's words are the 2-D words
+    assert header.frame_chip().toolTip() == note
+    assert header.minimumSizeHint() == width_two_d                        # the row is as wide as before: a note is not a part
+    assert sum(t == note for t in inspector.texts()) == 1
+
+
+def test_the_film_page_says_the_note_once(qtbot, tmp_path):
+    from tests.test_tracking_viewer import _focus, _open
+
+    ctx, _st, _ds = _open(qtbot, tmp_path)
+    viewer = _focus(qtbot, ctx, "A01", 6, frames=4)
+    before = viewer.note_text()
+    assert "As measured" not in before
+    ctx.state.dataset.pipeline_info["z"] = MAX_11["z"]
+    viewer._update_note()
+    after = viewer.note_text()
+    assert after.count("As measured · max of 11 planes") == 1
+    assert after.replace("As measured · max of 11 planes", "").strip() == before.strip()
+
+
+@pytest.mark.parametrize("surface", ["film", "editor"])
+def test_tracking_asks_for_the_measured_frame_by_name(monkeypatch, tmp_path, surface):
+    from review.data import frame_load
+
+    asked = []
+    monkeypatch.setattr(frame_load, "load_frame_array", lambda *a, **k: asked.append(k.get("z_view", "not passed")))
+    monkeypatch.setattr(trc, "frame_mask", lambda *a, **k: None)
+    monkeypatch.setattr(effective_mask, "load_effective_mask", lambda *a, **k: None)
+    ctx = _ctx(PLANE2_RUN)                                                # the shared view is plane 4; Tracking ignores it
+    if surface == "film":
+        _film_load.load_frames(ctx, {}, "A01", [Frame("1", "0", 0, 1, (7.0, 7.0), 1.0)], "GFP", "Raw", 3)
+    else:
+        editor_view.read_frame(ctx, {}, "A01", "1", "0", "GFP")
+    assert asked == [ZView.MEASURED]
 
 
 # ── re-measure ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -158,7 +199,8 @@ def _stack(scale: int) -> np.ndarray:
     return np.stack([_plane(k, scale) for k in range(DEPTH)])
 
 
-def _make_run(tmp_path: Path, z_block: dict, *, record_focus: int | None = RECORDED_FOCUS):
+def _make_run(tmp_path: Path, z_block: dict, *, record_focus: int | None = RECORDED_FOCUS, phase_token: str = "",
+              kept: list[int] | None = None):
     in_dir, out_dir = tmp_path / "in", tmp_path / "out"
     in_dir.mkdir(), out_dir.mkdir()
     nuclear, fluor = _stack(1), _stack(2)
@@ -176,10 +218,14 @@ def _make_run(tmp_path: Path, z_block: dict, *, record_focus: int | None = RECOR
     path = out_dir / "pipeline_info.json"
     info = json.loads(path.read_text())
     info["z"] = z_block
+    if phase_token:
+        info.setdefault("execution_options", {})["phase_token"] = phase_token
     if record_focus is not None:
         info["field_quality"] = {"wells": {"A01": {"fields": [
             {"fov": "1", "timepoint": "0", "best_focus_plane_index": record_focus}]}}}
     path.write_text(json.dumps(info))
+    if kept is not None:                  # the members hold only these acquisition planes and do not say which
+        write_record(tmp_path, _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=kept))
     return in_dir, out_dir, nuclear, fluor, parse_schema(args.filename_schema)
 
 
@@ -250,3 +296,100 @@ def test_remeasure_refuses_a_best_focus_field_without_a_record(tmp_path):
     labels = np.zeros(SHAPE, np.int32)
     labels[25:35, 25:35] = 1
     assert reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", labels, [1]).refusal == result.refusal
+
+
+# ── a label-free run: the nuclear channel is the phase channel ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("handling", ["max", "mean"])
+def test_remeasure_reads_a_phase_nuclear_channel_as_the_run_did(tmp_path, handling):
+    from pipeline.zstack_load import GroupLoader
+
+    block = _block(handling)
+    in_dir, out_dir, nuclear, fluor, _schema = _make_run(tmp_path, block, phase_token="DAPI")
+    settings, nuc, nir_corr, fluor_tophat = reads._corrected_frames(out_dir, in_dir, "A01", "1", "0")
+    loader = GroupLoader(ZSpec(handling), "DAPI")                       # what the run's group loader read
+    want_nuc = loader.load(io.BytesIO(_tif(nuclear)), "DAPI", segmentation=True).image
+    want_gfp = loader.load(io.BytesIO(_tif(fluor)), "GFP").image
+    projection = _expected(nuclear, ZSpec(handling), None)
+    assert want_nuc.tolist() == _expected(nuclear, ZSpec("plane", plane_index=2), 2).tolist()   # its own best-focus plane
+    assert not np.array_equal(want_nuc, projection)                      # not the projection a non-phase channel gets
+    want_nir, want_tophat = rc.correct_frames(want_nuc, [want_nuc, want_gfp], settings, nuc)
+    assert np.array_equal(nir_corr, want_nir), (float(nir_corr.sum()), float(want_nir.sum()))
+    assert all(np.array_equal(g, w) for g, w in zip(fluor_tophat, want_tophat))
+
+
+# ── a stack the converter cut: page 2 holds acquisition plane 6 ────────────────────────────────────────────────
+
+KEPT = [2, 4, 6, 8, 10]
+
+
+@pytest.mark.parametrize("name", ["plane", "max", "best_focus"])
+def test_remeasure_maps_acquisition_indices_to_the_pages_a_cut_member_holds(tmp_path, name):
+    block, want_pages = {
+        "plane": (_block("plane", plane_index=6, plane_indices=[6]), [2]),
+        "max": (_block("max", range_index=[4, 8], plane_indices=[4, 6, 8]), [1, 2, 3]),
+        "best_focus": (_block("best_focus"), [3]),
+    }[name]
+    in_dir, out_dir, nuclear, fluor, _schema = _make_run(tmp_path, block, record_focus=8, kept=KEPT)
+    got = reads._corrected_frames(out_dir, in_dir, "A01", "1", "0")
+    assert not isinstance(got, rc.RemeasureResult), got.refusal
+    settings, nuc, nir_corr, fluor_tophat = got
+    pick = lambda stack: np.max(stack[want_pages], axis=0).astype(np.float32)           # noqa: E731
+    want_nir, want_tophat = rc.correct_frames(pick(nuclear), [pick(nuclear), pick(fluor)], settings, nuc)
+    assert np.array_equal(nir_corr, want_nir), (name, float(nir_corr.sum()), float(want_nir.sum()))
+    assert all(np.array_equal(g, w) for g, w in zip(fluor_tophat, want_tophat))
+
+
+def test_remeasure_refuses_a_whole_volume_run(tmp_path):
+    in_dir, out_dir, *_ = _make_run(tmp_path, _block("volume"))
+    result = reads._corrected_frames(out_dir, in_dir, "A01", "1", "0")
+    assert isinstance(result, rc.RemeasureResult)
+    assert result.refusal == "this run measured the whole volume, which re-measuring does not read"
+
+
+# ── the note on a cut dataset, a volume run and a stack from before Z handling ─────────────────────────────────
+
+
+def _cut_ctx(tmp_path: Path, block: dict, name: str):
+    tmp_path = tmp_path / name
+    (tmp_path / "out").mkdir(parents=True)
+    write_record(tmp_path, _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT))
+    ctx = _ctx({"z": block})
+    ctx.state.dataset.data_dir = tmp_path / "out"
+    return ctx
+
+
+def test_the_note_reads_a_cut_dataset_against_the_planes_acquired(tmp_path):
+    plane = _cut_ctx(tmp_path, {"handling": "plane", "plane_index": 6, "planes_total": 5, "plane_indices": [6]}, "a")
+    assert z_note_compute.measured_z_note(plane, "A01", "1", "0", "GFP") == "As measured · plane 7 of 11"
+    mx = _cut_ctx(tmp_path, {"handling": "max", "planes_total": 5, "plane_indices": KEPT}, "b")
+    assert z_note_compute.measured_z_note(mx, "A01", "1", "0", "GFP") == "As measured · max of 5 of 11 planes"
+
+
+@pytest.mark.parametrize("block", [{"handling": "volume", "planes_total": 5}, {"handling": "plane", "planes_total": 5}])
+def test_the_note_is_empty_and_logged_once_for_a_block_that_draws_no_frame(block, caplog):
+    z_note_compute._logged.clear()
+    ctx = _ctx({"z": block})
+    with caplog.at_level("WARNING", logger=z_note_compute.log.name):
+        assert z_note_compute.measured_z_note(ctx, "A01", "1", "0", "GFP") == ""
+        assert z_note_compute.measured_z_note(ctx, "A01", "1", "1", "GFP") == ""
+    assert len([r for r in caplog.records if r.name == z_note_compute.log.name]) == 1
+
+
+def test_a_stack_dataset_from_before_z_handling_reads_plane_one_of_n(tmp_path, monkeypatch):
+    from tests.test_zstack_decode_door import _plate
+
+    monkeypatch.setattr(z_note_compute, "_depth_memo", None)
+    ctx = _plate(tmp_path, 5)
+    assert "z" not in ctx.state.dataset.pipeline_info
+    assert z_note_compute.measured_z_note(ctx, "A01", "F001", "0h", "GFP") == "As measured · plane 1 of 5"
+
+
+def test_a_dropped_share_does_not_break_the_note_of_a_dataset_with_no_z_block(monkeypatch):
+    def down(ctx):
+        raise OSError("the share dropped")
+
+    monkeypatch.setattr(z_note_compute, "_depth_memo", None)
+    monkeypatch.setattr(z_note_compute.dataset_dims, "plane_options", down)
+    assert z_note_compute.measured_z_note(_ctx({}), "A01", "1", "0", "GFP") == ""

@@ -233,7 +233,10 @@ class ScanProgress:
     of wells the scan will cover — that is the scan's real scope, which a
     caller can only otherwise guess at.
 
-    ``on_well_done`` fires once per well as that well's diff finishes.
+    ``on_well_done`` fires once per well as that well's diff finishes, and a
+    second time, after every well is scanned, for a well whose report the
+    dataset-wide depth inference changed (members the acquisition record says
+    nothing about, judged against each channel's most common depth).
 
     **Threading.** ``on_wells`` is called on the calling thread;
     ``on_well_done`` is called on whichever pool thread scanned that well, in

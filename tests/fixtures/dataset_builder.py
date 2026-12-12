@@ -109,7 +109,7 @@ def build_dataset(
     up — a ``.DS_Store``, a directory entry, an AppleDouble sidecar — and
     ``stray=True`` adds a file a user dropped in on purpose, whose name parses
     to nothing. ``real_images=True`` writes readable one-plane TIFFs for the inputs, which a test of a *clean* Validate
-    result needs (the default bytes cannot be opened, and Validate says so). Both are opt-in because most callers assert exact member
+    result needs (the default bytes cannot be opened, and Validate says so). All three are opt-in because most callers assert exact member
     counts, but any test of a *filter* wants them: a predicate that partitions
     an archive has to decide which members it is entitled to judge, and a
     corpus of nothing but well-formed TIFs cannot tell a correct answer from

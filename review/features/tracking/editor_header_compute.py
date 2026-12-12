@@ -40,7 +40,8 @@ def frame_words(timepoint: str | None, index: int, count: int) -> str:
 
 
 def frame_chip(timepoint: str | None, index: int = -1, count: int = 0) -> str:
-    """The toolbar's frame chip: :func:`frame_words`, or ``"No frame"`` before one is drawn."""
+    """The toolbar's frame chip: :func:`frame_words`, or ``"No frame"`` before one is drawn. It never carries the Z note
+    (the row is held to a 1440 px screen by its parts): the note is the chip's tooltip and the inspector's frame summary."""
     return frame_words(timepoint, index, count) or "No frame"
 
 

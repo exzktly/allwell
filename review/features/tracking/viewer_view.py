@@ -55,6 +55,7 @@ from review.data.cell_crop import normalise, outline
 from review.features.tracking import _film_load, _viewer_phone, film_compute, link_state_compute
 from review.features.tracking._film_load import Loaded
 from review.features.tracking._page_reads import chosen
+from review.features.tracking.z_note_compute import measured_z_note
 from ui import buttons, theme
 from ui.controls import spec as control
 from ui.controls.build import build_control
@@ -1400,6 +1401,15 @@ class TrackViewer(QWidget):
         """The side a thumbnail's or a card's picture is drawn at: the size its icon is shown."""
         return film_compute.draw_size(np.shape(crop)[0], button.iconSize().width() * button.devicePixelRatioF())
 
+    def _z_note(self) -> str:
+        """Which image of a stack the track's frames are (the run's, ``As measured · max of 11 planes``); empty for a 2-D
+        dataset. Said from the frame on show, or the track's first, for the field the track lives in."""
+        on_show = self._frames[self._pos] if 0 <= self._pos < len(self._frames) else None
+        shown = on_show if on_show is not None else next((f for f in self._frames if f is not None), None)
+        if shown is None or self._well is None or not self._channel_name():
+            return ""
+        return measured_z_note(self.ctx, self._well, shown.fov, shown.timepoint, self._channel_name())
+
     def _update_note(self) -> None:
         lines = []
         if self._frames and not self._missing:
@@ -1410,6 +1420,9 @@ class TrackViewer(QWidget):
         shown = self._loaded.get(self._pos)
         if shown is not None and shown.crop is not None and shown.problem:   # an image whose outline would not decode
             lines.append(shown.problem)
+        z_note = self._z_note()
+        if z_note:                                   # once for the page, not once per film
+            lines.append(z_note)
         gaps = [self._timepoints[i] for i in self._gaps()]
         if gaps:
             joined = ", ".join(gaps)

@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import contextlib
 import io
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -157,6 +157,22 @@ class ZSpec:
             plane_index=getattr(args, "z_plane_index", None),
             range_index=_parse_range(rng) if isinstance(rng, str) else (tuple(rng) if rng is not None else None),
             step_every=1 if step is None else int(step),
+        )
+
+    @classmethod
+    def from_block(cls, block) -> ZSpec | None:
+        """The spec a run was made with, read back from its ``pipeline_info.json`` ``z`` block (the reading twin of
+        :func:`pipeline.zstack_record.z_block_for_run`); ``None`` for a block that records no handling (a dataset from
+        before Z handling existed, or a run that read page 0), which readers treat as page 0.
+        """
+        if not isinstance(block, Mapping) or block.get("handling") is None:
+            return None
+        rng = block.get("range_index")
+        return cls(
+            handling=block["handling"],
+            plane_index=block.get("plane_index"),
+            range_index=(int(rng[0]), int(rng[1])) if rng else None,
+            step_every=int(block.get("step_every") or 1),
         )
 
     def with_kept(self, kept: Sequence[int] | None) -> ZSpec:

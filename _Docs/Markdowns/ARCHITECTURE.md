@@ -18597,7 +18597,18 @@ shows none of them); every cell of each field-frame an edit changed (a removal, 
 `remeasure_compute` / `_remeasure_reads` (the pipeline's own `_quantify_image_group` on the effective label image and the raw
 frames of `in/<WELL>.zip`, with the settings the run recorded) into a `MaskPlan`, memoised per well (`plan_for`) until the edit
 file, the label archive, the raw archive, the sidecar or the cell sets change. A well with no applied edit costs the store's memo
-lookup and writes no column. The re-measurement corrects the raw frames of `in/<WELL>.zip` with `process_microscopy._correct_image_group`
+lookup and writes no column. The raw frames are read as the run read them (`_remeasure_reads._run_z_spec`): the sidecar's `z` block
+becomes the run's `ZSpec` (`ZSpec.from_block`), and every member goes through `pipeline.io.load_2d_reduced` with it (a phase channel
+by its own phase rule, `is_phase_token`), so a max, mean or plane run is re-measured on the frame it measured; under `best_focus`
+the plane is the one the run recorded for the field and timepoint (`field_quality_record.focus_planes`) and is never chosen again, a
+field with none is refused (`no best-focus plane is recorded for field …`), a well in the block's `page0_wells` reads page 0 as its
+numbers did, and a whole-volume run is refused. Tracking's own images follow the same rule: `_film_load.load_frames` and
+`editor_view.read_frame` pass `ZView.MEASURED` explicitly (`z_note_compute.TRACKING_Z_VIEW`; no Tracking surface follows the shared Z view),
+and `z_note_compute.measured_z_note` (`chip_text` for `MEASURED`, given the acquisition record's numbering of a cut dataset and the
+depth of a stack from before Z handling, and empty, logged once, for a block the other viewers draw no chip for) is the tooltip of the
+editor's frame chip, one line of the inspector's frame summary (`SummaryState.z_note`) and, once per page, a line of the film page's note;
+the chip's own words, and so the toolbar's width, are the 2-D words. A phase nuclear channel (a label-free run) reads its own best-focus plane, as
+`GroupLoader.load` does. The re-measurement corrects the raw frames of `in/<WELL>.zip` with `process_microscopy._correct_image_group`
 and measures with `_quantify_image_group`, with the arguments recorded in `pipeline_info.json::execution_options`; it refuses, with a
 named reason and never a guess, when the sidecar or its `execution_options` is missing or lacks a required key, when the run was a
 nanowell run, when it used a flat-field `basic` or `empty_well` model or an `empty_well` background (the blank-well models are not

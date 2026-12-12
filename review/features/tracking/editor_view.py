@@ -60,6 +60,7 @@ from PySide6.QtWidgets import (
 from core.worker_bridge import run_off_thread
 from domain.image_identity import normalize_fov
 from review.data import frame_load, track_join
+from review.features.tracking.z_note_compute import TRACKING_Z_VIEW, measured_z_note
 from review.data.cell_crop import normalise
 from review.features.tracking import _viewer_phone, editor_compute, editor_lineage_compute, overlay_compute, strip_compute
 from review.features.tracking import editor_items_view as items
@@ -161,7 +162,8 @@ def read_frame(ctx, cache: dict, well: str, fov: str, timepoint: str, channel: s
     """Read one field-frame: its effective label image and its raw frame in *channel* scaled to 8-bit grey."""
     mask = trc.frame_mask(ctx, well, fov, timepoint, cache=cache)
     grey = None
-    image = (frame_load.load_frame_array(ctx, cache, well, channel.upper(), timepoint, fov, use_tophat=False)
+    image = (frame_load.load_frame_array(ctx, cache, well, channel.upper(), timepoint, fov, use_tophat=False,
+                                         z_view=TRACKING_Z_VIEW)       # §6.4 rule 6: the track is the measured image's
              if channel else None)
     if image is not None:
         image = np.asarray(image, dtype=np.float32)
@@ -866,10 +868,17 @@ class TrackEditor(QDialog):
         self._wanted = index
         self._start_load()
 
+    def _z_note(self) -> str:
+        """Which image of a stack the frame on show is, in the viewers' Z words (empty for a 2-D dataset or no field)."""
+        timepoint = self.current_timepoint()
+        if self.well is None or self.fov is None or timepoint is None:
+            return ""
+        return measured_z_note(self.ctx, self.well, self.fov, timepoint, self._channel)
+
     def _update_scrub(self) -> None:
         count = len(self._timepoints)
         self._frame_bar.set_position(self._pos, count, self.current_timepoint())
-        self._header.set_frame(self.current_timepoint(), self._pos, count)
+        self._header.set_frame(self.current_timepoint(), self._pos, count, self._z_note())
         self._band.set_position(self._pos)
 
     def _start_load(self) -> None:

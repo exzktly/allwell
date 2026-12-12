@@ -1445,6 +1445,66 @@ def test_kept_planes_guard_clears(shape):
     assert not found, f"the guard fired on a legitimate {shape}: {found}"
 
 
+# ── a second walk of a dataset's first image to count its planes ─────────────
+
+FIRST_IMAGE_VIOLATIONS = {
+    "an archive walked by name, pages counted": (
+        "def depth(archive):\n"
+        "    with zipfile.ZipFile(archive) as zf:\n"
+        "        for name in zf.namelist():\n"
+        "            with zf.open(name) as fh:\n"
+        "                return page_count(fh)\n"
+    ),
+    "an archive walked by infolist, qualified call": (
+        "def depth(archive):\n"
+        "    member = next(i for i in zf.infolist() if is_run_input_member(i.filename))\n"
+        "    return zstack.page_count(zf.open(member))\n"
+    ),
+    "a folder globbed, pages counted": (
+        "def depth(folder):\n"
+        "    return page_count(next(Path(folder).rglob('*.tif')))\n"
+    ),
+    "the review repository's refs, counted": (
+        "def depth(repo, well):\n"
+        "    for ref in repo.images_for_well(well, 'gfp')[0].values():\n"
+        "        return ImageRepository.page_count(ref)\n"
+    ),
+    "a walk inside a nested function": (
+        "def outer():\n"
+        "    def depth(zf):\n"
+        "        return imgref_page_count(zf.namelist()[0])\n"
+        "    return depth\n"
+    ),
+}
+FIRST_IMAGE_CLEAN = {
+    "the shared probe": (
+        "def depth(archive):\n"
+        "    return first_member_depth(archive)\n"
+    ),
+    "a page count of a file in hand": (
+        "def depth(path):\n"
+        "    return page_count(path)\n"
+    ),
+    "a listing that counts nothing": (
+        "def names(zf):\n"
+        "    return sorted(zf.namelist())\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(FIRST_IMAGE_VIOLATIONS))
+def test_first_image_walk_guard_catches(shape):
+    from tests.test_zstack_shared_helpers import first_image_walks
+    assert first_image_walks(FIRST_IMAGE_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
+
+
+@pytest.mark.parametrize("shape", sorted(FIRST_IMAGE_CLEAN))
+def test_first_image_walk_guard_clears(shape):
+    from tests.test_zstack_shared_helpers import first_image_walks
+    found = first_image_walks(FIRST_IMAGE_CLEAN[shape], "probe.py")
+    assert not found, f"the guard fired on a legitimate {shape}: {found}"
+
+
 # ── a disabled feature's state slice ─────────────────────────────────────────
 #
 # `AppState.__getattr__` raises for a removable feature's slice when that

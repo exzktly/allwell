@@ -9906,9 +9906,15 @@ answer returns through a queued `Signal` to `_on_z_probe`, which drops it when t
 it was started for, and otherwise stores the `ZProbe` as `self._z_probe` (read by the Z stack card) and appends
 the text `layout_readout(plan, probe)` builds (`z_probe_sentence` after the plan's message; the GUI composes nothing). An answer held for another folder is forgotten when the wanted folder changes, including when the field is cleared or names a pending job's output. The sentence is: `Z stacks: 11 planes, 0.5 µm apart`, or `Z stacks: max projection at import (11
 planes)` when the acquisition record says the stacks were projected at conversion. The probe reads
-`in/acquisition.json` first (`z_planes`, `z_step_um`, `z_import`, each optional), then opens the first image member,
-chosen by `util.image_exts.is_run_input_member` so a `__MACOSX/` sidecar, `.DS_Store` or directory entry never stands
-for the plate, of up to three well archives; an unreadable member is skipped, never counted as one page, and `mixed`
+`in/acquisition.json` first (`z_planes`, `z_step_um`, `z_import`, each optional), then opens the first image member
+of up to three well archives. That member is the one the run's own `planes_total` counts
+(`pipeline.zstack_record.probe_first_member`: the first by sorted name among the members `util.image_exts.is_run_input_member`
+accepts, never the order the archive was written in, so a `__MACOSX/` sidecar, `.DS_Store` or directory entry never stands
+for the plate and an archive written GFP-before-BF reads as BF's depth, as the run does). Every other probe of a plate's
+first image (the Datasets pages' depth, Review's fallback when `pipeline_info` has no `z` block and the dataset has an
+input archive, `first_member_kept`) goes through the same function, and `tests/test_zstack_shared_helpers.py` fails a new
+function that enumerates members and counts pages itself. Its one failure value is depth 1; `FirstMember.unreadable` is
+the flag for the caller that must tell a failure from a flat image, which is this probe: an unreadable member is skipped, never counted as one page, and `mixed`
 is set when the sampled depths disagree (the readout then says the wells differ in depth). A shortfall is stated, not read as flat: archives whose sampled member could not be read give `Z stacks: could not read a sample image`, and an unreadable `acquisition.json` adds that the Z step could not be read. A folder with no well
 archive answers `planes=None` rather than raising. Run-time detection applies the same probe:
 `run_detect.detect_layout` fills `DetectedLayout.z_planes` (left `None` for a plate projected at import), and

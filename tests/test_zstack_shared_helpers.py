@@ -10,6 +10,7 @@ Later H9 rows add their helpers' tests to this file.
 from __future__ import annotations
 
 import ast
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -399,3 +400,217 @@ def test_the_nanowell_sentence_prints_no_total_when_the_acquired_depth_is_unknow
     assert nanowell_z_sentence(_ALL_THREE, "GFP", _unknown_record) == head + "max projection (planes 3, 5, 7)."
     cut = nanowell_z_sentence({"handling": "plane", "plane_index": 4, "planes_total": 5}, "GFP", _record(CUT))
     assert cut == head + "plane 5 of 11."
+
+
+# ── H9c: one first-image depth ─────────────────────────────────────────────────────────────────────────────────────
+# Every probe of a dataset's or well's first image member goes through ``pipeline.zstack_record.probe_first_member`` /
+# ``first_member_depth``: the first image of the archive by sorted name, and one failure value (1; ``unreadable`` for the
+# caller that must tell a failure from a flat image). Tracker §10.18 A5.
+GFP_FIRST_WRITTEN = "Exp1_GFP_A01_F001_0h.tif"          # 5 pages, kept planes [2, 4, 6, 8, 10]; written first
+BF_SORTS_FIRST = "Exp1_BF_A01_F001_0h.tif"              # 1 page; written second, and first by name
+
+
+def _tif(pages: int, plane_indices=None) -> bytes:
+    import io
+
+    import numpy as np
+
+    from pipeline.zstack import write_stack
+
+    buf = io.BytesIO()
+    stack = np.arange(pages * 16, dtype=np.uint16).reshape(pages, 4, 4)
+    if pages == 1:
+        import tifffile
+        tifffile.imwrite(buf, stack[0])
+    else:
+        write_stack(buf, stack, z_step_um=None, plane_indices=plane_indices)
+    return buf.getvalue()
+
+
+def _gfp_then_bf_plate(root: Path) -> Path:
+    """One well archive that stores the 5-page GFP image *before* the 1-page BF image, beside junk members the run does not
+    read. The run's ``plate_depth`` says 1 (``BF`` sorts first); a probe taking the archive's own order says 5."""
+    (root / "in").mkdir(parents=True)
+    with zipfile.ZipFile(root / "in" / "A01.zip", "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("__MACOSX/._" + GFP_FIRST_WRITTEN, b"junk")
+        zf.writestr(".DS_Store", b"junk")
+        zf.writestr(GFP_FIRST_WRITTEN, _tif(5, [2, 4, 6, 8, 10]))
+        zf.writestr(BF_SORTS_FIRST, _tif(1))
+    return root / "in" / "A01.zip"
+
+
+def test_the_first_image_is_the_first_by_name_not_the_first_written(tmp_path):
+    from pipeline.zstack_record import FirstMember, probe_first_member
+
+    archive = _gfp_then_bf_plate(tmp_path)
+    assert probe_first_member(archive) == FirstMember(BF_SORTS_FIRST, 1, False)
+
+
+@pytest.mark.parametrize("where", ["a folder", "a nested folder"])
+def test_a_folder_of_loose_images_is_probed_by_name_too(tmp_path, where):
+    from pipeline.zstack_record import FirstMember, probe_first_member
+
+    folder = tmp_path / "in" if where == "a folder" else tmp_path / "in" / "A01"
+    folder.mkdir(parents=True)
+    (folder / GFP_FIRST_WRITTEN).write_bytes(_tif(5))
+    (folder / BF_SORTS_FIRST).write_bytes(_tif(1))
+    (folder / ("._" + BF_SORTS_FIRST)).write_bytes(b"junk")
+    assert probe_first_member(tmp_path / "in") == FirstMember(BF_SORTS_FIRST, 1, False)
+    (folder / BF_SORTS_FIRST).unlink()
+    assert probe_first_member(tmp_path / "in") == FirstMember(GFP_FIRST_WRITTEN, 5, False)
+
+
+def test_every_probe_of_the_first_image_names_the_same_member(tmp_path):
+    """The run's block, Analyze's input probe, the Datasets pages and Review's fallback read one archive and say one depth."""
+    from datasets.core.dataset_paths import DatasetPaths, dataset_depth
+    from pipeline.zstack_record import first_member_depth, plate_depth
+    from review.core.dataset_state import DatasetState
+    from review.data import dataset_dims
+    from services.input_resolution_service import probe_z_stacks
+
+    archive = _gfp_then_bf_plate(tmp_path)
+    assert first_member_depth(archive) == 1
+    assert plate_depth([("A01", archive)]) == 1
+    assert dataset_depth(DatasetPaths(tmp_path, tmp_path / "in", tmp_path / "out")) == (1, True)
+    probe = probe_z_stacks(tmp_path)
+    assert (probe.planes, probe.sampled) == (1, 1)                       # the old walk said (5, 1)
+    ds = DatasetState()
+    ds.in_dir, ds.well_paths = tmp_path / "in", {"A01": tmp_path / "out" / "A01_out.zip"}
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=ds))
+    assert dataset_dims._first_image_depth(ctx) == 1
+
+
+def test_review_counts_the_first_image_of_a_dataset_with_no_input_archive_through_its_repository(tmp_path, monkeypatch):
+    """Output-only and loose layouts have no run to agree with: the first image the repository offers is counted, as before."""
+    from review.core.dataset_state import DatasetState
+    from review.data import dataset_dims
+    from review.data.image_repository import ImageRepository
+
+    ds = DatasetState()
+    ds.well_paths = {"A01": tmp_path / "A01_out.zip"}
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=ds))
+    monkeypatch.setattr(dataset_dims, "channel_options", lambda _ctx: ["GFP"])
+    fluor = {("F001", "0h"): object()}
+    monkeypatch.setattr(ImageRepository, "images_for_well", lambda self, well, chan: (fluor, {}, {}, {}))
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda ref: 7))
+    assert dataset_dims._first_image_depth(ctx) == 7
+    monkeypatch.setattr(ImageRepository, "images_for_well", lambda self, well, chan: ({}, {}, {}, {}))
+    assert dataset_dims._first_image_depth(ctx) == 1
+
+
+def test_the_first_images_recorded_planes_are_those_of_the_same_member(tmp_path):
+    """``first_member_kept`` walks the archive by the same rule: BF (which records none) is first, not GFP's ``[2..10]``."""
+    from pipeline.zstack_record import first_member_kept
+
+    archive = _gfp_then_bf_plate(tmp_path)
+    assert first_member_kept(archive) is None
+    with zipfile.ZipFile(archive, "a") as zf:
+        zf.writestr("Exp1_AF_A01_F001_0h.tif", _tif(5, [2, 4, 6, 8, 10]))       # sorts before BF
+    assert first_member_kept(archive) == (2, 4, 6, 8, 10)
+
+
+# The failure value is told apart where a caller must (Analyze's input probe) and is one value everywhere else.
+def _unreadable_archive(root: Path) -> Path:
+    (root / "in").mkdir(parents=True)
+    (root / "in" / "A01.zip").write_bytes(b"not a zip at all")
+    return root / "in" / "A01.zip"
+
+
+def _png_first_archive(root: Path) -> Path:
+    (root / "in").mkdir(parents=True)
+    with zipfile.ZipFile(root / "in" / "A01.zip", "w") as zf:
+        zf.writestr("Exp1_AA_A01_F001_0h.png", b"\x89PNG\r\n\x1a\n")
+        zf.writestr("Exp1_GFP_A01_F001_0h.tif", _tif(5))
+    return root / "in" / "A01.zip"
+
+
+def _junk_only_archive(root: Path) -> Path:
+    (root / "in").mkdir(parents=True)
+    with zipfile.ZipFile(root / "in" / "A01.zip", "w") as zf:
+        zf.writestr("__MACOSX/._Exp1_GFP_A01_F001_0h.tif", b"junk")
+        zf.writestr(".DS_Store", b"junk")
+    return root / "in" / "A01.zip"
+
+
+@pytest.mark.parametrize("build, member, depth, unreadable, analyze", [
+    (_unreadable_archive, None, 1, True, 0),                                  # an unreadable archive is not a flat plate
+    (_junk_only_archive, None, 1, False, None),                               # no image: no depth to report
+    (_png_first_archive, "Exp1_AA_A01_F001_0h.png", 1, False, None),          # the first image holds no stack
+    (_gfp_then_bf_plate, BF_SORTS_FIRST, 1, False, 1),
+])
+def test_the_failure_value_is_one_and_the_callers_that_must_tell_a_failure_ask_for_it(
+        tmp_path, build, member, depth, unreadable, analyze):
+    from pipeline.zstack_record import first_member_depth, probe_first_member
+    from services.input_resolution_service import _archive_depth
+
+    archive = build(tmp_path)
+    probed = probe_first_member(archive)
+    assert (probed.name, probed.depth, probed.unreadable) == (member, depth, unreadable)
+    assert first_member_depth(archive) == depth
+    assert _archive_depth(archive) == analyze
+
+
+# ── the guard ────────────────────────────────────────────────────────────────────────────────────────────────────────
+#: A function that enumerates a container's members and counts pages is walking images to find a depth: that walk is
+#: ``pipeline.zstack_record.probe_first_member`` for "the first image", and nothing else may spell it again.
+_ENUMERATES = frozenset({"namelist", "infolist", "rglob", "iterdir", "glob", "is_run_input_member", "images_for_well"})
+_COUNTS_PAGES = frozenset({"page_count", "imgref_page_count"})
+
+#: Each function (``file::function``) that does both and is not a second answer to "how deep is the first image", with the
+#: reason. A new entry needs a reason as good as these; the liveness test fails on an entry that no longer matches.
+FIRST_IMAGE_WALK_EXEMPT = {
+    "datasets/validate/validate_compute.py::_member_depths": (
+        "counts every stack member of a container (not the first image) under Validate's probe budget, to judge each image "
+        "against the record's depth"),
+    "review/data/dataset_dims.py::_first_image_depth": (
+        "the fallback of the probe itself: a dataset with no input archive has no run to agree with, so the first image "
+        "Review's repository offers for the first well is counted"),
+}
+
+
+def first_image_walks(source, path: str) -> list[str]:
+    """``file::function`` for every function in *source* that both enumerates members and counts pages (the innermost
+    function holding both calls)."""
+    tree = source if isinstance(source, ast.Module) else ast.parse(source, path)
+    out: list[str] = []
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+    def names(scope: ast.AST) -> set[str]:
+        found: set[str] = set()
+        stack = list(ast.iter_child_nodes(scope))
+        while stack:
+            n = stack.pop()
+            if isinstance(n, ast.Attribute):
+                found.add(n.attr)
+            elif isinstance(n, ast.Name):
+                found.add(n.id)
+            if not isinstance(n, functions):
+                stack.extend(ast.iter_child_nodes(n))
+        return found
+
+    for node in ast.walk(tree):
+        if isinstance(node, functions):
+            seen = names(node)
+            if seen & _ENUMERATES and seen & _COUNTS_PAGES:
+                out.append(f"{path}::{node.name}")
+    return out
+
+
+def test_no_module_walks_a_datasets_images_to_count_the_first_ones_planes_but_the_shared_probe():
+    found: set[str] = set()
+    for path in python_sources():
+        if rel(path) == "pipeline/zstack_record.py":
+            continue
+        found.update(first_image_walks(parse_source(path), rel(path)))
+    new = sorted(found - FIRST_IMAGE_WALK_EXEMPT.keys())
+    assert not new, ("these functions enumerate members and count pages: use "
+                     "pipeline.zstack_record.probe_first_member / first_member_depth, or (for a different question) "
+                     "add a reasoned entry to FIRST_IMAGE_WALK_EXEMPT:\n" + "\n".join(new))
+
+
+def test_every_exemption_of_the_first_image_walk_still_describes_one():
+    found: set[str] = set()
+    for path in python_sources():
+        found.update(first_image_walks(parse_source(path), rel(path)))
+    stale = sorted(set(FIRST_IMAGE_WALK_EXEMPT) - found)
+    assert not stale, f"exemptions that no longer match a walk (delete them): {stale}"

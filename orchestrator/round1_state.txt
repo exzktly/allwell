@@ -78,3 +78,5 @@ P15 ACCEPTED round 3 (zstack/p15-round2 f96d2a65b) — merge after P7 test run; 
 [19:21 UTC] N9 built 1fac9f9e6 -> review a1316a6bb0b85dd9d; Q86 recorded (rings keep styles). Opus at cap: H9h, H9a, N9 reviews. Sonnet: H9b.
 [19:21 UTC] H9b built 68310dea8 -> QUEUED for Opus review (cap). Note: H9a and H9b both create tests/test_zstack_shared_helpers.py (merge conflict expected).
 [19:30 UTC 12-12] R10 done (10c853bf7). H9h REJECT r1 -> Sonnet fix a900c4910fa3d3fd5 (scratchpad/h9h_fix.md). Opus: H9a add7a55be2dc2731e, N9 a1316a6bb0b85dd9d, H9b a0f94dc6adc51c941. Transcripts pushed 7c333761f.
+[19:34 UTC] All 4 reviews rejected r1: H9h->Sonnet a900c4910fa3d3fd5, N9->afdd50ae3d090826e, H9a->aa0bfd0701668827b, H9b->a351b7fe3c151fa7a (fix lists in scratchpad). New impl: E2 a11bb5873b239b25b, T4 a26865ab447058492, T6 a68b2f06443582c41. Q87, Q88 recorded (025adccc0). 0 Opus running.
+RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start no new Sonnet until fewer than 4 run. Opus cap stays 3.

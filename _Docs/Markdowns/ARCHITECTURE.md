@@ -2124,6 +2124,10 @@ allwell/
 │   │                              provenance.jsonl beside pipeline_info.json:
 │   │                              the event roster, the writer, the tolerant
 │   │                              reader (§5.7)
+│   ├── z_words.py              ← the words of a plane count, a plane list and a stride, written
+│   │                              once: `ordinal` (2nd), `planes_phrase` (11 Z-planes, 3 to 5
+│   │                              Z-planes), `plane_list` / `planes_range` (planes 3 to 9),
+│   │                              `lower_first`; numbers in, text out, standard library only
 │   ├── zip_append.py           ← AppendRun: append to an existing well archive in
 │   │                              place under a journal, and recover(): undo what a
 │   │                              crash left (Concatenate, the Analyze runner, Review)
@@ -12423,6 +12427,20 @@ see a projection, because `OMITTED_AT` leaves `max_projection` out of the marker
 projected still resumes, so a projected folder reads `None` there exactly as a flat one does, and the record
 (`dataset_z`) is the reader that tells them apart. The `publish_record` log line ends "Z: 11 planes kept" or "Z: max projection of 11 planes"
 for a stacked plate.
+
+**The Z words are written once.** A handling is named by `pipeline.zstack_record.HANDLING_WORDS`, which holds every `--z_handling` value
+(`Max projection`, `Mean projection`, `Best-focus plane`, `One plane`, `Whole volume (3-D)`); `handling_words` reads it and
+`handling_phrase` lower-cases the first letter to continue a sentence. The Analyze card's options and folded summary, the Image Table's
+Plane choices, the Home receipt's and Pipeline info's *Measured on* rows, the re-run warning, Subset's refusal on analysed results,
+Merge Plates' and Concatenate's sentences and the chip's *measured on …* tail all derive from it, so a handling is named alike
+everywhere (the Z bar's own *Show* choices are the one exception, owned with the bar). The words of a count, a plane list and a stride are
+`util/z_words.py`: `planes_phrase` is the one `N Z-planes` (the converters' readouts and run logs, Validate, Import loose, Merge Plates,
+the run report), `ordinal` the one `2nd`, `plane_list` / `planes_range` the one `planes 3 to 9` (through `pipeline.zstack.plane_words`
+for indices), and `datasets.core.dataset_paths.page0_wells_clause` and `review.domain.z_view.page0_clause` the one clause for the wells an
+earlier version measured at page 0. The notes for a dataset whose timepoints keep different planes are a pair beside each other in
+`pipeline/zstack_record.py` (`PLANES_DIFFER`, the refusal, and `planes_differ_note`, the card's note). `tests/test_zstack_shared_helpers.py`
+holds a guard (an AST scan of every source file) that fails on a hand-written ordinal table, a literal `Z-plane(s)`, a count built by hand
+in front of `Z-plane`, a `Z-plane` / `Z-planes` chosen by a condition, or a handling's label as a whole string outside those homes.
 
 **The OME-TIFF and ND2 acquisition records** (`pipeline/converter_record.py`).
 Both exploders remove any `in/acquisition.json` before writing their first

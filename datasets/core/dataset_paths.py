@@ -26,13 +26,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pipeline.zstack import plane_number
-from pipeline.zstack_record import first_member_depth
-from util.acquisition_record import dataset_z, planes_phrase, read_record
+from pipeline.zstack_record import first_member_depth, handling_phrase
+from util.acquisition_record import dataset_z, read_record
 from util.aw_safe import swallow
 from util.csv_gz import csv_stem, glob_csvs
 from util.dir_scan import zip_files_in
 from util.image_exts import is_run_input_member
 from util.well_token import canonical_well_label
+from util.z_words import planes_phrase
 from util.zip_append import pending_journals
 from types import SimpleNamespace
 
@@ -616,14 +617,9 @@ def z_measurement_phrase(key: tuple) -> str:
     if kind == "plane":
         return "one plane" if key[1] is None else f"plane {plane_number(int(key[1]))}"
     if kind == "volume":
-        return {"3d": "whole volume (3-D)", "linked": "whole volume (linked planes)"}.get(key[1], "whole volume")
-    return {
-        "none": "one plane per image",
-        "page0": "the first plane of each stack (earlier version)",
-        "max": "max projection",
-        "mean": "mean projection",
-        "best_focus": "best focus",
-    }.get(kind, str(kind).replace("_", " "))
+        return {"3d": handling_phrase("volume"), "linked": "whole volume (linked planes)"}.get(key[1], "whole volume")
+    fixed = {"none": "one plane per image", "page0": "the first plane of each stack (earlier version)"}
+    return fixed.get(kind) or handling_phrase(kind)
 
 
 def z_measurement_description(info: dict, *, planes: str = "") -> str:
@@ -636,17 +632,23 @@ def z_measurement_description(info: dict, *, planes: str = "") -> str:
     suffix = f" of {planes}" if planes else ""
     if key[0] != "page0" or len(key) == 1:
         return z_measurement_phrase(key) + suffix
-    wells = [str(w) for w in info["z"]["page0_wells"]]
-    noun = "1 well" if len(wells) == 1 else f"{len(wells)} wells"
-    named = ", ".join(wells[:PAGE0_WELLS_NAMED])
-    if len(wells) > PAGE0_WELLS_NAMED:
-        named += f" and {len(wells) - PAGE0_WELLS_NAMED} more"
-    return (f"{z_measurement_phrase(key[1:])}{suffix}, with {noun} ({named}) "
-            "still measured on the first plane of each stack")
+    return f"{z_measurement_phrase(key[1:])}{suffix}, {page0_wells_clause(info['z']['page0_wells'])}"
 
 
 #: How many page-0 wells a description names before it says "and N more".
 PAGE0_WELLS_NAMED = 8
+
+
+def page0_wells_clause(wells) -> str:
+    """``with 2 wells (A01, B02) still measured on the first plane of each stack``: how a sentence about an analysed dataset
+    names the wells an earlier version measured at page 0. At most :data:`PAGE0_WELLS_NAMED` are named, then "and N more".
+    The one wording, for :func:`z_measurement_description` and Subset's refusal of a cut on analysed results."""
+    names = [str(w) for w in wells]
+    noun = "1 well" if len(names) == 1 else f"{len(names)} wells"
+    named = ", ".join(names[:PAGE0_WELLS_NAMED])
+    if len(names) > PAGE0_WELLS_NAMED:
+        named += f" and {len(names) - PAGE0_WELLS_NAMED} more"
+    return f"with {noun} ({named}) still measured on the first plane of each stack"
 
 
 #: The ``z`` block's fields that describe one dataset's planes rather than how the plate was measured. The

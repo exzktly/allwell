@@ -73,7 +73,7 @@ def test_volume_methods_and_the_other_phrases_read_in_words():
     assert dp.z_measurement_phrase(dp.z_measurement({"z": _z("volume", volume_method="3d")})) == "whole volume (3-D)"
     assert dp.z_measurement_phrase(dp.z_measurement({"z": _z("volume", volume_method="linked")})) == (
         "whole volume (linked planes)")
-    assert dp.z_measurement_phrase(dp.z_measurement({"z": _z("best_focus")})) == "best focus"
+    assert dp.z_measurement_phrase(dp.z_measurement({"z": _z("best_focus")})) == "best-focus plane"
     message = _refusal({"z": _z("volume", volume_method="3d")}, {"z": _z("volume", volume_method="linked")})
     assert "Dataset 1 on whole volume (3-D), Dataset 2 on whole volume (linked planes)" in message
 
@@ -116,7 +116,7 @@ def test_a_plate_with_some_page_zero_wells_joins_only_the_same_handling_and_left
 
 def test_the_mixed_phrase_names_every_well():
     info = {"z": _z("best_focus", page0=["A01", "B02"])}
-    assert dp.z_measurement_description(info) == ("best focus, with 2 wells (A01, B02) "
+    assert dp.z_measurement_description(info) == ("best-focus plane, with 2 wells (A01, B02) "
                                                   "still measured on the first plane of each stack")
 
 
@@ -168,7 +168,7 @@ def test_validate_states_the_z_record(tmp_path):
 
 def test_validate_names_the_planes_by_number_and_the_handling(tmp_path):
     found = _validated(tmp_path, z=_z("best_focus", indices=[2, 4, 6, 8], total=11))
-    assert [f.message for f in found] == ["Z: measured on best focus of planes 3, 5, 7, 9."]
+    assert [f.message for f in found] == ["Z: measured on best-focus plane of planes 3, 5, 7, 9."]
 
 
 def test_validate_says_nothing_about_a_plate_with_no_z_record(tmp_path):

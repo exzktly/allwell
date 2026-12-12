@@ -70,6 +70,7 @@ from pipeline.explode_common import (
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels
 from util.zip_write import atomic_zip
+from util.z_words import planes_phrase
 
 #: Where the well label of each scene comes from. ``"file"`` reads the names
 #: the CZI's own metadata gives its scenes; ``"grid"`` ignores them and lays the
@@ -425,7 +426,7 @@ class _Gaps:
                  else f"planes {_plane_numbers(held)} of {of}")
         self.notes.setdefault(well, []).append(f"{where}: {which}")
         self.z_short[well] = self.z_short.get(well, 0) + 1
-        what = (f"{depth} Z-planes" if expected is None else f"the {len(expected)} planes kept (of {depth})")
+        what = (planes_phrase(depth) if expected is None else f"the {len(expected)} planes kept (of {depth})")
         return f"  {well}: {where} holds {len(held)} of {what} — kept as is"
 
 

@@ -5,7 +5,7 @@ tuple of acquisition indices, or ``None``), ``kept_differs`` (some timepoint is 
 dataset) and ``kept_depth`` (the depth the files hold); every reader of the key goes through them, and no module
 outside ``util/acquisition_record.py`` indexes the raw key of a ``dataset_z`` result (the guard below).
 
-Later H9 rows add their helpers' tests to this file, one section per row (H9b's follows H9a's).
+Later H9 rows add their helpers' tests to this file, one section per row (H9b's follows H9a's, H9f's follows H9b's).
 """
 from __future__ import annotations
 
@@ -679,3 +679,335 @@ def test_the_header_guard_sees_each_spelling():
     )
     got = [(scope, what) for scope, _line, what in _header_reads(ast.parse(src))]
     assert got == [("a", "imagelength"), ("a", "pages[0]"), ("b", "imagewidth"), ("c", "pages .shape"), ("c", "pages[0]")]
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# H9f: one set of Z words (audit A12 to A17 and A24)
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+from util.z_words import depth_range, lower_first, ordinal, plane_list, planes_phrase, planes_range  # noqa: E402
+
+
+@pytest.mark.parametrize("n, expected", [
+    (1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (10, "10th"), (11, "11th"), (12, "12th"), (13, "13th"), (14, "14th"),
+    (20, "20th"), (21, "21st"), (22, "22nd"), (23, "23rd"), (101, "101st"), (111, "111th"), (112, "112th"), (113, "113th"),
+])
+def test_ordinal_takes_th_in_the_teens_and_only_there(n, expected):
+    assert ordinal(n) == expected
+
+
+@pytest.mark.parametrize("count, shallowest, expected", [
+    (11, None, "11 Z-planes"), (1, None, "1 Z-plane"), (5, 5, "5 Z-planes"), (5, 3, "3 to 5 Z-planes"),
+    (5, 0, "5 Z-planes"),
+])
+def test_planes_phrase_is_the_one_count(count, shallowest, expected):
+    assert planes_phrase(count, shallowest) == expected
+
+
+def test_depth_range_and_planes_range_and_lower_first():
+    assert depth_range(5, 3) == "3 to 5" and depth_range(5) == "5" and depth_range(5, 5) == "5"
+    assert planes_range(3, 9) == "planes 3 to 9"
+    assert lower_first("Whole volume (3-D)") == "whole volume (3-D)"          # only the first letter moves
+    assert lower_first("") == ""
+
+
+@pytest.mark.parametrize("numbers, expected", [
+    ([4], "plane 4"), ([3, 4], "planes 3 to 4"), ([3, 4, 5], "planes 3 to 5"), ([3, 5, 7], "planes 3, 5, 7"),
+    ([7, 3, 5], "planes 3, 5, 7"),                       # the words do not depend on the order given
+])
+def test_plane_list_words_a_run_as_a_range_and_the_rest_as_a_list(numbers, expected):
+    assert plane_list(numbers) == expected
+
+
+def test_plane_words_numbers_indices_and_agrees_with_plane_list():
+    from pipeline.zstack import plane_words
+
+    assert plane_words([3]) == "plane 4" and plane_words([2, 3, 4]) == "planes 3 to 5"
+    assert plane_words([2, 4, 6]) == "planes 3, 5, 7"
+
+
+# -- A12: every handling has one name, and every surface that names one reads it --------------------------------------
+def test_every_handling_the_cli_takes_has_words():
+    from pipeline.zstack import EVERY_PLANE, REDUCTIONS
+    from pipeline.zstack_record import HANDLING_WORDS, handling_phrase, handling_words
+
+    assert set(HANDLING_WORDS) == set(REDUCTIONS) | set(EVERY_PLANE)
+    assert HANDLING_WORDS == {"max": "Max projection", "mean": "Mean projection", "best_focus": "Best-focus plane",
+                              "plane": "One plane", "volume": "Whole volume (3-D)"}
+    assert handling_words("volume") == "Whole volume (3-D)" and handling_phrase("volume") == "whole volume (3-D)"
+    assert handling_phrase("best_focus") == "best-focus plane"
+
+
+def test_the_analyze_card_offers_the_runs_own_words():
+    from analyze import z_stack_controls as zc
+
+    assert zc.HANDLINGS == (("max", "Max projection"), ("mean", "Mean projection"), ("best_focus", "Best-focus plane"),
+                            ("plane", "One plane"))
+    offered = [(o.value, o.label) for o in zc.MEASURE_ON.options if o.value is not None and not o.separator
+               and not getattr(o, "heading", False)]
+    assert offered == list(zc.HANDLINGS)
+
+
+@pytest.fixture
+def _renamed(monkeypatch):
+    """Every handling's name changed to one that no literal in the tree spells, so a surface that kept its own copy shows."""
+    from pipeline import zstack_record
+
+    words = {"max": "Brightest", "mean": "Average", "best_focus": "Sharpest", "plane": "Single", "volume": "Solid"}
+    monkeypatch.setattr(zstack_record, "HANDLING_WORDS", words)
+    return words
+
+
+def test_the_sentences_of_a_run_follow_the_one_table(_renamed):
+    from pipeline.zstack_record import handling_phrase, setting_words, z_setting
+
+    assert handling_phrase("best_focus") == "sharpest"
+    assert setting_words(z_setting(opts={"z_handling": "max"})) == "Brightest"
+    assert setting_words(z_setting(opts={"z_handling": "volume"})) == "Solid"
+
+
+def test_the_dataset_tools_and_the_chip_follow_the_one_table(_renamed):
+    from datasets.core import dataset_paths as dp
+    from datasets.subset.subset_compute import analysed_plane_refusal
+    from review.domain.z_view import ZView, chip_text, rest_handling_words
+
+    block = {"handling": "best_focus", "planes_total": 11, "plane_indices": [2, 4, 6, 8], "range_index": [2, 8],
+             "step_every": 2, "page0_wells": []}
+    assert dp.z_measurement_phrase(("best_focus",)) == "sharpest" and dp.z_measurement_phrase(("max",)) == "brightest"
+    assert dp.z_measurement_phrase(("volume", "3d")) == "solid"
+    assert "the sharpest of planes 3 to 9, every 2nd" in analysed_plane_refusal({"z": block})
+    assert "a brightest of planes 3 to 9" in analysed_plane_refusal({"z": {**block, "handling": "max"}})
+    assert rest_handling_words({**block, "handling": "max"}) == "brightest of planes 3 to 9, every 2nd plane"
+    record = {"best_focus_plane_index": 3}
+    assert chip_text(ZView("max"), z_block=block, field_record=record) == "Max of 11 planes · measured on sharpest 4"
+    assert chip_text(ZView("plane", 5), z_block=block, field_record=record) == (
+        "Plane 6 of 11 · not measured (measured on sharpest 4)")
+    assert chip_text(ZView("max"), z_block={**block, "handling": "mean"}, field_record=None) == (
+        "Max of 11 planes · measured on average")
+
+
+def test_the_image_table_offers_the_runs_words_for_a_projection(_renamed, monkeypatch):
+    from review.data import dataset_dims
+    from review.features.image_browser.image_table import builder_view
+
+    monkeypatch.setattr(dataset_dims, "plane_options", lambda ctx: [])       # the planes below the projections: none
+    assert [label for label, _token in builder_view._plane_choices(object())] == ["As measured", "Brightest", "Average"]
+
+
+def test_the_wording_of_a_volume_run_has_no_second_literal(tmp_path):
+    from review.domain.z_view import pipeline_info_z_rows
+
+    rows = dict(pipeline_info_z_rows({"handling": "volume", "planes_total": 11, "page0_wells": []}, None))
+    assert rows["Measured on"] == "Whole volume (3-D)"
+    from review.domain.z_view import rest_handling_words
+
+    assert rest_handling_words({"handling": "volume"}) == "whole volume (3-D)"      # `.lower()` made it "(3-d)"
+
+
+# -- A13/A17: the receipt's words come from the same table and the same ordinal ----------------------------------------
+@pytest.mark.parametrize("block, expected", [
+    ({"handling": "volume", "planes_total": 11}, "Whole volume (3-D)"),
+    ({"handling": "max", "planes_total": 11, "range_index": [2, 8], "step_every": 2},
+     "Max projection · planes 3 to 9, every 2nd"),
+    ({"handling": "mean", "planes_total": 30, "step_every": 22}, "Mean projection · every 22nd plane"),
+    ({"handling": None, "planes_total": 11}, "Plane 1 (earlier version)"),
+])
+def test_the_home_receipt_words_a_run_from_the_shared_helpers(block, expected):
+    from review.features.home.collect import _measured_on_row
+
+    assert _measured_on_row({"z": block}, {})["value"] == expected
+
+
+# -- A14: the page-0 clause is worded once -----------------------------------------------------------------------------
+def test_the_page0_clause_is_one_wording_for_every_surface():
+    from review.domain.z_view import mixed_clause, nanowell_z_sentence, page0_clause, tiles_note
+
+    assert page0_clause(1) == "1 well on plane 1 (earlier version)"
+    assert page0_clause(12) == "12 wells on plane 1 (earlier version)"
+    block = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11)), "page0_wells": ["A01", "B02"]}
+    assert tiles_note(block).endswith("; 2 wells on plane 1 (earlier version).")
+    assert nanowell_z_sentence(block, "").endswith("; 2 wells on plane 1 (earlier version).")
+    assert mixed_clause(block, ["A01", "B02", "C03"]) == "2 wells on plane 1 (earlier version)"
+    one = {**block, "page0_wells": ["A01"]}
+    assert tiles_note(one).endswith("; 1 well on plane 1 (earlier version).")
+    assert mixed_clause(one, ["A01", "C03"]) == "1 well on plane 1 (earlier version)"
+
+
+def test_the_named_page0_wells_are_one_clause_for_subset_and_the_dataset_tools():
+    from datasets.core.dataset_paths import PAGE0_WELLS_NAMED, page0_wells_clause, z_measurement_description
+    from datasets.subset.subset_compute import analysed_plane_refusal
+
+    wells = [f"A{n:02d}" for n in range(1, 11)]
+    clause = page0_wells_clause(wells)
+    assert PAGE0_WELLS_NAMED == 8
+    assert clause == ("with 10 wells (A01, A02, A03, A04, A05, A06, A07, A08 and 2 more) "
+                      "still measured on the first plane of each stack")
+    assert page0_wells_clause(["B02"]) == "with 1 well (B02) still measured on the first plane of each stack"
+    block = {"handling": "max", "planes_total": 11, "range_index": [0, 10], "page0_wells": wells}
+    assert z_measurement_description({"z": block}).endswith(f", {clause}")
+    assert f", {clause}. Planes cannot be removed" in analysed_plane_refusal({"z": block})
+
+
+def test_every_surface_of_the_page0_clause_calls_the_one_function(monkeypatch):
+    from review.domain import z_view
+
+    monkeypatch.setattr(z_view, "page0_clause", lambda n: f"<{n} old>")
+    block = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11)), "page0_wells": ["A01", "B02"]}
+    assert z_view.tiles_note(block).endswith("; <2 old>.")
+    assert z_view.nanowell_z_sentence(block, "").endswith("; <2 old>.")
+    assert z_view.mixed_clause(block, ["A01", "B02", "C03"]) == "<2 old>"
+
+
+def test_every_surface_of_the_named_page0_wells_calls_the_one_function(monkeypatch):
+    from datasets.core import dataset_paths
+    from datasets.subset.subset_compute import analysed_plane_refusal
+
+    monkeypatch.setattr(dataset_paths, "PAGE0_WELLS_NAMED", 2)
+    wells = ["A01", "A02", "A03", "A04"]
+    block = {"handling": "max", "planes_total": 11, "range_index": [0, 10], "page0_wells": wells}
+    assert "with 4 wells (A01, A02 and 2 more) still measured" in dataset_paths.z_measurement_description({"z": block})
+    assert "with 4 wells (A01, A02 and 2 more) still measured" in analysed_plane_refusal({"z": block})
+
+
+# -- A16: one count, in every converter's log ------------------------------------------------------------------------
+def test_a_depth_in_a_converter_log_is_a_count_and_not_a_literal_s():
+    from pipeline.czi_read import CziLayout, z_description
+
+    layout = CziLayout(size_z=11)
+    assert z_description(layout, "kept") == ", 11 Z-planes, kept"
+    assert z_description(layout, "max_projection") == ", 11 Z-planes max-projected"
+
+
+def test_a_converters_depth_clause_is_the_shared_phrase():
+    from pipeline.ome_explode import _z_note
+
+    assert _z_note(11, 11, True) == ", 11 Z-planes kept"
+    assert _z_note(3, 5, False) == ", 3 to 5 Z-planes max-projected (positions differ in depth; each is read for its own)"
+
+
+def test_validate_and_the_import_readouts_count_depth_the_same_way():
+    from datasets.ome_import.ome_import_compute import z_planes_phrase
+
+    class Layout:
+        def __init__(self, depths):
+            self._d = depths
+
+        def z_depths(self):
+            return self._d
+
+    assert z_planes_phrase(Layout((5, 5))) == "5 Z-planes" and z_planes_phrase(Layout((3, 5))) == "3 to 5 Z-planes"
+    assert z_planes_phrase(Layout((1, 1))) == ""
+
+
+# -- A24: the card's note and the pipeline's refusal for timepoints that keep different planes live together -----------
+def test_the_two_sentences_for_timepoints_that_keep_different_planes_are_the_one_pair():
+    from pipeline.zstack_record import PLANES_DIFFER, planes_differ_note
+
+    assert planes_differ_note(11) == ("The timepoints of this dataset keep different planes of the 11 that were acquired, "
+                                      "so plane numbers cannot be used.")
+    assert planes_differ_note(None) == ("The timepoints of this dataset keep different planes of those that were acquired, "
+                                        "so plane numbers cannot be used.")
+    assert PLANES_DIFFER.startswith("The timepoints of this dataset keep different planes, so a plane number")
+
+
+# -- the guard: the Z words are written in one place ------------------------------------------------------------------
+#: The module that words a handling, and the places that carry one of its labels as a literal anyway, each with why.
+HANDLING_LABELS = frozenset({"Max projection", "Mean projection", "Best-focus plane", "One plane", "Whole volume (3-D)"})
+WORDS_HOME = {"pipeline/zstack_record.py", "util/z_words.py"}
+WORD_EXEMPT: dict[str, str] = {
+    "pipeline/run_report.py::page0_sentence": (
+        "A per-well run-log marker. Its template, 'Z-planes' written out, is a roster entry of "
+        "tests/test_every_well_marker_reaches_the_plate.py and the pattern services/pipeline_runner.py reads the run plate's row "
+        "from, both of which read the template from this source line; the depth there is always above 1, so it never needs "
+        "the singular."
+    ),
+    "review/core/z_bar_view.py::<module>": (
+        "The Z bar's Show choices ('As measured', 'One plane', 'Max projection', 'Mean projection') are the bar's own "
+        "controls, which tracker row H9d owns and rewrites with the bar's sync; they are not a run's handling words."
+    ),
+}
+
+
+def _scoped_nodes(tree: ast.AST):
+    """``(scope, node)`` for every node, *scope* being the dotted name of its enclosing function or class (``<module>``)."""
+    stack: list[tuple[str, ast.AST]] = [("<module>", tree)]
+    while stack:
+        scope, node = stack.pop()
+        for child in ast.iter_child_nodes(node):
+            inner = scope
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = child.name if scope == "<module>" else f"{scope}.{child.name}"
+            yield scope, child
+            stack.append((inner, child))
+
+
+def _word_violations(tree: ast.AST, *, handling_labels: bool = True) -> list[tuple[str, int, str]]:
+    """``(scope, line, what)`` of each hand-written Z word: an ordinal suffix table, a literal ``Z-plane(s)``, a count built
+    by hand in front of ``Z-plane``, a ``Z-plane``/``Z-planes`` chosen by a condition, and (when *handling_labels*) a
+    handling's label as a whole string."""
+    found = []
+    for scope, node in _scoped_nodes(tree):
+        if isinstance(node, ast.Dict):
+            keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
+            values = [v.value for v in node.values if isinstance(v, ast.Constant)]
+            if {1, 2, 3} <= set(keys) and {"st", "nd", "rd"} <= set(values):
+                found.append((scope, node.lineno, "an ordinal suffix table"))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if "Z-plane(s)" in node.value:
+                found.append((scope, node.lineno, "a literal 'Z-plane(s)'"))
+            if handling_labels and node.value in HANDLING_LABELS:
+                found.append((scope, node.lineno, f"the handling label {node.value!r}"))
+        if isinstance(node, ast.JoinedStr):
+            for first, second in zip(node.values, node.values[1:]):
+                if (isinstance(first, ast.FormattedValue) and isinstance(second, ast.Constant)
+                        and isinstance(second.value, str) and second.value.startswith(" Z-plane")):
+                    found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))
+        if isinstance(node, ast.IfExp):
+            if any(isinstance(branch, ast.Constant) and branch.value in ("Z-plane", "Z-planes")
+                   for branch in (node.body, node.orelse)):
+                found.append((scope, node.lineno, "'Z-plane' or 'Z-planes' chosen by a condition"))
+    return found
+
+
+def _word_offenders() -> list[str]:
+    out = []
+    for path in python_sources():
+        if rel(path) in WORDS_HOME:
+            continue
+        for scope, line, what in _word_violations(parse_source(path)):
+            if f"{rel(path)}::{scope}" not in WORD_EXEMPT:
+                out.append(f"{rel(path)}:{line} {scope} has {what}")
+    return out
+
+
+def test_the_z_words_are_written_in_one_place():
+    offenders = _word_offenders()
+    assert not offenders, (
+        f"{len(offenders)} hand-written Z word(s): " + "; ".join(offenders)
+        + ". Call util.z_words (ordinal, planes_phrase, plane_list, planes_range) and "
+        "pipeline.zstack_record.handling_words / handling_phrase (audit A12, A15, A16, A17)."
+    )
+
+
+def test_the_word_exemptions_are_live():
+    seen = {f"{rel(p)}::{scope}" for p in python_sources() if rel(p) not in WORDS_HOME
+            for scope, _line, _what in _word_violations(parse_source(p))}
+    dead = sorted(set(WORD_EXEMPT) - seen)
+    assert not dead, f"exemption(s) naming no hand-written Z word: {dead}"
+    assert all(len(reason) > 20 for reason in WORD_EXEMPT.values())
+
+
+def test_the_word_guard_sees_each_spelling():
+    src = (
+        "def a(n):\n    return {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')\n"
+        "def b(d):\n    return f'{d} Z-plane(s)'\n"
+        "def c(d):\n    return f'{d} Z-planes'\n"
+        "def d(n):\n    return 'Z-plane' if n == 1 else 'Z-planes'\n"
+        "def e():\n    return 'Best-focus plane'\n"
+        "def f(n):\n    return f'{n} planes'\n"
+    )
+    got = [(scope, what) for scope, _line, what in _word_violations(ast.parse(src))]
+    assert sorted(got) == sorted([
+        ("a", "an ordinal suffix table"), ("b", "a literal 'Z-plane(s)'"), ("b", "a count built in front of 'Z-plane'"),
+        ("c", "a count built in front of 'Z-plane'"), ("d", "'Z-plane' or 'Z-planes' chosen by a condition"),
+        ("e", "the handling label 'Best-focus plane'"),
+    ])

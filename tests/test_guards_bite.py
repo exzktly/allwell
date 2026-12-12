@@ -7612,3 +7612,45 @@ def test_the_header_guard_clears_what_is_not_a_hand_read_shape(shape):
     from tests.test_zstack_shared_helpers import _header_reads
 
     assert _header_reads(ast.parse(HEADER_READ_CLEAN[shape])) == []
+
+
+# -- the Z-words guard (tests/test_zstack_shared_helpers.py, tracker H9f): an ordinal, a Z-plane count or a handling's label
+#    written by hand instead of through util.z_words / pipeline.zstack_record ---------------------------------------------
+
+Z_WORD_VIOLATIONS = {
+    "an_ordinal_suffix_table": "def f(n):\n    return f\"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }\"\n",
+    "a_literal_plural_in_parentheses": "def f(n):\n    return f'{n} Z-plane(s) kept'\n",
+    "a_count_built_by_hand": "def f(n):\n    return f'{n} Z-planes kept'\n",
+    "a_count_with_its_own_plural": "def f(n):\n    return f'{n} Z-plane' + ('' if n == 1 else 's')\n",
+    "a_noun_chosen_by_a_condition": "def f(n):\n    return 'Z-plane' if n == 1 else 'Z-planes'\n",
+    "a_handling_label": "def f():\n    return 'Best-focus plane'\n",
+    "the_volume_label": "LABEL = 'Whole volume (3-D)'\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_WORD_VIOLATIONS))
+def test_the_z_words_guard_catches_a_hand_written_word(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _word_violations
+
+    assert _word_violations(ast.parse(Z_WORD_VIOLATIONS[shape])), f"the {shape} went uncaught"
+
+
+Z_WORD_CLEAN = {
+    "the_shared_count": "from util.z_words import planes_phrase\n\n\ndef f(n):\n    return planes_phrase(n)\n",
+    "the_shared_ordinal": "from util.z_words import ordinal\n\n\ndef f(n):\n    return ordinal(n)\n",
+    "a_dict_of_other_keys": "D = {1: 'one', 2: 'two', 3: 'three'}\n",
+    "a_label_inside_a_longer_sentence": "S = 'Z stacks are kept whole unless you choose Max projection only'\n",
+    "a_plane_count_with_no_z": "def f(n):\n    return f'{n} planes'\n",
+    "a_label_of_a_row": "L = 'Keep every nth Z-plane'\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_WORD_CLEAN))
+def test_the_z_words_guard_clears_what_is_not_a_hand_written_word(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _word_violations
+
+    assert _word_violations(ast.parse(Z_WORD_CLEAN[shape])) == []

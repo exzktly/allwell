@@ -24369,6 +24369,10 @@ for a well that is not loaded is not counted). `chip_text(..., well=)` reads suc
 `warn`, which the notice paints as its attention severity. `review/core/z_note.mixed_line(ctx, wells)` is the same statement
 restricted to the wells a figure draws (`1 of the 2 wells shown was measured on plane 1 by an earlier version.`), `""` when the
 figure holds none of the old wells.
+`z_view.mixed_clause(z_block, wells)` words the dataset-wide count once (`12 wells on plane 1 (earlier version)`, `1 well on …`):
+`pipeline_info_z_rows` appends it to a mixed dataset's `Measured on` row after a `; `, and `measured_on_sentence` carries it, after the
+plane count, into the Plotting band's line and the note saved with a plot (`Measured on: max projection (11 planes); 12 wells on
+plane 1 (earlier version)`), so the three surfaces cannot word it differently.
 
 **Every plot says what a Z-stack dataset was measured on, off the canvas** (§6.4 rule 7). `review/domain/z_view.measured_on_sentence(z_block,
 acquisition, wells)` builds the one sentence (`Measured on: max projection (11 planes)`, `… mean projection (planes 3, 5, 7 of 11)`,

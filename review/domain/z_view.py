@@ -482,7 +482,7 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
     value = rows.get("Measured on")
     if not value:
         return ""
-    words = str(value)
+    words, sep, mixed = str(value).partition(MIXED_CLAUSE_SEP)    # a mixed dataset's clause is appended after the count
     words = words[0].lower() + words[1:]
     handling = block.get("handling")
     total = rows.get("Z planes")
@@ -500,7 +500,7 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
         words += f" ({'planes' if ',' in str(used) else 'plane'} {used})"
     elif total:
         words += f" ({int(total)} {'plane' if int(total) == 1 else 'planes'})"
-    return f"Measured on: {words}"
+    return f"Measured on: {words}{sep}{mixed}"
 
 
 # ── Home ▸ Pipeline info: the Z rows ──────────────────────────────────────────────────────────────────────────────
@@ -541,6 +541,19 @@ def _planes_used(block: dict, handling: str | None, all_page0: bool = False, kep
     shown = ", ".join(str(plane_number(i)) for i in planes)
     of = acquired if cut else total
     return f"{shown} of {of}" if of else shown
+
+
+#: What joins the handling's words to the count of old wells in a mixed dataset's ``Measured on`` row.
+MIXED_CLAUSE_SEP = "; "
+
+
+def mixed_clause(z_block: dict | None, wells) -> str:
+    """``12 wells on plane 1 (earlier version)`` for a dataset measured two ways (:func:`mixed_wells`), ``""`` otherwise.
+
+    The one place the clause is worded: Pipeline info's ``Measured on`` row carries it after the handling, and the Plotting
+    band's line and the saved-plot note, built from that row, carry it too."""
+    n = len(mixed_wells(z_block, wells))
+    return f"{n} {'well' if n == 1 else 'wells'} on plane 1 (earlier version)" if n else ""
 
 
 def _measured_on_row(block: dict, handling: str | None, import_state: dict, all_page0: bool = False) -> str | None:
@@ -594,9 +607,13 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     step = block.get("z_step_um")
     kept = imported.get("z_plane_indices_kept")
     cut = bool(kept) and planes is not None and len(kept) == planes and bool(imported.get("z_planes"))
+    measured_on = _measured_on_row(block, handling, imported, all_page0)
+    clause = mixed_clause(block, wells)
+    if measured_on and clause:
+        measured_on = f"{measured_on}{MIXED_CLAUSE_SEP}{clause}"
     rows: list[tuple[str, object]] = [
         ("Z planes", f"{planes} of {int(imported['z_planes'])}" if cut else planes),
-        ("Measured on", _measured_on_row(block, handling, imported, all_page0)),
+        ("Measured on", measured_on),
         ("Planes used", _planes_used(block, handling, all_page0, imported.get("z_plane_indices_kept"),
                                      imported.get("z_planes"))),
         ("Z step", None if step is None else f"{float(step):g} µm"),

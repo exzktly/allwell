@@ -143,3 +143,45 @@ def test_the_old_well_chip():
     assert chip_text(ZView.MEASURED, well="A02", **kw) == "Plane 1 of 11 · measured by an earlier version"
     assert chip_text(ZView.MEASURED, well="A01", **kw) == "As measured · max of 11 planes"
     assert chip_text(ZView("max"), well="A02", **kw) == "Max of 11 planes · measured on plane 1"
+
+
+# ── R15b: Pipeline info's Measured on row, the Plotting band's line and the saved-plot note ─────────────────────────
+
+CLAUSE = "2 wells on plane 1 (earlier version)"
+
+
+def test_pipeline_info_measured_on_names_the_old_wells():
+    from review.domain.z_view import pipeline_info_z_rows
+
+    rows = dict(pipeline_info_z_rows(Z, None, wells=PLATE))
+    assert rows["Measured on"] == f"Max projection; {CLAUSE}"
+
+
+@pytest.mark.parametrize(("z", "wells", "expected"), [
+    pytest.param({**Z, "page0_wells": list(PLATE)}, PLATE, "Plane 1 (earlier version)", id="every well old: no clause"),
+    pytest.param({**Z, "page0_wells": []}, PLATE, "Max projection", id="none old: no clause"),
+    pytest.param({**Z, "page0_wells": ["A02"]}, PLATE, "Max projection; 1 well on plane 1 (earlier version)", id="one is singular"),
+    pytest.param({**Z, "page0_wells": ["A02", "ZZ9"]}, PLATE, "Max projection; 1 well on plane 1 (earlier version)",
+                 id="a well with no results is not counted"),
+])
+def test_pipeline_info_clause_cases(z, wells, expected):
+    from review.domain.z_view import pipeline_info_z_rows
+
+    assert dict(pipeline_info_z_rows(z, None, wells=wells))["Measured on"] == expected
+
+
+def test_the_plotting_band_line_and_the_saved_note_carry_the_clause():
+    """One function builds both, so the clause is on both; the count of planes still follows the handling."""
+    from review.core.z_note import measured_on_line
+    from review.features.saved_plots.collect import build_summary
+
+    line = measured_on_line(_ctx())
+    assert line == f"Measured on: max projection (11 planes); {CLAUSE}"
+    summary = build_summary("Heat Map", {"active_channel": "GFP", "active_metric": "Mean", "z_measured_on": line}, {})
+    assert line in str(summary)
+
+
+def test_the_line_of_an_unmixed_dataset_is_unchanged():
+    from review.core.z_note import measured_on_line
+
+    assert measured_on_line(_ctx(z={**Z, "page0_wells": []})) == "Measured on: max projection (11 planes)"

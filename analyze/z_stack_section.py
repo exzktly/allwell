@@ -8,7 +8,11 @@ The card is not a profile feature (it is a way of reading the images every build
 and not through a hook, as it does the Tracking section.
 
 Plane numbers are what a person reads and types (1-based); the run options carry 0-based indices, and
-``pipeline.zstack.plane_number`` / ``plane_index`` are the only conversion.
+``pipeline.zstack.plane_number`` / ``plane_index`` are the only conversion. They are the acquisition's own numbers: on a
+dataset a converter cut with only some of the planes, the card offers the planes that were kept under the numbers they had
+(a dataset keeping planes 3 to 9 of 11 offers 3 to 9 of 11), refuses a plane that was not kept with that reason, and the run
+options carry the same original indices, which the pipeline maps to the page holding each (``ZSpec.kept``). When the
+dataset's timepoints keep different planes no number means one plane, and a plane or a narrowed range is refused.
 """
 
 from __future__ import annotations
@@ -18,11 +22,10 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import z_stack_controls as zc
 from pipeline.zstack import plane_index, plane_number
+from pipeline.zstack_record import PLANES_DIFFER
 
 TITLE = "Z stack"
 PHASE_NOTE = "The phase channel uses its own best-focus plane."
-KEPT_NOTE = ("This dataset keeps only some of the planes that were acquired. Plane numbers here count the planes it "
-             "kept.")
 _UNOFFERED = {"volume": "the whole volume", "planes": "each plane separately"}
 #: The handlings whose phase channel is measured on its own best-focus plane (§8 Q9); *One plane* applies to it too.
 _PHASE_NOTED = ("max", "mean", "best_focus")
@@ -46,15 +49,41 @@ def _range_text(first: int, last: int) -> str:
     return f"{first}:{last}"
 
 
-def planes_readout(depth: int, first: int, last: int, step: int) -> str:
-    """``6 of 11 planes: 1, 3, 5, 7, 9, 11`` for the planes *first* to *last* (plane numbers) taking every *step*th."""
-    from pipeline.zstack import ZSpec
+def kept_note(kept: tuple[int, ...], acquired: int | None) -> str:
+    """The note on a dataset a converter cut, naming the planes it kept (*kept* are plane numbers)."""
+    from pipeline.zstack import numbers_text
 
-    chosen = [plane_number(i) for i in ZSpec(range_index=(plane_index(first), plane_index(last)),
-                                             step_every=step).planes(depth)]
+    of = f" of the {acquired} that were acquired" if acquired else " of those that were acquired"
+    return f"This dataset keeps planes {numbers_text([n - 1 for n in kept])}{of}. Plane numbers here are the acquisition's."
+
+
+def differ_note(acquired: int | None) -> str:
+    """The note on a dataset whose timepoints keep different planes."""
+    of = f" of the {acquired} that were acquired" if acquired else " of those that were acquired"
+    return f"The timepoints of this dataset keep different planes{of}, so plane numbers cannot be used."
+
+
+def planes_readout(depth: int, first: int, last: int, step: int, kept: tuple[int, ...] | None = None,
+                   acquired: int | None = None) -> str:
+    """``6 of 11 planes: 1, 3, 5, 7, 9, 11`` for the planes *first* to *last* (plane numbers) taking every *step*th.
+
+    *kept* (the plane numbers a cut dataset's pages hold) makes it the dataset's own sentence, where the stride counts the
+    kept planes: ``6 planes in this dataset (planes 1, 3, 5, 7, 9, 11 of 11 acquired); using 3: 1, 5, 9``."""
+    from pipeline.zstack import ZSpec, numbers_text
+
+    if kept:
+        spec = ZSpec(range_index=(plane_index(first), plane_index(last)), step_every=step,
+                     kept=tuple(plane_index(n) for n in kept))
+    else:
+        spec = ZSpec(range_index=(plane_index(first), plane_index(last)), step_every=step)
+    chosen = [plane_number(i) for i in spec.planes(depth)]
     listed = (", ".join(str(n) for n in chosen) if len(chosen) <= _READOUT_LIST_MAX else
               ", ".join(str(n) for n in chosen[:_READOUT_LIST_MAX - 2]) + f" … {chosen[-1]}")
-    return f"{len(chosen)} of {depth} planes: {listed}"
+    if not kept:
+        return f"{len(chosen)} of {depth} planes: {listed}"
+    of = f" of {acquired} acquired" if acquired else ""
+    return (f"{depth} planes in this dataset (planes {numbers_text([n - 1 for n in kept])}{of}); "
+            f"using {len(chosen)}: {listed}")
 
 
 class ZStackSection:
@@ -81,12 +110,12 @@ class ZStackSection:
         row.layout().addStretch(1)
         self._z_readout_lbl = self._z_note(sec)
         self._z_phase_lbl = self._z_note(sec, PHASE_NOTE)
-        self._z_kept_lbl = self._z_note(sec, KEPT_NOTE)
+        self._z_kept_lbl = self._z_note(sec)
         self._z_restore_lbl = self._z_note(sec)
         #: What a restore had to change, in words, and the settings it was said of: shown while they still read so.
         self._z_notes: list[str] = []
         self._z_notes_of: tuple | None = None
-        #: Whether the dataset's record says only some of the acquired planes were kept.
+        #: Whether the dataset's record says only some of the acquired planes were kept (what the note under the card says).
         self._z_kept = False
         self._section_widgets[TITLE].setVisible(False)          # until the input scan finds stacks
         self._after_form_refresh(ZStackSection._sync_z_stack)
@@ -110,61 +139,89 @@ class ZStackSection:
             return None
         return int(probe.planes) if probe.has_stacks else 1
 
+    def _z_bounds(self, depth: int | None = None) -> tuple[int, int]:
+        """The first and last plane NUMBER on offer: the kept planes' own numbers on a dataset a converter cut, else 1 to
+        the depth the scan found."""
+        state = self._form_state
+        kept = state.z_kept
+        if kept:
+            return kept[0], kept[-1]
+        return 1, depth if depth is not None else (state.z_stacks or 1)
+
+    def _z_words(self, depth: int | None = None) -> str:
+        """The planes on offer as a person reads them (``1 to 11``, ``3 to 9 of 11``)."""
+        return zc.z_words(self._form_binder.store) if self._form_state.z_kept else f"1 to {depth or self._form_state.z_stacks}"
+
     def _on_z_probe_changed(self, probe) -> None:
         """Take the input scan's answer: the depth the card offers, the range and plane it holds, the card's visibility."""
         state = self._form_state
-        before = state.z_stacks
+        before_bounds = self._z_bounds() if state.z_stacks is not None else None
         depth = int(probe.planes) if probe.has_stacks else 1
+        subset = depth > 1 and probe.planes_subset
+        kept = (tuple(plane_number(i) for i in probe.planes_kept)
+                if subset and probe.planes_kept and len(probe.planes_kept) == depth else None)
         writes: dict[str, object] = {"analyze.z_stacks": depth,
-                                     "analyze.z_projected": probe.z_import == "max_projection" and not probe.has_stacks}
+                                     "analyze.z_projected": probe.z_import == "max_projection" and not probe.has_stacks,
+                                     "analyze.z_kept": kept,
+                                     "analyze.z_acquired": probe.acquired_planes if subset else None,
+                                     "analyze.z_kept_unknown": subset and kept is None}
+        self._z_kept = subset
+        self._form_binder.write_many(writes)
+        bounds = self._z_bounds(depth)
+        writes = {}
         notes: list[str] = []
         held = state.z_range
         if depth > 1:
-            self._z_set_range_bounds(depth)
-            range_write, range_notes = self._z_range_clamped(held, depth, before)
+            self._z_set_range_bounds(bounds)
+            range_write, range_notes = self._z_range_clamped(held, depth, bounds, before_bounds)
             writes["analyze.z_range"] = range_write
-            self._z_plane_edit.setPlaceholderText(f"1 to {depth}")
-            plane_write, plane_notes = self._z_plane_clamped(depth)
+            self._z_plane_edit.setPlaceholderText(self._z_words(depth))
+            plane_write, plane_notes = self._z_plane_clamped(depth, bounds)
             writes.update(plane_write)
             notes = range_notes + plane_notes
-        elif held is not None and before is not None and tuple(held) == (1, before):
+        elif held is not None and tuple(held) == before_bounds:
             writes["analyze.z_range"] = None            # the whole of a stack that is gone is not a setting
-        self._z_kept = depth > 1 and probe.planes_subset
         self._form_binder.write_many(writes)
         if notes:
             self._z_say(notes)
         self._form_binder.refresh()
 
-    def _z_set_range_bounds(self, depth: int) -> None:
+    def _z_set_range_bounds(self, bounds: tuple[int, int]) -> None:
         widget = self._z_range_control
         for box in (widget.low, widget.high):
             blocker = QSignalBlocker(box)
             try:
-                box.setRange(1, depth)
+                box.setRange(*bounds)
             finally:
                 blocker.unblock()
 
-    def _z_range_clamped(self, held, depth: int, before: int | None) -> tuple[tuple[int, int] | None, list[str]]:
-        """``(the range to hold, notes)`` for stacks *depth* deep. The whole stack is held as ``None``: it is not a
-        setting, so it follows a stack of another depth. A range beyond the stack is clamped, and the notes say so."""
-        if held is None or (before is not None and tuple(held) == (1, before)):
+    def _z_range_clamped(self, held, depth: int, bounds: tuple[int, int],
+                         before: tuple[int, int] | None) -> tuple[tuple[int, int] | None, list[str]]:
+        """``(the range to hold, notes)`` for stacks *depth* deep whose planes are numbered *bounds*. The whole stack is
+        held as ``None``: it is not a setting, so it follows a stack of another depth. A range beyond the stack is clamped,
+        and the notes say so."""
+        if held is None or (before is not None and tuple(held) == before):
             return None, []
         low, high = held
-        new_low, new_high = max(1, min(low, depth)), max(1, min(high, depth))
+        lo, hi = bounds
+        new_low, new_high = max(lo, min(low, hi)), max(lo, min(high, hi))
         new_high = max(new_low, new_high)
         notes = []
         if (new_low, new_high) != (low, high):
-            notes.append(f"Planes {low} to {high} are not all in this stack ({depth} planes). "
-                         f"Using {new_low} to {new_high}.")
-        return (None if (new_low, new_high) == (1, depth) else (new_low, new_high)), notes
+            where = (f"this dataset (planes {self._z_words(depth)})" if self._form_state.z_kept
+                     else f"this stack ({depth} planes)")
+            notes.append(f"Planes {low} to {high} are not all in {where}. Using {new_low} to {new_high}.")
+        return (None if (new_low, new_high) == bounds else (new_low, new_high)), notes
 
-    def _z_plane_clamped(self, depth: int) -> tuple[dict[str, object], list[str]]:
+    def _z_plane_clamped(self, depth: int, bounds: tuple[int, int]) -> tuple[dict[str, object], list[str]]:
         """The write that puts a plane typed beyond the stack on its last plane, and the note that says so."""
         number = _whole_number(self._form_state.z_plane.strip())
-        if number is None or number <= depth:
+        if number is None or number <= bounds[1]:
             return {}, []
-        return ({"analyze.z_plane": str(depth)},
-                [f"Plane {number} is not in this stack ({depth} planes). Using {depth}."])
+        where = (f"this dataset (planes {self._z_words(depth)})" if self._form_state.z_kept
+                 else f"this stack ({depth} planes)")
+        return ({"analyze.z_plane": str(bounds[1])},
+                [f"Plane {number} is not in {where}. Using {bounds[1]}."])
 
     def _z_say(self, notes: list[str]) -> None:
         """Show *notes* until a setting they were said of is changed."""
@@ -191,7 +248,12 @@ class ZStackSection:
         self._z_readout_lbl.setVisible(bool(readout))
         phase = bool(stacks and stacks > 1 and state.z_handling in _PHASE_NOTED and self._phase_token())
         self._z_phase_lbl.setVisible(phase)
-        self._z_kept_lbl.setVisible(bool(stacks and stacks > 1 and self._z_kept))
+        kept_note_text = ""
+        if stacks and stacks > 1 and self._z_kept:
+            kept_note_text = (kept_note(state.z_kept, state.z_acquired) if state.z_kept
+                              else differ_note(state.z_acquired) if state.z_kept_unknown else "")
+        self._z_kept_lbl.setText(kept_note_text)
+        self._z_kept_lbl.setVisible(bool(kept_note_text))
         shown = bool(self._z_notes) and self._z_notes_of == self._z_settings_now()
         self._z_restore_lbl.setText(" ".join(self._z_notes) if shown else "")
         self._z_restore_lbl.setVisible(shown)
@@ -199,7 +261,7 @@ class ZStackSection:
         # The boxes show the whole stack while none is chosen (the state holds None, which a box cannot show).
         if stacks and stacks > 1 and state.z_range is None:
             widget = self._z_range_control
-            for box, value in ((widget.low, 1), (widget.high, stacks)):
+            for box, value in zip((widget.low, widget.high), self._z_bounds(stacks)):
                 if box.value() != value:
                     blocker = QSignalBlocker(box)
                     try:
@@ -209,18 +271,22 @@ class ZStackSection:
 
     def _z_planes_sentence(self, depth: int) -> str:
         """``6 of 11 planes: 1, 3, 5, 7, 9, 11`` while the range or the stride narrows the set, else ``""``."""
+        state = self._form_state
+        if state.z_kept_unknown:
+            return ""                   # no number means one plane here; the note and the run's check say so
         first, last = self._z_range_numbers(depth)
         step = self._z_step()
-        if (first, last) == (1, depth) and step == 1:
+        lo, hi = self._z_bounds(depth)
+        if (first, last) == (lo, hi) and step == 1:
             return ""
-        if not 1 <= first <= last <= depth:
+        if not lo <= first <= last <= hi or (state.z_kept and not {first, last} <= set(state.z_kept)):
             return ""                   # a reversed or out-of-stack range is a problem the run's check names
-        return planes_readout(depth, first, last, step)
+        return planes_readout(depth, first, last, step, state.z_kept, state.z_acquired)
 
     def _z_range_numbers(self, depth: int | None) -> tuple[int, int]:
         held = self._form_state.z_range
         if held is None:
-            return (1, depth or 1)
+            return self._z_bounds(depth)
         return held
 
     def _z_step(self) -> int:
@@ -237,9 +303,9 @@ class ZStackSection:
         name = dict(zc.HANDLINGS).get(state.z_handling, state.z_handling)
         if state.z_handling == "plane":
             number = _whole_number(state.z_plane)
-            return f"{name} · {number} of {depth}" if number else name
+            return f"{name} · {number} of {state.z_acquired or depth}" if number else name
         first, last = self._z_range_numbers(depth)
-        if (first, last) != (1, depth):
+        if (first, last) != self._z_bounds(depth):
             return f"{name} · planes {first} to {last}"
         return f"{name} · {depth} planes"
 
@@ -260,7 +326,8 @@ class ZStackSection:
         out = dict(NO_Z_OPTIONS, z_handling=state.z_handling)
         if state.z_handling == "plane":
             number = _whole_number(state.z_plane)
-            if number is not None and number >= 1 and (depth is None or number <= depth):
+            if (number is not None and number >= 1 and not state.z_kept_unknown
+                    and (depth is None or (number in state.z_kept if state.z_kept else number <= depth))):
                 out["z_plane_index"] = plane_index(number)
             return out
         held = state.z_range
@@ -273,7 +340,7 @@ class ZStackSection:
 
     def _z_is_whole(self, held, depth: int | None) -> bool:
         """Whether *held* is the whole stack: the scan's depth when it has answered, else the last one it found."""
-        return tuple(held) == (1, depth if depth is not None else self._form_state.z_stacks)
+        return tuple(held) == self._z_bounds(depth)
 
     def _z_validation_error(self, *, check_input: bool, for_run: bool = True) -> str | None:
         """What stops a run before it starts, or ``None``: a plane outside the stack, a range reversed, a stride that is
@@ -283,23 +350,38 @@ class ZStackSection:
         if depth == 1 or (depth is None and not zc.z_setting_non_default(self._form_binder.store)):
             return None
         problems: list[str] = []
-        top = f"1 to {depth}" if depth else "1 or more"
+        kept = state.z_kept
+        top = self._z_words(depth) if depth else "1 or more"
         if state.z_handling == "plane":
             number = _whole_number(state.z_plane)
-            if not state.z_plane.strip():
+            if state.z_kept_unknown:
+                problems.append(PLANES_DIFFER)
+            elif not state.z_plane.strip():
                 problems.append(f"Plane needs a plane number ({top}).")
-            elif number is None or number < 1 or (depth is not None and number > depth):
+            elif number is None or number < 1 or (depth is not None and number > self._z_bounds(depth)[1]):
                 problems.append(f"Plane must be a whole number from {top}.")
+            elif kept and number not in kept:
+                problems.append(f"Plane {number} was not kept in this dataset. It holds planes {top}.")
         else:
             held = state.z_range
-            if held is not None and held[0] > held[1]:
+            stride_set = (_whole_number(state.z_step_every) or 1) > 1
+            if state.z_kept_unknown and ((held is not None and not self._z_is_whole(held, depth)) or stride_set):
+                problems.append(PLANES_DIFFER)
+            elif held is not None and held[0] > held[1]:
                 problems.append(f"Planes run from a first plane to a later one, not {held[0]} to {held[1]}.")
-            if depth is not None and held is not None and (held[0] < 1 or held[1] > depth):
-                problems.append(f"Planes must lie within 1 to {depth}.")
+            elif depth is not None and held is not None and not self._z_in_bounds(held, depth):
+                problems.append(f"Planes must lie within {top}.")
+            elif kept and held is not None and not set(held) <= set(kept):
+                lost = next(n for n in held if n not in kept)
+                problems.append(f"Plane {lost} was not kept in this dataset. It holds planes {top}.")
             stride = state.z_step_every.strip()
             if stride and (_whole_number(stride) is None or _whole_number(stride) < 1):
                 problems.append("Use every nth plane must be a whole number, 1 or more, or blank.")
         return "\n".join(problems) or None
+
+    def _z_in_bounds(self, held, depth: int) -> bool:
+        lo, hi = self._z_bounds(depth)
+        return lo <= held[0] and held[1] <= hi
 
     # ── restore ─────────────────────────────────────────────────────────────
 
@@ -337,8 +419,9 @@ class ZStackSection:
         self._form_binder.write_many(writes)
         depth = self._z_depth()
         if depth is not None and depth > 1:
-            range_write, range_notes = self._z_range_clamped(self._form_state.z_range, depth, depth)
-            plane_write, plane_notes = self._z_plane_clamped(depth)
+            bounds = self._z_bounds(depth)
+            range_write, range_notes = self._z_range_clamped(self._form_state.z_range, depth, bounds, bounds)
+            plane_write, plane_notes = self._z_plane_clamped(depth, bounds)
             self._form_binder.write_many({"analyze.z_range": range_write, **plane_write})
             notes += range_notes + plane_notes
         self._z_say(notes)

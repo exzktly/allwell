@@ -250,7 +250,7 @@ def plane_options(ctx) -> list[tuple[str, int]]:
     options = []
     for i in range(depth):
         label = str(numbers[i] if numbers is not None else plane_number(i))
-        if measured is not None and i not in measured:
+        if measured is not None and (numbers[i] - 1 if numbers is not None else i) not in measured:
             label += NOT_MEASURED_SUFFIX
         options.append((label, i))
     return options

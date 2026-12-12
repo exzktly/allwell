@@ -137,6 +137,14 @@ class AnalyzeFormState:
     z_step_every: str = ""
     z_stacks: int | None = None
     z_projected: bool = False
+    #: What the input scan found about a dataset a converter cut with only some of the acquired planes (also not settings):
+    #: ``z_kept`` is the acquisition's plane NUMBER of each page of its stacks, in page order, when every timepoint of the
+    #: record kept the same planes and that list fits the stacks (``None`` for an uncut dataset); ``z_acquired`` is how many
+    #: planes were acquired; ``z_kept_unknown`` is set for a cut whose planes cannot be named (the timepoints keep different
+    #: ones, or the record does not fit the stacks), where a plane number would mean a different plane in each timepoint.
+    z_kept: tuple[int, ...] | None = None
+    z_acquired: int | None = None
+    z_kept_unknown: bool = False
     #: Run scope (``analyze.well_scope``) and storage (``analyze.storage_options``): the three well lists as typed, and the
     #: two storage boxes.
     only_wells: str = ""

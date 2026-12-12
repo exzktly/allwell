@@ -10690,7 +10690,8 @@ state is left unknown rather than guessed (an ND2 that was never calibrated
 records no pixel size). For a stacked source the record also says whether the
 Z-stacks were kept or max-projected at import, and how many planes each stack
 had, so a folder of projections is never mistaken for one the microscope took in
-one plane. The log says how many tiles got a stage position. A
+one plane. A plate converted by an older version carries no such record: it cannot say it
+was projected, and opens as a plate taken in one plane, with its numbers unchanged. The log says how many tiles got a stage position. A
 destination that already holds well archives from a different conversion (or
 from another file converted with the same settings) gets no record, and the log
 says which archive is in the way. Every Analyze run checks the record against the

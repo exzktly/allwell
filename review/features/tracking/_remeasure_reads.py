@@ -24,6 +24,7 @@ from pipeline.io import load_2d_reduced
 from pipeline.output_images import is_phase_token
 from pipeline.zip_members import ZipMemberReader
 from pipeline.zstack import ZSpec
+from pipeline.zstack_record import recorded_plane_kept
 from review.data.image_resolver import normalize_numeric_token
 from review.domain.viewer_state import resolve_pipeline_info_path
 from review.features.tracking import remeasure_compute as rc
@@ -84,7 +85,7 @@ def _recorded_focus_plane(info: dict, well: str, fov: str, timepoint: str) -> in
     return None
 
 
-def _run_z_spec(info: dict, well: str, fov: str, timepoint: str) -> tuple[ZSpec | None, int | None]:
+def _run_z_spec(info: dict, in_dir: Path | None, well: str, fov: str, timepoint: str) -> tuple[ZSpec | None, int | None]:
     """``(the run's ZSpec, the best-focus plane to read)`` for this field-frame, or a refusal raised.
 
     ``(None, None)`` is page 0: a dataset with no Z handling, or a well the run kept from before Z handling existed
@@ -102,6 +103,8 @@ def _run_z_spec(info: dict, well: str, fov: str, timepoint: str) -> tuple[ZSpec 
     if spec.handling == "volume":
         raise rc.RemeasureRefused("this run measured the whole volume, which re-measuring does not read; "
                                   "masks of a whole-volume run cannot be re-measured here")
+    if in_dir is not None:          # the block's indices are the acquisition's; a member that kept only some planes says which
+        spec = spec.with_kept(recorded_plane_kept(Path(in_dir)))
     if spec.handling != "best_focus":
         return spec, None
     focus = _recorded_focus_plane(info, well, fov, timepoint)
@@ -123,7 +126,7 @@ def _corrected_frames(out_dir: Path, in_dir: Path | None, well: str, fov: str, t
         zip_path = well_archive(in_dir, well)
         if zip_path is None:
             return rc.refused(refusal_for(out_dir, in_dir, well))
-        z_spec, focus = _run_z_spec(info, well, fov, timepoint)
+        z_spec, focus = _run_z_spec(info, in_dir, well, fov, timepoint)
         groups, _members = pm.find_image_groups_in_zip(
             zip_path, settings.nuclear_token, list(settings.fluor_tokens), Path(zip_path.stem),
             schema=list(settings.schema), sep=settings.sep)

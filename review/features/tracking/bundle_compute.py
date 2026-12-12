@@ -331,6 +331,10 @@ def write_bundle(
         # The frames the step linked: under a Z handling it reduced each stack, and sending page 0 as the nuclear
         # image would show the editor a frame the linker never saw. A format-1 record reads as no handling.
         z_spec, phase = tracking.z_spec_from_record(record)
+        if z_spec is not None:                  # the record's indices are the acquisition's; a member that does not say which planes it holds is mapped by the dataset's list
+            from pipeline.zstack_record import recorded_plane_kept
+
+            z_spec = z_spec.with_kept(recorded_plane_kept(Path(in_zip).parent))
         stacks = tracking.read_field_stacks(Path(in_zip), Path(out_zip), frames, fov, z_spec=z_spec, phase=phase)
     except tracking.FieldSkipped as err:
         raise BundleRefused(str(err)) from err

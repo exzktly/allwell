@@ -63,6 +63,13 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
     params["active_solo_wells"] = sorted(
         getattr(ctx.state.selection, "active_solo_wells", None) or [])
 
+    # What the figure was measured on (a Z-stack dataset), stored so a plot restored on another dataset still says it.
+    # Absent for a 2-D dataset, so a record of one is unchanged.
+    from review.core.z_note import measured_on_line
+    z_line = measured_on_line(ctx)
+    if z_line:
+        params["z_measured_on"] = z_line
+
     # Significance brackets (Bar plot) are recomputed on Restore by re-running the
     # same stats test, so capture the test CONFIG (groups + context). Only when a
     # test has actually been run (``pairwise`` non-empty) and ≥2 groups exist.
@@ -279,6 +286,10 @@ def build_summary(tab: str, params: dict, thresholds: dict) -> str:
     ch = params.get("active_channel") or "?"
     metric = params.get("active_metric") or "?"
     lines.append(f"Channel · metric: {ch} · {metric}")
+
+    z_line = params.get("z_measured_on")
+    if z_line:
+        lines.append(str(z_line))
 
     fc = params.get("fold_change") or {}
     lines.append(f"Fold change: {_fc_summary(fc)}")

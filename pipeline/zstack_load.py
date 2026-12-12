@@ -37,6 +37,8 @@ class GroupLoader:
         self.planes_total: int | None = None
         self.phase_plane_index: int | None = None
         self.segmentation_name = ""
+        #: The acquisition index of each page of the segmentation member, ``None`` when it holds every plane.
+        self.kept: tuple[int, ...] | None = None
 
     def load(self, source, token: str = "", *, segmentation: bool = False) -> ReducedFrame:
         """One member of the group. The segmentation channel is loaded first: under ``best_focus`` it sets the plane."""
@@ -49,6 +51,7 @@ class GroupLoader:
         if segmentation:
             self.segmentation_name = member
             self.planes_total = frame.planes_total
+            self.kept = frame.kept
             if self.handling == "best_focus":
                 self.focus_index = frame.plane_index
         elif (self.handling == "best_focus" and not phase and self.planes_total == 1
@@ -66,6 +69,10 @@ class GroupLoader:
         if sat is None:       # no handling, or a member with no planes to read apart (a colour image)
             sat = _field_quality.saturated_fraction(nuclear.image, dtype_max=nuclear.ceiling)
         return {"sat_frac": sat, "dyn_range": _field_quality.dynamic_range(nuclear.image)}
+
+    def spec(self):
+        """The run's ``ZSpec`` as it applies to the segmentation member (its own kept planes), for the end-plane flag."""
+        return self.z_spec if self.z_spec is None or self.kept is None else self.z_spec.with_kept(self.kept)
 
     def planes_record(self) -> dict:
         """Which planes the group was measured on (empty with no handling); complete once every channel is loaded."""

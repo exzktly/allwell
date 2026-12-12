@@ -259,8 +259,9 @@ def test_the_probe_carries_the_planes_an_import_kept(tmp_path):
     write_record(root, _z_record(z_planes=9, z_import="kept", z_plane_indices_kept=[0, 4, 8]))
     probe = probe_z_stacks(root)
     assert (probe.planes_kept, probe.planes_subset) == ((0, 4, 8), True)
+    assert (probe.planes, probe.acquired_planes) == (3, 9)          # three pages held, nine acquired
     whole = probe_z_stacks(_plate(tmp_path / "q", {"A01": 3}))
-    assert (whole.planes_kept, whole.planes_subset) == (None, False)
+    assert (whole.planes_kept, whole.planes_subset, whole.acquired_planes) == (None, False, None)
 
 
 def test_timepoints_cut_differently_still_report_a_subset(tmp_path):

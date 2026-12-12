@@ -14,8 +14,9 @@ plane* narrow the planes every other handling considers, so they are hidden for 
 What decides whether a row is on screen is in the spec (``visible``), and every row is greyed, with the reason, on an
 input the scan found to hold no stacks: the card itself is hidden then, except while it holds a restored setting the run
 would drop (:func:`z_setting_dropped`), which is the one case it stays on screen, greyed and saying why. Plane numbers
-are 1-based on screen; the flags carry 0-based indices, and ``pipeline.zstack.plane_number`` / ``plane_index`` are the
-only conversion.
+are 1-based on screen and are the acquisition's own, which on a dataset a converter cut with only some of the planes is not
+the file's page count (a dataset keeping planes 3 to 9 of 11 offers 3 to 9); the flags carry 0-based acquisition indices,
+and ``pipeline.zstack.plane_number`` / ``plane_index`` are the only conversion.
 """
 
 from __future__ import annotations
@@ -79,11 +80,34 @@ def z_setting_non_default(store) -> bool:
     return not z_range_is_whole(store) or bool(str(store.read("analyze.z_step_every")).strip())
 
 
+def z_bounds(store) -> tuple[int, int] | None:
+    """The first and last plane NUMBER on offer: the acquisition's own numbers for a dataset a converter cut (planes 3 to 9
+    of 11 offers 3 and 9), else ``1`` and the depth the scan found; ``None`` before it has answered."""
+    kept = store.read("analyze.z_kept")
+    if kept:
+        return kept[0], kept[-1]
+    depth = _depth(store)
+    return None if depth is None else (1, depth)
+
+
+def z_words(store) -> str:
+    """The planes on offer as a person reads them: ``1 to 11``, or ``3 to 9 of 11`` for a dataset that kept planes 3 to 9
+    of the 11 acquired."""
+    kept = store.read("analyze.z_kept")
+    if not kept:
+        return f"1 to {_depth(store)}"
+    from pipeline.zstack import numbers_text
+
+    text = numbers_text([n - 1 for n in kept])
+    acquired = store.read("analyze.z_acquired")
+    return f"{text} of {acquired}" if acquired else text
+
+
 def z_range_is_whole(store) -> bool:
     """Whether the range holds the whole stack: nothing chosen, or the first plane to the last of the stack the scan
     last found (the boxes put back to their ends by hand read as the same thing)."""
     held = store.read("analyze.z_range")
-    return held is None or tuple(held) == (1, store.read("analyze.z_stacks"))
+    return held is None or tuple(held) == z_bounds(store)
 
 
 def z_setting_dropped(store) -> bool:
@@ -94,7 +118,7 @@ def z_setting_dropped(store) -> bool:
 
 def _planes_tip(store) -> str:
     depth = _depth(store)
-    shown = f"1 to {depth} (all)" if depth and depth > 1 else "all"
+    shown = f"{z_words(store)} (all)" if depth and depth > 1 else "all"
     return f"The planes to consider: {shown}. Narrow them to measure only part of the stack."
 
 
@@ -107,7 +131,7 @@ MEASURE_ON = row_choice(
 #: The field is a ceiling, not a fixed width: it takes the room its placeholder needs and yields on a phone.
 PLANE = replace(row_text(
     "analyze_z_plane", "Plane", "analyze.z_plane", _Z, placeholder="1 to 11", visible=_one_plane,
-    disabled=_no_stacks, tooltip="The plane every field is measured on, counted from 1."),
+    disabled=_no_stacks, tooltip="The plane every field is measured on, counted from 1 as the acquisition counted them."),
     max_width=theme.Metrics.form_column_w)
 PLANES = ControlSpec(
     id="analyze_z_range", kind=k.RANGE, label="Planes", place=_Z, bind="analyze.z_range", minimum=1,

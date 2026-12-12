@@ -9928,9 +9928,15 @@ either order (before or after the scan answers): a range beyond the stack is cla
 index is reported, and a handling the card does not offer (`volume`, `planes`, anything else) is replaced by Max projection with a
 sentence naming it. The notes are held with the settings they were said of and disappear when one changes. The input scan does no
 GUI-thread I/O for the card: `ZProbe.planes_kept` (the acquisition indices every timepoint of the record kept) and
-`ZProbe.planes_subset` (any timepoint kept only some planes) are read by the probe's worker from the acquisition record, and
-`planes_subset` shows the card's note that plane numbers count the planes the import kept, until the mapping to acquisition
-planes is built.
+`ZProbe.planes_subset` (any timepoint kept only some planes) and `ZProbe.acquired_planes` (the record's `z_planes`, the acquired
+depth) are read by the probe's worker from the acquisition record. On a dataset a converter cut, the card numbers planes as the
+acquisition does: a dataset keeping planes 3 to 9 of 11 offers 3 to 9 of 11 (the *Planes* boxes range over the kept planes'
+numbers, the *Plane* box's placeholder reads `3 to 9 of 11`, `AnalyzeFormState.z_kept` holds the kept planes' numbers, `z_acquired`
+the acquired depth), a plane or a range end that was not kept is refused with "Plane 2 was not kept in this dataset. It holds planes 3
+to 9 of 11.", the note under the card names the kept planes (`kept_note`), and the stride counts the kept planes of the range. The
+run options carry the same original indices (`--z_plane_index 4` for plane 5). When the timepoints keep different planes
+(`planes_subset` with no `planes_kept`, or a kept list that does not fit the stacks' depth, `z_kept_unknown`) no number means one plane:
+a plane choice, a narrowed range and a stride are refused with `PLANES_DIFFER` (the pipeline refuses them too), and a projection over every plane runs as usual.
 
 **One decision is not enough if the rule inside it is stated somewhere else.**
 What a plan refuses is `pipeline.input_layout.non_zip_input`'s verdict — the
@@ -24372,6 +24378,24 @@ for a well that is not loaded is not counted). `chip_text(..., well=)` reads suc
 restricted to the wells a figure draws (`1 of the 2 wells shown was measured on plane 1 by an earlier version.`), `""` when the
 figure holds none of the old wells.
 
+**Every plot says what a Z-stack dataset was measured on, off the canvas** (§6.4 rule 7). `review/domain/z_view.measured_on_sentence(z_block,
+acquisition, wells)` builds the one sentence (`Measured on: max projection (11 planes)`, `… mean projection (planes 3, 5, 7 of 11)`,
+`… best-focus plane of each field (11 planes)`, `… plane 6 of 11`, `… max projection at import (11 planes)`; `""` for a 2-D or legacy
+dataset): its handling words are Home's Pipeline info `Measured on` row (`pipeline_info_z_rows`) lower-cased, so the two surfaces
+cannot name a handling differently, and any clause appended to it appears on both plot surfaces at once. `review/core/z_note.measured_on_line(ctx)`
+reads it off the loaded dataset. Two surfaces show it. The Plotting band shows it as one static help line (`_plotting_z_line`, built once
+by `plotting_band.build_z_line` in `centre_view` into the band's help row `_plotting_notes`, the mechanism the Observations band's
+cells-only sentence uses; Plotting has no desk Data page (`make_data_page` is used only by Nanowells) and the phone Controls sheet's Data
+tab is the band's form, so the line stays in the help row under the band, on the desk and the phone page and not in the sheet), refreshed by `plotting_band.refresh_z_line`
+from `observation_band._refresh`, which runs on every load and leaf switch. Because the band is shared, every leaf of
+`features.sub_leaves("Plotting")` has the line by construction and no list of tabs is written; `registry.py` needs no edit.
+`saved_plots.collect.capture_params` stores it as `params["z_measured_on"]` (also on Batch Export's records, which save through
+`capture_params`; absent for a 2-D dataset) and `build_summary` writes it after the channel line, so a plot restored on another dataset
+still says what it was measured on when saved. `stamp_cells_footer` is unchanged: nothing is drawn on the figure.
+The per-cell CSV export's `#` header block (`export/service._scope_block`) carries the same line as `# Measured on: …`, after the wells line,
+only when `measured_on_line` is non-empty. A run over part of the stack (a range or a stride) names its planes
+(`best-focus plane of each field (planes 3, 4, 5 of 11)`, `(plane 4 of 11)` for one), agreeing with Pipeline info's `Planes used`.
+
 **A phase channel** (`phase=True`) under *As measured* of a `max`, `mean` or `best_focus` run was drawn on one plane, the field's
 `phase_plane_index`, so its token is `Z:{n}/{total}` (the plane drawn) and its chip reads `Plane {n} of {total} · phase channel's
 best-focus plane`; with no plane recorded the token is `Z:focus` and the chip `Phase channel's plane not recorded`. A plane or
@@ -24634,6 +24658,22 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   stack (11 planes)." in plane *numbers*, never clips: clipping would measure a different
   set of planes from the one asked for. Indices are 0-based everywhere code and records
   look (`plane_number` / `plane_index` convert); numbers are what a person reads.
+  A spec's indices are **acquisition** indices. `ZSpec.kept` (not a run option, never keyed in the settings digest) says which
+  acquisition plane each page of a member holds when a converter kept only some of them: the member's own recorded
+  `plane_indices` (`StackSource.plane_indices`) when it has them, else the run's copy of the acquisition record's
+  `z_plane_indices_kept` (`zstack_record.recorded_plane_kept`, set in `process_microscopy.main`). `ZSpec.held(depth)`,
+  `page_of(index, depth)` and `pages(depth)` map an acquisition index to its page; with `kept`, `planes()` counts the stride
+  over the kept planes of the range and refuses a plane or a range end that was not kept ("Plane 1 was not kept in this
+  dataset. It holds planes 3 to 9."). `load_2d_reduced` and `reduce_stack` read by page. What a run **records** is the
+  acquisition's index, never the page: `ReducedFrame.plane_index` (with `ReducedFrame.kept`, the member's list), the field
+  record's `best_focus_plane_index` and the `z` block's `plane_index`, `range_index` and `plane_indices`
+  (`z_block_for_run(plane_kept=…)`, worked out against the first member's own list, `zstack_record.plate_kept`), so a dataset
+  keeping planes 3 to 9 of 11 and run on plane 5 (`--z_plane_index 4`) records `plane_index` 4. Review finds the page when it
+  reads: `ZRead.acquisition` marks a read whose indices are the run's, and the decode door (`zip_members._page_finder`) maps
+  each through the member's own `plane_indices`, else `ZRead.kept` (the acquisition record's list); the chips, Pipeline info,
+  the run receipt and QC Triage's end-plane rows print the recorded indices as numbers directly. A dataset whose timepoints keep
+  different planes refuses a plane, a narrowed range and a stride before any well runs (`zstack_record.run_z_spec`,
+  `PLANES_DIFFER`), as the Analyze card does.
   `planes()` returns the range and stride's indices for every handling except `plane`, which
   returns just `[plane_index]` (what the run records as the planes measured). A `plane_index`
   the range and stride do not select is refused with "Plane N is not among the planes asked
@@ -24717,7 +24757,7 @@ file rather than measuring something else. Three rules span a field group's memb
   recorded as `acquisition["best_focus_plane_index"]`, which `field_quality.group_record` carries into the field
   record, with `z_planes` (the nuclear member's depth).
   **`best_focus_edge`** (bool) joins it when the chosen plane is the first or last of the planes the run considered
-  (`field_quality.focus_on_end_plane(plane_index, ZSpec.planes(depth))`, set beside the plane in
+  (`field_quality.focus_on_end_plane(plane_index, ZSpec.pages(depth))`, set beside the plane in
   `_load_image_group`): with a stride the ends are the strided set's, since the plane that was measured is the one
   that can have missed focus, and the key is absent (not `false`) for a run with another handling or a single-plane
   set. It is derived from the recorded plane index and never from a focus score. `field_quality_record.summarize`

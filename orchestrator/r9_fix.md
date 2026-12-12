@@ -1,0 +1,9 @@
+# R9 round-1 fix list (Opus review REJECT) and orchestrator rulings
+Branch zstack/r9 at d209c1305. Merge claude/kind-hypatia-zqnzam (latest) in first.
+1. Test the frame_cache emptying on dataset load (review/features/smfish/tab_view.py:366): open dataset a, choose plane 2, switch to a real second dataset b with the same well A01 but different input values (1000+k), reset_for_new_dataset + smfish_sync_from_app, choose plane 2, assert b's value. Must fail with the line replaced by pass (reviewer saw assert 30.0 == 1002.0).
+2. Test an open CDF popup across a Z change (tab_view.py:574-575): open with _smfish_open_cdf_popup (non-modal show), set ZView("plane", 3), assert the popup's axes hold exactly [SPOTS_OFF] text and no line; back to As measured, assert the CDF line returns. Must fail with the branch deleted.
+3. tests/test_zstack_smfish.py test_a_dataset_of_2d_images_has_no_bar_and_keeps_every_tool: assert the exact status string (whatever timepoint_label gives, e.g. "Loaded A01, field 1, 24h."), not endswith/or.
+4. ARCHITECTURE: the cache empties on each dataset load, selection change (registry._sel_smfish) and tab activation (_activate_smfish); say so.
+5. Authorised inside R9: hoist the phone Show helper into review/core/z_bar_view.py, e.g. add_phone_show(ctx, band, bar, *, key) -> item plus its sync, and convert both sites (review/features/preview/panel_view.py _add_phone_show/sync_phone_show from R5, and review/features/smfish/zbar_view.py). Keep R5's tests green (test_zstack_bar_phone.py, the preview phone tests); the check that deleting the sync call fails 2 tests (R5) must still hold.
+6. Optional docstring: _smfish_overlay says a multi-page output would be counted at plane 0 and refusing it is the whole-volume rows' job.
+Mutate each fix, record the failing test. ALLWELL_TEST_WORKERS=1 via scripts/test.sh. Do not push.

@@ -57,6 +57,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aaf08ad16082daec3` | Review S5 (capacity for stacks) |
 | `agent-ab07e4002b0196b86` | Review I3b (Subset gap notes) |
 | `agent-ab52004663d216e76` | Review I10d (recipes drop plane pick) |
+| `agent-ab60733af2faa99bb` | Review: Z-stack duplication audit |
 | `agent-abd329065473adff2` | Review H5 (cellpose warning) |
 | `agent-abf477f4d4cabd774` | Review S6 (best-focus score) |
 | `agent-abfd34b05d1061477` | Review S1 (shared stack reader) |

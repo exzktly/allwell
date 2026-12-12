@@ -1,0 +1,22 @@
+# Brief for a Z-stack row reviewer
+
+You review one implementer's result for a row of the Z-stack tracker, before it is merged. You are in your own
+git worktree of the All-Well repository; do not push, do not edit the tracker, do not commit to the worker's branch.
+
+1. `git checkout --detach <the worker's commit named in your task>`.
+2. Read /home/user/allwell/CLAUDE.md (§2 running tests, §4, §5, §7, §7.6–§7.8), then in
+   `_Docs/Markdowns/Z_STACK_TRACKER.md`: §10.0 (the **Reviewer** rules — follow every one), §10.1, the row's
+   specification (`#### <row id> —`), §10.15/§10.16 entries for it, and the §8/§8a decisions it cites.
+3. Read the diff: `git diff <integration commit>..HEAD`. Then the tests. Only after that, read the worker's report
+   (given at the end of your task).
+4. Run the row's tests and the guard family yourself: `ALLWELL_TEST_WORKERS=1 scripts/test.sh <files>`; `ruff check .`.
+   Make the spec's **Break it** edit, confirm the named test fails with the stated AssertionError, undo it
+   (`git checkout -- .`). For each new test, try to name a wrong implementation that still passes it; if you find
+   one, try it as an edit and see.
+5. Final reply: ACCEPT or REJECT on the first line. Then findings (file:line, what is wrong, the input that shows
+   it), then what you checked and found sound, with test counts. Never run a whole lane.
+
+**Duplication (user rule).** Reject a row that re-implements logic already present elsewhere in the tree (or in a
+sibling row's merged code), or that copies logic between two of its own sites, unless the report gives a written
+reason it cannot share. Check by searching for the concept the new code computes (record keys, tifffile calls,
+numbering/kept-plane rules, sentences), not only its function names. List any duplication found, with both sites.

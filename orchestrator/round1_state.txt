@@ -1,0 +1,71 @@
+PENDING: re-review H3 at 3296abc6a8ccd2f138c914cfc3e3b44af1347405 (reviewer a2b58e389fdac8f85) when an Opus slot frees; H4 re-review running; H1,H6 reviews running
+RESTART RULE: if a usage limit is hit, send_later to resume at 19:05 (user said 7:05pm)
+RESTART RULE (updated): 19:05 America/Los_Angeles
+PENDING: H2 re-review (round 2) on da04abd via reviewer a49410e2b6dc2f166 once an Opus slot frees (I1, R1, S5 reviewers running)
+RESTART RULE (updated by user): 00:05 America/Los_Angeles (12:05am Pacific)
+RESTART RULE (added by user): if the limit is hit between 00:00 and 05:00 America/Los_Angeles, resume at 05:05 America/Los_Angeles; otherwise 00:05 Pacific
+PENDING: I3 review (commit 6c1ee4286, base 1e0d34c) waits for an Opus slot
+PENDING: I4 round-2 re-review (2f12e431b on d71fd4fde) via reviewer a2e8fce89bfcc395b when an Opus slot frees (H8, R2, I3 reviewers running)
+PENDING: E0 round-3 re-review (91004e3a2 on 033e322) via reviewer ad68ff23e9bca5773 when an Opus slot frees (H8, I3, I4 running)
+PENDING: R2 round-2 re-review (a650656a1 on a1415a15f) via reviewer a57fff28152fc2863 when an Opus slot frees (H8, I3, E0 running)
+I3 round1 REJECT sent to worker a9f0dd114de0d2c3c; reviewer a8d816dd3424bee47 for round 2. R2 round-2 sent to a57fff28152fc2863. I4 done 411e3e0ae.
+E0 done (merge 7b68c6c8e). Opus slot free: H8, R2 reviewers running; I3 fix pending.
+P4 worker a4084bac4f75c54b6 (zstack/p4), T1 worker a18cdc9006a4249b2 (zstack/t1), from 021d27c85
+I3 round-2 sent to reviewer a8d816dd3424bee47 (7b6fc9572). Opus: H8, R2, I3. TODO: Subset apply_raw drops gap notes -> follow-up row if reviewer agrees
+R2 round2 REJECT (guards only) sent to worker a8cd4d64f268d2475; reviewer a57fff28152fc2863 for round 3. Opus running: H8, I3.
+H8 done (merge 5aa588f6b, fixture fix). Fast lane whole running on 5aa588f6b in worktree wt_lane (bny0497bf, monitor b2qujios3). H7 worker ad9062f7895c7e5d5 (zstack/h7 from a1171a398).
+I3 ACCEPT r2; merged; tests bu6y0aql4 running. Follow-ups to record: summary wording when all skipped unreadable; 'planes 3 of 4' ambiguity; resumed well loses gap record (new row); subset apply_raw drops notes (I11/I8 note).
+P4 worker a4084bac4f75c54b6 done 27dde124b; reviewer aa5bb9b236184c08a running.
+T1 worker a18cdc9006a4249b2 done 60bd7a39c; reviewer ae764c9f1082710eb running. Opus now: P4, T1 reviewers.
+R2 round-3 sent to a57fff28152fc2863 (b4e5c2d1b). Opus now: P4, T1, R2 (3).
+I3 done 9308a1bea; I3a, I3b added open. I6 worker ac2e210b99fe46b01 (zstack/i6 from aa5057c8f). M5+E4 measurement worker a9080c14b08160387 (no repo edits).
+R2 merged 4285dbd67 (tests bzgpqz87a). P12 reviewer a5dc56746b4e94bdc (4c0a2d7+802f3f31a). T1 fixes -> a18cdc9006a4249b2; P4 fixes -> a4084bac4f75c54b6. Fast lane on 5aa588f6b at 96%: 6 failed 3 error (triage at end). M5/E4 measured; cache trimmed (ND2 candidates deleted by mistake, re-downloadable).
+T1 round2 -> reviewer ae764c9f1082710eb (c35372c35). Opus: P12, T1.
+P4 round2 -> reviewer aa5bb9b236184c08a (178b29b66). Opus: P12, T1, P4 (3).
+T1 done 5309ce26d. S4 worker afc963e513e454b88 (zstack/s4 from ca5e172d6).
+P4 ACCEPT r2; merged; tests bozu4dwha. Follow-up for P5 note: unreadable sample on flat plate unsaid; 'Z stacks:' prefix on flat plate; 'well(s)' wording.
+I6 worker done c2afb28f8; reviewer a7f02162fc1a8f312. Opus: P12, I6. Fast-lane triage list +: test_color_is_the_one_spelling flags review/data/auto_threshold.py:86/90 'colour' (from H4 era).
+I6 round1 REJECT -> worker ac2e210b99fe46b01; reviewer a7f02162fc1a8f312 for r2. Opus: P12.
+Fast lane 5aa588f6b HUNG at 99%, stopped by INT: 11 failed. Triage run bxtp14663 (log scratchpad/triage1.log). I6 r2 -> a7f02162fc1a8f312 (364a49945).
+P12 r1 REJECT -> worker a14b70517102465d8; reviewer a5dc56746b4e94bdc for r2. Fast-lane 5 fixes committed 94665f830. Opus: I6 r2.
+I6 ACCEPT r2; merged 0fd2bea32, tests bwflpr9on. P12 r2 -> reviewer a5dc56746b4e94bdc (708b791d7).
+RESTART RULE (updated by user, 2026-12-11 ~00:30 Pacific): if a usage limit is hit, resume at 05:15 America/Los_Angeles
+PENDING REVIEW: S3 handed back, zstack/s3 7350dde11 (base 612840576), worker a542c7e7f71d54f17; start Opus reviewer when a slot frees (R7, P6, I11a reviewers running). Worker notes: run_spec unchanged deliberately; staging refusal beside _refuse_non_zip_input; schema-only edit doesn't refresh readout (open gap); Break-it named test fails with 'a group was loaded before the refusal' not DID NOT RAISE.
+R7 REJECTED round 1 (reviewer a0deb6cc938214b5c); fix list sent to worker ad999a1041b93e7c9 (6 items incl. page0_wells wording ruling, frame_notes). R7 must NOT reach a PR before P2/P3 (note truthful only then). S3 reviewer a685c8ff436e16e78 started. I11a reviewer a3117cf4256fa0b1b running. P6 reviewer ac7f30cf8bd23ef3e running.
+PENDING REVIEW: I10d handed back, zstack/i10d cc83b01f3 (base b559e6e81), worker a16452bbac6628483; queued-job round-trip moved to I10a (message sent). Start Opus reviewer when a slot frees.
+08:5x: P6 merged c740251b0 + extras test (commit after it); P6 tests running bg b6e8irg9u, then mark P6 done. I11a ACCEPTED w/ 4 fixes sent to worker a0c2c9e49c2f4647d (merge integration + compose record_plane_cut). R7 round2 -> reviewer a0deb6cc938214b5c. I10d reviewer ab52004663d216e76. S3 reviewer a685c8ff436e16e78. Opus count=3.
+~09:20: I11a DONE (merged b9cf2af7a, 1277 passed). I10c started (worker ac1723e72b38b141d, base cf46a95e6). Fix rounds out: S3 worker a542c7e7f71d54f17 (4 fixes; reviewer a685c8ff436e16e78), R7 worker ad999a1041b93e7c9 (3 fixes; reviewer a0deb6cc938214b5c round3), I10d worker a16452bbac6628483 (tests; reviewer ab52004663d216e76; merge AFTER I10a). Implementing: I10a abe64c6a791022e65, P5 a02e4db3ac867bf76. Opus running: 0.
+I10d ACCEPTED round 2 (zstack/i10d d974b8fd3). Merge AFTER I10a merges.
+~10:00: S3 merged 55f12227f (accepted round 3), tests bg b2t1yay7k -> mark S3 done. I10c handed back d24994c04, reviewer a27dae4e965f82115. P2 started worker aa3962be6c2eac81c base 00380948a. R7 round4 reviewer a0deb6cc938214b5c. I10d accepted, merge after I10a. Implementing: I10a abe64c6a791022e65, P5 a02e4db3ac867bf76.
+R7 ACCEPTED round 4 (zstack/r7 ab6898105). Merge after S3 tests. Not in a PR before P2/P3.
+~10:40: R7 DONE d557cdedf (+R7b row). P5 handed back caf3139b9, reviewer a02f952b2051d5e63. I10a REJECTED r1 (2 test fixes) -> worker abe64c6a791022e65; reviewer a6a24a86be0bba690; accept names show_while_offered, czi plane_listing, file czi_import_compute.py. I10c fixing (ac1723e72b38b141d; reviewer a27dae4e965f82115). P2 implementing aa3962be6c2eac81c. Note: pre-existing order-dependent UI failure test_analyze_phone_view::test_progress_on_a_short_screen... (failed in 2 full --ui runs, passes alone) and test_cell_browser_tab::...normalized_timepoint fails on main.
+~09:45 (after 2 container restarts): I10c merged (+comment fix 7b16e8e0f), I10a+I10d merged ebc3c4c09; combined tests bg brrk9lawi (log i10acd.log) -> mark I10a, I10c, I10d done. P13, R17/R18 (deferred, Q69) added 95833747b. P5 round2 reviewer a02f952b2051d5e63. P2 rejected r1, fixes -> worker aa3962be6c2eac81c (reviewer a125baca89dd8e447). Next: P3 after P2; R4/R5/R6/T3; I11b after P3.
+RESTART RULE (updated by user, 2026-12-11 ~08:00 Pacific): if a usage limit is hit, resume at 12:30 America/Los_Angeles
+RESTART RULE (updated by user, 2026-12-11 ~12:00 Pacific): if a usage limit is hit before 12:30 Pacific, resume at 12:30 America/Los_Angeles; if after 12:30, resume at 17:35 America/Los_Angeles
+RESTART RULE (user, in CLAUDE.md): at a quota, send_later for the next 5-hour block start (or the reset time the limit message names)
+RESTART RULE (user correction): restart trigger armed up front (trig_01SkFfxLAEjm6NWLqQngjaoq, 01:11 UTC), re-arm 5h ahead each time it fires
+QUEUE for Opus review: R12 (zstack/r12 f84875a46; hand-back notes: H2's Measured-on row replaced, suffix left to R15b, Z step fallback to acquisition record, Z planes not recorded for import projection)
+[23:15 UTC] R6 done (62b40fdb8). Q78-Q80 recorded (5e9281f13). Running: Sonnet fixers P16 (zstack/p16-round2), R12 (zstack/r12-round2), P15 (zstack/p15-round2); Opus reviews R16 round2 (zstack/r16-round2 abb9633ff, reviewer af6750252223fe3fb), I11c (584ce4718), R9 (d209c1305). P7 waits on P16 merge then item 1(b) (worker acea101dd92a275c2, reviewer a1a2451d944e61937). Ruling: multi-page smFISH output refusal belongs to V rows (note on V4/V9 pending).
+QUEUE for Opus re-review: R12 round 2 (zstack/r12-round2 08f0212d0; original reviewer a0639e82791dc03e6)
+[I11c] fixer zstack/i11c-round2 running (rulings: follow hint; plane reason re-applied; queue judges source's listed planes, None -> plan decides). R12 round2 in re-review (a0639e82791dc03e6).
+QUEUE for Opus re-review: P15 round 2 (zstack/p15-round2 ea38df650; original reviewer a41a27452fabbf89b; 3a/3b not mutation-tested)
+[23:12] Merged R16 b921bbb2e, R12 990c9cab6, I11c f46e4664e; tracker 9a47b6061. Sonnet implementers: P17, R13, R11, I12b (zstack/<row>). Fixers: P15 round3 (abef8476387251595 on p15-round2), P16 round3 (a3f7ac2cd88b06f9e on p16-round2). Opus: R9 round2 review (a329e31a6ca1391dc on r9-round2 20781f208). Then re-review P15 (a41a27452fabbf89b), P16 (a254d448f08834055).
+P15 ACCEPTED round 3 (zstack/p15-round2 f96d2a65b) — merge after P7 test run; fix row Files line (review/persistence/cell_gating.py, not review/features/gating/)
+[23:33 UTC] P7,P15 done (47e443a57). I12b review a2217856427addc6f. R11 built zstack/r11 c2ee65fbe — QUEUED for Opus review when a slot frees (notes: NanowellData.z_block, TileStore data=, nanowell_z_sentence wordings, volume NotImplementedError uncaught).
+[23:34 UTC] R13 merged d9dd1471f (test blevrz01j -> r13m.log, then mark done). R11 review adb6cb52ad569d9ce. R7b built zstack/r7b 1095d652e — QUEUED for review (notes: no #### R7b spec; measured_chips derives depth/numbers/phase; extra scan per channel; tests patch dataset_has_stacks).
+[01:32 UTC] Limit hit ~00:40, reset 01:30. Resumed 3 reviews + R8/R10/I13a. R13 done. Restart trig_01AF6ByvCESRwF6JgoxJSifm at 06:31Z.
+[01:33 UTC] USER SAID STOP ALL WORK. All 6 agents stopped, restart trigger deleted. Nothing running.
+[18:02 UTC 12-12] Weekly limit reset 18:00. Restart trig_01AgHJprw7z5ftTvNpd4PWu7 at 23:32Z. Running: Opus reviews R11 adb6cb52ad569d9ce, I12b a2217856427addc6f, R7b a12298a7e41da47ce; Sonnet R8 afd69a1d2036dccd4, R10 a9577cf454e2659a5, I13a ad71dfe83f7fa702b (from *-wip branches). Next: I12a (after I12b), R14, R15b, N9 (after R11), G3.
+[18:06 UTC] R11 REJECT -> fixes to ad6ebcf40054bbbef (r11_fix.md). I12b REJECT -> fixes to abfd038a60c9f2d41 (i12b_fix.md; ruling: Z step None = unknown). R15b implementer ad8cbe85ac623ad5b started. R7b review a12298a7e41da47ce running.
+[18:07 UTC] I13a built zstack/i13a 77c3b60b4 -> review a6e5e69779235d04c. R10 built zstack/r10 aeba0e7df -> review a1b2cbc6bf01b4ae5. Opus at cap (R7b, I13a, R10). Implementers: R8, R11 fixes, I12b fixes, R15b.
+[18:09 UTC] I12b round2 done zstack/i12b 313400077 — QUEUED for re-review by a2217856427addc6f when an Opus slot frees.
+[18:09 UTC] R7b REJECT -> fixes to aa1f996dec7f20f54 (r7b_fix.md). Opus slot freed -> I12b re-review.
+[18:10 UTC] R15b built zstack/r15b 104e015e6 — QUEUED for review (notes: dataset-wide clause not per-figure; Planes used unqualified; 2 tests updated by design).
+[18:13 UTC] R8 built zstack/r8 6d67474ea — QUEUED for review (notes: UI-thread decode, R16 no-outline rule not applied, loose-file wording, playground set not re-run after last fix). I12b round3 fix with abfd038a60c9f2d41. R15b review aa4ec878ab752a539.
+[18:14 UTC] I13a REJECT -> fixes to ad71dfe83f7fa702b (i13a_fix.md; ruling: dataset-wide modal depth). Opus slot -> R8 review.
+[18:17 UTC] R7b merged 220785630 (tests bsxlgo0rl running). I12b round3 39e4124f4 verified by reading, merge after R7b tests. R11 round2 a0bfe477a — QUEUED for re-review by adb6cb52ad569d9ce (changed measured_on_sentence for cut-all-kept '(7 of 11 planes)').
+[18:20 UTC] R15b REJECT -> fixes to ad8cbe85ac623ad5b (r15b_fix.md). Slot -> R11 re-review.
+[18:28 UTC] R7b,I12b marked done (uncommitted, awaiting R11 test run btrc6wtnv). I13a r2 fixed 188cb4712 -> Opus review a4ecca9ce1533bb38. R15b r2 fixed 1b22fac6c -> QUEUED for review. Sonnet: I12a aa6609159f1c0d5ab, N9 a3eaba380a05a9436. Opus running: R10 a1b2cbc6bf01b4ae5, R8 a2f0ccd99b985767e, I13a.
+[18:29 UTC] R11 done; tracker 8c35a151d (R7b,I12b,R11 done). R10 REJECT -> fixes to a9577cf454e2659a5 (r10_fix.md; ruling: Z note in chip tooltip + inspector summary). R15b r2 review a1fbcadc0b21c2e6b. Opus: R8 a2f0ccd99b985767e, I13a a4ecca9ce1533bb38, R15b. Sonnet: I12a, N9, R10 fixes.
+[18:37 UTC] H9 added (Q85), tracker pushed. R15b r2 REJECT (tests only) -> ad8cbe85ac623ad5b (r15b_fix2.md). I12a built 2290a736e -> review a4f21e9a601f98316. Opus: R8, I13a, I12a. Sonnet: N9, R10 fixes, R15b tests. H9 after R10+I12a merge.
+[18:40 UTC] I13a ACCEPT r2, merged 24edfd033 locally (+ uncommitted docstring/log fixups), test run bp2gpocwi. R8 REJECT -> afd69a1d2036dccd4 (r8_fix.md: cut-dataset bar mapping, swap test, worker decode). R15b r3 tests 18d047992 -> verify+merge myself. Opus: I12a only.

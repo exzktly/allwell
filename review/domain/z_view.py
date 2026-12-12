@@ -274,6 +274,21 @@ def _block_facts(block: dict | None, well: str | None) -> tuple[str | None, int 
     return block.get("handling"), (int(total) if total else None), page0
 
 
+def _planes_total(source_total: int | None, numbers: tuple[int, ...] | None, held_total: int | None, depth: int | None) -> int | None:
+    """The plane count a chip, a tuning sentence or a label may print after a plane number.
+
+    The acquired stack's count (*source_total*) when the record states one. When the file's pages are numbered from the
+    acquisition (*numbers*) but no acquired count is known (``dataset_dims.source_planes``: timepoints that agree on the kept
+    planes and state different depths), ``None``: the run block's count or the page count is the planes *held*, and a plane
+    number printed over it (``Plane 7 of 3``) is a false total. Without *numbers* the file's own numbering stands, and the
+    run block's count, then the page count, is the total."""
+    if source_total:
+        return source_total
+    if numbers is not None:
+        return None
+    return held_total or depth
+
+
 def _of(total: int | None) -> str:
     return f" of {total}" if total else ""
 
@@ -369,7 +384,7 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     ``ValueError`` for a block :func:`resolve` refuses (a ``plane`` run with no ``plane_index``).
     """
     handling, total, page0 = _block_facts(z_block, well)
-    total = source_total or total or (int(depth) if depth and handling is None else None)
+    total = _planes_total(source_total, numbers, total, int(depth) if depth and handling is None else None)
     block = z_block or {}
     unmeasured = (view.kind == "plane" and not is_measured_plane(view.plane_index, block, field_record=field_record, well=well,
                                                                 numbers=numbers))
@@ -406,7 +421,7 @@ def tuning_text(view: ZView, *, z_block: dict | None, field_record: dict | None,
     handling, total, page0 = _block_facts(z_block, well)
     if handling is None and not page0 and (depth or 0) <= 1:
         return ""
-    total = source_total or total or (int(depth) if depth and handling is None else None)
+    total = _planes_total(source_total, numbers, total, int(depth) if depth and handling is None else None)
     shown = _shown(view, total, numbers)
     return f"Tuning on {shown[0].lower()}{shown[1:]}; the run measured on {_measured_on(handling, z_block or {}, field_record, page0, numbers)}."
 
@@ -436,7 +451,7 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     image only ever means no stack. Raises ``NotImplementedError`` for a whole-volume run. *numbers* and *source_total* are
     the acquisition's numbering of a cut file, as for :func:`chip_text`: the first page of source planes 3 to 9 of 11 is ``Z:3/11``."""
     handling, total, page0 = _block_facts(z_block, well)
-    total = source_total or total
+    total = _planes_total(source_total, numbers, total, None)
     if handling is None and not page0:
         return ""
     block = z_block or {}

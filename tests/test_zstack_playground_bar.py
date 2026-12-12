@@ -376,20 +376,20 @@ def test_a_dataset_swap_onto_a_one_plane_field_reads_as_measured(ctx, tmp_path, 
 def test_a_step_decodes_off_the_ui_thread_and_the_last_plane_wins(ctx, tmp_path, monkeypatch, qapp, qtbot):
     import threading
 
-    from review.data.image_repository import ImageRepository
-
     bar = _with_dataset_and_bar(ctx, tmp_path, monkeypatch, qapp, {"handling": "max", "planes_total": 5,
                                                                       "plane_indices": [0, 1, 2, 3, 4]})
     C.playground_on_change(ctx)
     ctx.state.playground.z_warm.clear()
     threads = []
-    real = ImageRepository.array
+    # The decode every frame read reaches (frame_load -> image_discovery), not ImageRepository.array, which the
+    # Playground's redraw does not call: a spy there would miss a decode on the UI thread.
+    real = D._preview_open_imgref_as_array
 
     def spy(*args, **kwargs):
         threads.append(threading.current_thread() is threading.main_thread())
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(ImageRepository, "array", staticmethod(spy))
+    monkeypatch.setattr(D, "_preview_open_imgref_as_array", spy)
     D.invalidate_decode_cache()
     ctx.drawn.clear()
     bar.set_view(PLANE_2)

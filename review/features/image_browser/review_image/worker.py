@@ -85,7 +85,7 @@ def request_decode(ctx, ref, read: ZRead, depth: int, *, redraw, holder=None, ba
             return                                 # a newer step is on its way; it draws and clears the loading mark
         if bar is not None and shiboken6.isValid(bar):
             bar.set_loading(False)
-        with swallow("Z step: redrawing the Segmentation page failed", level=logging.WARNING):
+        with swallow("Z step: redrawing the page after a plane landed failed", level=logging.WARNING):
             redraw(ctx)
         beside = prefetch_reads(read, depth)
         if beside:

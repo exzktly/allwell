@@ -15485,8 +15485,10 @@ resolution status line, to the Extremes and window crop notes, and to the Detail
 the Rare responders test.
 
 **The page's own Z view and its bar.** While the Array view draws its raw tiles (`layers.image == "tiles"`, not the
-lattice) on a dataset whose `z` block records a handling Review can show (`max`, `mean`, `best_focus`, `plane`), the page
-offers a Z bar under the figure, a `review.core.z_bar_view.ZBar` built `shared=False`. What it chooses is
+lattice) on a dataset whose `z` block records a handling Review can show (`max`, `mean`, `best_focus`, `plane`), or whose run
+predates the `z` block and whose tiles hold more than one page (counted once, from the first tile's TIFF header, as
+`MontageSource.depth`; such a run measured page 0, so it reads *As measured · plane 1 of N*, as Segmentation does; 1-page
+tiles with no handling are 2-D and have no bar), the page offers a Z bar under the figure, a `review.core.z_bar_view.ZBar` built `shared=False`. What it chooses is
 `NanowellState.z_view`, a `ZView` that is session-only (`to_config` and `view_state_io` never write it) and goes back to
 *As measured* with `reset_data`, i.e. on a new dataset. It is the page's own, as the page holds its own timepoint, and
 not `ImageViewState.z_view`, which the Segmentation, Playground and smFISH viewers share: a plane picked here must not
@@ -15495,8 +15497,10 @@ images (this one at the raw tiles, located on a plane of their own). The bar's c
 through `ZBar`'s `on_view`; that stores the view and releases the tile store, and `_array_image` builds the next
 `TileStore(source, st.z_view, data=…)` under a `tile_key` of `(well, timepoint, channel, view)`, so the view is also part of
 what the held store is for. `z_bar_compute` (Qt-free) decides whether the bar is offered, its plane count and numbering
-(a cut dataset's pages are numbered as the acquisition numbered them, `z_kept`), and the chip; `z_bar_view` builds the
-bar, the chip and the Shift + wheel hook (`_nw_z_scrub`, called from `controller.on_scroll` before the zoom), and
+(a cut dataset's pages are numbered as the acquisition numbered them, through `dataset_dims.original_numbers`,
+`planes_of_record` and `measured_page`, the helpers the other viewers use), and the chip; `z_bar_view` builds the
+bar, the chip and the Shift + wheel hook (`_nw_z_scrub`, called from `controller.on_scroll` before the zoom, over
+`review.core.z_bar_view.scrub_from_scroll`, the one matplotlib scrub smFISH uses too), and
 registers `_nw_z_refresh`, which `refresh_controls` and `_after_array_draw` call. *Show* is in the phone's Controls sheet
 through `add_phone_show(..., shared=False)`, which follows this bar's `viewChosen` instead of the shared view. The chip
 over the figure's top-right corner is `z_view.nanowell_chip_text(view, z_block, channel)`: what the wells were located on

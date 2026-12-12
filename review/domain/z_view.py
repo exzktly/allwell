@@ -257,6 +257,16 @@ def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | 
     return acquisition in planes
 
 
+def _refuse_volume() -> None:
+    """The one refusal for a whole-volume run, whose Show has three values (the V rows of the Z-stack tracker)."""
+    raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+
+
+def _lower_first(text: str) -> str:
+    """*text* with its first letter lower-cased, to continue a sentence (``Plane 6 of 11`` -> ``plane 6 of 11``)."""
+    return text[:1].lower() + text[1:]
+
+
 def _number(index, numbers: tuple[int, ...] | None = None) -> int:
     """The number a person reads for 0-based page *index*: the acquisition's own for a file holding only some of the
     acquired planes (*numbers*, ``ZFrame.numbers``), else the file's own from 1."""
@@ -295,7 +305,7 @@ def _measured_as(handling: str | None, block: dict, record: dict | None, total: 
     """What the run measured, as the tail of ``As measured · …``: ``max of 11 planes``, ``best-focus plane 4 of 11``,
     ``plane 6 of 11`` (a ``plane`` run). A well kept from an earlier version never reaches here: :func:`chip_text` words it itself."""
     if handling == "volume":
-        raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+        _refuse_volume()
     if handling in ("max", "mean"):
         return _subset_text(handling, block.get("plane_indices"), total, numbers)
     if handling == "best_focus":
@@ -311,7 +321,7 @@ def _measured_on(handling: str | None, block: dict, record: dict | None, page0: 
     if page0 or handling is None:
         return f"plane {_number(0, numbers)}"
     if handling == "volume":
-        raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+        _refuse_volume()
     if handling in ("max", "mean"):
         return f"{handling} projection"
     if handling == "best_focus":
@@ -391,7 +401,7 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     else:
         text = f"As measured \u00b7 {_measured_as(handling, block, field_record, total, page0, numbers)}"
     if stage:
-        text = f"{stage} \u00b7 {text[0].lower()}{text[1:]}"
+        text = f"{stage} \u00b7 {_lower_first(text)}"
     return text
 
 
@@ -408,7 +418,7 @@ def tuning_text(view: ZView, *, z_block: dict | None, field_record: dict | None,
         return ""
     total = source_total or total or (int(depth) if depth and handling is None else None)
     shown = _shown(view, total, numbers)
-    return f"Tuning on {shown[0].lower()}{shown[1:]}; the run measured on {_measured_on(handling, z_block or {}, field_record, page0, numbers)}."
+    return f"Tuning on {_lower_first(shown)}; the run measured on {_measured_on(handling, z_block or {}, field_record, page0, numbers)}."
 
 
 def loose_chip_text(view: ZView, depth: int) -> str:
@@ -424,7 +434,7 @@ def loose_tuning_text(view: ZView, depth: int) -> str:
     if view.kind in ("measured", "max"):
         return ""
     shown = _shown(view, depth)
-    return f"Tuning on {shown[0].lower()}{shown[1:]}; a loose file has no run."
+    return f"Tuning on {_lower_first(shown)}; a loose file has no run."
 
 
 def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
@@ -493,41 +503,43 @@ NANOWELL_LOCATED_CHIP = "Located on phase, best-focus plane"
 
 
 def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbers: tuple[int, ...] | None = None,
-                       source_total: int | None = None) -> str:
+                       source_total: int | None = None, depth: int | None = None) -> str:
     """The chip over the Nanowells page's full-resolution image: what the wells were located on, and what the page shows.
 
     ``Located on phase, best-focus plane · showing GFP, plane 6 of 11`` for a plane the user chose, and
     ``Located on phase, best-focus plane · showing GFP, max of 11 planes`` for a projection;
     ``Located on phase, best-focus plane · showing GFP as measured (max of 11 planes)`` under *As measured*, where the words
-    in brackets are what the run measured the channel on (a best-focus run: ``each tile's best-focus plane``). The phase
-    image is ``phase``, and as measured it is the plane each tile was located on (``as measured (best-focus plane)``).
-    ``""`` for a dataset with no Z handling, so a 2-D dataset has no chip.
+    in brackets are what the run measured the channel on (:func:`_measured_as`'s, except a best-focus run's ``each tile's
+    best-focus plane``). The phase image is ``phase``, and as measured it is the plane each tile was located on
+    (``as measured (best-focus plane)``).
+
+    A dataset with no Z handling is a stack only when its tiles are (*depth* pages): it was measured on its first plane, so
+    the chip is :func:`chip_text`'s (``As measured · plane 1 of 11``), with no ``Located on`` words, which would be untrue
+    of it. With none of those it is ``""``, so a 2-D dataset has no chip.
 
     *numbers* and *source_total* are the acquisition's number of each page of a file a converter cut and the acquired
     stack's plane count, as for :func:`chip_text`, so a plane reads the number the bar's readout reads. Raises
     ``NotImplementedError`` for a whole-volume run, as :func:`chip_text` does, and ``ValueError`` for a ``plane`` run with no
     ``plane_index``."""
     block = z_block if isinstance(z_block, dict) else {}
-    handling = block.get("handling")
+    handling, total, _page0 = _block_facts(block, None)
+    total = source_total or total
     if handling is None:
-        return ""
+        if (depth or 0) <= 1:
+            return ""
+        return chip_text(view, z_block=block, field_record=None, numbers=numbers, source_total=source_total, depth=depth)
     if handling == "volume":
-        raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
-    total = source_total or (int(block["planes_total"]) if block.get("planes_total") else None)
+        _refuse_volume()
     shown_channel = channel or "phase"
-    if view.kind == "plane":
-        showing = f"{shown_channel}, plane {_number(view.plane_index, numbers)}{_of(total)}"
-    elif view.kind in ("max", "mean"):
-        showing = f"{shown_channel}, {view.kind} of {total} planes" if total else f"{shown_channel}, {view.kind} projection"
+    if view.kind != "measured":
+        showing = f"{shown_channel}, {_lower_first(_shown(view, total, numbers))}"
     elif not channel:
         showing = f"{shown_channel} as measured (best-focus plane)"
     elif handling == "best_focus":
         showing = f"{shown_channel} as measured (each tile's best-focus plane)"
-    elif handling == "plane":
-        showing = f"{shown_channel} as measured (plane {_plane_index(block) + 1}{_of(total)})"
     else:
-        showing = f"{shown_channel} as measured ({_subset_text(handling, block.get('plane_indices'), total)})"
-    return f"{NANOWELL_LOCATED_CHIP} · showing {showing}"
+        showing = f"{shown_channel} as measured ({_measured_as(handling, block, None, total, False, numbers)})"
+    return f"{NANOWELL_LOCATED_CHIP} \u00b7 showing {showing}"
 
 
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:

@@ -10550,7 +10550,7 @@ message.
 
 The conversion itself is `pipeline.ome_explode.explode_ome_tiff`. It reads the
 OME-XML for dimension order and channel names, **keeps every Z-plane** of an image as one
-multi-page member (or max-projects Z when asked, `z_import="max_projection"`), maps each
+multi-page member (or max-projects Z when asked, `z_import="max_projection"`; a kept plate run with `max` measures what the projected plate measures, `tests/test_zstack_oracle.py::test_kept_max_equals_projected[ome]`), maps each
 stage position to a 96-well label via `util.plate_grid`, and writes the planes
 named
 `<experiment>_<channel>_<well>_f<fov>_<timepoint>.tif` **directly into per-well
@@ -11204,7 +11204,7 @@ maximum of `read_stack`. `explode_czi`'s `z_import` picks the path through
 member through `encode_stack` with its plane indices in the metadata, `"max_projection"`
 writes the one projected plane (the bytes it always wrote), and an unset choice resolves to
 `"kept"` for a stacked source and stays unset for a 2-D one, which writes no `z_import` key
-into its markers. The page, the destination check and `datasets/czi_import/apply.py` all
+into its markers. A kept CZI run with `max` measures what the projected one measures, ragged channel depths included (`tests/test_zstack_oracle.py::test_kept_max_equals_projected`, `::test_ragged_czi_channels_agree_too`). The page, the destination check and `datasets/czi_import/apply.py` all
 resolve through `czi_import_compute.resolved_params`, against the read of the source the page
 is on (the page resolves only while its scan key names the current source, and revalidates
 the destination field when a scan lands), so the marker holds what was done.
@@ -12130,7 +12130,7 @@ the same reason `read_projection` does (a view dies with the handle). `explode_n
 `"kept"` writes each image as one multi-page member through `encode_stack`,
 `"max_projection"` writes the one projected plane, and an unset choice resolves to
 `"kept"` for a stacked source and stays unset for a one-plane source, which writes the
-same bytes either way and so writes no `z_import` key into its markers. The page, the
+same bytes either way and so writes no `z_import` key into its markers. A kept ND2 plate run with `max` measures what the plate projected at import measures, a phase channel excepted, which takes its own best-focus plane and names it (`tests/test_zstack_oracle.py::test_kept_max_equals_projected`, `::test_a_phase_channel_does_not_follow_max`). The page, the
 destination check and `datasets/nd2_import/apply.py` all resolve through
 `nd2_import_compute.resolved_params`, so the marker holds what was done and the
 page's resume hint compares the value the run writes. The progress unit stays one
@@ -28909,6 +28909,8 @@ maximum, the mean and the best focus give five different numbers; BF has three p
 two) and its own sharp plane. `g` is chosen so that most means are not whole numbers and a five-plane sum overflows uint16, so a mean cast to the integer dtype or accumulated in uint16 is rejected. The answers are computed in the fixture with numpy from those values and a measured mean is held to them at relative 1e-6 (`zstack_plate.close`). They hold for
 a run whose measured intensity is the raw one: `--background none --flatfield none --no_tophat_fluor
 --no_tophat_nir` (`zstack_plate.RUN_FLAGS`).
+
+**The oracle.** `tests/test_zstack_oracle.py` converts one synthetic source per converter twice, keeping every plane and projecting at import, runs the kept plate with `--z_handling max` and the projected one with no Z flag through the real group function, the real classical segmenter and the auto-threshold pass, and requires the decompressed per-well CSVs, every `_labels` and `_tophat` member and the field-quality records (less `best_focus_plane_index`, `z_planes` and `phase_plane_index`, the keys a handling adds) to be equal byte for byte; a kept plate run with no flag must differ, so the comparison can fail. `tests/_zstack_oracle.py` holds what the oracle and the known-answers test share: a 64 x 64 stack of three nuclei per plane whose pixels `write_nd2_source`, `write_czi_source` and `write_ome_source` write through each converter's own fixture (the ND2 writer's `plate_value` is replaced by a function that returns an image, which it assigns into a `(height, width)` slice, so the writer is unchanged), and `run_plate`, which runs `process_microscopy.main` in this process over `tests/_pipeline_plate.serial_well_pool`. `tests/test_zstack_known_answers.py` runs the rendered plate through `run_plate` under each handling and matches every nucleus by its centroid to `PlateAnswers`, and checks the `z` block, the best-focus plane per field and timepoint and the phase plane. Both files are in the fast lane: each case runs in under a second (about 5 s a file).
 
 ### 10.6 Environment bootstrap for remote sessions
 

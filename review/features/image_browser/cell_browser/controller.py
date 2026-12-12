@@ -410,9 +410,10 @@ def _unshown_lines(st) -> str:
 def _tiles_note_line(ctx) -> str:
     """Under the count, on a stack dataset: that the tiles are the measured image, and which (``""`` for 2-D)."""
     from review.domain.z_view import tiles_note
+    from review.data.dataset_dims import source_planes
 
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
-    note = tiles_note(info.get("z"))
+    note = tiles_note(info.get("z"), *source_planes(ctx))
     return f"\n{note}" if note else ""
 
 

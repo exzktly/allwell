@@ -29,6 +29,7 @@ from pathlib import Path
 
 from util.aw_safe import swallow, swallowed
 from util.json_write import write_json_atomic
+from util.z_words import planes_phrase
 
 _log = logging.getLogger(__name__)
 
@@ -425,11 +426,11 @@ def _drain_page0_reads() -> dict[str, int]:
 
 def page0_sentence(well_label: str, members: int, min_pages: int, max_pages: int) -> str:
     """The run-log warning for a well that read page 0 of *members* stacks (plane numbers are 1-based)."""
-    pages = f"{max_pages}" if min_pages == max_pages else f"{min_pages} to {max_pages}"
+    pages = planes_phrase(max_pages, min_pages)
     if members == 1:
-        return (f"Well {well_label}: 1 image holds {pages} Z-planes; "
+        return (f"Well {well_label}: 1 image holds {pages}; "
                 "this run measured plane 1 of it and ignored the rest.")
-    return (f"Well {well_label}: {members} images hold {pages} Z-planes each; "
+    return (f"Well {well_label}: {members} images hold {pages} each; "
             "this run measured plane 1 of each and ignored the rest.")
 
 

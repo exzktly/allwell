@@ -44,6 +44,7 @@ from util.plate_grid import (
 # Analyze page can reuse it; re-exported here so the converter's imports and its
 # tests keep resolving through this module.
 from util.well_token import canonical_well_label
+from util.z_words import planes_phrase
 from util.channel_roles import (  # noqa: F401 (re-export)
     CHANNEL_ROLES,
     ChannelTokens,
@@ -796,8 +797,7 @@ def z_planes_phrase(layout: OmeLayout) -> str:
     shallowest, deepest = layout.z_depths()
     if deepest <= 1:
         return ""
-    return (f"{deepest} Z-planes" if shallowest == deepest
-            else f"{shallowest} to {deepest} Z-planes")
+    return planes_phrase(deepest, shallowest)
 
 
 def plan_conversion(layout: OmeLayout, params: ConversionParams) -> ConversionPlan:

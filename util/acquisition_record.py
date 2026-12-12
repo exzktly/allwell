@@ -20,6 +20,7 @@ from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema, validate_schema
 from util.well_token import canonical_well_label, well_archives
+from util.z_words import plane_list, planes_phrase
 
 FORMAT_VERSION = 1
 RECORD_FILENAME = "acquisition.json"
@@ -162,8 +163,7 @@ def effective_z_step(acquired_um, kept) -> "tuple[float | None, str | None]":
         return None, "one plane kept"
     gaps = {b - a for a, b in zip(indices, indices[1:])}
     if len(gaps) != 1:
-        planes = ", ".join(str(i + 1) for i in indices)
-        return None, f"the kept planes are not evenly spaced (planes {planes})"
+        return None, f"the kept planes are not evenly spaced ({plane_list(i + 1 for i in indices)})"
     # Rounded, so that 0.3 µm kept every 3rd plane reads 0.9 and not 0.8999999999999999 in the JSON.
     return round(float(acquired_um) * gaps.pop(), 9), None
 
@@ -609,11 +609,6 @@ _Z_STEP_KEYS = frozenset({"z_step_um", "z_step_acquired_um"})
 #: (written before the Z keys existed) is unknown on that side rather than a conflict. In a merged timepoint each
 #: that differs is ``None`` (unknown for the plate as a whole); ``source_records`` keeps both originals.
 _Z_RECORD_KEYS = frozenset({"z_planes", "z_planes_by_channel", "z_import", "z_plane_indices_kept", "z_step_reason"})
-
-
-def planes_phrase(count: int) -> str:
-    """``11 Z-planes``, ``1 Z-plane``: the one wording for a depth, shared by every tool that states one."""
-    return f"{count} Z-plane" + ("" if count == 1 else "s")
 
 
 def depth_difference(depth1, depth2) -> str | None:

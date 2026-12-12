@@ -22,6 +22,7 @@ from pathlib import Path
 
 from util.aw_safe import swallow
 from util.json_write import write_json_atomic
+from util.z_words import lower_first, ordinal, planes_range
 
 #: The four options that say which pixels a measurement is made on. Each defaults to ``None``, which the settings
 #: digest skips, so a run that sets none of them keeps every digest recorded before they existed.
@@ -80,10 +81,13 @@ def is_auto_value(value, record) -> bool:
         return False
 
 
-#: The handling's name as a person reads it: the Analyze card's options, the Home receipt's *Measured on* row, and the
-#: sentences of the re-run warning (:func:`handling_changed`). ``None`` is a run that read page 0 of each stack.
+#: The handling's name as a person reads it, for every ``--z_handling`` value: the Analyze card's options and folded
+#: summary, the Image Table's Plane choices, the Home receipt's and Pipeline info's *Measured on* rows, the sentences of
+#: the re-run warning (:func:`handling_changed`), and the dataset tools' sentences (lower-cased where one continues a
+#: sentence). Every surface derives its label from this table, never from a literal of its own. ``None`` is a run that
+#: read page 0 of each stack (:data:`PAGE0_WORDS`).
 HANDLING_WORDS = {"max": "Max projection", "mean": "Mean projection", "best_focus": "Best-focus plane",
-                  "plane": "One plane"}
+                  "plane": "One plane", "volume": "Whole volume (3-D)"}
 PAGE0_WORDS = "Plane 1 (earlier version)"
 
 
@@ -92,6 +96,12 @@ def handling_words(handling) -> str:
     if not handling:
         return PAGE0_WORDS
     return HANDLING_WORDS.get(str(handling), str(handling).replace("_", " "))
+
+
+def handling_phrase(handling) -> str:
+    """:func:`handling_words` with its first letter lower-cased, to continue a sentence (``max projection``,
+    ``best-focus plane``, ``whole volume (3-D)``). Only the first letter moves: ``(3-D)`` stays as written."""
+    return lower_first(handling_words(handling))
 
 
 def _int_or_none(value) -> int | None:
@@ -122,11 +132,6 @@ def z_setting(*, block: dict | None = None, opts: dict | None = None) -> dict:
             "range_index": span if handling else None, "step_every": step if handling else 1}
 
 
-def _ordinal(n: int) -> str:
-    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
-
-
 def setting_words(setting: dict) -> str:
     """*setting* (:func:`z_setting`) as a person reads it: ``Max projection``, ``plane 2``, ``Max projection of planes 3
     to 9``, ``Mean projection, every 2nd plane``."""
@@ -136,10 +141,10 @@ def setting_words(setting: dict) -> str:
     words = handling_words(handling)
     span = setting.get("range_index")
     if span:
-        words += f" of planes {span[0] + 1} to {span[1] + 1}"
+        words += f" of {planes_range(span[0] + 1, span[1] + 1)}"
     step = setting.get("step_every") or 1
     if step > 1:
-        words += f", every {_ordinal(step)} plane"
+        words += f", every {ordinal(step)} plane"
     return words
 
 
@@ -354,10 +359,23 @@ def first_member_kept(zip_path) -> tuple[int, ...] | None:
     return kept
 
 
-#: Why a plane, a narrowed range or a stride is refused on a dataset whose timepoints keep different planes (Analyze's
-#: card says it too, ``analyze.z_stack_section``): a number would mean a different plane in each timepoint.
+#: Why a plane, a narrowed range or a stride is refused on a dataset whose timepoints keep different planes (the pipeline's
+#: refusal and Analyze's problem line): a number would mean a different plane in each timepoint. The card's note under the
+#: same state is :func:`planes_differ_note`; the two are the one pair of sentences for it.
 PLANES_DIFFER = ("The timepoints of this dataset keep different planes, so a plane number, a narrowed range or a stride "
                  "would mean a different plane in each. Measure on a projection or the best-focus plane, over every plane.")
+
+
+def acquired_clause(acquired: int | None) -> str:
+    """`` of the 11 that were acquired`` (`` of those that were acquired`` when the record states no count): how Analyze's
+    notes on a dataset a converter cut say what its planes are of."""
+    return f" of the {acquired} that were acquired" if acquired else " of those that were acquired"
+
+
+def planes_differ_note(acquired: int | None) -> str:
+    """The note on Analyze's card for a dataset whose timepoints keep different planes (*acquired*: the planes acquired, when
+    the record states one). The refusal of the same state is :data:`PLANES_DIFFER`."""
+    return f"The timepoints of this dataset keep different planes{acquired_clause(acquired)}, so plane numbers cannot be used."
 
 
 def recorded_planes_differ(input_dir) -> bool:

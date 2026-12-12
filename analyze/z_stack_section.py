@@ -22,7 +22,8 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import z_stack_controls as zc
 from pipeline.zstack import plane_index, plane_number
-from pipeline.zstack_record import PLANES_DIFFER
+from pipeline.zstack_record import PLANES_DIFFER, acquired_clause, planes_differ_note
+from util.z_words import planes_range
 
 TITLE = "Z stack"
 PHASE_NOTE = "The phase channel uses its own best-focus plane."
@@ -53,14 +54,8 @@ def kept_note(kept: tuple[int, ...], acquired: int | None) -> str:
     """The note on a dataset a converter cut, naming the planes it kept (*kept* are plane numbers)."""
     from pipeline.zstack import numbers_text
 
-    of = f" of the {acquired} that were acquired" if acquired else " of those that were acquired"
-    return f"This dataset keeps planes {numbers_text([n - 1 for n in kept])}{of}. Plane numbers here are the acquisition's."
-
-
-def differ_note(acquired: int | None) -> str:
-    """The note on a dataset whose timepoints keep different planes."""
-    of = f" of the {acquired} that were acquired" if acquired else " of those that were acquired"
-    return f"The timepoints of this dataset keep different planes{of}, so plane numbers cannot be used."
+    return (f"This dataset keeps planes {numbers_text([n - 1 for n in kept])}{acquired_clause(acquired)}. "
+            "Plane numbers here are the acquisition's.")
 
 
 def planes_readout(depth: int, first: int, last: int, step: int, kept: tuple[int, ...] | None = None,
@@ -251,7 +246,7 @@ class ZStackSection:
         kept_note_text = ""
         if stacks and stacks > 1 and self._z_kept:
             kept_note_text = (kept_note(state.z_kept, state.z_acquired) if state.z_kept
-                              else differ_note(state.z_acquired) if state.z_kept_unknown else "")
+                              else planes_differ_note(state.z_acquired) if state.z_kept_unknown else "")
         self._z_kept_lbl.setText(kept_note_text)
         self._z_kept_lbl.setVisible(bool(kept_note_text))
         shown = bool(self._z_notes) and self._z_notes_of == self._z_settings_now()
@@ -306,7 +301,7 @@ class ZStackSection:
             return f"{name} · {number} of {state.z_acquired or depth}" if number else name
         first, last = self._z_range_numbers(depth)
         if (first, last) != self._z_bounds(depth):
-            return f"{name} · planes {first} to {last}"
+            return f"{name} · {planes_range(first, last)}"
         return f"{name} · {depth} planes"
 
     # ── the run options ─────────────────────────────────────────────────────
@@ -403,9 +398,9 @@ class ZStackSection:
                       "analyze.z_range": None}
         elif handling not in dict(zc.HANDLINGS):
             what = _UNOFFERED.get(str(handling))
-            notes.append(f"This run measured {what}, which this card does not offer yet. Using Max projection."
-                         if what else f"This run's Z handling ({handling}) is not one this card offers. "
-                                      "Using Max projection.")
+            using = f"Using {dict(zc.HANDLINGS)[zc.DEFAULT_HANDLING]}."
+            notes.append(f"This run measured {what}, which this card does not offer yet. {using}"
+                         if what else f"This run's Z handling ({handling}) is not one this card offers. {using}")
             writes = {"analyze.z_handling": zc.DEFAULT_HANDLING, "analyze.z_plane": "", "analyze.z_step_every": "",
                       "analyze.z_range": None}
         else:

@@ -21,6 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, Literal
 
+from util.z_words import lower_first as _lower_first
+
 #: The field-record key holding the plane a best-focus run chose for the segmentation channel (§10.1).
 #: Moves to ``pipeline/field_quality_record.py`` when row P3 lands; this module then imports it from there.
 FOCUS_PLANE_KEY = "best_focus_plane_index"
@@ -186,7 +188,7 @@ def tiles_note(z_block: dict | None, kept=None, acquired: int | None = None) -> 
         text = ("Tiles show the measured image" if index is None or not held
                 else f"Tiles show the measured image (plane {int(index) + 1}{f' of {int(total)}' if total else ''})")
     if page0:
-        text += f"; {page0} {'well' if page0 == 1 else 'wells'} on plane 1 (earlier version)"
+        text += f"; {page0_clause(page0)}"
     return text + "."
 
 
@@ -263,9 +265,12 @@ def _refuse_volume() -> None:
     raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
 
 
-def _lower_first(text: str) -> str:
-    """*text* with its first letter lower-cased, to continue a sentence (``Plane 6 of 11`` -> ``plane 6 of 11``)."""
-    return text[:1].lower() + text[1:]
+def _handling_phrase(handling: str) -> str:
+    """A handling's name in the middle of a sentence (``max projection``, ``best-focus plane``): the Analyze card's own words,
+    lower-cased at the first letter (``pipeline.zstack_record.handling_phrase``), so a sentence here cannot name a handling
+    differently from the card."""
+    from pipeline.zstack_record import handling_phrase
+    return handling_phrase(handling)
 
 
 def _number(index, numbers: tuple[int, ...] | None = None) -> int:
@@ -335,7 +340,8 @@ def _measured_as(handling: str | None, block: dict, record: dict | None, total: 
         return _subset_text(handling, block.get("plane_indices"), total, numbers)
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
-        return "best-focus plane not recorded" if index is None else f"best-focus plane {int(index) + 1}{_of(total)}"
+        name = _handling_phrase("best_focus")
+        return f"{name} not recorded" if index is None else f"{name} {int(index) + 1}{_of(total)}"
     return f"plane {_plane_index(block) + 1}{_of(total)}"
 
 
@@ -348,10 +354,11 @@ def _measured_on(handling: str | None, block: dict, record: dict | None, page0: 
     if handling == "volume":
         _refuse_volume()
     if handling in ("max", "mean"):
-        return f"{handling} projection"
+        return _handling_phrase(handling)
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
-        return "best-focus plane" if index is None else f"best-focus plane {int(index) + 1}"
+        name = _handling_phrase("best_focus")
+        return name if index is None else f"{name} {int(index) + 1}"
     return f"plane {_plane_index(block) + 1}"
 
 
@@ -373,7 +380,7 @@ def _where_measured(handling: str | None, block: dict, record: dict | None, numb
     if handling == "best_focus":
         index = (record or {}).get(FOCUS_PLANE_KEY)
         if index is not None:
-            return f" (measured on best-focus plane {int(index) + 1})"
+            return f" (measured on {_handling_phrase('best_focus')} {int(index) + 1})"
     return ""
 
 
@@ -519,7 +526,7 @@ def nanowell_z_sentence(z_block: dict | None, channel: str, acquisition: dict | 
     else:
         text = located
     if page0:
-        text += f"; {page0} {'well' if page0 == 1 else 'wells'} on plane 1 (earlier version)"
+        text += f"; {page0_clause(page0)}"
     return text + "."
 
 
@@ -567,6 +574,14 @@ def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbe
     return f"{NANOWELL_LOCATED_CHIP} \u00b7 showing {showing}"
 
 
+def page0_clause(n: int) -> str:
+    """``1 well on plane 1 (earlier version)`` / ``12 wells on plane 1 (earlier version)``: the one wording of the clause that
+    says how many wells an earlier version measured at page 0. Which wells are counted is the caller's rule: Pipeline info,
+    the Plotting band and the plot note count the wells with results (:func:`mixed_clause`), the tiles note and the Nanowells
+    sentence count every well the block lists."""
+    return f"{n} {'well' if n == 1 else 'wells'} on plane 1 (earlier version)"
+
+
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
     """The wells an earlier version measured at page 0, when the dataset also holds wells it did not (§6.12).
 
@@ -592,7 +607,7 @@ def mixed_sentence(n_old: int, n_total: int, handling_words: str) -> str:
 def rest_handling_words(z_block: dict | None) -> str:
     """What the dataset's other wells were measured on, lower-cased for the middle of a sentence (``max projection``)."""
     from pipeline.zstack_record import setting_words, z_setting
-    return setting_words(z_setting(block=z_block or {})).lower()
+    return _lower_first(setting_words(z_setting(block=z_block or {})))
 
 
 def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=None) -> str:
@@ -689,7 +704,7 @@ def mixed_clause(z_block: dict | None, wells) -> str:
     The one place the clause is worded: Pipeline info's ``Measured on`` row carries it after the handling, and the Plotting
     band's line and the saved-plot note, built from that row, carry it too."""
     n = len(mixed_wells(z_block, wells))
-    return f"{n} {'well' if n == 1 else 'wells'} on plane 1 (earlier version)" if n else ""
+    return page0_clause(n) if n else ""
 
 
 def _measured_on_row(block: dict, handling: str | None, import_state: dict, all_page0: bool = False) -> str | None:
@@ -708,8 +723,6 @@ def _measured_on_row(block: dict, handling: str | None, import_state: dict, all_
             depth = import_state.get("z_planes")
             return "max projection at import" + (f" ({int(depth)} planes)" if depth else "")
         return None
-    if handling == "volume":
-        return "Whole volume (3-D)"
     if handling == "plane" and block.get("plane_index") is not None:
         return f"Plane {plane_number(block['plane_index'])}"
     return handling_words(handling)

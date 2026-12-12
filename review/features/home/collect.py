@@ -25,11 +25,12 @@ from dataclasses import dataclass
 
 from pipeline import completeness
 from pipeline.zstack_record import (
-    HANDLING_WORDS, Z_SETTING_STAMP_KEY, setting_differs, setting_words, z_setting)
+    PAGE0_WORDS, Z_SETTING_STAMP_KEY, handling_words, setting_differs, setting_words, z_setting)
 from review.core.lazy import lazy
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
 from util.timepoint import hours_label
+from util.z_words import ordinal, planes_range
 
 # Saved Plots is removable, so this is a proxy rather than an import: it resolves
 # on first call and only in a build that ships the feature. The guard above every
@@ -693,9 +694,6 @@ def run_parameters(ctx) -> list:
     return rows
 
 
-_Z_HANDLING_WORDS = HANDLING_WORDS
-
-
 def _plane_numbers(indices) -> list[int] | None:
     """Recorded 0-based plane indices as the plane numbers a person reads, or ``None`` when they are not integers."""
     from pipeline.zstack import plane_number
@@ -720,8 +718,8 @@ def _measured_on_row(info: dict, execution: dict) -> dict | None:
     if not handling:
         total = block.get("planes_total")
         stacks = isinstance(total, int) and not isinstance(total, bool) and total > 1
-        return {"label": "Measured on", "value": "Plane 1 (earlier version)"} if stacks else None
-    words = _Z_HANDLING_WORDS.get(str(handling), str(handling).replace("_", " "))
+        return {"label": "Measured on", "value": PAGE0_WORDS} if stacks else None
+    words = handling_words(handling)
     plane = block.get("plane_index", execution.get("z_plane_index"))
     if handling == "plane" and plane is not None:
         numbers = _plane_numbers([plane])
@@ -734,17 +732,11 @@ def _measured_on_row(info: dict, execution: dict) -> dict | None:
     numbers = _plane_numbers(span) if span is not None else None
     total = block.get("planes_total")
     if numbers and len(numbers) == 2 and not (numbers[0] == 1 and numbers[1] == total):
-        narrowed = f" · planes {numbers[0]} to {numbers[1]}"
+        narrowed = f" · {planes_range(numbers[0], numbers[1])}"
     step = block.get("step_every", execution.get("z_step_every"))
     if isinstance(step, int) and not isinstance(step, bool) and step > 1:
-        narrowed += f", every {_ordinal(step)}" if narrowed else f" · every {_ordinal(step)} plane"
+        narrowed += f", every {ordinal(step)}" if narrowed else f" · every {ordinal(step)} plane"
     return {"label": "Measured on", "value": words + narrowed}
-
-
-def _ordinal(n: int) -> str:
-    """``2nd``, ``3rd``, ``4th``: how the Analyze card words a stride."""
-    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
 
 
 def _number(value, fallback: str = "—") -> str:

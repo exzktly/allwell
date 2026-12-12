@@ -70,6 +70,7 @@ if TYPE_CHECKING:                       # annotations only — see the
 from pipeline.timepoints import TimeScan  # noqa: F401 (re-export)
 from util.filename_token import safe_token
 from util.well_token import canonical_well_label
+from util.z_words import planes_phrase
 
 # ── ZISRAW on-disk structures ────────────────────────────────────────────────
 #
@@ -1470,23 +1471,23 @@ class CziLayout:
 def z_description(layout: "CziLayout", z_import: str | None = "kept") -> str:
     """The Z clause of a readout (leading comma included), or ``""`` for a file of one plane.
 
-    Kept (and ``None``, which keeps a stacked source): ``", 11 Z-plane(s), kept"``, or per
-    channel when the depths differ, ``", GFP 11 Z-plane(s), BF 1, kept"``. Projected:
-    ``", 11 Z-plane(s) max-projected"``.
+    Kept (and ``None``, which keeps a stacked source): ``", 11 Z-planes, kept"``, or per
+    channel when the depths differ, ``", GFP 11 Z-planes, BF 1, kept"``. Projected:
+    ``", 11 Z-planes max-projected"``.
     """
     if layout.size_z <= 1:
         return ""
     if z_import == "max_projection":
-        return f", {layout.size_z} Z-plane(s) max-projected"
+        return f", {planes_phrase(layout.size_z)} max-projected"
     depths = layout.z_planes_by_channel
     if len(set(depths.values())) > 1:
         parts = []
         for index in sorted(depths):
             name = (layout.channel_names[index] if index < len(layout.channel_names)
                     else f"c{index}")
-            parts.append(f"{name} {depths[index]}" + (" Z-plane(s)" if not parts else ""))
+            parts.append(f"{name} {planes_phrase(depths[index]) if not parts else depths[index]}")
         return f", {', '.join(parts)}, kept"
-    return f", {layout.size_z} Z-plane(s), kept"
+    return f", {planes_phrase(layout.size_z)}, kept"
 
 
 def _build_layout(blocks: list[SubBlock], meta: _PlateMetadata, *,

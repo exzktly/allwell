@@ -254,7 +254,7 @@ def test_nd2_a_projection_is_the_maximum_of_the_planes_kept(tmp_path, monkeypatc
 
 def test_nd2_every_plane_kept_writes_the_bytes_it_always_did(tmp_path, monkeypatch):
     out, _result, log = _nd2_run(tmp_path, monkeypatch, z_plane_stride=1, z_plane_indices=())
-    assert "6 Z-plane(s) kept" in log and "(every" not in log and "(planes" not in log and "picked" not in log
+    assert "6 Z-planes kept" in log and "(every" not in log and "(planes" not in log and "picked" not in log
     pages, meta = _nd2_pages(zipfile.ZipFile(out / "B02.zip").read("E_DAPI_B02_f0_t0.tif"))
     assert len(pages) == 6 and "plane_indices" not in meta
     assert _record_meta(out)["z_plane_indices_kept"] is None

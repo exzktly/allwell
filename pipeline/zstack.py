@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import contextlib
 import io
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,6 +44,7 @@ import tifffile
 
 from pipeline.tiff_codecs import codec_error
 from pipeline.zstack_record import parse_range
+from util.z_words import plane_list
 
 #: The reductions that turn a stack into one 2-D image.
 REDUCTIONS = ("max", "mean", "best_focus", "plane")
@@ -77,6 +78,13 @@ def plane_index(number: int) -> int:
     if number < 1:
         raise ValueError(f"A plane number starts at 1, not {number}.")
     return number - 1
+
+
+def plane_words(indices: Iterable[int]) -> str:
+    """The planes of 0-based *indices* as a sentence names them: ``plane 4``, ``planes 3 to 9`` for a run (a pair included),
+    else ``planes 3, 5, 7`` (:func:`util.z_words.plane_list`, over plane numbers, never indices). Subset's and Validate's
+    sentences use it; :func:`numbers_text` is the bare list a sentence puts its own noun in front of."""
+    return plane_list(plane_number(int(i)) for i in indices)
 
 
 def numbers_text(indices: Sequence[int]) -> str:

@@ -207,16 +207,6 @@ def _plane_info(paths: DatasetPaths, record: dict | None, fields: list[str], sep
             "plane_indices_sampled": True}
 
 
-def _plane_words(indices) -> str:
-    """Plane numbers as a person reads them: ``planes 1 to 6`` when contiguous, else ``planes 1, 3, 5``."""
-    numbers = [zstack.plane_number(i) for i in sorted(indices)]
-    if len(numbers) == 1:
-        return f"plane {numbers[0]}"
-    if numbers == list(range(numbers[0], numbers[-1] + 1)):
-        return f"planes {numbers[0]} to {numbers[-1]}"
-    return "planes " + ", ".join(map(str, numbers))
-
-
 def refuse_unheld_planes(info: dict, wanted: Collection[int]) -> None:
     """Raise :class:`RawSchemaError` when a plane cut to *wanted* (original indices) cannot be carried out.
 
@@ -234,13 +224,13 @@ def refuse_unheld_planes(info: dict, wanted: Collection[int]) -> None:
     missing = sorted(set(wanted) - set(available))
     if missing:
         raise RawSchemaError(
-            f"The Z-planes to keep include {_plane_words(missing)}, which this dataset does not hold. It has "
-            f"{_plane_words(available)}.")
+            f"The Z-planes to keep include {zstack.plane_words(missing)}, which this dataset does not hold. It has "
+            f"{zstack.plane_words(available)}.")
     shown = {c.lower(): c for c in info.get("available_channels") or ()}
     for channel, held in sorted((info.get("plane_indices_by_channel") or {}).items()):
         if held and not set(wanted) & set(held):
             raise RawSchemaError(
-                f"{(shown.get(channel) or channel or 'The images').upper()} holds {_plane_words(held)} only; "
+                f"{(shown.get(channel) or channel or 'The images').upper()} holds {zstack.plane_words(held)} only; "
                 f"none of the ticked planes ({', '.join(str(zstack.plane_number(i)) for i in sorted(wanted))}) are in it.")
 
 

@@ -24,6 +24,7 @@ from pipeline.zstack import page_count
 from util.aw_safe import swallow
 from util.schema import parse_schema
 from util.well_token import canonical_well_label
+from util.z_words import depth_range, planes_phrase
 
 _IMAGE_SUFFIXES = (".tif", ".tiff")
 
@@ -226,10 +227,6 @@ def multipage_refusal(name: str, planes: int) -> str:
             "Remove z from the schema to keep these files as they are.")
 
 
-def _depth_phrase(depths: tuple[int, ...]) -> str:
-    return f"{depths[0]}" if len(depths) == 1 else f"{depths[0]} to {depths[-1]}"
-
-
 @dataclass(frozen=True)
 class ImportPreview:
     """What a loose-TIF folder will convert into, without writing anything."""
@@ -319,14 +316,13 @@ class ImportPreview:
         if "channel" in self.schema_fields:
             line += f" · channels: {', '.join(self.channels) or '(none)'}"
         if "z" in self.schema_fields and self.z_planes:
-            noun = "Z-plane" if self.z_planes == (1,) else "Z-planes"
-            line += f" · {_depth_phrase(self.z_planes)} {noun} per image, stacked into one file each"
+            line += f" · {planes_phrase(self.z_planes[-1], self.z_planes[0])} per image, stacked into one file each"
             if self.plane_base is not None:
                 line += f", planes numbered from {self.plane_base}"
             if self.short_stacks:
                 line += f" ({self.short_stacks} short of planes)"
         if self.multipage_files:
-            line += f". Multi-page TIFs: {_depth_phrase(self.multipage_planes)} planes each"
+            line += f". Multi-page TIFs: {depth_range(self.multipage_planes[-1], self.multipage_planes[0])} planes each"
         return line
 
     def existing_folder_note(self) -> str:

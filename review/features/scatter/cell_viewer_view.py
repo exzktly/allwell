@@ -138,9 +138,12 @@ def measured_chips(ctx, address, channels: list[str]) -> dict[str, str]:
 
     info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
     z_block = info.get("z")
-    if not z_block and not dataset_has_stacks(ctx):
+    handling = (z_block or {}).get("handling")
+    # ``read_pipeline_info`` always yields a block (``{"handling": None}`` before the Z work), so the gate is the handling and,
+    # without one, whether the dataset's images are stacks: a 2-D dataset does no scan per click.
+    if not handling and not (z_block or {}).get("page0_wells") and not dataset_has_stacks(ctx):
         return {}
-    record = frame_load.field_record(ctx, address.well, address.fov, address.tp) if (z_block or {}).get("handling") else None
+    record = frame_load.field_record(ctx, address.well, address.fov, address.tp) if handling else None
     phase_chan = frame_load.phase_channel(info)
     chips: dict[str, str] = {}
     for channel in channels:

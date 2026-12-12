@@ -72,3 +72,4 @@ P15 ACCEPTED round 3 (zstack/p15-round2 f96d2a65b) — merge after P7 test run; 
 [18:42 UTC] I12a REJECT -> aa6609159f1c0d5ab (i12a_fix.md, shared z-block merge). Dup audit (Opus) ab60733af2faa99bb -> dup_audit.md, to expand H9. Briefs gained no-duplication rules. save_transcripts.sh now saves reviews/ + orchestrator/ (briefs, fixes, state) to zstack/agent-transcripts; run after each hand-back.
 [18:43 UTC] R8 r2 built 20f66f879 -> Opus review. Opus: audit, R8 r2.
 [18:45 UTC] I12a r2 built 1fce022a3 -> Opus review. Opus at cap: audit, R8 r2, I12a r2.
+[18:57 UTC] R8 done a5abd79ad; I12a merged dae756c63 + done. Running: Opus audit ab60733af2faa99bb, R10 r2 review a47e7e674619913c0; Sonnet N9 a3eaba380a05a9436. TODO: remote lane after R10 merge; H9 after audit+R10.

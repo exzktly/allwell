@@ -158,7 +158,7 @@ def _refresh(ctx, title: str) -> None:
         binder.refresh()
     from review.core.plotting_band import refresh_z_line
 
-    refresh_z_line(ctx)
+    refresh_z_line(ctx, title)
     # A leaf drawing nanowells with the band's scope (not Scatter, whose axes pick their own) swaps the cell
     # controls for the Metric picker; the cell controls come back on any other leaf or under Cells.
     band_metric = effective_observations(ctx, title) == NANOWELLS and title not in OWN_AXES_LEAVES

@@ -185,3 +185,62 @@ def test_the_line_of_an_unmixed_dataset_is_unchanged():
     from review.core.z_note import measured_on_line
 
     assert measured_on_line(_ctx(z={**Z, "page0_wells": []})) == "Measured on: max projection (11 planes)"
+
+
+# ── R15b: only for the wells the figure draws ──────────────────────────────────────────────────────────────────────
+
+ONE_OLD = "Measured on: max projection (11 planes); 1 well on plane 1 (earlier version)"
+RERUN = "Measured on: max projection (11 planes)"
+
+
+def _figure_ctx(selected):
+    ctx = _ctx(selected=selected)
+    ctx.state.plot = types.SimpleNamespace(group_by_variable=None, observations="cells")
+    ctx.state.replicate_sets = []
+    return ctx
+
+
+def test_figure_wells_are_the_ones_the_plot_draws():
+    from review.core.z_note import figure_wells
+
+    assert figure_wells(_figure_ctx({"A01", "A03"}), "Bar Plots") == ["A01", "A03"]
+
+
+def test_the_band_line_says_so_only_for_a_figure_with_an_old_well():
+    from review.core.z_note import figure_wells, measured_on_line
+
+    for selected, expected in (({"A01", "A03"}, RERUN), ({"A01", "A02"}, ONE_OLD)):
+        ctx = _figure_ctx(selected)
+        assert measured_on_line(ctx, figure_wells(ctx, "Bar Plots")) == expected
+
+
+def test_heat_map_and_nanowells_count_the_whole_dataset():
+    from review.core.z_note import figure_wells, measured_on_line
+
+    ctx = _figure_ctx({"A01", "A03"})
+    for tab in ("Heat Map", "Nanowells"):
+        assert figure_wells(ctx, tab) is None
+    assert measured_on_line(ctx, None) == f"Measured on: max projection (11 planes); {CLAUSE}"
+
+
+@pytest.mark.parametrize(("selected", "expected"), [({"A01", "A03"}, RERUN), ({"A01", "A02"}, ONE_OLD)])
+def test_the_saved_note_is_captured_for_the_figure_s_wells(monkeypatch, selected, expected):
+    from review.features.saved_plots import collect
+
+    monkeypatch.setattr(collect.view_state, "snapshot", lambda ctx: {})
+    params, _thresholds = collect.capture_params(_figure_ctx(selected), "Bar Plots")
+    assert params["z_measured_on"] == expected
+
+
+@pytest.mark.parametrize(("selected", "expected"), [({"A01", "A03"}, RERUN), ({"A01", "A02"}, ONE_OLD)])
+def test_the_cell_export_header_is_written_for_the_plotted_wells(monkeypatch, selected, expected):
+    from review.features.export import service
+
+    ctx = _figure_ctx(selected)
+    wells = [("g", w) for w in sorted(selected)]
+    from review.features.export import cell_scope_compute as csc
+
+    monkeypatch.setattr(service, "_dataset_signature", lambda _ctx: ())   # the signature is not what is under test
+    scope = csc.CellScope(plot="Bar Plots", val_col="v", ratios={}, threshold=0.0, fluor_gates={})
+    lines = service._scope_block(ctx, scope, wells=wells, missing_verdicts=(), header_len=1)
+    assert f"# {expected}" in lines

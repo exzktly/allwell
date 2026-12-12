@@ -65,8 +65,8 @@ def capture_params(ctx, tab: str) -> tuple[dict, dict]:
 
     # What the figure was measured on (a Z-stack dataset), stored so a plot restored on another dataset still says it.
     # Absent for a 2-D dataset, so a record of one is unchanged.
-    from review.core.z_note import measured_on_line
-    z_line = measured_on_line(ctx)
+    from review.core.z_note import figure_wells, measured_on_line
+    z_line = measured_on_line(ctx, figure_wells(ctx, tab))
     if z_line:
         params["z_measured_on"] = z_line
 

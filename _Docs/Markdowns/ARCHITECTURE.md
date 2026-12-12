@@ -24371,8 +24371,13 @@ restricted to the wells a figure draws (`1 of the 2 wells shown was measured on 
 figure holds none of the old wells.
 `z_view.mixed_clause(z_block, wells)` words the dataset-wide count once (`12 wells on plane 1 (earlier version)`, `1 well on …`):
 `pipeline_info_z_rows` appends it to a mixed dataset's `Measured on` row after a `; `, and `measured_on_sentence` carries it, after the
-plane count, into the Plotting band's line and the note saved with a plot (`Measured on: max projection (11 planes); 12 wells on
-plane 1 (earlier version)`), so the three surfaces cannot word it differently.
+plane count, into the Plotting band's line, the note saved with a plot and the per-cell export's `#` header (`Measured on: max
+projection (11 planes); 12 wells on plane 1 (earlier version)`), so the four surfaces cannot word it differently. Pipeline info counts
+the dataset's wells; the other three count only the wells the figure draws, so a figure of re-run wells carries no clause:
+`z_note.figure_wells(ctx, tab)` asks `data_loading.plot_group_well_lists` (the one place that decides it, shared with the export's
+`plotted_wells`) and is passed to `measured_on_line(ctx, wells)`. Heat Map and Nanowells draw wells by other rules
+(`z_note.DATASET_WIDE_LEAVES`), so their line counts the dataset's wells. The band's line is refreshed on a leaf switch, a load, a
+selection change (`selection_changed`) and a group shown or hidden (`note_group_visibility_changed`).
 
 **Every plot says what a Z-stack dataset was measured on, off the canvas** (§6.4 rule 7). `review/domain/z_view.measured_on_sentence(z_block,
 acquisition, wells)` builds the one sentence (`Measured on: max projection (11 planes)`, `… mean projection (planes 3, 5, 7 of 11)`,

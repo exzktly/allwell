@@ -7916,3 +7916,189 @@ def test_the_singles_guard_exempts_only_the_home_of_the_helpers():
     home = SINGLES_VIOLATIONS["a_zspec_from_get"] + SINGLES_VIOLATIONS["a_max_loop_over_planes"]
     assert _singles_reads(ast.parse(home), home=True) == []
     assert len(_singles_reads(ast.parse(home), home=False)) >= 2
+
+
+# -- the Z-view guard (tests/test_zstack_frame_reads_name_a_view.py, tracker T3): a frame decoded with no view named --
+
+Z_VIEW_VIOLATIONS = {
+    "frame_door_bare": "def f(ctx, cache):\n    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1')\n",
+    "frame_door_module": "def f(ctx, cache):\n    return frame_load.load_frame_array(ctx, cache, 'A1', 'C1', '1', '1')\n",
+    "frame_door_aliased": ("from review.data.frame_load import load_frame_array as _load\n\n\n"
+                           "def f(ctx, cache):\n    return _load(ctx, cache, 'A1', 'C1', '1', '1')\n"),
+    "cell_door": "def f(ctx):\n    return load_cell(ctx, well='A1', fov='1', tp='1', nucleus_id=3, channels=['c1'])\n",
+    "repository_class": "def f(ref):\n    return ImageRepository.array(ref, greyscale=True)\n",
+    "repository_instance": "def f(ctx, ref):\n    return ctx.state.images.array(ref, greyscale=True)\n",
+    "decode_door": "def f(ref):\n    return open_imgref_as_array(ref, True)\n",
+    # one branch of a conditional names the view and the other does not: the call without it is still a call
+    "one_branch_only": ("def f(ctx, ref, z):\n    return (ctx.state.images.array(ref) if z is None "
+                        "else ctx.state.images.array(ref, z=z))\n"),
+    "the_keyword_of_another_door": "def f(ref):\n    return ImageRepository.array(ref, z_view=None)\n",
+    # the receiver renamed, held on self, or reached through a longer path
+    "repository_in_a_local": "def f(ctx, ref):\n    repo = ctx.state.images\n    return repo.array(ref)\n",
+    "repository_on_self": "class V:\n    def f(self, ref):\n        return self._repo.array(ref)\n",
+    "repository_long_path": "def f(ctx, ref):\n    return ctx.images.repo.array(ref)\n",
+    "keyword_through_kwargs": "def f(ref, **kw):\n    return ImageRepository.array(ref, **kw)\n",
+    # the door named where no call shows its keyword
+    "door_through_getattr": "def f(repo, ref):\n    return getattr(repo, 'array')(ref)\n",
+    "door_through_partial": ("import functools\n\n\ndef f(ctx):\n"
+                            "    return functools.partial(load_frame_array, ctx)\n"),
+    "door_bound_to_a_variable": "def f():\n    reader = ImageRepository.array\n    return reader\n",
+    "door_passed_as_a_callback": "def f(items):\n    return list(map(load_cell, items))\n",
+    "aliased_door_passed_on": ("from review.data.frame_load import load_frame_array as _load\n\n\n"
+                               "def f(items):\n    return list(map(_load, items))\n"),
+    # scopes H7's walk does not enter
+    "in_a_class_body": "class V:\n    frame = ImageRepository.array(REF)\n",
+    "in_a_function_under_async_with": ("async def outer(lock):\n    async with lock:\n"
+                                       "        def inner(ref):\n            return ImageRepository.array(ref)\n"),
+    "in_a_function_under_match": ("def outer(x):\n    match x:\n        case 1:\n"
+                                  "            def inner(ref):\n                return ImageRepository.array(ref)\n"),
+    "a_feature_reads_a_plane_itself": "def f(raw):\n    return read_plane(raw, 0)\n",
+    "a_feature_reads_a_stack_itself": "def f(raw):\n    return zstack.read_stack(raw)\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_VIEW_VIOLATIONS))
+def test_the_z_view_guard_catches_a_frame_read_with_no_view(shape):
+    from tests._repo_scan import parse_text
+    from tests.test_zstack_frame_reads_name_a_view import unnamed_calls
+
+    found = unnamed_calls(parse_text(Z_VIEW_VIOLATIONS[shape], f"bad_{shape}.py"))
+    assert found, f"the {shape} read went uncaught"
+
+
+Z_VIEW_CLEAN = {
+    "frame_door": ("def f(ctx, cache):\n    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1', "
+                   "z_view=ZView.MEASURED)\n"),
+    "cell_door": "def f(ctx):\n    return load_cell(ctx, well='A1', fov='1', tp='1', nucleus_id=3, channels=[], z_view=v)\n",
+    "repository_class": "def f(ref, z):\n    return ImageRepository.array(ref, greyscale=True, z=z)\n",
+    "repository_instance": "def f(ctx, ref, z):\n    return ctx.state.images.array(ref, z=z)\n",
+    "decode_door": "def f(ref):\n    return open_imgref_as_array(ref, True, z=None)\n",
+    "numpy_array_is_no_door": "import numpy as np\n\n\ndef f(x):\n    return np.array(x), _np.array(x), pd.array(x)\n",
+    "pandas_array": "import pandas as pd\n\n\ndef f(x):\n    return pd.array(x)\n",
+    "a_door_name_in_a_string_or_comment": "def f():\n    return 'load_frame_array'  # load_cell\n",
+    "a_door_imported_and_called_with_its_view": ("from review.data.frame_load import load_frame_array\n\n\n"
+                                                 "def f(ctx, cache):\n    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1', z_view=v)\n"),
+    "a_function_that_only_shares_a_name": "def f(x):\n    return read_plane_count(x)\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_VIEW_CLEAN))
+def test_the_z_view_guard_clears_a_read_that_names_its_view(shape):
+    from tests._repo_scan import parse_text
+    from tests.test_zstack_frame_reads_name_a_view import unnamed_calls
+
+    assert unnamed_calls(parse_text(Z_VIEW_CLEAN[shape], f"good_{shape}.py")) == []
+
+
+SHARED_VIEW_KEYS = {"pkg/m.py::viewer": "a reason of the right length for this test case alone"}
+
+SHARED_VIEW_BAD = {
+    "measured_forever": "def viewer(ctx, cache):\n    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1', z_view=ZView.MEASURED)\n",
+    "a_parameter_of_unknown_origin": ("def viewer(ctx, cache, view):\n"
+                                      "    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1', z_view=view)\n"),
+    "a_local_bound_to_something_else": ("def viewer(ctx, cache):\n    view = ZView('plane', 3)\n"
+                                        "    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1', z_view=view)\n"),
+    "the_keyword_missing": "def viewer(ctx, cache):\n    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1')\n",
+}
+SHARED_VIEW_GOOD = {
+    "straight_from_the_state": ("def viewer(ctx, cache):\n    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1', "
+                                "z_view=ctx.state.image_view.z_view)\n"),
+    "a_local_bound_from_it": ("def viewer(ctx, cache):\n    view = ctx.state.image_view.z_view\n"
+                              "    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1', z_view=view)\n"),
+    "a_local_bound_from_the_reader": ("def viewer(ctx, cache):\n    z = dataset_z(ctx, cache, 'A1', 'C1', '1', '1')\n"
+                                      "    return load_frame_array(ctx, cache, 'A1', 'C1', '1', '1', z_view=z.view)\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(SHARED_VIEW_BAD))
+def test_the_z_view_guard_catches_a_viewer_that_does_not_pass_the_shared_view(shape):
+    from tests._repo_scan import parse_text
+    from tests.test_zstack_frame_reads_name_a_view import not_the_shared_view
+
+    bad = not_the_shared_view(parse_text(SHARED_VIEW_BAD[shape], f"bad_{shape}.py"), "pkg/m.py", SHARED_VIEW_KEYS)
+    assert len(bad) == 1 and "pkg/m.py::viewer" in bad[0], bad
+
+
+@pytest.mark.parametrize("shape", sorted(SHARED_VIEW_GOOD))
+def test_the_z_view_guard_clears_a_viewer_that_reads_the_shared_view(shape):
+    from tests._repo_scan import parse_text
+    from tests.test_zstack_frame_reads_name_a_view import not_the_shared_view
+
+    assert not_the_shared_view(parse_text(SHARED_VIEW_GOOD[shape], f"good_{shape}.py"), "pkg/m.py",
+                               SHARED_VIEW_KEYS) == []
+
+
+def test_the_z_view_guard_reports_the_function_that_holds_a_reference_and_not_a_neighbour():
+    from tests._repo_scan import parse_text
+    from tests.test_zstack_frame_reads_name_a_view import unnamed_calls
+
+    text = "def clean(ref):\n    return ImageRepository.array(ref, z=None)\n\n\ndef bad(items):\n    return map(load_cell, items)\n"
+    found = unnamed_calls(parse_text(text, "m.py"))
+    assert [q for q, _line, _what in found] == ["bad"], found
+
+
+SOURCE_KEYS = {"pkg/m.py::z_of": "a reason of the right length for this test case alone"}
+
+
+def test_the_z_view_source_check_bites_on_a_function_that_stops_reading_the_shared_view():
+    from tests._repo_scan import parse_text
+    from tests.test_zstack_frame_reads_name_a_view import sources_not_reading_shared_view
+
+    good = "def z_of(ctx):\n    return ctx.state.image_view.z_view\n"
+    via_reader = "def z_of(ctx):\n    return shared_view(ctx)\n"
+    stale = "def z_of(ctx):\n    return ZView.MEASURED\n"
+    gone = "def renamed(ctx):\n    return ctx.state.image_view.z_view\n"
+    for text in (good, via_reader):
+        assert sources_not_reading_shared_view(parse_text(text, "m.py"), "pkg/m.py", SOURCE_KEYS) == []
+    for text in (stale, gone):
+        assert sources_not_reading_shared_view(parse_text(text, "m.py"), "pkg/m.py", SOURCE_KEYS) == ["pkg/m.py::z_of"]
+
+
+def test_the_z_view_rosters_fail_on_an_entry_whose_file_is_gone(monkeypatch):
+    """A deleted or renamed file used to be skipped, so its entry stayed 'live' for ever (CLAUDE.md §7.5 #10)."""
+    from tests import test_zstack_frame_reads_name_a_view as guard
+
+    monkeypatch.setattr(guard, "scanned_files", lambda: [])
+    missing = {"review/features/x/gone.py::f": "a reason of the right length for this test case alone"}
+    for roster, test in (("ALLOWED", "test_the_allowed_roster_is_live"),
+                         ("SHARED_VIEW_SITES", "test_the_shared_view_roster_is_live")):
+        monkeypatch.setattr(guard, roster, missing)
+        with pytest.raises(AssertionError, match=r"gone\.py::f"):
+            getattr(guard, test)()
+    monkeypatch.setattr(guard, "SHARED_VIEW_SOURCES", missing)
+    with pytest.raises(AssertionError, match=r"gone\.py::f"):
+        guard.test_the_viewers_read_the_shared_view_at_its_source()
+
+
+def test_the_z_view_guard_scans_the_packages_the_registry_names_and_not_a_glob(monkeypatch, tmp_path):
+    """A package on disk that the registry does not name fails, and so does one it names that is not there."""
+    from tests import test_zstack_frame_reads_name_a_view as guard
+
+    monkeypatch.setattr(guard, "registry_packages", lambda: {"present", "ghost"})
+    features = tmp_path / "features"
+    for name in ("present", "stranger"):
+        _write(features, f"{name}/__init__.py", "")
+    monkeypatch.setattr(guard, "_FEATURES", features)
+    with pytest.raises(AssertionError, match="stranger"):
+        guard.test_every_feature_package_is_named_by_the_registry()
+    monkeypatch.setattr(guard, "registry_packages", lambda: {"present", "stranger", "ghost"})
+    with pytest.raises(AssertionError, match="ghost"):
+        guard.test_every_feature_package_is_named_by_the_registry()
+
+
+def test_the_z_view_guard_names_the_function_and_the_roster_liveness_catches_a_stale_entry(monkeypatch, tmp_path):
+    from tests import test_zstack_frame_reads_name_a_view as guard
+    from tests._repo_scan import parse_text
+
+    text = ("def allowed(ctx, ref):\n    return ImageRepository.array(ref)\n\n\n"
+            "def sneaked_in(ctx, ref):\n    return ImageRepository.array(ref)\n")
+    monkeypatch.setattr(guard, "scanned_files", lambda: [tmp_path / "m.py"])
+    monkeypatch.setattr(guard, "rel", lambda p: "review/features/x/m.py")
+    monkeypatch.setattr(guard, "parse_source", lambda p: parse_text(text, "m.py"))
+    monkeypatch.setattr(guard, "ALLOWED", {"review/features/x/m.py::allowed": "a reason of the right length for this test"})
+    with pytest.raises(AssertionError, match=r"m\.py::sneaked_in"):
+        guard.test_every_door_call_names_its_view()
+    # the stale entry must name a file that exists for the liveness check to look at it
+    monkeypatch.setattr(guard, "ALLOWED", {"review/features/registry.py::gone": "x"})
+    with pytest.raises(AssertionError, match=r"registry\.py::gone"):
+        guard.test_the_allowed_roster_is_live()

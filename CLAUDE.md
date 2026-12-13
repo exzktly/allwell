@@ -164,15 +164,16 @@ the container**:
   touch the UI. A test that drives a control and asserts what reached a spec,
   argv, state or file is *behaviour* and must not join the roster, or CI stops
   running it.
-- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, ~62
-  minutes with two workers, slow lane; the fifth dataset's seven cases were measured at 1,471 s of case time run two at a
-  time, and the sixth's (`cho`, the public CHO stacks; skipped where the archive is not cached) at 2,224 s for its seven
-  cases and 28 tests, run alone with one worker and three cases at a time, added to the ~50 minutes the other 28 were
-  documented at): six datasets × desk / phone upright / phone sideways /
+- **Every page, every screen, with data** (`tests/test_every_page_renders.py`, about 110
+  minutes in all, slow lane: the first 28 cases were documented at ~50 minutes with two workers and were not re-measured;
+  the fifth dataset's seven cases were measured at 1,471 s of case time run two at a time; the sixth's (`cho`, the public
+  CHO stacks; skipped where the archive is not cached) at 2,142 s (2,224 s on an earlier run) for its seven cases and 28
+  tests, run alone with ONE worker and three cases at a time. 50 min + 24.5 min + 35.7 min, the last part measured on a
+  single worker, so a two-worker run of the whole should come in under that sum; documented at): six datasets × desk / phone upright / phone sideways /
   iPhone Duo unfolded upright / unfolded sideways / folded / a 16:9 tablet sideways (1280×720), each
   case in a subprocess, on a patched screen of the real size (Qt's offscreen 800×800
   is no screen a person has), every page's ⚙ Controls sheet opened on a phone. It
-  cannot see what appears only once a control is pressed — §7.10 — except the `stacks` dataset's Z bar, which the tour steps
+  cannot see what appears only once a control is pressed — §7.10 — except the `stacks` and `cho` datasets' Z bar, which the tour steps
   to plane 2 with the `.` key (`"<page> ▸ plane 2"`). Run it with `scripts/test.sh
   tests/test_every_page_renders.py -m ""` whenever a page's layout or a plot's
   fit changes; `ALLWELL_PAGE_SHOTS=<dir>` saves a PNG per page. ARCHITECTURE.md
@@ -471,7 +472,7 @@ a subagent:
    watch that stops or a notification that is lost. Set it for about one and
    a half times the run's expected duration, using §2's timing table: about 15
    minutes for the fast lane or the nanowell lane, about 5 for the remote lane,
-   and for the every-page render test its 62 minutes plus margin. The
+   and for the every-page render test its ~110 minutes plus margin. The
    check-in's message says to run `python scripts/lane_status.py --lane <name>`
    and names the lane and commit, so it still makes sense after a compaction.
    This is pre-authorized (§6).

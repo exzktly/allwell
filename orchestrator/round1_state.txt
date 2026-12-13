@@ -256,3 +256,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [20:19] V9 REJECT -> v9_review.md; needs user: cutoff scale (finding 7), 2-D grey vs hide, words. Fix round held until PR green.
 [20:20] V9 rulings Q103 own cutoff, Q104 hide in 2-D, Q105 words approved -> appended to v9_review.md; tracker §8a rows to add with next tracker commit.
 [20:23] USER approved: (1) push PR #1415 head to slow-lane/zstack-stage1 once CI green; (2) Sonnet a3e9d8aab170f74f2 fixing 9 main slow-lane failures on claude/slow-lane-fixes-1212 (brief slowfix_brief.md); Opus review after.
+[20:58] Working on zstack/pr-next (1c932e483 scrubber text_width fix) so PR CI is not re-run before the worker-crash cause is found; fast-forward claude/kind-hypatia-zqnzam to it at push time.

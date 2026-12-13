@@ -123,3 +123,11 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [03:13] R20 r2 done zstack/r20 224e9ad86 — merge after b1u64iklv (H9e merged-tree tests) finishes. R23 Sonnet started.
 [03:17] H9e done 689f4af7e; R20 merged bcb83983b (tests br728w3lh). T3 r2 done zstack/t3 e32fbd59e — verify+merge after br728w3lh. I14 Sonnet started. Sonnet: H13 r2, H9f r4, R23, I14. Opus: E3.
 [03:19] E3 review ACCEPT w/ small -> e3_fix.md QUEUED (Sonnet a188fd2f43dffbd5c). New rows I15, I16 queued.
+[03:21] R23 built zstack/r23 150e4397b -> Opus review. Sonnet free slot -> E3 r2 (e3_fix.md) to a188fd2f43dffbd5c. Queue: I15, I16.
+[03:22] H9f r4 done zstack/h9f 485597f26 — verify+merge after boh8cjoqh. I15 Sonnet starting.
+[03:23] I14 built zstack/i14 f1c127a2e (trigger narrowed: one stage place or Experiment TimeLapse) -> Opus review. Sonnet free -> I16.
+[03:24] T3 done b4c3a3abc. H9f merged f21baff4f (z_view.py conflict resolved: H9e focus reader + H9f wording) — tests running.
+[03:27] I15 built zstack/i15 9067f0f54 -> Opus review. e3 test must change z_step_reason None -> 'the source states no Z step' when both merge. Sonnet free slot: none queued (E5 waits H13; T5 waits — T3 done -> T5 can start!).
+[03:28] R23 REJECT -> r23_fix.md to Sonnet a6fc1321d3c5d02cb (slot free).
+[03:29] I16 built zstack/i16 f201cd0d0 -> Opus review.
+[03:29] I14 REJECT (ARCHITECTURE duplicated 19k lines; 1-coordinate auto-apply; false page text) -> i14_fix.md to a35d344d76e5d0c5e. I16 review running.

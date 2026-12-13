@@ -8,9 +8,11 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a02e4db3ac867bf76` | Implement P5 (Analyze Z stack card) |
 | `agent-a02f952b2051d5e63` | Review P5 (Analyze Z stack card) |
 | `agent-a0639e82791dc03e6` | Review R12 (Pipeline info Z rows) |
+| `agent-a0908f30ed69340a8` | Implement I15 (Z-step reason) |
 | `agent-a09e7ed2b6acfbb09` | Review R15 (mixed-well Home notice) |
 | `agent-a0c2c9e49c2f4647d` | Implement I11a (Subset cuts planes) |
 | `agent-a0deb6cc938214b5c` | Review R7 (cell tiles read measured) |
+| `agent-a0ec0b76a02cfbcea` | Review R23 (reference reads) |
 | `agent-a0f94dc6adc51c941` | Review H9b (header helpers) |
 | `agent-a11bb5873b239b25b` | Implement E2 |
 | `agent-a12298a7e41da47ce` | Review R7b (Scatter popup chip) |
@@ -43,6 +45,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a2f0ccd99b985767e` | Review R8 (Playground Z) |
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
 | `agent-a3131e5d47de341fe` | Review R20 (sideways fit) |
+| `agent-a32645aa0b549ea56` | Review I15 (Z-step reason) |
 | `agent-a329e31a6ca1391dc` | Review R9 (smFISH and Z) |
 | `agent-a338bd6c945668087` | Implement R3 (Z bar widget) |
 | `agent-a33efcb2a34cb91f8` | Implement H12 (has-stacks rule) |
@@ -63,6 +66,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a41a27452fabbf89b` | Review P15 (gating save refusal) |
 | `agent-a41f63ee78e5ead46` | Fix R12 after review |
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
+| `agent-a43787c29da778422` | Review I16 (OME companions) |
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
 | `agent-a4a7f5f2d62980ff7` | Review H9f (Z words) |
@@ -98,6 +102,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a8196492836361c94` | Implement P3 (run Z record) |
 | `agent-a825faa3ac76dd510` | Review I10b (Z-plane stride and pick) |
 | `agent-a86e02cd754437aef` | Implement R1 (Review decode door) |
+| `agent-a86e915b02cb8a942` | Implement I16 (OME companion reads) |
 | `agent-a87ad9e52034f52ad` | Implement P13 then P17 |
 | `agent-a88e381443564eb4b` | Implement H10 (deferred imports) |
 | `agent-a8a7aba25f425ba93` | Implement H9b (TIFF header) |
@@ -121,6 +126,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9cdc040db9821c7b` | Review H11 round 2 |
 | `agent-a9d0ef9f789391d32` | Implement H9f |
 | `agent-a9f0dd114de0d2c3c` | Implement I3 (CZI keeps planes) |
+| `agent-a9f199dd615bbd2ea` | Review I14 (OME layout) |
 | `agent-a9f65d54e9ff56a37` | Implement R9 (smFISH and Z) |
 | `agent-a9fcf62b1ecfac6c9` | Implement S6a (phase best focus) |
 | `agent-aa003011bd2bc2698` | Review tabs 2-D assumptions survey |

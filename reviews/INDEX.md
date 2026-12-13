@@ -75,6 +75,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a4f21e9a601f98316` | Review I12a (Concatenate Z) |
 | `agent-a4f666e1b60f1d03d` | Implement R13 (plots say measured on) |
 | `agent-a5157bce536f8cc5f` | Implement H9e (one chip assembly) |
+| `agent-a515fd283f28ad00d` | Review T5 (test placement) |
 | `agent-a542c7e7f71d54f17` | Implement S3 (Z slot collisions) |
 | `agent-a55c5419574c73e9c` | Review E3 (tubhiswt e2e) |
 | `agent-a57d244f69061152d` | Review I8 (Datasets tools and Z) |

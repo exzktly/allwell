@@ -143,3 +143,6 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [03:49] I14 r3 verified + merged (merged-tree run b7rqer21k). Fence fix + guard ebad2a2f0. I15/I16 done. T5 -> Sonnet aeaf83d27aeab0655. Running Sonnet: H13 a3e413e6e613d0d24, R23 r3 a6fc1321d3c5d02cb, T5. Opus: none. Next: E5 after H13; D1, D2 last.
 [03:50] H13+R19+R21 r2 zstack/h13 79d822271 -> Opus re-review afb40447fc65446db (new KNOWN 27px Duo-sideways Cell Browser sheet; asked to root-cause). Running: Sonnet R23 r3, T5; Opus h13 re-review.
 [03:51] R23 r3 zstack/r23 b21b5967b -> Opus re-review a6ec2b3c929397811 (threading). Running: Sonnet T5; Opus h13 + r23 re-reviews.
+[03:57] T5 built zstack/t5 18b3a91cc -> Opus review a515fd283f28ad00d. Opus at cap (h13, r23, t5). Sonnet: none running. Waiting.
+[04:01] R23 r3 review ACCEPT-small (item1 required: stale build across dataset switch) -> r23_fix4.md to a6fc1321d3c5d02cb. NOTE pre-existing: test_playground.py -m '' ctxbar threshold 2 failures (also at cdabec818) - check on integration before PR.
+[04:04] T5 review ACCEPT-small -> t5_fix2.md to aeaf83d27aeab0655.

@@ -62,7 +62,9 @@ SHOW_OPTIONS = (("As measured", "measured"), ("One plane", "plane"), ("Max proje
 #: in the bar's own store; the bar reads a user's choice from the store's write.
 SHOW = control_spec.ControlSpec(
     id="z_bar_show", kind=control_spec.CHOICE, label="Show", place=control_spec.Placement(control_spec.DETAIL),
-    bind="show", options=tuple(control_spec.Option(kind, label) for label, kind in SHOW_OPTIONS))
+    bind="show", options=tuple(control_spec.Option(kind, label) for label, kind in SHOW_OPTIONS),
+    label_hidden=("the bar draws the choice bare, [Show \u25be] (tracker \u00a76.5, user ruling Q94): its current entry, such as "
+                  "'Max projection', is its own caption, and its accessible name stays 'Show' for a screen reader"))
 BACK_TIP = "Previous plane. Key: ,"
 FORWARD_TIP = "Next plane. Key: ."
 LOADING_TEXT = "Loading planes…"

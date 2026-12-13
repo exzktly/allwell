@@ -83,7 +83,17 @@ STEP_CASES = {
     "changed-mid-timelapse": ({"0h": _z(11, 1.0), "24h": _z(11, 0.5)}, {"0h": _z(11, 0.5)}, ()),
     "changed-at-the-join": ({"0h": _z(11, 0.5), "24h": _z(11, 1.0)}, {"0h": _z(11, 0.5)},
                             ("Z step differs: 1 µm in dataset 1, 0.5 µm in dataset 2.",)),
-    "unknown-is-not-a-difference": ({"0h": _z(11, None)}, {"0h": _z(11, 0.5)}, ()),
+    "unknown-is-not-a-difference": ({"0h": _z(11, 0.5)}, {"0h": _z(11, 0.5)}, ()),
+    # A step stated for one dataset only is said so (Merge Plates' rule, one shared function), as a fact about the join
+    # record: each timepoint keeps its own step, so the fact is about the join, not "the merged record states none".
+    "step-known-on-the-second-only": ({"0h": _z(11, None)}, {"0h": _z(11, 0.5)},
+                                      ("The Z step (0.5 µm) is recorded at the join for dataset 2 only.",)),
+    "step-known-on-the-first-only": ({"0h": _z(11, 0.25)}, {"0h": _z(11, None)},
+                                     ("The Z step (0.25 µm) is recorded at the join for dataset 1 only.",)),
+    "step-known-on-one-side-of-a-flat-plate-is-nothing-to-state": ({"0h": _z(1, None)}, {"0h": _z(1, 0.5)}, ()),
+    # The join compares dataset 1's *last* timepoint: its first states a step, its last does not.
+    "step-read-at-the-join-not-the-first-timepoint": ({"0h": _z(11, 0.5), "24h": _z(11, None)}, {"0h": _z(11, 0.5)},
+                                                      ("The Z step (0.5 µm) is recorded at the join for dataset 2 only.",)),
 }
 
 
@@ -95,6 +105,36 @@ def test_the_z_step_difference_is_warned(tmp_path, case):
     plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "dest", gap_hours=24.0)
     assert plan.z_warnings == expected, (
         f"warned {plan.z_warnings!r} at a join where the steps are {first!r} then {second!r}")
+
+
+# ── kept against projected ──────────────────────────────────────────────────────────────────────────────────────────
+KEPT_FIRST = "Dataset 1's stacks were kept and dataset 2's were max-projected at import, so dataset 2's wells will be measured on projections whatever Analyze is asked."
+KEPT_SECOND = "Dataset 1's stacks were max-projected at import and dataset 2's were kept, so dataset 1's wells will be measured on projections whatever Analyze is asked."
+
+
+@pytest.mark.parametrize("first, second, expected", [
+    ("kept", "max_projection", (KEPT_FIRST,)),
+    ("max_projection", "kept", (KEPT_SECOND,)),
+    ("kept", "kept", ()),
+    ("max_projection", "max_projection", ()),
+])
+def test_stacks_kept_on_one_side_and_projected_on_the_other_are_warned(tmp_path, first, second, expected):
+    _analysed(tmp_path / "d1", {"0h": _z(11, 0.5, z_import=first)})
+    _analysed(tmp_path / "d2", {"0h": _z(11, 0.5, z_import=second)})
+    plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "dest", gap_hours=24.0)
+    assert plan.z_warnings == expected
+
+
+def test_concatenate_and_merge_plates_word_the_kept_against_projected_sentence_alike():
+    from util.acquisition_record import z_record_differences
+
+    def record(z_import):
+        r = new_record()
+        r["timepoints"]["0h"] = {**new_timepoint(started_at="2026-03-01T09:00:00+00:00"), **_z(11, 0.5, z_import=z_import)}
+        return r
+
+    assert z_record_differences(record("kept"), record("max_projection")) == [KEPT_FIRST]
+    assert z_record_differences(record("kept"), record("max_projection"), depths=(11, 11), step_at=(0.5, 0.5)) == [KEPT_FIRST]
 
 
 # ── depth ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -317,8 +357,8 @@ def test_merge_plates_states_no_z_for_a_flat_plate_either(tmp_path):
 
 
 def test_a_raw_plate_s_depth_is_the_one_the_run_reads(tmp_path):
-    """The first image *by name* decides, as in ``first_member_depth``: GFP (11 planes) is written first, BF (1 plane)
-    sorts first, so the plate is flat to the run and Concatenate must agree."""
+    """The deepest channel's first image decides, as in ``first_member_depth``: BF (1 plane) sorts first and GFP (11
+    planes) is the stack, so the plate is 11 planes deep to the run and Concatenate must agree."""
     from pipeline.zstack_record import first_member_depth
 
     for name in ("d1", "d2"):
@@ -329,9 +369,9 @@ def test_a_raw_plate_s_depth_is_the_one_the_run_reads(tmp_path):
     from datasets.core.dataset_paths import dataset_depth
 
     paths = DatasetPaths(root=tmp_path / "d1", in_dir=tmp_path / "d1" / "in", out_dir=tmp_path / "d1" / "out")
-    assert first_member_depth(tmp_path / "d1" / "in" / "A01.zip") == 1
-    assert dataset_depth(paths) == (1, True)
-    assert _summary(tmp_path / "d1") == ""
+    assert first_member_depth(tmp_path / "d1" / "in" / "A01.zip") == 11
+    assert dataset_depth(paths) == (11, True)
+    assert _summary(tmp_path / "d1") == "11 Z-planes, Z step not recorded (read from the images)"
 
 
 def test_a_loose_folder_plate_depth_is_read_too(tmp_path):

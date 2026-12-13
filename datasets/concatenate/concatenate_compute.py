@@ -39,7 +39,7 @@ from pathlib import Path
 
 from util.aw_safe import swallow
 from pipeline.sidecar import without_per_run_blocks
-from util.acquisition_record import AcquisitionRecordError, depth_difference, read_record
+from util.acquisition_record import AcquisitionRecordError, read_record, z_record_differences
 from util.csv_gz import open_csv_text
 from util.timepoint import parse_hours, sort_key
 from domain.image_identity import PipelineSchema, load_schema
@@ -554,22 +554,29 @@ def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict
 def z_warnings(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -> tuple[str, ...]:
     """Sentences when the two acquisitions differ in Z; the pair is joined either way (a warning, never a refusal).
 
-    The Z step is compared at the join, as :func:`scale_warning` compares the pixel size
-    (:func:`_join_entries`), to the same 1% tolerance. A step either record does not state (``None``, or a record
-    written before the key) is unknown, never a difference. Depth is what each dataset *holds*: its kept planes
-    when a Subset cut it, otherwise its acquired depth, read from the images when no record states one
-    (:func:`~datasets.core.dataset_paths.dataset_depth`), so two raw datasets of different depth warn too, in the
-    wording Merge Plates uses (:func:`util.acquisition_record.depth_difference`). Only what both datasets state is
-    compared.
+    Merge Plates' rule, worded by the same function (:func:`util.acquisition_record.z_record_differences`): a different
+    held depth, stacks kept on one side and max-projected on the other, and a step stated for one dataset only. Depth is
+    what each dataset *holds*: its kept planes when a Subset cut it, otherwise its acquired depth, read from the images
+    when no record states one (:func:`~datasets.core.dataset_paths.dataset_depth`). The Z step is compared at the join,
+    as :func:`scale_warning` compares the pixel size (:func:`_join_entries`): dataset 1's last timepoint against dataset
+    2's first, to the same 1% tolerance, and a join where only one side states a step says so. A step either record does
+    not state (``None``, or a record written before the key) is unknown, never a difference. Only what both datasets
+    state is compared.
     """
-    sentences: list[str] = []
     entries = _join_entries(ds1, ds2, info1, info2)
     first, second = (float(e["z_step_um"]) if e and e.get("z_step_um") else None for e in entries)
+    sentences: list[str] = []
     if first is not None and second is not None and abs(first - second) > _SCALE_TOLERANCE * max(first, second):
         sentences.append(f"Z step differs: {first:g} µm in dataset 1, {second:g} µm in dataset 2.")
-    depth = depth_difference(dataset_depth(ds1)[0], dataset_depth(ds2)[0])
-    if depth:
-        sentences.append(depth)
+
+    def record(ds: DatasetPaths) -> dict | None:
+        try:
+            return read_record(ds.root)
+        except AcquisitionRecordError:
+            return None
+
+    sentences += z_record_differences(record(ds1), record(ds2), depths=(dataset_depth(ds1)[0], dataset_depth(ds2)[0]),
+                                      step_at=(first, second))
     return tuple(sentences)
 
 

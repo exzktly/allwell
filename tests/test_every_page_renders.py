@@ -5,10 +5,11 @@ puts the app on a real screen — a 1640×980 desktop, a phone held upright (432
 sideways (936×432), the iPhone Duo unfolded upright (939×1335) and sideways (1335×939), where the page's
 Controls are docked beside it, and folded (699×1017), and a 16:9 tablet held sideways in phone layout (1280×720) — loads a dataset that carries data for the pages it covers, visits every page
 (``tests/_page_tour.py``) and measures each for the defects a person finds by looking
-(``tests/_layout_checks.py``). Five datasets, seven screens: thirty-five app constructions, each in a
+(``tests/_layout_checks.py``). Six datasets, seven screens: forty-two app constructions, each in a
 process of its own (a full app's widgets are never reclaimed in-process, and nine in one process
-slowed from seconds per page to minutes per page), a few at a time: about 7,500 s of work in all (141 tests),
-which is forty-two minutes three at a time and about sixty-two with two workers, so it is a slow-lane file run on its own::
+slowed from seconds per page to minutes per page), ``PARALLEL_CASES`` at a time (169 tests). The first five datasets
+are about 7,500 s of work, forty-two minutes three at a time and about sixty-two two at a time; ``cho`` adds about
+thirty-six minutes three at a time, so it is a slow-lane file run on its own::
 
     scripts/test.sh tests/test_every_page_renders.py -m ""
 

@@ -28425,7 +28425,7 @@ you're in before you type the command.
   `pytest_collection_modifyitems` auto-marks these `slow`, precisely so the fast
   lane skips them.
 - **Every page, every screen, with data** (`tests/test_every_page_renders.py`, slow
-  lane, about 110 minutes (the sum of three separately measured parts, the `cho` part on one worker; CLAUDE.md §2 gives them), 169 tests (42 cases × 4 tests + 1)). Qt's offscreen screen is an 800×800 square, which is no screen a
+  lane, about 78 minutes at its default of three cases at a time: ~42 for the first five datasets and ~36 for `cho`, CLAUDE.md §2 gives the parts; 169 tests (42 cases × 4 tests + 1)). Qt's offscreen screen is an 800×800 square, which is no screen a
   person has, so a full-app test run on it says nothing about how a page fits one.
   `tests/_screens.py::FakeScreen` makes every `QScreen` report a chosen
   rectangle — the desk 1640×980, a phone upright 432×936, a phone sideways 936×432,

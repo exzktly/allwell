@@ -216,7 +216,7 @@ def test_a_second_thread_never_gets_a_half_built_fetch_module(tmp_path, monkeypa
 
     from tests import _public_data
 
-    monkeypatch.delitem(sys.modules, "fetch_public_data", raising=False)
+    monkeypatch.setitem(sys.modules, "fetch_public_data", None)   # undo removes the fake; delitem would leave it
     monkeypatch.setattr(_public_data, "_SCRIPT", _fake_script(tmp_path, "import time\ntime.sleep(0.5)\nFINISHED = True\n"))
     seen: list[bool] = []
 
@@ -225,7 +225,7 @@ def test_a_second_thread_never_gets_a_half_built_fetch_module(tmp_path, monkeypa
 
     threads = [threading.Thread(target=ask) for _ in range(2)]
     threads[0].start()
-    while "fetch_public_data" not in sys.modules and threads[0].is_alive():
+    while sys.modules.get("fetch_public_data") is None and threads[0].is_alive():
         pass   # the first thread has registered the module and is inside its slow exec
     threads[1].start()
     for thread in threads:
@@ -236,11 +236,11 @@ def test_a_second_thread_never_gets_a_half_built_fetch_module(tmp_path, monkeypa
 def test_a_fetch_module_that_failed_to_load_is_not_left_registered(tmp_path, monkeypatch):
     from tests import _public_data
 
-    monkeypatch.delitem(sys.modules, "fetch_public_data", raising=False)
+    monkeypatch.setitem(sys.modules, "fetch_public_data", None)   # undo removes the fake; delitem would leave it
     monkeypatch.setattr(_public_data, "_SCRIPT", _fake_script(tmp_path, "raise RuntimeError('broken script')\n"))
     with pytest.raises(RuntimeError, match="broken script"):
         _public_data.fetch_module()
-    assert "fetch_public_data" not in sys.modules
+    assert sys.modules.get("fetch_public_data") is None
 
 
 @pytest.mark.parametrize("raised, expected", [

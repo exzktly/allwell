@@ -94,7 +94,7 @@ def _run_links(out: Path) -> tuple[set[tuple[tuple[int, int], tuple[int, int]]],
 def _measure(n: int) -> dict:
     python = _tracking_python()
     _require_weights()
-    plate = _Plate(tuple(range(n)), ("f0",))
+    plate = _Plate(tuple(range(n)), fields=("f0",))
     out = plate.run(plate.form("multipage"), "--z_handling", HANDLING, "--track", MODE, "--track_model", MODEL,
                     "--track_python", python)
     record = json.loads((out / "tracks" / "A01_record.json").read_text())

@@ -53,30 +53,46 @@ def test_clipping_the_truth_to_the_timepoints_run():
         ((0, 1), (1, 1)), ((1, 1), (2, 1)), ((2, 1), (3, 1)), ((4, 2), (5, 2)), ((3, 1), (4, 2))}
 
 
-def test_detection_matches_by_hand():
-    """Marker 1 (rows 3-4, cols 3-4, centroid (3.5, 3.5) rounds to (4, 4)) lies in run label 7's square (rows 2-5);
-    marker 2's centroid (13.5, 13.5) rounds to (14, 14), inside label 9's square. A marker on background is missed."""
+def test_detection_by_the_majority_rule_by_hand():
+    """Marker 1 is a 2 x 2 block (4 pixels) at rows 3-4, cols 3-4. Run object 7 is rows 2-5, cols 2-5 (16 pixels) and
+    covers all 4 of them: matched (4 of 4 is more than half). Marker 2 (rows 13-14, cols 13-14) lies in run object 9 (rows
+    12-15, cols 12-15): matched. Marker 3 (rows 9-10, cols 1-2) is half covered by run object 8 (col 2 only: 2 of 4
+    pixels), which is NOT more than half: missed. The centroid rule, which asks only about the middle, says 3 is in 8."""
     markers = _marker((2, 2), 1) + _marker((12, 12), 2) + _marker((8, 0), 3)
     run = np.zeros((20, 20), np.uint16)
     run[2:6, 2:6] = 7
     run[12:16, 12:16] = 9
+    run[9:11, 2:4] = 8
     assert ctc.detection_matches(markers, run) == {1: 7, 2: 9}
+    assert ctc.centroid_matches(markers, run) == {1: 7, 2: 9, 3: 8}
 
 
-def test_detection_projects_a_stack_by_each_labels_own_voxels():
-    """A (3, 20, 20) marker stack: label 1 fills a 2 x 2 block at rows 5-6, cols 5-6 on planes 0 and 1 (one object over
-    two planes, centroid (5.5, 5.5)), label 2 a 2 x 2 block at rows 10-11, cols 10-11 on plane 2 (centroid
-    (10.5, 10.5)). Each keeps its own centroid, and they round to (6, 6) and (11, 11), inside run objects 4 and 5."""
+def _overlapping_stack() -> np.ndarray:
+    """Label 1 is a 4 x 4 block (rows 5-8, cols 5-8) on plane 0; label 2 is a 4 x 4 block (rows 6-9, cols 6-9) on plane 2.
+    They overlap in XY over rows 6-8, cols 6-8 (9 pixels)."""
     stack = np.zeros((3, 20, 20), np.uint16)
-    stack[0, 5:7, 5:7] = 1
-    stack[2, 10:12, 10:12] = 2
-    stack[1, 5:7, 5:7] = 1          # label 1 spans two planes: still one centroid
-    centroids = ctc.marker_centroids(stack)
-    assert centroids == {1: (5.5, 5.5), 2: (10.5, 10.5)}
+    stack[0, 5:9, 5:9] = 1
+    stack[2, 6:10, 6:10] = 2
+    return stack
+
+
+def test_a_projection_keeps_each_markers_own_voxels():
+    """Per-label centroids: label 1's is (6.5, 6.5), label 2's (7.5, 7.5). A max projection of the stack would let label 2
+    hide 9 of label 1's 16 pixels and so move label 1's centroid away from (6.5, 6.5); each marker still covers all 16 of its own pixels, overlap or not."""
+    stack = _overlapping_stack()
+    assert ctc.marker_centroids(stack) == {1: (6.5, 6.5), 2: (7.5, 7.5)}
+    pixels = ctc.marker_pixels(stack)
+    assert (len(pixels[1]), len(pixels[2])) == (16, 16) and len(pixels[1] & pixels[2]) == 9
+
+
+def test_majority_matching_of_overlapping_projected_markers():
+    """Run object 4 is rows 5-8, cols 5-7 minus the part object 5 overwrites; object 5 is rows 6-9, cols 7-9. Object 4 holds
+    9 pixels, all inside marker 1's 16: 9 > 8, matched. Object 5 holds 12 pixels, all inside marker 2's 16: matched.
+    Marker 1 meets object 5 in 6 pixels and marker 2 meets object 4 in 3: never more than half."""
     run = np.zeros((20, 20), np.uint16)
-    run[4:9, 4:9] = 4
-    run[9:14, 9:14] = 5
-    assert ctc.detection_matches(stack, run) == {1: 4, 2: 5}
+    run[5:9, 5:8] = 4
+    run[6:10, 7:10] = 5
+    assert ctc.detection_matches(_overlapping_stack(), run) == {1: 4, 2: 5}
 
 
 def test_a_perfect_run_scores_one_and_one():
@@ -133,6 +149,44 @@ def test_an_undetected_cell_is_a_missed_link_and_not_a_wrong_one():
 def test_nothing_to_measure_is_none_not_zero():
     got = ctc.link_scores({}, [], {})
     assert got["recall"] is None and got["precision"] is None
+
+
+def test_a_merged_detection_is_reported_and_credits_nothing():
+    """Truth tracks 1 and 2 over t = 0..1 (two links: 1@0->1@1 and 2@0->2@1). At t0 both markers match run object 5: a merge
+    (n_merged 1). The run's one link 5@0 -> 5@1 touches the merge. The truth links both start at a merged cell, so
+    neither is reproduced: recall 0 of 2, not the 0.5 an unguarded scorer gives (it credited 1@0->1@1 through the link).
+    The run link is in no denominator: precision is None, n_run_links_touching_merge 1."""
+    tracks = ctc.parse_man_track("1 0 1 0\n2 0 1 0\n")
+    got = ctc.link_scores(tracks, [((0, 5), (1, 5))], {0: {1: 5, 2: 5}, 1: {1: 5, 2: 6}})
+    assert (got["recall"], got["precision"]) == (0.0, None)
+    assert (got["n_merged"], got["n_merged_by_t"], got["n_run_links_touching_merge"]) == (1, {0: 1}, 1)
+
+
+def test_a_cell_merged_in_every_frame_is_never_credited_twice():
+    """Both markers match run object 5 at t0 and at t1: two merges (n_merged 2), and a run that links 5@0 -> 5@1 would,
+    unguarded, reproduce both truth links. Recall is 0 of 2, precision None, and the one run link touched a merge."""
+    tracks = ctc.parse_man_track("1 0 1 0\n2 0 1 0\n")
+    got = ctc.link_scores(tracks, [((0, 5), (1, 5))], {0: {1: 5, 2: 5}, 1: {1: 5, 2: 5}})
+    assert (got["recall"], got["precision"], got["n_merged"], got["n_run_links_touching_merge"]) == (0.0, None, 2, 1)
+
+
+def test_a_merge_does_not_disturb_the_cells_beside_it():
+    """Track 3 beside the merged pair is matched to run object 8 at t0 and t1 and the run links 8@0 -> 8@1: of the three
+    truth links one is reproduced (1/3), and of the two run links, one between uniquely matched cells that the truth holds
+    (precision 1 of 1), the other touching the merge."""
+    tracks = ctc.parse_man_track("1 0 1 0\n2 0 1 0\n3 0 1 0\n")
+    matches = {0: {1: 5, 2: 5, 3: 8}, 1: {1: 5, 2: 5, 3: 8}}
+    got = ctc.link_scores(tracks, [((0, 5), (1, 5)), ((0, 8), (1, 8))], matches)
+    assert got["recall"] == pytest.approx(1 / 3) and got["precision"] == 1.0
+    assert (got["n_run_links_between_matched"], got["n_run_links_touching_merge"]) == (1, 1)
+
+
+def test_a_parent_missing_from_the_table_leaves_the_child_with_none():
+    """Malformed input: track 2 begins at t = 3, inside the window, and names parent 9, which the table does not hold.
+    Clipping keeps the track and gives it parent 0, so no division link is invented for a parent that is not there."""
+    tracks = ctc.parse_man_track("1 0 5 0\n2 3 5 9\n")
+    assert ctc.clip_tracks(tracks, 5) == {1: (0, 5, 0), 2: (3, 5, 0)}
+    assert ctc.truth_links(ctc.clip_tracks(tracks, 5)) == {((t, 1), (t + 1, 1)) for t in range(5)} | {((3, 2), (4, 2)), ((4, 2), (5, 2))}
 
 
 def test_seg_score_by_hand():

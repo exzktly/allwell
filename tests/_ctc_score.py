@@ -8,6 +8,9 @@ warning). The run's links are handed in as plain tuples, which the caller reads 
 
 Vocabulary used by the three functions:
 
+* detection follows the challenge's TRA rule (a truth marker belongs to the run object covering more than half of its
+  pixels, :func:`detection_matches`); the looser centroid rule is :func:`centroid_matches`, named as such wherever
+  its number is reported, and is never the challenge's;
 * a *cell* is a pair ``(t, label)``: a timepoint index and a label, the truth's or the run's;
 * ``matches_by_t[t]`` maps each truth label at timepoint ``t`` to the run's nucleus label that covers it
   (:func:`detection_matches`); a truth label with no entry is a missed detection;
@@ -19,7 +22,7 @@ from __future__ import annotations
 
 import numpy as np
 
-__all__ = ["clip_tracks", "detection_matches", "link_scores", "marker_centroids", "parse_man_track", "seg_score", "truth_links"]
+__all__ = ["centroid_matches", "clip_tracks", "detection_matches", "marker_pixels", "merged_objects", "link_scores", "marker_centroids", "parse_man_track", "seg_score", "truth_links"]
 
 Cell = tuple[int, int]
 Link = tuple[Cell, Cell]
@@ -46,12 +49,50 @@ def marker_centroids(markers) -> dict[int, tuple[float, float]]:
     return {int(i): (float(r), float(c)) for i, r, c in zip(ids, rows, cols)}
 
 
-def detection_matches(markers_2d, labels_2d) -> dict[int, int]:
-    """``{truth label: run label}``: the run's nucleus whose label covers each truth marker's centroid.
+def marker_pixels(markers) -> dict[int, set[tuple[int, int]]]:
+    """``{truth label: set of (row, col)}``: the pixels each marker covers once a 3-D marker is projected onto the last two
+    axes (a pixel is in the marker when any plane of the stack holds the label there)."""
+    arr = np.asarray(markers)
+    if arr.ndim < 2:
+        raise ValueError(f"markers need at least two axes (rows, columns), got shape {arr.shape}")
+    coords = np.nonzero(arr)
+    out: dict[int, set[tuple[int, int]]] = {}
+    for label, r, c in zip(arr[coords].tolist(), coords[-2].tolist(), coords[-1].tolist()):
+        out.setdefault(int(label), set()).add((r, c))
+    return out
 
-    A marker whose rounded centroid falls outside the image, or on the run's background (label 0), is missed and
-    has no entry. *markers_2d* may carry leading axes (a 3-D marker stack): see :func:`marker_centroids`.
+
+def detection_matches(markers_2d, labels_2d) -> dict[int, int]:
+    """``{truth label: run label}`` by the Cell Tracking Challenge's TRA rule: a truth marker is matched to the run object
+    that covers **more than half of the marker's pixels**.
+
+    *markers_2d* is a 2-D marker image, or a 3-D marker stack that this function projects to 2-D by taking the
+    pixels each label covers in any plane (:func:`marker_pixels`), because the run being scored is a 2-D image.
+    At most one run object can cover more than half, so the match is unique per marker; a marker with no such run
+    object is missed and has no entry. Several markers may be matched to the same run object: that is a merge, which
+    :func:`link_scores` reports and does not credit. The centroid rule, which is looser, is :func:`centroid_matches`.
     """
+    run = np.asarray(labels_2d)
+    if run.ndim != 2:
+        raise ValueError(f"the run's labels must be one 2-D image, got shape {run.shape}")
+    height, width = run.shape
+    matches: dict[int, int] = {}
+    for label, pixels in marker_pixels(markers_2d).items():
+        inside = [(r, c) for r, c in pixels if 0 <= r < height and 0 <= c < width]
+        hits = np.array([run[r, c] for r, c in inside], dtype=np.int64)
+        hits = hits[hits > 0]
+        if len(hits) == 0:
+            continue
+        ids, counts = np.unique(hits, return_counts=True)
+        best = int(np.argmax(counts))
+        if counts[best] * 2 > len(pixels):
+            matches[label] = int(ids[best])
+    return matches
+
+
+def centroid_matches(markers_2d, labels_2d) -> dict[int, int]:
+    """``{truth label: run label}`` by the **centroid rule** (looser than, and not, the challenge's rule): the run object
+    that covers the marker's centroid (:func:`marker_centroids`, rounded half up). Reported beside the TRA rule only."""
     run = np.asarray(labels_2d)
     if run.ndim != 2:
         raise ValueError(f"the run's labels must be one 2-D image, got shape {run.shape}")
@@ -59,9 +100,8 @@ def detection_matches(markers_2d, labels_2d) -> dict[int, int]:
     matches: dict[int, int] = {}
     for label, (row, col) in marker_centroids(markers_2d).items():
         r, c = int(np.floor(row + 0.5)), int(np.floor(col + 0.5))
-        if 0 <= r < height and 0 <= c < width:
-            if run[r, c] > 0:
-                matches[label] = int(run[r, c])
+        if 0 <= r < height and 0 <= c < width and run[r, c] > 0:
+            matches[label] = int(run[r, c])
     return matches
 
 
@@ -95,30 +135,49 @@ def truth_links(truth_tracks: dict[int, tuple[int, int, int]]) -> set[Link]:
     return links
 
 
+def merged_objects(matches_by_t) -> dict[int, set[int]]:
+    """``{t: run labels matched by more than one truth marker at t}``: the run's merged detections."""
+    out: dict[int, set[int]] = {}
+    for t, m in matches_by_t.items():
+        counts: dict[int, int] = {}
+        for run in m.values():
+            counts[run] = counts.get(run, 0) + 1
+        out[t] = {run for run, n in counts.items() if n > 1}
+    return out
+
+
 def link_scores(truth_tracks, run_links, matches_by_t) -> dict:
-    """Link recall and link precision of a run against the truth, over cells the run detected.
+    """Link recall and link precision of a run against the truth, judging every link the same way.
 
     *truth_tracks* is :func:`parse_man_track`'s result, *run_links* an iterable of ``((t_prev, prev), (t, label))``
-    and *matches_by_t* ``{t: {truth label: run label}}``. A truth link is **reproduced** when both of its cells are
-    matched and the run holds a link between the two run labels they matched. Recall is reproduced over all truth
-    links (a link whose cell was never detected is a miss). Precision is, over the run's links whose two cells are
-    both some truth cell's match, the share the truth holds.
+    and *matches_by_t* ``{t: {truth label: run label}}``. A run object matched by more than one truth marker in a
+    frame is a **merge** (:func:`merged_objects`); only uniquely matched run objects identify a truth cell.
 
-    Worked by hand in the tests: a perfect run scores 1 and 1; a run that lacks one of two truth links, 0.5 and 1;
-    a run that swaps two identities, 0 and 0. ``recall`` / ``precision`` are ``None`` when their denominator is 0
-    (nothing to measure is not a score of zero).
+    * A truth link is **reproduced** when both of its cells are uniquely matched and the run holds a link between the
+      two run labels. Recall is reproduced over *all* truth links (a link whose cell was missed or merged is a miss).
+    * Precision is, over the run's links whose two ends are both uniquely matched run objects, the share the truth
+      holds. A run link with an end on a merged object is in neither: it credits no truth link and is not counted in
+      the denominator; ``n_run_links_touching_merge`` says how many there were.
+
+    Worked in the tests. ``recall`` / ``precision`` are ``None`` when their denominator is 0 (nothing to measure is
+    not a score of zero). ``n_merged`` is the number of merged run objects over all frames, ``n_merged_by_t`` per frame.
     """
     truth = truth_links(truth_tracks)
     links = {(tuple(a), tuple(b)) for a, b in run_links}
+    merged = merged_objects(matches_by_t)
+    unique = {t: {lab: run for lab, run in m.items() if run not in merged[t]} for t, m in matches_by_t.items()}
     reproduced = 0
     for (ta, a), (tb, b) in truth:
-        ra = matches_by_t.get(ta, {}).get(a)
-        rb = matches_by_t.get(tb, {}).get(b)
+        ra = unique.get(ta, {}).get(a)
+        rb = unique.get(tb, {}).get(b)
         if ra is not None and rb is not None and ((ta, ra), (tb, rb)) in links:
             reproduced += 1
-    inverse = {t: {run: lab for lab, run in m.items()} for t, m in matches_by_t.items()}
-    between_matched = correct = 0
+    inverse = {t: {run: lab for lab, run in m.items()} for t, m in unique.items()}
+    between_matched = correct = touching_merge = 0
     for (ta, ra), (tb, rb) in links:
+        if ra in merged.get(ta, ()) or rb in merged.get(tb, ()):
+            touching_merge += 1
+            continue
         a = inverse.get(ta, {}).get(ra)
         b = inverse.get(tb, {}).get(rb)
         if a is None or b is None:
@@ -134,6 +193,9 @@ def link_scores(truth_tracks, run_links, matches_by_t) -> dict:
         "n_run_links": len(links),
         "n_run_links_between_matched": between_matched,
         "n_run_links_correct": correct,
+        "n_run_links_touching_merge": touching_merge,
+        "n_merged": sum(len(v) for v in merged.values()),
+        "n_merged_by_t": {t: len(v) for t, v in sorted(merged.items()) if v},
     }
 
 

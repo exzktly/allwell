@@ -186,17 +186,53 @@ def test_a_figure_with_montage_panels_says_they_are_not_the_chosen_plane(tmp_pat
     chip = "Located on phase, best-focus plane · showing phase, plane 4 of 5."
     run_says = nwc.z_sentence(data, "")
     image = np.zeros((4, 4))
-    st.crops[("A01", 0, 0)] = {"t0": Crop(image, "tile", "")}
-    assert nwc.crop_z_sentence(st, "") == f"{run_says} {chip}"            # every panel is at the chosen plane: nothing to add
-    st.crops[("A01", 1, 0)] = {"t0": Crop(image, "montage", "from the montage: the owner tile's image could not be found")}
-    assert nwc.crop_z_sentence(st, "") == (
+    tile, montage = Crop(image, "tile", ""), Crop(image, "montage", "from the montage: the owner tile's image could not be found")
+    shown = {("A01", 0, 0): {"t0": tile}}
+    assert nwc.crop_z_sentence(st, "", shown) == f"{run_says} {chip}"     # every panel is at the chosen plane: nothing to add
+    shown[("A01", 1, 0)] = {"t0": montage}
+    assert nwc.crop_z_sentence(st, "", shown) == (
         f"{run_says} {chip} Panels from the run's montage are the plane the wells were located on, not the one chosen.")
     st.z_view = ZView.MEASURED                                            # as measured, the montage is the same plane
-    assert nwc.crop_z_sentence(st, "") == run_says
+    assert nwc.crop_z_sentence(st, "", shown) == run_says
+
+
+def test_a_montage_crop_held_for_a_site_the_figure_does_not_show_leaves_the_clause_out(tmp_path):
+    """The stores hold other wells' crops. Only the crops the figure draws are asked: the sentence is built from what the caller
+    passes, never from ``st.crops`` / ``st.window_crops`` / ``st.popout_crops``, so a montage crop held for another site says
+    nothing, and the same crop shown says it."""
+    import numpy as np
+
+    from review.features.nanowell.image_compute import Crop
+    from review.features.nanowell.state import NanowellState
+    from tests.test_zstack_nanowell_reads import _data
+
+    data = _data(tmp_path, z_block={"handling": "max", "planes_total": 5, "plane_indices": [0, 1, 2]})
+    st = NanowellState(data=data)
     st.z_view = PLANE3
-    st.crops.clear()
-    st.popout_crops[(("A01", 1, 0), "GFP")] = {"t0": Crop(image, "montage", "")}
-    assert nwc.crop_z_sentence(st, "").endswith("not the one chosen.")    # the pop-out's own store counts too
+    image = np.zeros((4, 4))
+    held = {"t0": Crop(image, "montage", "")}
+    st.crops[("A02", 0, 0)] = held                                        # another well's crop, in every store
+    st.window_crops[("A02", 0, 0)] = held
+    st.popout_crops[(("A02", 0, 0), "GFP")] = held
+    elsewhere = {("A01", 0, 0): {"t0": Crop(image, "tile", "")}}
+    assert nwc.MONTAGE_PANEL_NOT_CHOSEN not in nwc.crop_z_sentence(st, "", elsewhere)
+    assert nwc.MONTAGE_PANEL_NOT_CHOSEN in nwc.crop_z_sentence(st, "", {**elsewhere, ("A02", 0, 0): held})
+
+
+def test_a_new_dataset_does_not_inherit_the_old_tile_stores_depth():
+    """``reset_data`` lets the old tile store go, and letting it go writes its page count back as the held depth; the held depth
+    is the dataset's, so the reset clears it *after* the release. Cleared first, a new 2-D dataset read as a 3-plane stack
+    (a Z bar, a chip) until its own tile store existed."""
+    from types import SimpleNamespace
+
+    from review.features.nanowell import z_bar_compute as zbc
+    from review.features.nanowell.state import NanowellState
+
+    st = NanowellState()
+    st.tile_store = SimpleNamespace(source=SimpleNamespace(depth=3), cancelled=False)
+    assert zbc.tile_depth(st) == 3
+    st.reset_data()
+    assert st.tile_depth_held == 0 and zbc.tile_depth(st) == 0
 
 
 # ── a stack from before the z block, its tiles let go ─────────────────────────
@@ -218,7 +254,7 @@ def test_a_pre_z_block_stack_keeps_its_chip_on_the_crop_figures_after_the_tiles_
     image_cb = ctx.widgets.get("_nw_image_cb")
     image_cb.setCurrentIndex(image_cb.findData("montage"))
     assert st.tile_store is None and st.z_view == ZView("plane", 2)
-    assert nwc.crop_z_sentence(st, "") == "Plane 3 of 3 · not measured."
+    assert nwc.crop_z_sentence(st, "", {}) == "Plane 3 of 3 · not measured."
     nwc.set_view(ctx, "extremes")
     fig = ctx.widgets.get("_nw_fig")
     qtbot.waitUntil(lambda: any("Plane 3 of 3 · not measured." in " ".join(t.get_text().split()) for t in fig.texts

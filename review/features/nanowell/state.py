@@ -467,8 +467,8 @@ class NanowellState:
         self.identity_zoom, self.identity_zoom_for, self.identity_press = {}, None, None
         self.stats_cache = None
         self.z_view = ZView.MEASURED                     # a plane index means nothing on another plate
-        self.tile_depth_held = 0
-        self.release_tiles()
+        self.release_tiles()                             # first: it writes the old store's depth back
+        self.tile_depth_held = 0                         # a new dataset's depth is its own
 
     def rim_focus_rule(self) -> RimFocusRule:
         """The rim focus rule the metrics are computed with (:attr:`focus_rule`, or the default before a sync)."""

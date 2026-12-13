@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 import tifffile
 
-from tests._repo_scan import parse_source, python_sources, rel
+from tests._repo_scan import REPO_ROOT, parse_source, python_sources, rel
 from util.acquisition_record import (
     dataset_z, held_planes, new_record, new_timepoint, normalised_kept, timepoint_depth, write_record_file,
 )
@@ -1022,10 +1022,290 @@ def test_the_header_guard_sees_each_spelling():
     )
     got = [(scope, what) for scope, _line, what in _header_reads(ast.parse(src))]
     assert got == [("a", "imagelength"), ("a", "pages[0]"), ("b", "imagewidth"), ("c", "pages .shape"), ("c", "pages[0]")]
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# H9g: the pipeline-side singles — one max/mean reduction, one ZSpec from a recorded block, one range parser
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+#
+# The planes differ from one another in every pixel, in an order a wrong "which planes" or "which arithmetic" would show:
+# plane i holds the value 10 * i + (x % 3), so a max over {0, 2} is not a max over {0, 1}, and a mean is not an integer.
+
+
+def _ramp_stack(depth: int = 5, base: int = 0) -> bytes:
+    x = np.arange(COLUMNS, dtype=np.uint16) % 3
+    planes = np.stack([np.tile(base + 10 * i + x, (ROWS, 1)) for i in range(depth)]).astype(np.uint16)
+    return _tif(planes, photometric="minisblack")
+
+
+def test_reduce_pages_is_the_one_arithmetic_max_keeps_the_dtype_and_mean_is_float32():
+    from pipeline.zstack import open_stack, reduce_pages
+
+    with open_stack(_ramp_stack()) as stack:
+        mx = reduce_pages(stack, "max", [0, 2, 1])
+        want = np.tile(np.arange(COLUMNS, dtype=np.uint16) % 3, (ROWS, 1))
+    assert mx.dtype == np.uint16 and np.array_equal(mx, want + 20)
+    # The same ramp lifted to 65000: planes 0, 1 and 3 hold 65000 + want, +10 and +30, so two of them already sum past
+    # 65535. A mean accumulated in the planes' own uint16 wraps, and an integer (uint16) mean drops the fraction
+    # (the mean is 65013.33 + want).
+    with open_stack(_ramp_stack(base=65000)) as high:
+        mean = reduce_pages(high, "mean", [0, 1, 3])
+    expected = ((3 * want.astype(np.float64) + 3 * 65000 + 40.0) / 3).astype(np.float32)
+    assert mean.dtype == np.float32 and np.array_equal(mean, expected)
+    assert not np.array_equal(mean, np.floor(mean))
+
+
+def test_reduce_stack_and_reviews_read_are_that_one_reduction():
+    """reduce_stack's max/mean and Review's ZRead over a page set return what reduce_pages returns, byte for byte."""
+    from pipeline.zstack import ZSpec, open_stack, reduce_pages, reduce_stack
+    from review.data.zip_members import _read_requested
+    from review.domain.z_view import ZRead
+
+    with open_stack(_ramp_stack()) as stack:
+        for kind in ("max", "mean"):
+            spec = reduce_stack(stack, ZSpec(kind, range_index=(1, 3), step_every=2))
+            assert np.array_equal(spec, reduce_pages(stack, kind, [1, 3]))
+            read = _read_requested(stack, ZRead(kind, planes=(1, 3)))
+            assert read.dtype == spec.dtype and np.array_equal(read, spec)
+            # an order and a set reduce_stack's spec cannot express, which only the one arithmetic can answer
+            odd = _read_requested(stack, ZRead(kind, planes=(4, 0)))
+            assert np.array_equal(odd, reduce_pages(stack, kind, [4, 0]))
+
+
+def test_no_second_reduction_loop_stays_in_review():
+    import review.data.zip_members as zm
+
+    assert not hasattr(zm, "_reduce_planes")
+
+
+_FOCUS_RECORD = {"best_focus_plane_index": 6, "z_planes": 7}
+
+
+def test_the_triage_end_plane_wording_reads_the_block_through_zspec_from_block():
+    """A recorded range and stride, and a cut dataset's kept list, rebuild the set the field was chosen from."""
+    from review.features.home.triage.collect import _focus_edge_detail
+
+    z = {"handling": "best_focus", "range_index": [2, 6], "step_every": 2}      # considers 2, 4, 6 of a 7-page member
+    assert _focus_edge_detail(_FOCUS_RECORD, z) == \
+        "Best focus on the last plane (7 of 7). The stack may have missed focus."
+    # a cut dataset keeping acquisition planes 10 to 16 of 30: the recorded indices are the acquisition's, so the
+    # range 12:16 every 2nd considers 12, 14, 16 and the end plane is acquisition plane 17 of 30
+    cut = {"handling": "best_focus", "range_index": [12, 16], "step_every": 2}
+    assert _focus_edge_detail({"best_focus_plane_index": 16, "z_planes": 7}, cut, tuple(range(10, 17)), 30) == \
+        "Best focus on the last plane (17 of 30). The stack may have missed focus."
+    # a stride that skips the range's last plane: the end the field sat on is the stride's, and the advice says so
+    skipped = _focus_edge_detail({"best_focus_plane_index": 5, "z_planes": 7},
+                                 {"handling": "best_focus", "range_index": [2, 6], "step_every": 3})
+    assert "try a smaller plane stride" in skipped
+
+
+def test_a_block_that_cannot_be_rebuilt_says_an_end_plane_and_names_no_end():
+    from review.features.home.triage.collect import _focus_edge_detail
+
+    bad = {"handling": "best_focus", "range_index": [6, 2]}                      # first after last: ZSpec refuses it
+    assert _focus_edge_detail(_FOCUS_RECORD, bad) == "Best focus on an end plane. The stack may have missed focus."
+
+
+@pytest.mark.parametrize("given, want", [("2:5", [2, 5]), (" 2 : 5 ", [2, 5]), ((2, 5), [2, 5]), (None, None)])
+def test_the_run_block_records_the_range_as_the_one_parser_reads_it(given, want):
+    from pipeline.zstack_record import z_block_for_run
+
+    opts = {"z_handling": "max", "z_range_index": given}
+    block = z_block_for_run(opts, planes_total=8, z_step_um=None)
+    assert block["range_index"] == want
+    assert block["plane_indices"] == ([0, 1, 2, 3, 4, 5, 6, 7] if want is None else [2, 3, 4, 5])
+
+
+def test_a_malformed_range_in_the_run_options_is_refused_with_the_one_sentence():
+    from pipeline.zstack_record import z_block_for_run
+
+    with pytest.raises(ValueError, match=r"A Z range is written A:B"):
+        z_block_for_run({"z_handling": "max", "z_range_index": "2-5"}, planes_total=8, z_step_um=None)
+
+
+@pytest.mark.parametrize("text, tail", [
+    ("2:5", " · planes 3 to 6"), ("x:y", ""), ("1:2:3", ""), ("5", ""), ("2:", ""), ("-1:3", ""),
+])
+def test_the_receipt_reads_the_options_range_through_parse_range(text, tail):
+    """Pins the receipt's *output* for each spelling of the options' range. It does not pin the routing: the earlier
+    ``.split(":")`` code at ``review/features/home/collect.py`` gave the same text for all of these, so this test passes on
+    either implementation. That ``parse_range`` is the one reader is held by the AST guard below
+    (``test_no_module_reduces_planes_rebuilds_a_zspec_or_splits_a_range_by_hand``)."""
+    from review.features.home.collect import _measured_on_row
+
+    row = _measured_on_row({"z": {"handling": "max", "planes_total": 8}}, {"z_range_index": text})
+    assert row["value"] == "Max projection" + tail
+
+
+def test_the_triage_end_plane_row_survives_a_one_entry_range_in_the_record():
+    """A hand-edited or damaged ``range_index`` of one entry makes ``ZSpec.from_block`` raise IndexError; the row falls back
+    to the generic sentence rather than escaping into the triage build."""
+    from review.features.home.triage.collect import _focus_edge_detail
+
+    text = _focus_edge_detail({"best_focus_plane_index": 0, "z_planes": 5}, {"handling": "best_focus", "range_index": [2]}, None, None)
+    assert text == "Best focus on an end plane. The stack may have missed focus."
+
+
+# ── the H9g guard ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# Three things the audit found written twice, each decidable from the syntax tree:
+#   A7  a max accumulated plane by plane (`np.maximum(acc, plane, out=acc)` in a loop) outside pipeline/zstack.py;
+#   A10 a `ZSpec(...)` whose arguments are read out of a recorded block (`block.get("range_index")`) rather than built by
+#       `ZSpec.from_block`;
+#   A11 a Z range's text taken apart with `.split(":")` rather than read by `pipeline.zstack_record.parse_range`.
+# No module is exempt: `ZSpec.from_args` and `ZSpec.from_block` live in pipeline/zstack.py, which the first two skip.
+
+SINGLES_HOME = "pipeline/zstack.py"
+_BLOCK_KEYS_OF_A_SPEC = {"handling", "plane_index", "range_index", "step_every"}
+_RANGE_WORDS = ("range", "rng", "span")
+
+
+def _singles_reads(tree: ast.AST, *, home: bool = False) -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+
+    def is_np_maximum_out(node: ast.AST) -> bool:
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "maximum"
+                and any(k.arg == "out" for k in node.keywords))
+
+    def is_np_maximum_rebind(node: ast.AST) -> bool:
+        """``acc = np.maximum(acc, plane)``: the running maximum written without ``out=``."""
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):
+            return False
+        call = node.value
+        return (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "maximum"
+                and any(isinstance(a, ast.Name) and a.id == node.targets[0].id for a in call.args))
+
+    def hand_mean_loops(scope: ast.AST) -> list[int]:
+        """Lines of a loop that sums into a name (``total += plane``) which the same function then divides (``total / n``)."""
+        # ... divided by a count (``total / len(planes)``): a sum divided by a constant or a bandwidth is not a mean of planes.
+        divided = {n.left.id for n in ast.walk(scope)
+                   if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div) and isinstance(n.left, ast.Name)
+                   and any(isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "len"
+                           for c in ast.walk(n.right))}
+        # The accumulator is started the way the reduction's own first line starts it: from a plane read as floats
+        # (``total = plane.astype(np.float64)``) or from zeros (``total = np.zeros(shape)``).
+        def starts_an_accumulator(value: ast.AST) -> bool:
+            return (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
+                    and (value.func.attr == "astype" or value.func.attr in {"zeros", "zeros_like"}))
+
+        divided &= {n.targets[0].id for n in ast.walk(scope)
+                    if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+                    and starts_an_accumulator(n.value)}
+
+        def adds_to(a: ast.AST) -> str | None:
+            """The name a statement adds to: ``total += x`` or ``total = total + x``."""
+            if isinstance(a, ast.AugAssign) and isinstance(a.op, ast.Add) and isinstance(a.target, ast.Name):
+                return a.target.id
+            if (isinstance(a, ast.Assign) and len(a.targets) == 1 and isinstance(a.targets[0], ast.Name)
+                    and isinstance(a.value, ast.BinOp) and isinstance(a.value.op, ast.Add)
+                    and isinstance(a.value.left, ast.Name) and a.value.left.id == a.targets[0].id):
+                return a.targets[0].id
+            return None
+
+        lines = []
+        for loop in (n for n in ast.walk(scope) if isinstance(n, (ast.For, ast.While))):
+            lines += [a.lineno for a in ast.walk(loop) if adds_to(a) in divided]
+        return lines
+
+    if not home:
+        for scope in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+            for line in hand_mean_loops(scope):
+                found.append((line, "a mean accumulated plane by plane (use pipeline.zstack.reduce_pages)"))
+    for node in ast.walk(tree):
+        if not home and isinstance(node, (ast.For, ast.While)):
+            for inner in ast.walk(node):
+                if is_np_maximum_out(inner) or is_np_maximum_rebind(inner):
+                    found.append((inner.lineno, "a max reduction loop (use pipeline.zstack.reduce_pages)"))
+        if (not home and isinstance(node, ast.Call)
+                and ((isinstance(node.func, ast.Name) and node.func.id == "ZSpec")
+                     or (isinstance(node.func, ast.Attribute) and node.func.attr == "ZSpec"))):
+            for part in [*node.args, *(k.value for k in node.keywords)]:
+                for inner in ast.walk(part):
+                    key = None
+                    if (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr == "get"
+                            and inner.args and isinstance(inner.args[0], ast.Constant)):
+                        key = inner.args[0].value
+                    elif isinstance(inner, ast.Subscript) and isinstance(inner.slice, ast.Constant):
+                        key = inner.slice.value
+                    if key in _BLOCK_KEYS_OF_A_SPEC:
+                        found.append((node.lineno, f"a ZSpec built from a block's {key!r} (use ZSpec.from_block)"))
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "split"
+                and len(node.args) == 1 and isinstance(node.args[0], ast.Constant) and node.args[0].value == ":"):
+            receiver = ast.unparse(node.func.value).lower()
+            if any(word in receiver for word in _RANGE_WORDS):
+                found.append((node.lineno, "a Z range split by hand (use pipeline.zstack_record.parse_range)"))
+    return found
+
+
+#: Sites that fold with ``np.maximum`` but are not a reduction over Z planes. Keyed by file, valued by the statement.
+_NOT_A_Z_REDUCTION = {
+    # Composites the channels' tinted images into one RGB crop: the loop is over channels, each already a normalised
+    # colour layer, so no plane set, page order or mean is involved and reduce_pages cannot express it.
+    "review/features/image_browser/cell_browser/worker.py": "rgb = np.maximum(rgb, norm[..., None] * np.asarray(tint, dtype=np.float32))",
+    # Averages one image shifted by each lattice-neighbour vector (a pitch-based background estimate): the loop is over
+    # vectors of a single image, so there is no plane set, and reduce_pages takes a stack's pages.
+    "pipeline/nanowell_identity.py": "total += ndimage.shift(image, (float(vy), float(vx)), order=1, mode='nearest')",
+}
+
+
+def _exempt(path: str, tree: ast.AST, line: int) -> bool:
+    statement = _NOT_A_Z_REDUCTION.get(path)
+    return statement is not None and any(
+        isinstance(n, ast.stmt) and n.lineno == line and ast.unparse(n) == statement for n in ast.walk(tree))
+
+
+def test_every_exempt_site_is_still_one_the_guard_flags():
+    """An exemption stays only while it describes a real flagged site (it is deleted with the code it covers)."""
+    for path, statement in _NOT_A_Z_REDUCTION.items():
+        tree = parse_source(REPO_ROOT / path)
+        flagged = [line for line, _ in _singles_reads(tree)]
+        assert any(_exempt(path, tree, line) for line in flagged), f"{path} no longer holds {statement!r}"
+
+
+def test_no_module_reduces_planes_rebuilds_a_zspec_or_splits_a_range_by_hand():
+    offenders = []
+    for path in python_sources():
+        tree = parse_source(path)
+        for line, what in _singles_reads(tree, home=rel(path) == SINGLES_HOME):
+            if not _exempt(rel(path), tree, line):
+                offenders.append(f"{rel(path)}:{line} {what}")
+    assert not offenders, (
+        f"{len(offenders)} copy(ies) of a shared Z helper: " + "; ".join(offenders)
+        + ". They are one reduction (reduce_pages), one ZSpec from a block (ZSpec.from_block) and one range parser "
+        "(parse_range); the reduction and spec copies disagreed on bad input (audit A7, A10), and the range split was a third copy (A11)."
+    )
+
+
+def test_running_max_copies_the_first_plane_keeps_the_dtype_and_says_nothing_for_no_planes():
+    from pipeline.zstack import running_max
+
+    first = np.array([[1, 9], [3, 4]], dtype=np.uint16)
+    second = np.array([[5, 2], [3, 7]], dtype=np.uint16)
+    one = running_max(iter([first]))
+    assert one is not first and not np.shares_memory(one, first)          # a view of a closed file would die with it
+    both = running_max(p for p in (first, second))
+    assert both.dtype == np.uint16 and both.tolist() == [[5, 9], [3, 7]]
+    assert first.tolist() == [[1, 9], [3, 4]]                                # the inputs are not written into
+    assert running_max([]) is None
+
+
+def test_the_converters_projections_are_that_running_max():
+    """ome_explode's per-position maximum and a plane-by-plane max of the same pages agree byte for byte.
+
+    The pages are ordered so the brightest (4) is neither first nor last: a projection that returned the first page named
+    (``_read_page(..., indices[0])``) or the last would differ from the maximum.
+    """
+    from pipeline.ome_explode import _series_plane
+    from pipeline.zstack import reduce_pages, open_stack
+
+    with tifffile.TiffFile(io.BytesIO(_ramp_stack())) as tif, open_stack(_ramp_stack()) as stack:
+        got = _series_plane(tif.series[0], "ZYX", 0, 0, [1, 4, 3])
+        assert np.array_equal(got, reduce_pages(stack, "max", [1, 4, 3]))
+        assert not np.array_equal(got, reduce_pages(stack, "max", [1]))
+
 # ── H9c: one first-image depth ─────────────────────────────────────────────────────────────────────────────────────
 # Every probe of a dataset's or well's first image member goes through ``pipeline.zstack_record.probe_first_member`` /
-# ``first_member_depth``: the first image of the archive by sorted name, and one failure value (1; ``unreadable`` for the
-# caller that must tell a failure from a flat image). Tracker §10.18 A5.
+# ``first_member_depth``: one image per channel (the first of each by sorted name), the deepest of them, and one failure
+# value (1; ``unreadable`` for the caller that must tell a failure from a flat image). Tracker §10.18 A5 and Q92.
 GFP_FIRST_WRITTEN = "Exp1_GFP_A01_F001_0h.tif"          # 5 pages, kept planes [2, 4, 6, 8, 10]; written first
 BF_SORTS_FIRST = "Exp1_BF_A01_F001_0h.tif"              # 1 page; written second, and first by name
 
@@ -1049,7 +1329,7 @@ def _paged_tif(pages: int, plane_indices=None) -> bytes:
 
 def _gfp_then_bf_plate(root: Path) -> Path:
     """One well archive that stores the 5-page GFP image *before* the 1-page BF image, beside junk members the run does not
-    read. The run's ``plate_depth`` says 1 (``BF`` sorts first); a probe taking the archive's own order says 5."""
+    read. ``BF`` sorts first, so a probe of the first image by name alone says 1; the plate is five planes deep."""
     (root / "in").mkdir(parents=True)
     with zipfile.ZipFile(root / "in" / "A01.zip", "w", zipfile.ZIP_STORED) as zf:
         zf.writestr("__MACOSX/._" + GFP_FIRST_WRITTEN, b"junk")
@@ -1059,15 +1339,139 @@ def _gfp_then_bf_plate(root: Path) -> Path:
     return root / "in" / "A01.zip"
 
 
-def test_the_first_image_is_the_first_by_name_not_the_first_written(tmp_path):
+def test_a_one_page_bf_sorting_first_beside_five_page_gfp_probes_as_five(tmp_path):
     from pipeline.zstack_record import FirstMember, probe_first_member
 
     archive = _gfp_then_bf_plate(tmp_path)
-    assert probe_first_member(archive) == FirstMember(BF_SORTS_FIRST, 1, False)
+    assert probe_first_member(archive) == FirstMember(GFP_FIRST_WRITTEN, 5, False)
+
+
+def _unreadable_gfp(root: Path, first_kind: str) -> Path:
+    """BF first by name (a 1-page TIFF, or a PNG) beside a GFP member that is not a readable TIFF."""
+    (root / "in").mkdir(parents=True)
+    with zipfile.ZipFile(root / "in" / "A01.zip", "w") as zf:
+        if first_kind == "tif":
+            zf.writestr(BF_SORTS_FIRST, _paged_tif(1))
+        else:
+            zf.writestr("Exp1_BF_A01_F001_0h.png", b"\x89PNG\r\n\x1a\n")
+        zf.writestr(GFP_FIRST_WRITTEN, b"not a tiff at all")
+    return root / "in" / "A01.zip"
+
+
+@pytest.mark.parametrize("first_kind", ["tif", "png"])
+def test_a_channel_that_cannot_be_read_beside_a_flat_one_is_said_not_read_as_flat(tmp_path, first_kind):
+    """The deep channel may be the one that failed: the plate is not flat, the depth is a lower bound, and Analyze says so
+    where it used to hide the card in silence."""
+    from pipeline.settings_record import input_holds_no_stack
+    from pipeline.zstack_record import probe_first_member
+    from services.input_resolution_service import _archive_depth, probe_z_stacks, z_probe_sentence
+
+    archive = _unreadable_gfp(tmp_path, first_kind)
+    probed = probe_first_member(archive)
+    assert (probed.depth, probed.unreadable, probed.unread) == (1, False, 1)
+    assert _archive_depth(archive)[1] is True
+    probe = probe_z_stacks(tmp_path)
+    assert (probe.planes, probe.unreadable, probe.partly_unread) == (1 if first_kind == "tif" else None, 0, 1)
+    assert z_probe_sentence(probe) == "1 sample well had an image that could not be read, so the depth may be more"
+    assert input_holds_no_stack(tmp_path / "in") is False
+
+
+def test_a_folder_is_probed_by_its_first_well_only(tmp_path):
+    """A folder holding a whole plate's loose images answers for its first well (A01: one-page channels), not for a
+    deeper well further along, and its schema is read from a bounded sample."""
+    from pipeline.zstack_record import FirstMember, probe_first_member
+
+    folder = tmp_path / "in"
+    folder.mkdir()
+    for well, channels, depth in (("A01", ("BF",), 1), ("B07", ("BF", "GFP"), 6)):
+        for ch in channels:
+            (folder / f"Exp1_{ch}_{well}_F001_0h.tif").write_bytes(_paged_tif(depth))
+    assert probe_first_member(folder) == FirstMember("Exp1_BF_A01_F001_0h.tif", 1, False)
+
+
+def test_the_probe_of_a_large_folder_reads_a_bounded_sample_of_its_names(monkeypatch):
+    """The schema is inferred from a bounded sample (a stride plus tile partners), not from every name; what the probe
+    answers is the first well's first image of each channel."""
+    import util.schema_infer as schema_infer
+    from pipeline.zstack_record import _first_image_of_each_channel
+
+    received: list[int] = []
+    real = schema_infer.infer_schema
+    monkeypatch.setattr(schema_infer, "infer_schema", lambda stems, **kw: received.append(len(list(stems))) or real(stems, **kw))
+    wells = [f"{r}{c:02d}" for r in "ABCDEFGH" for c in range(1, 13)]
+    names = [f"Exp1_{ch}_{w}_f{f:02d}_t{t:02d}.tif" for w in wells for ch in ("BF", "DAPI", "GFP", "RFP")
+             for f in range(1, 26) for t in range(1, 6)]
+    assert _first_image_of_each_channel(names) == [f"Exp1_{ch}_A01_f01_t01.tif" for ch in ("BF", "DAPI", "GFP", "RFP")]
+    assert len(names) == 48_000
+    assert received and max(received) <= schema_infer._SAMPLE_LIMIT + schema_infer._PARTNER_PICKS * 8
+
+
+def _channel_last_names() -> list[tuple[str, int]]:
+    """1,600 members of one well, the channel varying fastest (``A01_f001_t01_BF.tif``): BF one page, the others five."""
+    return [(f"A01_f{f:03d}_t{t:02d}_{c}.tif", 1 if c == "BF" else 5)
+            for f in range(1, 101) for t in range(1, 5) for c in ("BF", "DAPI", "GFP", "RFP")]
+
+
+@pytest.mark.parametrize("where", ["a zip", "a folder"])
+def test_a_plate_whose_channel_token_varies_fastest_still_reads_its_stack(tmp_path, where):
+    """A stride over such names lands on one channel (BF, flat) and finds no channel slot; the tile partners in the sample
+    supply the other channels, so the first image of each is probed and the deepest wins."""
+    from pipeline.zstack_record import probe_first_member
+
+    one, five = _paged_tif(1), _paged_tif(5)
+    members = _channel_last_names()
+    if where == "a zip":
+        source = tmp_path / "A01.zip"
+        with zipfile.ZipFile(source, "w") as zf:
+            for name, pages in members:
+                zf.writestr(name, one if pages == 1 else five)
+    else:
+        source = tmp_path / "in"
+        source.mkdir()
+        for name, pages in members:
+            (source / name).write_bytes(one if pages == 1 else five)
+    probed = probe_first_member(source)
+    assert (probed.name, probed.depth, probed.unreadable) == ("A01_f001_t01_DAPI.tif", 5, False)
+
+
+def test_every_schema_sample_of_a_long_listing_goes_through_one_sampler():
+    """The folder scans, Analyze's run-time detection and the Z probe draw their schema sample from
+    ``util.schema_infer.sample_names``; none strides on its own."""
+    import util.schema_infer as schema_infer
+    from services import run_detect
+
+    names = [name[:-4] for name, _ in _channel_last_names()]
+    sample = schema_infer.sample_names(names)
+    guess = schema_infer.infer_schema(sample)
+    assert guess is not None and guess.fields == ["well", "fov", "timepoint", "channel"]
+    assert "_spread" not in vars(run_detect) and "with_tile_partners" not in vars(run_detect)
+
+
+def test_a_plate_whose_channels_are_all_one_page_reads_as_flat(tmp_path):
+    from pipeline.zstack_record import FirstMember, probe_first_member
+
+    (tmp_path / "in").mkdir()
+    with zipfile.ZipFile(tmp_path / "in" / "A01.zip", "w") as zf:
+        zf.writestr(GFP_FIRST_WRITTEN, _paged_tif(1))
+        zf.writestr(BF_SORTS_FIRST, _paged_tif(1))
+    assert probe_first_member(tmp_path / "in" / "A01.zip") == FirstMember(BF_SORTS_FIRST, 1, False)
+
+
+def test_the_deepest_channel_decides_wherever_it_sorts(tmp_path):
+    """The deep channel is probed whether it sorts before or after the flat one, and a second image of a channel (another
+    field) is not what stands for it."""
+    from pipeline.zstack_record import FirstMember, probe_first_member
+
+    (tmp_path / "in").mkdir()
+    with zipfile.ZipFile(tmp_path / "in" / "A01.zip", "w") as zf:
+        zf.writestr("Exp1_AA_A01_F001_0h.tif", _paged_tif(1))
+        zf.writestr("Exp1_ZZ_A01_F001_0h.tif", _paged_tif(3))
+        zf.writestr("Exp1_ZZ_A01_F002_0h.tif", _paged_tif(7))        # not ZZ's first image: never opened
+    assert probe_first_member(tmp_path / "in" / "A01.zip") == FirstMember("Exp1_ZZ_A01_F001_0h.tif", 3, False)
 
 
 @pytest.mark.parametrize("where", ["a folder", "a nested folder"])
-def test_a_folder_of_loose_images_is_probed_by_name_too(tmp_path, where):
+def test_a_folder_of_loose_images_is_probed_per_channel_too(tmp_path, where):
     from pipeline.zstack_record import FirstMember, probe_first_member
 
     folder = tmp_path / "in" if where == "a folder" else tmp_path / "in" / "A01"
@@ -1075,9 +1479,9 @@ def test_a_folder_of_loose_images_is_probed_by_name_too(tmp_path, where):
     (folder / GFP_FIRST_WRITTEN).write_bytes(_paged_tif(5))
     (folder / BF_SORTS_FIRST).write_bytes(_paged_tif(1))
     (folder / ("._" + BF_SORTS_FIRST)).write_bytes(b"junk")
-    assert probe_first_member(tmp_path / "in") == FirstMember(BF_SORTS_FIRST, 1, False)
-    (folder / BF_SORTS_FIRST).unlink()
     assert probe_first_member(tmp_path / "in") == FirstMember(GFP_FIRST_WRITTEN, 5, False)
+    (folder / GFP_FIRST_WRITTEN).unlink()
+    assert probe_first_member(tmp_path / "in") == FirstMember(BF_SORTS_FIRST, 1, False)
 
 
 def test_every_probe_of_the_first_image_names_the_same_member(tmp_path):
@@ -1089,15 +1493,15 @@ def test_every_probe_of_the_first_image_names_the_same_member(tmp_path):
     from services.input_resolution_service import probe_z_stacks
 
     archive = _gfp_then_bf_plate(tmp_path)
-    assert first_member_depth(archive) == 1
-    assert plate_depth([("A01", archive)]) == 1
-    assert dataset_depth(DatasetPaths(tmp_path, tmp_path / "in", tmp_path / "out")) == (1, True)
+    assert first_member_depth(archive) == 5
+    assert plate_depth([("A01", archive)]) == 5
+    assert dataset_depth(DatasetPaths(tmp_path, tmp_path / "in", tmp_path / "out")) == (5, True)
     probe = probe_z_stacks(tmp_path)
-    assert (probe.planes, probe.sampled) == (1, 1)                       # the old walk said (5, 1)
+    assert (probe.planes, probe.sampled) == (5, 1)
     ds = DatasetState()
     ds.in_dir, ds.well_paths = tmp_path / "in", {"A01": tmp_path / "out" / "A01_out.zip"}
     ctx = SimpleNamespace(state=SimpleNamespace(dataset=ds))
-    assert dataset_dims._first_image_depth(ctx) == 1
+    assert dataset_dims._first_image_depth(ctx) == 5
 
 
 def test_review_counts_the_first_image_of_a_dataset_with_no_input_archive_through_its_repository(tmp_path, monkeypatch):
@@ -1119,14 +1523,15 @@ def test_review_counts_the_first_image_of_a_dataset_with_no_input_archive_throug
 
 
 def test_the_first_images_recorded_planes_are_those_of_the_same_member(tmp_path):
-    """``first_member_kept`` walks the archive by the same rule: BF (which records none) is first, not GFP's ``[2..10]``."""
+    """``first_member_kept`` reads the member that decided the depth: GFP's ``[2..10]``, not the flat BF's none; and among
+    equally deep channels the first by name."""
     from pipeline.zstack_record import first_member_kept
 
     archive = _gfp_then_bf_plate(tmp_path)
-    assert first_member_kept(archive) is None
-    with zipfile.ZipFile(archive, "a") as zf:
-        zf.writestr("Exp1_AF_A01_F001_0h.tif", _paged_tif(5, [2, 4, 6, 8, 10]))       # sorts before BF
     assert first_member_kept(archive) == (2, 4, 6, 8, 10)
+    with zipfile.ZipFile(archive, "a") as zf:
+        zf.writestr("Exp1_AF_A01_F001_0h.tif", _paged_tif(5, [1, 3, 5, 7, 9]))        # as deep as GFP, sorts before it
+    assert first_member_kept(archive) == (1, 3, 5, 7, 9)
 
 
 # The failure value is told apart where a caller must (Analyze's input probe) and is one value everywhere else.
@@ -1155,8 +1560,8 @@ def _junk_only_archive(root: Path) -> Path:
 @pytest.mark.parametrize("build, member, depth, unreadable, analyze", [
     (_unreadable_archive, None, 1, True, 0),                                  # an unreadable archive is not a flat plate
     (_junk_only_archive, None, 1, False, None),                               # no image: no depth to report
-    (_png_first_archive, "Exp1_AA_A01_F001_0h.png", 1, False, None),          # the first image holds no stack
-    (_gfp_then_bf_plate, BF_SORTS_FIRST, 1, False, 1),
+    (_png_first_archive, "Exp1_GFP_A01_F001_0h.tif", 5, False, 5),            # the PNG holds no stack; GFP's does
+    (_gfp_then_bf_plate, GFP_FIRST_WRITTEN, 5, False, 5),
 ])
 def test_the_failure_value_is_one_and_the_callers_that_must_tell_a_failure_ask_for_it(
         tmp_path, build, member, depth, unreadable, analyze):
@@ -1167,7 +1572,7 @@ def test_the_failure_value_is_one_and_the_callers_that_must_tell_a_failure_ask_f
     probed = probe_first_member(archive)
     assert (probed.name, probed.depth, probed.unreadable) == (member, depth, unreadable)
     assert first_member_depth(archive) == depth
-    assert _archive_depth(archive) == analyze
+    assert _archive_depth(archive) == (analyze, False)
 
 
 # ── the guard ────────────────────────────────────────────────────────────────────────────────────────────────────────

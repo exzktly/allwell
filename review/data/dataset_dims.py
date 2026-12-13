@@ -249,7 +249,7 @@ def plane_options(ctx) -> list[tuple[str, int]]:
     """The planes of the dataset's stacks as ``(label, plane index)``, the label being the plane *number*.
 
     The depth is the run's recorded ``z.planes_total`` when ``pipeline_info`` has a ``z`` block, else the page
-    count of the first image the dataset holds (no pixels decoded). ``[]`` for a dataset of 2-D images, which is
+    count of the deepest channel's image in the dataset's first well (:func:`_first_image_depth`; no pixels decoded). ``[]`` for a dataset of 2-D images, which is
     what hides every Z control on one.
 
     The numbers are the acquisition's own: from 1 for a file holding the whole stack, and the source's numbers
@@ -302,11 +302,11 @@ def dataset_offers_z_bar(ctx) -> bool:
 
 
 def _first_image_depth(ctx) -> int:
-    """The page count of the dataset's first image, 1 when the dataset has none to count.
+    """The page count of the dataset's deepest channel, 1 when the dataset has none to count.
 
     A dataset with an input archive for its first well is answered as the run answers it
-    (:func:`pipeline.zstack_record.first_member_depth`: the first image of that archive by name), so Review and the run's
-    ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
+    (:func:`pipeline.zstack_record.first_member_depth`: the deepest of one image per channel of that archive), so Review and
+    the run's ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
     loose-file layout) has no run to agree with, and the first image the repository offers for its first well is counted.
     """
     from pathlib import Path

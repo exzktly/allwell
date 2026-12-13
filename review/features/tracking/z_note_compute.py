@@ -31,7 +31,7 @@ def _legacy_depth(ctx, info: dict) -> int:
 
     An image that cannot be counted counts as one plane (``imgref_page_count`` already answers 1 for an unreadable
     member), so the note then says nothing about planes rather than claiming a count; the memo keeps that answer for
-    the dataset's life. The depth is the dataset's first image's, not the shown channel's.
+    the dataset's life. The depth is the deepest channel's of the dataset's first well (:func:`review.data.dataset_dims._first_image_depth`), not the shown channel's.
     """
     global _depth_memo
     if _depth_memo is None or _depth_memo[0] is not info:

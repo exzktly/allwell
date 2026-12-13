@@ -447,6 +447,11 @@ could not be loaded. A run needs Cellpose, so install it before starting one. Te
 does, so a Cellpose or Torch that crashes outright when it loads cannot close the app: the nanowells are drawn
 uncounted, and the note names the crash (on Windows, an exit code such as `0xc0000138`).
 
+On a Z stack, **Test detection…** finds the wells where the run will: it uses the Z settings on the form, locates each tile on its
+sharpest phase plane (among the planes you chose to consider) and counts cells on the plane or projection the run would measure on.
+The first note under the montage says which planes it used, for example "Located on each tile's sharpest phase plane (planes 2 to 4
+of 11); cells counted on plane 6". If a stack has no plane 6, it says which file and does not run.
+
 The same run from the command line:
 
 A plate imaged as overlapping tiles of a nanowell array can be analysed one well at one timepoint at a time,

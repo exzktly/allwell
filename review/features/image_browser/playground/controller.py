@@ -1845,15 +1845,18 @@ def playground_nanowell_from_archive(ctx, path: str) -> None:
     nc = _nanowell_compute
 
     path = Path(path)
-    fields = sep = None
+    fields = sep = z_spec = None
     in_dir = getattr(ctx.state.dataset, "in_dir", None)
     if in_dir and Path(in_dir).resolve() == path.parent.resolve():
-        # The loaded dataset's own archive: read its names with the dataset's filename schema.
-        schema = load_schema(getattr(ctx.state.dataset, "pipeline_info", None) or {})
+        # The loaded dataset's own archive: read its names with the dataset's filename schema, and locate its tiles
+        # as its own run did (its Z handling; none when it recorded none).
+        info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
+        schema = load_schema(info)
         fields, sep = schema.fields, schema.sep
+        z_spec = ZSpec.from_block(info.get("z"))
 
     def job():
-        montage = nc.montage_from_archive(path, fields=fields, sep=sep)
+        montage = nc.montage_from_archive(path, fields=fields, sep=sep, z_spec=z_spec)
         if not montage.ok:
             return nc.NanowellSuggestion(False, montage.reason, source=path.name)
         suggestion = nc.suggest_from_image(

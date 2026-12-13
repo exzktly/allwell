@@ -39,7 +39,7 @@ import numpy as np
 from pipeline.node_disk import (  # noqa: F401 — re-exported: callers and tests read them here
     MEMORY_FILESYSTEMS, NETWORK_FILESYSTEMS, NODE_SCRATCH_MOUNT, _unescape, filesystem_type, is_network)
 from pipeline.file_lock import exclusive_file_lock
-from pipeline.io import load_2d_reduced
+from pipeline.io import ReducedFrame, load_2d_reduced
 from pipeline.zip_members import ZipMemberReader
 from pipeline.zstack import ZSpec, read_page0_2d
 
@@ -261,6 +261,29 @@ def tile_read_key(z_spec, *, phase: bool, focus_index: int | None) -> tuple:
     return ("channel", handling, *window)
 
 
+def geometry_frame(source, z_spec, *, name="") -> ReducedFrame:
+    """The image a tile is located on, read from *source* (an open file, bytes or a path): page 0 with no handling, else
+    the phase channel's best-focus plane among the planes the run considers (:func:`geometry_spec`).
+
+    One function for the run (:class:`TileReads`) and for a preview that reads files rather than a :class:`WellTiles`
+    cache, so Test detection locates on the image the run does. With no handling the frame holds the page-0 plane in its
+    own dtype (:func:`read_native`) and nothing else.
+    """
+    spec = geometry_spec(z_spec)
+    if spec is None:
+        return ReducedFrame(read_native(source), None, None, None, 1)
+    return load_2d_reduced(source, spec, phase=True, name=name)
+
+
+def measure_phase_frame(source, z_spec, *, geometry: ReducedFrame | None, name="") -> ReducedFrame:
+    """The phase image a tile is measured on (§8 Q9): the named plane under ``plane``, else the geometry frame itself
+    (*geometry*, the frame already read, or read here when it is ``None``): under a projection and ``best_focus`` the
+    phase channel is measured on the plane it was located on, and under no handling both are page 0."""
+    if getattr(z_spec, "handling", None) == "plane":
+        return load_2d_reduced(source, z_spec, phase=True, name=name)
+    return geometry if geometry is not None else geometry_frame(source, z_spec, name=name)
+
+
 @dataclass(frozen=True)
 class GeometrySource:
     """What ``run_well`` locates on: ``load(timepoint, tile)`` the geometry image and ``stamp(timepoint, grid)`` the
@@ -297,13 +320,17 @@ class TileReads:
             return found[0]
         return found[1][which] if which < len(found[1]) else None
 
-    def _tile(self, tp, member, spec, *, phase: bool, focus_index: int | None = None, record: tuple | None = None):
+    def _tile(self, tp, member, spec, *, phase: bool, focus_index: int | None = None, record: tuple | None = None,
+              frame_of: Callable | None = None):
         """The tile read under *spec*, cached under the key of that read (so the geometry read, which is a best-focus
-        read, never answers for the named plane a ``plane`` run measures the phase on)."""
+        read, never answers for the named plane a ``plane`` run measures the phase on). *frame_of* ``(source, name) ->
+        ReducedFrame`` is the module's own read of the image (:func:`geometry_frame`, :func:`measure_phase_frame`), so
+        a preview reading files takes the same one."""
         key = (tp, Path(member).name, *tile_read_key(spec, phase=phase, focus_index=focus_index))
 
         def read(source):
-            frame = load_2d_reduced(source, spec, phase=phase, focus_index=focus_index, name=member)
+            frame = (frame_of(source, member) if frame_of is not None else
+                     load_2d_reduced(source, spec, phase=phase, focus_index=focus_index, name=member))
             if record is not None:
                 self._record(record, frame)
             return frame.image
@@ -324,7 +351,8 @@ class TileReads:
         if self.handling is None:
             return self.tiles.tile((tp, Path(member).name, *tile_read_key(None, phase=True, focus_index=None)),
                                    member, read_native)
-        return self._tile(tp, member, geometry_spec(self.z_spec), phase=True, record=(tp, tile))
+        return self._tile(tp, member, geometry_spec(self.z_spec), phase=True, record=(tp, tile),
+                          frame_of=lambda source, name: geometry_frame(source, self.z_spec, name=name))
 
     def phase(self, tp, tile) -> np.ndarray | None:
         """The phase image the tile is measured on (§8 Q9): the geometry image under a projection and ``best_focus``
@@ -332,7 +360,10 @@ class TileReads:
         if self.handling != "plane":
             return self.geometry(tp, tile)
         member = self._member(tp, tile, None)
-        return None if member is None else self._tile(tp, member, self.z_spec, phase=True)
+        if member is None:
+            return None
+        return self._tile(tp, member, self.z_spec, phase=True,
+                          frame_of=lambda source, name: measure_phase_frame(source, self.z_spec, geometry=None, name=name))
 
     def plane_of(self, tp, tile) -> int | None:
         """The plane the tile was located on, reading the geometry image first when it is not yet known."""

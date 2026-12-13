@@ -14567,7 +14567,17 @@ result is run once more with a segmenter that refuses to load (`CellposeUnavaila
 applies and its note names the exit status); since that is the only difference between the two runs, a second
 death is reported as a crash in registration or detection (`PreviewCrashed`), not Cellpose. The window's tests
 replace `run_preview`; the child itself is driven, a real native crash included, by `test_nanowell_preview.py`.
-The window or the whole tab can be closed and
+**On a Z stack** the job also carries the form's Z values (`"z"`: `handling`, `plane_index`, `range_index`, `step_every`, JSON-plain, built by
+`services.nanowell_preview_job.z_job` from the tab's `_z_option_values()`; a job without the key is no handling, so an older job file runs),
+`compute` turns them into a `ZSpec` (`z_spec_of`), and `preview_timepoint(…, z_spec=)` reads each phase member once through the run's own two reads,
+`pipeline.nanowell_tiles.geometry_frame` (the image the wells are located on: every handling locates on the tile's sharpest phase plane among the
+planes considered) and `measure_phase_frame` (the image it measures and cuts its crops from: the named plane under `plane`, the geometry frame
+itself otherwise). `TileReads` calls the same two functions, so the preview and a run share them rather than copying them. `PreviewResult` gains
+`geometry_planes` (tile to stored plane index, empty with no handling) and `geometry_image` (the rule's name), the first note says which planes
+were used (plane numbers, as a person reads them), and a stack that lacks the plane asked for is the result's `reason` naming the member.
+The Playground's array search (`montage_from_archive`) reads each tile through `geometry_frame` too: with the loaded dataset's own Z block
+(`ZSpec.from_block`) when the archive is the dataset's, otherwise, for an archive whose members are stacks, best focus over every plane, and the
+montage's notes say the tiles were located on each tile's sharpest phase plane, as a Z-stack run locates them. The window or the whole tab can be closed and
 deleted mid-run, and the result then arriving is dropped (`NanowellPreviewWindow._delivered` checks the window
 still exists) rather than drawn into a deleted widget. The analysis is the same locate-and-measure the run does for
 one (well, timepoint), returning the montage, every site with its address, state and fused flag, the origin

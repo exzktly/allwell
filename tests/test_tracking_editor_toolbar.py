@@ -40,9 +40,10 @@ def page(qtbot, tmp_path):
 @pytest.fixture
 def themed(qapp):
     """The application's sheet, as the app runs: the pixels of the controls are the theme's."""
+    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     yield
-    qapp.setStyleSheet("")
+    qapp.setStyleSheet(before)
 
 
 def _shown(page, width=1368, height=855):

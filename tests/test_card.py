@@ -13,10 +13,11 @@ from widgets.card import Card
 @pytest.fixture(params=theme.available_themes())
 def sheet(qapp, request):
     theme.apply_theme(request.param)
+    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     yield theme.Colors
     theme.apply_theme("blue")
-    qapp.setStyleSheet("")
+    qapp.setStyleSheet(before)
 
 
 def _grab(qapp, card):

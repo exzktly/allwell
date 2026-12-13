@@ -64,6 +64,26 @@ def test_every_frame_at_one_stage_place_is_one_position(tmp_path):
     assert s is not None and (s.fovs_per_well, s.frame_order, s.n_timepoints) == (1, "time_in_pos", FRAMES)
 
 
+def test_one_coordinate_on_one_frame_names_nothing_about_the_rest(tmp_path):
+    path = tmp_path / "lone.ome.tif"
+    tifffile.imwrite(str(path), np.zeros((96, 6, 6), np.uint16), metadata=None, photometric="minisblack",
+                     description=_ome_xml(96).replace('<Plane TheT="0" TheC="0" TheZ="0"/>',
+                                                      '<Plane TheT="0" TheC="0" TheZ="0" PositionX="1" PositionY="2"/>'))
+    layout = read_layout(path)
+    assert layout.stage_positions == [(1.0, 2.0)] and layout.n_frames == 96
+    assert suggest_layout(layout) is None
+
+
+def test_the_suggestion_gives_the_reason_the_file_gave(tmp_path):
+    coords = suggest_layout(read_layout(write_one_image(tmp_path / "c.ome.tif", coords=[(100.0, 200.0)] * FRAMES)))
+    assert coords.describe() == ("one well with one field and 5 timepoint(s) in time order. The file is one image with a "
+                                 "T axis and all of its 5 stage coordinates name one place, so its T axis is read as "
+                                 "time rather than as fields")
+    declared = suggest_layout(read_layout(write_one_image(tmp_path / "d.ome.tif", experiment="TimeLapse")))
+    assert declared.describe().endswith("and it records no stage coordinates and declares a time lapse, so its T axis "
+                                        "is read as time rather than as fields")
+
+
 def test_a_bare_t_axis_with_no_declaration_is_still_undecided(tmp_path):
     assert suggest_layout(read_layout(write_one_image(tmp_path / "b.ome.tif"))) is None
     assert suggest_layout(read_layout(write_one_image(tmp_path / "z.ome.tif", experiment="ZStack"))) is None
@@ -99,7 +119,9 @@ def test_the_page_says_the_suggestion_and_the_button_applies_it(qapp, tmp_path):
     # Said, in the row every suggestion uses, before Convert is pressed.
     assert page._suggest_row.isVisibleTo(page) and page._suggest_btn.isVisibleTo(page)
     text = page._suggest_label.text()
-    assert text.startswith("↳ Read from the file: one well with one field and 5 timepoint(s) in time order.")
+    assert text == ("↳ Read from the file: one well with one field and 5 timepoint(s) in time order. The file is one image "
+                    "with a T axis and it records no stage coordinates and declares a time lapse, so its T axis is read "
+                    "as time rather than as fields.")
     # Applied on sight (the form held only defaults)...
     assert (page._state.fovs, page._state.frame_order, page._state.rows, page._state.cols) == ("1", "time_in_pos", "1", "1")
 
@@ -123,3 +145,15 @@ def test_a_form_the_user_answered_is_not_overwritten_by_it(qapp, tmp_path):
     page._on_source_changed()
     assert page._state.fovs == "5"
     assert page._suggest_btn.isVisibleTo(page)      # still offered
+
+
+def test_the_ambiguous_file_s_note_names_the_control_that_would_settle_it(qapp, tmp_path):
+    from datasets.ome_import.controller import OmeImportController
+
+    page = OmeImportController().page
+    page._src_field.set_path(str(write_one_image(tmp_path / "bare.ome.tif")))
+    page._on_source_changed()
+    assert not page._suggest_btn.isVisibleTo(page)
+    assert "records no stage coordinates" in page._suggest_label.text()
+    assert page._suggest_label.text().endswith(
+        "If this is one position imaged over time, set Frame order to Timepoints within position and FOVs per well to 1.")

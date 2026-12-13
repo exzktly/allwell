@@ -871,10 +871,12 @@ def page_channel(ctx) -> str | None:
 
 def z_sentence(data, channel: str) -> str:
     """What the page's images are of along Z (``z_view.nanowell_z_sentence``), ``""`` for a dataset with no Z
-    handling, so a 2-D dataset's sentences and footers are unchanged."""
+    handling, so a 2-D dataset's sentences and footers are unchanged. The wells counted are every well of the plate that has a
+    table (``data.available``), not the page's current selection (``data.wells``), so a number matches the plate."""
     from review.domain.z_view import nanowell_z_sentence
 
-    return nanowell_z_sentence(getattr(data, "z_block", None), channel, getattr(data, "z_record", None))
+    return nanowell_z_sentence(getattr(data, "z_block", None), channel, getattr(data, "z_record", None),
+                               wells=getattr(data, "available", None) or getattr(data, "wells", None))
 
 
 def page_image_channel(st) -> str:

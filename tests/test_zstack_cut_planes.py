@@ -252,14 +252,17 @@ def _cut_run(tmp_path, monkeypatch, *flags) -> tuple[Path, dict]:
 
 
 def test_pipeline_info_and_the_receipt_name_original_planes(tmp_path, monkeypatch, stubbed_segmenter):
-    from review.domain.z_view import pipeline_info_z_rows
+    from review.domain.z_view import measured_on_sentence, pipeline_info_z_rows
 
     plate, info = _cut_run(tmp_path, monkeypatch, "--z_handling", "max", "--z_range_index", "3:7", "--z_step_every", "2")
     rows = dict(pipeline_info_z_rows(info["z"], _record_of(plate)))
-    assert rows["Planes used"] == "4, 6, 8 of 11"
+    assert "Planes used" not in rows
+    assert rows["Measured on"] == "Max projection · planes 4 to 8, every 2nd"
+    assert measured_on_sentence(info["z"], _record_of(plate)).endswith("(planes 4, 6, 8 of 11)")
     plate2, info2 = _cut_run(tmp_path / "b", monkeypatch, "--z_handling", "plane", "--z_plane_index", "4")
     rows2 = dict(pipeline_info_z_rows(info2["z"], _record_of(plate2)))
-    assert (rows2["Measured on"], rows2["Planes used"]) == ("Plane 5", "5 of 11")
+    assert rows2["Measured on"] == "One plane (plane 5)"
+    assert measured_on_sentence(info2["z"], _record_of(plate2)) == "Measured on: plane 5 of 11"
     from review.features.home.collect import _measured_on_row
 
     assert _measured_on_row(info2, {})["value"].endswith("(plane 5)")
@@ -293,7 +296,7 @@ def test_review_finds_the_page_of_a_recorded_acquisition_plane():
             assert float(_read_requested(stack, ZRead("plane", 4))[0, 0]) == 7000.0    # a page the user picked stays a page
             mean = _read_requested(stack, ZRead("mean", planes=(3, 5, 7), acquisition=True, kept=tuple(KEPT)))
             assert float(mean[0, 0]) == 6000.0
-            with pytest.raises(ZReadError, match="Plane 1 is not held by this file"):
+            with pytest.raises(ZReadError, match=r"^Plane 1 is not held by this file \(it holds planes 3 to 9\)\."):
                 _read_requested(stack, ZRead("plane", 0, acquisition=True, kept=tuple(KEPT)))
 
 
@@ -307,10 +310,10 @@ def test_the_tiles_note_of_a_cut_dataset_counts_against_the_planes_acquired():
     from review.domain.z_view import tiles_note
 
     kept = tuple(KEPT)
-    assert tiles_note(_cut_block(z_handling="max"), kept, 11) == "Tiles show the measured image (max of planes 3–9 of 11)."
-    assert tiles_note(_cut_block(z_handling="plane", z_plane_index=4), kept, 11) == \
+    assert tiles_note(_cut_block(z_handling="max"), kept, 11, wells=[]) == "Tiles show the measured image (max of planes 3 to 9 of 11)."
+    assert tiles_note(_cut_block(z_handling="plane", z_plane_index=4), kept, 11, wells=[]) == \
         "Tiles show the measured image (plane 5 of 11)."
-    assert tiles_note(_cut_block(z_handling="max")) == "Tiles show the measured image (max of planes 3–9 of 7)."   # no record: as before
+    assert tiles_note(_cut_block(z_handling="max"), wells=[]) == "Tiles show the measured image (max of planes 3 to 9 of 7)."   # no record: as before
 
 
 def test_the_gallery_reads_the_tiles_note_through_the_datasets_kept_planes(tmp_path):
@@ -356,3 +359,14 @@ def test_qc_triage_end_plane_rows_read_the_datasets_kept_planes(tmp_path):
     finally:
         fq.field_quality_block, fq.untrusted_wells = orig
     assert [r.detail for r in rows][0].startswith("Best focus on the last plane measured (8 of 11).")
+
+
+def test_the_gallery_counts_only_the_wells_with_results_in_the_plane_1_clause(tmp_path):
+    from types import SimpleNamespace
+
+    from review.features.image_browser.cell_browser.controller import _tiles_note_line
+
+    block = {**_cut_block(z_handling="max"), "page0_wells": ["A01", "H12"]}
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
+        data_dir=tmp_path, pipeline_info={"z": block}, well_paths={"A01": "x", "B01": "y"}), review_image=None))
+    assert _tiles_note_line(ctx).endswith("; 1 well on plane 1 (earlier version).")

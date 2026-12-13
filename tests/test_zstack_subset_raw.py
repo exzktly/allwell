@@ -136,13 +136,13 @@ def test_the_record_follows(tmp_path):
     timepoint = read_record(tmp_path / "ragged")["timepoints"]["0h"]
     assert timepoint["z_plane_indices_kept"] == [1, 2, 5]
     assert timepoint["z_step_um"] is None
-    assert "planes 2, 3, 6" in timepoint["z_step_reason"]
+    assert "planes 2 to 3, 6" in timepoint["z_step_reason"]
 
 
 def test_a_second_cut_composes_with_the_first_in_the_record(tmp_path):
     _cut(_raw(tmp_path / "src"), tmp_path / "first", {0, 1, 4})                      # uneven: no step
     first = read_record(tmp_path / "first")["timepoints"]["0h"]
-    assert first["z_step_um"] is None and "planes 1, 2, 5" in first["z_step_reason"]
+    assert first["z_step_um"] is None and "planes 1 to 2, 5" in first["z_step_reason"]
     with zstack.open_stack(_read(tmp_path / "first", "A01", GFP)) as st:
         assert st.z_step_um is None
     _cut(tmp_path / "first", tmp_path / "second", {0, 4})
@@ -261,7 +261,7 @@ def test_a_stack_left_with_no_kept_plane_is_refused_naming_the_channel(tmp_path)
         archive.writestr(GFP.format(well="A01"), _stack_bytes(range(4)))
         archive.writestr("E_RFP_A01_f0_0h.tif", _stack_bytes(range(DEPTH)))
         archive.writestr(BF.format(well="A01"), _bf_bytes())
-    with pytest.raises(SubsetError, match=r"GFP holds planes 1 to 4 only; none of the ticked planes \(5, 6\) are in it"):
+    with pytest.raises(SubsetError, match=r"GFP holds planes 1 to 4 only; none of the ticked planes \(planes 5 to 6\) are in it"):
         build_subset_plan(src, tmp_path / "dest", SubsetFilter(plane_indices=frozenset({4, 5})))
 
 
@@ -272,7 +272,7 @@ def test_a_shallower_well_than_the_sample_is_refused_at_run_time_and_the_source_
         archive.writestr(BF.format(well="A02"), _bf_bytes())
     before = _archive_bytes(src)
     plan = build_subset_plan(src, tmp_path / "dest", SubsetFilter(plane_indices=frozenset({4, 5})))
-    with pytest.raises(SubsetError, match="holds planes 1, 2, and none of them is among the Z-planes to keep"):
+    with pytest.raises(SubsetError, match="holds planes 1 to 2, and none of them is among the Z-planes to keep"):
         execute_plan(plan, workers=1)
     assert _archive_bytes(src) == before
 

@@ -70,6 +70,7 @@ from pipeline.explode_common import (
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels
 from util.zip_write import atomic_zip
+from util.z_words import plane_list, planes_phrase
 
 #: Where the well label of each scene comes from. ``"file"`` reads the names
 #: the CZI's own metadata gives its scenes; ``"grid"`` ignores them and lays the
@@ -320,7 +321,7 @@ def plan_planes(czi_set: CziSet, stride: int = 1, subset=()) -> list[int]:
             if depth > 1 and not any(i < depth for i in kept):
                 raise ValueError(
                     f"{name} holds planes 1 to {depth} only; none of the ticked planes "
-                    f"({', '.join(str(i + 1) for i in kept)}) are in it.")
+                    f"({plane_list(i + 1 for i in kept)}) are in it.")
     return kept
 
 
@@ -421,11 +422,11 @@ class _Gaps:
         """
         expected = [i for i in kept if i < depth] if kept is not None and depth > 1 else None
         of = f"{depth}" if expected is None else f"the {len(expected)} kept (of {depth})"
-        which = (f"plane {_plane_numbers(held)} only, of {of}" if len(held) == 1
-                 else f"planes {_plane_numbers(held)} of {of}")
+        which = (f"{plane_list(i + 1 for i in held)} only, of {of}" if len(held) == 1
+                 else f"{plane_list(i + 1 for i in held)} of {of}")
         self.notes.setdefault(well, []).append(f"{where}: {which}")
         self.z_short[well] = self.z_short.get(well, 0) + 1
-        what = (f"{depth} Z-planes" if expected is None else f"the {len(expected)} planes kept (of {depth})")
+        what = (planes_phrase(depth) if expected is None else f"the {len(expected)} planes kept (of {depth})")
         return f"  {well}: {where} holds {len(held)} of {what} — kept as is"
 
 
@@ -470,11 +471,6 @@ def czi_shortfall_summary(result: ExplodeResult) -> str:
         reason=("were skipped, some because they had no data in the source and "
                 f"{sum(result.images_unreadable.values())} because they could not be read (the "
                 "reason for each is in the run log and in INCOMPLETE_WELLS.txt)"))
-
-
-def _plane_numbers(indices: "list[int]") -> str:
-    """``"1, 2, 4"``: 0-based indices as a person numbers planes."""
-    return ", ".join(str(index + 1) for index in indices)
 
 
 def short_stack_summary(z_short: dict) -> str:

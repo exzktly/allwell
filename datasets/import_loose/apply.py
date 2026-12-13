@@ -55,6 +55,7 @@ from pipeline.zstack import page_count, read_stack, write_stack
 from util.aw_safe import swallow
 from util.schema import parse_schema
 from util.well_token import canonical_well_label
+from util.z_words import planes_phrase
 from util.zip_write import atomic_zip, replace_folder_with_archive
 from datasets.core.concurrency import pick_workers
 from datasets.core.containers import WellFraction
@@ -319,7 +320,7 @@ def convert_to_new_destination(
                     with callback_lock:
                         short_logged.append(member)
                         emit(f"  {_short_label(member, files, schema, filename_sep)}: "
-                             f"{len(files)} of {len(files) + len(lacking[member])} Z-planes\n")
+                             f"{len(files)} of {planes_phrase(len(files) + len(lacking[member]))}\n")
                 if stacking:
                     _write_member(zf, member, files, plane_indices(files, schema, filename_sep, base))
                 else:
@@ -545,7 +546,7 @@ def _zip_well_folders(
                     if member in lacking:
                         short += 1
                         emit(f"  {_short_label(member, files, schema, filename_sep)}: "
-                             f"{len(files)} of {len(files) + len(lacking[member])} Z-planes\n")
+                             f"{len(files)} of {planes_phrase(len(files) + len(lacking[member]))}\n")
                     _write_member(zf, member, files, plane_indices(files, schema, filename_sep, base))
                     done += len(files)
                     on_file(done, len(archived))

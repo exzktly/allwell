@@ -30,7 +30,7 @@ SHAPES = {
     "one-plane-pick": (dict(z_plane_indices=(3,)), "11 Z-planes, 1 picked, kept · about 1× the size"),
     "uneven-pick": (dict(z_plane_indices=(0, 1, 4)),
                     "11 Z-planes, 3 picked, kept · about 3× the size · "
-                    "no single Z step: the kept planes are not evenly spaced (planes 1, 2, 5)"),
+                    "no single Z step: the kept planes are not evenly spaced (planes 1 to 2, 5)"),
 }
 
 

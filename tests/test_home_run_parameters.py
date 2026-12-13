@@ -202,3 +202,48 @@ def test_no_row_for_a_plate_with_no_stacks_and_plane_1_for_one_that_had_them():
     assert _measured_on({"execution_options": {"z_handling": None}}) is None
     assert _measured_on({}) is None
     assert _measured_on({"z": {"handling": None, "planes_total": 11}}) == {"label": "Measured on", "value": "Plane 1 (earlier version)"}
+
+
+def test_a_dataset_projected_at_import_reads_the_same_in_the_receipt_and_in_pipeline_info():
+    """Q93: Home's run summary and Pipeline info's row are one function's answer, the import-projected case included."""
+    from review.domain.z_view import pipeline_info_z_rows
+    from util.acquisition_record import new_record, new_timepoint
+
+    record = new_record()
+    record["timepoints"]["0h"] = {**new_timepoint(), "z_import": "max_projection", "z_planes": 11}
+    record["tiles"] = [{"well": "A01", "field": "F001", "timepoint": "0h", "mosaic_xy_px": [0, 0], "stage_xy_um": [0.0, 0.0]}]
+    receipt = hc._measured_on_row({}, {}, record)
+    assert receipt == {"label": "Measured on", "value": "max projection at import (11 planes)"}
+    assert dict(pipeline_info_z_rows(None, record))["Measured on"] == receipt["value"]
+    block = {"handling": "max", "planes_total": 11, "range_index": [2, 8], "step_every": 2}
+    assert dict(pipeline_info_z_rows(block, None))["Measured on"] == hc._measured_on_row({"z": block}, {})["value"] \
+        == "Max projection · planes 3 to 9, every 2nd"
+
+
+def test_the_receipt_reads_the_acquisition_record_beside_the_dataset(tmp_path):
+    """The wiring: ``run_parameters`` hands the dataset's own acquisition record to the row (a dataset the converter projected)."""
+    from util.acquisition_record import new_record, new_timepoint, write_record
+
+    record = new_record()
+    record["timepoints"]["0h"] = {**new_timepoint(), "z_import": "max_projection", "z_planes": 11}
+    record["tiles"] = [{"well": "A01", "field": "F001", "timepoint": "0h", "mosaic_xy_px": [0, 0], "stage_xy_um": [0.0, 0.0]}]
+    (tmp_path / "in").mkdir()
+    write_record(tmp_path, record)
+    ctx = _ctx_with({})
+    ctx.state.dataset.data_dir = tmp_path
+    row = {r["label"]: r for r in hc.run_parameters(ctx)}.get("Measured on")
+    assert row == {"label": "Measured on", "value": "max projection at import (11 planes)"}
+
+
+def test_a_block_that_covers_every_well_with_results_reads_page_0_on_home_and_in_pipeline_info():
+    from review.domain.z_view import pipeline_info_z_rows
+
+    block = {"handling": "max", "planes_total": 3, "page0_wells": ["C01", "C02"]}
+    ctx = _ctx_with({"z": block})
+    ctx.state.dataset.well_paths = {"C01": "x", "C02": "y"}
+    receipt = {r["label"]: r for r in hc.run_parameters(ctx)}["Measured on"]["value"]
+    assert receipt == "Plane 1 (earlier version)"
+    assert dict(pipeline_info_z_rows(block, None, wells=["C01", "C02"]))["Measured on"] == receipt
+    # A well with results that was not kept at page 0: the handling stands on both pages.
+    ctx.state.dataset.well_paths = {"C01": "x", "C02": "y", "C03": "z"}
+    assert {r["label"]: r for r in hc.run_parameters(ctx)}["Measured on"]["value"] == "Max projection"

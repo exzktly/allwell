@@ -75,15 +75,6 @@ def _raw_pipeline_info(ctx) -> dict:
     return dict(getattr(ds, "pipeline_info", {}) or {}) if ds is not None else {}
 
 
-def _acquisition_record(ctx) -> dict | None:
-    """The dataset's acquisition record (the Z import's ``z_import`` and ``z_planes`` live in its timepoints), or ``None``."""
-    data_dir = getattr(getattr(ctx.state, "dataset", None), "data_dir", None)
-    if not data_dir:
-        return None
-    from review.domain.acquisition_time import read_acquisition_record
-    return read_acquisition_record(data_dir)[0]
-
-
 def _grid_blocks(ctx):
     """Each timepoint block of the run's nanowell grid records (``nanowells/<well>_grid.json``), one file at a time so a
     reader that stops at the first match reads one file. Nothing when the folder or a file is absent or unreadable."""
@@ -192,12 +183,14 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
         ]
         # The Z rows join Acquisition (§6.3 names them "Pipeline info rows", not a section of their own).
         from review.domain.z_view import pipeline_info_z_rows
+        from review.features.home.collect import acquisition_record
         z_block = info.get("z")
         handling = z_block.get("handling") if isinstance(z_block, dict) else None
         dataset = getattr(ctx.state, "dataset", None)
         acquisition_rows.extend(pipeline_info_z_rows(
-            z_block, _acquisition_record(ctx), _grid_blocks(ctx) if handling else None,
-            wells=dict(getattr(dataset, "well_paths", None) or {})))
+            z_block, acquisition_record(ctx), _grid_blocks(ctx) if handling else None,
+            wells=dict(getattr(dataset, "well_paths", None) or {}),
+            execution=info.get("execution_options") if isinstance(info.get("execution_options"), dict) else None))
         section("Acquisition", acquisition_rows)
         section("Channels", [
             ("Nuclear", info.get("nuclear_token")),

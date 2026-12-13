@@ -373,6 +373,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
 PUBLIC_DATA_FILES: dict[str, str] = {
     "test_zstack_public_data.py": "The two public archives are the ones the tracker describes (file counts, page counts, shapes, dtype, compression and OME axes, read with tifffile directly), and the fluorescence best-focus score picks the sharpest plane on 19 of 20 CHO frames, with the floor kept and with 5 grey levels removed",
     "test_zstack_public_cho.py": "The CHO stacks as an All-Well dataset (one well, two fields, timepoints t000, t014 and t032 in the short form) built through Zip Loose Folder from multi-page and from per-plane files, run through process_microscopy.py at max, mean, best focus and one plane, each equal to a plate of 2-D images an oracle built from the source pixels with numpy (tracker row E2); the 92-timepoint form is a slow case",
+    "test_zstack_public_ome_suggestion.py": "Convert OME-TIFF suggests one well, one field per well and time-in-position for the tubhiswt-4D file, whose one image has a T axis of 43 timepoints and declares a time lapse (tracker row I14)",
 }
 
 #: Remote / HPC tests: ssh, rsync, the remote runner and its batches, Slurm,

@@ -72,6 +72,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
 | `agent-a4333e3cb93209ea0` | Review N6 stage-1 half |
 | `agent-a43787c29da778422` | Review I16 (OME companions) |
+| `agent-a45df49a118e5f7b2` | Fix E5 round 2 |
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
 | `agent-a4a7f5f2d62980ff7` | Review H9f (Z words) |

@@ -290,17 +290,35 @@ def test_the_scale_the_record_states_is_in_the_settings_digest_before_the_first_
     assert len(keys) == 2 and all(keys) and keys[0] != keys[1]
 
 
-@pytest.mark.parametrize("record, key", [(None, "linked"), (_record(step=0.4, pixel=0.65, planes=5), "classical_3d")])
-def test_main_logs_the_worker_reduction_sentence(tmp_path, monkeypatch, caplog, record, key):
+_SEEDED_RUN = ("--segmentation_method", "stardist_seeded_watershed_cell", "--cytoplasm_token", "GFP", "--z_handling", "volume",
+               "--no_tophat_nir", "--no_tophat_fluor")
+
+
+@pytest.mark.parametrize("record, key, run, groups", [
+    (None, "linked", _RUN, 3.5),
+    (_record(step=0.4, pixel=0.65, planes=5), "classical_3d", _RUN, 3.5),
+    # 3.99 groups of the seeded factor is 3 wells; the same memory is 4.3 groups of the classical 3-D factor (24), so a
+    # seeded run sized on the classical engine's factor would read "8 to 4" and not "8 to 3".
+    (_record(step=0.4, pixel=0.65, planes=5), "seeded_3d", _SEEDED_RUN, 3.99),
+])
+def test_main_logs_the_worker_reduction_sentence(tmp_path, monkeypatch, caplog, record, key, run, groups):
     """No record: no scale, so the run is planned as plane linking and sized on its factor; with a record it is the 3-D
-    watershed, sized on its own larger one (the same memory would fit three wells of the one and one of the other)."""
+    watershed, sized on its own larger one (the same memory would fit three wells of the one and one of the other). The
+    seeded watershed's run is sized on its own factor again, so the engine named on the command line reaches the sizing
+    (StarDist stood in for by a threshold-and-label of each plane, as the seeded tests do)."""
+    if key == "seeded_3d":
+        from scipy import ndimage as ndi
+        import pipeline.stardist as stardist
+        stand_in = lambda plane: ndi.label(plane > 2000)[0].astype(np.int32)  # noqa: E731
+        monkeypatch.setattr(stardist, "_segment_stardist_nuclei", stand_in)
+        monkeypatch.setattr(pm, "_segment_stardist_nuclei", stand_in)
     plate = _plate(tmp_path, record)
     group = 5 * SIZE * SIZE * 2 * 2          # five planes of 64 x 64 uint16 in each of DAPI and GFP
-    available = int(3.5 * group * VOLUME_PEAK_FACTOR[key] / 0.6)
+    available = int(groups * group * VOLUME_PEAK_FACTOR[key] / 0.6)
     monkeypatch.setattr("pipeline.parallelism._cpu_count", lambda: 16)
     monkeypatch.setattr("pipeline.nanowell_parallel.memory_available", lambda *a, **k: available)
     with caplog.at_level(logging.INFO):
-        assert run_main(monkeypatch, plate, extra=(*_RUN, "--workers", "8")) == 0
+        assert run_main(monkeypatch, plate, extra=(*run, "--workers", "8")) == 0
     assert "Wells in parallel reduced from 8 to 3 to fit memory." in [r.getMessage() for r in caplog.records]
 
 
@@ -318,7 +336,7 @@ def test_the_volume_plan_is_left_alone_for_every_other_handling(tmp_path):
     args = _args(z_handling="max")
     assert resolve_volume_plan(args, tmp_path, logging.getLogger("t")) is None
     assert args.z_volume_method is None
-    assert zstack_volume.fit_volume_workers(None, {}, [], 5, 2, logging.getLogger("t")) == 5
+    assert zstack_volume.fit_volume_workers(None, {}, [], 5, 2, logging.getLogger("t"), segmentation_method="") == 5
 
 
 def test_the_group_size_that_could_not_be_read_is_not_called_unreadable_memory():

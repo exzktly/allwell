@@ -76,6 +76,12 @@ BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watersh
 #: per-plane nuclei, their linked copy, the marker volume, the top-hat stack and the mask beside the same
 #: ``distance_transform_edt`` and the watershed's own working arrays (not itemised; the figure is the measurement). Rounded up to 26, which leaves room for the objects a real field adds; its linked path
 #: (2-D watersheds from linked nuclei) measures within plane linking's 16.
+#:
+#: **Provisional, both ``seeded_3d`` (26) and the 16 the seeded watershed's linked path shares with plane linking, which
+#: is the figure for both StarDist engines.** Every one of these was measured with StarDist replaced by an Otsu-style
+#: threshold-and-label of each plane, so none includes StarDist/TensorFlow's own memory: the model's fixed per-worker cost,
+#: and the transient of ``predict_instances`` (a probability map and 32 ray distances, about 132 bytes a pixel of one plane).
+#: Row M14 measures them with the real model and replaces these numbers.
 VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 16.0, "classical_3d": 24.0, "seeded_3d": 26.0}
 
 IMAGES_NOT_WRITTEN = "Whole-volume images are not written yet."
@@ -318,7 +324,7 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
 
 
 def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, workers: int, channels: int,
-                       log_: logging.Logger, *, segmentation_method: str = "", available: int | None = None) -> int:
+                       log_: logging.Logger, *, segmentation_method: str, available: int | None = None) -> int:
     """The number of wells to run at once: *workers* cut to what memory holds for a volume run, unchanged for any other.
 
     Puts *plan* in *shared_kwargs* for the workers and logs any reduction. Runs once the plate's wells are known, which

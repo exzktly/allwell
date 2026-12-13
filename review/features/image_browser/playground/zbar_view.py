@@ -263,7 +263,7 @@ def _sync_chip(ctx, z: PlaygroundZ | None) -> None:
         chip.setText(loose_chip_text(z.view, z.depth))
         chip.show()
     else:
-        update_chip(chip, ctx, z.record, well=z.well, phase=z.phase, numbers=z.numbers, source_total=z.total, depth=z.depth)
+        update_chip(chip, ctx, z, well=z.well)
     place_chip(ctx)
 
 

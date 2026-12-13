@@ -143,6 +143,10 @@ def _chip_ctx(block, view=ZView.MEASURED):
                                                  dataset=SimpleNamespace(pipeline_info={"z": block} if block else {})))
 
 
+#: A viewer's resolved frame with nothing recorded for the field: a 2-D member's depth, no record, no cut numbering.
+_FRAME = SimpleNamespace(record=None, phase=False, numbers=None, total=None, depth=0)
+
+
 def test_update_chip_sets_the_words_and_hides_the_chip_for_a_2d_dataset():
     from review.core.z_bar_view import update_chip
     from widgets.status_chip import StatusChip
@@ -150,10 +154,10 @@ def test_update_chip_sets_the_words_and_hides_the_chip_for_a_2d_dataset():
     host = QWidget()
     host.show()
     chip = StatusChip("stale", host)
-    update_chip(chip, _chip_ctx(MAX_BLOCK, PLANE_6), None, stage="Raw")
+    update_chip(chip, _chip_ctx(MAX_BLOCK, PLANE_6), _FRAME, stage="Raw")
     assert chip.text() == "Raw · plane 6 of 11 · measured on max projection"
     assert chip.isVisible()
-    update_chip(chip, _chip_ctx(None), None)
+    update_chip(chip, _chip_ctx(None), _FRAME)
     assert chip.text() == ""
     assert not chip.isVisible()
     host.close()
@@ -163,7 +167,7 @@ def test_update_chip_sets_the_words_and_hides_the_chip_for_a_2d_dataset():
 
 def _label_ctx(block=None):
     return SimpleNamespace(
-        state=SimpleNamespace(dataset=SimpleNamespace(pipeline_info={"z": block} if block else {}, well_labels={}),
+        state=SimpleNamespace(dataset=SimpleNamespace(pipeline_info={"z": block} if block else {}, well_labels={}, well_paths={}),
                               image_table=SimpleNamespace(), image_view=ImageViewState()),
     )
 
@@ -611,7 +615,7 @@ def test_a_plane_block_with_no_plane_agrees_with_resolve():
     from widgets.status_chip import StatusChip
 
     chip = StatusChip("stale")
-    update_chip(chip, _chip_ctx(bad), None)
+    update_chip(chip, _chip_ctx(bad), _FRAME)
     assert chip.text() == ""
     assert _identity(_label_ctx(bad), {"well": "A01", "chan": "gfp", "tp": "0", "fov": "1"}).endswith("FOV:1")
 

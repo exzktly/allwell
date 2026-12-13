@@ -732,8 +732,7 @@ def update_z_chip(ctx, zf: ZFrame, *, well: str, fov_raw: str, tp_raw: str) -> N
     chip = ctx.widgets.get_or_none("_review_image_z_chip")
     if chip is None:
         return
-    update_chip(chip, ctx, zf.record, stage=stage_word(ctx), well=well, phase=zf.phase, numbers=zf.numbers,
-                source_total=zf.total, depth=zf.depth)
+    update_chip(chip, ctx, zf, stage=stage_word(ctx), well=well)
     place_z_chip(chip)
 
 

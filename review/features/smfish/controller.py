@@ -100,6 +100,8 @@ class ZField:
     #: (``frame_load.FrameZ``); the bar numbers its readout by them.
     numbers: tuple[int, ...] | None = None
     total: int | None = None
+    #: Whether the channel is the phase channel (never an smFISH channel), for the chip's frame.
+    phase: bool = False
 
 
 def z_field(ctx, well: str, channel: str, tp: str, fov: str) -> ZField:
@@ -115,7 +117,7 @@ def z_field(ctx, well: str, channel: str, tp: str, fov: str) -> ZField:
     depth = input_depth(ctx, well, channel, tp, fov)
     frame = frame_load.resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=channel, depth=depth, phase=False)
     return ZField(dataset_offers_z_bar(ctx), depth, frame.measured_index, frame.record, frame.numbers,
-                  frame.total)
+                  frame.total, frame.phase)
 
 
 # Re-exports — the canonical implementations now live in image_identity.

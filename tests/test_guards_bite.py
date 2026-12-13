@@ -1488,6 +1488,10 @@ Z_VIEWER_VIOLATIONS = {
         "def f(z_block, depth):\n"
         "    return ZField(bool(z_block.get('handling')) or depth > 1, depth)\n"
     ),
+    "a has-stacks keyword from the z block's existence": (
+        "def f(info, depth):\n"
+        "    return PlaygroundZ(stacks=depth > 1 or bool(info.get('z')), depth=depth)\n"
+    ),
     "a has-stacks keyword from the handling": (
         "def f(handling, ref):\n"
         "    return PlaygroundZ(stacks=ref is not None and bool(handling), depth=1)\n"

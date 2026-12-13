@@ -292,7 +292,10 @@ def dataset_offers_z_bar(ctx) -> bool:
     The answer is kept on ``ctx.state.review_image.has_stacks`` until the dataset is swapped (``ReviewImageState.clear_caches``),
     because answering it for a dataset with no recorded depth opens an image. A viewer never decides the bar's presence from
     the shown field's own depth: the field only chooses the bar's state (``ZBar.sync``: greyed with a reason on a one-plane
-    field or a missing member)."""
+    field or a missing member).
+
+    The uncached path (a context with no ``review_image`` slice) is reached only in a build without Image Browser, which no
+    shipped profile is, and by bare test contexts; the answer is then asked again on each call."""
     review_image = getattr(ctx.state, "review_image", None)
     if review_image is None:
         return dataset_has_stacks(ctx)

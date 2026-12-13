@@ -51,12 +51,9 @@ def test_segmentation_shows_no_bar_for_two_d_images(qtbot, tmp_path):
 
 
 # ── smFISH ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
-def _smfish(qtbot, tmp_path, block, *, stack=True, member=True):
+def _smfish(qtbot, tmp_path, block, *, stack=True):
     from tests.test_zstack_smfish import _page
 
-    if not member:
-        (tmp_path / "in").mkdir(parents=True, exist_ok=True)
-        (tmp_path / "in" / "A01.zip").unlink(missing_ok=True)
     ctx = _page(qtbot, tmp_path, block, stack=stack)
     return ctx, ctx.widgets.get("_smfish_z_bar")
 
@@ -105,7 +102,7 @@ def _playground_member(root: Path, pages: int) -> "object":
     return D.ImgRef(zip_path=zp, zip_member="A01_GFP_F001_0.tif")
 
 
-def _playground(tmp_path, monkeypatch, *, z, pages, member=True):
+def _playground(tmp_path, monkeypatch, *, z, pages, member=True, ragged_first_image=False):
     """The real Playground tab (``build_playground_tab``) with a dataset frame addressed and refreshed through the page's own
     on-change; only the lookup of the member and the canvas painting are stubbed."""
     from PySide6.QtWidgets import QHBoxLayout, QWidget
@@ -145,6 +142,10 @@ def _playground(tmp_path, monkeypatch, *, z, pages, member=True):
     state.dataset.pipeline_info = {"fluor_tokens": ["GFP"], **({"z": z} if z else {})}
     st = state.playground
     st.well, st.channel, st.timepoint, st.fov, st.source = "A01", "GFP", "0", "F001", "raw"
+    if ragged_first_image:        # the dataset holds stacks because its first image (by name) does; the shown field is one page
+        _ragged_archive(tmp_path / "in" / "A01.zip")
+        state.dataset.in_dir = tmp_path / "in"
+        state.dataset.well_paths = {"A01": tmp_path / "out"}
     C.playground_on_change(ctx)
     ctx._keep = frame
     return ctx, ctx.widgets.get(zbar_view.BAR_KEY)
@@ -178,3 +179,74 @@ def test_a_dataset_is_asked_once_and_the_answer_is_the_one_all_three_share(qtbot
     monkeypatch.setattr(dataset_dims, "dataset_has_stacks", lambda c: asked.append(1) or real(c))
     assert dataset_dims.dataset_offers_z_bar(ctx) is True and dataset_dims.dataset_offers_z_bar(ctx) is True
     assert ctx.state.review_image.has_stacks is True and len(asked) == 1
+
+
+# ── a dataset swap, in the order the load controller runs the hooks ──────────────────────────────────────────────────────
+def _swap_dataset(ctx, root: Path, block, *, stack: bool) -> None:
+    """Load another dataset into *ctx* as ``load_controller`` does: the data is swapped, the frame cache is invalidated (before
+    any hook), then the ``on_dataset_loaded`` hooks run in declaration order, smFISH's before Image Browser's own reset."""
+    from review.features import registry
+    from review.features.image_browser.review_image import renderer
+    from tests._minimal_shell import load_dataset
+    from tests.test_zstack_smfish import _dataset
+
+    out = _dataset(root, block, stack=stack)
+    load_dataset(ctx, out)
+    ctx.state.dataset.in_dir = root / "in"
+    ctx.state.selection.selected_wells = {"A01"}
+    renderer.invalidate_review_image_frame_cache(ctx)
+    registry._loaded_smfish(ctx)
+    registry._loaded_image_browser(ctx)
+
+
+def test_smfish_hides_its_bar_when_a_dataset_of_stacks_is_swapped_for_two_d_images(qtbot, tmp_path):
+    ctx, bar = _smfish(qtbot, tmp_path / "stacked", STACKED)
+    assert bar.isVisible()
+    _swap_dataset(ctx, tmp_path / "flat", None, stack=False)
+    assert bar.isHidden(), "the previous dataset's has-stacks answer outlived the swap"
+
+
+def test_smfish_shows_its_bar_when_two_d_images_are_swapped_for_a_dataset_of_stacks(qtbot, tmp_path):
+    ctx, bar = _smfish(qtbot, tmp_path / "flat", None, stack=False)
+    assert bar.isHidden()
+    _swap_dataset(ctx, tmp_path / "stacked", STACKED, stack=True)
+    assert bar.isVisible()
+
+
+# ── a stacked dataset the run recorded no z block for ────────────────────────────────────────────────────────────────────
+def _ragged_archive(path: Path) -> None:
+    """``A01.zip`` whose first image by name holds 5 pages and whose field ``_1_`` holds one: an old dataset with no ``z``
+    block, which holds stacks because its first image does."""
+    def tif(arr):
+        buf = io.BytesIO()
+        tifffile.imwrite(buf, arr, photometric="minisblack")
+        return buf.getvalue()
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("exp_mcherry_A01_0_24h.tif", tif(np.ones((5, 24, 32), np.uint16)))
+        zf.writestr("exp_mcherry_A01_1_24h.tif", tif(np.ones((24, 32), np.uint16)))
+
+
+def test_smfish_greys_the_bar_of_a_one_plane_field_of_a_dataset_with_no_z_block(qtbot, tmp_path):
+    from review.core.ui_helpers import refresh_empty_state_pages
+    from review.features.smfish import tab_view
+    from tests._minimal_shell import build_page
+    from tests.test_zstack_smfish import _dataset
+
+    out = _dataset(tmp_path, None, stack=False)
+    _ragged_archive(tmp_path / "in" / "A01.zip")
+    ctx, _window, _frame, _bands = build_page(qtbot, "smFISH", out)
+    assert not ((ctx.state.dataset.pipeline_info or {}).get("z") or {}).get("handling")      # no handling recorded
+    ctx.state.dataset.in_dir = tmp_path / "in"
+    ctx.state.selection.selected_wells = {"A01"}
+    tab_view.smfish_sync_from_app(ctx)
+    refresh_empty_state_pages(ctx.window)
+    bar = ctx.widgets.get("_smfish_z_bar")
+    assert bar.isVisible() and not bar.isEnabled() and bar.unavailable_reason() == ONE_PLANE
+
+
+def test_playground_greys_the_bar_of_a_one_plane_field_of_a_dataset_with_no_z_block(qapp, tmp_path, monkeypatch):
+    ctx, bar = _playground(tmp_path, monkeypatch, z=None, pages=1, ragged_first_image=True)
+    assert ctx.state.playground.z_frame.stacks and not bar.isHidden()
+    assert not bar.isEnabled() and bar.unavailable_reason() == ONE_PLANE

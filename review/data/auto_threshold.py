@@ -120,6 +120,13 @@ def _label_planes(mask_ref) -> list[int] | None:
     return imgref_plane_indices(mask_ref)
 
 
+def _open_pair(mask_ref, fluor_ref, volume: bool) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """A mask and its fluorescence image as the pass samples them. In a whole-volume run an input frame (not an archived
+    ``_tophat``) is cut to the planes the mask stack holds."""
+    planes = _label_planes(mask_ref) if volume and _is_raw_frame(fluor_ref) else None
+    return _open_image_at(mask_ref, volume=volume), _open_image_at(fluor_ref, volume=volume, plane_indices=planes)
+
+
 # Core sampler (`_sample_cell_and_bg`) is imported from
 # `auto_threshold_core` at the top of this module.
 
@@ -416,10 +423,7 @@ def compute_auto_thresholds(
                 if fluor_ref is None:
                     continue
                 per_channel_attempted[ch] += 1
-                labels = _open_image_at(mask_ref, volume=volume)
-                fluor = _open_image_at(
-                    fluor_ref, volume=volume,
-                    plane_indices=_label_planes(mask_ref) if volume and _is_raw_frame(fluor_ref) else None)
+                labels, fluor = _open_pair(mask_ref, fluor_ref, volume)
                 if labels is None or fluor is None:
                     per_channel_decode_failed[ch] += 1
                     continue

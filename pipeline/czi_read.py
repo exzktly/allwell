@@ -2089,4 +2089,6 @@ class CziReader:
         indices (:meth:`read_stack`).
         """
         stack = self.read_stack(scene, tile, t, c, planes)
-        return stack[0] if len(stack) == 1 else stack.max(axis=0)
+        from pipeline.zstack import running_max      # here, not at module scope: the CZI scan worker imports no pixel libraries
+
+        return running_max(stack)

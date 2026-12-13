@@ -11438,8 +11438,12 @@ What it does to the data:
   The Z step is held to the same 1 % (dataset 1's last timepoint against dataset 2's first); depth is compared
   exactly, with no tolerance:
   datasets of different numbers of Z-planes are joined, and the page and the log say so (*Dataset 1 has 11 Z-planes and
-  dataset 2 has 9.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). A step that either dataset does not
-  record is unknown, never a difference. Under the two dataset fields the page states what each holds
+  dataset 2 has 9.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). Two more warnings are the ones Merge
+  Plates gives (the first in the same words, the second said as a fact about the join): stacks kept in one dataset and max-projected at import in the other (*Dataset 1's
+  stacks were kept and dataset 2's were max-projected at import, so dataset 2's wells will be measured on projections
+  whatever Analyze is asked.*), and a Z step recorded for one dataset only (*The Z step (0.5 µm) is recorded at the join for
+  dataset 2 only.*, not said when the dataset without a step holds a single
+  plane). A step that either dataset does not record is never a *difference* between them. Under the two dataset fields the page states what each holds
   (*Dataset 1: 11 Z-planes, 0.5 µm apart, measured on max projection*); a raw dataset with no acquisition record has
   its depth read from the first image's header and says *(read from the images)*, and a dataset that was cut
   with Subset is counted by the planes it holds. The merged acquisition record keeps each timepoint's own Z record,

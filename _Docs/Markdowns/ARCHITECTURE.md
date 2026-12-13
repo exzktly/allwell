@@ -24929,7 +24929,7 @@ package root and the entry-point modules and names each function that calls `imr
 `.asarray()`; each must be in its `ALLOWED` roster with a reason written for that site, and
 `test_the_allowed_roster_is_live` fails an entry that no longer names such a function. What the roster allows:
 the GPU measurement tool's `load_cho` (one file sent alone to a host, so it imports nothing from the repository
-and reads whole volumes), `effective_mask.read_label_frame` (labels, refuses non-2-D), the Tracking bundle's own
+and reads whole volumes), the Tracking bundle's own
 `TYX` files, and the run's PNG montages. Review's decode door (`zip_members.open_imgref_as_array`) already
 reads through `open_stack`, so it needs no entry. `tests/test_zstack_readers_read_one_plane.py` hands each
 rerouted site a three-page member and a planar-colour page.
@@ -25087,18 +25087,29 @@ per-field checkpoints, resume). The path, in order:
   record carries the object count, the footprint-area median, the background level (every unlabelled voxel of the corrected
   stack) and the median of the cells' focus. `load_volume` returns the stored page of each measured plane in its acquisition
   mapping under `Z_PAGES`, which `process_volume_group` takes out before the mapping becomes the field record.
-- **No image is written** for a volume group, and the run says so once (`Whole-volume images are not written yet.`); the `z`
-  block's `outputs` is `"none"`, so a volume dataset has measurements and no masks to open. A well with no archive is
-  **finished, not degraded**, and every reader that would read the missing `<well>_out.zip` as a loss asks first: the
-  worker logs `no image archive written` instead of `0 image(s)` (`zstack_volume.writes_no_archive`), the whole-well skip
-  (`well_skip.output_exists_for_well(no_archive=)`) accepts the CSV and the seal alone, the auto-threshold pass is skipped
-  with a sentence (both its estimates read the archives), and the completeness record and Validate classify the well
-  `complete` (`pipeline.completeness.health(archive_expected=False)`, from `zstack_record.outputs_none(output_dir)`, which
-  reads the `z` block; the record carries `archive_expected: false` for such a well). Review's triage and Home read that
-  stored health, so they follow. The remote readers that list `<well>_out.zip` on the host to decide what is finished
-  (`remote_finished_wells.list_remote_outputs` and its callers) still require an archive, and so does the in-stream fetcher
-  (`remote_fetch.Fetcher._fetch_one` returns before pulling the CSV when `<well>_out.zip` is missing); a later row (V12)
-  makes remote volume runs work before the form offers them.
+- **A volume group's images are stacks** (`pipeline.output_images.write_processed_images`, handed the `ZYX` arrays; a 3-D `labels`
+  is what makes it a volume group). `_labels` (`int32`), every `_tophat` (in the dtype the tophat-dtype policy chooses),
+  `_smfish` and the seeded intermediates when a segmenter supplies them (a volume group's returns the labels alone, so there are
+  none) are written by `pipeline.io._safe_imwrite_stack`: `pipeline.zstack.write_stack` (`photometric="minisblack"`, so a stack
+  of 3 or 4 planes is never one RGB page) under the same atomic temp-fsync-rename retry loop as `_safe_imwrite`
+  (`pipeline.io._atomic_write`, the one loop). Each stack holds only the **measured** planes and says which they are:
+  `plane_indices` is the acquisition index of every page (`load_volume`'s `Z_INDICES`, the considered planes with the member's own
+  record applied; `read_plane_indices` reads it back), and `z_step_um` in its metadata is the **effective** spacing between those
+  planes (`VolumeScale.z_um`, the stored step times the stride), not the acquisition record's stored-plane spacing. The overlay
+  stays one PNG (`pipeline.io.save_volume_overlay`): the maximum projection of the raw nuclear stack, with the union of each cell's
+  footprint boundary (`pipeline.zstack_cells.cell_footprints`, found per cell on a crop padded by one pixel) in red, so two cells
+  whose footprints overlap both keep their outline. The `z` block's `outputs` is `"stacks"` (`zstack_record.OUTPUTS_STACKS`); a
+  record that says `"none"` (`OUTPUTS_NONE`, from before the images were written) is still read as finished-without-an-archive
+  by every reader of `zstack_record.outputs_none` (the completeness record, Validate, the fetch check). The run-side seam for
+  such a run (`writes_no_archive`, the skip's `no_archive`, the worker's `no image archive written` line) is gone. The
+  auto-threshold pass is still skipped for a volume run (`run_auto_threshold_pass(volume=True)`, with a sentence), because both of
+  its estimates read plane 0 of each archived `_labels` / `_tophat`. `review.data.effective_mask.read_label_frame(archive,
+  member, *, plane=None)` reads through `open_stack`: with no plane a one-page member is returned as before and a stack raises
+  `<member> is a stack of N planes; this view reads one plane.`; with a plane (a **stored** page number) it maps through the
+  member's plane indices and returns that page, or raises naming the planes the member holds. Tracking passes no plane, so a
+  volume dataset's tracking is still refused until the tracking rows lift it. `track_tables.label_frames` lists a stacked
+  member from the zip directory without opening it. Nothing in `services/` decodes a `_labels` member (the fetch and zipper move
+  bytes); the remote readers that list `<well>_out.zip` and the in-stream fetcher require an archive, which a volume run now writes.
 - **Workers are sized by memory** (`pipeline.parallelism.volume_worker_cap`): the bytes of one group's input stacks (read from
   the first well's headers by `group_bytes`) times `VOLUME_PEAK_FACTOR`, measured, against `MEMORY_SHARE` of the memory
   available. A reduction is logged as `Wells in parallel reduced from 8 to 3 to fit memory.`, and memory that cannot be read

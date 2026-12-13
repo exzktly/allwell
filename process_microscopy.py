@@ -615,8 +615,7 @@ from pipeline.classical_segment import segment_classical
 from pipeline.region_areas import compute_region_areas
 from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
 from pipeline.zstack_volume import (
-    IMAGES_NOT_WRITTEN, NO_ARCHIVE_WRITTEN, VolumeSteps, block_arguments, fit_volume_workers, process_volume_group,
-    resolve_volume_plan, writes_no_archive)
+    VolumeSteps, block_arguments, fit_volume_workers, process_volume_group, resolve_volume_plan)
 from pipeline.smfish_filter import apply_smfish_log
 from pipeline.output_images import write_processed_images as _write_processed_images
 from pipeline.zstack_load import GroupLoader as _GroupLoader
@@ -1951,12 +1950,9 @@ def process_well_zip_task(
                     output_dir, well_label, groups_in_input, csv_path, failed,
                     aborted_reason=aborted_reason,
                     not_attempted=not_attempted, **done_kw)
-                if writes_no_archive(shared_kwargs_template):
-                    log.info(NO_ARCHIVE_WRITTEN, well_label, IMAGES_NOT_WRITTEN)
-                else:
-                    n_compressed = merge_images_into_zip(out_zip, tmp_images)
-                    log.info("Well %s: merged %d new image(s) -> %s",
-                             well_label, n_compressed, out_zip.name)
+                n_compressed = merge_images_into_zip(out_zip, tmp_images)
+                log.info("Well %s: merged %d new image(s) -> %s",
+                         well_label, n_compressed, out_zip.name)
             else:
                 if records:
                     write_well_csv(records, csv_path)
@@ -1968,11 +1964,8 @@ def process_well_zip_task(
                     aborted_reason=aborted_reason,
                     not_attempted=not_attempted, **done_kw)
 
-                if writes_no_archive(shared_kwargs_template):
-                    log.info(NO_ARCHIVE_WRITTEN, well_label, IMAGES_NOT_WRITTEN)
-                else:
-                    n_compressed = compress_images_to_zip(tmp_images, out_zip)
-                    log.info("Well %s: %d image(s) -> %s", well_label, n_compressed, out_zip.name)
+                n_compressed = compress_images_to_zip(tmp_images, out_zip)
+                log.info("Well %s: %d image(s) -> %s", well_label, n_compressed, out_zip.name)
 
             # Tracked before the seal (a suspend can cut it off); a well with no cell has nothing to link.
             if records:
@@ -2253,7 +2246,7 @@ def process_well_zips(
         # the well had finished: a changed segmenter kept the old numbers, a well wound down part way kept its partial
         # ones (`well_skip.finished_output`); a nanowell well read against another reference, its stale confluence.
         output_exists=lambda well: (finished_output(output_dir, well, csv_prefix, settings_key, records=prior_records,
-                                                    page0=page0, no_archive=writes_no_archive(shared_kwargs_template))
+                                                    page0=page0)
                                     and confluence_reference_current(output_dir, well, shared_kwargs_template)),
         submit_task=_submit,
     )
@@ -2814,7 +2807,7 @@ def main() -> None:
     # into ``cell_gating.thresh_frac_on``. See ``run_auto_threshold_pass`` for
     # the three modes. Stays inside the pipeline's own dependency set, so a run
     # produces thresholds even where ``review`` is not installed.
-    run_auto_threshold_pass(args, output_dir, fluor_tokens_for_quant, log, no_archive=writes_no_archive(shared_kwargs))
+    run_auto_threshold_pass(args, output_dir, fluor_tokens_for_quant, log, volume=volume_plan is not None)
 
     # Completeness: read back what the run wrote and record whether it covers
     # its input, as the ``run_check`` block in the sidecar. Runs after

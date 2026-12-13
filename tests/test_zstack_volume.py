@@ -25,7 +25,7 @@ from pipeline.cli_args import build_parser, z_options_from_args
 from pipeline.parallelism import volume_worker_cap
 from pipeline.zstack import ZSpec
 from pipeline.zstack_volume import (
-    BUILT_3D, IMAGES_NOT_WRITTEN, VOLUME_PEAK_FACTOR, VolumeScale, load_volume, plan_volume, resolve_volume_plan)
+    BUILT_3D, VOLUME_PEAK_FACTOR, VolumeScale, load_volume, plan_volume, resolve_volume_plan)
 from tests._pipeline_plate import run_main
 from util.acquisition_record import new_record, new_timepoint, write_record
 from util.settings_digest import settings_digest
@@ -297,10 +297,10 @@ def test_an_entered_z_step_wins_over_the_record_and_is_logged(tmp_path, monkeypa
         assert run_main(monkeypatch, plate, extra=(*_RUN, "--z_step_um", "0.5")) == 0
     sentences = [r.getMessage() for r in caplog.records]
     assert "Z step 0.5 µm entered; the acquisition record says 0.4 µm." in sentences
-    assert sentences.count(IMAGES_NOT_WRITTEN) == 1
+    assert not [m for m in sentences if "images are not written" in m], "a volume run writes its images now"
     z = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]
     assert (z["z_step_um"], z["pixel_size_um"], z["volume_method"], z["smfish_filter_z"], z["outputs"]) == (
-        0.5, 0.65, "linked", "per_plane", "none")
+        0.5, 0.65, "linked", "per_plane", "stacks")
 
 
 def test_the_record_scale_is_what_the_run_uses_when_nothing_is_entered_and_nothing_is_said(tmp_path, monkeypatch, caplog):
@@ -375,19 +375,20 @@ def _run_check(plate: Path) -> dict:
     return json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["run_check"]
 
 
-def test_a_volume_run_with_no_archive_reads_as_complete_not_as_a_loss(tmp_path, monkeypatch, caplog):
+def test_a_volume_run_writes_an_archive_and_its_well_reads_as_complete(tmp_path, monkeypatch, caplog):
     plate = _plate(tmp_path, _record(planes=5))
     with caplog.at_level(logging.INFO):
         assert _run_real(monkeypatch, plate) == 0
-    assert not list((plate / "out").glob("*_out.zip")), "the premise: a volume run writes no archive, and no stand-in adds one"
+    assert [p.name for p in (plate / "out").glob("*_out.zip")] == ["C01_out.zip"], "a volume run writes the well's archive"
     check = _run_check(plate)
-    assert check["wells"]["C01"]["health"] == "complete", "no archive is not 'csv_only' when the run writes none"
+    assert check["wells"]["C01"]["health"] == "complete"
+    assert check["wells"]["C01"].get("archive_expected", True) is True
     assert (check["totals"]["wells"], check["totals"]["complete"]) == (1, 1)
     messages = [r.getMessage() for r in caplog.records]
-    assert "Well C01: no image archive written (Whole-volume images are not written yet.)" in messages
-    for false in ("0 image(s)", "No image files found", "could not be estimated", "No wells"):
+    for false in ("0 image(s)", "No image files found", "could not be estimated", "No wells", "no image archive written"):
         assert not [m for m in messages if false in m], f"a correct run said {false!r}"
-    assert "Auto-threshold skipped: this run writes no image archive to estimate from." in messages
+    assert "Auto-threshold skipped: a whole-volume run's images are stacks, which the estimate does not read." in messages
+    assert json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]["outputs"] == "stacks"
 
 
 def test_a_second_identical_volume_run_skips_every_well(tmp_path, monkeypatch, caplog):
@@ -417,7 +418,7 @@ def test_the_sidecar_records_the_resolved_scale_in_the_execution_options(tmp_pat
     assert (options["z_volume_method"], options["z_step_um"], options["pixel_size_um"]) == ("linked", 0.4, 0.65)
 
 
-def test_validate_reads_a_volume_well_with_no_archive_as_complete(tmp_path, monkeypatch):
+def test_validate_reads_a_volume_well_with_its_archive_as_complete(tmp_path, monkeypatch):
     from datasets.validate import validate_compute as vc
 
     plate = _plate(tmp_path, _record(planes=5))
@@ -428,7 +429,7 @@ def test_validate_reads_a_volume_well_with_no_archive_as_complete(tmp_path, monk
     cands, _prefixes, _findings = vc._classify_csvs(paths)
     reports, _findings, _members = vc._scan_wells(
         paths, schema_fields=list(schema.fields), sep=schema.sep, fov_field_present=schema.has_fov, csv_candidates=cands)
-    assert [(r.well, r.has_out_zip, vc.well_health(r)) for r in reports] == [("C01", False, "complete")]
+    assert [(r.well, r.has_out_zip, vc.well_health(r)) for r in reports] == [("C01", True, "complete")]
 
 
 def _sidecar(folder: Path, outputs) -> None:

@@ -150,16 +150,13 @@ def incremental_for_well(incremental: bool, well_label: str, forced) -> bool:
     return incremental and _canonical_well_label(well_label) not in (forced or frozenset())
 
 
-def output_exists_for_well(output_dir: Path, well_label: str, csv_prefix: str, *, no_archive: bool = False) -> bool:
+def output_exists_for_well(output_dir: Path, well_label: str, csv_prefix: str) -> bool:
     """
     Return True if processable output already exists for *well_label*.
 
     Both outputs must be present and non-empty to count as complete:
       • <output_dir>/<well>_out.zip       – compressed QC images
       • <output_dir>/<csv_prefix>_<well>.csv – per-well measurements
-
-    *no_archive* is for a run that writes no image archive at all (a whole-volume run: ``zstack_volume.writes_no_archive``);
-    its well is the CSV alone.
 
     Existence only: a well whose CSV + out.zip exist passes here even if some of
     its FOV-groups failed or it was wound down part way (the outputs cover only
@@ -168,13 +165,13 @@ def output_exists_for_well(output_dir: Path, well_label: str, csv_prefix: str, *
     """
     out_zip  = out_zip_path(output_dir, well_label)
     csv_path = existing_csv_for_well(output_dir, well_label, csv_prefix)
-    zip_ok = no_archive or (out_zip.exists() and out_zip.stat().st_size > 0)
+    zip_ok = out_zip.exists() and out_zip.stat().st_size > 0
     csv_ok = csv_path.exists() and csv_path.stat().st_size > 0
     return zip_ok and csv_ok
 
 
 def finished_output(output_dir: Path, well_label: str, csv_prefix: str, settings_key: str, *,
-                    folder: bool = False, records: dict | None = None, page0=None, no_archive: bool = False) -> bool:
+                    folder: bool = False, records: dict | None = None, page0=None) -> bool:
     """The pipeline's own "skip this well": its output is here, made under these settings, and finished.
 
     Output and settings are :func:`output_exists_for_well` (or its folder-mode twin) and
@@ -192,14 +189,13 @@ def finished_output(output_dir: Path, well_label: str, csv_prefix: str, settings
     place the page-0 key is accepted: the incremental path and the field checkpoints never see it, so a well is kept
     whole or measured whole.
 
-    *no_archive* is :func:`output_exists_for_well`'s: the run writes no image archive, so none is asked for.
     """
     from pipeline.run_report import finished_on_this_host, seal_build, this_build
     from pipeline.settings_record import recorded_well_settings, well_settings_allow_reuse
     from util.settings_digest import settings_match
 
     exists = (output_exists_for_well_folder(output_dir, well_label, csv_prefix, compressed_output=True) if folder
-              else output_exists_for_well(output_dir, well_label, csv_prefix, no_archive=no_archive))
+              else output_exists_for_well(output_dir, well_label, csv_prefix))
     if not exists:
         return False
     made_now = well_settings_allow_reuse(output_dir, well_label, settings_key)

@@ -23,7 +23,6 @@ one-to-one within a well.
 
 from __future__ import annotations
 
-import io
 import logging
 import threading
 import zipfile
@@ -137,12 +136,37 @@ def frame_index(archive: Path, *, schema: object, sep: object) -> dict[tuple[str
     return found
 
 
-def read_label_frame(archive: Path, member: str) -> np.ndarray:
-    """One label image of the archive as a 2-D integer array. Raises ``ValueError`` for a member that is not 2-D."""
-    import tifffile
+def read_label_frame(archive: Path, member: str, *, plane: int | None = None) -> np.ndarray:
+    """One label image of the archive as a 2-D integer array.
+
+    A member of one page (a 2-D run's mask) is returned as it is when *plane* is ``None``. A member of several pages (a
+    whole-volume run's ``_labels``, a stack of its measured planes) raises ``ValueError`` saying it is a stack and how deep:
+    this view reads one plane, and a caller that does not know about planes (tracking) must not be handed one by accident.
+
+    *plane* is a **stored page** index, the number a plane has on the input's own axis; the member's recorded plane
+    indices (``pipeline.zstack.read_plane_indices``) say which of its pages that is. A plane the member does not hold (a
+    ``--z_range_index`` or ``--z_step_every`` run did not measure it) raises ``ValueError`` naming the planes it holds.
+    A member with no record holds its pages as planes ``0 .. n-1``.
+    """
+    from pipeline.zstack import open_stack
 
     with zipfile.ZipFile(archive) as zf:
-        pixels = tifffile.imread(io.BytesIO(zf.read(member)))
+        data = zf.read(member)
+    with open_stack(data) as st:
+        if plane is None:
+            if st.depth != 1:
+                raise ValueError(f"{member} is a stack of {st.depth} planes; this view reads one plane.")
+            return _one_plane(st, 0, member)
+        held = st.plane_indices
+        held = list(range(st.depth)) if held is None else held
+        if plane not in held:
+            raise ValueError(f"{member} holds the plane(s) {held}; plane {plane} was not measured.")
+        return _one_plane(st, held.index(plane), member)
+
+
+def _one_plane(stack, page: int, member: str) -> np.ndarray:
+    """Page *page* of the opened *stack*, which must be a grey 2-D image: a colour page is no label image."""
+    pixels = stack.plane(page)
     if pixels.ndim != 2:
         raise ValueError(f"{member} is not a 2-D image")
     return pixels

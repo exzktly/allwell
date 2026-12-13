@@ -130,12 +130,12 @@ def _referenced_channels(args) -> list[str]:
 
 
 def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list[str],
-                            log: logging.Logger, *, no_archive: bool = False) -> dict[str, float]:
+                            log: logging.Logger, *, volume: bool = False) -> dict[str, float]:
     """Write the post-run per-channel ThreshFracOn defaults. Three modes:
 
     * ``--no_auto_threshold`` — skip entirely.
-    * *no_archive* (a whole-volume run, which writes no ``<well>_out.zip``) — skip entirely, and say why: both estimates
-      read the archives, so the pass would find nothing and report the run as one that could not be estimated.
+    * *volume* (a whole-volume run, whose ``_labels`` and ``_tophat`` are stacks) — skip entirely, and say why: both estimates
+      read one plane of each archived image, so the pass would sample plane 0 of every stack and call it the estimate.
     * no control wells — Otsu on a pooled cell-mean / background-pixel
       distribution (:func:`pipeline.auto_threshold.estimate_thresholds_from_outputs`).
     * both control wells — the threshold maximising the relative fraction-on gap
@@ -153,8 +153,8 @@ def run_auto_threshold_pass(args, output_dir: Path, fluor_tokens_for_quant: list
     if getattr(args, "no_auto_threshold", False):
         log.info("Auto-threshold skipped (--no_auto_threshold).")
         return {}
-    if no_archive:
-        log.info("Auto-threshold skipped: this run writes no image archive to estimate from.")
+    if volume:
+        log.info("Auto-threshold skipped: a whole-volume run's images are stacks, which the estimate does not read.")
         return {}
     try:
         seg_tokens = _segmentation_tokens(args)

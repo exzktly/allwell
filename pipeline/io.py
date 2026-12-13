@@ -825,6 +825,36 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
     original extension is preserved so the codec auto-detects the
     format from the path.
     """
+    suffix = Path(out_path).suffix.lower()
+
+    def _write(tmp: Path) -> None:
+        if suffix == ".png":
+            iio.imwrite(str(tmp), data)
+        else:
+            imwrite(str(tmp), data)
+
+    _atomic_write(out_path, int(getattr(data, "nbytes", 0) or 0), _write)
+
+
+def _safe_imwrite_stack(out_path: Path | str, stack: np.ndarray, *, z_step_um: float | None,
+                        plane_indices=None) -> None:
+    """:func:`_safe_imwrite` for a ``ZYX`` stack: the same atomic write and retries
+    (:func:`_atomic_write`), the bytes made by :func:`pipeline.zstack.write_stack`, so the file is minisblack pages with
+    the plane indices and the spacing in its metadata and never the RGB page tifffile guesses for a 3- or 4-plane stack.
+
+    *z_step_um* is the **effective** spacing between the planes the stack holds (the stack holds only the measured
+    planes, so a stride widens it); it is not the acquisition record's stored-plane spacing."""
+    from pipeline.zstack import write_stack
+
+    arr = np.asarray(stack)
+    _atomic_write(out_path, int(arr.nbytes),
+                  lambda tmp: write_stack(tmp, arr, z_step_um=z_step_um, plane_indices=plane_indices))
+
+
+def _atomic_write(out_path: Path | str, need: int, write: Callable[[Path], None]) -> None:
+    """The write loop of :func:`_safe_imwrite`: *write* puts the bytes at the temp path it is handed, *need* is the bytes
+    the file will hold (for the full-volume check). Everything the docstring of ``_safe_imwrite`` says of retries, the
+    temp name and clean-up is this function's."""
     out_path = Path(out_path)
     # `__aw_tmp_` prefix is unique enough that the scratch-file
     # exclusion can match on it without false positives from user
@@ -833,8 +863,6 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
     tmp = out_path.with_name(
         f"__aw_tmp_{out_path.stem}.pid{os.getpid()}{out_path.suffix}"
     )
-    suffix = out_path.suffix.lower()
-    need = int(getattr(data, "nbytes", 0) or 0)
 
     def _cleanup_tmp() -> None:
         try:
@@ -845,10 +873,7 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
 
     for attempt in range(_WRITE_MAX_ATTEMPTS):
         try:
-            if suffix == ".png":
-                iio.imwrite(str(tmp), data)
-            else:
-                imwrite(str(tmp), data)
+            write(tmp)
             _fsync_path(tmp)
             os.replace(str(tmp), str(out_path))
             return
@@ -1693,4 +1718,33 @@ def save_overlay(nir_raw: np.ndarray, labels: np.ndarray, out_path: Path) -> Non
     rgb[boundaries, 0] = 255
     rgb[boundaries, 1] = 0
     rgb[boundaries, 2] = 0
+    _safe_imwrite(out_path, rgb)
+
+
+def save_volume_overlay(nir_raw_stack: np.ndarray, labels: np.ndarray, out_path: Path) -> None:
+    """Save the overlay of a whole-volume field as the one 8-bit RGB PNG a 2-D run writes.
+
+    The grey image is the maximum projection of the raw nuclear stack (*nir_raw_stack*, ``ZYX``). The red outlines are the
+    union, over every cell of *labels* (``ZYX``), of the boundary of that cell's **footprint** (the XY pixels any of its
+    planes covers, :func:`pipeline.zstack_cells.cell_footprints`), so two cells stacked one above the other in Z, whose
+    footprints overlap, are both outlined: a boundary drawn from the maximum-projected labels would keep only the cell
+    that wins each pixel and lose the other's outline. Each boundary is found on the cell's own crop, padded by one pixel
+    because ``mode="outer"`` draws outside the footprint, and OR-ed into the frame.
+    """
+    from pipeline.zstack_cells import cell_footprints
+
+    projection = np.asarray(nir_raw_stack).max(axis=0)
+    mn, mx = projection.min(), projection.max()
+    grey = ((projection - mn) / (mx - mn) * 255).astype(np.uint8) if mx > mn else np.zeros_like(projection, dtype=np.uint8)
+    rgb = np.stack([grey, grey, grey], axis=-1)
+    height, width = grey.shape
+    outline = np.zeros(grey.shape, dtype=bool)
+    for ys, xs, footprint in cell_footprints(np.asarray(labels)).values():
+        y0, y1, x0, x1 = max(ys.start - 1, 0), min(ys.stop + 1, height), max(xs.start - 1, 0), min(xs.stop + 1, width)
+        padded = np.zeros((y1 - y0, x1 - x0), dtype=bool)
+        padded[ys.start - y0:ys.stop - y0, xs.start - x0:xs.stop - x0] = footprint
+        outline[y0:y1, x0:x1] |= find_boundaries(padded, mode="outer")
+    rgb[outline, 0] = 255
+    rgb[outline, 1] = 0
+    rgb[outline, 2] = 0
     _safe_imwrite(out_path, rgb)

@@ -258,7 +258,7 @@ def test_fetch_skips_a_well_this_run_did_not_produce(tmp_path):
     run = types.SimpleNamespace(
         expected_wells=set(),               # no "done" marker for C08
         fetched_wells=set(),
-        local_output_dir=out,
+        local_output_dir=out, csv_prefix="measurements",
         output_filter=OutputFilter.FULL,
         # Nothing was asked to be reprocessed — a forced well is never skipped.
         force=False, force_wells=frozenset(), skipped_wells={},
@@ -287,7 +287,7 @@ def test_fetch_does_not_skip_an_incomplete_local_well(tmp_path):
 
     run = types.SimpleNamespace(
         expected_wells=set(), fetched_wells=set(),
-        local_output_dir=out, output_filter=OutputFilter.FULL,
+        local_output_dir=out, output_filter=OutputFilter.FULL, csv_prefix="measurements",
         force=False, force_wells=frozenset(), skipped_wells={})
     fetcher = object.__new__(Fetcher)
     fetcher.run = run

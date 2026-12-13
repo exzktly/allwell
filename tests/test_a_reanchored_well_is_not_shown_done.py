@@ -140,7 +140,7 @@ def test_verification_says_a_short_second_pull_and_keeps_the_remote(tmp_path):
             '{"well": "%s", "timepoints": {"T03": {"origin_method": "plate_rigid"}}}' % well)
     lines: list[str] = []
     verifier = SimpleNamespace(
-        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True,
+        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True, csv_prefix="measurements",
                              nanowell_released=set(), fetched_wells={"A01", "B02"},
                              registration_dir="", registration_named=""),
         host=SimpleNamespace(ssh_alias="gpu"),

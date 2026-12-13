@@ -32,7 +32,7 @@ def test_the_second_well_downloads_while_the_first_is_still_merging(tmp_path, mo
     out.mkdir()
     run = _RemoteRun(run_id="r", cache_key="k", remote_input_dir="/r/in", remote_output_dir="/r/out",
                      remote_pidfile="/r/pid", local_output_dir=out, local_input_mode=LocalInputMode.ZIP,
-                     incremental=True)
+                     incremental=True, csv_prefix="plate")
     events: list[str] = []
     release_merge = threading.Event()
     second_download = threading.Event()

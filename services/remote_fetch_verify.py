@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from util.csv_gz import glob_csvs as _glob_csvs
+from services.remote_csv import local_csvs_of_well
 
 
 def snapshot_local_artifacts(local_output_dir: Path) -> dict:
@@ -80,7 +80,7 @@ def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
     from services.remote_run_state import OutputFilter
 
     out_dir = Path(run.local_output_dir)
-    csvs = _glob_csvs(out_dir, f"*_{well}")
+    csvs = local_csvs_of_well(out_dir, well, run.csv_prefix)
     if not csvs:
         return [f"missing CSV for {well}"]
     if any(p.stat().st_size == 0 for p in csvs):

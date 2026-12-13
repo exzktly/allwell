@@ -192,6 +192,9 @@ class _RemoteRun:
     #: ``--track`` was on the run's arguments: each well also has tracking files under ``tracks/``, fetched with the
     #: well and deleted with it in a batched run (``remote_fetch_tracks``).
     tracked: bool = False
+    #: The run's ``--csv_prefix``: its per-cell CSVs are ``<csv_prefix>_<well>.csv[.gz]`` and no other file is its CSV
+    #: (``remote_finished_wells.well_of_csv``).
+    csv_prefix: str = "measurements"
     #: Wells whose tracking files did not all arrive (the listing failed, or a pull did not land). Their tracking
     #: files stay out of the batched per-well delete and verification fails for them until the end-of-run retry
     #: fetches them (``remote_fetch_tracks``).

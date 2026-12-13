@@ -8,13 +8,15 @@ reader prefers ``x.csv`` over ``x.csv.gz``.
 
 from __future__ import annotations
 
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
 from util.aw_safe import swallow
-from util.csv_gz import gz_path, is_gz_csv_name, plain_path
+from util.csv_gz import glob_csvs, gz_path, is_gz_csv_name, plain_path
 from util.bounded_run import run_bounded
+from services.remote_delete import refusal
 from services.remote_transport import _remote_quote, guard_script
 
 
@@ -80,8 +82,63 @@ def remote_csv_globs(remote_output_dir: str, well: str) -> str:
     return f"{remote_output_dir}/*_{well}.csv {remote_output_dir}/*_{well}.csv.gz"
 
 
+def run_csv_name(csv_prefix: str, well: str) -> str:
+    """The remote file name of the run's CSV for *well*: ``<csv_prefix>_<well>.csv`` (add ``.gz`` for the compressed
+    twin). A prefix the delete guard would refuse as a file name (a space, a quote: ``remote_delete.refusal``) would
+    make the whole delete list refuse, so it is spelled ``*`` instead, the pattern every remote path here used before
+    the prefix was named; the run directory holds only this run's CSVs, so the pattern reaches no other run's."""
+    ok = not refusal("/r", f"/r/{csv_prefix}_{well}.csv.gz") and "*" not in csv_prefix
+    return f"{csv_prefix if ok else '*'}_{well}.csv"
+
+
+def csvs_of_well(files: list[str] | None, well: str, csv_prefix: str) -> list[str] | None:
+    """*files* (a listing of ``remote_csv_globs``, which matches any prefix) kept to the ones that are the run's CSV
+    for *well* — ``<csv_prefix>_<well>.csv[.gz]`` (``remote_finished_wells.well_of_csv``). ``None`` stays ``None``:
+    a listing that failed is unknown, not empty."""
+    from services.remote_finished_wells import well_of_csv
+    from util.well_token import canonical_well_label
+
+    if files is None:
+        return None
+    want = canonical_well_label(well) or well
+    return [f for f in files if well_of_csv(f.rsplit("/", 1)[-1], csv_prefix) == want]
+
+
+def local_csvs_of_well(directory: Path | str, well: str, csv_prefix: str) -> list[Path]:
+    """The logical CSVs in *directory* that are the run's for *well* — ``<csv_prefix>_<well>.csv[.gz]``, each once, as
+    the path that holds it (plain preferred, ``util.csv_gz.glob_csvs``). The local twin of ``csvs_of_well``, on the
+    same definition (``remote_finished_wells.well_of_csv``): ``other_A01.csv`` is not ``measurements``'s A01."""
+    from services.remote_finished_wells import well_of_csv
+    from util.well_token import canonical_well_label
+
+    want = canonical_well_label(well) or well
+    return [p for p in glob_csvs(directory, "*") if well_of_csv(p.name, csv_prefix) == want]
+
+
+_CSV_FILE_OR_PARTIAL = re.compile(r"\.?(.*?\.csv(?:\.gz)?)(?:\..*)?$", re.IGNORECASE)
+
+
+def csv_bytes_landed(directory: Path | str, well: str, csv_prefix: str) -> int:
+    """Bytes on disk of the run's CSV files for *well* in *directory*, rsync's partials included (a dot-file named
+    ``.<csv>.<random>``, or ``<csv>.part``): the same accounting the zip half of a fetch uses, over several files."""
+    from services.remote_finished_wells import well_of_csv
+    from util.well_token import canonical_well_label
+
+    want = canonical_well_label(well) or well
+    total = 0
+    try:
+        for p in Path(directory).iterdir():
+            m = _CSV_FILE_OR_PARTIAL.match(p.name)
+            if m and well_of_csv(m.group(1), csv_prefix) == want:
+                with swallow("size a landing CSV"):
+                    total += p.stat().st_size
+    except OSError:
+        return 0
+    return total
+
+
 def list_remote_csvs(host, remote_output_dir: str, well: str,
-                     log: Callable[[str], None], *, compress: bool) -> list[str] | None:
+                     log: Callable[[str], None], *, compress: bool, csv_prefix: str = "measurements") -> list[str] | None:
     """The end-of-run retry's listing of a well's remote CSVs, compressing the
     plain ones first when *compress* (the well was never transferred). ``None``
     when the listing itself failed — an ssh that exited non-zero or timed out —
@@ -93,4 +150,4 @@ def list_remote_csvs(host, remote_output_dir: str, well: str,
     _alias, files, _bytes = list_remote_glob(
         host, f"{host.ssh_alias}:{remote_csv_globs(remote_output_dir, well)}", timeout=30,
         on_failure=lambda why: log(f"[remote] retry: listing {well} failed: {why}\n"))
-    return files
+    return csvs_of_well(files, well, csv_prefix)

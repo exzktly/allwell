@@ -107,12 +107,15 @@ def test_shape_columns_are_measured_on_the_footprint():
 
 
 def test_overlapping_footprints_are_measured_separately():
-    disc = _disc(30, 30, 6)
-    rows = _measure(_labels(4, {1: (disc, (0, 1)), 2: (disc, (2, 3))}), shape_features=["area"])
-    assert sorted(rows) == [1, 2], "a projected label image would keep one of the two"
-    for nid in (1, 2):
-        assert rows[nid]["shape_area"] == int(disc.sum()) == rows[nid]["area_px"]
-        assert rows[nid]["volume_vox"] == 2 * int(disc.sum())
+    # Two cells whose footprints overlap in the projection but sit on different planes, and whose discs differ in position so a
+    # projected label image (where the later cell overwrites the overlap) gives each a different area from its own.
+    d1, d2 = _disc(30, 30, 6), _disc(30, 36, 6)
+    assert (d1 & d2).any(), "the footprints must overlap for a projection to tell them apart"
+    rows = _measure(_labels(4, {1: (d1, (0, 1)), 2: (d2, (2, 3))}), shape_features=["area"])
+    assert sorted(rows) == [1, 2]
+    assert [rows[i]["shape_area"] for i in (1, 2)] == [int(d1.sum()), int(d2.sum())]
+    assert [rows[i]["area_px"] for i in (1, 2)] == [int(d1.sum()), int(d2.sum())]
+    assert [rows[i]["volume_vox"] for i in (1, 2)] == [2 * int(d1.sum()), 2 * int(d2.sum())]
 
 
 # ── border rules ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -193,6 +196,18 @@ def test_focus_of_a_cell_with_no_voxel_on_its_centre_plane_is_none():
     labels = _labels(3, {1: (mask, (0, 2))})      # mean Z is 1.0 and the cell is not on plane 1
     row = _measure(labels, focus=True, nir=np.stack([sharp, sharp, sharp]))[1]
     assert row["qc_edge_focus"] is None
+
+
+def test_focus_is_read_on_the_centre_plane_when_the_mean_z_is_a_half():
+    # Mean Z 0.5 and 2.5: Python's round() would send them to the even planes 0 and 2, half up sends them to 1 and 3. The sharp
+    # plane is the half-up one in each cell.
+    mask, sharp, soft = _blurred_scene()
+    want, wrong = edge_focus(sharp, mask), edge_focus(soft, mask)
+    assert want is not None and wrong != want
+    for planes, sharp_plane in (((0, 1), 1), ((2, 3), 3)):
+        nir = np.stack([sharp if k == sharp_plane else soft for k in range(5)])
+        row = _measure(_labels(5, {1: (mask, planes)}), focus=True, nir=nir)[1]
+        assert row["qc_edge_focus"] == want, planes
 
 
 # ── the geometry helpers and the catalogue ───────────────────────────────────────────────────────────────────────────

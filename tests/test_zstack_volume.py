@@ -81,6 +81,14 @@ def test_the_effective_step_is_none_when_the_kept_planes_are_not_evenly_spaced()
     assert plan.scale.z_um is None
 
 
+def test_an_unevenly_cut_stack_has_no_z_step_for_the_centroid():
+    # Pages 0, 1, 2 hold acquisition planes 0, 1, 4: page x 0.5 would put the last at 1.0 um when it is at 2.0 um.
+    plan = plan_volume(_args(z_step_um=0.5), _record(step=None, kept=[0, 1, 4], planes=5), depth=3)
+    assert (plan.scale.z_um, plan.z_step_um) == (None, None)
+    even = plan_volume(_args(z_step_um=0.5), _record(step=None, kept=[0, 2, 4], planes=5), depth=3)
+    assert (even.scale.z_um, even.z_step_um) == (1.0, 0.5)
+
+
 def test_the_scale_carries_the_pixel_size_and_the_anisotropy():
     scale = plan_volume(_args(z_step_every=2), _record(step=0.5, pixel=0.25), depth=11).scale
     assert scale == VolumeScale(z_um=1.0, y_um=0.25, x_um=0.25) and scale.anisotropy == 4.0
@@ -241,6 +249,20 @@ def test_volume_group_runs_load_correct_segment_link_quantify_through_process_im
     assert rows["gfp_min_intensity"].tolist() == [1000.0, 2000.0]
     assert rows["gfp_mean_intensity"].tolist() == [want["B"] / (int(b[0].sum()) * 5), want["A"] / (int(a[0].sum()) * 3)]
     assert rows["dapi_total_intensity"].tolist() == [500.0 * int(b[0].sum()) * 5, 500.0 * int(a[0].sum()) * 3]
+
+
+def test_the_z_step_and_pixel_size_reach_the_volume_and_the_z_centroid_through_main(tmp_path, monkeypatch):
+    """Every second page of a 5-page stack is measured (pages 0, 2, 4), the stored step is 0.5 um and the pixel 0.65 um: the
+    volume is read at the effective 1.0 um, and the Z centroid on the stored axis at 0.5 um (cell B is centred on page 2, so
+    1.0 um; read at the effective step it would be 2.0 um)."""
+    plate = _plate(tmp_path)
+    flags = (*_RUN, "--z_step_every", "2", "--z_step_um", "0.5", "--pixel_size_um", "0.65")
+    assert run_main(monkeypatch, plate, extra=flags) == 0
+    rows = _measurements(plate)
+    a, b = CELLS["A"][0], CELLS["B"][0]      # B is object 1 (met on plane 0); A shows on page 2 only, B on pages 0, 2 and 4
+    assert rows["nucleus_id"].tolist() == [1, 2]
+    assert rows["volume_um3"].tolist() == pytest.approx([3 * int(b.sum()) * 0.65 * 0.65 * 1.0, int(a.sum()) * 0.65 * 0.65 * 1.0])
+    assert rows["centroid_z_um"].tolist() == [1.0, 1.0]
 
 
 def test_volume_rows_carry_every_always_on_column(tmp_path, monkeypatch):

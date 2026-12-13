@@ -159,7 +159,7 @@ def seg(qtbot, tmp_path, monkeypatch):
     # The mini dataset has tables and no images: the field's pixels are handed to the real refresh here.
     arrays = {"F": np.full((48, 48), 100.0, np.float32), "M": _band_mask()}
     monkeypatch.setattr(rr, "review_resolve_image_refs", lambda _ctx, fov_raw, tp_raw: ("F", "M"))
-    monkeypatch.setattr(ctx.state.images, "array", lambda ref, greyscale=True: arrays[ref])
+    monkeypatch.setattr(ctx.state.images, "array", lambda ref, greyscale=True, z=None: arrays[ref])
     return ctx
 
 

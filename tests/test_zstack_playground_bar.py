@@ -286,13 +286,15 @@ def _write_cut_record(root, kept, total):
                             "stage_xy_um": None, "source_file": "a.czi"})
     (root / "in").mkdir(exist_ok=True)
     write_record(root, record)
+    return record
 
 
 def _with_dataset_and_bar(ctx, tmp_path, monkeypatch, qapp, z, field_plane=None):
     from PySide6.QtWidgets import QLabel
 
-    _write_cut_record(tmp_path, kept=range(2, 7), total=11)         # the file's five pages are source planes 3 to 7 of 11
+    record = _write_cut_record(tmp_path, kept=range(2, 7), total=11)  # the file's five pages are source planes 3 to 7 of 11
     _dataset(ctx, tmp_path, monkeypatch, z=z)
+    ctx.state.dataset.acquisition_record = record                    # the loaded copy begin_load keeps, which Review reads
     if field_plane is not None:
         info = ctx.state.dataset.pipeline_info
         info["field_quality"] = {"wells": {"A01": {"fields": [

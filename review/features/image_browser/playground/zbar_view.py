@@ -274,9 +274,12 @@ def _sync_measured_entry(bar, phone_item, *, loose: bool) -> None:
     combos = [bar.show_combo]
     if phone_item is not None and shiboken6.isValid(phone_item):
         combos += phone_item.findChildren(QComboBox)
+    # Greyed through the combo's own item data (the flags a QStandardItemModel keeps at ``UserRole - 1``), never through a
+    # ``model().item()`` wrapper (``ui/controls/build.py``'s choice adapter says why).
+    on = int((Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled).value)
+    off = int(Qt.ItemFlag.ItemIsSelectable.value)
     for combo in combos:
-        item = combo.model().item(0)
-        if item is None:
+        if combo.count() == 0:
             continue
-        item.setEnabled(not loose)
+        combo.setItemData(0, off if loose else on, Qt.UserRole - 1)
         combo.setItemData(0, LOOSE_REASON if loose else "", Qt.ToolTipRole)

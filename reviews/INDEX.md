@@ -67,6 +67,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a39ef292c723238de` | Fix R14 round 2 + R22 |
 | `agent-a3ace8948cb5d6bbf` | Review V8 (volume size gate) |
 | `agent-a3aeeec9f9fff85c8` | Implement R4 (Z view label) |
+| `agent-a3b0b4bc1d879b995` | Fix Z-stack row V10, round 2 |
 | `agent-a3c804af95abb5801` | Implement G4 (stack registration test) |
 | `agent-a3e0d8317665ea504` | Implement P19 (deterministic thresholds) |
 | `agent-a3e413e6e613d0d24` | Implement H13 + R19 + R21 |
@@ -126,6 +127,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a6fa5749c81bdcf78` | Implement V8 (volume columns in pickers) |
 | `agent-a6fc1321d3c5d02cb` | Implement R23 (reference reads) |
 | `agent-a700f6d12bcb177aa` | Implement E1 (public data fetch) |
+| `agent-a71919f4c275a4cf8` | Review Z-stack row K1 |
 | `agent-a75379ab35cf60e27` | Implement N2 (tile cache on stacks) |
 | `agent-a75a203307d7d8b3e` | Implement P18 (memory guard cache) |
 | `agent-a75aba0144486901f` | Review V12 (remote volume runs) |
@@ -181,6 +183,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa6609159f1c0d5ab` | Implement I12a (Concatenate Z) |
 | `agent-aa676440ff97ee119` | Fix V12 round 2 |
 | `agent-aa7a7f7ac87853d14` | Review I3a (resume keeps shortfall) |
+| `agent-aa868d3dbe5734da4` | Review Z-stack row V9 |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aa9e86fc3464f7ff8` | Fix rare-donor page regression |
 | `agent-aaa3ffe4e9f2ce710` | Fix V12b round 3 |
@@ -254,6 +257,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ada7be3addfad56a1` | Implement D2 stage-1 (manual) |
 | `agent-adb6cb52ad569d9ce` | Review R11 (Nanowells reads Z) |
 | `agent-adbab4110a3c7a2c9` | Review V4 (volume outputs as stacks) |
+| `agent-adc7d97bfca4096bb` | Implement Z-stack row V5 |
 | `agent-adcd2cfe58f071474` | Fix H9d round 2 |
 | `agent-add7a55be2dc2731e` | Review H9a (kept planes) |
 | `agent-adecf0d05e1610386` | Implement V2 (3-D corrections, smFISH filter) |

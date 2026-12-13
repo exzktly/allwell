@@ -12,9 +12,8 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QWidget
 
-from review.core.z_bar_view import ZBar, add_phone_show, sync_phone_show
+from review.core.z_bar_view import ZBar, build_bar, sync_phone_show
 from review.core.z_bar_view import scrub_from_scroll as scrub_bar
-from ui import theme
 
 BAR_KEY = "_smfish_z_bar"
 PHONE_SHOW_KEY = "_smfish_phone_show"
@@ -22,31 +21,19 @@ PHONE_SHOW_KEY = "_smfish_phone_show"
 def build_z_bar(ctx, band, layout, parent: QWidget) -> ZBar:
     """The bar, in *layout* under the image and its toolbar: hidden until a field shows the dataset holds stacks, with
     ``,`` and ``.`` stepping it while the keyboard focus is in *parent*, and *Show* in the phone's Controls sheet."""
-    bar = ctx.widgets.register(BAR_KEY, ZBar(ctx, parent))
-    bar.setContentsMargins(theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)
-    bar.hide()
-    bar.install_keys(parent)
-    layout.addWidget(bar)
-    add_phone_show(ctx, band, bar, key=PHONE_SHOW_KEY)
-    return bar
+    return build_bar(ctx, BAR_KEY, parent, layout=layout, band=band, phone_key=PHONE_SHOW_KEY)
 
 
-def sync_z_bar(ctx, *, stacks: bool, depth: int, measured_index: int | None, no_input_reason: str) -> None:
-    """Put the bar in the state the shown field allows: gone for a dataset of 2-D images, disabled with the reason where the
-    field's input has one plane or is not there, and otherwise holding the field's depth."""
-    from review.core.z_bar_view import ONE_PLANE
-
+def sync_z_bar(ctx, *, stacks: bool, depth: int, measured_index: int | None, no_input_reason: str,
+               numbers: tuple[int, ...] | None = None, total: int | None = None) -> None:
+    """Put the bar in the state the shown field allows (``ZBar.sync``): gone for a dataset of 2-D images, disabled with the
+    reason where the field's input has one plane or is not there, and otherwise holding the field's depth, numbered as the
+    acquisition numbers a cut file."""
     bar = ctx.widgets.get_or_none(BAR_KEY)
     if bar is None:
         return
-    bar.setVisible(stacks)
-    if stacks:
-        if depth == 0:
-            bar.set_unavailable(no_input_reason)
-        elif depth == 1:
-            bar.set_unavailable(ONE_PLANE)
-        else:
-            bar.set_planes(depth, measured_index=measured_index)
+    bar.sync(stacks=stacks, depth=depth, measured_index=measured_index, numbers=numbers, total=total,
+             no_input_reason=no_input_reason)
     sync_phone_show(ctx.widgets.get_or_none(PHONE_SHOW_KEY), bar)
 
 

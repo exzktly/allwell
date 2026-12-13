@@ -788,7 +788,7 @@ def _smfish_z_of_field(ctx, well: str, tp_raw: str, fov_raw: str):
         zbar_view.sync_z_bar(ctx, stacks=False, depth=0, measured_index=None, no_input_reason=NEEDS_IN_FOLDER)
         return view, None
     zbar_view.sync_z_bar(ctx, stacks=z.stacks, depth=z.depth, measured_index=z.measured_index,
-                         no_input_reason=NEEDS_IN_FOLDER)
+                         no_input_reason=NEEDS_IN_FOLDER, numbers=z.numbers, total=z.total)
     return view, z
 
 
@@ -800,7 +800,8 @@ def _smfish_loaded_text(ctx, well: str, fov_raw: str, tp_raw: str, view, z) -> s
         return text
     z_block = (ctx.state.dataset.pipeline_info or {}).get("z")
     try:
-        chip = chip_text(view, z_block=z_block, field_record=z.record, stage=None, well=well)
+        chip = chip_text(view, z_block=z_block, field_record=z.record, stage=None, well=well,
+                         numbers=z.numbers, source_total=z.total, depth=z.depth)
     except (ValueError, NotImplementedError) as exc:
         logger.warning("smFISH: Z chip not drawn: %s", exc)
         chip = ""

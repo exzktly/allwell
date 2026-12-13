@@ -209,8 +209,10 @@ class ReducedFrame:
     planes is not its page; ``kept`` is the acquisition index of each page of the member, ``None`` when it holds every
     plane) when the handling names one (``plane``, ``best_focus``, or a
     phase channel's own best plane) and ``None`` for a projection or when no handling is asked; ``planes_total`` is
-    the member's depth (1 for a 2-D member); ``sat_frac_planes`` is the largest per-plane fraction of pixels at the
-    sensor ceiling over the planes considered, or ``None`` when no handling is asked or the type has no ceiling.
+    the member's depth (1 for a 2-D member); ``sat_frac_planes`` is the fraction of pixels at the sensor ceiling:
+    for a maximum projection that of the projection itself (the union of the planes' saturated pixels), for every other
+    handling the largest per-plane fraction over the planes considered; ``None`` when no handling is asked or the type
+    has no ceiling.
     """
 
     image: np.ndarray
@@ -250,8 +252,9 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
     * ``blank=True`` is an empty-well frame: it has no nuclei to be sharp on, so under ``best_focus`` it takes the
       middle of the considered planes (the upper middle when their number is even) instead of a sharpest one.
 
-    ``sat_frac_planes`` is measured on each considered plane before the reduction, because the mean of a clipped and
-    an unclipped plane is not at the ceiling and would read as unsaturated.
+    ``sat_frac_planes`` is measured on each considered plane before the reduction (the largest fraction), because the mean
+    of a clipped and an unclipped plane is not at the ceiling and would read as unsaturated; under ``max`` it is the
+    fraction of the projection, because a maximum is at the ceiling exactly where some plane is.
     """
     handling = getattr(z_spec, "handling", None)
     if handling is None:
@@ -310,6 +313,10 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
             image = reduce_stack(st, spec, focus_index=chosen)
         except ValueError as exc:
             raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+    if spec.handling == "max":
+        # A maximum is at the ceiling wherever *any* considered plane is, so what it reports is the saturated pixels of
+        # the projection itself (the union across planes): the same number a plate max-projected at import reports.
+        sat = _field_quality.saturated_fraction(image, dtype_max=ceiling)
     return ReducedFrame(np.asarray(image).astype(np.float32), ceiling, sat, chosen, depth,
                         spec.kept if spec.kept is not None and len(spec.kept) == depth else None)
 

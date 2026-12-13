@@ -2443,3 +2443,29 @@ def test_a_boolean_focus_plane_is_no_plane_to_any_reader():
     acquisition = dict(record)
     note_end_plane(acquisition, ZSpec("best_focus"))
     assert "best_focus_edge" not in acquisition
+
+
+# ── V10: the Z step clause ───────────────────────────────────────────────────
+
+def test_the_step_clause_is_worded_once():
+    from util.z_words import step_clause
+
+    assert step_clause(0.5) == ", 0.5 µm apart"
+    assert step_clause(0.5, sep=" · ", unset="Z step not set") == " · 0.5 µm apart"
+    assert step_clause(None, sep=" · ", unset="Z step not set") == " · Z step not set"
+    assert step_clause(None, unset="Z step not recorded") == ", Z step not recorded"
+    for unstated in (None, 0, -1.0, True, "0.5"):
+        assert step_clause(unstated) == "", unstated
+
+
+def test_no_module_words_a_stated_step_but_the_shared_helper():
+    """The wording ``µm apart`` is written in ``util/z_words.py`` alone; a readout that needs it calls ``step_clause``."""
+    offenders = []
+    for path in python_sources():
+        if rel(path) == "util/z_words.py":
+            continue
+        for node in ast.walk(parse_source(path)):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and "µm apart" in node.value:
+                if "``" not in node.value:          # a docstring quotes the wording; code does not
+                    offenders.append(f"{rel(path)}:{node.lineno}")
+    assert not offenders, offenders

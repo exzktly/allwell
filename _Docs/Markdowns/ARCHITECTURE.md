@@ -1859,7 +1859,7 @@ allwell/
 │   │                              Planes, Use every nth plane, the planes readout and the phase note; its run
 │   │                              options, run problems and restore. Not a profile feature, so no hook
 │   ├── z_stack_controls.py     ← the card's rows as control specs on the typed state
-│   ├── z_volume_preflight.py   ← Qt-free whole-volume cost lines (memory held, wells in parallel, output size)
+│   ├── z_cost.py               ← Qt-free whole-volume cost lines (memory held, wells in parallel, output size)
 │   ├── qc_section.py           ← the Image correction section (the pixel
 │   │                              corrections) and Measurements & filters
 │   │                              (shape metrics, debris gate, per-cell focus)
@@ -10028,19 +10028,30 @@ restored setting an input with no stacks would drop (`z_setting_dropped`, greyed
 answers it stays as it was. The rows offer the four 2-D handlings (`max`, `mean`, `best_focus`, `plane`) under *One image per stack* and `volume` (*Whole volume (3-D)*)
 under *Every plane*;
 *Plane* is visible only for *One plane*, *Planes* and *Use every nth plane* for the others, and all are greyed with a reason on an input with no
-stacks. Under `volume` three rows join: *Z step (µm)* (`z_step_um`, its placeholder the record's step from `ZProbe.z_step_um`),
-*Volume segmentation* (`z_volume_method`, only for `pipeline.zstack_volume.BUILT_3D` engines) and *smFISH filter*
-(`smfish_filter_z`, only with an smFISH channel). Their two choice rows bind the form state's `*_shown` properties
-(`AnalyzeFormState.z_volume_method_shown`, `smfish_filter_z_shown`), which read `linked` / `per_plane` while no Z step is typed or
-recorded (`z_step_known`), so the row, the argv and the run agree and the run's own fallback record is not the only place the
-substitution shows; the 3-D option is greyed with its reason. `_z_option_values` adds `z_volume_method`, `smfish_filter_z` and
-`z_step_um` (only a step the user typed) under `volume` and nothing under any other handling. The cost lines come from
-`analyze/z_volume_preflight.volume_cost_report`, which cuts the worker count with `pipeline.zstack_volume.fit_workers` (the run's
-own `volume_worker_cap` call) over the group size `ZProbe.member_bytes` carries (the header read of `group_bytes`, made by the input
-scan) and sizes the output with `pipeline.capacity.estimate_well_output_bytes`. `_z_validation_error` adds, under `volume`, a Z step
-that is not a positive number, Cellpose with no step (and, with one, `Z_VOLUME_NOT_BUILT`), and the interim refusals
+stacks. Under `volume` four rows join: *Z step (µm)* (`z_step_um`) and *Pixel size (µm)* (`pixel_size_um`), each typed or blank, the
+placeholder the record's value (`stated_scale` on `AnalyzeFormState.z_record`, the acquisition record `ZProbe.record` carries from the
+input scan), *Volume segmentation* (`z_volume_method`, only for `pipeline.zstack_volume.BUILT_3D` engines) and *smFISH filter*
+(`smfish_filter_z`, only with an smFISH channel). Whether a 3-D option is on offer is the run's own decision, never a restatement
+of it: `z_stack_controls.three_d_blocked(store)` builds the arguments the run would be given (the typed scale, the planes chosen, the
+engine) and asks `pipeline.zstack_volume.plan_volume` against the record whether it would fall back from `3d`, and the sentence it
+returns names the reason (`Needs the Z step and pixel size.`, `Needs the Z step.`, `Needs the pixel size.`, `The kept planes are not
+evenly spaced.`, `Needs more than one plane.`). The two choice rows bind the form state's `*_shown` properties
+(`AnalyzeFormState.z_volume_method_shown`, `smfish_filter_z_shown`), which read `linked` / `per_plane` while `z_3d_blocked` is set, so
+the row, the argv and the run agree and the run's own fallback record is not the only place the substitution shows; the 3-D option
+is greyed with that sentence. `_z_option_values` adds `z_volume_method`, `smfish_filter_z` (as shown, so always the value that will
+run), and `z_step_um` and `pixel_size_um` (only what the user typed) under `volume` and nothing under any other handling. The cost
+lines come from `analyze/z_cost.volume_cost_report` (the module the plane-cost rows N2 and N7 extend), which cuts the worker count with
+`pipeline.zstack_volume.fit_workers` (the run's own `volume_worker_cap` call) over the group size `ZProbe.member_bytes` carries (the
+header read of `group_bytes`, made by the input scan) times the channels `util.channel_roles.quantified_channel_tokens` names for the
+form's nuclear, fluorescence and cytoplasm tokens, and sizes the output with `pipeline.capacity.estimate_well_output_bytes`; for a run on
+a remote host the worker and memory sentence is left out (`this_computer=False`), since both figures would be this computer's.
+`_z_validation_error` adds, under `volume`, a Z step or pixel size that is not a positive number, Cellpose with what the 3-D rule is
+missing (and, with it all, `Z_VOLUME_NOT_BUILT`), and the interim refusals
 `Z_VOLUME_WITH_TRACKING` / `Z_VOLUME_WITH_NANOWELL` (`pipeline.cli_args`, shared with the command line and deleted by the rows that
-build those paths). The three flags are in `services/remote_process`'s single-flag list. Plane numbers are 1-based on screen and 0-based in the options, converted only by `pipeline.zstack.plane_number` /
+build those paths). A restore keeps typed and recorded apart: a sidecar holds the resolved scale, so `_z_volume_restored` puts a value
+in a box only when it differs from the record's (`scales_differ`), and its note, when the dataset still cannot run an asked 3-D
+option, carries the greyed option's own sentence. The stated Z step clause of every readout (the input scan's Z sentence, a
+dataset's Z summary, Validate's Z finding, this card's folded summary) is `util.z_words.step_clause`. The four flags are in `services/remote_process`'s single-flag list. Plane numbers are 1-based on screen and 0-based in the options, converted only by `pipeline.zstack.plane_number` /
 `plane_index`. `_z_option_values` always carries the four keys `z_handling`, `z_plane_index`, `z_range_index` (`"A:B"`, only when it
 narrows the stack) and `z_step_every` (above 1), all `None` on an input with no stacks and while no scan has answered and the
 card is as a fresh form has it, so those runs' argv and settings digest are unchanged; a setting restored before the scan

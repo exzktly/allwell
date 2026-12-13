@@ -1,4 +1,4 @@
-"""What a whole-volume run will cost, said on the Z stack card before Run.
+"""What a whole-volume run will cost, said on the Z stack card before Run (the plane cost module N2 and N7 extend).
 
 Qt-free, in the shape of :func:`analyze.nanowell_preflight.nanowell_input_report`: ``(problems, warnings)``, each a list of
 sentences. A whole-volume run holds every measured plane of a field group in memory at once, so it runs fewer wells in
@@ -26,12 +26,15 @@ def _bytes(n: int) -> str:
     return format_bytes(int(n))
 
 
-def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers: int) -> tuple[list[str], list[str]]:
+def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers: int,
+                       this_computer: bool = True) -> tuple[list[str], list[str]]:
     """``(problems, warnings)`` for a whole-volume run over *probe*'s plate under the form's *opts*.
 
     *opts* holds the card's run options (``z_range_index``, ``z_step_every``, ``z_volume_method``), the form's
     ``segmentation_method`` and ``channels`` (how many channels a field group holds). *available* is the memory the run
-    may use (``None`` where it cannot be read) and *cpu_workers* the wells in parallel the run would start with.
+    may use (``None`` where it cannot be read) and *cpu_workers* the wells in parallel the run would start with. Both are this
+    computer's figures, so with ``this_computer=False`` (the run is on a remote host) the worker and memory sentence is left out
+    rather than stated of the wrong machine; the planes held and the output size do not depend on the host.
     Nothing is reported for a plate whose stacks are not known to be deep.
     """
     from pipeline.capacity import estimate_well_output_bytes
@@ -53,9 +56,10 @@ def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers:
     key = peak_key(_plan(method), engine) if method != "3d" or engine in PEAK_KEY_3D else "linked"
     if member:
         size = member * max(1, int(opts.get("channels") or 1)) * held // depth
-        _workers, sentence = fit_workers(max(1, int(cpu_workers)), size, available, key)
-        if sentence:
-            warnings.append(sentence)
+        if this_computer:
+            _workers, sentence = fit_workers(max(1, int(cpu_workers)), size, available, key)
+            if sentence:
+                warnings.append(sentence)
         warnings.append(f"Each field group's output takes about "
                         f"{_bytes(estimate_well_output_bytes(member * held // depth, 1, planes=held, keeps_planes=True))}.")
     return problems, warnings

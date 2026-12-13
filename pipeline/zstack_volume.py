@@ -41,23 +41,34 @@ log = logging.getLogger(__name__)
 #: The volume method each engine uses when ``--z_volume_method`` is absent. Cellpose is 3-D by definition and StarDist
 #: plane-linked by definition, so neither appears. An engine's row flips its entry to ``"3d"`` when it builds its 3-D path.
 DEFAULT_VOLUME_METHOD: dict[str, str] = {
-    "classical_threshold": "linked",
+    "classical_threshold": "3d",
     "stardist_seeded_watershed_cell": "linked",
 }
 
-#: The segmentation methods that have a true 3-D path. Empty until a row builds one; ``--z_volume_method 3d`` is refused
-#: for every method not in it.
-BUILT_3D: frozenset = frozenset()
+#: The segmentation methods that have a true 3-D path; ``--z_volume_method 3d`` is refused for every method not in it. The
+#: classical segmenter's is :func:`pipeline.classical_segment.segment_classical_3d`.
+BUILT_3D: frozenset = frozenset({"classical_threshold"})
 
-#: How many times the bytes of a group's input stacks one worker's peak memory is. Measured as the growth of the process's
-#: peak resident size (``resource.getrusage``) over one ``process_image_group`` call with ``--z_handling volume`` and the
-#: classical segmenter, on a synthetic group of 11 planes, 4 channels and 1024 x 1024 uint16 pixels (92 MB of input
-#: stacks): 13.2 times with the default sliding-disk background correction, 9.6 times with none. Rounded up to 16 for what a
-#: real field adds (more objects to label and link). A worker holds the float32 copy of every stack, the corrected copies and
-#: the label stack with its linking tables at the same moment, which is why it is a multiple of the input and not near
-#: one. ``tests/test_zstack_volume.py::test_the_peak_factor_covers_a_measured_group`` repeats the measurement (tracemalloc,
-#: 256 x 256) and holds the constant to it from both sides.
-VOLUME_PEAK_FACTOR = 16.0
+#: How many times the bytes of a group's input stacks one worker's peak memory is, for each way of segmenting a volume.
+#: A worker holds the float32 copy of every stack, the corrected copies and the label stack at the same moment, which is why
+#: each is a multiple of the input and not near one. ``tests/test_zstack_volume.py::test_the_peak_factor_covers_a_measured_group``
+#: repeats each measurement (``tracemalloc``, 256 x 256, the synthetic field of ``_field_of_cells``) and holds each constant to
+#: it from both sides.
+#:
+#: ``linked``: measured as the growth of the process's peak resident size (``resource.getrusage``) over one
+#: ``process_image_group`` call with ``--z_handling volume`` and the classical segmenter, on a synthetic group of 11 planes,
+#: 4 channels and 1024 x 1024 uint16 pixels (92 MB of input stacks): 13.2 times with the default sliding-disk background
+#: correction, 9.6 times with none (tracemalloc at 256 x 256: 10.5; with one fluorescence channel, 13.1). Rounded up to 16 for
+#: what a real field adds (more objects to label and link).
+#:
+#: ``classical_3d``: the same call with the 3-D watershed, in the development container: 12.0 times at 1024 x 1024 with 4
+#: channels (rss) and 13.3 at 256 x 256 (tracemalloc), but 18.6 for a nuclear and one fluorescence channel (two 16-bit channels,
+#: 4 bytes a voxel), because ``scipy.ndimage.distance_transform_edt`` costs the same 50 bytes a voxel whatever the group holds
+#: (measured by ``tracemalloc`` over the whole of ``segment_classical_3d`` and over the transform alone, on an
+#: ``(11, 1024, 1024)`` volume: 50.0 bytes a voxel for each, so the transform is the whole of the segmenter's peak; a
+#: ``(11, 2048, 2048)`` volume is 2.3 GB). Rounded up to 24, which holds the smallest group a run quantifies; a larger one has
+#: room to spare.
+VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 16.0, "classical_3d": 24.0}
 
 IMAGES_NOT_WRITTEN = "Whole-volume images are not written yet."
 
@@ -241,14 +252,30 @@ def group_bytes(well_zip, channels: int, z_spec) -> int | None:
     return size
 
 
-def fit_workers(workers: int, bytes_per_group: int | None, available: int | None = None) -> tuple[int, str]:
+#: The :data:`VOLUME_PEAK_FACTOR` entry of each engine's ``3d`` method. An engine's row adds its own, measured.
+PEAK_KEY_3D: dict[str, str] = {"classical_threshold": "classical_3d"}
+
+
+def peak_key(plan: VolumePlan, segmentation_method: str) -> str:
+    """The :data:`VOLUME_PEAK_FACTOR` entry a run's plan is held to: ``linked`` for plane linking, the engine's own for ``3d``.
+    A ``3d`` plan for an engine with no measured entry is an error, never plane linking's factor: that would size the workers
+    on a memory figure that is not the method's."""
+    if plan.volume_method != "3d":
+        return "linked"
+    if segmentation_method not in PEAK_KEY_3D:
+        raise ValueError(f"No memory factor is measured for a 3d run of {segmentation_method}.")
+    return PEAK_KEY_3D[segmentation_method]
+
+
+def fit_workers(workers: int, bytes_per_group: int | None, available: int | None = None,
+                key: str = "linked") -> tuple[int, str]:
     """``(workers, sentence)``: *workers* cut to what memory holds (:func:`pipeline.parallelism.volume_worker_cap`), with the
     log sentence that says so, or that the memory could not be read (the number is then unchanged)."""
     from pipeline.parallelism import volume_worker_cap
 
     if bytes_per_group is None:
         return workers, "The size of a field group could not be read from its image headers; the number of wells in parallel is unchanged."
-    cap = volume_worker_cap(bytes_per_group, available)
+    cap = volume_worker_cap(bytes_per_group, available, key)
     if cap is None:
         return workers, "Memory could not be read; the number of wells in parallel is unchanged."
     if cap < workers:
@@ -286,13 +313,14 @@ def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, 
                        log_: logging.Logger, *, available: int | None = None) -> int:
     """The number of wells to run at once: *workers* cut to what memory holds for a volume run, unchanged for any other.
 
-    Puts *plan* in *shared_kwargs* for the workers and logs any reduction. Runs once the plate's wells are known, which
-    :func:`resolve_volume_plan` does not wait for."""
+    Puts *plan* in *shared_kwargs* for the workers and logs any reduction. The memory factor is the plan's method's
+    (:func:`peak_key`, with the engine *shared_kwargs* carries as ``segmentation_method``). Runs once the plate's wells are
+    known, which :func:`resolve_volume_plan` does not wait for."""
     if plan is None:
         return workers
     shared_kwargs["volume_plan"] = plan
     size = group_bytes(well_zips[0][1], channels, shared_kwargs["z_spec"]) if well_zips else None
-    workers, sentence = fit_workers(workers, size, available)
+    workers, sentence = fit_workers(workers, size, available, peak_key(plan, shared_kwargs["segmentation_method"]))
     if sentence:
         log_.info("%s", sentence)
     return workers
@@ -353,14 +381,19 @@ def correct_volume(correct: Callable, nir_stack, fluor_stacks, **kwargs):
 
 
 def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str, nir_corr, fluor_raws, **kwargs):
-    """The ``ZYX`` label image of a volume: *segment* (the orchestrator's ``_segment_image_group``) runs on each plane in
-    2-D and the plane masks are linked into 3-D objects (:func:`pipeline.zstack_link.link_planes`).
+    """The ``ZYX`` label image of a volume. The classical segmenter's ``3d`` method segments the whole corrected volume at
+    once (:func:`pipeline.classical_segment.segment_classical_3d`, at the plan's scale, no *segment* call). The ``linked``
+    method has *segment* (the orchestrator's ``_segment_image_group``) run on each plane in 2-D and links the plane masks into
+    3-D objects (:func:`pipeline.zstack_link.link_planes`).
 
     Only the linked method exists for an engine not in :data:`BUILT_3D`; asking for another is an error here as well as at
     the command line, because a run that returned plane-linked labels as if they were a 3-D segmentation would be a
     substitution nobody was told about."""
+    from pipeline.classical_segment import segment_classical_3d
     from pipeline.zstack_link import link_planes
 
+    if plan.volume_method == "3d" and segmentation_method == "classical_threshold":
+        return segment_classical_3d(nir_corr, plan.scale)
     if plan.volume_method != "linked":
         raise ValueError(f"No {plan.volume_method} segmenter is built for {segmentation_method}; use plane linking.")
     planes = [segment(segmentation_method=segmentation_method, nir_corr=nir_corr[z],

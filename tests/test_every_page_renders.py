@@ -51,10 +51,7 @@ _SMFISH_STATUS_LINE = (
     "Row R19: smFISH's status line under the image ('Loaded A01, field F001, 0 h. As measured · max of 11 planes', and 'Plane 2 of 11 · "
     "measured on max projection' after a step) is a one-line label, wider than the phone's page (measured 422 and 502 px in "
     "408 on the upright phone), so its text is clipped and the page's content asks for more room than the screen has "
-    "(446 to 527 px of the 432 upright; 506 px of height against the 432 of the sideways phone); it does not wrap")
-_SEGMENTATION_BAR_HEIGHT = (
-    "Row R20: on a sideways phone (432 px high) Segmentation's page, with the Z bar's two rows (chevrons, then the slider on a row of its "
-    "own) under the image, needs 479 px of height and the StepScrubber is 109 of its 114 px (measured 'under least')")
+    "(446 to 527 px of the 432 upright; 453 px of height against the 432 of the sideways phone); it does not wrap")
 _CELL_BROWSER_Z_NOTE = (
     "Row R21: the Cell Browser's note 'Showing 2 / 2 cells' over 'Tiles show the measured image (…)' (the Z note "
     "``review.domain.z_view`` words) is a wrapping label that is 26 px high where its text needs 78 on the Duo's unfolded screens "
@@ -80,9 +77,6 @@ KNOWN: dict[tuple[str, str, str, str], str] = {
        for check in ("text", "under least")},
     **{("stacks", "phone-sideways", page, "under least"): _SMFISH_STATUS_LINE
        for page in ("smFISH", "smFISH" + SHEET_SUFFIX, "smFISH" + PLANE_STOP, "smFISH" + PLANE_STOP + SHEET_SUFFIX)},
-    **{("stacks", "phone-sideways", page, "under least"): _SEGMENTATION_BAR_HEIGHT
-       for page in ("Image Browser/Segmentation", "Image Browser/Segmentation" + SHEET_SUFFIX,
-                    "Image Browser/Segmentation" + PLANE_STOP, "Image Browser/Segmentation" + PLANE_STOP + SHEET_SUFFIX)},
     **{("stacks", screen, page, "text"): _CELL_BROWSER_Z_NOTE
        for screen in ("phone-duo-upright", "phone-duo-sideways")
        for page in ("Image Browser/Cell Browser", "Image Browser/Cell Browser" + SHEET_SUFFIX)},

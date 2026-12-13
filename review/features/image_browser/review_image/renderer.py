@@ -797,8 +797,8 @@ def _decode_frame(ctx, ref, z) -> tuple:
     from review.data.zip_members import ZReadError
 
     try:
-        # A page-0 read passes no ``z``, as every read here did before the Z work.
-        arr = ctx.state.images.array(ref, greyscale=True) if z is None else ctx.state.images.array(ref, greyscale=True, z=z)
+        # ``z`` is ``None`` for the measured frame, which the door reads as page 0 (its default).
+        arr = ctx.state.images.array(ref, greyscale=True, z=z)
     except (ZReadError, MissingCodecError) as exc:
         return None, str(exc)
     if arr is None:

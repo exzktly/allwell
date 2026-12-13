@@ -116,3 +116,6 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [01:35 UTC 12-13] H9e r2 done zstack/h9e 8d0b84f33 -> QUEUED Opus re-review (cap). Sonnet slot free but held: E5 waits for H13+R20 merges (same every-page files); T5 waits T3; G3 waits G1 (stage 2); D1/D2 last.
 [01:36] H12 r2 review ACCEPT WITH SMALL FIXES -> h12_fix3.md to Sonnet a33efcb2a34cb91f8; I verify. H9e r2 -> Opus re-review.
 [01:37] H13 trio review: H13/R19 small fixes, R21 REJECT -> h13_fix.md QUEUED for Sonnet a3e413e6e613d0d24 (Sonnet at cap 4: H9f r3, T3, E3, H12 r3). Opus: R20, H9e r2.
+[01:46] H12 merged 6142c0b52 (tests running b2qavmhq7). H13 trio r2 resumed a3e413e6 with h13_fix.md. T3 built zstack/t3 9910f21b2 -> Opus review (open finding: playground build_reference_fields reads page 0). Opus: R20, H9e r2, T3. Sonnet: H9f r3, E3, H13 r2.
+[01:49] H9e r2 review ACCEPT w/ small fixes (perf gate!) -> h9e_fix3.md QUEUED Sonnet a5157bce536f8cc5f (Sonnet 3 running -> start now). Tracker §10.1 shared-names row still names focus_planes: orchestrator fixes.
+[01:49] H9f r3 zstack/h9f 7b649166c -> Opus re-review. Opus: R20, T3, H9f. Sonnet: E3, H13 r2, H9e r3.

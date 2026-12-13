@@ -133,6 +133,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa7a7f7ac87853d14` | Review I3a (resume keeps shortfall) |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |
+| `agent-aaec7108083a56980` | Review T3 (Z view guard) |
 | `agent-aaf08ad16082daec3` | Review S5 (capacity for stacks) |
 | `agent-ab07e4002b0196b86` | Review I3b (Subset gap notes) |
 | `agent-ab08c25a15587366c` | Implement H4 (auto_threshold slicing) |

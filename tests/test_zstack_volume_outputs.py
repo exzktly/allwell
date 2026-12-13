@@ -22,10 +22,16 @@ from pipeline import io as pio
 from pipeline.output_images import write_processed_images
 from pipeline.zstack import ZSpec, page_count, read_plane_indices, read_stack
 from pipeline.zstack_volume import VolumePlan, VolumeScale
-from review.data.effective_mask import read_label_frame
 
 SIZE = 48
 SCHEMA = ["experiment", "channel", "well", "fov", "timepoint"]
+
+
+def _read_label_frame():
+    """``review.data.effective_mask.read_label_frame``. The module ships with the Tracking feature (``profiles/full.toml``)
+    and is deleted with it, so a build without that feature skips the reads here and keeps every other check."""
+    return pytest.importorskip("review.data.effective_mask",
+                               reason="the Tracking feature is not in this build").read_label_frame
 
 
 def _disc(cy, cx, radius):
@@ -97,6 +103,7 @@ def test_a_subset_cut_dataset_tags_its_labels_with_the_acquisition_planes_and_re
     assert [r["centroid_z_index"] for r in records] == [pytest.approx(by_acquisition_plane)], (
         f"the CSV's Z index is on the axis of the label stack's plane tag (acquisition planes), not the stored pages' "
         f"({by_stored_page:.3f})")
+    read_label_frame = _read_label_frame()
     assert np.array_equal(read_label_frame(archive, path.name, plane=2), stored[1])
     assert np.array_equal(read_label_frame(archive, path.name, plane=8), stored[4])
     with pytest.raises(ValueError, match=r"holds the plane\(s\) \[0, 2, 4, 6, 8\]; plane 1 was not measured"):
@@ -162,7 +169,8 @@ def _archive(tmp_path: Path, labels: np.ndarray, **tags) -> tuple[Path, str]:
 
 
 def test_label_frames_lists_a_stacked_member_without_opening_it(tmp_path):
-    label_frames = pytest.importorskip("pipeline.track_tables").label_frames  # the tracking feature's; absent in a build without it
+    label_frames = pytest.importorskip("pipeline.track_tables",  # the tracking feature's; absent in a build without it
+                                       reason="the Tracking feature is not in this build").label_frames
     path, member = _archive(tmp_path, np.zeros((3, 16, 16), np.int32), plane_indices=[2, 3, 4])
     frames = label_frames(path, schema=SCHEMA, sep="_")
     assert [(f.member, f.timepoint) for fs in frames.values() for f in fs] == [(member, "0h")]
@@ -171,6 +179,7 @@ def test_label_frames_lists_a_stacked_member_without_opening_it(tmp_path):
 def test_read_label_frame_refuses_a_stack_without_a_plane_and_names_it(tmp_path):
     """Returning page 0 of a stack would hand tracking a plane it did not ask for."""
     path, member = _archive(tmp_path, np.zeros((3, 16, 16), np.int32), plane_indices=[2, 3, 4])
+    read_label_frame = _read_label_frame()
     with pytest.raises(ValueError) as err:
         read_label_frame(path, member)
     assert str(err.value) == f"{member} is a stack of 3 planes; this view reads one plane."
@@ -181,6 +190,7 @@ def test_read_label_frame_returns_the_stored_page_asked_for(tmp_path):
     (which does not exist) or, for plane 2, the wrong plane."""
     stack = np.stack([np.full((16, 16), v, np.int32) for v in (7, 8, 9)])
     path, member = _archive(tmp_path, stack, plane_indices=[2, 3, 4])
+    read_label_frame = _read_label_frame()
     assert int(read_label_frame(path, member, plane=3)[0, 0]) == 8
     assert int(read_label_frame(path, member, plane=2)[0, 0]) == 7
     assert read_label_frame(path, member, plane=4).shape == (16, 16)
@@ -188,6 +198,7 @@ def test_read_label_frame_returns_the_stored_page_asked_for(tmp_path):
 
 def test_read_label_frame_refuses_a_plane_that_was_not_measured(tmp_path):
     path, member = _archive(tmp_path, np.zeros((3, 16, 16), np.int32), plane_indices=[2, 3, 4])
+    read_label_frame = _read_label_frame()
     with pytest.raises(ValueError, match=r"holds the plane\(s\) \[2, 3, 4\]; plane 1 was not measured"):
         read_label_frame(path, member, plane=1)
 
@@ -195,6 +206,7 @@ def test_read_label_frame_refuses_a_plane_that_was_not_measured(tmp_path):
 def test_read_label_frame_still_returns_a_two_d_member_as_it_was(tmp_path):
     image = np.arange(256, dtype=np.int32).reshape(16, 16)
     path, member = _archive(tmp_path, image)
+    read_label_frame = _read_label_frame()
     assert np.array_equal(read_label_frame(path, member), image)
 
 

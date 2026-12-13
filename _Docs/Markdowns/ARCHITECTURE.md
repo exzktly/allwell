@@ -28700,7 +28700,7 @@ you're in before you type the command.
   test files are named; `--ui`, the gated lanes and a run that names its files
   are never narrowed, and `ALLWELL_FULL_LANE=1` turns narrowing off.
   `scripts/preflight.sh` prints the scope first, then skips lint and tests or
-  runs the docs lane accordingly; its working-tree check always runs. In CI, the `ruff` and `pytest (fast lane)` jobs ask the script on a pull
+  runs the docs lane accordingly; its working-tree check always runs. In CI, the `ruff` job and the two fast-lane jobs ask the script on a pull
   request (`fetch-depth: 0`, for the diff) and skip their steps, so the job still
   reports green; a push to `main`, or a pull request labelled `full-ci`, always lints and runs
   the whole lane with `ALLWELL_FULL_LANE=1`. That push is where a test that reaches a document two
@@ -28709,6 +28709,15 @@ you're in before you type the command.
   drives the real `scripts/test.sh` in a scratch repository: nothing runs for a
   version bump, only the docs lane runs for an edited manual, and a failing test
   outside that lane runs again once a code change reaches it.
+- **CI splits the fast lane across two jobs**, `pytest (fast lane, part 1 of 2)` and `part 2 of 2`, a matrix
+  over `ALLWELL_SHARD=k/2`. The collection hook in `tests/conftest.py` keeps only the test files
+  `tests/_lanes.py::shard_of` gives shard k: a hash of the file's name, so a file stays in its shard whatever a
+  branch adds or selects, and the halves came out at 9,670 and 9,782 tests. Whole, the lane measured about 13
+  minutes on a runner, and the job reached its 20-minute cap twice when installing Qt's system libraries took
+  6m47s and 9m52s instead of under a minute. `FAST_LANE_SHARDS` and the matrix must agree;
+  `tests/test_the_fast_lane_stays_fast.py` holds that, that every file is in exactly one shard, and that a shard
+  collects only its own files through the real hook. Locally `scripts/test.sh` runs the whole lane unless
+  `ALLWELL_SHARD` is set.
 - **UI tests** (`tests/_lanes.py::UI_LANE_FILES`, ~620 tests in seventy files),
   which run in the local fast lane and are left out of CI's. They are the tests
   whose subject is how the GUI looks and lays out: widget geometry, wrapping and

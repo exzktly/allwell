@@ -28,6 +28,7 @@ def counting_plate(qapp):
     from widgets.well_plate_selector import WellPlateSelector
 
     theme.apply_theme(theme.DEFAULT_THEME)
+    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
 
     class CountingPlate(WellPlateSelector):
@@ -41,7 +42,7 @@ def counting_plate(qapp):
 
     yield CountingPlate
     theme.apply_theme("blue")
-    qapp.setStyleSheet("")
+    qapp.setStyleSheet(before)
 
 
 def test_the_plate_floor_settles_at_every_size(qapp, counting_plate):

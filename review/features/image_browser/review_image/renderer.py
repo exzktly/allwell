@@ -650,13 +650,11 @@ class ZFrame:
 
 
 def _has_stacks(ctx) -> bool:
-    """Whether the dataset holds stacks, asked once per dataset (``ReviewImageState.has_stacks``)."""
-    ri = ctx.state.review_image
-    if ri.has_stacks is None:
-        from review.data.dataset_dims import dataset_has_stacks
+    """Whether the dataset holds stacks, asked once per dataset (``dataset_dims.dataset_offers_z_bar``, the rule the three
+    single-frame viewers share)."""
+    from review.data.dataset_dims import dataset_offers_z_bar
 
-        ri.has_stacks = bool(dataset_has_stacks(ctx))
-    return ri.has_stacks
+    return dataset_offers_z_bar(ctx)
 
 
 def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFrame:

@@ -285,6 +285,22 @@ def dataset_has_stacks(ctx) -> bool:
     return bool(plane_options(ctx))
 
 
+def dataset_offers_z_bar(ctx) -> bool:
+    """Whether the three single-frame viewers (Segmentation, smFISH, the Playground) offer the Z bar for this dataset: the one
+    rule they share (:func:`dataset_has_stacks`, a property of the dataset and not of the field shown), asked once per dataset.
+
+    The answer is kept on ``ctx.state.review_image.has_stacks`` until the dataset is swapped (``ReviewImageState.clear_caches``),
+    because answering it for a dataset with no recorded depth opens an image. A viewer never decides the bar's presence from
+    the shown field's own depth: the field only chooses the bar's state (``ZBar.sync``: greyed with a reason on a one-plane
+    field or a missing member)."""
+    review_image = getattr(ctx.state, "review_image", None)
+    if review_image is None:
+        return dataset_has_stacks(ctx)
+    if review_image.has_stacks is None:
+        review_image.has_stacks = bool(dataset_has_stacks(ctx))
+    return review_image.has_stacks
+
+
 def _first_image_depth(ctx) -> int:
     """The page count of the dataset's first image, 1 when the dataset has none to count.
 

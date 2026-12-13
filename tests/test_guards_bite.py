@@ -1484,6 +1484,14 @@ Z_VIEWER_VIOLATIONS = {
         "def f(read, kept):\n"
         "    return replace(read, acquisition=True, kept=kept)\n"
     ),
+    "a has-stacks test from the field's depth and the handling": (
+        "def f(z_block, depth):\n"
+        "    return ZField(bool(z_block.get('handling')) or depth > 1, depth)\n"
+    ),
+    "a has-stacks keyword from the handling": (
+        "def f(handling, ref):\n"
+        "    return PlaygroundZ(stacks=ref is not None and bool(handling), depth=1)\n"
+    ),
 }
 Z_VIEWER_CLEAN = {
     "a name that is not the numbering": (
@@ -1493,6 +1501,14 @@ Z_VIEWER_CLEAN = {
     "a membership test that is not the held test": (
         "def f(numbers, x):\n"
         "    return x in numbers\n"
+    ),
+    "the one per-dataset rule": (
+        "def f(ctx, depth):\n"
+        "    return ZField(dataset_offers_z_bar(ctx), depth)\n"
+    ),
+    "a loose file's own depth, with no run": (
+        "def f(depth):\n"
+        "    return PlaygroundZ(stacks=depth > 1, depth=depth)\n"
     ),
     "the bar's own sync": (
         "def f(bar, z):\n"
@@ -1563,13 +1579,13 @@ FIRST_IMAGE_CLEAN = {
 @pytest.mark.parametrize("shape", sorted(Z_VIEWER_VIOLATIONS))
 def test_z_viewer_guard_catches(shape):
     from tests.test_zstack_shared_helpers import z_viewer_offenders_in
-    assert z_viewer_offenders_in(Z_VIEWER_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
+    assert z_viewer_offenders_in(Z_VIEWER_VIOLATIONS[shape], "review/probe.py"), f"the {shape} spelling walked past the guard"
 
 
 @pytest.mark.parametrize("shape", sorted(Z_VIEWER_CLEAN))
 def test_z_viewer_guard_clears(shape):
     from tests.test_zstack_shared_helpers import z_viewer_offenders_in
-    found = z_viewer_offenders_in(Z_VIEWER_CLEAN[shape], "probe.py")
+    found = z_viewer_offenders_in(Z_VIEWER_CLEAN[shape], "review/probe.py")
     assert not found, f"the guard fired on a legitimate {shape}: {found}"
 
 

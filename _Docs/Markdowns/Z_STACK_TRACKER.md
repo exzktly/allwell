@@ -1302,7 +1302,7 @@ own, drafted before Q14 was answered, and were withdrawn with that design.)
 
 | ID | Row | Main files | Depends | State |
 |---|---|---|---|---|
-| G1 | Registration runs on the geometry image of N1; a non-2-D array passed to `register_tiles`, `build_montage`, `correlate_overlap` or `_AperiodicTiles` raises instead of returning nothing | `pipeline/tile_register.py`, `pipeline/nanowell_run.py`, `pipeline/nanowell_located.py` | N1 | open |
+| G1 | Registration runs on the geometry image of N1; a non-2-D array passed to `register_tiles`, `build_montage`, `correlate_overlap` or `_AperiodicTiles` raises instead of returning nothing | `pipeline/tile_register.py`, `pipeline/nanowell_run.py`, `pipeline/nanowell_located.py` | N1 Round 2 merged 2474b9fea; row files plus the guard family on the merged tree: 139 passed, and the two that timed out under container load (load average about 10) passed run alone (45.8 s and 40.8 s). | done |
 | G2 | Seam and fused images per stack (*Whole volume*) at the registered positions; per plane is deferred with N3 | `pipeline/nanowell_seams.py`, `pipeline/tile_register.py` | G1, N5 | open |
 | G3 | Review's registered views (the full-resolution montage, the owner crops, the overlay) read a chosen plane at the registered positions **Duplication audit (§10.18):** frame resolution and chip through H9d/H9e. | `review/features/nanowell/full_montage_compute.py`, `image_compute.py`, `overlay_compute.py` | G1, R1 | open |
 | G4 | A rendered stack registers to the same positions as its geometry plane run alone, and a stack passed raw is refused loudly | `tests/test_tile_register.py`, `tests/_lanes.py` | G1 | open |

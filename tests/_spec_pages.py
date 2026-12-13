@@ -760,6 +760,12 @@ def _as_shown(c):
 #: ``module -> {spec id: reason}``: specs of a walked page that no view of the walk can offer, each with the test that
 #: drives it instead. A reason per spec, never a module-wide pass: the rest of the page is still walked.
 NOT_OFFERED_BY_THE_WALK = {
+    # The Distances choice is shown only on a whole-volume dataset (Z-stack tracker V7); the walk's mini dataset is 2-D.
+    "review.features.spatial.controls": {
+        "distances": "offered only on a whole-volume dataset, which the walk's mini dataset is not; "
+                     "tests/test_zstack_spatial3d.py flips it through the real Spatial page and reads the numbers, the "
+                     "figure's note and the summary it changes, and checks when it is hidden or disabled with its reason",
+    },
     "review.features.scatter.controls": {
         spec_id: "offered only under Observations: Nanowells on a dataset with a nanowell run, which the walk's mini "
                  "dataset has not; tests/test_scatter_nanowells_subset_baseline_and_click.py and "

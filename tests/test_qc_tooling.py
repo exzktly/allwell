@@ -12,7 +12,7 @@ import pytest
 pytest.importorskip("scipy")
 pytest.importorskip("skimage")
 
-from process_microscopy import compute_region_areas
+from pipeline.region_areas import compute_region_areas
 from pipeline.background import (
     BACKGROUND_METHODS,
     apply_tophat,

@@ -430,7 +430,7 @@ def test_a_job_with_a_z_handling_opens_no_member_during_detection(tmp_path, monk
     import services.input_resolution_service as svc
 
     opened: list[object] = []
-    monkeypatch.setattr(svc, "_archive_depth", lambda archive: opened.append(archive) or 4)
+    monkeypatch.setattr(svc, "_archive_depth", lambda archive: opened.append(archive) or (4, False))
     spec, _ = resolve_detection(_spec(_stack_plate(tmp_path / "plate", 4), z_handling="plane"))
     assert opened == [] and spec["opts"]["z_handling"] == "plane"
     resolve_detection(_spec(_stack_plate(tmp_path / "plate2", 4)))

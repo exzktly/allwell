@@ -677,7 +677,7 @@ def test_the_frame_load_and_the_nanowell_tiles_mark_their_measured_reads_the_sam
 # Playground. The exemptions are whole modules because each owner is one module.
 _PAGE_OWNER = "review/data/dataset_dims.py"
 _BAR_OWNER = "review/core/z_bar_view.py"
-_READ_OWNER = "review/data/frame_load.py"
+_READ_OWNER = "review/domain/z_view.py"  # measured_read lives beside ZRead; frame_load re-exports it
 
 
 def _name_of(node: ast.AST) -> str:
@@ -734,7 +734,7 @@ def z_viewer_offenders_in(source, path: str) -> list[str]:
         if (isinstance(n, ast.Call) and _name_of(n.func) in ("replace", "ZRead") and path != _READ_OWNER
                 and any(k.arg == "acquisition" and isinstance(k.value, ast.Constant) and k.value.value is True
                         for k in n.keywords)):
-            out.append(f"{path}:{n.lineno} marks a read acquisition=True by hand; use review.data.frame_load.measured_read")
+            out.append(f"{path}:{n.lineno} marks a read acquisition=True by hand; use review.domain.z_view.measured_read (re-exported by review.data.frame_load)")
         if (isinstance(n, ast.BoolOp) and any(_depth_above_one(v) for v in n.values) and _mentions_handling(n)
                 and path.startswith("review/")):
             out.append(f"{path}:{n.lineno} decides by hand whether the dataset has stacks from a field's depth and the run's "

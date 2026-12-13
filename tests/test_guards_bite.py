@@ -1596,9 +1596,9 @@ def test_z_viewer_guard_clears(shape):
 @pytest.mark.parametrize("owner, source", [
     ("review/data/dataset_dims.py", "def f(numbers, i):\n    return numbers.index(i + 1)\n"),
     ("review/core/z_bar_view.py", "def f(bar, ctx):\n    bar.set_planes(1)\n    return ZBar(ctx)\n"),
-    ("review/data/frame_load.py", "def f(read, kept):\n    return replace(read, acquisition=True, kept=kept)\n"),
+    ("review/domain/z_view.py", "def f(read, kept):\n    return replace(read, acquisition=True, kept=kept)\n"),
     ("review/core/z_bar_view.py", "def f(self):\n    self.set_unavailable('x')\n"),
-    ("review/data/frame_load.py", "def f(i):\n    return ZRead('plane', i, acquisition=True)\n"),
+    ("review/domain/z_view.py", "def f(i):\n    return ZRead('plane', i, acquisition=True)\n"),
 ])
 def test_z_viewer_guard_lets_each_owner_do_its_own_step(owner, source):
     from tests.test_zstack_shared_helpers import z_viewer_offenders_in

@@ -18,7 +18,7 @@ Qt-free; ``review/data`` calls it, so it must import nothing above ``domain``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
 from util.z_words import lower_first as _lower_first
@@ -132,6 +132,16 @@ def resolve(view: ZView, *, z_block: dict, field_record: dict | None, phase: boo
     raise ValueError(f"Unknown Z handling {handling!r} in the dataset's z block.")
 
 
+def measured_read(read: ZRead, kept: tuple[int, ...] | None) -> ZRead:
+    """*read*, a plane or projection the run recorded, marked as the acquisition's own: every index the run records is an
+    acquisition index, so the decode door finds the page holding it (a file a converter cut holds only some planes), through
+    the member's own plane list, else *kept*, the dataset's kept planes (``dataset_z(record)["kept"]``). Plane 0 of the
+    acquisition is not page 0 of a cut file. The one place a measured read is made (§10.18 A22): the Review frame, the
+    Nanowells tiles and the reference reads all mark theirs here. It lives beside ``ZRead`` so the domain's own
+    ``reference_read`` can use it; ``review.data.frame_load`` re-exports it for the viewers."""
+    return replace(read, acquisition=True, kept=kept)
+
+
 def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool,
                    kept: tuple[int, ...] | None = None) -> ZRead | None:
     """The read of one *reference* frame (a blank well's frame, or a plate frame a flat-field is estimated from), made the way
@@ -158,14 +168,16 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
 
     block = z_block or {}
     handling = block.get("handling")
-    if handling is None or depth <= 1:
+    if handling is None:
+        return ZRead("plane", 0)
+    if depth <= 1:  # one page: there is nothing to choose between, as the run's own read of the member finds
         return ZRead("plane", 0)
     if handling == "volume":
         raise NotImplementedError("Review does not yet show a whole-volume run's frame (the V rows of the Z-stack tracker).")
     if handling == "plane":
         if block.get("plane_index") is None:
             raise ValueError("The dataset's z block says plane but records no plane_index.")
-        return ZRead("plane", int(block["plane_index"]), acquisition=True, kept=kept)
+        return measured_read(ZRead("plane", int(block["plane_index"])), kept)
     if handling not in ("max", "mean", "best_focus"):
         raise ValueError(f"Unknown Z handling {handling!r} in the dataset's z block.")
     if phase or (handling == "best_focus" and not blank):
@@ -174,8 +186,8 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     if not planes:
         raise ValueError("No planes are left to read.")
     if handling == "best_focus":
-        return ZRead("plane", planes[len(planes) // 2], acquisition=True, kept=kept)
-    return ZRead(handling, planes=tuple(planes), acquisition=True, kept=kept)
+        return measured_read(ZRead("plane", planes[len(planes) // 2]), kept)
+    return measured_read(ZRead(handling, planes=tuple(planes)), kept)
 
 
 def ragged_text(number: int, channel: str, depth: int) -> str:

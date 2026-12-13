@@ -59,13 +59,21 @@ if TYPE_CHECKING:
     import numpy as np
 
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from review.data import nanowell_images as _nanowell_images
 from review.data.image_resolver import normalize_numeric_token
 from review.domain.channel_roles import phase_channel as _phase_channel
-from review.domain.z_view import NO_FOCUS_RECORD, ZRead, ZView, needs_field_record, reference_read, resolve
+from review.domain.z_view import (  # noqa: F401  (measured_read is re-exported: viewers mark their reads here)
+    NO_FOCUS_RECORD,
+    ZRead,
+    ZView,
+    measured_read,
+    needs_field_record,
+    reference_read,
+    resolve,
+)
 from domain.tp_match import tp_close
 
 logger = logging.getLogger(__name__)
@@ -634,15 +642,6 @@ def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> Z
     return read
 
 
-def measured_read(read: ZRead, kept: tuple[int, ...] | None) -> ZRead:
-    """*read*, a plane or projection the run recorded, marked as the acquisition's own: every index the run records is an
-    acquisition index, so the decode door finds the page holding it (a file a converter cut holds only some planes), through
-    the member's own plane list, else *kept*, the dataset's kept planes (``dataset_z(record)["kept"]``). Plane 0 of the
-    acquisition is not page 0 of a cut file. The one place a measured read is made (§10.18 A22): the Review frame and the
-    Nanowells tiles both mark theirs here."""
-    return replace(read, acquisition=True, kept=kept)
-
-
 def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | None:
     """One reference frame as the run reduces it, greyscale at native depth.
 
@@ -689,7 +688,7 @@ def _sharpest_read(ref, z_block: dict, depth: int, kept) -> ZRead:
     from review.data.image_repository import ImageRepository
 
     planes = ZSpec.from_block(z_block).with_kept(kept).planes(depth)
-    reads = [ZRead("plane", i, acquisition=True, kept=kept) for i in planes]
+    reads = [measured_read(ZRead("plane", i), kept) for i in planes]
     stack = np.stack([np.asarray(ImageRepository.array(ref, greyscale=True, z=r)) for r in reads])
     return reads[best_focus_index(stack, range(len(reads)))]
 

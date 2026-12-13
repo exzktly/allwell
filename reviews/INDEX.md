@@ -178,6 +178,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa676440ff97ee119` | Fix V12 round 2 |
 | `agent-aa7a7f7ac87853d14` | Review I3a (resume keeps shortfall) |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
+| `agent-aaa3ffe4e9f2ce710` | Fix V12b round 3 |
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |
 | `agent-aac5a3f124be546fd` | Review G3 (registered views per plane) |
 | `agent-aae19fbc4e3f006a6` | Fix D2 round 2 (manual), retry |

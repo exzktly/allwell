@@ -207,7 +207,6 @@ class ZBar(QWidget):
     def __init__(self, ctx, parent: QWidget | None = None, *, shared: bool = True,
                  on_view: Callable[[ZView], None] | None = None) -> None:
         super().__init__(parent)
-        self.setObjectName("ZBar")
         self._ctx, self._shared, self._on_view = ctx, bool(shared), on_view
         self._view = ctx.state.image_view.z_view if self._shared else ZView.MEASURED
         self._committed = self._view

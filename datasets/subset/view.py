@@ -180,9 +180,9 @@ class SubsetPage(LogPanelMixin, QWidget):
         scroll, outer = tool_page(
             self, "Subset / Split",
             "Copy a filtered slice of a dataset — chosen wells, timepoints, "
-            "FOVs and/or Z-planes — into a new folder, leaving the source untouched. "
-            "Timepoints keep their original hours and planes their original numbers; "
-            "nothing is relabelled.")
+            "FOVs and/or Z-planes — into a new folder, leaving the source untouched.",
+            more="Timepoints keep their original hours and planes their original numbers; "
+                 "nothing is relabelled.")
 
         self._src_field = self._spec_widget(SOURCE, path_state="source")
         self._src_field.changed.connect(self._on_source_changed)

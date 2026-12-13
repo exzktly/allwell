@@ -354,9 +354,11 @@ def test_remeasure_refuses_a_whole_volume_run(tmp_path):
 def _cut_ctx(tmp_path: Path, block: dict, name: str):
     tmp_path = tmp_path / name
     (tmp_path / "out").mkdir(parents=True)
-    write_record(tmp_path, _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT))
+    record = _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT)
+    write_record(tmp_path, record)
     ctx = _ctx({"z": block})
     ctx.state.dataset.data_dir = tmp_path / "out"
+    ctx.state.dataset.acquisition_record = record      # Review reads the record it loaded, as a dataset load sets it
     return ctx
 
 

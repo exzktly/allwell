@@ -74,11 +74,15 @@ def sync_z_bar(ctx, st, bar: ZBar, chip: StatusChip, canvas, channel: str) -> No
     place_chip(chip, canvas)
 
 
+#: The chip keeps one ``Spacing.sm`` clear of the figure's edge on each side.
+_CHIP_INSET = 2
+
+
 def place_chip(chip: StatusChip, canvas) -> None:
     """The chip over the figure's top-right corner, no wider than the figure."""
     if not chip.text():
         return
-    chip.setMaximumWidth(max(canvas.width() - 2 * theme.Spacing.sm, 0))
+    chip.setMaximumWidth(max(canvas.width() - _CHIP_INSET * theme.Spacing.sm, 0))
     chip.adjustSize()
     chip.move(max(canvas.width() - chip.width() - theme.Spacing.sm, 0), theme.Spacing.sm)
     chip.raise_()

@@ -69,7 +69,7 @@ from pipeline.incremental_keys import fov_keys_from_member_names
 from pipeline import zstack
 from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, timepoint_depth, validate_against_archives
 from util.z_words import planes_phrase
-from util.timepoint import parse_hours, sort_key as tp_sort_key
+from util.timepoint import label as timepoint_label, parse_hours, sort_key as tp_sort_key
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
 from util.csv_gz import GZ_READ_ERRORS, csv_stem, glob_csvs, open_csv_text
@@ -482,8 +482,7 @@ def _fov_text(token: str) -> str:
 
 
 def _timepoint_text(token: str) -> str:
-    hours = parse_hours(token)
-    return f"{hours:g} h" if hours is not None else token
+    return timepoint_label(token)
 
 
 _NOT_REPAIRED = "Re-convert or re-zip the source; Validate does not invent planes."

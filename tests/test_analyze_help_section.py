@@ -27,6 +27,8 @@ about from the source.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from tests._remotes import add_remote
 
 
@@ -111,7 +113,7 @@ def test_sections_are_recorded_in_build_order(analyze_tab):
     # The form asks its questions in the order a run needs the answers, and
     # the manual numbers its Analyze headings to match. Remote options closes
     # the form, beside the Run on selector pinned under it.
-    assert titles == ["Data", "Filename schema", "Channels", "Segmentation",
+    assert titles == ["Data", "Filename schema", "Channels", "Z stack", "Segmentation",
                       "Nanowell array", "Track cells", "Image correction", "Measurements & filters",
                       "Auto-threshold", "Run scope", "Advanced", "Remote options"]
 
@@ -131,6 +133,10 @@ def test_focus_reaches_every_single_section(qapp, analyze_tab):
     # in one of them.
     add_remote(analyze_tab, "gpu-box")
     analyze_tab._remote_cb.setCurrentIndex(analyze_tab._remote_cb.count() - 1)
+    # Z stack is on screen only once the input scan has found stacks: hand the form the scan's answer for a plate of
+    # five-plane stacks, as the scan does when the input field names one.
+    analyze_tab._on_z_probe_changed(SimpleNamespace(planes=5, has_stacks=True, planes_subset=False, planes_kept=None,
+                                                    z_import="kept", acquired_planes=None))
     reached = {}
     for nanowell in (True, False):
         analyze_tab._nanowell_cb.setChecked(nanowell)

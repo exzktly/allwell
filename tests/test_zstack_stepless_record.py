@@ -52,7 +52,7 @@ def test_a_source_with_a_step_records_no_reason_cut_or_not():
 def test_an_uneven_pick_keeps_its_own_reason():
     meta = _meta((0, 1, 4), step=0.3)
     assert meta["z_step_um"] is None
-    assert meta["z_step_reason"] == "the kept planes are not evenly spaced (planes 1, 2, 5)"
+    assert meta["z_step_reason"] == "the kept planes are not evenly spaced (planes 1 to 2, 5)"
 
 
 def test_ome_uncut_and_strided_stepless_conversions_agree(tmp_path, monkeypatch):

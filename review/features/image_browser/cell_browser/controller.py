@@ -413,7 +413,8 @@ def _tiles_note_line(ctx) -> str:
     from review.data.dataset_dims import source_planes
 
     info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
-    note = tiles_note(info.get("z"), *source_planes(ctx))
+    dataset = getattr(getattr(ctx, "state", None), "dataset", None)
+    note = tiles_note(info.get("z"), *source_planes(ctx), wells=dict(getattr(dataset, "well_paths", None) or {}))
     return f"\n{note}" if note else ""
 
 

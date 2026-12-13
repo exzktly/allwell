@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pipeline.explode_common import expected_members, well_is_complete
+from pipeline.zstack_record import handling_phrase
 from util.acquisition_record import (
     AcquisitionRecordError, RECORD_FILENAME, dataset_z, new_record, new_timepoint, record_plane_cut, validate_record,
     write_record_file,
@@ -185,8 +186,8 @@ def z_phrase(record: dict) -> str:
     if z["z_import"] == "kept":
         return f"; Z: {z['z_planes']} planes kept" if z["z_planes"] else "; Z: planes kept"
     if z["z_import"] == "max_projection":
-        return (f"; Z: max projection of {z['z_planes']} planes" if z["z_planes"]
-                else "; Z: max projection")
+        word = handling_phrase("max")
+        return f"; Z: {word} of {z['z_planes']} planes" if z["z_planes"] else f"; Z: {word}"
     return ""
 
 

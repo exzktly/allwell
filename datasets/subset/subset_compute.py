@@ -27,7 +27,7 @@ from domain.image_identity import (
 )
 from domain.tp_match import tp_close
 from datasets.core.dataset_paths import (
-    PAGE0_WELLS_NAMED,
+    page0_wells_clause,
     make_dataset_api,
     DatasetPaths,
     dataset_wells,
@@ -51,14 +51,15 @@ from datasets.core.raw_dataset import is_raw_dataset, raw_paths
 from datasets.subset.raw_compute import (
     RawSchemaError,
     RawSource,
-    _plane_words,
     refuse_unheld_planes,
     require_axes,
     resolve_raw_source,
 )
 from pipeline.sidecar import without_per_run_blocks
-from pipeline.zstack import plane_number
+from pipeline.zstack import plane_number, plane_words
+from pipeline.zstack_record import handling_phrase
 from util.schema import DEFAULT_SEP
+from util.z_words import ordinal, plane_list, planes_range
 
 IN_PROGRESS_MARKER = ".aw_subset_in_progress"
 
@@ -262,13 +263,6 @@ def _check_destination(src: DatasetPaths, dest_root: Path | str) -> tuple[Datase
     return dest, destination_is_failed_run(dest)
 
 
-def _ordinal(n: int) -> str:
-    """``2`` as ``2nd``, ``11`` as ``11th``."""
-    if 10 <= n % 100 <= 20:
-        return f"{n}th"
-    return f"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }"
-
-
 def analysed_plane_refusal(info: dict) -> str:
     """The sentence that refuses a Z-plane cut on an analysed dataset, naming how its results were measured.
 
@@ -292,27 +286,23 @@ def analysed_plane_refusal(info: dict) -> str:
         rng = z.get("range_index")
         total = z.get("planes_total")
         if isinstance(rng, (list, tuple)) and len(rng) == 2:
-            span = f"planes {plane_number(int(rng[0]))} to {plane_number(int(rng[1]))}"
+            span = planes_range(plane_number(int(rng[0])), plane_number(int(rng[1])))
         elif isinstance(total, int) and total > 0:
-            span = f"planes 1 to {total}"
+            span = planes_range(1, total)
         else:
             span = "all planes"
         step = z.get("step_every")
         if isinstance(step, int) and step > 1:
-            span += f", every {_ordinal(step)}"
-        kinds = {"max": "a max projection of", "mean": "a mean projection of",
-                 "best_focus": "the best-focus plane of"}
+            span += f", every {ordinal(step)}"
+        kinds = {"max": f"a {handling_phrase('max')} of", "mean": f"a {handling_phrase('mean')} of",
+                 "best_focus": f"the {handling_phrase('best_focus')} of"}
         if handling in kinds:
             what = f"on {kinds[handling]} {span}"
         else:
             what = "on a Z setting this version does not name"
         page0 = [str(w) for w in (z.get("page0_wells") or [])]
         if page0 and handling in kinds:
-            named = ", ".join(page0[:PAGE0_WELLS_NAMED])
-            if len(page0) > PAGE0_WELLS_NAMED:
-                named += f" and {len(page0) - PAGE0_WELLS_NAMED} more"
-            noun = "1 well" if len(page0) == 1 else f"{len(page0)} wells"
-            what += f", with {noun} ({named}) still measured on the first plane of each stack"
+            what += f", {page0_wells_clause(page0)}"
     return (f"These results were measured {what}. Planes cannot be removed from under them. "
             "Subset the unanalysed dataset, or re-run after cutting.")
 
@@ -423,7 +413,7 @@ def describe_in_place_marker(marker: dict) -> str:
             parts.append(f"{word} {', '.join(map(str, value))}")
     planes = (marker.get("filter") or {}).get("plane_indices")
     if isinstance(planes, list) and all(type(i) is int for i in planes):
-        parts.append("Z-planes " + ", ".join(str(plane_number(i)) for i in sorted(planes)))
+        parts.append("Z-planes " + plane_list((plane_number(i) for i in planes), words=False))
     return "; ".join(parts) or "everything"
 
 
@@ -556,8 +546,8 @@ def missing_from_source(
         held = set(source_plane_indices)
         gone = sorted(set(plane_indices) - held)
         if gone:
-            numbers = ", ".join(str(plane_number(i)) for i in gone)
-            has = _plane_words(held) if held else "no Z-planes listed"
+            numbers = plane_list((plane_number(i) for i in gone), words=False)
+            has = plane_words(held) if held else "no Z-planes listed"
             out.append(f"Z-planes {numbers} (the source has {has})")
     return out
 

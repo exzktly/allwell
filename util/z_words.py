@@ -68,9 +68,12 @@ def plane_list(numbers: Iterable[int], *, words: bool = True) -> str:
     Consecutive planes are a run written with ``to`` and gaps are commas: ``plane 4``, ``planes 3 to 5``, ``planes 3 to 5, 7, 9``,
     ``planes 3, 5, 7``. A pair that is consecutive is a run (``planes 3 to 4``). Sorted first, so the words do not depend on
     the order the numbers came in. More than :data:`PLANE_LIST_MAX` runs and single planes is cut after that many and ends
-    ``… (11 planes)``, the count being the planes listed. ``words=False`` leaves off the leading ``plane`` / ``planes``, for a
+    ``… (11 planes)``, the count being the planes listed. A plane given twice is listed once, and no planes is ``""`` (with
+    or without the words), so a caller never gets a bare ``planes``. ``words=False`` leaves off the leading ``plane`` / ``planes``, for a
     sentence that puts its own noun in front (``6 of 11 planes: 1, 3, 5, 7, 9, 11``)."""
-    ordered = sorted(int(n) for n in numbers)
+    ordered = sorted({int(n) for n in numbers})
+    if not ordered:
+        return ""
     items: list[str] = []
     start = previous = None
     for n in ordered + [None]:

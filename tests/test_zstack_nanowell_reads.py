@@ -344,11 +344,16 @@ def test_the_full_resolution_layer_reads_each_tiles_located_plane(montage_page, 
         assert np.unique(levels[max(levels)]).tolist() == [float(value + 100 * located[tile])], tile
 
 
-def test_the_controllers_sentence_counts_only_the_wells_the_page_has_results_for():
-    from types import SimpleNamespace
+def test_the_controllers_sentence_counts_every_well_of_the_plate_not_the_selection():
+    """Q96: the number matches the plate. The page may be reading one well (``data.wells``), and the sentence still counts the
+    wells of the plate that have a table (``data.available``) and are listed on page 0."""
+    import pandas as pd
 
+    from review.features.nanowell.collect import NanowellData
     from review.features.nanowell.controller import z_sentence
 
     block = {"handling": "max", "planes_total": 11, "page0_wells": ["A01", "B01", "H12"]}
-    data = SimpleNamespace(z_block=block, z_record=None, wells=["A01", "B01", "C01"])
+    data = NanowellData(sites=pd.DataFrame({"well": ["A01"], "timepoint": ["0h"]}), z_block=block,
+                        available=["A01", "B01", "C01"])
+    assert data.wells == ["A01"]
     assert z_sentence(data, "").endswith("; 2 wells on plane 1 (earlier version).")

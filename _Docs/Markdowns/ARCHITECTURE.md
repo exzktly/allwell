@@ -12455,7 +12455,7 @@ planes is cut as `… (11 planes)`; `words=False` leaves off the leading noun; `
 `datasets.core.dataset_paths.page0_wells_clause` and `review.domain.z_view.page0_clause` the one clause for the wells an
 earlier version measured at page 0, whose count is always the wells with results the block lists (`z_view.wells_at_page0`: the tiles note, the
 Nanowells sentence, Pipeline info, the band and the plot note all take it, so the number matches the plate). The sentence for a dataset whose timepoints keep different planes is one, in
-`pipeline/zstack_record.py`: `planes_differ_note` is the card's note, and `PLANES_DIFFER`, the refusal, is that note plus what to do. `tests/test_zstack_shared_helpers.py`
+`pipeline/zstack_record.py`: `planes_differ_note` is the card's note, `PLANES_DIFFER_ACTION` is what to do, and `PLANES_DIFFER`, the pipeline's refusal, is the note without a count plus that action; Analyze's problem line says the note with the acquired count, then the action. `tests/test_zstack_shared_helpers.py`
 holds a guard (an AST scan of every source file) that fails on a hand-written ordinal table, a literal `Z-plane(s)`, a count built by hand
 in front of `Z-plane`, a plane list joined by hand (`", ".join(str(i + 1) for i in …)`), a `Z-plane` / `Z-planes` chosen by a condition, or a handling's label as a whole string or its lower-case spelling (`best focus`, `max projection`, `mean projection`) outside those homes. A count
 built by `str(n) + " Z-planes"`, `"%d Z-planes" % n` or `.format` is caught like one built in an f-string. The run report is **not** a caller of

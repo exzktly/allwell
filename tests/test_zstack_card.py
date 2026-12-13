@@ -437,7 +437,7 @@ def test_a_plane_index_that_is_not_an_integer_is_said(tab, qtbot, tmp_path):
     assert tab._z_restore_lbl.text() == "The recorded plane ('x') is not a plane index, so no plane is set."
 
 
-@pytest.mark.parametrize("handling, what", [("volume", "Whole volume (3-D)"), ("planes", "each plane separately")])
+@pytest.mark.parametrize("handling, what", [("volume", "whole volume (3-D)"), ("planes", "each plane separately")])
 def test_a_handling_the_card_does_not_offer_is_said(tab, qtbot, tmp_path, handling, what):
     _land(tab, qtbot, tmp_path)
     _choose(tab, "mean")
@@ -550,7 +550,9 @@ def test_a_cut_datasets_planes_that_are_not_next_to_each_other_refuse_the_ones_b
 
 def test_timepoints_that_keep_different_planes_refuse_a_plane_choice_and_a_narrowed_range(tab, qtbot, tmp_path):
     _land_differing(tab, qtbot, tmp_path)
-    from pipeline.zstack_record import PLANES_DIFFER as reason
+    from pipeline.zstack_record import PLANES_DIFFER_ACTION, planes_differ_note
+    reason = f"{planes_differ_note(9)} {PLANES_DIFFER_ACTION}"      # the card's note, with its count, and what to do
+    assert tab._z_kept_lbl.text() == planes_differ_note(9)
     assert _problems(tab) == []                                            # the whole range under a projection is fine
     _choose(tab, "plane")
     tab._z_plane_edit.setText("1")

@@ -139,7 +139,7 @@ def ragged_text(number: int, channel: str, depth: int) -> str:
 
 
 def _subset_text(handling: str, indices: list[int] | None, total: int | None, numbers: tuple[int, ...] | None = None) -> str:
-    """``max of 11 planes``, or ``max of planes 3–9 of 11`` (1-based) when the run used a run of the stack's planes.
+    """``max of 11 planes``, or ``max of planes 3 to 9 of 11`` (1-based) when the run used a run of the stack's planes.
     *indices* are the run's recorded plane indices, which are the acquisition's already (the cut file's pages are found through
     its kept list when the frame is read), so *numbers* does not touch them."""
     if not indices:

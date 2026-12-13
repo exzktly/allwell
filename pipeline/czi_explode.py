@@ -422,8 +422,8 @@ class _Gaps:
         """
         expected = [i for i in kept if i < depth] if kept is not None and depth > 1 else None
         of = f"{depth}" if expected is None else f"the {len(expected)} kept (of {depth})"
-        which = (f"plane {_plane_numbers(held)} only, of {of}" if len(held) == 1
-                 else f"planes {_plane_numbers(held)} of {of}")
+        which = (f"{plane_list(i + 1 for i in held)} only, of {of}" if len(held) == 1
+                 else f"{plane_list(i + 1 for i in held)} of {of}")
         self.notes.setdefault(well, []).append(f"{where}: {which}")
         self.z_short[well] = self.z_short.get(well, 0) + 1
         what = (planes_phrase(depth) if expected is None else f"the {len(expected)} planes kept (of {depth})")
@@ -471,11 +471,6 @@ def czi_shortfall_summary(result: ExplodeResult) -> str:
         reason=("were skipped, some because they had no data in the source and "
                 f"{sum(result.images_unreadable.values())} because they could not be read (the "
                 "reason for each is in the run log and in INCOMPLETE_WELLS.txt)"))
-
-
-def _plane_numbers(indices: "list[int]") -> str:
-    """``"1, 2, 4"``: 0-based indices as a person numbers planes."""
-    return plane_list((index + 1 for index in indices), words=False)
 
 
 def short_stack_summary(z_short: dict) -> str:

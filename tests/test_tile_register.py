@@ -1,5 +1,6 @@
 """Registration, montage and fused crops, checked against tiles rendered from a known array."""
 
+import io
 import math
 
 import numpy as np
@@ -12,6 +13,10 @@ from pipeline.tile_register import (
     build_montage, correlate_overlap, fused_crop, lattice_phase_constraints, overlap_constraints, register_tiles,
     search_radius_px, solve_placements,
 )
+from pipeline import nanowell_tiles
+from pipeline.io import load_2d_reduced
+from pipeline.zstack import ZSpec, write_stack
+from tests._nanowell_stack import focus_plane_of, stack_tiles
 from tests._nanowell_synth import TilePlan, render_tiles
 
 PITCH, DIAMETER, PX = 172.0, 100.0, 4.3        # um, um, um per pixel: the pitch is 40 px
@@ -694,3 +699,67 @@ def test_overlap_constraints_names_the_tile_by_its_own_id_not_by_i_and_j():
     rendered, _, stacked, tiles = _stack_scene()
     with pytest.raises(ValueError, match=r"Tile F0 is a 3-D array"):     # correlate_overlap alone would say "Tile i"
         overlap_constraints(tiles, stacked, PX, PITCH)
+
+
+# ── a rendered stack registers where its geometry plane alone registers (tracker row G4) ─────────────────────────────
+STACK_DEPTH, DRIFT_PX = 7, (0.3, 0.0)
+
+
+def _geometry_images(stacks, z_spec):
+    """What a nanowell run locates on: each tile's stack read through the run's own geometry read (the member opened
+    as a stack, the phase channel's sharpest plane among the planes the spec considers, ``load_2d_reduced``)."""
+    images = {}
+    for name, stack in stacks.items():
+        member = io.BytesIO()
+        write_stack(member, stack, z_step_um=None)
+        member.seek(0)
+        images[name] = load_2d_reduced(member, nanowell_tiles.geometry_spec(z_spec), phase=True, name=name).image
+    return images
+
+
+def _stack_well():
+    """A 3 x 3 well made a seven-plane stack: every tile sharp on one of planes 2, 3 and 4, and drifting 0.3 px of x per
+    plane away from it, so page 0 is defocused far past registering and a projection is a smeared composite."""
+    rendered = render_tiles(PLANS[0], pitch_um=PITCH, diameter_um=DIAMETER, radius_um=1800, rotation_deg=6,
+                            stage_jitter_um=20, noise_sigma=0.03, cells=30, debris=15, seed=3)
+    focus = {name: 2 + n % 3 for n, name in enumerate(rendered.images)}
+    stacks = stack_tiles(rendered, focus, STACK_DEPTH, DRIFT_PX)
+    return rendered, focus, stacks, _observations(rendered, with_fits=False)
+
+
+def _register(observations, images):
+    return register_tiles(observations, images=images, pixel_size_um=PX, pitch_um=PITCH)
+
+
+def _largest_difference(first, second):
+    return max(float(np.abs(np.subtract(first.positions()[n], second.positions()[n])).max()) for n in first.positions())
+
+
+def test_a_rendered_stack_registers_where_its_geometry_planes_register():
+    rendered, focus, stacks, observations = _stack_well()
+    assert {n: focus_plane_of(s) for n, s in stacks.items()} == focus       # the fixture's truth is the pipeline's choice
+    z_spec = ZSpec("best_focus", None, None, 1, None)
+    from_stacks = _register(observations, _geometry_images(stacks, z_spec))
+    from_planes = _register(observations, {n: stacks[n][focus[n]] for n in stacks})
+    assert {s.source for s in from_stacks.tiles} == {OVERLAP}               # every tile placed by its overlaps
+    difference = _largest_difference(from_stacks, from_planes)
+    assert difference < 1e-6, f"positions differ from the focus planes' by up to {difference} um"
+    assert _error(from_stacks, rendered) < 0.1 * PX                         # within a tenth of a pixel of the truth
+
+    # The fixture must make the wrong geometry reads lose, or the equality above measures nothing.
+    page0 = _register(observations, {n: s[0] for n, s in stacks.items()})
+    assert "recorded" in {s.source for s in page0.tiles}, "page 0 is sharp enough to register: the fixture is vacuous"
+    assert _largest_difference(page0, from_planes) > 1.0
+    projected = _register(observations, {n: s.max(axis=0) for n, s in stacks.items()})
+    assert _largest_difference(projected, from_planes) > 1e-3               # 0.7 um here: a projection does not meet 1e-6
+
+
+def test_a_raw_stack_is_refused_loudly():
+    """G1 pins the refusal on a stack made of copies of one tile (``test_a_stack_passed_to_registration_raises_...``);
+    this is the same refusal on the rendered, distinct stacks a run reads, naming the first tile."""
+    _, _, stacks, observations = _stack_well()
+    with pytest.raises(ValueError) as caught:
+        _register(observations, stacks)
+    message = str(caught.value)
+    assert f"Tile F0 is a 3-D array of shape ({STACK_DEPTH}, " in message, message
+    assert "geometry image" in message

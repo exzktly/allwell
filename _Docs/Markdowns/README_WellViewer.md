@@ -406,6 +406,12 @@ are kept with the well's result (the grid record's `geometry_plane_index`). **Me
 the fluorescence are measured on, as in any other run. A Reuse registration folder (below) located on another kind of
 image, such as page 0 of the stacks, is refused with the reason.
 
+A stack run reads each tile whole, so a well reads about as many times the data of a 2-D run as its tiles have planes. Before
+the run starts, the checks that follow Run say so as a warning once the input's record states more than one plane and **Measure
+on** is set: "Each tile is a stack of 11 planes: every tile is read whole to take its sharpest phase plane, so a well reads about
+11× the data of a 2-D run." A well whose tiles hold many planes is also measured on fewer tiles and timepoints at once, because
+each is counted as the whole stack it is read from; the run's log says when that is what limited it ("tiles of 11 planes").
+
 **Reuse registration** (a folder and a **Browse…** button) is for analysing a plate a second time with other
 segmentation or measurement settings — another cell diameter, margin, Cellpose model, or occlusion or clipping
 threshold — without locating it again. Name the earlier run's output folder — the one that holds its `nanowells/`

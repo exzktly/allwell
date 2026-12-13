@@ -164,11 +164,11 @@ def test_no_copy_when_the_node_s_disk_has_no_room_or_the_archive_is_local_or_mem
     assert list(local.iterdir()) == []
 
 
-def test_the_estimate_is_the_phase_members_uncompressed_size(tmp_path):
+def test_the_estimate_of_two_d_members_is_their_uncompressed_size(tmp_path):
     archive, members = _archive(tmp_path)
     with zipfile.ZipFile(archive) as zf:
         sizes = [i.file_size for i in zf.infolist()]
-    assert tiles._phase_bytes(archive, members[:2]) == sum(sizes[:2])
+    assert tiles._kept_bytes(archive, members[:2]) == sum(sizes[:2])           # one plane each: one read each
 
 
 def test_the_filesystem_is_read_from_the_longest_mount_point_containing_the_path(tmp_path):

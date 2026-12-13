@@ -18,7 +18,12 @@ platform that copies), so it is gone the moment the well ends or its worker is k
 much memory is free (not Linux) keeps nothing in memory and reads every tile in place, as before.
 
 A tile comes back as the float32 array the archive's TIF reads as — a fresh copy each time, as a fresh read was — so
-nothing downstream can tell the cache is there except by the time it takes. Stdlib, numpy and tifffile only.
+nothing downstream can tell the cache is there except by the time it takes. A member that serves several reads of
+different planes (a phase stack under ``plane``: the plane the wells are located on and the named plane they are measured
+on) is read from the archive once and every read is taken from those bytes (:meth:`WellTiles.tiles`). What the cache
+keeps is each read's own 2-D result, in the member's dtype when that loses nothing (a stored plane, a maximum) and as
+float32 for a mean; so what it needs is the members' bytes divided by their depth, once for every read kept of one
+(:func:`_kept_bytes`). Stdlib, numpy and tifffile only.
 """
 
 from __future__ import annotations
@@ -30,18 +35,19 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from tifffile import TiffFileError
 
 from pipeline.node_disk import (  # noqa: F401 — re-exported: callers and tests read them here
     MEMORY_FILESYSTEMS, NETWORK_FILESYSTEMS, NODE_SCRATCH_MOUNT, _unescape, filesystem_type, is_network)
 from pipeline.file_lock import exclusive_file_lock
 from pipeline.io import load_2d_reduced
 from pipeline.zip_members import ZipMemberReader
-from pipeline.zstack import ZSpec, read_page0_2d
+from pipeline.zstack import ZSpec, native_dtype, read_page0_2d, stack_header
 
 log = logging.getLogger("process_microscopy")
 
@@ -71,11 +77,64 @@ def local_temp_dir(environ=None) -> Path | None:
     return None
 
 
-def _phase_bytes(zip_path: Path, names) -> int:
-    """The uncompressed size of the archive's members among *names* (by basename): about what they decode to."""
+def _member_header(zip_path: Path, names, probes: Collection[str] = ()) -> tuple[int, int]:
+    """``(planes, itemsize)`` from TIFF headers (no pixel is decoded), through :func:`pipeline.zstack.stack_header`, the
+    one header peek: the page count of the first member among *names* in archive order, and the widest pixel among that
+    member and the members named in *probes* (one member of each channel: a dataset whose channels differ in pixel type,
+    such as an 8-bit brightfield beside 16-bit fluorescence, is sized by its widest). ``(1, 2)`` when the first member
+    cannot be read as a TIFF (a 2-D tile of the microscopes this reads: ``uint16``), with a warning."""
     wanted = {Path(n).name for n in names}
+    to_probe = {Path(n).name for n in probes} & wanted
+    depth = itemsize = None
     with zipfile.ZipFile(zip_path) as archive:
-        return sum(info.file_size for info in archive.infolist() if Path(info.filename).name in wanted)
+        for info in archive.infolist():
+            name = Path(info.filename).name
+            if name not in wanted or (depth is not None and name not in to_probe):
+                continue
+            to_probe.discard(name)
+            try:
+                with archive.open(info) as member:
+                    _rows, _columns, dtype, member_depth = stack_header(member)
+            except (ValueError, OSError, zipfile.BadZipFile, TiffFileError):
+                if depth is None:
+                    log.warning("%s: %s could not be read as a stack to size the tile cache; its tiles are counted as "
+                                "single planes", zip_path.name, info.filename, exc_info=True)
+                    return 1, 2
+                log.warning("%s: %s could not be read to find its pixel size; the tile cache is sized without it",
+                            zip_path.name, info.filename, exc_info=True)
+                continue
+            if depth is None:
+                depth = member_depth
+            itemsize = max(itemsize or 0, int(dtype.itemsize))
+            if not to_probe:
+                break
+    return (1, 2) if depth is None else (depth, itemsize)
+
+
+def _member_depths(names, planes, header_depth: int) -> dict[str, int]:
+    """``{basename: planes}`` for the members among *names*. *planes* is what the acquisition record states: a mapping of
+    basename to depth (a member it names has that depth, whatever another member holds: a dataset whose channels differ in
+    depth), an integer for every member, or ``None``. A member the record does not name takes *header_depth*, the page
+    count one member's header gave (:func:`_member_header`)."""
+    wanted = {Path(n).name for n in names}
+    given = {name: planes for name in wanted} if isinstance(planes, int) else {
+        name: depth for name, depth in (planes or {}).items() if name in wanted}
+    return {name: max(1, given.get(name, header_depth)) for name in wanted}
+
+
+def _kept_bytes(zip_path: Path, names, depths: dict[str, int] | None = None, reads: Callable | None = None) -> int:
+    """What the tile cache keeps of the archive's members among *names* (by basename): each member's uncompressed size
+    divided by its own page count, once for every 2-D read kept of it.
+
+    *depths* is :func:`_member_depths`'s result (``None``: every member holds what one member's header says); *reads* is
+    ``f(basename) -> int``, how many reads of a member are kept (default one: the geometry read is the measurement read
+    under a projection and best focus, and only ``plane`` keeps a second, the named plane, of a phase member).
+    """
+    if depths is None:
+        depths = _member_depths(names, None, _member_header(zip_path, names)[0])
+    with zipfile.ZipFile(zip_path) as archive:
+        return sum(info.file_size // depths[Path(info.filename).name] * (reads(Path(info.filename).name) if reads else 1)
+                   for info in archive.infolist() if Path(info.filename).name in depths)
 
 
 class WellTiles:
@@ -85,10 +144,18 @@ class WellTiles:
     the cache may hold; ``None`` asks ``nanowell_parallel.worker_memory_budget`` for the worker's share, and a
     machine that cannot say keeps nothing, as before. *local_dir* is where a copy may go (default
     :func:`local_temp_dir`); *workers* is how many workers may be copying at once (default the run's).
+
+    *planes* is how many planes the members hold, as the acquisition record states it: a mapping of basename to depth (the
+    channels of one dataset may differ), an integer for every member, or ``None`` (one member's header says; a member a
+    mapping leaves out takes that too). *twice* is the basenames of the members of which two reads are kept (a phase stack
+    under ``plane``). Both size the estimate (:func:`_kept_bytes`). ``itemsize`` is the bytes a pixel holds in
+    the widest of the headers read (*probes*: one member of each channel), which the thread limits' memory counts (``nanowell_run.STACK_WORK_BYTES_PER_PX``).
     """
 
     def __init__(self, zip_path: Path | str, well: str, phase_names, *, budget: int | None = None,
-                 local_dir: Path | None = None, workers: int | None = None, network: bool | None = None):
+                 local_dir: Path | None = None, workers: int | None = None, network: bool | None = None,
+                 planes: int | Mapping[str, int] | None = None, twice: Collection[str] = (),
+                 probes: Collection[str] = ()):
         from pipeline import nanowell_parallel as par
 
         self.zip_path, self.well = Path(zip_path), well
@@ -101,7 +168,11 @@ class WellTiles:
         self._lock = threading.Lock()
         self.kept = self.reread = self.refused = 0
         self._seen: set = set()
-        self.estimate = _phase_bytes(self.zip_path, phase_names)
+        header_depth, self.itemsize = _member_header(self.zip_path, phase_names, probes)
+        self.depths = _member_depths(phase_names, planes, header_depth)
+        self.planes = max(self.depths.values(), default=1)         # the deepest member's
+        doubled = {Path(n).name for n in twice}
+        self.estimate = _kept_bytes(self.zip_path, phase_names, self.depths, lambda name: 2 if name in doubled else 1)
         self.copy: Path | None = None             # the node-local copy's path, readable for as long as it is open
         self._copy_fd: int | None = None
         self.copy_note = ""
@@ -150,23 +221,40 @@ class WellTiles:
     def tile(self, key, member, read: Callable) -> np.ndarray:
         """The float32 tile *key* — ``(timepoint, member)``, so a file read as phase and as a channel is one tile — from
         the cache or read from *member* by *read* (``f(file) -> array``, the TIF decoded in its own dtype), and kept
-        when there is room."""
+        when there is room. The one-read form of :meth:`tiles`."""
+        return self.tiles(member, {key: read})[key]
+
+    def tiles(self, member, reads: dict) -> dict:
+        """``{key: float32 tile}`` for each key of *reads*, which maps a cache key to the ``f(file) -> array`` that reads
+        it from *member*: the member is read from the archive **once** for every read the cache does not have, each read
+        takes its tile from those bytes, and each result is kept under its key when there is room. A member that serves
+        two reads (the geometry plane and the named plane of a phase stack) is therefore one read of the archive, not
+        two; a read already kept is not run, and a member all of whose reads are kept is not opened."""
         with self._lock:
-            native = self._tiles.get(key)
-        if native is None:
-            native = np.asarray(read(self.reader.open(member)))
-            with self._lock:
-                if key in self._seen:
-                    self.reread += 1
-                self._seen.add(key)
-                if key not in self._tiles:
-                    if self._held + native.nbytes <= self.budget:
-                        self._tiles[key] = native
-                        self._held += native.nbytes
-                        self.kept += 1
-                    else:
-                        self.refused += 1
-        return np.array(native, dtype=np.float32)
+            have = {key: self._tiles[key] for key in reads if key in self._tiles}
+        missing = [key for key in reads if key not in have]
+        if missing:
+            source = self.reader.open(member)
+            for key in missing:
+                source.seek(0)                      # each read opens the member's TIFF from its start
+                native = np.asarray(reads[key](source))
+                have[key] = native
+                self._keep(key, native)
+        return {key: np.array(have[key], dtype=np.float32) for key in reads}
+
+    def _keep(self, key, native: np.ndarray) -> None:
+        """Count *native*'s read and keep it under *key* when the cache has room (and it holds no tile of that key)."""
+        with self._lock:
+            if key in self._seen:
+                self.reread += 1
+            self._seen.add(key)
+            if key not in self._tiles:
+                if self._held + native.nbytes <= self.budget:
+                    self._tiles[key] = native
+                    self._held += native.nbytes
+                    self.kept += 1
+                else:
+                    self.refused += 1
 
     def release(self, timepoint) -> None:
         """Forget *timepoint*'s tiles, every channel's: it has been measured, and nothing reads them again."""
@@ -177,8 +265,11 @@ class WellTiles:
 
     def summary(self) -> str:
         """One line on how the well's tiles were read, for the run log."""
+        stacked = sorted({n for n in self.depths.values() if n > 1})
+        stack = (f" (each a reduction of {stacked[0]} planes)" if len(stacked) == 1 else
+                 f" (each a reduction of {stacked[0]} to {stacked[-1]} planes)" if stacked else "")
         parts = [f"{self.kept} tile(s) kept in memory between locating and measuring "
-                 f"({self.budget / 2 ** 30:.1f} GB allowed for about {self.estimate / 2 ** 30:.1f} GB of tiles)"]
+                 f"({self.budget / 2 ** 30:.1f} GB allowed for about {self.estimate / 2 ** 30:.1f} GB of tiles{stack})"]
         if self.refused:
             parts.append(f"{self.refused} without room, read again ({self.reread} re-read)")
         if self.copy_note:
@@ -198,6 +289,21 @@ class WellTiles:
         elif self.copy is not None:
             self.copy.unlink(missing_ok=True)
         self.copy = None
+
+
+def kept_form(frame, spec, source) -> np.ndarray:
+    """The 2-D image of *frame* (the float32 :func:`pipeline.io.load_2d_reduced` returns) in the form the cache keeps it.
+
+    A read that is one stored plane (``frame.plane_index`` is not ``None``: a named plane, a best-focus plane, a phase
+    channel's own sharpest plane) and a maximum projection are made of the member's own integers, so they go back to the
+    member's dtype, which :func:`pipeline.zstack.native_dtype` does only where the cast loses nothing (an integer plane
+    up to 24 bits), and take half the bytes of the float32. A mean is not a stored value and is kept as float32. *source*
+    is the open member, whose header says its dtype.
+    """
+    if frame.plane_index is None and getattr(spec, "handling", None) != "max":
+        return frame.image
+    source.seek(0)
+    return native_dtype(frame.image, stack_header(source)[2])
 
 
 def read_native(source) -> np.ndarray:
@@ -297,17 +403,23 @@ class TileReads:
             return found[0]
         return found[1][which] if which < len(found[1]) else None
 
-    def _tile(self, tp, member, spec, *, phase: bool, focus_index: int | None = None, record: tuple | None = None):
-        """The tile read under *spec*, cached under the key of that read (so the geometry read, which is a best-focus
-        read, never answers for the named plane a ``plane`` run measures the phase on)."""
+    def _read(self, tp, member, spec, *, phase: bool, focus_index: int | None = None, record: tuple | None = None):
+        """``(cache key, read)`` of the tile read under *spec*: the key is the read's own (so the geometry read, which is
+        a best-focus read, never answers for the named plane a ``plane`` run measures the phase on), and the read takes
+        the open member and returns the 2-D image in the form the cache keeps it (:func:`kept_form`)."""
         key = (tp, Path(member).name, *tile_read_key(spec, phase=phase, focus_index=focus_index))
 
         def read(source):
             frame = load_2d_reduced(source, spec, phase=phase, focus_index=focus_index, name=member)
             if record is not None:
                 self._record(record, frame)
-            return frame.image
+            return kept_form(frame, spec, source)
 
+        return key, read
+
+    def _tile(self, tp, member, spec, *, phase: bool, focus_index: int | None = None, record: tuple | None = None):
+        """The tile read under *spec*, cached under the key of that read."""
+        key, read = self._read(tp, member, spec, phase=phase, focus_index=focus_index, record=record)
         return self.tiles.tile(key, member, read)
 
     def _record(self, tile_key, frame) -> None:
@@ -324,7 +436,14 @@ class TileReads:
         if self.handling is None:
             return self.tiles.tile((tp, Path(member).name, *tile_read_key(None, phase=True, focus_index=None)),
                                    member, read_native)
-        return self._tile(tp, member, geometry_spec(self.z_spec), phase=True, record=(tp, tile))
+        spec = geometry_spec(self.z_spec)
+        if self.handling != "plane" or (tp, tile) in self.planes:
+            return self._tile(tp, member, spec, phase=True, record=(tp, tile))
+        # Under ``plane`` the phase member is read twice, the plane the wells are located on now and the named plane they
+        # are measured on later: both come from one read of the member from the archive.
+        key, geometry = self._read(tp, member, spec, phase=True, record=(tp, tile))
+        named_key, named = self._read(tp, member, self.z_spec, phase=True)
+        return self.tiles.tiles(member, {key: geometry, named_key: named})[key]
 
     def phase(self, tp, tile) -> np.ndarray | None:
         """The phase image the tile is measured on (§8 Q9): the geometry image under a projection and ``best_focus``

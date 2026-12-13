@@ -1211,3 +1211,229 @@ def test_every_exemption_of_the_first_image_walk_still_describes_one():
         found.update(first_image_walks(parse_source(path), rel(path)))
     stale = sorted(set(FIRST_IMAGE_WALK_EXEMPT) - found)
     assert not stale, f"exemptions that no longer match a walk (delete them): {stale}"
+
+
+# ══ H9e: one chip and note assembly (audit A18) and one field-record lookup (A23) ═══════════════════════════════════════
+# Every chip, label and note of a field is ``frame_load.field_chip`` / ``field_label``. A file a converter cut holds acquisition
+# planes 3, 5, 7, 9, 11 of 11; the run measured acquisition plane 7. Each caller reads ``As measured · plane 7 of 11`` (the
+# acquisition's number of the acquisition's total) and never ``plane 4 of 5`` (the page of the file). When the acquired depth is
+# not known (the record's timepoints state different depths) the number is printed with no total, never ``7 of 3`` (Q88).
+_H9E_KNOWN = ((CUT,), 5, "As measured · plane 7 of 11")
+_H9E_UNKNOWN = (SAME_CUT_DIFFERENT_DEPTH, 3, "As measured · plane 7")
+
+
+@pytest.fixture(params=[_H9E_KNOWN, _H9E_UNKNOWN], ids=["acquired depth known", "acquired depth unknown"])
+def _cut(request, qtbot, tmp_path, monkeypatch):
+    """``(ctx, chip words)``: a ctx on a cut dataset whose run measured acquisition plane 7, the shown member holding
+    ``depth`` pages (its lookup stubbed; everything between the member and the words is the real code)."""
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+
+    timepoints, depth, expected = request.param
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "plane", "plane_index": 6, "planes_total": depth}, timepoints=timepoints)
+    ref = object()
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: depth))
+    monkeypatch.setattr("review.data.image_resolver.resolve_ref_by_fov_tp", lambda *_a, **_k: ref)
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {"member": ref})
+    monkeypatch.setattr(frame_load, "match_image_ref", lambda *_a, **_k: (ref, ""))
+    monkeypatch.setattr("review.features.smfish.controller.input_depth", lambda *_a, **_k: depth)
+    ctx.state.channel.active_image_channel = "gfp"
+    ctx.state.preview.fluor = {}
+    return ctx, expected
+
+
+def test_field_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.data.frame_load import field_chip
+    from review.domain.z_view import ZView
+
+    ctx, expected = _cut
+    depth = ctx.state.dataset.pipeline_info["z"]["planes_total"]
+    assert field_chip(ctx, ZView.MEASURED, well="A01", fov="1", tp="24h", channel="GFP", depth=depth) == expected
+
+
+def test_the_segmentation_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.image_browser.review_image import renderer
+    from widgets.status_chip import StatusChip
+
+    ctx, expected = _cut
+    chip = ctx.widgets.register("_review_image_z_chip", StatusChip(""))
+    renderer.update_z_chip(ctx, renderer.z_frame(ctx, well="A01", fov_raw="1", tp_raw="24h"), well="A01", fov_raw="1",
+                           tp_raw="24h")
+    assert chip.text() == expected
+
+
+def test_the_smfish_status_line_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.smfish import controller
+    from review.features.smfish.tab_view import _smfish_loaded_text
+
+    ctx, expected = _cut
+    z = controller.z_field(ctx, "A01", "mcherry", "24h", "1")
+    assert _smfish_loaded_text(ctx, "A01", "1", "24h", ctx.state.image_view.z_view, z).endswith(" " + expected)
+
+
+def test_the_playground_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.image_browser.playground import zbar_view
+    from widgets.status_chip import StatusChip
+
+    ctx, expected = _cut
+    chip = ctx.widgets.register(zbar_view.CHIP_KEY, StatusChip(""))
+    zbar_view._sync_chip(ctx, zbar_view.dataset_z(ctx, {}, "A01", "GFP", "24h", "1"))
+    assert chip.text() == expected
+
+
+def test_the_scatter_popup_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.scatter.cell_viewer_view import measured_chips
+
+    ctx, expected = _cut
+    address = SimpleNamespace(well="A01", fov="1", tp="24h")
+    assert measured_chips(ctx, address, ["GFP"]) == {"GFP": expected}
+
+
+def test_the_tracking_note_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.tracking.z_note_compute import measured_z_note
+
+    ctx, expected = _cut
+    assert measured_z_note(ctx, "A01", "1", "24h", "GFP") == expected
+
+
+def test_the_image_table_label_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    ctx, expected = _cut
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    assert cell_z_token(ctx, cell, ZView.MEASURED) == "Z:" + expected.rsplit("plane ", 1)[1].replace(" of ", "/")
+
+
+def test_the_cell_browser_tiles_note_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.image_browser.cell_browser.controller import _tiles_note_line
+
+    ctx, expected = _cut
+    assert _tiles_note_line(ctx) == f"\nTiles show the measured image ({expected.removeprefix('As measured · ')})."
+
+
+def test_the_nanowells_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.data.dataset_dims import source_planes
+    from review.domain.z_view import ZView, nanowell_chip_text
+    from review.features.nanowell.z_bar_compute import plan
+
+    ctx, expected = _cut
+    block = ctx.state.dataset.pipeline_info["z"]
+    kept, total = source_planes(ctx)
+    shown = plan(SimpleNamespace(z_block=block, z_kept=kept, z_record=None), block["planes_total"])
+    chip = nanowell_chip_text(ZView.MEASURED, block, "GFP", numbers=shown.numbers, source_total=total, depth=shown.depth)
+    assert chip.endswith("(" + expected.removeprefix("As measured · ") + ")")
+
+
+def test_a_whole_volume_run_draws_no_chip_instead_of_raising(_cut):
+    """``chip_text`` raises ``NotImplementedError`` for a volume run; ``update_chip`` and the Scatter popup caught only
+    ``ValueError``, so both would have raised the day a volume run was written."""
+    from review.features.image_browser.review_image import renderer
+    from review.features.scatter.cell_viewer_view import measured_chips
+    from widgets.status_chip import StatusChip
+
+    ctx, _expected = _cut
+    ctx.state.dataset.pipeline_info["z"] = {"handling": "volume", "planes_total": 5}
+    chip = ctx.widgets.register("_review_image_z_chip", StatusChip("stale"))
+    renderer.update_z_chip(ctx, SimpleNamespace(record=None, phase=False, numbers=None, total=None, depth=5),
+                           well="A01", fov_raw="1", tp_raw="24h")
+    assert chip.text() == ""
+    assert measured_chips(ctx, SimpleNamespace(well="A01", fov="1", tp="24h"), ["GFP"]) == {"GFP": ""}
+
+
+@pytest.fixture
+def _legacy_stack(qtbot, tmp_path, monkeypatch):
+    """A dataset from before the ``z`` block whose first image holds 11 planes."""
+    from review.data import dataset_dims, frame_load
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": None}, timepoints=(UNCUT,))
+    monkeypatch.setattr(frame_load, "_depth_memo", None)
+    monkeypatch.setattr(dataset_dims, "plane_options", lambda _ctx: [(str(n), n - 1) for n in range(1, 12)])
+    return ctx
+
+
+def test_the_image_table_labels_a_stack_from_before_the_z_block_as_the_segmentation_chip_words_it(_legacy_stack):
+    """Segmentation says ``As measured · plane 1 of 11`` for it; ``cell_z_token`` returned ``""`` on the grounds that an
+    unmarked image means no stack, so the Image Table showed no Z token where Segmentation showed one."""
+    from review.data.frame_load import field_chip
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    ctx = _legacy_stack
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    assert field_chip(ctx, ZView.MEASURED, well="A01", fov="1", tp="24h", channel="gfp") == "As measured · plane 1 of 11"
+    assert cell_z_token(ctx, cell, ZView.MEASURED) == "Z:1/11"
+    assert cell_z_token(ctx, cell, ZView("plane", 5)) == "Z:6/11"
+    assert cell_z_token(ctx, cell, ZView("max")) == "Z:max"
+
+
+def test_the_image_table_labels_nothing_for_a_dataset_of_two_d_images(qtbot, tmp_path, monkeypatch):
+    from review.data import dataset_dims, frame_load
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": None}, timepoints=(UNCUT,))
+    monkeypatch.setattr(frame_load, "_depth_memo", None)
+    monkeypatch.setattr(dataset_dims, "plane_options", lambda _ctx: [])
+    assert cell_z_token(ctx, {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}, ZView.MEASURED) == ""
+
+
+# ── one lookup of a field's record (A23) ─────────────────────────────────────────────────────────────────────────────────
+_FIELD_BLOCK = {"wells": {"A01": {"fields": [{"fov": "F001", "timepoint": "0h", "best_focus_plane_index": 3},
+                                            {"fov": "F002", "timepoint": "0h", "best_focus_plane_index": 7}]}}}
+
+
+@pytest.mark.parametrize("well, fov, tp, plane", [
+    ("A01", "F001", "0h", 3),
+    ("A1", "F001", "0h", 3),                  # the run keyed A01; a caller that says A1 is the same well
+    ("a01", "F002", "0h", 7),
+    ("A02", "F001", "0h", None),
+    ("A1", "F009", "0h", None),
+])
+def test_one_lookup_finds_a_field_whichever_way_its_well_is_spelled(well, fov, tp, plane):
+    from review.data.frame_load import find_field_record
+    from review.features.tracking._remeasure_reads import _recorded_focus_plane
+
+    record = find_field_record(_FIELD_BLOCK, well, fov, tp)
+    assert (record or {}).get("best_focus_plane_index") == plane
+    assert _recorded_focus_plane({"field_quality": _FIELD_BLOCK}, well, fov, tp) == plane
+
+
+def test_the_chip_of_a_best_focus_field_finds_its_record_by_either_spelling_of_the_well(qtbot, tmp_path):
+    from review.data.frame_load import field_chip
+    from review.domain.z_view import ZView
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "best_focus", "planes_total": 5}, timepoints=(UNCUT,))
+    ctx.state.dataset.pipeline_info["field_quality"] = _FIELD_BLOCK
+    for well in ("A01", "A1"):
+        assert field_chip(ctx, ZView.MEASURED, well=well, fov="F002", tp="0h", channel="gfp", depth=5) == \
+            "As measured · best-focus plane 8 of 5"
+
+
+# ── the guard: one assembly of the words ─────────────────────────────────────────────────────────────────────────────────
+# ``chip_text`` and ``label_token`` take the numbering of a cut file, the field's record, the phase flag and the depth from
+# their caller, and a caller that forgot one printed ``plane 7 of 5``. ``frame_load.field_chip`` / ``field_label`` resolve
+# all of it, so no module but the words' own (``z_view``) and the assembly's owner calls either.
+_WORDS = ("chip_text", "label_token")
+_WORDS_OWNERS = ("review/domain/z_view.py", "review/data/frame_load.py")
+
+
+def z_words_offenders_in(source, path: str) -> list[str]:
+    """Every call, in a module that is not :data:`_WORDS_OWNERS`, of ``chip_text`` / ``label_token``, however spelled (a name, an
+    attribute of a module, or an alias of either through ``from ... import chip_text as ...``)."""
+    if path in _WORDS_OWNERS:
+        return []
+    tree = source if isinstance(source, ast.Module) else ast.parse(source, path)
+    names = set(_WORDS)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom):
+            names.update(a.asname for a in n.names if a.asname and a.name in _WORDS)
+    return [f"{path}:{n.lineno} calls {_name_of(n.func)}() directly; use review.data.frame_load.field_chip / field_label"
+            for n in ast.walk(tree) if isinstance(n, ast.Call) and _name_of(n.func) in names]
+
+
+def test_no_module_outside_the_owners_calls_the_words_of_a_chip_or_a_label_directly():
+    found: list[str] = []
+    for path in python_sources():
+        found.extend(z_words_offenders_in(parse_source(path), rel(path)))
+    assert not found, "\n".join(found)

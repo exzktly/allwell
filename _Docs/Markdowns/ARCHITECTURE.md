@@ -18679,8 +18679,8 @@ the plane is the one the run recorded for the field and timepoint (`field_qualit
 field with none is refused (`no best-focus plane is recorded for field …`), a well in the block's `page0_wells` reads page 0 as its
 numbers did, and a whole-volume run is refused. Tracking's own images follow the same rule: `_film_load.load_frames` and
 `editor_view.read_frame` pass `ZView.MEASURED` explicitly (`z_note_compute.TRACKING_Z_VIEW`; no Tracking surface follows the shared Z view),
-and `z_note_compute.measured_z_note` (`chip_text` for `MEASURED`, given the acquisition record's numbering of a cut dataset and the
-depth of a stack from before Z handling, and empty, logged once, for a block the other viewers draw no chip for) is the tooltip of the
+and `z_note_compute.measured_z_note` (`frame_load.field_chip` for `MEASURED`, given the acquisition record's numbering of a cut dataset and the
+depth of a stack from before Z handling (`frame_load.dataset_depth`), and empty, logged once, for a block the other viewers draw no chip for) is the tooltip of the
 editor's frame chip, one line of the inspector's frame summary (`SummaryState.z_note`) and, once per page, a line of the film page's note;
 the chip's own words, and so the toolbar's width, are the 2-D words. A phase nuclear channel (a label-free run) reads its own best-focus plane, as
 `GroupLoader.load` does. The re-measurement corrects the raw frames of `in/<WELL>.zip` with `process_microscopy._correct_image_group`
@@ -24470,8 +24470,24 @@ Anything but the image the run measured is look-only, and each rule lives in one
 Z handling, and `NotImplementedError` for a whole-volume run, as `resolve` raises), `label_token(..., well=, phase=)` (`Z:max`, `Z:mean`, `Z:6/11`,
 `Z:focus 4/11`), `is_look_only(view)`, `STAGE_NAMES` (the Stage control's labels and the chip's `Raw ·` prefix read the one
 mapping) and the reasons `EDIT_LOOK_ONLY`, `BINARY_LOOK_ONLY`, `THRESHOLD_LOOK_ONLY` and `STAGE_LOOK_ONLY_TIP`.
-`review/core/z_bar_view.update_chip(chip, ctx, field_record, stage=, well=, phase=, numbers=, source_total=, depth=)` writes the words onto a `StatusChip` and hides it
+`review/core/z_bar_view.update_chip(chip, ctx, frame, stage=, well=)` writes the words onto a `StatusChip` and hides it
 when there are none; a viewer places the chip.
+
+**One assembly of a field's words.** `review/data/frame_load.field_chip(ctx, view, well=, fov=, tp=, channel=, depth=, stage=, frame=)`
+is what every chip and note is: it reads the dataset's `z` block, resolves the field (`resolve_frame`: the quality record, whether the
+channel is the phase channel, and the acquisition's numbering of a cut member), takes the member's depth (the caller's page count, or
+`frame_load.dataset_depth`: the block's `planes_total`, and for a dataset from before the `z` block the page count of its first image,
+taken once per dataset) and calls `chip_text` with all of it. A viewer that already resolved its frame (Segmentation's `ZFrame`, the
+Playground's `PlaygroundZ`, smFISH's `ZField`: anything with `record`, `phase`, `numbers`, `total`) passes it as `frame=`. The callers
+are the Segmentation chip and the Playground chip (through `update_chip`), smFISH's status line, the Scatter popup's chips, Tracking's note
+(`measured_z_note`) and, as `field_label`, the Image Table's `Z:` token (`cell_z_token`); a block the decode door refuses (a `plane` run with no
+plane, a whole-volume run) gives `""` and one log line from all of them, never an exception. On a cut dataset they all print the
+acquisition's plane numbers and the true total, or no total where the record does not state the acquired depth (`Plane 7`, never `7 of 3`);
+the Cell Browser's tiles note and the Playground's tuning sentence take the same numbering from `source_planes` / the frame. The Nanowells
+chip (`nanowell_chip_text`) has no field record or phase and takes its numbering from the tile plan (`z_bar_compute.plan`), under the same
+no-total rule. `tests/test_zstack_shared_helpers.py` holds one guard that no module outside `z_view.py` and `frame_load.py` calls `chip_text` or
+`label_token`. A field's quality record is found by one lookup, `frame_load.find_field_record` (the well by its canonical label, so `A1` finds a
+record keyed `A01`), which the best-focus re-measure also uses.
 
 **A plane the run did not measure** is a third state, beside *measured* and *look-only*. `measured_planes(z_block, field_record=,
 well=)` is the one reading of which planes of the file a run measured (a `plane` run's `plane_index`; a `max` or `mean` run's
@@ -24499,9 +24515,8 @@ not measured (of a best-focus run, whose plane differs by field, only the planes
 display text only: nothing stores or parses it (a caller keeps the plane *index*, the second element of the pair). `ZFrame.numbers` / `total` carry the same to
 `ZBar.sync(...)` (which calls `set_planes(count, measured_index=, numbers=, total=)`), so the readout of a cut file's first page is `3 / 11`; the record is
 read once per dataset through `dataset_dims.source_numbering(ctx, depth)` (`ReviewImageState.source_planes`, dropped with the other
-per-dataset caches). `chip_text(..., numbers=, source_total=, depth=)` and `label_token(..., numbers=, source_total=)` take the same
-numbers and total (`update_chip` passes `ZFrame.numbers`, `ZFrame.total`, `ZFrame.depth`; the image table's `cell_z_token` asks
-`source_numbering` itself), so on a cut file the readout, the chip and the label's `Z:` token agree: `3 / 11`, `plane 3 of 11`,
+per-dataset caches). `chip_text(..., numbers=, source_total=, depth=)` and `label_token(..., numbers=, source_total=, depth=)` take the same
+numbers and total (`field_chip` / `field_label` resolve them through `resolve_frame`), so on a cut file the readout, the chip and the label's `Z:` token agree: `3 / 11`, `plane 3 of 11`,
 `Z:3/11`.
 
 **A dataset that mixes wells an earlier version measured at page 0 with re-run wells** says so in three Qt-free places that
@@ -24549,7 +24564,7 @@ projection the user chose reads the same on every channel. An overlay tile that 
 `Z:mean` of the run: its phase layer is the phase channel's best-focus plane.
 
 **A malformed block agrees everywhere.** A `plane` run whose `z` block records no `plane_index` makes `resolve`, `chip_text` and
-`label_token` raise the same `ValueError`; `update_chip` logs it and shows no chip, and `cell_z_token` writes no token, as the
+`label_token` raise the same `ValueError`; `field_chip` logs it and returns no words, so no chip is shown and `cell_z_token` writes no token, as the
 frame itself is not decoded.
 
 On the Segmentation renderer (`review_image/renderer.py`): `draw_review_image` paints every outline (kept, excluded, focused)

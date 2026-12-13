@@ -1585,6 +1585,74 @@ def test_z_viewer_guard_lets_each_owner_do_its_own_step(owner, source):
     assert not z_viewer_offenders_in(source, owner)
 
 
+# ── the words of a chip and a label: one assembly ────────────────────────────
+
+Z_WORDS_VIOLATIONS = {
+    "a chip_text call by name": (
+        "from review.domain.z_view import chip_text\n"
+        "def f(view, block):\n"
+        "    return chip_text(view, z_block=block, field_record=None)\n"
+    ),
+    "a chip_text call through its module": (
+        "def f(view, block):\n"
+        "    return z_view.chip_text(view, z_block=block, field_record=None)\n"
+    ),
+    "a chip_text call through an alias": (
+        "from review.domain.z_view import chip_text as words\n"
+        "def f(view, block):\n"
+        "    return words(view, z_block=block, field_record=None)\n"
+    ),
+    "a label_token call": (
+        "def f(view, block):\n"
+        "    return label_token(view, z_block=block, field_record=None)\n"
+    ),
+    "a label_token call through an alias": (
+        "from review.domain.z_view import label_token as token\n"
+        "def f(view, block):\n"
+        "    return token(view, z_block=block, field_record=None)\n"
+    ),
+}
+
+Z_WORDS_CLEAN = {
+    "the shared assembly": (
+        "from review.data.frame_load import field_chip\n"
+        "def f(ctx, view):\n"
+        "    return field_chip(ctx, view, well='A01', fov='1', tp='0')\n"
+    ),
+    "the shared label": (
+        "def f(ctx, view):\n"
+        "    return field_label(ctx, view, well='A01')\n"
+    ),
+    "the tiles note and the tuning sentence, which are not a field's chip": (
+        "def f(block, view):\n"
+        "    return tiles_note(block), tuning_text(view, z_block=block, field_record=None)\n"
+    ),
+    "a function that is only named chip_text": (
+        "def f(chip_text):\n"
+        "    return chip_text\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_WORDS_VIOLATIONS))
+def test_z_words_guard_catches(shape):
+    from tests.test_zstack_shared_helpers import z_words_offenders_in
+    assert z_words_offenders_in(Z_WORDS_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
+
+
+@pytest.mark.parametrize("shape", sorted(Z_WORDS_CLEAN))
+def test_z_words_guard_clears(shape):
+    from tests.test_zstack_shared_helpers import z_words_offenders_in
+    found = z_words_offenders_in(Z_WORDS_CLEAN[shape], "probe.py")
+    assert not found, f"the guard fired on a legitimate {shape}: {found}"
+
+
+@pytest.mark.parametrize("owner", ["review/domain/z_view.py", "review/data/frame_load.py"])
+def test_z_words_guard_lets_each_owner_call_the_words(owner):
+    from tests.test_zstack_shared_helpers import z_words_offenders_in
+    assert not z_words_offenders_in("def f(v, b):\n    return chip_text(v, z_block=b, field_record=None)\n", owner)
+
+
 @pytest.mark.parametrize("shape", sorted(FIRST_IMAGE_VIOLATIONS))
 def test_first_image_walk_guard_catches(shape):
     from tests.test_zstack_shared_helpers import first_image_walks

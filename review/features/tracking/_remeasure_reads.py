@@ -19,12 +19,13 @@ from pathlib import Path
 
 import process_microscopy as pm
 from pipeline.input_layout import find_well_zips
-from pipeline.field_quality_record import focus_planes
+from pipeline.field_quality_record import FOCUS_PLANE_KEY
 from pipeline.io import load_2d_reduced
 from pipeline.output_images import is_phase_token
 from pipeline.zip_members import ZipMemberReader
 from pipeline.zstack import ZSpec
 from pipeline.zstack_record import recorded_plane_kept
+from review.data.frame_load import find_field_record
 from review.data.image_resolver import normalize_numeric_token
 from review.domain.viewer_state import resolve_pipeline_info_path
 from review.features.tracking import remeasure_compute as rc
@@ -74,15 +75,11 @@ def _same_token(a: object, b: object) -> bool:
 def _recorded_focus_plane(info: dict, well: str, fov: str, timepoint: str) -> int | None:
     """The plane the run recorded for this field-frame under best focus, or ``None`` when it recorded none.
 
-    Read from the run's own ``field_quality`` block through :func:`pipeline.field_quality_record.focus_planes`; the
-    well and the tokens are matched the way the rest of Review matches them (``A1`` / ``A01``, ``1`` / ``001``).
-    """
-    want_well = canonical_well_label(well)
-    for (rec_well, rec_fov, rec_tp), plane in focus_planes(info.get("field_quality")).items():
-        if (canonical_well_label(rec_well) == want_well and _same_token(rec_fov, fov)
-                and _same_token(rec_tp, timepoint)):
-            return plane
-    return None
+    Read from the run's own ``field_quality`` block through :func:`review.data.frame_load.find_field_record`, the one lookup of
+    a field's record (``A1`` finds a record keyed ``A01``, ``1`` finds ``001``)."""
+    record = find_field_record(info.get("field_quality"), well, fov, timepoint) or {}
+    plane = record.get(FOCUS_PLANE_KEY)
+    return plane if isinstance(plane, int) and not isinstance(plane, bool) else None
 
 
 def _run_z_spec(info: dict, in_dir: Path | None, well: str, fov: str, timepoint: str) -> tuple[ZSpec | None, int | None]:

@@ -463,7 +463,8 @@ def loose_tuning_text(view: ZView, depth: int) -> str:
 
 
 def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
-                phase: bool = False, numbers: tuple[int, ...] | None = None, source_total: int | None = None) -> str:
+                phase: bool = False, numbers: tuple[int, ...] | None = None, source_total: int | None = None,
+                depth: int | None = None) -> str:
     """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11`` (§6.4 rule 5).
 
     Under *As measured* it is the run's handling (``Z:focus 4/11`` for a best-focus run, the plane that field was
@@ -471,15 +472,16 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     image only ever means no stack. Raises ``NotImplementedError`` for a whole-volume run. *numbers* and *source_total* are
     the acquisition's numbering of a cut file, as for :func:`chip_text`: the first page of source planes 3 to 9 of 11 is ``Z:3/11``."""
     handling, total, page0 = _block_facts(z_block, well)
-    total = _planes_total(source_total, numbers, total, None)
-    if handling is None and not page0:
+    stacked_legacy = handling is None and not page0 and (depth or 0) > 1
+    total = _planes_total(source_total, numbers, total, int(depth) if stacked_legacy else None)
+    if handling is None and not page0 and not stacked_legacy:
         return ""
     block = z_block or {}
     if view.kind == "plane":
         return f"Z:{_number(view.plane_index, numbers)}{'/' + str(total) if total else ''}"
     if view.kind in ("max", "mean"):
         return f"Z:{view.kind}"
-    if page0:
+    if page0 or stacked_legacy:
         return f"Z:{_number(0, numbers)}{'/' + str(total) if total else ''}"
     if phase and handling in ("max", "mean", "best_focus"):
         index = _phase_plane(handling, field_record)       # one plane was drawn: the token names it, never "Z:max"
@@ -548,7 +550,7 @@ def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbe
     ``plane_index``."""
     block = z_block if isinstance(z_block, dict) else {}
     handling, total, _page0 = _block_facts(block, None)
-    total = source_total or total
+    total = _planes_total(source_total, numbers, total, None)      # a cut file of unknown acquired depth has no total (Q88)
     if handling is None:
         if (depth or 0) <= 1:
             return ""

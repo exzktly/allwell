@@ -1622,33 +1622,18 @@ def cell_identity_label(ctx, cell, overlay_chans=None) -> str:
 
 def cell_z_token(ctx, cell, view=None) -> str:
     """The Z token an image's identity label ends with (``Z:max``, ``Z:6/11``), for the view the cell was drawn with
-    (*view*; by default the table's pinned plane, :func:`pinned_z_view`). ``""`` for a dataset with no Z handling, so an
-    unmarked image only ever means no stack, and for a nanowell frame (a picture of the whole well, not of a plane).
+    (*view*; by default the table's pinned plane, :func:`pinned_z_view`), worded by
+    :func:`review.data.frame_load.field_label`, as the Segmentation chip is by ``field_chip``. ``""`` for a dataset with no Z
+    handling that is not a stack, so an unmarked image only ever means no stack (a stack from before the ``z`` block reads
+    ``Z:1/11``), and for a nanowell frame (a picture of the whole well, not of a plane).
     A cell that carries its own ``z_token`` is labelled with that, which is how a view other than the measured one
     reaches the label."""
-    from core.safe import swallowed
-    from review.data.dataset_dims import source_numbering
-    from review.data.frame_load import base_channel, field_record, phase_channel
-    from review.domain.z_view import label_token
+    from review.data.frame_load import base_channel, field_label
 
     if is_nanowell_frame(cell.get("chan")):
         return ""
-    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
-    block = info.get("z")
-    if not block or (block.get("handling") is None and not block.get("page0_wells")):
-        return ""
-    well = cell.get("well")
-    phase = base_channel(cell.get("chan")).lower() == phase_channel(info)
-    record = (field_record(ctx, well, cell.get("fov"), cell.get("tp"))
-              if block.get("handling") in ("best_focus", "max", "mean") else None)
-    depth = block.get("planes_total")
-    numbers, source_total = (source_numbering(ctx, int(depth)) if depth and int(depth) > 1 else (None, None))
-    try:
-        return label_token(view or pinned_z_view(ctx), z_block=block, field_record=record, well=well, phase=phase,
-                           numbers=numbers, source_total=source_total)
-    except ValueError:
-        swallowed()          # a malformed z block: the frame itself refuses to decode, so the label says nothing
-        return ""
+    return field_label(ctx, view or pinned_z_view(ctx), well=cell.get("well"), fov=cell.get("fov"), tp=cell.get("tp"),
+                       channel=base_channel(cell.get("chan")))
 
 
 def resolve_chrome_plan(ctx, cells):

@@ -188,9 +188,11 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-af206dd24e6f919f7` | Implement R5 (segmentation Z bar) |
 | `agent-af3a1c20a47a420d0` | Implement H11 (deepest probe) |
 | `agent-af3b62163b870d655` | Review H9d (bar sync, page map) |
+| `agent-af4820f41ce7bf7e1` | Review H12 (has-stacks rule) |
 | `agent-af6750252223fe3fb` | Review R16 (unmeasured planes) |
 | `agent-af6f7189d211163ff` | Implement P15 (Review reloads after run) |
 | `agent-af8bca3dc978868c6` | Review R3 (Z bar widget) |
+| `agent-afa7e790294c7d26a` | Implement R20 (seg sideways fit) |
 | `agent-afb9e6c305a1fd95c` | Implement P16 (loader keeps field_quality) |
 | `agent-afc2e576bb56988a2` | Fix H9f round 2 |
 | `agent-afc963e513e454b88` | Implement S4 (Z step in the record) |

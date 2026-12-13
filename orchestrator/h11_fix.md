@@ -1,0 +1,7 @@
+# H11 round 2 (review REJECT of zstack/h11 d44cf67c5)
+Merge origin/claude/kind-hypatia-zqnzam first.
+1. A failed read on one channel looks like a flat plate: in probe_first_member (pipeline/zstack_record.py ~326-343) flag the probe as partly unreadable when ANY TIFF candidate fails (separate count or flag), and make probe_z_stacks / z_probe_sentence say so ("could not be read" note) instead of hiding the card silently. Tests: BF 1-page + corrupt GFP; PNG BF + corrupt GFP (reviewer's scripts: /tmp/claude-0/s/965629431244/scratchpad/h11_partial.py).
+2. Sweep descriptions still saying "first image by name": services/input_resolution_service.py:252-253 and :272; review/data/dataset_dims.py:292; datasets/core/dataset_paths.py:701-702; pipeline/zstack_record.py:423 (first_member_kept); ARCHITECTURE.md ~9910 ("opens the first image member of up to three well archives"). Grep for the concept, not just these lines.
+3. tests/test_zstack_concatenate.py::test_a_raw_plate_s_depth_is_the_one_the_run_reads: restore the dropped summary assertion with the new expected string ('11 Z-planes, Z step not recorded (read from the images)').
+4. Folder source: restrict to the first well's names (first well sub-folder, or names whose well token equals the first's) before infer_schema, so it matches Q92 and the cost stays bounded (reviewer measured 1.39 s CPU on 48,000 names; /tmp/claude-0/s/965629431244/scratchpad/h11_cost.py). Document it.
+5. Optional: use util.schema.channel_slot for the channel index.

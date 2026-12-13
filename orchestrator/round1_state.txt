@@ -101,3 +101,7 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [00:02 UTC 12-13] Q90-Q93 recorded (451e2d648). H9d merged. H9g REJECT -> h9g_fix.md; H9f REJECT -> h9f_fix.md. Next Sonnet: H9g fix, H9f fix, H11, H12 (after H9d merge).
 [00:03 UTC 12-13] Sonnet 4: H9g fix ac208910be4af73e4, H9f fix afc2e576bb56988a2, H11 af3a1c20a47a420d0, H12 a33efcb2a34cb91f8. Opus 1: R14 review afcc23862eadc705d. H9d merged 4a41466ac, verification b0p7fs0ee running.
 [00:34 UTC 12-13] Q94 recorded 089678b9f. Built: H12 eb65cfdd8 (review queued), H9g r2 c37e00da5, H9f r2 d2d37c09a, H11 d44cf67c5. Opus 3: H9g-r2 a9899a54450b7ecdf, H9f-r2 ac025aea4fb8a25d4, H11 ad3c472d5a3df1564. Sonnet 3: R14+R22 a39ef292c723238de, H9e a5157bce536f8cc5f, H13+R19+R21 a3e413e6e613d0d24. Queue: H12 review, R20.
+[00:44 UTC 12-13] H9g r2 REJECT (czi_read module-scope import breaks scan-worker no-pixels; mean test claim; join-point sentence; guard np.zeros mean) -> resumed ac208910be4af73e4 for r3. H12 review af4820f41ce7bf7e1. Opus 3 (H9f-r2, H11, H12). Sonnet 4 (H9g-r3, R14+R22, H9e, H13+R19+R21).
+[00:45 UTC 12-13] R14+R22 merged 8c82d7f14 (verify pending). R20 Sonnet afa7e790294c7d26a. H11 REJECT -> h11_fix.md (queued: Sonnet at cap). Opus 2 (H9f-r2, H12).
+[00:47 UTC 12-13] H9f r2 REJECT -> h9f_fix3.md (queued). Queue for Sonnet: H11 r2, H9f r3. Opus 1 (H12).
+[00:52 UTC 12-13] H9g merged (verification b92wavux6). H11 r2 resumed af3a1c20a47a420d0. Sonnet 4 (H9e, H13+R19+R21, R20, H11-r2). Queue: H9f r3.

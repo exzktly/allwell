@@ -146,6 +146,28 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
     return item
 
 
+def build_bar(ctx, key: str, parent: QWidget, *, page: QWidget | None = None, layout=None, band=None,
+              phone_key: str | None = None, shared: bool = True, on_view: Callable[[ZView], None] | None = None,
+              margins: tuple[int, int, int, int] | None = None) -> "ZBar":
+    """The Z bar every viewer builds, registered under *key* and hidden until a field shows the dataset holds stacks:
+    ``,`` and ``.`` step it while the keyboard focus is in *page* (default *parent*), it is added to *layout* when one is
+    given (a host that places it later, as the Playground does, adds it itself), and *Show* is offered in the phone's
+    Controls sheet through *band* under *phone_key* when both are given (:func:`add_phone_show`). *margins* is the bar's
+    content margins (default: the page inset at each side, the secondary gap above). The one construction (§10.18 A21);
+    Shift + wheel over the image is :meth:`ZBar.scrub_from_wheel` (a Qt wheel event) or :func:`scrub_from_scroll` (a
+    matplotlib one)."""
+    bar = ctx.widgets.register(key, ZBar(ctx, parent, shared=shared, on_view=on_view))
+    bar.setContentsMargins(*(margins if margins is not None
+                             else (theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)))
+    bar.hide()
+    bar.install_keys(page if page is not None else parent)
+    if layout is not None:
+        layout.addWidget(bar)
+    if band is not None and phone_key is not None:
+        add_phone_show(ctx, band, bar, key=phone_key, shared=shared)
+    return bar
+
+
 def shift_held(event) -> bool:
     """Whether a matplotlib scroll *event* was made with Shift held (``event.key``, else the Qt event behind it)."""
     if str(getattr(event, "key", None) or "").lower() == "shift":
@@ -275,6 +297,26 @@ class ZBar(QWidget):
             self._pos = measured_index if measured_index is not None else 0
         self._field = field
         self._refresh()
+
+    def sync(self, *, stacks: bool, depth: int, measured_index: int | None = None, numbers: tuple[int, ...] | None = None,
+             total: int | None = None, no_input_reason: str = NEEDS_IN_FOLDER) -> None:
+        """Put the bar in the state the shown field allows: gone for a dataset of 2-D images (*stacks* false), disabled with
+        *no_input_reason* where the field's input is not there (*depth* 0), disabled with :data:`ONE_PLANE` for a field of one
+        plane, and otherwise holding *depth* planes, numbered by *numbers* and *total* (a cut file), opened at the page
+        *measured_index*. The one sync every viewer's bar goes through (§10.18 A20).
+
+        A one-plane field is told ``set_planes(1)`` first, so the bar hears a dataset swap's reset of the shared view
+        (``set_unavailable`` does not look at it)."""
+        self.setVisible(bool(stacks))
+        if not stacks:
+            return
+        if depth == 0:
+            self.set_unavailable(no_input_reason)
+        elif depth == 1:
+            self.set_planes(1)
+            self.set_unavailable(ONE_PLANE)
+        else:
+            self.set_planes(depth, measured_index=measured_index, numbers=numbers, total=total)
 
     def set_unavailable(self, reason: str) -> None:
         """Disable the bar and put *reason* in the tooltip of each of its parts (the bar stays in place, §6.5)."""

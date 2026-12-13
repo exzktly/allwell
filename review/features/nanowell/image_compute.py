@@ -27,12 +27,13 @@ import io
 import logging
 import math
 import zipfile
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from pipeline.nanowell_tiles import GEOMETRY_PLANE_KEY
+from review.data.frame_load import measured_read
 from review.domain.z_view import FOCUS_PLANE_KEY, ZRead, ZView, resolve
 from review.features.nanowell.collect import cell_positions
 
@@ -430,10 +431,8 @@ def tile_read(data, well: str, tp: str, tile: str, channel: str, view: ZView = Z
         read = resolve(view, z_block=block, field_record={FOCUS_PLANE_KEY: located}, phase=False, well=well)
     if read is None:
         return None
-    # Every index the run recorded is the acquisition's, so the door finds the page holding it (a file a converter cut
-    # holds only some planes): through the member's own plane list, else the dataset's kept list. Plane 0 of the
-    # acquisition is not page 0 of a cut file.
-    return replace(read, acquisition=True, kept=getattr(data, "z_kept", None))
+    # Every index the run recorded is the acquisition's, so the door finds the page holding it (frame_load.measured_read).
+    return measured_read(read, getattr(data, "z_kept", None))
 
 
 def read_tile(archive: Path, member: str, read: ZRead | None) -> np.ndarray:

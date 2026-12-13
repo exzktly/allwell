@@ -71,3 +71,20 @@ def test_a_well_is_sampled_the_same_whatever_else_is_on_the_plate(tmp_path):
     assert _well_rng(0, "b2_out.zip").random() != _well_rng(0, "a1_out.zip").random()
     assert _well_rng(0, "a1_out.zip").random() != _well_rng(1, "a1_out.zip").random()
     assert isinstance(_well_rng(0, "a1_out.zip"), random.Random)
+
+
+# ── The Cell Gating button (review.data.auto_threshold) ──────────────────────────────────────────
+def test_the_cell_gating_button_gives_the_same_threshold_every_press(tmp_path):
+    """The viewer's estimator had the same unseeded default; it must not move between presses."""
+    import pytest
+    pytest.importorskip("skimage")
+    from review.data import auto_threshold as vat
+
+    _plate(tmp_path)
+    runs = [vat.compute_auto_thresholds(tmp_path, fluor_channels=["gfp"], cells_per_image_cap=20)
+            for _ in range(6)]
+    assert runs[0] and runs[0]["gfp"] > 0, runs
+    assert all(r == runs[0] for r in runs), runs
+    seen = {vat.compute_auto_thresholds(tmp_path, fluor_channels=["gfp"], cells_per_image_cap=20, rng_seed=s)["gfp"]
+            for s in range(12)}
+    assert len(seen) > 1, seen

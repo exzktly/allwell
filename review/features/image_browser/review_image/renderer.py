@@ -19,8 +19,10 @@ from PySide6.QtGui import QImage, QPixmap
 from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
 from review.data.mask_source import edit_frame_mask, mask_signature
+from review.data.volume_mask import is_volume, look_only, shown_plane
 from review.domain.z_view import (
-    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane, ragged_text,
+    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, ZView, is_look_only, is_measured_plane,
+    look_only_reason, ragged_text, volume_default_plane,
 )
 # collect.py is the (Qt-free) data half of this feature and never imports the
 # renderer, so these resolve at module scope — no deferred cycle-break needed.
@@ -378,6 +380,11 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
     if zf.placeholder:
         _draw_z_placeholder(ctx, status, zf.placeholder)
         return
+    # A whole-volume dataset's label image is the stack of the measured planes: its plane view reads the page of the shown
+    # plane (by its acquisition index, so a strided run's page is found through the stack's own plane list), a projection draws
+    # the union of the cells' footprints, and the corrections made on this plane are the ones applied (§6.14).
+    volume = is_volume(ctx)
+    volume_plane = shown_plane(zf.read) if volume else None
     # The "flatfield" stage and "raw" stage resolve the SAME raw file ref, so
     # the source mode must be part of the cache key or they would collide.
     image_source = state.review_image.image_source
@@ -389,7 +396,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         zf.read,
         # The saved mask corrections (``review.data.mask_source``): saving one changes the file, so the decoded
         # outline below is read again.
-        mask_signature(ctx, well),
+        mask_signature(ctx, well, plane=volume_plane),
     )
     cached = state.review_image.frame_cache
     if cached is not None and cached.get("key") == cache_key:
@@ -397,12 +404,18 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         center = cached["center"]
         boundary = cached["boundary"]
     else:
-        fluor_raw, why = _decode_frame(ctx, fluor_ref, zf.read)
+        # A plane the run did not measure has no corrected image: it is read from the raw member, as the view's outlines are
+        # not drawn (the corrected stack and the label stack hold the measured planes only).
+        image_ref = zf.raw_ref if volume and zf.unmeasured and zf.raw_ref is not None else fluor_ref
+        fluor_raw, why = _decode_frame(ctx, image_ref, zf.read)
         flatfield_pending = False
         mask_raw = None
+        footprint_outline = None
         if fluor_raw is not None:
-            if no_mask:
+            if no_mask or (volume and zf.unmeasured):
                 mask_raw = _np.zeros(_np.shape(fluor_raw)[:2], dtype=_np.int32)
+            elif volume:
+                mask_raw, footprint_outline, why = _decode_volume_mask(ctx, mask_ref, zf)
             else:
                 mask_raw, why = _decode_frame(ctx, mask_ref, None)
         if fluor_raw is None or mask_raw is None:
@@ -422,7 +435,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         center_int = _np.rint(_np.asarray(mask_raw)).astype(_np.int32, copy=False)
         # What the page outlines, hovers and counts is the mask as the saved corrections leave it, while the
         # Tracking feature is in the build; the original image otherwise.
-        center_int = edit_frame_mask(ctx, well, fov_raw, tp_raw, center_int)
+        center_int = edit_frame_mask(ctx, well, fov_raw, tp_raw, center_int, plane=volume_plane)
         padded = _np.pad(center_int, 1, mode="constant", constant_values=0)
         center = padded[1:-1, 1:-1]
         boundary = (center > 0) & (
@@ -431,6 +444,8 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
             (center != padded[1:-1, :-2]) |
             (center != padded[1:-1, 2:])
         )
+        if footprint_outline is not None:
+            boundary = footprint_outline         # a projection outlines each cell's own footprint, not the max-projected ids
         if not flatfield_pending:      # the frame drawn while the field builds is not the flat-field's: draw it again when it lands
             state.review_image.frame_cache = {
                 "key": cache_key,
@@ -556,12 +571,12 @@ def apply_threshold_look_only(ctx) -> None:
     stepper = ctx.widgets.get_or_none("_review_thresh_frac_stepper")
     if stepper is None:
         return
-    look_only = is_look_only(ctx.state.image_view.z_view)
+    shown_look_only = look_only(ctx)
     greyed = bool(stepper.property("lookOnlyGreyed"))
-    if look_only:
+    if shown_look_only:
         stepper.setProperty("lookOnlyGreyed", True)
         stepper.setEnabled(False)
-        stepper.setToolTip(THRESHOLD_LOOK_ONLY)
+        stepper.setToolTip(look_only_reason(THRESHOLD_LOOK_ONLY, volume=is_volume(ctx)))
     elif greyed:
         stepper.setProperty("lookOnlyGreyed", False)
         stepper.setEnabled(True)
@@ -572,11 +587,10 @@ def apply_look_only(ctx, *, has_label_map: bool = True) -> None:
     """Put the controls that act on the measured image in the state the shown view allows (\u00a76.4 rule 3): the cell tools
     and the ON-threshold stepper are greyed, with the reason, while the view is a plane or a projection. A frame with no
     label map keeps its own reason, which switching Show would not fix."""
-    look_only = is_look_only(ctx.state.image_view.z_view)
     if not has_label_map:
         set_cell_editing(ctx, False)
-    elif look_only:
-        set_cell_editing(ctx, False, EDIT_LOOK_ONLY)
+    elif look_only(ctx):
+        set_cell_editing(ctx, False, look_only_reason(EDIT_LOOK_ONLY, volume=is_volume(ctx)))
     else:
         set_cell_editing(ctx, True)
     apply_threshold_look_only(ctx)
@@ -589,7 +603,7 @@ def couple_stage_to_z_view(ctx, view) -> None:
     drops the channel's brightness range as a change of stage does (the ranges differ between stages)."""
     ri = ctx.state.review_image
     before = ri.image_source
-    if is_look_only(view):
+    if is_look_only(view) and not is_volume(ctx):      # a volume's Stage is free in every view: its corrected image exists per plane
         if ri.image_source != "raw":
             if ri.stage_before_look is None:
                 ri.stage_before_look = ri.image_source
@@ -614,12 +628,13 @@ def sync_cell_tools_to_view(ctx) -> None:
     For a refresh that returns before it has read a frame's label map (no well, no image, a decode that failed): whether the
     tools can act on a *measured* frame is then unknown, so they are left as the last frame left them, except that a tool this
     function greyed for a look-only view is not left saying so once the view is the measured one."""
-    if is_look_only(ctx.state.image_view.z_view):
-        set_cell_editing(ctx, False, EDIT_LOOK_ONLY)
+    reason = look_only_reason(EDIT_LOOK_ONLY, volume=is_volume(ctx))
+    if look_only(ctx):
+        set_cell_editing(ctx, False, reason)
         return
     for name in CELL_TOOLS:
         btn = ctx.widgets.get_or_none(name)
-        if btn is not None and not btn.isEnabled() and btn.toolTip() == EDIT_LOOK_ONLY:
+        if btn is not None and not btn.isEnabled() and btn.toolTip() == reason:
             set_cell_editing(ctx, True)
             return
 
@@ -650,6 +665,32 @@ class ZFrame:
     #: only some of the acquired planes; ``None`` when the file's own numbering is the acquisition's.
     numbers: tuple[int, ...] | None = None
     total: int | None = None
+    #: The raw member of the shown field (the planes the bar steps through), for a plane the run did not measure, whose corrected
+    #: image does not exist; ``None`` with no raw member here.
+    raw_ref: object = None
+
+
+def _decode_volume_mask(ctx, mask_ref, zf: ZFrame) -> tuple:
+    """``(labels, footprint outline or None, why)`` of a whole-volume field's label stack for the shown view: the page of the
+    shown plane (:func:`review.data.volume_mask.plane_slice`), or, under a projection, the maximum of the planes' labels with
+    the outline of every cell's own footprint. ``(None, None, sentence)`` when it cannot be read."""
+    from review.data.dataset_dims import source_planes
+    from review.data.volume_mask import footprints, plane_slice
+    from review.data.zip_members import ZReadError
+
+    kept = source_planes(ctx)[0]
+    if zf.read is not None and zf.read.kind == "plane":
+        try:
+            arr = plane_slice(mask_ref, shown_plane(zf.read), kept)
+        except ZReadError as exc:
+            return None, None, str(exc)
+        if arr is None:
+            return None, None, _why_undecodable(ctx, mask_ref, None)
+        return arr, None, ""
+    found = footprints(mask_ref, kept)
+    if found is None:
+        return None, None, _why_undecodable(ctx, mask_ref, None)
+    return found[0], found[1], ""
 
 
 def _has_stacks(ctx) -> bool:
@@ -679,6 +720,7 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     view = state.image_view.z_view
     info = state.dataset.pipeline_info or {}
     z_block = info.get("z") or {"handling": None}
+    volume = z_block.get("handling") == "volume"
     chan = str(state.channel.active_image_channel or "").strip().lower()
     # The planes are the raw member's, whatever Stage is chosen: the saved corrected image is one measured plane.
     raw_ref = resolve_ref_by_fov_tp(state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
@@ -687,7 +729,16 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     frame = frame_load.resolve_frame(ctx, well=well, fov=fov_raw, tp=tp_raw, chan_lower=chan, depth=depth)
     record, measured_index, numbers, total = frame.record, frame.measured_index, frame.numbers, frame.total
     phase = frame.phase
+    if volume and view.kind == "measured":
+        view = _open_volume_on_plane(ctx, z_block, depth, numbers)        # there is no As measured: it opens on a plane (§6.14 rule 1)
     read = frame_load.read_for_field(ctx, view, well, chan, tp_raw, fov_raw)
+    if volume and view.kind == "plane" and read is not False:
+        # A plane of a volume is read by its acquisition index, so the raw member, the corrected stack and the label stack, which
+        # hold different pages of the same planes, each find it through their own plane list.
+        from review.data.dataset_dims import source_planes
+
+        read = ZRead("plane", shown_plane(ZRead("plane", view.plane_index), numbers), acquisition=True,
+                     kept=source_planes(ctx)[0])
     placeholder = ""
     if read is False:
         # A best-focus field with no recorded plane: page 0 would be a plane the run did not measure. Only the raw member
@@ -695,7 +746,7 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
         read = None
         if fluor_ref is not None and ImageRepository.page_count(fluor_ref) > 1:
             placeholder = NO_FOCUS_RECORD
-    elif is_look_only(view):
+    elif volume or is_look_only(view):
         if raw_ref is None:
             placeholder = NEEDS_IN_FOLDER
         elif view.kind == "plane" and view.plane_index >= depth:
@@ -703,7 +754,17 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     unmeasured = (not placeholder and depth > 0 and view.kind == "plane"
                   and not is_measured_plane(view.plane_index, z_block, field_record=record, well=well,
                                             numbers=numbers))
-    return ZFrame(read, depth, measured_index, record, phase, True, placeholder, unmeasured, numbers, total)
+    return ZFrame(read, depth, measured_index, record, phase, True, placeholder, unmeasured, numbers, total, raw_ref)
+
+
+def _open_volume_on_plane(ctx, z_block: dict, depth: int, numbers: tuple[int, ...] | None) -> ZView:
+    """The plane view a whole-volume dataset opens on (its middle measured plane, a page of the shown member), made the shared
+    view so the bar and the chip say it. Never restored from disk: ``ImageViewState.reset_for_new_dataset`` clears it."""
+    index = volume_default_plane(z_block)
+    page = 0 if index is None else (numbers.index(index + 1) if numbers is not None and index + 1 in numbers else index)
+    view = ZView("plane", max(0, min(int(page), max(depth - 1, 0))))
+    ctx.state.image_view.set_z_view(view)
+    return view
 
 
 def sync_z_bar(ctx, zf: ZFrame) -> None:
@@ -768,8 +829,8 @@ def _draw_z_placeholder(ctx, status, text: str) -> None:
             label.resize(rt.canvas.viewport().size())
     if status is not None:
         status.setText(text)
-    if is_look_only(ctx.state.image_view.z_view):
-        set_cell_editing(ctx, False, EDIT_LOOK_ONLY)
+    if look_only(ctx):
+        set_cell_editing(ctx, False, look_only_reason(EDIT_LOOK_ONLY, volume=is_volume(ctx)))
     else:
         set_cell_editing(ctx, False, text)
 
@@ -971,7 +1032,7 @@ def look_only_dash_mask(h: int, w: int):
 def binary_wanted(ctx) -> bool:
     """Whether the binary threshold render is asked for *and* allowed: the switch is on and the view is the measured one.
     The threshold is a gate set on the measured pixels (§6.4 rule 3)."""
-    return bool(ctx.state.review_image.binary_mask) and not is_look_only(ctx.state.image_view.z_view)
+    return bool(ctx.state.review_image.binary_mask) and not look_only(ctx)
 
 
 def draw_review_image(
@@ -1051,7 +1112,7 @@ def draw_review_image(
     threshold_unmeasured = binary_wanted(ctx) and above_by_nid is None
     binary_mask_mode = binary_wanted(ctx) and not threshold_unmeasured
     # A plane or a projection is a look at the image, not the one the outlines were measured on: they are dashed.
-    dash = look_only_dash_mask(h, w) if is_look_only(state.image_view.z_view) else None
+    dash = look_only_dash_mask(h, w) if look_only(ctx) else None
     if unmeasured:
         # No outline of any kind: they belong to the measured planes. Everything below that paints one reads ``boundary``.
         boundary = _np.zeros_like(boundary, dtype=bool)
@@ -1510,6 +1571,38 @@ def set_review_image_source(ctx, mode: str) -> None:
 
 
 
+def _armed_note(ctx) -> str:
+    """`` Editing plane 6 of 11. A cell here is one object through its planes.`` while a cell tool is armed on a plane of a
+    whole-volume dataset, ``""`` anywhere else (§6.13)."""
+    from review.data.dataset_dims import source_planes
+    from review.domain.z_view import edit_notice
+
+    view = ctx.state.image_view.z_view
+    if not is_volume(ctx) or view.kind != "plane":
+        return ""
+    info = ctx.state.dataset.pipeline_info or {}
+    total = source_planes(ctx)[1] or (info.get("z") or {}).get("planes_total")
+    number = _plane_number_of_page(ctx, view.plane_index)
+    return " " + edit_notice(number, int(total) if total else None)
+
+
+def _plane_number_of_page(ctx, page: int) -> int:
+    """The number a person reads for page *page* of the shown field's raw member: the acquisition's own when the file is a cut."""
+    from review.data.dataset_dims import source_numbering
+    from review.data.image_repository import ImageRepository
+    from review.data.image_resolver import resolve_ref_by_fov_tp
+    from review.core.ui_helpers import norm_timepoint
+
+    shown = _shown_field(ctx)
+    if shown is None:
+        return int(page) + 1
+    _well, fov_raw, tp_raw = shown
+    raw_ref = resolve_ref_by_fov_tp(ctx.state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
+                                    norm_timepoint=lambda t: norm_timepoint(ctx, t))
+    numbers, _total = source_numbering(ctx, ImageRepository.page_count(raw_ref)) if raw_ref is not None else (None, None)
+    return int(numbers[page]) if numbers is not None and 0 <= page < len(numbers) else int(page) + 1
+
+
 def set_review_image_include_mode(ctx, enabled: bool) -> None:
     enabled = bool(enabled)
     ctx.state.review_image.include_edit_mode = enabled
@@ -1527,7 +1620,7 @@ def set_review_image_include_mode(ctx, enabled: bool) -> None:
         btn.setChecked(enabled)
     if enabled:
         ctx.notify.set_status(
-            "Delete mode ON — click a cell to exclude it, or drag a rectangle to bulk-exclude."
+            "Delete mode ON — click a cell to exclude it, or drag a rectangle to bulk-exclude." + _armed_note(ctx)
         )
     else:
         ctx.notify.set_status("Delete mode OFF.")

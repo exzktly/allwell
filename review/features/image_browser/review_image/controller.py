@@ -32,6 +32,7 @@ from review.core.ui_helpers import norm_timepoint
 # The FOV / timepoint sort orders and the row fetch live in collect.py now.
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
+from review.data.volume_mask import is_volume
 from review.domain.z_view import is_look_only
 import numpy as _np
 
@@ -145,13 +146,34 @@ def on_review_image_click(ctx, event, logger) -> None:
     tp = tp_cb.currentText().strip() if tp_cb is not None else ""
     if ctx.state.review_image.include_edit_mode:
         set_review_cell_included(ctx, fov, tp, str(nid), "0")
-        ctx.notify.set_status(f"Set Included=0 for nucleus {nid} at FOV {fov}, TP {tp}.")
+        ctx.notify.set_status(f"Set Included=0 for nucleus {nid} at FOV {fov}, TP {tp}." + _volume_delete_note(ctx, nid))
         return
     from review.core.cell_focus import focus_cell
     focus_cell(ctx, ctx.state.preview.selected_well, fov, tp, nid)
     ctx.state.review_image.preserve_view_on_refresh = True
     refresh_review_image_ctx(ctx)
     select_review_csv_row_for_cell(ctx, fov, tp, str(nid), logger)
+
+
+def _volume_delete_note(ctx, nid: int) -> str:
+    """`` Delete removes the cell from every plane (4 to 8).`` after a delete in a whole-volume dataset, ``""`` elsewhere. The
+    planes are the cell's voxels' in the label stack, not the cell table's ``z_extent_planes``, so the sentence and the table
+    cannot disagree about where the cell is."""
+    from review.data.dataset_dims import source_planes
+    from review.data.volume_mask import cell_plane_span
+    from review.domain.z_view import delete_notice
+
+    if not is_volume(ctx):
+        return ""
+    _fluor, mask_ref = review_resolve_image_refs(ctx, fov_raw=_shown_token(ctx, "_review_image_fov_menu"),
+                                                 tp_raw=_shown_token(ctx, "_review_image_tp_menu"))
+    span = cell_plane_span(mask_ref, int(nid), source_planes(ctx)[0]) if mask_ref is not None else None
+    return "" if span is None else " " + delete_notice(*span)
+
+
+def _shown_token(ctx, name: str) -> str:
+    menu = ctx.widgets.get_or_none(name)
+    return str(menu.currentText() or "").strip() if menu is not None else ""
 
 
 def select_review_csv_row_for_cell(ctx, fov: str, tp: str, nucleus_id: str, logger) -> None:
@@ -518,7 +540,7 @@ def _show_image_pixel_tooltip(ctx, event, channel_label: str, label) -> None:
                 # The cell's numbers were measured on the measured image: while a plane or a projection is shown the
                 # pixel value above is the shown pixel's, and these are not (§6.4 rule 3).
                 view = getattr(getattr(ctx.state, "image_view", None), "z_view", None)
-                extra = f"  {MEASURED_PREFIX if view is not None and is_look_only(view) else ''}cell:{nid}"
+                extra = f"  {MEASURED_PREFIX if view is not None and is_look_only(view, volume=is_volume(ctx)) else ''}cell:{nid}"
                 mfi_by_nid = ctx.state.review_image.mfi_by_nid or {}
                 mfi = mfi_by_nid.get(nid)
                 if mfi is not None:

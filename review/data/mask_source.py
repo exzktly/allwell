@@ -41,8 +41,8 @@ __all__ = [
 
 @dataclass(frozen=True)
 class MaskSource:
-    """What a feature supplies: *edit* maps ``(ctx, well, fov, timepoint, original)`` to the label image to draw
-    (the *original* itself when nothing addresses the frame), and *signature* maps ``(ctx, well)`` to a hashable that
+    """What a feature supplies: *edit* maps ``(ctx, well, fov, timepoint, original)`` (and, in a whole-volume dataset, a ``plane=``
+    keyword) to the label image to draw (the *original* itself when nothing addresses the frame), and *signature* maps ``(ctx, well)`` to a hashable that
     changes whenever *edit*'s answer for some frame of the well could (``None`` for "no corrections")."""
 
     edit: Callable
@@ -134,18 +134,28 @@ def has_mask_source() -> bool:
     return _SOURCE is not None
 
 
-def edit_frame_mask(ctx, well, fov, tp, original: np.ndarray | None) -> np.ndarray | None:
+def edit_frame_mask(ctx, well, fov, tp, original: np.ndarray | None, plane: int | None = None) -> np.ndarray | None:
     """*original*, the label image of ``(well, fov, tp)``, as the registered source says it stands (read it, never
-    write it); *original* itself with no source, no ``ctx`` or no image."""
+    write it); *original* itself with no source, no ``ctx`` or no image.
+
+    *plane* is, in a whole-volume dataset, the **acquisition plane index** of the 2-D slice *original* is, so the source applies
+    the corrections made on that plane (``None`` for every other dataset, which no source is then asked a second question of)."""
     source = _SOURCE
     if source is None or ctx is None or original is None:
         return original
-    return source.edit(ctx, well, fov, tp, original)
+    if plane is None:
+        return source.edit(ctx, well, fov, tp, original)
+    return source.edit(ctx, well, fov, tp, original, plane=int(plane))
 
 
-def mask_signature(ctx, well) -> Hashable | None:
-    """A hashable naming the corrections the well's masks carry now, for a cache key; ``None`` for none."""
+def mask_signature(ctx, well, plane: int | None = None) -> Hashable | None:
+    """A hashable naming the corrections the well's masks carry now, for a cache key; ``None`` for none.
+
+    In a whole-volume dataset the key is also the plane (*plane*, the acquisition plane index of the slice drawn): two planes of one
+    field are two label images, so a cache keyed on the well's corrections alone would return plane 5's outlines for plane 6.
+    With a plane the answer is never ``None`` while a source is registered."""
     source = _SOURCE
     if source is None or ctx is None:
         return None
-    return source.signature(ctx, well)
+    signature = source.signature(ctx, well)
+    return signature if plane is None else (signature, int(plane))

@@ -727,6 +727,14 @@ def resolve_frame(ctx, *, well: str, fov, tp, chan_lower: str, depth: int, phase
     if phase is None:
         phase = chan_lower == phase_channel(info)
     record = field_record(ctx, well, fov, tp) if handling else None
+    if handling == "volume":
+        # No single measured image, so no plane the run measured the field on: the bar opens on the plane a volume opens on
+        # (``z_view.volume_default_plane``), which the Segmentation page makes the shown view.
+        from review.domain.z_view import volume_default_plane
+
+        index = volume_default_plane(z_block)
+        numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
+        return FrameZ(depth, measured_page(index, depth, numbers), record, phase, numbers, total)
     measured = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=phase, well=well)
     index = measured.plane_index if handling and measured is not None and measured.kind == "plane" else None
     numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
@@ -899,8 +907,15 @@ def nanowell_frame_of(cache: dict, well: str, token: str, tp,
     return cache.get(("nanowell-frame-of",) + _frame_key(well, token, tp, z_view))
 
 
-def load_mask_array(ctx, cache, well, tp, fov, decode_errors: set | None = None) -> np.ndarray | None:
+def load_mask_array(ctx, cache, well, tp, fov, decode_errors: set | None = None, *, plane: int | None = None,
+                    frame_notes: dict | None = None) -> np.ndarray | None:
     """Return the int32 segmentation mask for (well, tp, fov), or None.
+
+    *plane* is for a whole-volume dataset, whose mask member is a stack of the measured planes: the **acquisition plane
+    index** to read (``review.data.volume_mask.plane_slice``, which asks the decode door, which finds the page through the
+    member's own plane list). A plane the run did not measure (its range or stride left it out) gives ``None`` and says why in
+    *frame_notes* (``(well, tp, fov) -> sentence``), not a decode failure. With no *plane* the member's first page is read, as
+    for every dataset, and callers that show a plane pass it.
 
     A caller that must tell "there is no mask" from "the mask would not decode" passes *decode_errors*, which gets
     ``(well, tp, fov)`` when a mask that was found failed to decode.
@@ -935,7 +950,20 @@ def load_mask_array(ctx, cache, well, tp, fov, decode_errors: set | None = None)
     try:
         import numpy as _np
         from review.data.image_discovery import open_imgref_as_array
-        arr = open_imgref_as_array(ref, greyscale=True)
+        if plane is not None:
+            from review.data.dataset_dims import source_planes
+            from review.data.zip_members import ZReadError
+            from review.data.volume_mask import plane_slice
+
+            try:
+                arr = plane_slice(ref, plane, source_planes(ctx)[0])
+            except ZReadError as exc:
+                if frame_notes is not None:
+                    frame_notes[(well, str(tp), str(fov))] = str(exc)
+                logger.debug("frame_load: mask (%s, tp=%r, fov=%r) has no plane %s: %s", well, tp, fov, plane, exc)
+                return None
+        else:
+            arr = open_imgref_as_array(ref, greyscale=True)
         if arr is None:
             return None
         return _np.rint(_np.asarray(arr)).astype(_np.int32)

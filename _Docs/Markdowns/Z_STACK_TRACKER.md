@@ -1556,6 +1556,7 @@ and other rows go on. A row whose work rests on a provisional answer is not `don
 
 | Held | Row | Question | Proceeding meanwhile on |
 |---|---|---|---|
+| 2026-12-13 07:10 UTC | E6 | Detection matching for the tracking score: the Cell Tracking Challenge's rule (a cell counts as found when one run object covers more than half of its marker; stricter, 20 of 48 found on 5 CHO timepoints) or the centroid rule the spec wrote (a cell counts when its centre falls inside a run object; 34 of 48)? | The challenge's rule as the headline number, the centroid rule reported beside it and labelled looser |
 
 ## 9. Later work, not in this tracker
 

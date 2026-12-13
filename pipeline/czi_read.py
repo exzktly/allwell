@@ -68,7 +68,6 @@ if TYPE_CHECKING:                       # annotations only — see the
     import numpy as np                  # module docstring on why
 
 from pipeline.timepoints import TimeScan  # noqa: F401 (re-export)
-from pipeline.zstack import running_max
 from util.filename_token import safe_token
 from util.well_token import canonical_well_label
 
@@ -2090,4 +2089,6 @@ class CziReader:
         indices (:meth:`read_stack`).
         """
         stack = self.read_stack(scene, tile, t, c, planes)
+        from pipeline.zstack import running_max      # here, not at module scope: the CZI scan worker imports no pixel libraries
+
         return running_max(stack)

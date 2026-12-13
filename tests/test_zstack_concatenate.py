@@ -84,19 +84,16 @@ STEP_CASES = {
     "changed-at-the-join": ({"0h": _z(11, 0.5), "24h": _z(11, 1.0)}, {"0h": _z(11, 0.5)},
                             ("Z step differs: 1 µm in dataset 1, 0.5 µm in dataset 2.",)),
     "unknown-is-not-a-difference": ({"0h": _z(11, 0.5)}, {"0h": _z(11, 0.5)}, ()),
-    # A step stated for one dataset only is said so (Merge Plates' rule, one shared function), in the words of a joined
-    # record: each timepoint keeps its own step, so it is not "the merged record states none".
+    # A step stated for one dataset only is said so (Merge Plates' rule, one shared function), as a fact about the join
+    # record: each timepoint keeps its own step, so the fact is about the join, not "the merged record states none".
     "step-known-on-the-second-only": ({"0h": _z(11, None)}, {"0h": _z(11, 0.5)},
-                                      ("The Z step (0.5 µm) is recorded for dataset 2 only, so only that dataset's "
-                                       "timepoints state it.",)),
+                                      ("The Z step (0.5 µm) is recorded at the join for dataset 2 only.",)),
     "step-known-on-the-first-only": ({"0h": _z(11, 0.25)}, {"0h": _z(11, None)},
-                                     ("The Z step (0.25 µm) is recorded for dataset 1 only, so only that dataset's "
-                                      "timepoints state it.",)),
+                                     ("The Z step (0.25 µm) is recorded at the join for dataset 1 only.",)),
     "step-known-on-one-side-of-a-flat-plate-is-nothing-to-state": ({"0h": _z(1, None)}, {"0h": _z(1, 0.5)}, ()),
     # The join compares dataset 1's *last* timepoint: its first states a step, its last does not.
     "step-read-at-the-join-not-the-first-timepoint": ({"0h": _z(11, 0.5), "24h": _z(11, None)}, {"0h": _z(11, 0.5)},
-                                                      ("The Z step (0.5 µm) is recorded for dataset 2 only, so only "
-                                                       "that dataset's timepoints state it.",)),
+                                                      ("The Z step (0.5 µm) is recorded at the join for dataset 2 only.",)),
 }
 
 

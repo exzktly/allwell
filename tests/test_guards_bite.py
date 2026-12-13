@@ -7778,6 +7778,10 @@ SINGLES_VIOLATIONS = {
                                          "    for p in planes[1:]:\n        acc = np.maximum(acc, p)\n    return acc\n"),
     "a_hand_mean_loop": ("def f(planes):\n    total = planes[0].astype('float64')\n    for p in planes[1:]:\n"
                          "        total += p\n    return total / len(planes)\n"),
+    "a_hand_mean_from_zeros": ("import numpy as np\n\n\ndef f(planes):\n    total = np.zeros(planes[0].shape)\n"
+                               "    for p in planes:\n        total += p\n    return total / len(planes)\n"),
+    "a_hand_mean_rebinding_the_sum": ("def f(planes):\n    total = planes[0].astype('float64')\n    for p in planes[1:]:\n"
+                                      "        total = total + p\n    return total / len(planes)\n"),
     "a_zspec_from_get": ("def f(z):\n    return ZSpec(handling=z.get('handling'), range_index=tuple(z['range_index']))\n"),
     "a_zspec_from_a_subscript": "def f(z):\n    return ZSpec(z['handling'], None, None)\n",
     "a_range_split_by_hand": "def f(opts):\n    return [int(p) for p in str(opts['z_range_index']).split(':')]\n",
@@ -7797,6 +7801,8 @@ def test_the_singles_guard_catches_a_copy(shape):
 SINGLES_CLEAN = {
     "a_clip_with_out": "import numpy as np\n\n\ndef f(a):\n    np.maximum(a, 0, out=a)\n",
     "a_sum_never_divided": "def f(rows):\n    n = 0\n    for r in rows:\n        n += len(r)\n    return n\n",
+    "a_zeros_sum_divided_by_a_constant": ("import numpy as np\n\n\ndef f(rows):\n    total = np.zeros(3)\n"
+                                          "    for r in rows:\n        total += r\n    return total / 2.0\n"),
     "a_maximum_of_other_names": "import numpy as np\n\n\ndef f(a, b):\n    for i in range(3):\n        c = np.maximum(a, b)\n    return c\n",
     "a_zspec_of_values": "def f(kind, i):\n    return ZSpec(kind, i)\n",
     "from_block": "def f(z):\n    return ZSpec.from_block(z)\n",

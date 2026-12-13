@@ -637,8 +637,8 @@ def z_record_differences(first, second, *, depths=None, step_at=None) -> list[st
     *depths*, a pair, replaces each record's own held depth (Concatenate reads it from the images of a dataset that has
     no record). *step_at*, a pair of steps in micrometres (``None`` for unstated), replaces each record's dataset-wide
     step: Concatenate compares the join point, dataset 1's last timepoint against dataset 2's first, because its datasets
-    may keep a different step per timepoint. With *step_at* the one-sided step is worded for a joined record, which
-    keeps every timepoint's own step, rather than for a merged one, which can state only one.
+    may keep a different step per timepoint. With *step_at* the one-sided step is worded as a fact about the join (a joined record keeps every timepoint's own
+    step, so only the join's two timepoints are in question), not as the merged record's.
     """
     if depths is None and (first is None or second is None):
         return []
@@ -662,9 +662,11 @@ def z_record_differences(first, second, *, depths=None, step_at=None) -> list[st
         known, unknown_depth = (1, depth2) if step1 is not None else (2, depth1)
         if unknown_depth != 1:  # a one-plane plate has no spacing to state
             step = step1 if step1 is not None else step2
-            tail = ("so only that dataset's timepoints state it." if step_at is not None
-                    else "so the merged record states none.")
-            sentences.append(f"The Z step ({step:g} µm) is recorded for dataset {known} only, {tail}")
+            if step_at is not None:
+                sentences.append(f"The Z step ({step:g} µm) is recorded at the join for dataset {known} only.")
+            else:
+                sentences.append(f"The Z step ({step:g} µm) is recorded for dataset {known} only, so the merged "
+                                 "record states none.")
     return sentences
 
 

@@ -1009,9 +1009,9 @@ def test_the_header_guard_sees_each_spelling():
 # plane i holds the value 10 * i + (x % 3), so a max over {0, 2} is not a max over {0, 1}, and a mean is not an integer.
 
 
-def _ramp_stack(depth: int = 5) -> bytes:
+def _ramp_stack(depth: int = 5, base: int = 0) -> bytes:
     x = np.arange(COLUMNS, dtype=np.uint16) % 3
-    planes = np.stack([np.tile(10 * i + x, (ROWS, 1)) for i in range(depth)]).astype(np.uint16)
+    planes = np.stack([np.tile(base + 10 * i + x, (ROWS, 1)) for i in range(depth)]).astype(np.uint16)
     return _tif(planes, photometric="minisblack")
 
 
@@ -1020,12 +1020,14 @@ def test_reduce_pages_is_the_one_arithmetic_max_keeps_the_dtype_and_mean_is_floa
 
     with open_stack(_ramp_stack()) as stack:
         mx = reduce_pages(stack, "max", [0, 2, 1])
-        mean = reduce_pages(stack, "mean", [0, 1, 3])
         want = np.tile(np.arange(COLUMNS, dtype=np.uint16) % 3, (ROWS, 1))
     assert mx.dtype == np.uint16 and np.array_equal(mx, want + 20)
-    # planes 0, 1 and 3 hold want, want + 10 and want + 30: the sum is 3 * want + 40, never a multiple of 3, so the mean is
-    # fractional and an integer (uint16) mean, or one accumulated in the planes' own dtype, cannot equal it.
-    expected = ((3 * want.astype(np.float64) + 40.0) / 3).astype(np.float32)
+    # The same ramp lifted to 65000: planes 0, 1 and 3 hold 65000 + want, +10 and +30, so two of them already sum past
+    # 65535. A mean accumulated in the planes' own uint16 wraps, and an integer (uint16) mean drops the fraction
+    # (the mean is 65013.33 + want).
+    with open_stack(_ramp_stack(base=65000)) as high:
+        mean = reduce_pages(high, "mean", [0, 1, 3])
+    expected = ((3 * want.astype(np.float64) + 3 * 65000 + 40.0) / 3).astype(np.float32)
     assert mean.dtype == np.float32 and np.array_equal(mean, expected)
     assert not np.array_equal(mean, np.floor(mean))
 
@@ -1151,19 +1153,34 @@ def _singles_reads(tree: ast.AST, *, home: bool = False) -> list[tuple[int, str]
 
     def hand_mean_loops(scope: ast.AST) -> list[int]:
         """Lines of a loop that sums into a name (``total += plane``) which the same function then divides (``total / n``)."""
+        # ... divided by a count (``total / len(planes)``): a sum divided by a constant or a bandwidth is not a mean of planes.
         divided = {n.left.id for n in ast.walk(scope)
-                   if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div) and isinstance(n.left, ast.Name)}
-        # The accumulator is started from a plane read as floats (``total = plane.astype(np.float64)``): the shape of the
-        # reduction's own first line, which a sum of counts or of shifted copies of one image does not share.
+                   if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div) and isinstance(n.left, ast.Name)
+                   and any(isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == "len"
+                           for c in ast.walk(n.right))}
+        # The accumulator is started the way the reduction's own first line starts it: from a plane read as floats
+        # (``total = plane.astype(np.float64)``) or from zeros (``total = np.zeros(shape)``).
+        def starts_an_accumulator(value: ast.AST) -> bool:
+            return (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute)
+                    and (value.func.attr == "astype" or value.func.attr in {"zeros", "zeros_like"}))
+
         divided &= {n.targets[0].id for n in ast.walk(scope)
                     if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
-                    and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Attribute)
-                    and n.value.func.attr == "astype"}
+                    and starts_an_accumulator(n.value)}
+
+        def adds_to(a: ast.AST) -> str | None:
+            """The name a statement adds to: ``total += x`` or ``total = total + x``."""
+            if isinstance(a, ast.AugAssign) and isinstance(a.op, ast.Add) and isinstance(a.target, ast.Name):
+                return a.target.id
+            if (isinstance(a, ast.Assign) and len(a.targets) == 1 and isinstance(a.targets[0], ast.Name)
+                    and isinstance(a.value, ast.BinOp) and isinstance(a.value.op, ast.Add)
+                    and isinstance(a.value.left, ast.Name) and a.value.left.id == a.targets[0].id):
+                return a.targets[0].id
+            return None
+
         lines = []
         for loop in (n for n in ast.walk(scope) if isinstance(n, (ast.For, ast.While))):
-            lines += [a.lineno for a in ast.walk(loop)
-                      if isinstance(a, ast.AugAssign) and isinstance(a.op, ast.Add)
-                      and isinstance(a.target, ast.Name) and a.target.id in divided]
+            lines += [a.lineno for a in ast.walk(loop) if adds_to(a) in divided]
         return lines
 
     if not home:
@@ -1201,16 +1218,19 @@ _NOT_A_Z_REDUCTION = {
     # Composites the channels' tinted images into one RGB crop: the loop is over channels, each already a normalised
     # colour layer, so no plane set, page order or mean is involved and reduce_pages cannot express it.
     "review/features/image_browser/cell_browser/worker.py": "rgb = np.maximum(rgb, norm[..., None] * np.asarray(tint, dtype=np.float32))",
+    # Averages one image shifted by each lattice-neighbour vector (a pitch-based background estimate): the loop is over
+    # vectors of a single image, so there is no plane set, and reduce_pages takes a stack's pages.
+    "pipeline/nanowell_identity.py": "total += ndimage.shift(image, (float(vy), float(vx)), order=1, mode='nearest')",
 }
 
 
 def _exempt(path: str, tree: ast.AST, line: int) -> bool:
     statement = _NOT_A_Z_REDUCTION.get(path)
     return statement is not None and any(
-        isinstance(n, ast.Assign) and n.lineno == line and ast.unparse(n) == statement for n in ast.walk(tree))
+        isinstance(n, ast.stmt) and n.lineno == line and ast.unparse(n) == statement for n in ast.walk(tree))
 
 
-def test_the_exempt_channel_composite_is_still_a_site_the_guard_flags():
+def test_every_exempt_site_is_still_one_the_guard_flags():
     """An exemption stays only while it describes a real flagged site (it is deleted with the code it covers)."""
     for path, statement in _NOT_A_Z_REDUCTION.items():
         tree = parse_source(REPO_ROOT / path)

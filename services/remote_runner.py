@@ -109,7 +109,7 @@ from services.remote_srun_retry import queue_wait_seconds
 # addresses, the keys they are derived from, and the re-attach decision.
 from services import remote_reuse as _reuse
 from services import remote_storage as _storage
-from services.remote_finished_wells import argv_writes_no_archive
+from services.remote_finished_wells import argv_csv_prefix, argv_writes_no_archive
 from services.remote_run_id import (
     RemoteRunPaths,
     _compute_run_id,
@@ -633,6 +633,7 @@ class RemoteRunner:
             force=_force, force_wells=_forced_wells, nanowell="--nanowell_format" in pipeline_argv,
             tracked="--track" in pipeline_argv,
             no_archive=argv_writes_no_archive(pipeline_argv),
+            csv_prefix=argv_csv_prefix(pipeline_argv),
             pre_run_artifacts=_snapshot_local_artifacts(local_output_dir),
             reattached=reattached,
         )

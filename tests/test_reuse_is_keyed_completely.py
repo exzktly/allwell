@@ -1611,7 +1611,8 @@ def _take_from_remote_case(tmp_path, monkeypatch, key: str) -> tuple[list, list]
         monkeypatch.setattr(J, "recorded_remote_attempts", lambda *a, **k: [
             {"remote_output_dir": str(old / "out"), "remote_input_dir": str(old / "in")}])
         monkeypatch.setattr(J, "previous_well_states", lambda *_a: {})
-        run = _types.SimpleNamespace(remote_output_dir=str(old.parent / "run-new" / "out"))
+        run = _types.SimpleNamespace(remote_output_dir=str(old.parent / "run-new" / "out"),
+                                    no_archive=False, csv_prefix="measurements")
         proc = _types.SimpleNamespace(
             _journal_keys=dict(argv_digest="d", source_key="s", host_alias="h"), _legacy_digests=(),
             _local_output_dir=tmp_path, _pipeline_argv=argv, _run_id="run-new", _log=lambda m: None,

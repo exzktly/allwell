@@ -209,6 +209,8 @@ def test_the_listing_of_what_a_remote_directory_holds(tmp_path, no_archive):
     (out / "measurements_C03.csv").write_text("")                      # an empty CSV is not output
     (out / "._measurements_D04.csv").write_text("appledouble")        # a sidecar's name parses to no well
     (out / ".aw_complete" / "C03.json").write_text("{}")
+    (out / "measurements_E05.csv").write_text("well\nE05\n")         # rows but no seal: the host stopped part way
+    (out / "other_F06.csv").write_text("well\nF06\n")                 # another run's prefix is not this run's output
 
     def _ssh_script(script, *, check):
         done = subprocess.run(["bash", "-s"], input=script, capture_output=True, text=True, timeout=20)
@@ -217,8 +219,9 @@ def test_the_listing_of_what_a_remote_directory_holds(tmp_path, no_archive):
     listing = list_remote_outputs(types.SimpleNamespace(_ssh_script=_ssh_script), str(out), no_archive=no_archive)
     assert listing is not None
     if no_archive:
-        assert listing.with_output == {"A01", "B02"}, sorted(listing.with_output)
-        assert listing.finished == {"A01", "B02"} and not listing.part_way
+        assert listing.with_output == {"A01", "B02", "E05"}, sorted(listing.with_output)
+        assert listing.finished == {"A01", "B02"}, "a CSV without its seal is not a finished well"
+        assert listing.part_way == {"E05"}, "an unsealed CSV is a well left part way, to be run again"
     else:
         assert not listing.with_output and not listing.finished, "a 2-D well needs its archive"
     assert listing.sealed == {"A01", "B02", "C03"}
@@ -235,6 +238,8 @@ def test_verification_discovers_the_wells_the_host_skipped(tmp_path, no_archive)
     (out / "measurements_A01.csv.gz").write_bytes(gzip.compress(b"x"))
     (out / "measurements_B02.csv").write_text("x")
     (out / "C03_out.zip").write_bytes(b"zip")
+    (out / "measurements_D04.csv").write_text("")                 # an empty CSV is not output (the host's own skip)
+    (out / "other_E05.csv").write_text("x")                       # nor is one under another run's prefix
 
     def _ssh_script(script, *, check):
         done = subprocess.run(["bash", "-s"], input=script, capture_output=True, text=True, timeout=20)
@@ -257,6 +262,10 @@ def test_a_batched_resume_adopts_the_finished_volume_wells(tmp_path, no_archive)
     (out / "measurements_A01.csv.gz").write_bytes(gzip.compress(b"x"))
     (out / ".aw_complete" / "A01.json").write_text("{}")
     (run_dir / "in" / "measurements_B02.csv").write_text("not an input archive")
+    (out / "measurements_C03.csv").write_text("")               # an empty CSV is not output, sealed or not
+    (out / ".aw_complete" / "C03.json").write_text("{}")
+    (out / "other_D04.csv").write_text("x")                     # another run's prefix is not this run's output
+    (out / ".aw_complete" / "D04.json").write_text("{}")
 
     def _ssh_script(script, *, check):
         done = subprocess.run(["bash", "-s"], input=script, capture_output=True, text=True, timeout=20)
@@ -441,3 +450,129 @@ def test_the_preflight_calls_a_plate_of_finished_volume_wells_a_cache_hit(plate,
 
     assert preflight_cache_hit(runner, zipped, argv, runner._run.remote_output_dir, log.append) is hit, (seeded, log)
     assert any(("have 2/2" in ln or "2/2 well(s) finished" in ln) for ln in log) is hit, log
+
+
+# ── the rest of the listings: a prefix, an unsealed well, the readers that act on them ──────────────────────
+
+def _bash_cache():
+    def _ssh_script(script, *, check=False):
+        done = subprocess.run(["bash", "-s"], input=script, capture_output=True, text=True, timeout=20)
+        return subprocess.CompletedProcess(["bash"], done.returncode, done.stdout, done.stderr)
+
+    return types.SimpleNamespace(_ssh_script=_ssh_script)
+
+
+def test_a_well_is_named_by_the_prefix_the_run_wrote_it_under():
+    """``well_of_csv`` with a prefix reads only ``<prefix>_<well>``; ``wells_with_csvs`` is the same question on a local
+    folder, so the two answer alike."""
+    from pipeline.run_report import well_of_csv
+
+    assert well_of_csv("measurements_A01.csv", "measurements") == "A01"
+    assert well_of_csv("measurements_A01.csv.gz", "measurements") == "A01"
+    assert well_of_csv("other_A01.csv", "measurements") is None
+    assert well_of_csv("my_run_A01.csv", "my_run") == "A01"
+    assert well_of_csv("other_A01.csv") == "A01", "no prefix asked for: any prefix counts"
+    assert well_of_csv("measurements_A01.txt", "measurements") is None
+
+
+def test_wells_with_csvs_agrees_with_the_remote_reading(tmp_path):
+    from pipeline.run_report import well_of_csv
+    from services.remote_finished_wells import wells_with_csvs
+
+    names = ["measurements_A01.csv", "measurements_B02.csv.gz", "other_C03.csv", "measurements_notawell.csv",
+             "measurements_D04.csv.tmp", "._measurements_E05.csv"]
+    for n in names:
+        (tmp_path / n).write_text("x")
+    expected = sorted({w for n in names if (w := well_of_csv(n, "measurements"))})
+    assert expected == ["A01", "B02"]
+    assert wells_with_csvs(tmp_path, "measurements") == expected
+    assert wells_with_csvs(tmp_path, "other") == ["C03"]
+
+
+def test_the_run_s_csv_prefix_is_what_a_listing_reads(tmp_path):
+    from services.remote_finished_wells import argv_csv_prefix, list_remote_outputs
+
+    assert argv_csv_prefix(["python", "pm.py", "--csv_prefix", "mine"]) == "mine"
+    assert argv_csv_prefix(["python", "pm.py"]) == "measurements"
+    out = tmp_path / "out"
+    (out / ".aw_complete").mkdir(parents=True)
+    (out / "mine_A01.csv").write_text("x")
+    (out / "measurements_B02.csv").write_text("x")
+    listing = list_remote_outputs(_bash_cache(), str(out), no_archive=True, csv_prefix="mine")
+    assert listing.with_output == {"A01"}, sorted(listing.with_output)
+
+
+def test_a_reattach_to_a_directory_of_volume_wells_that_wrote_no_zip(tmp_path, monkeypatch):
+    """``reattach_output_dir``: the journal's address holds a sealed CSV and no archive. A volume run re-attaches to it
+    (it holds output); the same directory under a 2-D run holds none, and the run keeps its fresh one."""
+    from services import run_journal
+    from services.remote_reuse import reattach_output_dir
+
+    stored = tmp_path / "runs" / "run-stored" / "out"
+    (stored / ".aw_complete").mkdir(parents=True)
+    (stored / "measurements_A01.csv").write_text("well\nA01\n")
+    (stored / ".aw_complete" / "A01.json").write_text("{}")
+    fresh = str(tmp_path / "runs" / "run-fresh" / "out")
+    monkeypatch.setattr(run_journal, "stored_remote_address", lambda *a, **k: {"remote_output_dir": str(stored)})
+    runner = types.SimpleNamespace(_cache=_bash_cache())
+    log: list[str] = []
+
+    def chosen(*flags):
+        return reattach_output_dir(runner, fresh, tmp_path, ["python", "pm.py", *flags], argv_digest="d",
+                                   source_key="s", host_alias="h", log=log.append)
+
+    assert chosen("--z_handling", "volume") == str(stored), log
+    assert chosen("--z_handling", "max") == fresh, log
+
+
+def test_an_earlier_attempt_is_kept_until_its_volume_wells_are_downloaded(tmp_path):
+    """``remote_reuse._all_brought_home``: a volume well's output is its CSV, so an earlier attempt's directory holding
+    one not downloaded here is kept, and removable once it is."""
+    from services.remote_reuse import _all_brought_home
+
+    remote_out, local = tmp_path / "remote-out", tmp_path / "local"
+    remote_out.mkdir()
+    local.mkdir()
+    (remote_out / "measurements_A01.csv").write_text("well\nA01\n")
+    run = types.SimpleNamespace(no_archive=True, csv_prefix="measurements", local_output_dir=local, tracked=False)
+    runner = types.SimpleNamespace(_cache=_bash_cache(), _run=run)
+    log: list[str] = []
+
+    assert _all_brought_home(runner, str(remote_out), log=log.append) is False, "A01 was never downloaded"
+    assert "1 well(s) not downloaded here (A01)" in "".join(log), log
+    (local / "measurements_A01.csv.gz").write_bytes(gzip.compress(b"x"))
+    assert _all_brought_home(runner, str(remote_out), log=log.append) is True
+
+
+def test_a_resume_reads_a_volume_well_the_host_left_unsealed_as_part_way(plate, host, remote, stop_fetchers):
+    """Resume's real sequence with a CSV that has rows and no seal (the host stopped mid-well): the listing reads it as left
+    part way, not finished, so the resume neither adopts it as finished output nor counts it a cache hit. (What follows is the
+    2-D path's, unchanged: verification then pulls whatever output the directory holds.)"""
+    remote_out = _finished_on_the_server(plate, host, remote, stop_fetchers, "volume", archive=False)
+    (remote.path(remote_out) / ".aw_complete" / "B02.json").unlink()
+
+    _r, events = _resume(plate, host, stop_fetchers, "volume")
+    text = _text(events)
+
+    assert "also holds 1 well(s) left part way (B02) — not downloaded as finished; they are run again" in text, text
+    assert "holds 1 finished well(s) never downloaded (A01)" in text, text
+
+
+def test_the_dial_of_a_volume_well_counts_its_csv_bytes(plate, remote, spawn, monkeypatch):
+    """With no zip, the CSVs' byte total is the whole of the well's download, so it is the dial's denominator; with a zip it
+    is added to the zip's size."""
+    runner = spawn(plate[0].parent, "--z_handling", "volume")
+    _on_the_host(remote, runner, "A01", archive=False)
+    seen: list[int | None] = []
+    real = Fetcher._transfer_heartbeat
+
+    def spy(self, label, dest_path, *a, total_bytes=None, **k):
+        seen.append(total_bytes)
+        return real(self, label, dest_path, *a, total_bytes=total_bytes, **k)
+
+    monkeypatch.setattr(Fetcher, "_transfer_heartbeat", spy)
+    _fetch_one(runner, "A01", monkeypatch)
+    size = (plate[1] / "measurements_A01.csv.gz").stat().st_size       # what was pulled: the host gzips it first
+
+    assert seen and seen[-1] == size, (seen, size)
+

@@ -39,7 +39,7 @@ def _bash(argv_or_script, *, script: bool):
     return subprocess.CompletedProcess(cmd, child.returncode, out, err)
 
 
-def _harness(tmp_path, monkeypatch, *, earlier=(), force=False, nanowell=False):
+def _harness(tmp_path, monkeypatch, *, earlier=(), force=False, nanowell=False, no_archive=False):
     plate = tmp_path / "plate"
     plate.mkdir(exist_ok=True)
     p = _batched(plate, WELLS, batch_size=2)
@@ -73,7 +73,7 @@ def _harness(tmp_path, monkeypatch, *, earlier=(), force=False, nanowell=False):
         _cache=types.SimpleNamespace(_ssh_run=lambda argv, *, check, **kw: _bash(argv, script=False),
                                      _ssh_script=lambda script, *, check: _bash(script, script=True),
                                      upload_subset=upload_subset),
-        _run=types.SimpleNamespace(remote_input_dir=str(run_dir / "in"), remote_output_dir=str(run_dir / "out"),
+        _run=types.SimpleNamespace(remote_input_dir=str(run_dir / "in"), remote_output_dir=str(run_dir / "out"), no_archive=no_archive, csv_prefix="measurements",
                                    remote_pidfile=str(run_dir / "run.pid")),
         host=types.SimpleNamespace(remote_staging_dir=str(remote_root), compute_launcher="srun --time=1:00:00", launch_command="srun --time=1:00:00",
                                    remote_scratch_dir="", ssh_argv=lambda **kw: ["ssh", "h"]),
@@ -824,3 +824,21 @@ def test_an_adopted_nanowell_well_brings_its_cell_masks(tmp_path, monkeypatch):
 
 
 pytestmark = pytest.mark.usefixtures("launch_script_written")
+
+
+def test_a_volume_run_takes_a_well_that_wrote_no_zip_from_the_remote(tmp_path, monkeypatch):
+    """``take_from_remote`` hands ``find_leftovers`` the run's ``no_archive``: a whole-volume well is a sealed CSV and no
+    ``<well>_out.zip``, so it is adopted for a volume run; the same directory under a 2-D run holds no output."""
+    seen = {}
+    for no_archive in (True, False):
+        sub = tmp_path / str(no_archive)
+        sub.mkdir()
+        p, plate, run_dir, sent, observed, _ = _harness(sub, monkeypatch, no_archive=no_archive)
+        _finished_on(run_dir / "out", "A02")
+        (run_dir / "out" / "A02_out.zip").unlink()                 # what a volume well leaves: its CSV and seal
+        _run(p, monkeypatch)
+        assert p._returncode == 0, p._logged
+        seen[no_archive] = any("Well A02 — done." in line for line in observed)
+        assert ("A02.zip" in " ".join(sent)) is (not no_archive), sent
+
+    assert seen == {True: True, False: False}, "only a volume run takes a CSV-only well from the remote"

@@ -366,14 +366,10 @@ def _wells_directory(input_dir: Path) -> Path:
 
 def wells_with_csvs(output_dir: Path, csv_prefix: str = "measurements") -> list[str]:
     """Every well with a per-cell CSV (plain or gzipped) in *output_dir*, as canonical labels, sorted."""
-    head = f"{csv_prefix}_"
-    found = set()
-    for path in Path(output_dir).glob(f"{head}*.csv*"):
-        stem = path.name[len(head):].removesuffix(".gz").removesuffix(".csv")
-        label = canonical_well_label(stem)
-        if label is not None and path.name.endswith((".csv", ".csv.gz")):
-            found.add(label)
-    return sorted(found)
+    from pipeline.run_report import well_of_csv
+
+    return sorted({label for path in Path(output_dir).glob(f"{csv_prefix}_*.csv*")
+                   if (label := well_of_csv(path.name, csv_prefix))})
 
 
 def drop_finished(zipped, finished: Iterable[str]):
@@ -409,7 +405,7 @@ def _flags(pipeline_argv: Sequence[str]) -> list[str]:
 class RemoteOutputs:
     """What one remote output directory holds, per well, as the one listing every remote reader asks.
 
-    *with_output* are the wells with a ``<well>_out.zip``, *sealed* those with a completion seal
+    *with_output* are the wells with output (a ``<well>_out.zip``, or for a run that writes none a non-empty CSV), *sealed* those with a completion seal
     (``pipeline.run_report.COMPLETE_DIRNAME``). Whether a well is **finished** is
     ``pipeline.run_report.finished_wells`` of the two — the definition the host's own skip uses too.
     """
@@ -445,22 +441,37 @@ def argv_writes_no_archive(pipeline_argv: Sequence[str]) -> bool:
     pre-flight, resume and re-attach listings run before there is a host run at all. The answer is
     ``pipeline.zstack_volume.args_write_no_archive`` over the parsed argv — the same predicate the host's own skip
     and log read — and an argv that does not parse is a run that writes archives, as it was."""
-    from pipeline.cli_args import build_parser
     from pipeline.zstack_volume import args_write_no_archive
 
+    args = _parsed(pipeline_argv)
+    return args is not None and args_write_no_archive(args)
+
+
+def argv_csv_prefix(pipeline_argv: Sequence[str]) -> str:
+    """The ``--csv_prefix`` *pipeline_argv* carries (``measurements`` when it names none, or does not parse): the one
+    prefix the host's own skip looks for a well's CSV under."""
+    args = _parsed(pipeline_argv)
+    return (args.csv_prefix if args is not None else "") or "measurements"
+
+
+def _parsed(pipeline_argv: Sequence[str]):
+    """*pipeline_argv* parsed by the pipeline's own parser, or ``None`` when it does not parse."""
+    from pipeline.cli_args import build_parser
+
     try:
-        args = build_parser().parse_known_args(_flags(pipeline_argv))[0]
+        return build_parser().parse_known_args(_flags(pipeline_argv))[0]
     except SystemExit:
-        return False
-    return args_write_no_archive(args)
+        return None
 
 
-def list_remote_outputs(cache, remote_dir: str, *, no_archive: bool = False) -> RemoteOutputs | None:
-    """List *remote_dir*'s ``<well>_out.zip`` files and completion seals in one ssh; ``None`` when that failed.
+def list_remote_outputs(cache, remote_dir: str, *, no_archive: bool = False,
+                        csv_prefix: str = "measurements") -> RemoteOutputs | None:
+    """List *remote_dir*'s per-well outputs and completion seals in one ssh; ``None`` when that failed.
 
-    With *no_archive* (a run that writes none, :func:`argv_writes_no_archive`) a well's output is its non-empty CSV,
-    as the host's own skip reads it (``pipeline.well_skip.output_exists_for_well``), so *with_output* names the wells
-    that have one and a sealed well is finished without an archive.
+    A well's output is its ``<well>_out.zip``. With *no_archive* (a run that writes none, :func:`argv_writes_no_archive`)
+    it is the non-empty ``<csv_prefix>_<well>.csv`` instead, as the host's own skip reads it
+    (``pipeline.well_skip.output_exists_for_well``), so *with_output* names the wells that have one and a sealed well is
+    finished without an archive.
 
     ``None`` is "unknown" and every caller reads it as "nothing finished" (:func:`finished_on_remote`). A listing
     that failed used to come back as an empty set, the same answer as "the remote holds nothing" — fine for a
@@ -487,7 +498,7 @@ def list_remote_outputs(cache, remote_dir: str, *, no_archive: bool = False) -> 
     lines = (getattr(result, "stdout", "") or "").splitlines() if result is not None else []
     if result is None or getattr(result, "returncode", 1) != 0 or not lines or lines[-1].strip() != _LISTED:
         return None
-    well_of = well_of_csv if no_archive else well_of_out_zip
+    well_of = (lambda name: well_of_csv(name, csv_prefix)) if no_archive else well_of_out_zip
     with_output = {w for ln in lines if ln.startswith("O ") and (w := well_of(ln[2:].strip()))}
     builds = {w: build.strip() for ln in lines if ln.startswith("S ")
               for name, _, build in [ln[2:].strip().partition(" ")] if (w := well_of_seal(name))}

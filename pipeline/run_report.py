@@ -128,14 +128,23 @@ def well_of_out_zip(name: str) -> str | None:
     return canonical_well_label(name[: -len("_out.zip")])
 
 
-def well_of_csv(name: str) -> str | None:
+def well_of_csv(name: str, csv_prefix: str | None = None) -> str | None:
     """The canonical well a per-well measurements file name (``<prefix>_<well>.csv`` or ``.csv.gz``) belongs to, or ``None``
-    for any other name. For a run that writes no archive, whose wells' output is the CSV alone."""
+    for any other name. For a run that writes no archive, whose wells' output is the CSV alone.
+
+    With *csv_prefix* (the run's ``--csv_prefix``) only ``<csv_prefix>_<well>`` counts, which is the one name the host's own
+    skip looks for (``pipeline.well_skip.output_exists_for_well``): a file another run left under a different prefix is not
+    this run's output. Without it any prefix counts."""
     from util.csv_gz import csv_stem, is_csv_name
     from util.well_token import canonical_well_label
 
     name = str(name).rsplit("/", 1)[-1]
-    return canonical_well_label(csv_stem(name).rsplit("_", 1)[-1]) if is_csv_name(name) else None
+    if not is_csv_name(name):
+        return None
+    head, _, tail = csv_stem(name).rpartition("_")
+    if csv_prefix is not None and head != csv_prefix:
+        return None
+    return canonical_well_label(tail)
 
 
 def well_of_seal(name: str) -> str | None:

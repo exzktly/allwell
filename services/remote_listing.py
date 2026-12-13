@@ -35,11 +35,12 @@ LISTING_TIMEOUT_S = 60
 _BYTES_MARK = "---allwell-bytes---"
 
 
-def glob_script(path_glob: str, *, with_bytes: bool = False) -> str:
+def glob_script(path_glob: str, *, with_bytes: bool = False, nonempty: bool = False) -> str:
     """The remote bash that prints every existing path matching *path_glob* (space-separated globs allowed), one
-    per line, and with *with_bytes* their total size after a marker line. Exits 0 whenever it ran to its end."""
+    per line — only the non-empty ones with *nonempty* — and with *with_bytes* their total size after a marker line.
+    Exits 0 whenever it ran to its end."""
     script = (f"for f in {path_glob}; do\n"
-              f'  if [ -e "$f" ]; then printf \'%s\\n\' "$f"; fi\n'
+              f'  if [ {"-s" if nonempty else "-e"} "$f" ]; then printf \'%s\\n\' "$f"; fi\n'
               f"done\n")
     if with_bytes:
         script += (f"echo '{_BYTES_MARK}'\n"
@@ -95,12 +96,13 @@ def list_remote_glob(
     return alias, files, total
 
 
-def list_completed_wells(ssh_script, remote_dir: str, *, no_archive: bool = False,
+def list_completed_wells(ssh_script, remote_dir: str, *, no_archive: bool = False, csv_prefix: str = "measurements",
                          on_failure: Callable[[str], None] | None = None) -> set[str] | None:
     """The wells with an ``<well>_out.zip`` in *remote_dir*, or ``None`` when the listing failed.
 
     With *no_archive* (a run that writes none: ``services.remote_finished_wells.argv_writes_no_archive``) the wells with
-    a non-empty CSV instead, which is the output such a well has.
+    a non-empty ``<csv_prefix>_<well>.csv`` instead, which is the output such a well has, read as the other two listings
+    read it.
 
     *ssh_script* is ``DatasetCache._ssh_script``. A directory that does not exist lists as empty (the remote ran
     and found nothing); only a failure of the listing itself is ``None``.
@@ -110,7 +112,8 @@ def list_completed_wells(ssh_script, remote_dir: str, *, no_archive: bool = Fals
 
     pattern = f"{remote_dir}/*.csv {remote_dir}/*.csv.gz" if no_archive else f"{remote_dir}/*_out.zip"
     try:
-        listing = ssh_script(glob_script(pattern), check=False)
+        # An archive is listed by glob; a CSV only when it is not empty (`[ -s ]`, the host's own "present and not empty").
+        listing = ssh_script(glob_script(pattern, nonempty=no_archive), check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         if on_failure is not None:
             on_failure(describe_failure(None, exc=exc))
@@ -123,7 +126,7 @@ def list_completed_wells(ssh_script, remote_dir: str, *, no_archive: bool = Fals
     wells: set[str] = set()
     for line in str(listing.stdout or "").splitlines():
         if no_archive:
-            if label := well_of_csv(line.strip()):
+            if label := well_of_csv(line.strip(), csv_prefix):
                 wells.add(label)
             continue
         stem = Path(line.strip()).name.removesuffix(".zip")

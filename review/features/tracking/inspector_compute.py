@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from domain.image_identity import normalize_fov
+from pipeline.shape_features import is_shape_column, label_for
 from review.data.data_loading import VERDICT_LAYERS
 from review.features.tracking import editor_legend_compute as lc
 from review.features.tracking import editor_tools_compute as tc
@@ -315,8 +316,9 @@ def measures_of(row: Mapping | None, reasons: Mapping[str, str] | None = None,
     if solidity is not None:
         shown.append(_measure("Solidity", solidity, row, reasons))
     for column in columns:
-        if column.startswith(SHAPE_PREFIX) and column != solidity:
-            shown.append(_measure(f"Shape {_words(column[len(SHAPE_PREFIX):])}", column, row, reasons))
+        if is_shape_column(column) and column != solidity:
+            name = f"Shape {_words(column[len(SHAPE_PREFIX):])}" if column.startswith(SHAPE_PREFIX) else label_for(column)
+            shown.append(_measure(name, column, row, reasons))
     if REGION_AREA in columns:
         shown.append(_measure("Region area (px)", REGION_AREA, row, reasons))
     if BORDER in columns:

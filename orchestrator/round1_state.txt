@@ -138,3 +138,8 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [03:36] I14 r2 zstack/i14 71f9e8781 -> Opus re-review (new guard test_docs_repeat_no_section_heading). Opus: I16, R23 r2, I14 r2.
 [03:36] I16 REJECT (all companions open at once -> EMFILE) -> i16_fix.md to a86e915b02cb8a942 (Sonnet slot).
 [03:42] E3 done. OWED: E3 [full] manual run; I15 merge must update e3 record assertion.
+[03:44] I15 merged 27706f17c (+E3 test edit b8674f76c). I16 r2 verified + merged 809298003 (during I15 test run: re-run OME files). I14 ACCEPT-small -> i14_fix3.md to a35d344d76e5d0c5e. Fence bug ARCHITECTURE ~27206 (orch fixes).
+[03:45] I14 r3 sent to a35d344d76e5d0c5e. R23 r3 -> r23_fix3.md to a6fc1321d3c5d02cb.
+[03:49] I14 r3 verified + merged (merged-tree run b7rqer21k). Fence fix + guard ebad2a2f0. I15/I16 done. T5 -> Sonnet aeaf83d27aeab0655. Running Sonnet: H13 a3e413e6e613d0d24, R23 r3 a6fc1321d3c5d02cb, T5. Opus: none. Next: E5 after H13; D1, D2 last.
+[03:50] H13+R19+R21 r2 zstack/h13 79d822271 -> Opus re-review afb40447fc65446db (new KNOWN 27px Duo-sideways Cell Browser sheet; asked to root-cause). Running: Sonnet R23 r3, T5; Opus h13 re-review.
+[03:51] R23 r3 zstack/r23 b21b5967b -> Opus re-review a6ec2b3c929397811 (threading). Running: Sonnet T5; Opus h13 + r23 re-reviews.

@@ -196,6 +196,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae6904b45247cfdf7` | Review R1 (Review decode door) |
 | `agent-ae7591be0e2c65a03` | Review P13+P17 (cut-dataset planes) |
 | `agent-ae764c9f1082710eb` | Review T1 (stack fixtures) |
+| `agent-aeaf83d27aeab0655` | Implement T5 (test placement) |
 | `agent-aed05849b2458c1f9` | Implement H9a (kept planes) |
 | `agent-aef986c8f80f6c714` | Fix R16 after review |
 | `agent-af013a7ba2a7f172f` | Implement I8 (Datasets tools and Z) |

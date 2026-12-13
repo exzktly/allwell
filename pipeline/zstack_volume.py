@@ -52,13 +52,16 @@ BUILT_3D: frozenset = frozenset()
 
 #: How many times the bytes of a group's input stacks one worker's peak memory is. Measured as the growth of the process's
 #: peak resident size (``resource.getrusage``) over one ``process_image_group`` call with ``--z_handling volume`` and the
-#: classical segmenter, on a synthetic group of 11 planes, 4 channels and 1024 x 1024 uint16 pixels (92 MB of input
-#: stacks): 13.2 times with the default sliding-disk background correction, 9.6 times with none. Rounded up to 16 for what a
-#: real field adds (more objects to label and link). A worker holds the float32 copy of every stack, the corrected copies and
-#: the label stack with its linking tables at the same moment, which is why it is a multiple of the input and not near
-#: one. ``tests/test_zstack_volume.py::test_the_peak_factor_covers_a_measured_group`` repeats the measurement (tracemalloc,
-#: 256 x 256) and holds the constant to it from both sides.
-VOLUME_PEAK_FACTOR = 16.0
+#: classical segmenter, on a synthetic group of 11 planes and 4 channels of uint16 random noise (thousands of objects a
+#: plane), the default sliding-disk background correction: 14.7 times at 256 x 256, 15.4 at 512 x 512 and 15.3 at 1024 x 1024
+#: (92 MB of input stacks); an independent run of the same measurement read 16.4 and 15.6 at the first two, and the highest
+#: reading, 16.4, is the one the margin is taken on. The per-cell shape, volume and focus reads add to what the pipeline held
+#: before them (13.2 at 1024 x 1024 and 9.6 with no background correction). Rounded up to 20 (the 1.2 margin the earlier
+#: figure had) for what a real field adds. A worker holds the float32 copy of every stack, the corrected copies and the label
+#: stack with its linking tables at the same moment, which is why it is a multiple of the input and not near one.
+#: ``tests/test_zstack_volume.py::test_the_peak_factor_covers_a_measured_group`` repeats the measurement (tracemalloc on a
+#: cheaper fixture, scaled to this one's RSS reading) and holds the constant to it from both sides.
+VOLUME_PEAK_FACTOR = 20.0
 
 IMAGES_NOT_WRITTEN = "Whole-volume images are not written yet."
 
@@ -100,9 +103,10 @@ class VolumePlan:
     smfish_filter_z: str | None
     scale: VolumeScale
     fallbacks: tuple[dict, ...] = ()
-    #: The Z step between **stored** pages as the run states it (entered, else the record's), ``None`` when not stated: what a
-    #: cell's Z centroid on the stack's own axis of pages is read in (``scale.z_um`` is the *effective* spacing between
-    #: measured planes, which a stride widens).
+    #: The Z step between **stored** pages as the run states it (entered, else the record's), ``None`` when not stated or when
+    #: the converter kept planes that are not evenly spaced (a page number is then no distance): what a cell's Z centroid on the
+    #: stack's own axis of pages is read in, else it is written as a page index (``scale.z_um`` is the *effective* spacing
+    #: between measured planes, which a stride widens).
     z_step_um: float | None = None
     #: What the run writes of images: ``"none"`` until the masks are (``pipeline.zstack_record.OUTPUTS_NONE``).
     outputs: str = OUTPUTS_NONE
@@ -178,11 +182,21 @@ def effective_spacing(stored_um: float | None, pages, kept=None) -> tuple[float 
     whatever step was entered."""
     from util.acquisition_record import effective_z_step
 
-    if kept is not None:
-        even, why = effective_z_step(1.0, kept)
-        if even is None:
-            return None, why
+    even, why = kept_spacing(kept)
+    if even is None:
+        return None, why
     return effective_z_step(stored_um, list(pages))
+
+
+def kept_spacing(kept) -> tuple[float | None, str | None]:
+    """``(1.0, None)`` when the planes a converter kept are evenly spaced in the specimen (or no cut was made, *kept* ``None``),
+    else ``(None, reason)``: the one test of "does one Z step describe this file" that the effective spacing and the Z
+    centroid's unit both ask."""
+    if kept is None:
+        return 1.0, None
+    from util.acquisition_record import effective_z_step
+
+    return effective_z_step(1.0, kept)
 
 
 def _measured_pages(args, record, depth: int | None) -> list[int] | None:
@@ -223,7 +237,9 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
         reason = (NO_PIXEL_SIZE if z_um is not None else NO_Z_STEP if stated.z_step_um is None else z_reason)
         fallbacks.append({"option": "volume_method", "asked": "3d", "used": "linked", "reason": reason})
         method = "linked"
-    return VolumePlan(method, "per_plane", scale, tuple(fallbacks), stated.z_step_um)
+    kept = dataset_z(record)["kept"]
+    z_step = stated.z_step_um if kept_spacing(kept)[0] is not None else None
+    return VolumePlan(method, "per_plane", scale, tuple(fallbacks), z_step)
 
 
 def measured_planes(z_spec, depth: int) -> int:

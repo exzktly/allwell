@@ -32,6 +32,9 @@ from util.settings_digest import settings_digest
 
 SIZE = 64
 
+#: How much the RSS growth of a noise group exceeds the tracemalloc peak of the 8 x 8-block group this file runs (15.4 / 10.8).
+TRACEMALLOC_TO_RSS = 1.5
+
 
 def _record(step: float | None = 0.5, pixel: float | None = 0.65, planes: int = 11, kept=None) -> dict:
     record = new_record()
@@ -79,6 +82,14 @@ def test_the_effective_step_is_none_when_the_kept_planes_are_not_evenly_spaced()
     # A converter kept planes 0, 1 and 4: no one spacing describes the file, whatever step is entered.
     plan = plan_volume(_args(z_step_um=0.5, z_volume_method="3d"), _record(step=None, kept=[0, 1, 4], planes=5), depth=3)
     assert plan.scale.z_um is None
+
+
+def test_an_unevenly_cut_stack_has_no_z_step_for_the_centroid():
+    # Pages 0, 1, 2 hold acquisition planes 0, 1, 4: page x 0.5 would put the last at 1.0 um when it is at 2.0 um.
+    plan = plan_volume(_args(z_step_um=0.5), _record(step=None, kept=[0, 1, 4], planes=5), depth=3)
+    assert (plan.scale.z_um, plan.z_step_um) == (None, None)
+    even = plan_volume(_args(z_step_um=0.5), _record(step=None, kept=[0, 2, 4], planes=5), depth=3)
+    assert (even.scale.z_um, even.z_step_um) == (0.5, 0.5)
 
 
 def test_the_scale_carries_the_pixel_size_and_the_anisotropy():
@@ -241,6 +252,20 @@ def test_volume_group_runs_load_correct_segment_link_quantify_through_process_im
     assert rows["gfp_min_intensity"].tolist() == [1000.0, 2000.0]
     assert rows["gfp_mean_intensity"].tolist() == [want["B"] / (int(b[0].sum()) * 5), want["A"] / (int(a[0].sum()) * 3)]
     assert rows["dapi_total_intensity"].tolist() == [500.0 * int(b[0].sum()) * 5, 500.0 * int(a[0].sum()) * 3]
+
+
+def test_the_z_step_and_pixel_size_reach_the_volume_and_the_z_centroid_through_main(tmp_path, monkeypatch):
+    """Every second page of a 5-page stack is measured (pages 0, 2, 4), the stored step is 0.5 um and the pixel 0.65 um: the
+    volume is read at the effective 1.0 um, and the Z centroid on the stored axis at 0.5 um (cell B is centred on page 2, so
+    1.0 um; read at the effective step it would be 2.0 um)."""
+    plate = _plate(tmp_path)
+    flags = (*_RUN, "--z_step_every", "2", "--z_step_um", "0.5", "--pixel_size_um", "0.65")
+    assert run_main(monkeypatch, plate, extra=flags) == 0
+    rows = _measurements(plate)
+    a, b = CELLS["A"][0], CELLS["B"][0]      # B is object 1 (met on plane 0); A shows on page 2 only, B on pages 0, 2 and 4
+    assert rows["nucleus_id"].tolist() == [1, 2]
+    assert rows["volume_um3"].tolist() == pytest.approx([3 * int(b.sum()) * 0.65 * 0.65 * 1.0, int(a.sum()) * 0.65 * 0.65 * 1.0])
+    assert rows["centroid_z_um"].tolist() == [1.0, 1.0]
 
 
 def test_volume_rows_carry_every_always_on_column(tmp_path, monkeypatch):
@@ -476,5 +501,9 @@ def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch):
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
-    assert peak / group <= VOLUME_PEAK_FACTOR, f"one group peaked at {peak / group:.1f} times its input stacks"
-    assert peak / group >= VOLUME_PEAK_FACTOR / 4, "the constant is no longer near the measurement; re-measure it"
+    # tracemalloc on this block fixture reads 10.8 times the input where the constant's RSS method reads 15.4 on random noise at
+    # 512 x 512: the ratio of the two (1.43) rounded up to 1.5 puts this test's reading on the constant's scale, so the bound
+    # still sees a rise of a quarter (16.2 against 20) and the floor sees the constant drifting a third above the reading.
+    reading = peak / group * TRACEMALLOC_TO_RSS
+    assert reading <= VOLUME_PEAK_FACTOR, f"one group peaked at {reading:.1f} times its input stacks (RSS scale)"
+    assert reading >= VOLUME_PEAK_FACTOR / 1.5, "the constant is no longer near the measurement; re-measure it"

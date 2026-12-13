@@ -139,7 +139,9 @@ def test_cell_browser_click_sets_normalized_timepoint(loaded_app):
             return self.texts[-1] if self.texts else ""
 
     fov_rec, tp_rec = _Rec(), _Rec()
-    app._preview_fov_cb = fov_rec
+    # The jump sets the Segmentation field menu, registered as ``_review_image_fov_menu`` (``_navigate.show_in_segmentation``
+    # reads it by that name; ``_preview_fov_cb`` is not on that path).
+    app._ctx.widgets.register("_review_image_fov_menu", fov_rec)
     app._ctx.runtime.review_image.tp_cb = tp_rec
 
     ctl.on_cell_clicked(app._ctx, cell)

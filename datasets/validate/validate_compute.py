@@ -67,6 +67,7 @@ from pipeline.completeness import (
 )
 from pipeline.incremental_keys import fov_keys_from_member_names
 from pipeline import zstack
+from pipeline.zstack_record import outputs_none
 from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, timepoint_depth, validate_against_archives
 from util.z_words import planes_phrase
 from util.timepoint import parse_hours, sort_key as tp_sort_key
@@ -141,6 +142,8 @@ class WellReport:
     #: Zero for a well that was not probed. Never part of :attr:`complete`: the well's (fov, timepoint) pairs are all
     #: present, one of them is just not the stack it should be (:func:`_probe_well`).
     short_stacks: int = 0
+    #: ``False`` for a well of a run that writes no image archive (``pipeline.zstack_record.outputs_none``).
+    archive_expected: bool = True
 
     @property
     def complete(self) -> bool:
@@ -164,6 +167,7 @@ def well_health(report: WellReport) -> str:
         has_in_container=report.has_in_container,
         has_out_zip=report.has_out_zip,
         has_out_folder=report.has_out_folder,
+        archive_expected=report.archive_expected,
     )
 
 
@@ -987,7 +991,7 @@ def _scan_one_well(
     well: str, *, in_map, zip_map, folder_map, csv_candidates, schema_fields, sep: str,
     fov_field_present: bool, evidence_map: dict[str, WellEvidence] | None = None,
     nanowell_dir: Path | None = None, out_dir: Path | None = None,
-    record: dict | None = None, probe_budget: _ProbeBudget | None = None,
+    record: dict | None = None, probe_budget: _ProbeBudget | None = None, archive_expected: bool = True,
 ) -> tuple[WellReport, list[Finding], set[str] | None]:
     """Read-only per-well diff: intent (from the input container) vs. done
     (from the CSV/out-zip/out-folder). Pulled out of :func:`_scan_wells` so
@@ -1049,7 +1053,7 @@ def _scan_one_well(
     report = WellReport(
         well=well, missing=tuple(sorted(missing)), csv_state=csv_state,
         has_in_container=container is not None, has_out_zip=out_zip is not None,
-        has_out_folder=out_folder is not None,
+        has_out_folder=out_folder is not None, archive_expected=archive_expected,
         zero_cell_recorded=evidence.segmented_zero_cells,
         not_fetched_recorded=evidence.stranded_on_remote,
         intent=intent_count, covered_csv=len(csv_keys), covered_any=covered_any,
@@ -1180,6 +1184,7 @@ def _scan_wells(
         progress.on_wells(tuple(all_wells))
 
     budget = probe_budget if probe_budget is not None else _ProbeBudget(SHORT_STACK_DEFLATED_PROBES)
+    archive_expected = not outputs_none(paths.out_dir)
 
     def _scan(well: str) -> tuple[WellReport, list[Finding], set[str] | None]:
         result = _scan_one_well(
@@ -1187,7 +1192,7 @@ def _scan_wells(
             csv_candidates=csv_candidates, schema_fields=schema_fields, sep=sep,
             fov_field_present=fov_field_present, evidence_map=evidence_map,
             nanowell_dir=paths.out_dir / "nanowells", out_dir=paths.out_dir,
-            record=record, probe_budget=budget,
+            record=record, probe_budget=budget, archive_expected=archive_expected,
         )
         if progress is not None and progress.on_well_done is not None:
             progress.on_well_done(result[0])

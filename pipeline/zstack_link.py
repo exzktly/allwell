@@ -41,7 +41,12 @@ import numpy as np
 
 
 def _pair_ious(previous: np.ndarray, current: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """``(a, b, iou)``: every label *a* of *previous* that overlaps a label *b* of *current*, and the pair's IoU."""
+    """``(a, b, iou)``: every label *a* of *previous* that overlaps a label *b* of *current*, and the pair's IoU.
+
+    The overlaps are counted with ``np.unique(..., return_counts=True)`` over the paired labels rather than the dense
+    ``np.bincount`` over ``a * width + b`` the spec sketches: the dense table has one cell per *pair of label values*, so
+    two planes of a few thousand cells each would allocate a table of millions to hold a few thousand overlaps, while the
+    sorted unique keys hold exactly the pairs that touch."""
     both = (previous > 0) & (current > 0)
     if not both.any():
         empty = np.zeros(0, dtype=np.int64)

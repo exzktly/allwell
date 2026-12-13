@@ -7149,8 +7149,9 @@ projection of the labels instead of the 3-D labels: per-cell totals agree whenev
 plane deep, so the caller-sequence test uses a cell three planes deep with different intensities per plane.
 
 **Break it.** In a worktree of HEAD: (1) replace the greedy one-to-one with "each plane-k+1 label takes its best
-plane-k partner" → `test_greedy_one_to_one_takes_the_larger_iou_on_a_merge` fails with an `AssertionError`
-naming two objects sharing an id. (2) Drop `* step_every` → `test_effective_z_step_multiplies_the_run_stride`
+plane-k partner" → `test_greedy_one_to_one_takes_the_larger_iou_on_a_split` and the tie test fail with an
+`AssertionError` (the merge test cannot: with one plane-k+1 cell both rules give it the same id; corrected after the
+V1b review). (2) Drop `* step_every` → `test_effective_z_step_multiplies_the_run_stride`
 fails. (3) Delete the `process_volume_group` call in `process_image_group` → the caller-sequence test fails
 (volume groups would be read as page 0 or refused).
 

@@ -92,13 +92,19 @@ def test_ties_break_by_lower_id_then_lower_label():
     assert _iou(first == 1, second == 5) == _iou(first == 1, second == 3)
     out = link_planes([first, second], min_iou=0.4)
     assert np.unique(out[1][second == 3]).tolist() == [1] and np.unique(out[1][second == 5]).tolist() == [2]
-    # A tie on the plane-0 side: two cells (ids 1 and 2) with equal overlap on one cell; the lower id keeps it.
-    first = _put(_rect(shape, (0, 10), (0, 10), 9), (0, 10), (10, 20), 4)     # label 4 is id 1, label 9 is id 2
-    second = _rect(shape, (0, 10), (0, 20), 1)
-    assert [int(v) for v in link_planes([first])[0][0, [0, 10]]] == [2, 1]
-    assert _iou(first == 9, second == 1) == _iou(first == 4, second == 1)
-    out = link_planes([first, second], min_iou=0.4)
-    assert np.unique(out[1][second == 1]).tolist() == [1]
+
+
+def test_a_tie_on_the_earlier_plane_goes_to_the_lower_id_not_the_lower_label():
+    """Ids follow labels on plane 0, so a tie built there cannot tell "lower id" from "lower label". On plane 1 the labels
+    are reversed: label 9 carries id 1 and label 4 carries id 2, and one cell on plane 2 overlaps both equally."""
+    shape = (20, 40)
+    zero = _put(_rect(shape, (0, 10), (0, 10), 1), (0, 10), (10, 20), 2)          # ids 1 and 2, left and right
+    one = _put(_rect(shape, (0, 10), (0, 10), 9), (0, 10), (10, 20), 4)           # label 9 is id 1, label 4 is id 2
+    two = _rect(shape, (0, 10), (0, 20), 1)
+    assert _iou(one == 9, two == 1) == _iou(one == 4, two == 1)
+    out = link_planes([zero, one, two], min_iou=0.4)
+    assert [int(out[1][0, 0]), int(out[1][0, 10])] == [1, 2], "the premise: the higher label carries the lower id"
+    assert np.unique(out[2][two == 1]).tolist() == [1], "the cell takes id 1 (label 9 on plane 1), not id 2 (label 4)"
 
 
 def test_a_tie_is_settled_by_the_labels_and_not_by_where_the_cells_sit():

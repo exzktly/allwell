@@ -36,10 +36,11 @@ from review.data.data_loading import held_wells_note
 
 from . import controls, nanowell_focus_view, size_class_view
 from .controller import (
-    get_qc_params, only_size_classes_differ, qc_excluded_count, set_qc_params_with_progress, set_size_classes,
+    get_qc_params, only_size_classes_differ, qc_excluded_count, set_qc_params_with_progress,
+    set_size_classes,
 )
 from .params import QCParams
-from review.domain.qc_params import _pos
+from review.domain.qc_params import _pos, dataset_size_unit
 from core.safe import swallowed
 from ui import theme
 from widgets.capped_label import CappedLabel
@@ -180,6 +181,8 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     for r, (name, tip, lo, hi) in enumerate(rows, start=1):
         name_lbl = QLabel(name, grid)
         name_lbl.setToolTip(tip)
+        if name == "Area":
+            area_name_lbl = name_lbl        # re-read on every refresh: in a volume dataset the row is the volume
         gl.addWidget(name_lbl, r, 0)
         gl.addWidget(lo if lo is not None else _absent(), r, 1)
         gl.addWidget(hi if hi is not None else _absent(), r, 2)
@@ -195,6 +198,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     # verdict (``controller.set_size_classes``). Shown on every dataset; the title and sentence say whether it also
     # counts per nanowell (``size_class_view.refresh``).
     sc_row, sc_widgets = size_class_view.build_row(row, params, _GRID_INDENT, _FQ_TEXT_W)
+    sc_touched: set[str] = set()        # the class bounds typed in since the last apply (``_fields_params``)
     outer.addWidget(sc_row)
 
     # ── image quality, as reported by the run that produced this dataset ─────
@@ -342,10 +346,10 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         "exclude_soft_cells": foc_cb, "focus_min": foc_edit,
         "focus_status": foc_status, "focus_effect": foc_effect,
         "exclude_border_cells": brd_cb, "border_status": brd_status,
-        "focus_row": foc, **nw_widgets, **sc_widgets,
+        "focus_row": foc, "area_row_label": area_name_lbl, **nw_widgets, **sc_widgets,
     })
 
-    def _fields_params() -> QCParams:
+    def _fields_params(notify: bool = False) -> QCParams:
         """The six boxes as a normalised :class:`QCParams`.
 
         The bounds go through ``with_updates`` **as keyword arguments**, which
@@ -362,7 +366,11 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         """
         # From the parameters in force rather than from the constructor's defaults: a field this panel's boxes do
         # not hold must survive an edit of one they do.
-        return get_qc_params(ctx).with_updates(
+        current = get_qc_params(ctx)
+        # The size boxes typed in since the last apply count as committed even when the value is the one in force
+        # (``QCParams.restamp_size_unit``): retyping a pixel bound on a volume dataset says "this is a volume now".
+        touched = (store.editing & {"min_area", "max_area"}) | sc_touched
+        params, cleared = current.with_updates(
             enabled=store.flag("enabled"),
             exclude_flagged_fields=store.flag("exclude_flagged_fields"),
             exclude_soft_cells=store.flag("exclude_soft_cells"),
@@ -377,7 +385,11 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
             min_circularity=store.text("min_circularity"),
             max_circularity=store.text("max_circularity"),
             size_classes=size_class_view.rule_from(sc_widgets),
-        )
+        ).restamp_size_unit(current, dataset_size_unit(ctx), touched)   # a bound just typed is in the unit this table is in
+        if cleared and notify:
+            ctx.notify.set_status(f"Cleared {', '.join(cleared)}: a gate or a rule holds one unit; type it again in "
+                                  f"{dataset_size_unit(ctx)} to keep it.")
+        return params
 
     def _update_status(counts: tuple[int, int] | None = None) -> None:
         """Repaint the flagged count — from *counts* when the apply measured it."""
@@ -400,16 +412,18 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         _refresh_border_status(ctx, {"border_status": brd_status})
         nanowell_focus_view.refresh(ctx, {"focus_row": foc, **nw_widgets})
         size_class_view.refresh(ctx, sc_widgets, get_qc_params(ctx))
+        _refresh_size_row(ctx, {"area_row_label": area_name_lbl})
 
     def _apply() -> None:
         try:
             _apply_params()
         finally:
             store.editing.clear()       # what was typed is in force now: the box reads back from the state
+            sc_touched.clear()
             binder.refresh()
 
     def _apply_params() -> None:
-        params = _fields_params()
+        params = _fields_params(notify=True)
         current = get_qc_params(ctx)
         if only_size_classes_differ(params, current):
             set_size_classes(ctx, params)
@@ -517,6 +531,10 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     for w in (*_edits, *size_class_view.edits(sc_widgets)):
         w.editingFinished.connect(lambda: _finish(_apply))
         w.textChanged.connect(lambda _t=None, _w=w: _arm_pause(_w))
+    # A size-class bound the user typed in (not one a refill set): it is committed even if the value is the one in force.
+    for name, box in sc_widgets.items():
+        if name.startswith(("size_min_", "size_max_")):
+            box.textEdited.connect(lambda _t=None, _n=name: sc_touched.add(_n))
 
     def _commit_for_close() -> None:
         """Put a bound still being typed into state and queue its save.
@@ -590,6 +608,17 @@ def _arm(ctx, which: str, box, can_apply: bool, ok_tip: str, nothing_tip: str) -
     # Keyed on ``can_apply`` rather than on ``isEnabled()``: a ticked box stays enabled so it can be unticked, and asking
     # the widget would then give it the tooltip for a control that IS doing something.
     box.setToolTip(ok_tip if can_apply else nothing_tip)
+
+
+def _refresh_size_row(ctx, w) -> None:
+    """Name the size bound's row for what the gate judges on this dataset: ``Area`` (pixels) as ever, or ``Volume (µm³)`` /
+    ``Volume (voxels)`` in a whole-volume dataset (``qc_params.SIZE_COLS``) — the unit on every bound."""
+    label = w.get("area_row_label")
+    if label is None:
+        return
+    unit = dataset_size_unit(ctx)
+    label.setText("Area" if unit == "px" else f"Volume ({unit})")
+    label.setToolTip(controls.AREA_TIP if unit == "px" else controls.VOLUME_TIP.format(unit=unit))
 
 
 def _refresh_field_quality_status(ctx, w) -> None:
@@ -764,6 +793,11 @@ def qc_gate_refresh_widgets(win) -> None:
     # And the focus row, which is a fact about the dataset in the same way.
     _refresh_focus_status(win._ctx, w)
     _refresh_border_status(win._ctx, w)
+    _refresh_size_row(win._ctx, w)
+    stale = binder.store.size_stale_reason() if binder is not None else None
+    if stale:
+        win._ctx.notify.set_status(f"{stale} They judge nothing until a value is typed in "
+                                   f"{dataset_size_unit(win._ctx)} or cleared.")
     nanowell_focus_view.refresh(win._ctx, w)
     if "size_classes_row" in w:
         size_class_view.fill(w, p.size_classes)

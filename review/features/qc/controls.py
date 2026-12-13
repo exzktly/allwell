@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from review.domain.qc_params import _pos
+from review.domain.qc_params import _pos, dataset_size_unit, size_unit_reason
 from review.features.qc.controller import get_qc_params
 from ui import text_roles, theme
 from ui.controls import spec as k
@@ -85,6 +85,12 @@ CIRC_TIP = (
     "must be reprocessed (or have shape perimeter present so it can be "
     "derived on load).")
 AREA_TIP = "Cell area in pixels; the primary size gate."
+#: What the size bound's box says in a whole-volume dataset, where the gate judges each cell's volume
+#: (``qc_params.SIZE_COLS``): its unit, and why it is not the footprint.
+VOLUME_TIP = (
+    "Cell volume in {unit}; the primary size gate in a whole-volume dataset. Debris is judged on how much of a cell "
+    "there is, which in 3-D is its volume rather than the footprint it casts on the plane (the footprint stays "
+    "available as Area in every plot's property list).")
 SOLIDITY_TIP = (
     "Solidity = area / convex-hull area. Low values are ragged or "
     "fragmented objects. There is no upper bound: a perfectly convex cell "
@@ -187,6 +193,29 @@ class QcGateStore:
 
     # ── what greys a control ───────────────────────────────────────────────
 
+    def size_unit(self) -> str:
+        """The unit the size bound is judged in on this dataset (``px``, ``µm³`` or ``voxels``)."""
+        return dataset_size_unit(self.ctx)
+
+    def size_tip(self) -> str:
+        """The size bound's tooltip: what it judges here, and — when the bounds in force were set in another unit — why
+        they judge nothing yet (:meth:`size_stale_reason`)."""
+        unit = self.size_unit()
+        tip = AREA_TIP if unit == "px" else VOLUME_TIP.format(unit=unit)
+        reason = self.size_stale_reason()
+        return f"{reason}\n{tip}" if reason else tip
+
+    def size_stale_reason(self) -> str | None:
+        """Why the size bounds in force judge nothing on this dataset, or ``None``: they were typed in another unit than
+        its size column. The boxes stay editable — typing a value or clearing one stamps the table's unit
+        (``QCParams.restamp_size_unit``) — so this is a sentence for the tooltip and the status line, not a reason to grey."""
+        params = get_qc_params(self.ctx)
+        if params.min_area is None and params.max_area is None:
+            return None
+        if params.size_bounds_apply_in(self.size_unit()):
+            return None
+        return size_unit_reason(params.size_unit or "px")
+
     def bound_reason(self) -> str | None:
         return None if self.flag("enabled") else GATE_OFF
 
@@ -203,7 +232,7 @@ class QcGateStore:
         return nothing if (not self.can_apply[which] and not self.flag(name)) else None
 
 
-def _bound(name: str, label: str, tip: str) -> ControlSpec:
+def _bound(name: str, label: str, tip) -> ControlSpec:
     return ControlSpec(
         id=f"qc_{name}", kind=k.TEXT, label=label, place=k.card("QC debris gate"), bind=f"qc.{name}", tooltip=tip,
         placeholder=text_roles.NOT_SET, commit="set", disabled=lambda s: s.bound_reason(),
@@ -227,8 +256,8 @@ def specs() -> tuple[ControlSpec, ...]:
                     disabled=lambda s: s.arm_reason("foc", "exclude_soft_cells", FOCUS_NOTHING)),
         ControlSpec(id="qc_border_cells", kind=k.CHECKBOX, label="Exclude cells touching the image border", place=card,
                     bind="qc.exclude_border_cells", tooltip=BORDER_TOOLTIP),
-        _bound("min_area", "Minimum area", AREA_TIP),
-        _bound("max_area", "Maximum area", AREA_TIP),
+        _bound("min_area", "Minimum area", lambda s: s.size_tip()),
+        _bound("max_area", "Maximum area", lambda s: s.size_tip()),
         _bound("min_solidity", "Minimum solidity", SOLIDITY_TIP),
         _bound("max_region_area", "Maximum region area", REGION_TIP),
         _bound("min_circularity", "Minimum circularity", CIRC_TIP),

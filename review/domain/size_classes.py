@@ -1,11 +1,12 @@
-"""Two labelled cell-size classes, judged on each cell's area: the rule Home → Cell Gating holds, the Nanowells page
+"""Two labelled cell-size classes, judged on each cell's size (its area in pixels; its volume in a whole-volume run, in
+``µm³`` or voxels, with the unit shown on every bound): the rule Home → Cell Gating holds, the Nanowells page
 counts by, and the Segmentation view and the nanowell crops colour each kept cell's outline by
 (:func:`classify_rows`, ``ui.theme.size_class_inks``).
 
 A user who has imaged no marker that tells two cell types apart — T cells from dendritic cells, say — can still
 tell them apart by size when their size ranges barely overlap. The rule is two **classes**, each a label the user
-types and an area range in pixels, **inclusive at both ends** and read from the same area column as the debris gate
-(``qc_params.AREA_COLS``), so "120 px" means the same thing on both rows of the panel. A bound left blank is open:
+types and a size range in that unit, **inclusive at both ends** and read from the same size column as the debris gate
+(``qc_params.size_column``), so "120 px" means the same thing on both rows of the panel. A bound left blank is open:
 ``[350, —]`` is every cell of at least 350 px that the debris gate keeps.
 
 **The ranges may leave a gap and may not overlap.** Two populations whose sizes overlap a little are best counted
@@ -78,14 +79,15 @@ class SizeClass:
     def high(self) -> float:
         return math.inf if self.max_area is None else float(self.max_area)
 
-    def range_text(self) -> str:
-        """``80–250 px``, ``≥ 350 px`` or ``≤ 60 px``."""
+    def range_text(self, unit: str) -> str:
+        """``80–250 px``, ``≥ 350 px`` or ``≤ 60 px`` in the rule's *unit* (``SizeClassRule.unit_text``: ``px``, ``µm³`` or
+        ``voxels``) — required, so a caller that forgets the rule's unit fails rather than printing pixels."""
         if self.min_area is not None and self.max_area is not None:
-            return f"{self.min_area:g}–{self.max_area:g} px"
+            return f"{self.min_area:g}–{self.max_area:g} {unit}"
         if self.min_area is not None:
-            return f"≥ {self.min_area:g} px"
+            return f"≥ {self.min_area:g} {unit}"
         if self.max_area is not None:
-            return f"≤ {self.max_area:g} px"
+            return f"≤ {self.max_area:g} {unit}"
         return "any size"
 
 
@@ -94,13 +96,20 @@ class SizeClassRule:
     """The two classes as typed. ``classes`` always has :data:`N_CLASSES` entries; blank ones are unset."""
 
     classes: tuple = (SizeClass(), SizeClass())
+    #: The unit the bounds were typed in (``px``, ``µm³`` or ``voxels``); ``None`` is pixels, which is what every rule
+    #: saved before volume runs was. A rule is applied only to a column of its own unit (:func:`classify_rows`).
+    unit: str | None = None
+
+    @property
+    def unit_text(self) -> str:
+        return self.unit or "px"
 
     @classmethod
-    def of(cls, *rows) -> SizeClassRule:
+    def of(cls, *rows, unit: str | None = None) -> SizeClassRule:
         """A rule from ``(label, min_area, max_area)`` rows, each bound normalised as the panel's boxes are."""
         built = [SizeClass(str(label or "").strip(), _bound(lo), _bound(hi)) for label, lo, hi in rows]
         built += [SizeClass()] * (N_CLASSES - len(built))
-        return cls(tuple(built[:N_CLASSES]))
+        return cls(tuple(built[:N_CLASSES]), unit=unit or None)
 
     def is_blank(self) -> bool:
         """Nothing typed at all: the rule is simply not in use."""
@@ -120,12 +129,13 @@ class SizeClassRule:
             if c.min_area is None and c.max_area is None:
                 return f"{c.label} needs a minimum or a maximum area."
             if c.low > c.high:
-                return f"{c.label}'s minimum ({c.min_area:g} px) is above its maximum ({c.max_area:g} px)."
+                return (f"{c.label}'s minimum ({c.min_area:g} {self.unit_text}) is above its maximum "
+                        f"({c.max_area:g} {self.unit_text}).")
         a, b = self.classes
         if a.label.casefold() == b.label.casefold():
             return "The two classes need different labels."
         if a.low <= b.high and b.low <= a.high:
-            return (f"{a.label} ({a.range_text()}) and {b.label} ({b.range_text()}) overlap, so a cell could be "
+            return (f"{a.label} ({a.range_text(self.unit_text)}) and {b.label} ({b.range_text(self.unit_text)}) overlap, so a cell could be "
                     "counted in both; leave a gap between them, or let them meet without sharing a value.")
         return ""
 
@@ -140,13 +150,13 @@ class SizeClassRule:
         """What counts were computed for: equal keys give equal classes. An inactive rule's key is ``()``."""
         if not self.active():
             return ()
-        return tuple((c.label, c.min_area, c.max_area) for c in self.classes)
+        return (*((c.label, c.min_area, c.max_area) for c in self.classes), *([self.unit] if self.unit else []))
 
     def text(self) -> str:
         """The rule in words for a figure's note: ``T cells 80–250 px, DCs 350–1200 px``."""
         if not self.active():
             return "not set"
-        return ", ".join(f"{c.label} {c.range_text()}" for c in self.classes)
+        return ", ".join(f"{c.label} {c.range_text(self.unit_text)}" for c in self.classes)
 
     def name(self, text: str) -> str:
         """*text* with the placeholder class names (:data:`PLACEHOLDERS`) replaced by the user's labels; unchanged
@@ -163,7 +173,8 @@ class SizeClassRule:
         """The rule as saved: one ``{"label", "min_area", "max_area"}`` per class, an empty list when blank."""
         if self.is_blank():
             return []
-        return [{"label": c.label, "min_area": c.min_area, "max_area": c.max_area} for c in self.classes]
+        return [{"label": c.label, "min_area": c.min_area, "max_area": c.max_area, **({"unit": self.unit} if self.unit else {})}
+                for c in self.classes]
 
     @classmethod
     def from_list(cls, rows) -> SizeClassRule:
@@ -171,7 +182,8 @@ class SizeClassRule:
         if not isinstance(rows, (list, tuple)):
             return cls()
         parsed = [(r.get("label"), r.get("min_area"), r.get("max_area")) for r in rows if isinstance(r, dict)]
-        return cls.of(*parsed)
+        unit = next((r.get("unit") for r in rows if isinstance(r, dict) and isinstance(r.get("unit"), str)), None)
+        return cls.of(*parsed, unit=unit)
 
 
 def classify(areas, rule: SizeClassRule) -> np.ndarray:
@@ -190,12 +202,12 @@ def classify(areas, rule: SizeClassRule) -> np.ndarray:
 
 
 def area_column(columns) -> str | None:
-    """The area column of a cell table with *columns* that the rule is judged on: the first of the debris gate's
-    own (``qc_params.AREA_COLS``) the table has, so a class means the same pixels as the gate; ``None`` without one."""
-    from review.domain.qc_params import AREA_COLS     # here, not at the top: qc_params imports this module
+    """The size column of a cell table with *columns* that the rule is judged on: the one the debris gate's size
+    bound reads (``qc_params.size_column``), so a class means the same thing as the gate — the volume in a
+    whole-volume run, the footprint area in a 2-D one; ``None`` without one."""
+    from review.domain.qc_params import size_column     # here, not at the top: qc_params imports this module
 
-    present = set(columns)
-    return next((c for c in AREA_COLS if c in present), None)
+    return size_column(columns)
 
 
 def classify_rows(rows, rule: SizeClassRule) -> np.ndarray | None:
@@ -206,6 +218,10 @@ def classify_rows(rows, rule: SizeClassRule) -> np.ndarray | None:
     col = area_column(getattr(rows, "columns", ()))
     if col is None:
         return None
+    from review.domain.qc_params import size_unit
+
+    if rule.unit_text != size_unit(col):
+        return None         # bounds typed in another unit than this column: not classified, never judged on it
     return classify(rows[col], rule)
 
 
@@ -303,20 +319,37 @@ def diameter_um(area_px: float, pixel_um: float) -> float:
     return 2.0 * math.sqrt(float(area_px) / math.pi) * float(pixel_um)
 
 
-def diameter_text(c: SizeClass, pixel_um: float | None) -> str:
-    """A class's range as equivalent-circle diameters, ``≈ 10.1–12.4 µm``; ``""`` without a pixel size."""
-    if pixel_um is None or not math.isfinite(pixel_um) or pixel_um <= 0:
-        return ""
+def diameter_um_from_volume(volume_um3: float) -> float:
+    """The diameter in µm of a sphere of *volume_um3* µm³: ``(6 V / π)^(1/3)``."""
+    return (6.0 * float(volume_um3) / math.pi) ** (1.0 / 3.0)
+
+
+def _diameter_range(c: SizeClass, diameter) -> str:
+    """A class's range as diameters, ``≈ 4.2–7.8 µm`` / ``≈ ≥ 4.2 µm`` / ``≈ ≤ 7.8 µm``, each bound turned into one by
+    *diameter* (a function of the bound alone); ``""`` for a class with no bound."""
     if c.min_area is not None and c.max_area is not None:
-        return f"≈ {diameter_um(c.min_area, pixel_um):.1f}–{diameter_um(c.max_area, pixel_um):.1f} µm"
+        return f"≈ {diameter(c.min_area):.1f}–{diameter(c.max_area):.1f} µm"
     if c.min_area is not None:
-        return f"≈ ≥ {diameter_um(c.min_area, pixel_um):.1f} µm"
+        return f"≈ ≥ {diameter(c.min_area):.1f} µm"
     if c.max_area is not None:
-        return f"≈ ≤ {diameter_um(c.max_area, pixel_um):.1f} µm"
+        return f"≈ ≤ {diameter(c.max_area):.1f} µm"
     return ""
 
 
-def clipped_by_gate(rule: SizeClassRule, gate_min: float | None, gate_max: float | None) -> str:
+def diameter_text(c: SizeClass, pixel_um: float | None, unit: str = "px") -> str:
+    """A class's range as equivalent-circle diameters, ``≈ 10.1–12.4 µm``; ``""`` without a pixel size. In ``µm³``
+    the range is read as equivalent-sphere diameters (never a circle: a volume has no pixel size to take one from);
+    in ``voxels`` there is no scale to give a diameter, so ``""``."""
+    if unit == "µm³":
+        return _diameter_range(c, diameter_um_from_volume)
+    if unit == "voxels":
+        return ""
+    if pixel_um is None or not math.isfinite(pixel_um) or pixel_um <= 0:
+        return ""
+    return _diameter_range(c, lambda area: diameter_um(area, pixel_um))
+
+
+def clipped_by_gate(rule: SizeClassRule, gate_min: float | None, gate_max: float | None, unit: str = "px") -> str:
     """A sentence when the debris gate's area bounds cut into a class's range — the classes are counted over the
     cells the gate keeps, so the part of a range outside it can hold no cell — or ``""``."""
     if not rule.active():
@@ -329,5 +362,5 @@ def clipped_by_gate(rule: SizeClassRule, gate_min: float | None, gate_max: float
         return ""
     bounds = f"{gate_min:g}" if gate_min is not None else "—"
     bounds += f"–{gate_max:g}" if gate_max is not None else "–—"
-    return (f"The debris gate keeps areas {bounds} px, which cuts into {' and '.join(cut)}: the classes count only "
+    return (f"The debris gate keeps {'volumes' if unit != 'px' else 'areas'} {bounds} {unit}, which cuts into {' and '.join(cut)}: the classes count only "
             "the cells the gate keeps.")

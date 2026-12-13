@@ -15000,11 +15000,32 @@ Cell Gating changes, and the plot tools' observation memo, keyed on the same ver
 `gate_tally` in `_load`, so an export never disagrees with the page. `tests/test_nanowell_counts_follow_cell_gating.py`
 drives the real QC gate through the page and through the panel.
 
+**Size column and its unit.** `qc_params.SIZE_COLS = ("volume_um3", "volume_vox", *AREA_COLS)`: the debris gate's size
+bound and the size classes read the first of these a table has. Only a whole-volume run's table has the first two, so a
+2-D table falls through to `AREA_COLS` unchanged, and `AREA_COLS` itself is not widened — the nanowell cell area
+(`nanowell.collect.CELL_AREA_COLUMNS`) and what the population gate reads stay the footprint (the population gate asks for
+`SIZE_COLS`, a superset, so it can classify a volume run too). Debris is judged on how much of a cell there is, which in a
+volume run is its volume. The bounds carry the unit they were typed in (`QCParams.size_unit`, `SizeClassRule.unit`; `None`
+reads as pixels, which every older save and every bound seeded from a run's `qc_options` is): a bound is applied only to a
+column of its own unit (`QCParams.size_bounds_apply`, `size_classes.classify_rows`), a typed bound is stamped with the
+loaded table's unit (`QCParams.restamp_size_unit`, `review.domain.qc_params.dataset_size_unit`), and a bound of another unit
+judges nothing but stays **editable**: its box shows the reason (`qc_params.size_unit_reason`) in its tooltip and on the
+status line, and typing a value or clearing one stamps the table's unit. `restamp_size_unit` re-stamps a gate or a rule only
+when a *size bound* was committed (its value moved, or the box was typed in, which retyping the same value is — the panel
+passes the names it saw typed) and never on a label-only edit or an edit of another bound; when the stamp moves the unit it
+clears every bound of that gate or rule that was not committed and was still in the old unit, so a gate or a rule never holds
+a mixed pair, and the panel reports what it cleared. A class chosen under Plotting ▸ Population from a rule in another unit is
+not applied (`QCParams.population_rule(unit)`, read by `population_gate._chosen`), and the figure's footer
+(`population_band.population_line`) says why; `nanowell.size_class_compute.well_counts` returns `None` for a rule whose unit is
+not its size column's. A volume range is printed as an equivalent-sphere diameter
+(`size_classes.diameter_um_from_volume`); the Cell Gating cell-area curve is footprint pixels and draws neither the bound
+nor the classes for a volume rule.
+
 **Size classes** (`review/domain/size_classes.py`, `review/features/nanowell/size_class_compute.py`,
 `review/features/qc/size_class_view.py`). Two classes of cell size the user defines on Cell Gating
 (`QCParams.size_classes`, a `SizeClassRule`), for telling two cell types apart by size when no marker separates
 them: each class is a label the user types and an area range in pixels, **inclusive at both ends**, read from the
-same area column as the debris gate (`qc_params.AREA_COLS`, `size_classes.area_column`, which
+same size column as the debris gate (`qc_params.size_column` over `qc_params.SIZE_COLS`, `size_classes.area_column`, which
 `size_class_compute.area_column` delegates to) and compared at six
 decimals, because a nanowell run writes `area_px` as `area_um2 / pixel_um**2` and an exact bound would otherwise
 fall to float noise. A bound left blank is open. The ranges may leave a gap and may not overlap

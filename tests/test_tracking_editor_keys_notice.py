@@ -274,6 +274,7 @@ def test_the_inspector_s_lineage_buttons_are_a_field_tall(qtbot, tmp_path, qapp)
     import ui.theme
     from widgets.stepper import control_row_height
 
+    before = qapp.styleSheet()
     qapp.setStyleSheet(ui.theme.qss())
     page = Page(qtbot, tmp_path)
     page.editor.resize(1368, 855)
@@ -288,7 +289,7 @@ def test_the_inspector_s_lineage_buttons_are_a_field_tall(qtbot, tmp_path, qapp)
         for chip in chips:
             assert chip.height() >= control_row_height(), (chip.text(), chip.height())
     finally:
-        qapp.setStyleSheet("")
+        qapp.setStyleSheet(before)
 
 
 def test_a_merge_s_parents_read_on_one_line(qtbot, tmp_path):

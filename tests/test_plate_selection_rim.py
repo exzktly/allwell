@@ -38,9 +38,10 @@ def _application_sheet(qapp):
     """The widget's rules are part of the application sheet (``ui/component_qss.py``), as in the app."""
     from ui import theme
 
+    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     yield
-    qapp.setStyleSheet("")
+    qapp.setStyleSheet(before)
 
 def _plate(qtbot, *, rim: bool, selected: list[str]):
     plate = WellPlateSelector()

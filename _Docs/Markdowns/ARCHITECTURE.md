@@ -1005,7 +1005,12 @@ a button whose text reads "Timepoints: 1/3 selected", painted as its value by
 an event filter while its `text()` stays whole for the page to rewrite. A
 self-describing control (a checkbox, a segmented control added without a label)
 spans the row. A standalone label in the scope zone (a hint such as "Plots draw
-one member per selected well.") is a caption at the top of Data. A combo's own
+one member per selected well.") is a caption at the top of Data. A caption wraps and follows its wrapped
+height (`_HintFit`, which measures the text from the font's metrics at the caption's width, never below the page's own
+minimum, and is released when the band is given back), because its page sets the text after the form is built. An item
+taken out of a layout is destroyed (`control_band._take_widget`): a dropped `QWidgetItem` stays registered with its
+widget, Qt invalidates the size cache of only the first item registered for a widget, and the caption's next item would
+keep the height-for-width of its first measure, drawing the rows below over its later lines. A combo's own
 chip stylesheet gives way to the application's for the length of the form, so
 every combo reads alike, and a combo may shrink to six characters and elide
 rather than widen the sheet. Actions is a grid of equal-width cells,
@@ -12943,6 +12948,12 @@ x right, y down.
 **Registration runs on the geometry image.** `nanowell_run.locate_timepoint` and `registration_key` are given the one 2-D
 image per tile that locating reads (§6.2i, *Stacks*): page 0 of a plain image, and for a Z stack each tile's sharpest phase
 plane. The key hashes those pixels, so a placement solved on one kind of image is never taken by a run that locates on another.
+Registration takes one 2-D image per tile and raises otherwise: `tile_register._require_2d(tile_id, image)` raises a
+`ValueError` naming the tile, its dimensionality and its shape, and is called by `register_tiles` (over every image at
+entry), `build_montage`, `overlap_constraints` and `correlate_overlap` (which has no tile ids and names `i` and `j`),
+`_AperiodicTiles.get` and `fused_crop`, and by `nanowell_run.locate_timepoint` and `_rebuilt` before any image is read.
+A tile with no image (its key absent from `images`) stays `None` (an acquisition gap is a status, not an error); a stack reaching registration is a
+programming error, so nothing turns the exception into a status and the well's traceback in `errors/` is the record.
 
 **Placement (`tile_grid`).** `tiles_from_record` reads one (well, timepoint)'s
 tiles and that timepoint's own tile size, pixel size and declared overlap from
@@ -28457,8 +28468,9 @@ you're in before you type the command.
   is drawn bare, `[Show ▾]`, its current entry its own caption: its `ControlSpec` carries
   `label_hidden` with that reason, so the unlabelled-control check does not ask for a caption, and
   its accessible name stays *Show*. `KNOWN` holds the findings the `stacks` dataset first measured,
-  each naming its tracker row (smFISH's status line R19, Segmentation sideways R20, the Cell
-  Browser's Z note R21).
+  each naming its tracker row. What remains is smFISH on a sideways phone (R19: the page's content asks for
+  453 px of the 432 the screen has, in the page's own stack, with the status line wrapping); the Cell Browser's Z note
+  (R21) and Segmentation sideways (R20) are fixed and hold no entry.
   `tests/test_zstack_page_dataset.py` reads the dataset's files back with tifffile; it imports no Qt.
   `tests/_layout_checks.py` then measures each: text clipped
   by its widget (a word-wrapped label whose widest word is wider than the label too, since a label breaks at spaces, after a

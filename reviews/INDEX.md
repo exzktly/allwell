@@ -70,6 +70,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
 | `agent-a4a7f5f2d62980ff7` | Review H9f (Z words) |
+| `agent-a4d07e45c8b55e7aa` | Implement N6 stage-1 half |
 | `agent-a4ecca9ce1533bb38` | Review I13a round 2 |
 | `agent-a4eec06f2bf62bfe4` | Fix R9 after review |
 | `agent-a4f21e9a601f98316` | Review I12a (Concatenate Z) |
@@ -99,6 +100,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a6e5e69779235d04c` | Review I13a (Validate Z) |
 | `agent-a6fc1321d3c5d02cb` | Implement R23 (reference reads) |
 | `agent-a700f6d12bcb177aa` | Implement E1 (public data fetch) |
+| `agent-a75379ab35cf60e27` | Implement N2 (tile cache on stacks) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
 | `agent-a8196492836361c94` | Implement P3 (run Z record) |
 | `agent-a825faa3ac76dd510` | Review I10b (Z-plane stride and pick) |
@@ -169,6 +171,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac208910be4af73e4` | Fix H9g round 2 |
 | `agent-ac2e210b99fe46b01` | Implement I6 (converter Z forms) |
 | `agent-ac348f9220af3a4e1` | Implement S6 (best-focus score) |
+| `agent-ac46253d1e24db343` | Review G1 (registration geometry) |
 | `agent-ac4e21fa1170a9bb7` | Implement S1 (shared stack reader) |
 | `agent-ac6becc8e2cdcb11a` | Review K0 (tracking on stacks) |
 | `agent-ac6c6007a7ba7ecb2` | Fix I11c after review |

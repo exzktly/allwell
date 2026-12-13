@@ -252,3 +252,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [19:38] K1 REJECT -> k1_fix.md (A6 via page_of, refusal tests, z_planes = raw depth ruling, Q59 page half added to K1). Waits for Sonnet slot (V5, V10-fix running). Opus: V11, V9 reviews.
 [19:41] V11 REJECT -> v11_fix.md. Fix queue (Sonnet, cap 2): K1 fix, V11 fix. Running: V5 build, V10 fix. Opus: V9 review.
 [19:45] USER: prioritize finishing phase 1 (PR #1415 green). No new stage-2 agents; queued K1-fix, V11-fix held. Running agents (V5, V10-fix, V9 review) finish on their branches; nothing merges into the PR until it is green.
+[20:11] V5 built: zstack/v5 4a07b7fdd (27 tests; spec disagreements 1-5 in handback). Review held until PR #1415 green.

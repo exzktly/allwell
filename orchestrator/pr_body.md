@@ -73,14 +73,28 @@ About the fast lane:
 
 Each row was implemented in its own branch and reviewed adversarially before merging. Most took two or three review rounds. Every new guard and behaviour has a mutation that was watched failing, recorded in its tracker row.
 
-## Known issue: the fast-lane CI job
+## CI: the fast lane now runs as two jobs
 
-On this branch the fast-lane job ran out of time twice (run 49137948418). Two separate things contributed:
-- The runner took 6 min 47 s and then 9 min 52 s to install Qt's system libraries, against 49 s on `main`.
-- One of the two xdist workers crashed in the second attempt (`[gw1] node down: Not properly terminated`). Locally the same lane, run with CI's fonts and without the UI tests, passes every test; its only errors came from a worker the container killed for exceeding its memory limit at 6.1 GB. A worker's memory grows steadily over the lane on `main` as well, and this branch adds about 2,000 tests to it. Which new files add most of that growth is being measured.
+On this branch the single fast-lane job ran out of its 20-minute cap three times (runs 49137948418 and 49150213917):
+the runner took from 3 min 44 s to 9 min 52 s to install Qt's system libraries, against 49 s on `main`, and the lane
+itself takes about 13 minutes. CI now runs the lane as `pytest (fast lane, part 1 of 2)` and `part 2 of 2`, each with
+`ALLWELL_SHARD=k/2`; `tests/conftest.py`'s collection hook keeps the test files `tests/_lanes.py::shard_of` (a CRC-32 of
+the file's name) gives that shard, and the halves are about 9,700 tests each and run in seven to eight minutes.
+`tests/test_the_fast_lane_stays_fast.py` holds the matrix against `FAST_LANE_SHARDS`, every file in one shard, and a
+shard collecting only its own files through the real hook. The hook takes the variable out of the environment once it
+has read it, so a test that runs pytest itself collects whole.
+
+The first split run named the failures the cancelled runs had hidden. Each was fixed and reproduced first in CI's
+fonts (DejaVu Sans, no site matplotlibrc):
+- two `tests/test_auto_threshold_pass.py` tests whose batched-remote stub predated V12's archive requirement;
+- the shard variable leaking into tests that run pytest or call the collection hook;
+- a spatial-3D test that asserted one font's tick layout (it now checks the wrapping rule itself);
+- the Z bar's step-scrubber readout, held only at a minimum width, growing by a pixel for some numbers in DejaVu
+  Sans and moving the slider; it now has a fixed width.
 
 ## Known issues, not introduced here
 
+- **`tests/test_sample_map_phone_layout.py::test_a_layer_that_grows_on_the_phone_is_fitted_again` fails on `main` too** (checked on `810f2f35f`). It is a UI-lane test, which CI does not run; it is the one failure of the local UI lane on this branch (1,021 passed, 2 skipped).
 - **The Playground's context-bar threshold box tests fail on `main` too.**
 - **A stale Rare-responders computation is not cancelled.** On the Nanowells Statistics view, choosing *None* for the donor while the first result is still computing leaves that computation running, so the second result takes about 32 s on this container. This holds on `main` as well. `test_nanowell_rare_donor_page.py::test_choosing_none_on_the_band_draws_no_missing_donor_warning` waited 30 s and now waits 120 s. Cancelling the stale computation is a change of its own.
 - **A slow nanowell geometry test runs close to its timeout.**

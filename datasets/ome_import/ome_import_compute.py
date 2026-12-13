@@ -478,8 +478,17 @@ class LayoutSuggestion:
     # the microscope, so they can never say this; a StageLabel or Image name
     # often does.
     origin: str = ""
+    # True for the one-position timelapse (:func:`single_position_timelapse`): there is no grid to
+    # read, so the suggestion is one well, one field and the frames as timepoints.
+    single_position: bool = False
+    # The clause that says why the T axis is read as time, shown on the page beside the suggestion.
+    time_reason: str = ""
 
     def describe(self) -> str:
+        if self.single_position:
+            return (f"one well with one field and {self.n_timepoints} timepoint(s) in time order. "
+                    f"The file is one image with a T axis and {self.time_reason}, so its T axis "
+                    "is read as time rather than as fields")
         path = " (as an explicit path)" if self.well_order else ""
         timing = (f", {self.n_timepoints} timepoint(s)"
                   if self.n_timepoints > 1 else "")
@@ -533,6 +542,38 @@ def infer_layout(layout: OmeLayout):
                               in_um=layout.stage_positions_in_um)
 
 
+def single_position_timelapse(layout: OmeLayout) -> bool:
+    """True when *layout* is one image, one stage position, and a ``T`` axis that is time.
+
+    A single-image file's ``T`` axis packs positions and timepoints into one frame sequence, and the page's default
+    (``Frame order`` = ``single``) reads every frame as a field. That is right for a plate scan and wrong for a
+    file that images one place over time, so the file has to *say* it is the second kind. Two things do:
+
+    * every frame carries a stage coordinate and they all name one place (to the stage's jitter); or
+    * it carries no stage coordinates and its ``<Experiment>`` declares ``TimeLapse``.
+
+    A file with neither (a bare packed ``T`` axis and no declaration) stays undecided: its frames could as well be
+    positions, and a guess entered into the form would turn a plate into one well of timepoints.  A file with
+    several stage positions is a plate scan and is read by :func:`suggest_layout`'s grid inference instead.
+    """
+    return _time_reason(layout) != ""
+
+
+def _time_reason(layout: OmeLayout) -> str:
+    """Why *layout*'s ``T`` axis is time, as the clause the page states, or ``""`` when the file does not say."""
+    if layout.single_image and layout.n_frames > 1:
+        if layout.stage_positions:
+            # Every frame must carry a coordinate: a lone coordinate on one frame of ninety-six names the place of that
+            # frame and says nothing about the rest (``single_cycle`` of one point is that point).
+            if (len(layout.stage_positions) >= layout.n_frames
+                    and len(single_cycle(layout.stage_positions)) == 1):
+                return f"all of its {len(layout.stage_positions)} stage coordinates name one place"
+        elif any(token.lower() == "timelapse"
+                 for declared in layout.experiment_types for token in declared.split()):
+            return "it records no stage coordinates and declares a time lapse"
+    return ""
+
+
 def suggest_layout(layout: OmeLayout, origin: str = "A01",
                    *, inferred=None) -> LayoutSuggestion | None:
     """Read the plate layout out of *layout*'s stage coordinates, or ``None``.
@@ -548,6 +589,12 @@ def suggest_layout(layout: OmeLayout, origin: str = "A01",
     ``None`` when the file carries no positions or they do not describe a grid —
     a wrong suggestion silently entered into the form would be worse than none.
     """
+    reason = _time_reason(layout)
+    if reason:
+        return LayoutSuggestion(
+            rows=1, cols=1, fovs_per_well=1, direction="row", n_positions=1,
+            frame_order="time_in_pos", n_timepoints=layout.n_frames, single_position=True,
+            time_reason=reason)
     inferred = inferred if inferred is not None else infer_layout(layout)
     if inferred is None:
         return None

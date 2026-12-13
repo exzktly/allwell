@@ -208,7 +208,7 @@ def _read_member(archive, name: str, z_spec=None) -> np.ndarray:
 #: Passed as ``z_spec`` for a dataset whose own run recorded no Z handling (it read page 0): its tiles are located
 #: on page 0 as that run located them, never on a plane the run did not use. ``None`` means "no dataset": a stack
 #: archive is then located on its sharpest plane.
-DATASET_READ_PAGE_0 = ZSpec()
+DATASET_READ_PAGE_0 = ZSpec("max")
 #: What an archive of stacks with no dataset is read with: best focus over every plane.
 BEST_FOCUS_OVER_ALL = ZSpec("best_focus", None, None, 1)
 

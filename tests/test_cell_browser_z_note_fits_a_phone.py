@@ -1,10 +1,13 @@
-"""The Cell Browser's count label holds the Z note's whole sentence at the widths of a phone and the unfolded Duo.
+"""The Cell Browser's count label holds its whole text, and only its text, in the Controls sheet at any width.
 
 The label reads ``Showing 2 / 2 cells`` over ``Tiles show the measured image (…)`` (the sentence
-``review.domain.z_view.tiles_note`` words). It is a wrapping label, but it sits in the control band's flow, which sized it
-at one line: the page-render test measured it 26 px high where its text needed 78 on the Duo's unfolded screens. The test
-drives the page's real builder (``build_cell_browser_tab``) and the controller's own ``_update_count`` in the minimal
-shell, narrows the host, and asks the label whether its box holds the text it wraps to, in whatever font this runs in.
+``review.domain.z_view.tiles_note`` words). In the sheet it is a caption of the band's form, and the page sets its text
+after the form is built, so the sheet's nested layout kept the one line the label had: the page-render test measured it
+26 px high where its text needed 78 on the iPhone Duo's unfolded screens.
+
+The band is given a host of its own (``ControlBand.setForm(host=…)``, as the phone's sheet does) whose width the test
+sets, so the label really is a different width in every case (asserted), unlike the minimal shell's window, which never
+goes below 729 px. The page's real builder and the controller's own ``_update_count`` set the text.
 """
 
 from __future__ import annotations
@@ -14,17 +17,28 @@ import pytest
 pytest.importorskip("PySide6")
 
 Z_BLOCK = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11))}
+SHORT = "Showing 2 / 2 cells"
 
-#: Widths the page is hosted at: an upright phone, the Duo's folded and unfolded screens' pages, a narrow pane.
-WIDTHS = (300, 432, 520, 699, 939)
+#: Host widths of the sheet: a narrow pane, an upright phone, the Duo's folded and unfolded pages.
+WIDTHS = (200, 300, 432, 699, 939)
+
+
+def _needed(label) -> int:
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFontMetrics
+
+    margins = label.contentsMargins()
+    room = label.width() - margins.left() - margins.right()
+    return QFontMetrics(label.font()).boundingRect(0, 0, room, 100_000, int(Qt.TextWordWrap), label.text()).height()
 
 
 @pytest.fixture
-def tab(qtbot, mini_dataset):
+def sheet(qtbot, mini_dataset):
     from PySide6.QtWidgets import QHBoxLayout, QWidget
 
     from review.features.image_browser.cell_browser.tab_view import build_cell_browser_tab
     from tests._minimal_shell import load_dataset, minimal_shell
+    from widgets.control_band import band_of
 
     ctx, window = minimal_shell(qtbot)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
@@ -34,29 +48,70 @@ def tab(qtbot, mini_dataset):
     window.setCentralWidget(frame)
     build_cell_browser_tab(ctx, frame)
     ctx.state.dataset.pipeline_info = {**(ctx.state.dataset.pipeline_info or {}), "z": Z_BLOCK}
-    return ctx, frame, window
+    label = ctx.widgets.get("_cell_browser_count_label")
+    host = QWidget()
+    qtbot.addWidget(host)
+    band_of(label).setForm(True, label_width=110, row_height=40, gap=8, host=host)     # the phone's Controls sheet
+    return ctx, label, host
+
+
+def _settle(qtbot, host, width):
+    host.setFixedWidth(width)
+    host.show()
+    qtbot.wait(80)
+    host.resize(width, 1)            # as short as its content allows: a host left tall hands its slack to the caption
+    qtbot.wait(80)
 
 
 @pytest.mark.parametrize("width", WIDTHS)
-def test_the_z_note_is_held_whole_at_a_narrow_width(tab, qtbot, width):
-    from PySide6.QtGui import QFontMetrics
-    from PySide6.QtCore import Qt
-
+def test_the_z_note_is_held_whole_and_the_label_is_the_width_the_case_names(sheet, qtbot, width):
     from review.domain.z_view import tiles_note
-    from widgets.control_band import band_of
     from review.features.image_browser.cell_browser import controller
 
-    ctx, _frame, window = tab
-    window.resize(width, 700)
-    window.show()
-    label = ctx.widgets.get("_cell_browser_count_label")
-    band_of(label).setForm(True, label_width=110, row_height=40, gap=8)      # the phone's Controls sheet
+    ctx, label, host = sheet
+    _settle(qtbot, host, width)
     controller._update_count(ctx)
-    note = tiles_note(Z_BLOCK)
-    assert note and note in label.text()
-    qtbot.waitUntil(lambda: label.isVisible(), timeout=2000)
-    qtbot.wait(50)
-    fm = QFontMetrics(label.font())
-    needed = fm.boundingRect(0, 0, max(label.width(), 1), 100000, Qt.TextWordWrap, label.text()).height()
-    assert label.height() >= needed, (
-        f"wrapped text needs {needed}px, has {label.height()}px at a page {width}px wide (label {label.width()}px)")
+    qtbot.wait(120)
+    assert tiles_note(Z_BLOCK) in label.text()
+    assert 0 < label.width() <= width, f"the label is {label.width()} px in a sheet {width} px wide"
+    assert label.height() >= _needed(label), (
+        f"wrapped text needs {_needed(label)}px, has {label.height()}px at a sheet {width}px wide (label {label.width()}px)")
+
+
+def test_the_label_is_a_different_width_in_every_case(sheet, qtbot):
+    ctx, label, host = sheet
+    seen = []
+    for width in WIDTHS:
+        _settle(qtbot, host, width)
+        seen.append(label.width())
+    assert seen == sorted(set(seen)), f"the cases do not vary the label's width: {seen}"
+
+
+def test_a_shorter_text_gives_its_height_back(sheet, qtbot):
+    from review.features.image_browser.cell_browser import controller
+
+    ctx, label, host = sheet
+    _settle(qtbot, host, 300)
+    one_line = label.fontMetrics().height()
+    controller._update_count(ctx)
+    qtbot.wait(120)
+    tall = label.height()
+    assert tall >= 2 * one_line
+    label.setText("word " * 80)
+    qtbot.wait(120)
+    assert label.height() >= _needed(label) > tall
+    label.setText(SHORT)
+    qtbot.wait(150)
+    assert label.height() == one_line, f"a one-line text keeps {label.height()} px (a line is {one_line})"
+
+
+def test_a_wider_sheet_wraps_to_fewer_lines(sheet, qtbot):
+    ctx, label, host = sheet
+    label.setText("word " * 60)
+    _settle(qtbot, host, 200)
+    narrow = label.height()
+    assert narrow >= _needed(label)
+    _settle(qtbot, host, 939)
+    qtbot.wait(150)
+    assert label.height() < narrow, f"{label.height()} px in the wide sheet vs {narrow} px in the narrow one"
+    assert label.height() >= _needed(label)

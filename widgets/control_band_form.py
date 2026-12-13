@@ -58,6 +58,7 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtGui import QFontMetrics, QTextDocument
 from PySide6.QtWidgets import (
     QAbstractButton, QBoxLayout, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel,
     QSizePolicy, QStyle, QStyleOptionButton, QStyleOptionToolButton,
@@ -197,28 +198,68 @@ class _Mirror(QObject):
 
 
 class _HintFit(QObject):
-    """Keeps a sheet caption as tall as its text wraps to at the width it has.
+    """Keeps a sheet caption exactly as tall as its text wraps to at the width it has, never below its own minimum.
 
-    A caption's text is set by its page after the sheet is built (the Cell Browser's count over its Z note), and the
-    sheet's nested layout does not take the new height: it kept the one line the label had when the form was built, so
-    the lines after the first were cut off. The caption's own minimum height is what the layout cannot ignore, so it
-    follows the label's height for its width on every resize and every paint, which is what a text change causes.
+    A caption's text is often set by its page after the sheet is built, and the sheet's nested layout does not take the
+    new height on its own: the label kept the one line it had when the form was built, so the lines after the first
+    were cut off. The caption's minimum height is what the layout cannot ignore, so it follows the label's wrapped
+    height on every resize, show and paint (a text change repaints). The wrapped height is measured from the font's
+    metrics rather than asked of ``QLabel.heightForWidth``, which is floored at the label's current minimum and so
+    could never answer a smaller value than the one set last: a caption whose text shrinks, or whose width grows,
+    gives its height back. The minimum is changed only when the measure differs, so the filter does not feed itself.
     """
 
     def __init__(self, label: QLabel) -> None:
         super().__init__(label)
         self._label = label
+        self._floor = label.minimumHeight()      # the page's own minimum: the lower bound
+        self._busy = False
         label.installEventFilter(self)
 
     def release(self) -> None:
         self._label.removeEventFilter(self)
 
     def eventFilter(self, obj, ev) -> bool:  # Qt naming
-        if isinstance(ev, QEvent) and ev.type() in (QEvent.Resize, QEvent.Paint, QEvent.Show):
-            need = self._label.heightForWidth(self._label.width()) if self._label.width() > 0 else 0
-            if need > 0 and self._label.minimumHeight() != need:
-                self._label.setMinimumHeight(need)
+        if self._busy or not isinstance(ev, QEvent) or ev.type() not in (QEvent.Resize, QEvent.Paint, QEvent.Show):
+            return False
+        label = self._label
+        if label.width() <= 0:
+            return False
+        self._busy = True
+        try:
+            need = max(self._floor, self._wrapped_height())
+            if label.minimumHeight() != need:
+                label.setMinimumHeight(need)
+                self._remeasure_above()
+        finally:
+            self._busy = False
         return False
+
+    def _remeasure_above(self) -> None:
+        """The layouts above the caption keep the minimum height they computed with the old one: tell each to measure
+        again, so a caption that no longer needs its height gives the room back."""
+        node = self._label.parentWidget()
+        while node is not None and not node.isWindow():
+            if node.layout() is not None:
+                node.layout().invalidate()
+            node.updateGeometry()               # a scroll area holding the form fits its content to this
+            node = node.parentWidget()
+
+    def _wrapped_height(self) -> int:
+        """The height the label's text takes wrapped to its width, with the label's margins and frame."""
+        label = self._label
+        margins = label.contentsMargins()
+        room = max(label.width() - margins.left() - margins.right() - 2 * label.indent() * (label.indent() > 0), 1)
+        text = label.text()
+        if label.textFormat() == Qt.RichText or (label.textFormat() == Qt.AutoText and re.search(r"<[A-Za-z/]", text)):
+            doc = QTextDocument()
+            doc.setDefaultFont(label.font())
+            doc.setHtml(text)
+            doc.setTextWidth(room)
+            body = int(doc.size().height() + 0.999)
+        else:
+            body = QFontMetrics(label.font()).boundingRect(0, 0, room, 100_000, int(Qt.TextWordWrap), text).height()
+        return body + margins.top() + margins.bottom()
 
 
 class _PressThrough(QObject):

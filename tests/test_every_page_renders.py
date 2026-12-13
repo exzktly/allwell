@@ -55,10 +55,12 @@ _SMFISH_STATUS_LINE = (
 _SEGMENTATION_BAR_HEIGHT = (
     "Row R20: on a sideways phone (432 px high) Segmentation's page, with the Z bar's two rows (chevrons, then the slider on a row of its "
     "own) under the image, needs 479 px of height and the StepScrubber is 109 of its 114 px (measured 'under least')")
-_CELL_BROWSER_Z_NOTE = (
-    "Row R21: the Cell Browser's note 'Showing 2 / 2 cells' over 'Tiles show the measured image (…)' (the Z note "
-    "``review.domain.z_view`` words) is a wrapping label that is 26 px high where its text needs 78 on the Duo's unfolded screens "
-    "(measured 'wrapped text needs 78px, has 26px')")
+
+_CELL_BROWSER_Z_NOTE_SHEET = (
+    "Row R21: with the Z note wrapped to its 78 px (``widgets.control_band_form._HintFit``), the Controls sheet's section is laid "
+    "out at 303 px where its content needs 330 on the unfolded Duo held sideways (measured '433×303 px of the 383×330 its "
+    "content needs'): the sheet's column keeps the height it computed before the caption grew, and re-measuring the layouts "
+    "above the caption from the filter did not move it. The text is no longer cut; the section is 27 px short")
 
 #: ``(dataset, screen, page, check)`` -> why that finding is allowed. A reason says what is true of the
 #: page, not that someone will get to it; an entry whose finding is gone fails
@@ -67,24 +69,12 @@ KNOWN: dict[tuple[str, str, str, str], str] = {
     # The ``stacks`` dataset (R14) is the first to put a Z bar, a Z chip and the Z notes on the pages that host them, and the
     # tour's first measurement of them found what follows. Each is a defect of the surface, not of the tour: they are held
     # here, with what was measured, until the surface is fixed, and an entry whose finding is gone fails the test below.
-    **{("stacks", "phone-upright", page, check): _SMFISH_STATUS_LINE
-       for page in ("smFISH", "smFISH" + SHEET_SUFFIX, "smFISH ▸ Appearance", "smFISH" + PLANE_STOP,
-                    "smFISH" + PLANE_STOP + SHEET_SUFFIX)
-       for check in ("text", "under least")},
-    **{("stacks", "phone-duo-upright", page, check): _SMFISH_STATUS_LINE
-       for page, checks in (("smFISH", ("text", "under least")), ("smFISH" + SHEET_SUFFIX, ("text", "under least")),
-                            ("smFISH" + PLANE_STOP + SHEET_SUFFIX, ("text", "under least")))
-       for check in checks},
-    **{("stacks", "phone-duo-folded", page, check): _SMFISH_STATUS_LINE
-       for page in ("smFISH" + PLANE_STOP, "smFISH" + PLANE_STOP + SHEET_SUFFIX)
-       for check in ("text", "under least")},
     **{("stacks", "phone-sideways", page, "under least"): _SMFISH_STATUS_LINE
        for page in ("smFISH", "smFISH" + SHEET_SUFFIX, "smFISH" + PLANE_STOP, "smFISH" + PLANE_STOP + SHEET_SUFFIX)},
     **{("stacks", "phone-sideways", page, "under least"): _SEGMENTATION_BAR_HEIGHT
        for page in ("Image Browser/Segmentation", "Image Browser/Segmentation" + SHEET_SUFFIX,
                     "Image Browser/Segmentation" + PLANE_STOP, "Image Browser/Segmentation" + PLANE_STOP + SHEET_SUFFIX)},
-    **{("stacks", screen, page, "text"): _CELL_BROWSER_Z_NOTE
-       for screen in ("phone-duo-upright", "phone-duo-sideways")
+    **{("stacks", "phone-duo-sideways", page, "under least"): _CELL_BROWSER_Z_NOTE_SHEET
        for page in ("Image Browser/Cell Browser", "Image Browser/Cell Browser" + SHEET_SUFFIX)},
 }
 

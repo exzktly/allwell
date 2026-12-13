@@ -214,12 +214,8 @@ def _record(ctx) -> dict:
 
 
 def acquisition_record(ctx) -> dict | None:
-    """The dataset's acquisition record (the Z import's ``z_import`` and ``z_planes`` live in its timepoints), or ``None``."""
-    data_dir = getattr(getattr(ctx.state, "dataset", None), "data_dir", None)
-    if not data_dir:
-        return None
-    from review.domain.acquisition_time import read_acquisition_record
-    return read_acquisition_record(data_dir)[0]
+    """The acquisition record read when the dataset was opened (no file is read here; the Z import's ``z_import`` and ``z_planes`` live in its timepoints), or ``None``."""
+    return getattr(getattr(ctx.state, "dataset", None), "acquisition_record", None)
 
 
 def _sidecar(ctx) -> dict:

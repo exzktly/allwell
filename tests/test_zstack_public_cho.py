@@ -23,10 +23,8 @@ oracles, and one that always picks plane 0 or picks once per well fails the best
 from __future__ import annotations
 
 import gzip
-import os
 import subprocess
 import sys
-import tempfile
 import zipfile
 from pathlib import Path
 
@@ -39,7 +37,7 @@ from datasets.import_loose import apply as il_apply
 from datasets.import_loose import import_loose_compute as ilc
 from pipeline import zstack
 from pipeline.field_quality_record import FOCUS_PLANE_KEY
-from tests._public_data import extract, require
+from tests._public_data import extract, require, scratch_dir
 from tests._repo_scan import REPO_ROOT
 
 SCHEMA_2D = "experiment:channel:well:fov:timepoint"
@@ -53,11 +51,6 @@ FORMS = ("multipage", "per_plane")
 SHORT, FULL = (0, 14, 32), tuple(range(92))
 
 
-def _workdir(prefix: str) -> Path:
-    """A fresh directory under this worker's scratch root (never a numbered pytest temp directory, CLAUDE.md section 2)."""
-    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=os.environ.get("ALLWELL_SCRATCH_DIR") or None))
-
-
 def _name(field: str, t: int, suffix: str = "") -> str:
     return f"ctc_nuc_A01_{field}_t{t:03d}{suffix}.tif"
 
@@ -67,7 +60,7 @@ class _Plate:
 
     def __init__(self, times: tuple[int, ...]) -> None:
         self.times = times
-        self.root = _workdir(f"cho-{len(times)}")
+        self.root = scratch_dir(f"cho-{len(times)}")
         members = [f"Fluo-N3DH-CHO/{SEQUENCE[f]}/t{t:03d}.tif" for f in FIELDS for t in times]
         paths = extract(require("cho"), members, self.root / "source")
         self.source_files: dict[tuple[str, int], Path] = {}

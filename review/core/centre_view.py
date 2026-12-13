@@ -25,6 +25,7 @@ builder for that page is run inline on the page-change event.
 from __future__ import annotations
 
 import logging
+import weakref
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer
@@ -127,7 +128,17 @@ def build_centre(win, parent: QWidget) -> None:
         # The inspector followed the page change before this body existed and found nothing to show; left open by
         # the user, it opens on the body now built, once the build's own deferred work has run (U21).
         from review.core import inspector_service
-        QTimer.singleShot(0, win, lambda: inspector_service.retry(win._ctx))  # dropped if the window goes first
+        # The deferred call holds the window weakly: a static ``QTimer.singleShot`` keeps its callable alive for as
+        # long as the event is queued, and a callable closing over ``win`` kept a window closed mid-drain in
+        # memory after Qt had deleted it (``tests/test_a_closed_review_app_is_freed.py``).
+        _win_ref = weakref.ref(win)
+
+        def _retry_inspector() -> None:
+            _win = _win_ref()
+            if _win is not None:
+                inspector_service.retry(_win._ctx)
+
+        QTimer.singleShot(0, win, _retry_inspector)  # dropped if the window goes first
 
     win._ctx.runtime.centre.build_pending = _build_pending
 

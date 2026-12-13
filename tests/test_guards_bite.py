@@ -8155,3 +8155,11 @@ def test_the_z_view_guard_names_the_function_and_the_roster_liveness_catches_a_s
     monkeypatch.setattr(guard, "ALLOWED", {"review/features/registry.py::gone": "x"})
     with pytest.raises(AssertionError, match=r"registry\.py::gone"):
         guard.test_the_allowed_roster_is_live()
+
+
+def test_the_repeated_doc_heading_guard_fires_on_a_document_appended_to_itself_and_clears_a_clean_one():
+    from tests.test_docs_repeat_no_section_heading import repeated_level2_headings
+
+    doc = "# T\n\n## Layout\ntext\n\n```\nan unclosed fence\n\n## Change history\nrows\n"
+    assert repeated_level2_headings(doc) == {}
+    assert repeated_level2_headings(doc + doc) == {"## Layout": 2, "## Change history": 2}

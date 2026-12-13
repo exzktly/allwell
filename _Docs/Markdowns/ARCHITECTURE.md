@@ -10969,7 +10969,19 @@ every distinct cell came back, since a `_first_visits` returning nothing
 compares nothing and would otherwise pass — and a timelapse revisits every position once per timepoint, so counting
 *visits* per well rather than distinct coordinates reports a plate's fields
 multiplied by its timepoints. `ome_import_compute.suggest_layout`
-wraps that for the page, which *offers* it. It returns `None` when `place`
+wraps that for the page, which *offers* it. Before any grid inference it asks
+`_time_reason` (`single_position_timelapse` is its boolean): a single-image file with
+more than one frame whose every frame carries a stage coordinate and all of them name
+one place (`single_cycle` has length 1, and `len(stage_positions) >= n_frames`, since
+`single_cycle` of one lone coordinate is that coordinate), or which has no coordinates
+and whose `<Experiment Type>` (`OmeLayout.experiment_types`) holds `TimeLapse`, gets a
+`LayoutSuggestion` with `single_position=True`, 1×1 wells, 1 FOV per well,
+`frame_order="time_in_pos"` and `time_reason` (the clause `describe()` states). The page
+shows and applies it through the same row and `_apply_suggestion` as any other. A bare
+`T` axis with neither signal stays `None`, because its frames could as well be
+positions, and the page's "records no stage coordinates" note names the Frame order
+control that would settle it; a file with several stage places goes on to the grid
+inference unchanged. Otherwise it returns `None` when `place`
 refuses the block — one larger than a 96-well plate, which is what a pitch read
 as the *field* spacing produces — and the page then says so, naming the block it
 read: the path drawing needs no placement and draws regardless, so a silent
@@ -27424,6 +27436,7 @@ Cross-tab widget sync:
    redraw-triggering action shares one consistent visibility-aware
    policy. The dirty set lives on ``PlotState.fc_dirty_scopes``
    (``app._app_state.plot.fc_dirty_scopes``).
+```
 
 **A control is a reference, not a name.** `PlotState.fc_control` holds a
 `domain/control_ref.ControlRef` — a frozen `(kind, name)` where `kind` is

@@ -13997,7 +13997,9 @@ tile), from its first read until `run_well` releases its timepoint (`release=`, 
 unmeasurable), within `CACHE_SHARE` (half) of the worker's memory share (`worker_memory_budget`: `MEMORY_SHARE` of
 `memory_available` over `ALLWELL_POOL_WORKERS`, which `parallelism.export_gpu_sharers` sets before the pool spawns).
 `memory_available` is the least of `/proc/meminfo`'s `MemAvailable`, which inside a job or container shows the whole
-node, what the process's memory cgroup and each ancestor setting a limit still allow (`cgroup_headroom`, v1 and v2),
+node, what the process's memory cgroup and each ancestor setting a limit still allow (`cgroup_headroom`, v1 and v2; usage is
+the working set, the counter less `inactive_file` / `total_inactive_file` from `memory.stat`, because the counter holds
+page cache the kernel reclaims, and the raw counter, with a one-time warning, where `memory.stat` is unreadable),
 and Slurm's `SLURM_MEM_PER_NODE` or `SLURM_MEM_PER_CPU` allocation (`slurm_allocation`). A tile without room is read
 again. A machine that cannot say how much memory is free (macOS, Windows) keeps nothing and reads every tile as it
 did before the cache existed. A tile comes back as the float32 a fresh read gives, as a fresh copy. **A member serving several reads is read from the

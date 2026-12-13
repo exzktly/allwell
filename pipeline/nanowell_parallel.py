@@ -20,6 +20,7 @@ Qt-free and in the remote manifest, as the rest of ``pipeline/`` the run imports
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from collections.abc import Callable, Iterable, Iterator
@@ -141,6 +142,37 @@ def _read_int(path: str) -> int | None:
     return int(text) if text.isdigit() else None        # "max" (no limit) and anything unreadable: none
 
 
+_log = logging.getLogger(__name__)
+_WARNED_NO_STAT: set[str] = set()                                       # folders whose missing memory.stat was reported
+
+
+def _stat_value(path: str, key: str) -> int | None:
+    """The value of the line *key* in a ``memory.stat`` file, or ``None`` where the file or the line is missing."""
+    try:
+        with open(path, encoding="ascii") as handle:
+            for line in handle:
+                name, _, value = line.partition(" ")
+                if name == key and value.strip().isdigit():
+                    return int(value)
+    except OSError:
+        return None
+    return None
+
+
+def _usage_without_cache(folder: str, usage: int, key: str) -> int:
+    """*usage* less the reclaimable page cache of the cgroup at *folder* (the line *key*, ``inactive_file`` or
+    ``total_inactive_file``, of its ``memory.stat``), or *usage* unchanged, with a one-time warning naming the folder,
+    where that line cannot be read: the old reading, which over-counts, is better than none."""
+    inactive = _stat_value(os.path.join(folder, "memory.stat"), key)
+    if inactive is None:
+        if folder not in _WARNED_NO_STAT:
+            _WARNED_NO_STAT.add(folder)
+            _log.warning("%s has no readable memory.stat (%s): its usage is counted with page cache, so the memory "
+                         "headroom may be under-estimated", folder, key)
+        return usage
+    return max(0, usage - inactive)
+
+
 #: A cgroup v1 limit at or above this is the kernel's "unlimited" (a page-rounded LONG_MAX).
 _V1_UNLIMITED = 1 << 60
 
@@ -148,7 +180,15 @@ _V1_UNLIMITED = 1 << 60
 def cgroup_headroom(proc_cgroup: str = "/proc/self/cgroup", root: str = "/sys/fs/cgroup") -> int | None:
     """Bytes this process's cgroups still allow before the kernel kills inside them — the least ``limit - usage`` over
     its memory cgroup and every ancestor that sets a limit (a Slurm job, step or container sets one; ``/proc/meminfo``
-    shows the whole node regardless) — or ``None`` when no limit is set or none can be read."""
+    shows the whole node regardless) — or ``None`` when no limit is set or none can be read.
+
+    Usage is the cgroup's *working set*, not its raw counter: ``memory.current`` (v2) and ``memory.usage_in_bytes`` (v1)
+    count page cache, which the kernel gives back under pressure, so a run that had merely read many files looked
+    full (a 93 MB field was skipped as over a 40 MB limit while ``MemAvailable`` said 11.9 GB). The cache subtracted
+    is ``inactive_file`` (v2 ``memory.stat``) / ``total_inactive_file`` (v1), not all file cache: the active list
+    holds pages in recent use that reclaim takes back only at a cost, and ``usage - inactive_file`` is the kernel's
+    own working-set definition (the one cAdvisor reports). Where ``memory.stat`` cannot be read the raw usage is
+    used, and :func:`_usage_without_cache` logs that once."""
     try:
         with open(proc_cgroup, encoding="utf-8") as handle:
             lines = [ln.strip().split(":", 2) for ln in handle if ln.strip()]
@@ -160,9 +200,9 @@ def cgroup_headroom(proc_cgroup: str = "/proc/self/cgroup", root: str = "/sys/fs
             continue
         _hier, controllers, path = parts
         if controllers == "":                                              # cgroup v2
-            files, base = ("memory.max", "memory.current"), root
+            files, base, stat_key = ("memory.max", "memory.current"), root, "inactive_file"
         elif "memory" in controllers.split(","):                           # cgroup v1
-            files, base = ("memory.limit_in_bytes", "memory.usage_in_bytes"), os.path.join(root, "memory")
+            files, base, stat_key = ("memory.limit_in_bytes", "memory.usage_in_bytes"), os.path.join(root, "memory"), "total_inactive_file"
         else:
             continue
         here = path.strip("/")
@@ -170,7 +210,7 @@ def cgroup_headroom(proc_cgroup: str = "/proc/self/cgroup", root: str = "/sys/fs
             folder = os.path.join(base, here) if here else base
             limit, usage = _read_int(os.path.join(folder, files[0])), _read_int(os.path.join(folder, files[1]))
             if limit is not None and limit < _V1_UNLIMITED and usage is not None:
-                room = max(0, limit - usage)
+                room = max(0, limit - _usage_without_cache(folder, usage, stat_key))
                 least = room if least is None else min(least, room)
             if not here:
                 break

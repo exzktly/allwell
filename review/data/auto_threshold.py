@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
 
@@ -89,18 +89,19 @@ class _RefBytes:
         return data
 
 
-def _open_image_at(ref, *, volume: bool = False, plane_indices=None) -> np.ndarray | None:
+def _open_image_at(ref, *, volume: bool = False, plane_indices=None, kept=None) -> np.ndarray | None:
     """Open an ``ImgRef`` (disk or zip member) as the array the pipeline's pass samples: through
     :func:`pipeline.auto_threshold.read_sample_frame`, the one rule both share.
 
     Without *volume* that is the one plane the pipeline measures (a stack's first page, a grey image exported as RGB; a colour
     image whose planes differ is unreadable here, as it is for the pipeline). With *volume* (a whole-volume run's stacks) the
-    member is read whole, cut to *plane_indices* when given (the label stack's planes, for a raw input frame)."""
+    member is read whole, cut to *plane_indices* when given (the label stack's planes, for a raw input frame), its pages named
+    by the member's own record or else *kept* (the dataset's kept planes, ``dataset_dims.source_planes``)."""
     if ref is None:
         return None
     try:
         return read_sample_frame(_RefBytes(ref), str(getattr(ref, "name", "") or ""), volume=volume,
-                                 plane_indices=plane_indices)
+                                 plane_indices=plane_indices, kept=kept)
     except ColourImageError as exc:
         logger.debug("auto_threshold: %r is a color image: %s", ref, exc)
     except Exception as exc:
@@ -120,11 +121,11 @@ def _label_planes(mask_ref) -> list[int] | None:
     return imgref_plane_indices(mask_ref)
 
 
-def _open_pair(mask_ref, fluor_ref, volume: bool) -> tuple[np.ndarray | None, np.ndarray | None]:
+def _open_pair(mask_ref, fluor_ref, volume: bool, kept=None) -> tuple[np.ndarray | None, np.ndarray | None]:
     """A mask and its fluorescence image as the pass samples them. In a whole-volume run an input frame (not an archived
     ``_tophat``) is cut to the planes the mask stack holds."""
     planes = _label_planes(mask_ref) if volume and _is_raw_frame(fluor_ref) else None
-    return _open_image_at(mask_ref, volume=volume), _open_image_at(fluor_ref, volume=volume, plane_indices=planes)
+    return _open_image_at(mask_ref, volume=volume), _open_image_at(fluor_ref, volume=volume, plane_indices=planes, kept=kept)
 
 
 # Core sampler (`_sample_cell_and_bg`) is imported from
@@ -277,6 +278,7 @@ def compute_auto_thresholds(
     in_dir: Path | None = None,
     should_cancel: Callable[[], bool] | None = None,
     mask_edit: Callable[[str, str, str, np.ndarray], np.ndarray] | None = None,
+    kept: Sequence[int] | None = None,
 ) -> dict[str, float]:
     """Compute the auto-threshold per channel by Otsu on a per-cell + bg
     distribution sampled from the first / middle / last timepoint of every
@@ -297,6 +299,10 @@ def compute_auto_thresholds(
     the cells as edited. It is called from the worker thread, so it must not touch
     Qt. ``well`` is the canonical label (``A01``); ``fov`` and ``timepoint`` are the
     archive's own tokens.
+
+    ``kept`` is the acquisition indices the dataset's pages hold (``dataset_dims.source_planes(ctx)[0]``, the acquisition
+    record's ``z_plane_indices_kept``), which maps an input frame that carries no record of its own to its planes as the
+    run does; ``None`` when every plane is kept.
     """
     def _cancelled() -> bool:
         """Whether the caller has asked this pass to stop.
@@ -423,7 +429,7 @@ def compute_auto_thresholds(
                 if fluor_ref is None:
                     continue
                 per_channel_attempted[ch] += 1
-                labels, fluor = _open_pair(mask_ref, fluor_ref, volume)
+                labels, fluor = _open_pair(mask_ref, fluor_ref, volume, kept)
                 if labels is None or fluor is None:
                     per_channel_decode_failed[ch] += 1
                     continue

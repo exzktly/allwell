@@ -25302,10 +25302,15 @@ per-field checkpoints, resume). The path, in order:
   other: the completeness record, Validate and the fetch check read a missing `<well>_out.zip` as a loss. The overlay's grey,
   3-channel stack and red painting is `pipeline.io._write_outline_png`, which `save_overlay` and `save_volume_overlay` share, and
   the per-footprint boundary union is `pipeline.zstack_cells.footprint_outlines`. The
-  auto-threshold pass is still skipped for a volume run (`run_auto_threshold_pass(volume=True)`, with the sentence
-  `zstack_record.AUTO_THRESHOLD_SKIPPED_FOR_VOLUME`), because both of its estimates read plane 0 of each archived `_labels` /
-  `_tophat`; Review's Cell Gating *Auto-threshold* button asks `zstack_record.outputs_are_stacks(data_dir)` (the folder's
-  own sidecar, else its parent's) and reports the same sentence, starting no pass. `review.data.effective_mask.read_label_frame(archive,
+  auto-threshold pass samples a volume run's stacks whole, through one reader: `pipeline.auto_threshold.read_sample_frame(zf, name, *,
+  volume, plane_indices=None)`, which both the end-of-run pass and Review's Cell Gating button (`review.data.auto_threshold`, through
+  `_open_image_at`) call, so they cannot sample differently. Without `volume` a member is its one measured plane
+  (`_read_one_plane`); with it the member is read by `pipeline.zstack.read_stack`, so `sample_cell_and_bg` (which ravels both arrays)
+  gives one mean per 3-D cell over its voxels, the number the CSV holds, and a referenced phase frame from the input archive
+  (which holds every stored plane) is cut to the planes the `_labels` stack records (`read_plane_indices`, mapped through the
+  frame's own plane record, else its page numbers); a frame that lacks one of them raises and is counted as a decode failure
+  like any shape mismatch. Whether a run was a volume run is the output's `z` block (`outputs_are_stacks`, the folder's own
+  sidecar, else its parent's), read once per pass; the pass's log line then says `N cells (whole volume, one mean per 3-D cell)`. `review.data.effective_mask.read_label_frame(archive,
   member, *, plane=None)` reads through `open_stack`: with no plane a one-page member is returned as before and a stack raises
   `<member> is a stack of N planes; this view reads one plane.`; with a plane (an **acquisition (original) plane index**, the number the member's plane tag holds and the Z index in a cell's row
   uses) it maps through the member's plane indices and returns that page, or raises naming the planes the member holds. Tracking passes no plane, so a

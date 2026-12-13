@@ -48,10 +48,12 @@ import numpy as np
 from pipeline.auto_threshold import (
     DEFAULT_CELLS_PER_IMAGE_CAP,
     _well_rng,
+    read_sample_frame,
     pick_endpoint_timepoints as _pick_endpoint_timepoints,
     sample_cell_and_bg as _sample_cell_and_bg,
 )
-from pipeline.io import ColourImageError, first_2d_plane
+from pipeline.io import ColourImageError
+from pipeline.zstack_record import outputs_are_stacks
 from pipeline.threshold_optimize import round_stored_threshold
 from core.safe import swallowed
 from review.data.frame_load import phase_channel
@@ -69,27 +71,53 @@ _threshold_otsu = None
 # ── Image loading ──────────────────────────────────────────────────────────
 
 
-def _open_image_at(ref) -> np.ndarray | None:
-    """Open an ``ImgRef`` (disk or zip member) as a 2-D numpy array."""
+class _RefBytes:
+    """The one member an ``ImgRef`` names, as the ``read(name)`` source :func:`pipeline.auto_threshold.read_sample_frame` reads."""
+
+    def __init__(self, ref):
+        self._ref = ref
+
+    def read(self, _name: str) -> bytes:
+        from review.data.image_discovery import read_member_bytes
+
+        ref = self._ref
+        if ref.disk_path is not None:
+            return Path(ref.disk_path).read_bytes()
+        data = read_member_bytes(ref.zip_path, ref.zip_member)
+        if data is None:
+            raise OSError(f"{ref.zip_member} could not be read from {ref.zip_path}")
+        return data
+
+
+def _open_image_at(ref, *, volume: bool = False, plane_indices=None) -> np.ndarray | None:
+    """Open an ``ImgRef`` (disk or zip member) as the array the pipeline's pass samples: through
+    :func:`pipeline.auto_threshold.read_sample_frame`, the one rule both share.
+
+    Without *volume* that is the one plane the pipeline measures (a stack's first page, a grey image exported as RGB; a colour
+    image whose planes differ is unreadable here, as it is for the pipeline). With *volume* (a whole-volume run's stacks) the
+    member is read whole, cut to *plane_indices* when given (the label stack's planes, for a raw input frame)."""
     if ref is None:
         return None
     try:
-        from review.data.image_discovery import open_imgref_as_array
-        arr = open_imgref_as_array(ref, greyscale=False)
-    except Exception as exc:
-        logger.debug("auto_threshold: failed to open image %r: %s", ref, exc)
-        return None
-    if arr is None:
-        return None
-    try:
-        # The one plane the pipeline measures (a stack's first page, a grey
-        # image exported as RGB); a color image whose planes differ is
-        # unreadable here, as it is for the pipeline.
-        arr = first_2d_plane(np.asarray(arr), ref)
+        return read_sample_frame(_RefBytes(ref), str(getattr(ref, "name", "") or ""), volume=volume,
+                                 plane_indices=plane_indices)
     except ColourImageError as exc:
         logger.debug("auto_threshold: %r is a color image: %s", ref, exc)
-        return None
-    return arr
+    except Exception as exc:
+        logger.debug("auto_threshold: failed to open image %r: %s", ref, exc)
+    return None
+
+
+def _is_raw_frame(ref) -> bool:
+    """Whether *ref* is an input frame (the phase channel under ``--phase_output reference``) and not an archived ``_tophat``."""
+    return not Path(str(ref.name)).stem.endswith("_tophat")
+
+
+def _label_planes(mask_ref) -> list[int] | None:
+    """The acquisition planes the run's ``_labels`` stack at *mask_ref* holds, which an input frame is cut to."""
+    from review.data.image_discovery import imgref_plane_indices
+
+    return imgref_plane_indices(mask_ref)
 
 
 # Core sampler (`_sample_cell_and_bg`) is imported from
@@ -316,6 +344,8 @@ def compute_auto_thresholds(
         _threshold_otsu = threshold_otsu
 
     pipeline_info = _read_pipeline_info(out_dir)
+    # A whole-volume run's masks and corrected images are stacks, sampled whole (one mean per 3-D cell), as the pipeline's pass does.
+    volume = outputs_are_stacks(out_dir)
     per_channel: dict[str, list[float]] = {ch: [] for ch in channels}
     # Count decode attempts vs failures per channel (audit E9). ``_open_image_at``
     # swallows a decode error to DEBUG and returns None, so a channel whose
@@ -386,8 +416,10 @@ def compute_auto_thresholds(
                 if fluor_ref is None:
                     continue
                 per_channel_attempted[ch] += 1
-                labels = _open_image_at(mask_ref)
-                fluor = _open_image_at(fluor_ref)
+                labels = _open_image_at(mask_ref, volume=volume)
+                fluor = _open_image_at(
+                    fluor_ref, volume=volume,
+                    plane_indices=_label_planes(mask_ref) if volume and _is_raw_frame(fluor_ref) else None)
                 if labels is None or fluor is None:
                     per_channel_decode_failed[ch] += 1
                     continue

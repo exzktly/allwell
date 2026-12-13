@@ -12629,8 +12629,15 @@ through `util.acquisition_record.record_plane_cut`: `z_plane_indices_kept` is
 `None` for every plane and the list otherwise; for a kept stack `z_step_um` is
 `effective_z_step(z_step_acquired_um, kept)`, the source's spacing times the
 common gap between kept planes, or `None` with a `z_step_reason` when the planes
-are unevenly spaced, one plane is kept, or the source states no step. A
-projection records the planes projected and leaves the step alone. `z_planes`
+are unevenly spaced, one plane is kept, or the source states no step. The rule runs
+for every kept stack, cut or not (a stack kept whole is `kept=None`), so a source
+that states no Z step records `z_step_reason` "the source states no Z step" beside
+`z_step_acquired_um` `null` whether or not planes were cut; the reason says why the
+step is null and never that planes were cut (`z_plane_indices_kept` says that). The
+stepless reason wins over the uneven-pick and one-plane reasons, since with no
+spacing there is none to be uneven. A projection records the planes projected and
+leaves the step and the reason alone, and a source of one plane (`z_import`
+`null`) records no reason. `z_planes`
 stays the acquired depth.
 
 The picker's behaviour lives in `datasets/core/timepoint_picker.TokenPicker`, a

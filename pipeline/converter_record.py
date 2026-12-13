@@ -115,10 +115,10 @@ def _record_cut(meta: dict, sources) -> None:
     A tile that kept every plane (``None``) only loses to a real cut.
     """
     cuts = {s.z_plane_indices_kept for s in sources} - {None}
-    if not cuts:
-        return
-    deepest = max(cuts, key=lambda cut: (len(cut), cut))
-    record_plane_cut(meta, list(deepest), z_import=meta["z_import"])
+    deepest = max(cuts, key=lambda cut: (len(cut), cut)) if cuts else None
+    # Called with no cut too: a kept stack whose source states no Z step records why its step is null whether or
+    # not planes were cut (tracker I15), and a record_plane_cut of "every plane" leaves the step as it is.
+    record_plane_cut(meta, None if deepest is None else list(deepest), z_import=meta["z_import"])
 
 
 def publish_record(out_in_dir: Path, source_name: str, plan: dict, *, experiment: str, channels,

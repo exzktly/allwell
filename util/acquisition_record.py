@@ -175,10 +175,12 @@ def record_plane_cut(metadata: dict, kept, *, z_import) -> None:
     *kept* is the original indices that were kept, ``None`` when every plane was. A cut that projects (*z_import*
     ``"max_projection"``) records which planes were projected and leaves the step alone: the image stored is one
     plane, and the spacing it was projected over is still the source's. A cut that keeps the planes replaces
-    ``z_step_um`` with the effective step, or with ``None`` and a ``z_step_reason`` when there is none.
+    ``z_step_um`` with the effective step, or with ``None`` and a ``z_step_reason`` when there is none. A stack
+    kept whole (*kept* ``None``) goes through the same rule, so a source that states no Z step records the same
+    reason whether or not planes were cut: the record says why the step is null, never only that it is.
     """
     metadata["z_plane_indices_kept"] = None if kept is None else [int(i) for i in kept]
-    if kept is None or z_import != "kept":
+    if z_import != "kept":
         return
     step, reason = effective_z_step(metadata.get("z_step_acquired_um"), kept)
     metadata["z_step_um"] = step

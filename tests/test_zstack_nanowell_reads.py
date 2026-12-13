@@ -341,11 +341,11 @@ def test_the_crop_figures_say_the_plane_they_are_cut_at(tmp_path):
     from review.features.nanowell.state import NanowellState
 
     data = _data(tmp_path, z_block={"handling": "max", "planes_total": 5, "plane_indices": [0, 1, 2]})
-    st = NanowellState(data=data)                                # the real state: crop_z_sentence reads its crop stores too
+    st = NanowellState(data=data)                                # the real state
     run_says = nwc.z_sentence(data, "")
-    assert run_says and nwc.crop_z_sentence(st, "") == run_says
+    assert run_says and nwc.crop_z_sentence(st, "", {}) == run_says
     st.z_view = ZView("plane", 3)
-    said = nwc.crop_z_sentence(st, "")
+    said = nwc.crop_z_sentence(st, "", {})
     assert said == f"{run_says} Located on phase, best-focus plane \u00b7 showing phase, plane 4 of 5."
 
 

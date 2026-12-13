@@ -883,15 +883,14 @@ def z_sentence(data, channel: str) -> str:
 MONTAGE_PANEL_NOT_CHOSEN = "Panels from the run's montage are the plane the wells were located on, not the one chosen."
 
 
-def _montage_panel_held(st) -> bool:
-    """Whether any crop held for the figures drawn from crops (the site store, the Distribution window's and the pop-out's
-    channels) is the run's montage: a nanowell no tile owns, or whose owner tile could not be read at the chosen plane."""
-    stores = (st.crops, st.window_crops, st.popout_crops)
-    return any(crop.source == "montage" for store in stores for by_tp in store.values()
-               for crop in (by_tp or {}).values())
+def _montage_panel_held(shown) -> bool:
+    """Whether any of the crops a figure shows (``site -> {timepoint: Crop}``, exactly the sites it draws) is the run's
+    montage: a nanowell no tile owns, or whose owner tile could not be read at the chosen plane. The stores hold other
+    wells' crops too, so only what the figure draws may be asked."""
+    return any(crop.source == "montage" for by_tp in shown.values() for crop in (by_tp or {}).values())
 
 
-def crop_z_sentence(st, channel: str) -> str:
+def crop_z_sentence(st, channel: str, shown: dict) -> str:
     """:func:`z_sentence`, and — when the page holds a plane or projection the run did not measure on — the chip's words
     for it (``z_bar_compute.chip_of_view``), for the figures drawn from crops: the Extremes montage and the Distribution
     window's pop-out are cut at that plane, and the Z bar that chose it is offered on the Array view only. A panel that fell
@@ -900,7 +899,7 @@ def crop_z_sentence(st, channel: str) -> str:
     said = z_sentence(st.data, channel)
     look_only = is_look_only(st.z_view)
     chip = zbc.chip_of_view(st, channel) if look_only else ""
-    fell_back = MONTAGE_PANEL_NOT_CHOSEN if look_only and _montage_panel_held(st) else ""
+    fell_back = MONTAGE_PANEL_NOT_CHOSEN if look_only and _montage_panel_held(shown) else ""
     return " ".join(filter(None, [said, f"{chip}." if chip else "", fell_back]))
 
 
@@ -2177,10 +2176,10 @@ def _draw_extremes(ctx, st, fig, canvas, *, metric: str, channel: str | None, we
                failed=lambda message: {site: {"": Crop(None, "", f"The crops could not be cut: {message}")}
                                        for site in missing},
                deliver=deliver)
-    st.extreme_axes = render_extremes(fig, model, {site: gated_crops(st, site, st.crops[site]) for site in model.sites()
-                                                   if site in st.crops},
+    shown = {site: gated_crops(st, site, st.crops[site]) for site in model.sites() if site in st.crops}
+    st.extreme_axes = render_extremes(fig, model, shown,
                                       label=_label(metric, channel, st.data),
-                                      note=" ".join(filter(None, [note, crop_z_sentence(st, image_channel)])),
+                                      note=" ".join(filter(None, [note, crop_z_sentence(st, image_channel, shown)])),
                                       cells=st.crop_cells, image_channel=image_channel, numbers=st.crop_metrics,
                                       display_range=display_range(ctx),
                                       timepoints=extremes_columns(model.timepoints, model.timepoint, st.extremes_tps),

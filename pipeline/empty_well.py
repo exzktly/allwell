@@ -33,6 +33,7 @@ import io as _io
 import logging
 import zipfile
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -99,7 +100,13 @@ def _load_image_source(source, z_spec=None, phase: bool = False, *, blank: bool 
     A stack is reduced as *z_spec* asks (:func:`pipeline.io.load_2d_reduced`), so a blank is
     corrected on the same kind of frame the wells it corrects are measured on. *blank* says the frame
     is an empty-well frame, which under ``best_focus`` takes the middle plane (it has no nuclei to be
-    sharp on); *phase* says it is the phase channel's."""
+    sharp on); *phase* says it is the phase channel's.
+
+    Under a whole-volume run (``z_spec.handling == "volume"``) the reference has to be one 2-D field per channel and
+    timepoint, applied to every plane, so a blank or plate sample is reduced as ``mean`` is: by the **mean of the considered
+    planes**, except a phase channel's, which takes its own best-focus plane (``load_2d_reduced``'s phase rule). That conversion lives here, because :func:`pipeline.io.load_2d_reduced` refuses ``volume``."""
+    if getattr(z_spec, "handling", None) == "volume":
+        z_spec = replace(z_spec, handling="mean")
     try:
         if isinstance(source, tuple):
             zpath, member = source

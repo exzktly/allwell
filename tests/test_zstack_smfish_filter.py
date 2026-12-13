@@ -120,6 +120,35 @@ def test_default_is_3d_and_falls_back_without_a_z_step():
     assert plan_volume(_args(), _record(step=None), depth=11).fallbacks == ()
 
 
+def test_the_3d_filter_takes_sigma_z_on_the_z_axis_and_the_lateral_sigma_on_y_and_x():
+    from scipy.ndimage import gaussian_laplace
+
+    impulse = np.zeros((9, 15, 15), np.float32)
+    impulse[4, 7, 7] = 1.0
+    got = filter_volume(impulse, VolumeScale(1.3, 0.65, 0.65))
+    # σ_z = 1.37 * 0.65 / 1.3 = 0.685 planes, 1.37 px laterally; a tuple in the other order would blur 0.685 px across X.
+    want = -gaussian_laplace(impulse, sigma=(1.37 * 0.5, 1.37, 1.37))
+    assert np.allclose(got, want, atol=1e-7)
+    assert not np.allclose(got, -gaussian_laplace(impulse, sigma=(1.37, 1.37, 1.37 * 0.5)), atol=1e-7)
+
+
+def test_a_volume_run_does_not_filter_smfish_until_row_v9(tmp_path, monkeypatch):
+    # Nothing reads the filtered stack before V9 counts spots, so process_volume_group runs neither kernel. V9 is the row
+    # that flips this: it passes the tokens through and consumes correct_volume's fifth result, and replaces this test.
+    import pipeline.zstack_volume as zv
+
+    calls: list[str] = []
+    real_vol, real_2d, real_pm = zv.filter_volume, zv.apply_smfish_log, pm.apply_smfish_log
+    monkeypatch.setattr(zv, "filter_volume", lambda *a, **k: calls.append("3d") or real_vol(*a, **k))
+    monkeypatch.setattr(zv, "apply_smfish_log", lambda *a, **k: calls.append("per_plane") or real_2d(*a, **k))
+    monkeypatch.setattr(pm, "apply_smfish_log", lambda *a, **k: calls.append("2d") or real_pm(*a, **k))
+    for kind in ("3d", "per_plane"):
+        plate = _plate(tmp_path / kind, _record(step=0.65, pixel=0.65, planes=5))
+        assert _run_real(monkeypatch, plate, "--smfish_tokens", "GFP", "--smfish_filter_z", kind) == 0
+        assert _z_block(plate)["smfish_filter_z"] == kind, "the setting is still recorded"
+    assert calls == [], f"a volume run filtered smFISH before V9: {calls}"
+
+
 def test_smfish_filter_flag_needs_volume_and_smfish_tokens():
     assert _parsed("--smfish_filter_z", "3d") == "--smfish_filter_z needs --z_handling volume."
     assert _parsed("--z_handling", "max", "--smfish_filter_z", "per_plane", "--smfish_tokens", "GFP") == \
@@ -146,7 +175,7 @@ def test_a_run_resolves_the_filter_into_its_record_and_its_settings(tmp_path, mo
     plate = _plate(tmp_path, _record(step=0.65, pixel=0.65, planes=5))
     assert run_main(monkeypatch, plate, extra=(*_RUN, "--smfish_tokens", "GFP")) == 0
     z = _z_block(plate)
-    assert (z["smfish_filter_z"], z["fallbacks"], z["blank_reduction"]) == ("3d", [], "mean")
+    assert (z["smfish_filter_z"], z["fallbacks"], z["blank_reduction"]) == ("3d", [], None), "no blank was read"
     assert z["smfish_sigma"] == pytest.approx([1.37, 1.37, 1.37])
     options = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["execution_options"]
     assert options["smfish_filter_z"] == "3d", "the digest is taken over the resolved value, not the flag as typed"

@@ -574,6 +574,12 @@ def run_z_spec(args, input_dir, refuse):
     return spec.with_kept(recorded_plane_kept(input_dir))
 
 
+def _reads_reference_frames(opts: dict) -> bool:
+    """Whether the run reads blank or plate-sample frames (an ``empty_well`` or ``basic`` flat-field, or an ``empty_well``
+    background), which are the only frames a whole-volume run reduces to one 2-D field."""
+    return opts.get("flatfield") in ("empty_well", "basic") or opts.get("background") == "empty_well"
+
+
 def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | None, fallbacks=(),
                     plane_kept: Sequence[int] | None = None) -> dict:
     """The ``z`` block a run writes: every key of :data:`BLOCK_KEYS`, ``page0_wells`` empty (the caller fills it).
@@ -586,7 +592,7 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
     (``--z_plane_index 4``) records ``plane_index`` 4 and ``plane_indices`` ``[4]``, never the page 2 that holds it. Review
     finds the page through the member's own ``plane_indices`` or the acquisition record's ``z_plane_indices_kept``. With no
     handling ``plane_indices`` is ``[0]`` on an uncut stack and the first kept plane on a cut one (the page a run of that
-    kind reads), and ``[]`` when the depth is unknown. ``volume_method``, ``smfish_filter_z``, ``smfish_sigma`` (the ``[z, y, x]`` σ of the 3-D filter, in planes and pixels), ``blank_reduction`` (``"mean"``: how an empty-well frame is reduced), ``pixel_size_um`` and ``outputs`` are ``None`` except in a whole-volume run, which
+    kind reads), and ``[]`` when the depth is unknown. ``volume_method``, ``smfish_filter_z``, ``smfish_sigma`` (the ``[z, y, x]`` σ of the 3-D filter, in planes and pixels), ``blank_reduction`` (``"mean"``: how an empty-well or BaSiC frame was reduced, written only by a volume run that reads such frames), ``pixel_size_um`` and ``outputs`` are ``None`` except in a whole-volume run, which
     states them (``outputs`` is ``"none"`` while no image of a volume is written). ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the
     remote client imports it).
     """
@@ -610,7 +616,7 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
         "volume_method": opts.get("z_volume_method"),
         "smfish_filter_z": opts.get("smfish_filter_z"),
         "smfish_sigma": opts.get("smfish_sigma"),
-        "blank_reduction": "mean" if handling == "volume" else None,
+        "blank_reduction": "mean" if handling == "volume" and _reads_reference_frames(opts) else None,
         "fallbacks": [dict(f) for f in fallbacks],
         "outputs": opts.get("outputs"),
         "page0_wells": [],

@@ -204,17 +204,42 @@ def test_a_cut_dataset_with_uneven_kept_planes_is_linked_whatever_is_typed(tab, 
     assert _z_args(_argv(tab))[:4] == ["--z_handling", "volume", "--z_volume_method", "linked"]
 
 
-def test_cellpose_without_a_step_is_a_run_problem(tab, qtbot, tmp_path):
+def test_cellpose_always_says_whole_volume_is_not_available_and_never_asks_for_a_scale(tab, qtbot, tmp_path):
     _land(tab, qtbot, tmp_path)
     _method(tab, "cellpose")
     _choose(tab, "volume")
-    assert _problems(tab) == ["Whole volume needs the Z step and pixel size."]
+    assert _problems(tab) == ["Whole volume is not available yet."]          # with no Z step and no pixel size
     tab._z_step_um_edit.setText("0.5")
-    assert _problems(tab) == ["Whole volume needs the pixel size."]
+    assert _problems(tab) == ["Whole volume is not available yet."]
     tab._z_pixel_size_um_edit.setText("0.325")
-    assert _problems(tab) == ["Whole volume is not available yet."]        # until the 3-D Cellpose path exists
+    assert _problems(tab) == ["Whole volume is not available yet."]          # until the 3-D Cellpose path exists
     _method(tab, "classical_threshold")
     assert _problems(tab) == []
+
+
+def test_cellpose_on_uneven_kept_planes_says_the_same_sentence(tab, qtbot, tmp_path):
+    _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325, depth=3, z_planes=11, z_import="kept",
+              z_plane_indices_kept=[0, 1, 4])
+    _method(tab, "cellpose")
+    _choose(tab, "volume")
+    assert _problems(tab) == ["Whole volume is not available yet."]
+
+
+def test_uneven_kept_planes_with_no_step_say_so_and_do_not_ask_for_a_step(tab, qtbot, tmp_path):
+    """Typing a Z step would not help planes 1, 2 and 5, so the reason is the planes', not 'Needs the Z step'."""
+    _recorded(tab, qtbot, tmp_path, step=None, pixel=None, depth=3, z_planes=11, z_import="kept",
+              z_plane_indices_kept=[0, 1, 4])
+    _method(tab, "classical_threshold")
+    _choose(tab, "volume")
+    combo = tab._z_volume_method_combo
+    assert combo.itemData(_option(combo, "3d")[0], 3) == "The kept planes are not evenly spaced."
+    assert tab._form_state.z_3d_blocked == "The kept planes are not evenly spaced."
+
+
+def test_the_typed_state_and_the_tracking_interval_read_a_length_the_same_way():
+    from analyze.domain.fields import positive_number
+
+    assert [positive_number(t) for t in ("0.5", " 2 ", "", "abc", "0", "-1", "inf", "nan")] == [0.5, 2.0] + [None] * 6
 
 
 @pytest.mark.parametrize("text", ["abc", "0", "-1", "inf", "nan"])
@@ -426,6 +451,60 @@ def test_restore_does_not_put_the_records_scale_in_the_typed_boxes(tab, qtbot, t
     assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text()) == ("0.8", "")
 
 
+def _restore_with_input(tab, qtbot, root, **opts) -> None:
+    """Restore as the app does: the Z settings first, then the input path, whose scan has not answered yet."""
+    tab._apply_pipeline_info({"execution_options": {"input_dir": str(root), "z_handling": "volume", **opts}})
+    assert tab._z_probe is None, "the scan answered before the test could look at the in-between state"
+    qtbot.waitUntil(lambda: tab._z_probe is not None and tab._form_state.z_stacks is not None, timeout=10000)
+
+
+def test_a_restore_that_sets_the_input_keeps_the_records_scale_out_of_the_boxes(tab, qtbot, tmp_path):
+    """The Z settings are applied before the input path, so they meet the previous input's record, or none, first."""
+    root = _plate(tmp_path / "rec", {"A01": DEPTH, "A02": DEPTH})
+    write_record(root, _z_record(z_planes=DEPTH, z_step_um=0.5, pixel_size_um={"x": 0.325, "y": 0.325}))
+    _method(tab, "classical_threshold")
+    _restore_with_input(tab, qtbot, root, z_volume_method="3d", z_step_um=0.5, pixel_size_um=0.325)
+    assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text()) == ("", "")
+    assert tab._z_volume_method_combo.currentData() == "3d"
+    assert tab._z_restore_lbl.text() == ""
+    assert "--z_step_um" not in _argv(tab) and "--pixel_size_um" not in _argv(tab)
+
+
+def test_a_restore_that_sets_the_input_says_the_reason_of_the_scan_not_of_the_nothing_before_it(tab, qtbot, tmp_path):
+    root = _plate(tmp_path / "bare", {"A01": DEPTH, "A02": DEPTH})        # no record: the scale is needed
+    _method(tab, "classical_threshold")
+    _restore_with_input(tab, qtbot, root, z_volume_method="3d")
+    assert tab._z_volume_method_combo.currentData() == "linked"
+    assert tab._z_restore_lbl.text() == ("This run asked for the 3-D watershed. Needs the Z step and pixel size. "
+                                         "The plane-by-plane options are shown.")
+
+
+def test_a_restore_that_sets_the_input_drops_the_note_once_the_scan_finds_the_scale(tab, qtbot, tmp_path):
+    """Restored against the previous plate (no scale, so noted), then the restored plate's record says it all."""
+    bare = _land(tab, qtbot, tmp_path, name="previous")
+    root = _plate(tmp_path / "rec", {"A01": DEPTH, "A02": DEPTH})
+    write_record(root, _z_record(z_planes=DEPTH, z_step_um=0.5, pixel_size_um={"x": 0.325, "y": 0.325}))
+    _method(tab, "classical_threshold")
+    tab._apply_pipeline_info({"execution_options": {"input_dir": str(bare), "z_handling": "volume"}})
+    tab._apply_pipeline_info({"execution_options": {
+        "input_dir": str(root), "z_handling": "volume", "z_volume_method": "3d", "z_step_um": 0.5, "pixel_size_um": 0.325}})
+    qtbot.waitUntil(lambda: tab._form_state.z_record is not None, timeout=10000)
+    assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text()) == ("", "")
+    assert tab._z_volume_method_combo.currentData() == "3d"
+    assert tab._z_restore_lbl.text() == ""
+
+
+def test_a_box_touched_after_the_restore_is_left_alone_when_the_scan_answers(tab, qtbot, tmp_path):
+    root = _plate(tmp_path / "rec", {"A01": DEPTH, "A02": DEPTH})
+    write_record(root, _z_record(z_planes=DEPTH, z_step_um=0.5, pixel_size_um={"x": 0.325, "y": 0.325}))
+    _method(tab, "classical_threshold")
+    tab._apply_pipeline_info({"execution_options": {
+        "input_dir": str(root), "z_handling": "volume", "z_volume_method": "3d", "z_step_um": 0.5, "pixel_size_um": 0.325}})
+    tab._z_step_um_edit.setText("0.8")
+    qtbot.waitUntil(lambda: tab._z_probe is not None and tab._form_state.z_stacks is not None, timeout=10000)
+    assert tab._z_step_um_edit.text() == "0.8"
+
+
 def test_the_remote_argv_keeps_the_four_flags():
     from services.remote_process import _auto_threshold_args_from_argv as _auto_threshold_args
 
@@ -440,3 +519,19 @@ def test_a_flat_plates_argv_is_unchanged(tab, qtbot, tmp_path):
     tab._input_edit.setText(str(root))
     qtbot.waitUntil(lambda: tab._form_state.z_stacks == 1, timeout=10000)
     assert all(not a.startswith(("--z_", "--smfish_filter_z", "--pixel_size_um")) for a in _argv(tab))
+
+
+def test_the_typed_state_imports_no_control_module():
+    """``AnalyzeFormState`` answers ``z_3d_blocked`` from ``analyze.z_volume_rule``, below the controls, not from them."""
+    import ast
+
+    from tests._repo_scan import parse_source
+
+    imported = set()
+    for node in ast.walk(parse_source(Path(__file__).resolve().parents[1] / "analyze" / "form_state.py")):
+        if isinstance(node, ast.ImportFrom):
+            imported.add(node.module)
+            imported.update(f"{node.module}.{a.name}" for a in node.names)
+        elif isinstance(node, ast.Import):
+            imported.update(a.name for a in node.names)
+    assert not {m for m in imported if m and (m.endswith("_controls") or ".form_controls" in m)}, imported

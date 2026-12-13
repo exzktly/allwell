@@ -22,9 +22,10 @@ and ``pipeline.zstack.plane_number`` / ``plane_index`` are the only conversion.
 from __future__ import annotations
 
 from dataclasses import replace
-from types import SimpleNamespace
 
 from analyze.form_controls import row_choice, row_text
+from analyze.z_volume_rule import stride_of
+from analyze.z_volume_rule import three_d_blocked as rule_blocked
 from pipeline.zstack import EVERY_PLANE, REDUCTIONS
 from pipeline.zstack_record import HANDLING_WORDS
 from ui import theme
@@ -58,13 +59,6 @@ Z_STEP_TIP = ("The distance between adjacent planes of the stored images, in mic
               "acquisition record holds.")
 PIXEL_SIZE_TIP = ("The width of one pixel of the stored images, in micrometres. Blank uses the one the acquisition "
                   "record holds.")
-#: Why a 3-D option is greyed (the run would fall back to plane linking), and the value the row shows instead (``linked`` and
-#: ``per_plane``). Each is the answer to one reason of ``pipeline.zstack_volume.plan_volume``'s fallback.
-NEEDS_Z_STEP_AND_PIXEL = "Needs the Z step and pixel size."
-NEEDS_Z_STEP = "Needs the Z step."
-NEEDS_PIXEL_SIZE = "Needs the pixel size."
-UNEVEN_PLANES = "The kept planes are not evenly spaced."
-NEEDS_TWO_PLANES = "Needs more than one plane."
 Z_STEP_BAD = "Z step must be a number of micrometres greater than zero, or blank."
 PIXEL_SIZE_BAD = "Pixel size must be a number of micrometres greater than zero, or blank."
 
@@ -76,23 +70,9 @@ def _depth(store) -> int | None:
     return store.read("analyze.z_stacks")
 
 
-def whole_number(text) -> int | None:
-    """*text* as a whole number, or ``None`` when it is not one."""
-    try:
-        return int(str(text).strip())
-    except ValueError:
-        return None
-
-
-def range_text(first: int, last: int) -> str:
-    """``first:last`` in indices, the form of ``--z_range_index``."""
-    return f"{first}:{last}"
-
-
 def stride(store) -> int:
     """The stride typed, ``1`` for blank or one that is not a whole number of 2 or more (a problem says so)."""
-    value = whole_number(store.read("analyze.z_step_every"))
-    return value if value is not None and value > 1 else 1
+    return stride_of(store.read("analyze.z_step_every"))
 
 
 def _no_stacks(store) -> str | None:
@@ -131,31 +111,9 @@ def _whole_volume_and_smfish(store) -> bool:
 
 
 def three_d_blocked(store) -> str:
-    """Why a 3-D option cannot run on the form as it reads, in the card's words, or ``""`` when it can.
-
-    The answer is the run's own: the form builds the arguments the run would be given (the Z step and pixel size as typed, the
-    planes chosen) and asks ``pipeline.zstack_volume.plan_volume`` against the acquisition record the input scan found, whether
-    it would fall back from ``3d`` to plane linking, and why. A restatement of that rule here would drift from it."""
-    from pipeline.zstack import plane_index
-    from pipeline.zstack_volume import NO_PIXEL_SIZE, plan_volume, stated_scale
-
-    held = store.read("analyze.z_range")
-    depth = _depth(store)
-    args = SimpleNamespace(
-        z_handling="volume", z_range_index=None if held is None else range_text(plane_index(held[0]), plane_index(held[1])),
-        z_step_every=stride(store), segmentation_method=store.read("analyze.seg_method"), z_volume_method="3d",
-        smfish_filter_z="3d", smfish_tokens=("smfish",), z_step_um=store.read("analyze.z_step_typed"),
-        pixel_size_um=store.read("analyze.pixel_size_typed"))
-    record = store.read("analyze.z_record")
-    plan = plan_volume(args, record, depth=depth if depth and depth > 1 else None)
-    if not plan.fallbacks:
-        return ""
-    stated = stated_scale(args, record)
-    if stated.z_step_um is None:
-        return NEEDS_Z_STEP_AND_PIXEL if stated.pixel_size_um is None else NEEDS_Z_STEP
-    if plan.fallbacks[0]["reason"] == NO_PIXEL_SIZE:
-        return NEEDS_PIXEL_SIZE
-    return UNEVEN_PLANES if str(plan.fallbacks[0]["reason"]).startswith("the kept planes are not evenly") else NEEDS_TWO_PLANES
+    """Why a 3-D option cannot run on the form as it reads, in the card's words, or ``""`` when it can (the run's own rule,
+    ``analyze.z_volume_rule.three_d_blocked``, asked of the form's typed state)."""
+    return rule_blocked(store.form)
 
 
 def z_setting_non_default(store) -> bool:

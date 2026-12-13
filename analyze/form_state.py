@@ -18,6 +18,8 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Any
 
+from analyze.domain.fields import positive_number
+
 #: The method a fresh form selects, and what a blank selection means.
 DEFAULT_SEG_METHOD = "stardist_nuclei"
 #: The segmentation channel a fresh form names, and what a blank entry means.
@@ -196,21 +198,20 @@ class AnalyzeFormState:
     @property
     def z_step_typed(self) -> float | None:
         """The Z step typed, in µm, or ``None`` when the box is blank or does not hold a positive number."""
-        return _positive_number(self.z_step_um)
+        return positive_number(self.z_step_um)
 
     @property
     def pixel_size_typed(self) -> float | None:
         """The pixel size typed, in µm, or ``None`` when the box is blank or does not hold a positive number."""
-        return _positive_number(self.pixel_size_um)
+        return positive_number(self.pixel_size_um)
 
     @property
     def z_3d_blocked(self) -> str:
         """Why a 3-D option cannot run on this form, in the card's words, or ``""`` when it can: the answer of the run's own
-        rule (``pipeline.zstack_volume.plan_volume``), asked in ``analyze.z_stack_controls.three_d_blocked``."""
-        from analyze.form_controls import AnalyzeFormStore
-        from analyze.z_stack_controls import three_d_blocked
+        rule (``pipeline.zstack_volume.plan_volume``), asked in ``analyze.z_volume_rule.three_d_blocked``."""
+        from analyze.z_volume_rule import three_d_blocked
 
-        return three_d_blocked(AnalyzeFormStore(self))
+        return three_d_blocked(self)
 
     @property
     def z_volume_method_shown(self) -> str:
@@ -230,12 +231,3 @@ class AnalyzeFormState:
     @smfish_filter_z_shown.setter
     def smfish_filter_z_shown(self, value: str) -> None:
         self.smfish_filter_z = value
-
-
-def _positive_number(text: str) -> float | None:
-    """*text* as a finite number above zero, or ``None``."""
-    try:
-        value = float(str(text).strip())
-    except ValueError:
-        return None
-    return value if 0 < value < float("inf") else None

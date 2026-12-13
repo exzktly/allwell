@@ -2458,14 +2458,20 @@ def test_the_step_clause_is_worded_once():
         assert step_clause(unstated) == "", unstated
 
 
+def step_wording_offenders_in(source, path: str) -> list[str]:
+    """Every string constant, in a module other than ``util/z_words.py``, that words a stated Z step (``µm apart``) in code
+    (a docstring that quotes the wording, marked by double backticks, is not code)."""
+    if path == "util/z_words.py":
+        return []
+    tree = source if isinstance(source, ast.Module) else ast.parse(source, path)
+    return [f"{path}:{n.lineno} words a stated Z step itself; call util.z_words.step_clause"
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and "µm apart" in n.value and "``" not in n.value]
+
+
 def test_no_module_words_a_stated_step_but_the_shared_helper():
     """The wording ``µm apart`` is written in ``util/z_words.py`` alone; a readout that needs it calls ``step_clause``."""
-    offenders = []
+    offenders: list[str] = []
     for path in python_sources():
-        if rel(path) == "util/z_words.py":
-            continue
-        for node in ast.walk(parse_source(path)):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str) and "µm apart" in node.value:
-                if "``" not in node.value:          # a docstring quotes the wording; code does not
-                    offenders.append(f"{rel(path)}:{node.lineno}")
+        offenders.extend(step_wording_offenders_in(parse_source(path), rel(path)))
     assert not offenders, offenders

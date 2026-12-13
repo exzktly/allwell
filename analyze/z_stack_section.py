@@ -25,12 +25,13 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import z_stack_controls as zc
 from analyze.z_cost import volume_cost_report
+from analyze.z_volume_rule import range_text, whole_number
 from pipeline.cli_args import Z_VOLUME_NOT_BUILT, Z_VOLUME_WITH_NANOWELL, Z_VOLUME_WITH_TRACKING
 from pipeline.nanowell_parallel import memory_available
 from pipeline.zstack import plane_index, plane_number
 from pipeline.zstack_record import PLANES_DIFFER_ACTION, acquired_clause, planes_differ_note
 from util.channel_roles import quantified_channel_tokens
-from util.z_words import lower_first, plane_list, planes_range, step_clause
+from util.z_words import plane_list, planes_range, step_clause
 
 #: Where the planner's warnings about the host go while the card only asks it how many wells would run: nowhere.
 _QUIET = logging.getLogger("allwell.z_stack_card")
@@ -44,8 +45,8 @@ _UNOFFERED = {"planes": "each plane separately"}
 _PHASE_NOTED = ("max", "mean", "best_focus")
 
 NO_Z_OPTIONS = {"z_handling": None, "z_plane_index": None, "z_range_index": None, "z_step_every": None}
-_whole_number = zc.whole_number
-_range_text = zc.range_text
+_whole_number = whole_number
+_range_text = range_text
 
 
 def kept_note(kept: tuple[int, ...], acquired: int | None) -> str:
@@ -117,6 +118,8 @@ class ZStackSection:
         self._z_restore_lbl = self._z_note(sec)
         #: What a restore had to change, in words, and the settings it was said of: shown while they still read so.
         self._z_notes: list[str] = []
+        #: The last restore, kept until the scan of the input it came with answers (``_z_reapply_restore``).
+        self._z_restored: tuple | None = None
         self._z_notes_of: tuple | None = None
         #: Whether the dataset's record says only some of the acquired planes were kept (what the note under the card says).
         self._z_kept = False
@@ -191,7 +194,28 @@ class ZStackSection:
         self._form_binder.write_many(writes)
         if notes:
             self._z_say(notes)
+        self._z_reapply_restore()
         self._form_binder.refresh()
+
+    def _z_restore_awaits_scan(self, scan_follows: bool) -> None:
+        """Say whether the input scan of the dataset just restored is still to come (``pinfo`` calls this once the input path
+        is set): if not, the restore was compared against the right record and stands."""
+        if not scan_follows or self._z_probe is not None:
+            self._z_restored = None
+
+    def _z_reapply_restore(self) -> None:
+        """When the scan of a restored input answers, put the restored scale back against that input's record and say again
+        what the restore could not keep. A box the person has touched since is left alone."""
+        restored, self._z_restored = self._z_restored, None
+        if restored is None:
+            return
+        d, step_box, pixel_box, said = restored
+        state = self._form_state
+        if (state.z_step_um, state.pixel_size_um) != (step_box, pixel_box):
+            return
+        self._z_volume_restored(d)
+        kept = [n for n in self._z_notes if n not in said]
+        self._z_say(kept + self._z_volume_restore_note(d))
 
     def _z_set_range_bounds(self, bounds: tuple[int, int]) -> None:
         widget = self._z_range_control
@@ -437,8 +461,8 @@ class ZStackSection:
         return "\n".join(problems) or None
 
     def _z_volume_problems(self) -> list[str]:
-        """What stops a whole-volume run: a Z step that is not a length, Cellpose with no step to give it its anisotropy
-        (and, with one, until its 3-D path exists), and the two combinations that have no volume path yet."""
+        """What stops a whole-volume run: a Z step or pixel size that is not a length, a Cellpose method (whose 3-D path does not
+        exist yet, so it asks for no scale), and the two combinations that have no volume path yet."""
         from util.settings_digest import CELLPOSE_METHODS
 
         state = self._form_state
@@ -448,9 +472,7 @@ class ZStackSection:
             if text.strip() and typed is None:
                 problems.append(bad)
         if self._seg_method() in CELLPOSE_METHODS:
-            why = state.z_3d_blocked
-            problems.append(Z_VOLUME_NOT_BUILT if not why else f"Whole volume {lower_first(why)}" if why.startswith("Needs")
-                            else why)
+            problems.append(Z_VOLUME_NOT_BUILT)
         if state.track_on:
             problems.append(Z_VOLUME_WITH_TRACKING)
         if state.nanowell_on:
@@ -505,8 +527,12 @@ class ZStackSection:
             plane_write, plane_notes = self._z_plane_clamped(depth, bounds)
             self._form_binder.write_many({"analyze.z_range": range_write, **plane_write})
             notes += range_notes + plane_notes
-        notes += self._z_volume_restore_note(d)
+        restore_note = self._z_volume_restore_note(d)
+        notes += restore_note
         self._z_say(notes)
+        # The input the settings came with is set after them, so the scan that decides what the record says has not answered
+        # yet: what was just compared against the previous input's record is compared again when it does.
+        self._z_restored = (d, writes["analyze.z_step_um"], writes["analyze.pixel_size_um"], restore_note)
         self._form_binder.refresh()
 
     def _z_volume_restored(self, d: dict) -> dict[str, object]:
@@ -541,7 +567,7 @@ class ZStackSection:
     def _z_volume_restore_note(self, d: dict) -> list[str]:
         """The note for a restored 3-D option this form cannot run (the reason is the card's own, the one the greyed option
         carries), or none."""
-        why = self._form_state.z_3d_blocked
+        why = self._form_state.z_3d_blocked if self._z_depth() is not None else ""   # no scan yet: nothing is known to be missing
         if d.get("z_handling") != "volume" or not why:
             return []
         asked = [word for word, key, value in (("3-D watershed", "z_volume_method", "3d"),

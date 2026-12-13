@@ -1360,9 +1360,10 @@ on:
   once (the run reduces them by the same rule), and about how large a field group's output is. A field group is sized by the
   channels the run quantifies (the segmentation channel, the fluorescence channels, and under the seeded watershed the cytoplasm
   channel, each counted once). For a run on a remote host the worker line is left out, because the host's memory and cores are
-  not this computer's. Cellpose is refused before the run, saying what is missing (`Whole volume needs the Z step and pixel
-  size.`) and then that a whole-volume run with Cellpose is not yet available. A whole volume with tracking or in nanowell mode is
-  not yet available and says so. The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
+  not this computer's. A whole volume with a Cellpose method is refused before the run with
+  `Whole volume is not available yet.`, whatever the Z step and pixel size hold, and the card never asks for them for it. A whole
+  volume with tracking (`Whole volume is not yet available with tracking.`) or in nanowell mode (`Whole volume is not yet
+  available in nanowell mode.`) is refused with its own sentence. The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
   Restoring a run's settings puts back only what a person had typed: a Z step or pixel size equal to the dataset's own record is
   read from the record again, not copied into the box.
 
@@ -1370,8 +1371,9 @@ A **Phase** channel measured on a projection or on the best-focus plane uses its
 **Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`), because a projection of phase
 contrast is not an image anyone reads. Each plane separately (`--z_handling planes`)
 is not offered on the card, which has no row for it. Whole volume runs from the card (above) and from the command line with the classical
-segmenter, StarDist and the seeded watershed (below); the command line refuses it for Cellpose, a nanowell run and a tracked
-run (`Whole volume is not available yet.`), and refuses each plane separately outright (`Each plane separately is not
+segmenter, StarDist and the seeded watershed (below); the command line refuses it for Cellpose
+(`Whole volume is not available yet.`), a nanowell run (`Whole volume is not yet available in nanowell mode.`) and a tracked run
+(`Whole volume is not yet available with tracking.`), and refuses each plane separately outright (`Each plane separately is not
 available yet.`).
 
 **What a whole-volume run (`--z_handling volume`, command line only for now) writes per cell.** One row per 3-D cell. Its

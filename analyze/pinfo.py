@@ -406,6 +406,7 @@ class AnalyzePipelineInfoMixin:
         # Paths last, and only when the caller wants them — see the docstring.
         if set_input_path:
             self._apply_input_path(d, source)
+        self._z_restore_awaits_scan(set_input_path)
         for refresh in ("_refresh_output", "_refresh_schema_preview",
                         "_refresh_segmentation_hints"):
             fn = getattr(self, refresh, None)

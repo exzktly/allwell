@@ -631,7 +631,7 @@ def test_as_measured_is_not_offered_for_a_volume_with_a_real_page(world):
 
     combo = world.ctx.widgets.get("_review_image_z_bar").show_combo
     assert combo.itemText(0) == "As measured"
-    assert not (combo.itemData(0, Qt.UserRole - 1) & Qt.ItemFlag.ItemIsEnabled.value)
+    assert not combo.model().item(0).isEnabled(), "the As measured entry is greyed"
     assert combo.itemData(0, Qt.ToolTipRole) == NO_MEASURED_IMAGE
     assert combo.view().isRowHidden(0)
     assert not combo.view().isRowHidden(1), "One plane stays in the list"
@@ -642,7 +642,7 @@ def test_as_measured_is_not_offered_for_a_volume_with_a_real_page(world):
     assert phone_combos, "the phone's Show item holds the same list"
     for phone_combo in phone_combos:
         assert phone_combo.itemText(0) == "As measured"
-        assert not (phone_combo.itemData(0, Qt.UserRole - 1) & Qt.ItemFlag.ItemIsEnabled.value)
+        assert not phone_combo.model().item(0).isEnabled(), "the phone Show list's As measured entry is greyed"
         assert phone_combo.itemData(0, Qt.ToolTipRole) == NO_MEASURED_IMAGE
         assert phone_combo.view().isRowHidden(0)
 

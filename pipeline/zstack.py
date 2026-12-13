@@ -82,8 +82,9 @@ def plane_index(number: int) -> int:
 
 def middle_plane(planes: Iterable[int]) -> int | None:
     """The middle of the 0-based plane *indices*: the upper middle when their number is even (the tracker's §8 Q46 rule), ``None``
-    for none. The one place a blank field's reference plane (``pipeline.io.load_2d_reduced``) and a whole-volume dataset's opening
-    plane (``review.domain.z_view.volume_default_plane``) take it from."""
+    for none. The one place a blank field's reference plane (``pipeline.io.load_2d_reduced``, and Review's reading of it in
+    ``review.domain.z_view.reference_read``) and a whole-volume dataset's opening plane (``review.domain.z_view.volume_default_plane``)
+    take it from."""
     ordered = sorted(int(i) for i in planes)
     return ordered[len(ordered) // 2] if ordered else None
 

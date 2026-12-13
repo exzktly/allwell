@@ -109,15 +109,22 @@ def test_sigma_z_follows_the_scale_and_is_floored():
 def test_default_is_3d_and_falls_back_without_a_z_step():
     spots = {"smfish_tokens": ["GFP"]}
     assert plan_volume(_args(**spots), _record(), depth=11).smfish_filter_z == "3d"
-    assert plan_volume(_args(**spots, smfish_filter_z="per_plane"), _record(step=None), depth=11).fallbacks == ()
-    plan = plan_volume(_args(**spots), _record(step=None), depth=11)
+    # The classical segmenter's default volume method is 3d too, so a missing scale substitutes it first; the run below asks
+    # for linked where only the smFISH filter's substitution is under test.
+    linked = {"z_volume_method": "linked"}
+    assert plan_volume(_args(**spots, **linked, smfish_filter_z="per_plane"), _record(step=None), depth=11).fallbacks == ()
+    plan = plan_volume(_args(**spots, **linked), _record(step=None), depth=11)
     assert plan.smfish_filter_z == "per_plane"
     assert plan.fallbacks == ({"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": "no Z step"},)
-    plan = plan_volume(_args(**spots, smfish_filter_z="3d"), _record(pixel=None), depth=11)
+    plan = plan_volume(_args(**spots, **linked, smfish_filter_z="3d"), _record(pixel=None), depth=11)
     assert plan.fallbacks == ({"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": "no pixel size"},)
+    plan = plan_volume(_args(**spots), _record(step=None), depth=11)
+    assert plan.fallbacks == ({"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no Z step"},
+                              {"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": "no Z step"}), (
+        "both defaults substituted, each recorded once, the method first")
     assert plan_volume(_args(**spots, z_step_um=0.4, pixel_size_um=0.5), None, depth=11).smfish_filter_z == "3d"
     assert plan_volume(_args(), _record(step=None), depth=11).smfish_filter_z is None, "no smFISH channel: nothing to substitute"
-    assert plan_volume(_args(), _record(step=None), depth=11).fallbacks == ()
+    assert plan_volume(_args(**linked), _record(step=None), depth=11).fallbacks == (), "no smFISH channel: no filter fallback"
 
 
 def test_the_3d_filter_takes_sigma_z_on_the_z_axis_and_the_lateral_sigma_on_y_and_x():
@@ -186,4 +193,6 @@ def test_a_run_without_a_z_step_says_it_used_the_per_plane_filter(tmp_path, monk
     assert _run_real(monkeypatch, plate, "--smfish_tokens", "GFP") == 0
     z = _z_block(plate)
     assert (z["smfish_filter_z"], z["smfish_sigma"]) == ("per_plane", None)
-    assert z["fallbacks"] == [{"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": "no Z step"}]
+    assert z["fallbacks"] == [{"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no Z step"},
+                              {"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": "no Z step"}], (
+        "the classical segmenter's default 3d is substituted for the same reason")

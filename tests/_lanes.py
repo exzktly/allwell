@@ -232,6 +232,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_zstack_nanowell_preflight.py": "the nanowell preflight warns, from the record alone, that a Z handling reads every tile whole (tracker N2)",
     "test_zstack_nanowell_callers.py": "the montage and tile callers pass the chosen plane through, a reset dataset forgets the old tile store's depth, and the montage clause asks only the crops the figure shows (tracker G3); builds nanowell data and the page",
     "test_zstack_nanowell_reuse_rule.py": "a located result found on another kind of image is refused for reuse, naming both rules (tracker N1)",
+    "test_zstack_volume_columns.py": "the volume columns of a whole-volume dataset in the QC debris gate and the size classes, with the nanowell area and size-class counts held unchanged beside them (tracker V8); imports review.features.nanowell, so the Z-stack placement guard puts it here",
     "test_nanowell_test_helpers_stay_cheap.py": "the synthetic-plate painter and tile renderer: exact, and cheap",
     "test_nanowell_observations_service.py": "the plot tools' nanowell observations, from the Nanowells service",
     "test_nanowell_confluence_reference.py": "confluence against the empty reference well, on a painted scene",

@@ -252,14 +252,17 @@ def _cut_run(tmp_path, monkeypatch, *flags) -> tuple[Path, dict]:
 
 
 def test_pipeline_info_and_the_receipt_name_original_planes(tmp_path, monkeypatch, stubbed_segmenter):
-    from review.domain.z_view import pipeline_info_z_rows
+    from review.domain.z_view import measured_on_sentence, pipeline_info_z_rows
 
     plate, info = _cut_run(tmp_path, monkeypatch, "--z_handling", "max", "--z_range_index", "3:7", "--z_step_every", "2")
     rows = dict(pipeline_info_z_rows(info["z"], _record_of(plate)))
-    assert rows["Planes used"] == "4, 6, 8 of 11"
+    assert "Planes used" not in rows
+    assert rows["Measured on"] == "Max projection · planes 4 to 8, every 2nd"
+    assert measured_on_sentence(info["z"], _record_of(plate)).endswith("(planes 4, 6, 8 of 11)")
     plate2, info2 = _cut_run(tmp_path / "b", monkeypatch, "--z_handling", "plane", "--z_plane_index", "4")
     rows2 = dict(pipeline_info_z_rows(info2["z"], _record_of(plate2)))
-    assert (rows2["Measured on"], rows2["Planes used"]) == ("Plane 5", "5 of 11")
+    assert rows2["Measured on"] == "One plane (plane 5)"
+    assert measured_on_sentence(info2["z"], _record_of(plate2)) == "Measured on: plane 5 of 11"
     from review.features.home.collect import _measured_on_row
 
     assert _measured_on_row(info2, {})["value"].endswith("(plane 5)")

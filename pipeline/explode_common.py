@@ -29,6 +29,7 @@ import numpy as np
 import tifffile
 
 from pipeline import zstack
+from pipeline.zstack_record import handling_phrase
 
 # Re-exported: the timepoint naming lives in its own module so that a
 # header scan can import it without pulling numpy into the process, and
@@ -496,9 +497,10 @@ def z_cost_phrase(z_planes: int, z_import: str | None, *, shallowest: int = 0, k
     cut = kept is not None and 0 < len(kept) < z_planes
     how = _plane_cut_words(stride, n_picked)
     if z_import == "max_projection":
+        word = handling_phrase("max")
         if not cut:
-            return f"{planes}, max projection"
-        return f"{planes}, max projection of {len(kept)} ({how})"
+            return f"{planes}, {word}"
+        return f"{planes}, {word} of {len(kept)} ({how})"
     if not cut:
         tail = f"{planes}, kept \u00b7 about {z_planes}\u00d7 the size"
         return f"{tail} \u00b7 {step_reason}" if step_reason else tail

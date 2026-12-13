@@ -7778,6 +7778,12 @@ Z_WORD_VIOLATIONS = {
     "a_noun_chosen_by_a_condition": "def f(n):\n    return 'Z-plane' if n == 1 else 'Z-planes'\n",
     "a_handling_label": "def f():\n    return 'Best-focus plane'\n",
     "the_volume_label": "LABEL = 'Whole volume (3-D)'\n",
+    "a_lower_case_best_focus": "def f():\n    return 'measured on the best focus of each field'\n",
+    "a_lower_case_max_projection": "def f(n):\n    return f'max projection of {n} planes'\n",
+    "a_lower_case_mean_projection": "NOTE = 'the mean projection is shown'\n",
+    "a_count_added_to_the_noun": "def f(n):\n    return str(n) + ' Z-planes'\n",
+    "a_count_formatted_by_percent": "def f(n):\n    return '%d Z-planes' % n\n",
+    "a_count_formatted_by_format": "def f(n):\n    return '{} Z-planes'.format(n)\n",
 }
 
 
@@ -7797,6 +7803,8 @@ Z_WORD_CLEAN = {
     "a_label_inside_a_longer_sentence": "S = 'Z stacks are kept whole unless you choose Max projection only'\n",
     "a_plane_count_with_no_z": "def f(n):\n    return f'{n} planes'\n",
     "a_label_of_a_row": "L = 'Keep every nth Z-plane'\n",
+    "a_docstring_that_names_the_words": "def f():\n    \"\"\"Says max projection or best focus.\"\"\"\n    return 1\n",
+    "a_plane_list_label_with_no_count": "def f(ps):\n    return 'Z-planes ' + ', '.join(ps)\n",
 }
 
 

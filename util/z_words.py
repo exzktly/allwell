@@ -40,6 +40,19 @@ def planes_phrase(count: int, shallowest: int | None = None) -> str:
     return f"{count} Z-plane" + ("" if count == 1 else "s")
 
 
+def z_log_note(deepest: int, shallowest: int, keep_planes: bool, depth_text: str | None = None) -> str:
+    """The Z clause every converter's run log and readout carries, leading comma included: ``", 11 Z-planes kept"``,
+    ``", 3 to 5 Z-planes max-projected"`` (a range when *shallowest* is not *deepest*), or ``""`` for a source of one plane.
+
+    *depth_text* replaces the depth words when the caller states the depths another way (a CZI whose channels differ:
+    ``"GFP 11 Z-planes, BF 1"``). It lives here, beside :func:`planes_phrase`, because the CZI reader that writes one
+    of its three callers may not import numpy, which ``pipeline.explode_common`` does."""
+    if deepest <= 1:
+        return ""
+    depth = depth_text or planes_phrase(deepest, shallowest)
+    return f", {depth} {'kept' if keep_planes else 'max-projected'}"
+
+
 def planes_range(first: int, last: int) -> str:
     """``planes 3 to 9`` for the plane numbers *first* to *last*."""
     return f"planes {first} to {last}"

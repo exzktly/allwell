@@ -149,6 +149,61 @@ def setting_words(setting: dict) -> str:
     return words
 
 
+def measured_on_words(block: dict | None, execution: dict | None = None, *, import_state: dict | None = None,
+                      all_page0: bool = False, narrowed: bool = True) -> str | None:
+    """The one line that says what a run measured on, which Home's run summary and Pipeline info's ``Measured on`` row both show.
+
+    The handling in the Analyze card's words, read from the sidecar's ``z`` *block* and failing that from the run's
+    ``execution_options``: ``One plane (plane 6)`` for a plane run; otherwise (*narrowed*) the planes the range or the
+    stride narrowed it to, ``Max projection · planes 3 to 9, every 2nd`` and ``Mean projection · every 2nd plane``.
+    ``Plane 1 (earlier version)`` for a run that recorded no handling on a stack, or that read page 0 (*all_page0*: every
+    well with results was kept at page 0, whatever the handling its sidecar says; or the block lists ``page0_wells``);
+    ``max projection at import (11 planes)`` for stacks the converter collapsed (*import_state*, the dataset's ``z_import``
+    and ``z_planes`` from its acquisition record); ``None`` when nothing says the dataset held stacks.
+    """
+    from pipeline.zstack import plane_number
+    block = block if isinstance(block, dict) else {}
+    execution = execution if isinstance(execution, dict) else {}
+    if all_page0:
+        return PAGE0_WORDS
+    handling = block.get("handling") or execution.get("z_handling")
+    total = _int_or_none(block.get("planes_total"))
+    if not handling:
+        if block.get("page0_wells"):
+            return PAGE0_WORDS
+        imported = import_state or {}
+        if imported.get("z_import") == "max_projection":
+            depth = imported.get("z_planes")
+            return f"{handling_phrase('max')} at import" + (f" ({int(depth)} planes)" if depth else "")
+        return PAGE0_WORDS if total is not None and total > 1 else None
+
+    def numbers(indices) -> list[int] | None:
+        try:
+            return [plane_number(int(i)) for i in indices]
+        except (TypeError, ValueError):
+            return None
+
+    words = handling_words(handling)
+    plane = block.get("plane_index", execution.get("z_plane_index"))
+    if handling == "plane" and plane is not None:
+        one = numbers([plane])
+        return f"{words} (plane {one[0]})" if one else words
+    if not narrowed:
+        return words
+    span = block.get("range_index")
+    if span is None and execution.get("z_range_index"):
+        text = str(execution["z_range_index"]).split(":")
+        span = text if len(text) == 2 else None
+    ends = numbers(span) if span is not None else None
+    tail = ""
+    if ends and len(ends) == 2 and not (ends[0] == 1 and ends[1] == total):
+        tail = f" \u00b7 {planes_range(ends[0], ends[1])}"
+    step = block.get("step_every", execution.get("z_step_every"))
+    if isinstance(step, int) and not isinstance(step, bool) and step > 1:
+        tail += f", every {ordinal(step)}" if tail else f" \u00b7 every {ordinal(step)} plane"
+    return words + tail
+
+
 def setting_differs(stamp, block: dict | None) -> bool:
     """Whether a stamped Z setting is not the one the output's ``z`` block records now.
 

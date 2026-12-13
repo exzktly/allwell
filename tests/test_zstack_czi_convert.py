@@ -120,7 +120,7 @@ def test_a_single_plane_channel_beside_a_stack_is_two_d(tmp_path):
     layout = read_czi_layout(src)
     assert layout.z_planes_by_channel == {0: DEPTH, 1: 1}
     assert layout.missing_images == 0 and layout.short_stacks == 0
-    assert "GFP 4 Z-planes, BF 1, kept" in layout.describe()
+    assert "GFP 4 Z-planes, BF 1 kept" in layout.describe()
     assert "max-projected" in layout.describe("max_projection")
 
     result = explode_czi(src, tmp_path / "out", experiment="E")

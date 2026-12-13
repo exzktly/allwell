@@ -2633,7 +2633,7 @@ review/
 │   │   ├── ratios/       tab_view.py   ← the ratio-metric editor [removable]
 │   │   ├── pipeline_info/ tab_view.py  ← read-only run parameters [removable]; its Acquisition section ends with the Z rows
 │   │   │                                 (`z_view.pipeline_info_z_rows(z block, acquisition record, grid blocks, wells with results)`: Z planes,
-│   │   │                                 Measured on, Planes used, Z step (the run's own record only), and Nanowells located on only when a grid block
+│   │   │                                 Measured on (`zstack_record.measured_on_words`, the one line Home's receipt shows too), Z step (the run's own record only), and Nanowells located on only when a grid block
 │   │   │                                 records the phase best-focus rule; a value nobody recorded reads `not recorded`)
 │   │   └── triage/       collect.py, controller.py, tab_view.py ← QC triage:
 │   │                                 every problem the plate's records report,
@@ -9945,7 +9945,9 @@ mode is not a problem: both read it). `_apply_z_settings` restores from a sideca
 alone, a present empty one puts it back to a fresh form's. `services/pipeline_service._emit_z_flags` turns the options into
 `--z_handling`, `--z_plane_index`, `--z_range_index` and `--z_step_every`, and nothing without a `z_handling`. Home's *Run parameters*
 receipt has a *Measured on* row (`review/features/home/collect._measured_on_row`) read from the sidecar's `z` block and failing that
-from `execution_options`. The row reads "Plane 1 (earlier version)" for
+from `execution_options`, worded by `pipeline.zstack_record.measured_on_words`, which Pipeline info's row of the same name calls too (a plane
+run reads `One plane (plane 6)`, a narrowed one `Max projection · planes 3 to 9, every 2nd`, a dataset the converter projected
+`max projection at import (11 planes)` from the acquisition record). The row reads "Plane 1 (earlier version)" for
 a stack plate whose record holds no handling.
 
 The whole stack is held in the state as no range (`z_range` is `None`), never as `(1, depth)`, so it follows an input of another depth
@@ -12441,13 +12443,18 @@ for a stacked plate.
 Plane choices, the Home receipt's and Pipeline info's *Measured on* rows, the re-run warning, Subset's refusal on analysed results,
 Merge Plates' and Concatenate's sentences and the chip's *measured on …* tail all derive from it, so a handling is named alike
 everywhere (the Z bar's own *Show* choices are the one exception, owned with the bar). The words of a count, a plane list and a stride are
-`util/z_words.py`: `planes_phrase` is the one `N Z-planes` (the converters' readouts and run logs, Validate, Import loose, Merge Plates,
-the run report), `ordinal` the one `2nd`, `plane_list` / `planes_range` the one `planes 3 to 9` (through `pipeline.zstack.plane_words`
+`util/z_words.py`: `planes_phrase` is the one `N Z-planes` (the converters' readouts, Validate, Import loose, Merge Plates), `z_log_note` the one Z clause of every converter's run log
+and readout (`, 11 Z-planes kept`, `, 3 to 5 Z-planes max-projected`; it lives in `util/z_words.py`, not `pipeline/explode_common.py`, because
+`pipeline/czi_read.py` may not import numpy), `ordinal` the one `2nd`, `plane_list` / `planes_range` the one `planes 3 to 9` (through `pipeline.zstack.plane_words`
 for indices), and `datasets.core.dataset_paths.page0_wells_clause` and `review.domain.z_view.page0_clause` the one clause for the wells an
 earlier version measured at page 0. The notes for a dataset whose timepoints keep different planes are a pair beside each other in
 `pipeline/zstack_record.py` (`PLANES_DIFFER`, the refusal, and `planes_differ_note`, the card's note). `tests/test_zstack_shared_helpers.py`
 holds a guard (an AST scan of every source file) that fails on a hand-written ordinal table, a literal `Z-plane(s)`, a count built by hand
-in front of `Z-plane`, a `Z-plane` / `Z-planes` chosen by a condition, or a handling's label as a whole string outside those homes.
+in front of `Z-plane`, a `Z-plane` / `Z-planes` chosen by a condition, or a handling's label as a whole string or its lower-case spelling (`best focus`, `max projection`, `mean projection`) outside those homes. A count
+built by `str(n) + " Z-planes"`, `"%d Z-planes" % n` or `.format` is caught like one built in an f-string. The run report is **not** a caller of
+`planes_phrase`: `run_report.page0_sentence` is the exempt exception, because its per-well marker's template (the words `Z-planes`
+written out) is a roster entry of `tests/test_every_well_marker_reaches_the_plate.py` and the pattern `services/pipeline_runner.py` reads the
+run plate's row from, both of which read that template from the source line; its depth is always above 1, so it never needs the singular.
 
 **The OME-TIFF and ND2 acquisition records** (`pipeline/converter_record.py`).
 Both exploders remove any `in/acquisition.json` before writing their first
@@ -24510,7 +24517,7 @@ hover and a click find no cell, and writes `UNMEASURED_PLANE_STATUS`; the cell t
 returned whenever the timepoints agree on them, and the total is `None` when the timepoints state different `z_planes` (or one cut timepoint states
 only a depth per channel), so the numbers stay the acquisition's and every surface drops the total rather than print the held count in its place:
 the chip and the tuning sentence read `Plane 7 · measured on max projection`, the label `Z:7`, the bar's readout `7`, and a triage end-plane row
-`Best focus on the last plane (7).` (`Best focus on the last plane measured (5).` when a range or stride left planes out), Pipeline info's `Planes used` `3, 5, 7`, the tiles note `(plane 5)` and the Nanowells sentence `measured on plane 5`; all of them take the rule from `z_view._planes_total` / `_total_against` `original_numbers(kept, depth)` turns them into the number of each page of a file that holds only some of the
+`Best focus on the last plane (7).` (`Best focus on the last plane measured (5).` when a range or stride left planes out), the tiles note `(plane 5)` and the Nanowells sentence `measured on plane 5`; all of them take the rule from `z_view._planes_total` / `_total_against` `original_numbers(kept, depth)` turns them into the number of each page of a file that holds only some of the
 acquired planes (`None`, so the file's own numbering from 1, when there is no cut or the record does not describe a file of that
 depth). `plane_options(ctx)` labels with those numbers and appends `NOT_MEASURED_SUFFIX` to each plane `measured_planes` says was
 not measured (of a best-focus run, whose plane differs by field, only the planes outside its `plane_indices`). The label is
@@ -24558,7 +24565,7 @@ from `observation_band._refresh`, which runs on every load and leaf switch. Beca
 still says what it was measured on when saved. `stamp_cells_footer` is unchanged: nothing is drawn on the figure.
 The per-cell CSV export's `#` header block (`export/service._scope_block`) carries the same line as `# Measured on: …`, after the wells line,
 only when `measured_on_line` is non-empty. A run over part of the stack (a range or a stride) names its planes
-(`best-focus plane of each field (planes 3, 4, 5 of 11)`, `(plane 4 of 11)` for one), agreeing with Pipeline info's `Planes used`.
+(`best-focus plane of each field (planes 3, 4, 5 of 11)`, `(plane 4 of 11)` for one), agreeing with the planes the run's `z` block records (`z_view._planes_used`).
 
 **A phase channel** (`phase=True`) under *As measured* of a `max`, `mean` or `best_focus` run was drawn on one plane, the field's
 `phase_plane_index`, so its token is `Z:{n}/{total}` (the plane drawn) and its chip reads `Plane {n} of {total} · phase channel's

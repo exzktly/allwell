@@ -43,6 +43,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pipeline.zstack_record import handling_phrase
 from services.input_resolution_service import probe_z_stacks
 from util.channel_roles import (
     ChannelTokens,
@@ -134,7 +135,7 @@ class DetectedLayout:
         if self.shortfall:
             text += f" {self.shortfall}"
         if self.z_default_applied:
-            text += f" Z stacks of {self.z_planes} planes, measured on the max projection."
+            text += f" Z stacks of {self.z_planes} planes, measured on the {handling_phrase('max')}."
         return text
 
 

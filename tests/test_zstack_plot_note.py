@@ -14,7 +14,7 @@ import pytest
 
 from review.core.z_note import measured_on_line
 from pipeline.zstack_record import z_block_for_run
-from review.domain.z_view import measured_on_sentence, pipeline_info_z_rows
+from review.domain.z_view import measured_on_sentence
 
 Z_MAX = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11))}
 
@@ -48,9 +48,11 @@ def test_measured_on_line(z, acquisition, expected):
 @pytest.mark.parametrize("opts", [{"z_handling": "best_focus", "z_range_index": "2:4"},
                                   {"z_handling": "best_focus", "z_step_every": 2},
                                   {"z_handling": "max", "z_range_index": "3:3"}])
-def test_the_planes_agree_with_pipeline_infos_planes_used(opts):
+def test_the_planes_agree_with_the_planes_the_block_records(opts):
+    from review.domain.z_view import _planes_used
+
     block = z_block_for_run(opts, planes_total=11, z_step_um=None)
-    used = dict(pipeline_info_z_rows(block, None))["Planes used"]
+    used = _planes_used(block, block["handling"], False, [], None)
     assert measured_on_sentence(block, None).endswith(f"({'planes' if ',' in used else 'plane'} {used})")
 
 

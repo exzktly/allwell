@@ -628,16 +628,22 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
     value = rows.get("Measured on")
     if not value:
         return ""
+    from pipeline.zstack import plane_number
+    from pipeline.zstack_record import HANDLING_WORDS
+    from util.acquisition_record import dataset_z
+    imported = dataset_z(acquisition)
     words, sep, mixed = str(value).partition(MIXED_CLAUSE_SEP)    # a mixed dataset's clause is appended after the count
-    words = words[0].lower() + words[1:]
+    words = words.partition(" \u00b7 ")[0]       # the sentence counts its planes itself, so the row's range and stride are not said twice
     handling = block.get("handling")
+    if handling == "plane" and words.startswith(HANDLING_WORDS["plane"]) and block.get("plane_index") is not None:
+        words = f"plane {plane_number(block['plane_index'])}"       # the sentence's own form: ``plane 6 of 11``
+    words = words[0].lower() + words[1:]
     total = rows.get("Z planes")
     if isinstance(total, str):          # a cut dataset's "7 of 11": the planes acquired are what the sentence counts against
         total = int(total.rsplit(" ", 1)[-1])
     elif total:
-        from util.acquisition_record import dataset_z
-        total = _total_against(int(total), dataset_z(acquisition)["kept"], None)     # a cut of unknown acquired depth: no total
-    used = rows.get("Planes used")
+        total = _total_against(int(total), imported["kept"], None)     # a cut of unknown acquired depth: no total
+    used = _planes_used(block, handling, _all_page0(block, wells), imported["kept"], imported.get("z_planes"))
     if handling == "plane" and total and "(" not in words:
         words = f"{words} of {int(total)}"
     elif handling == "best_focus":
@@ -707,32 +713,12 @@ def mixed_clause(z_block: dict | None, wells) -> str:
     return page0_clause(n) if n else ""
 
 
-def _measured_on_row(block: dict, handling: str | None, import_state: dict, all_page0: bool = False) -> str | None:
-    """The Pipeline info row ``Measured on``: the handling in the Analyze card's words, ``Plane 6`` for a ``plane`` run,
-    ``Plane 1 (earlier version)`` for a run that read page 0 of each stack (whatever handling its sidecar says, when
-    every well with results was kept at page 0), ``max projection at import (11 planes)`` for stacks the converter
-    collapsed, and ``None`` (not recorded) otherwise."""
-    from pipeline.zstack import plane_number
-    from pipeline.zstack_record import PAGE0_WORDS, handling_words
-    if all_page0:
-        return PAGE0_WORDS
-    if handling is None:
-        if block.get("page0_wells"):
-            return PAGE0_WORDS
-        if import_state.get("z_import") == "max_projection":
-            depth = import_state.get("z_planes")
-            return "max projection at import" + (f" ({int(depth)} planes)" if depth else "")
-        return None
-    if handling == "plane" and block.get("plane_index") is not None:
-        return f"Plane {plane_number(block['plane_index'])}"
-    return handling_words(handling)
-
-
 def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=None,
                          wells=None) -> list[tuple[str, object]]:
     """The Z rows of Home's Pipeline info, ``(name, value)``, a ``None`` value being ``not recorded``.
 
-    ``Z planes``, ``Measured on``, ``Planes used`` and ``Z step`` always; ``Nanowells located on`` only when a grid block
+    ``Z planes``, ``Measured on`` (the one line Home's run summary shows too, :func:`pipeline.zstack_record.measured_on_words`) and
+    ``Z step`` always; ``Nanowells located on`` only when a grid block
     carries the rule that locates each tile on its phase best-focus plane. *z_block* is ``pipeline_info["z"]`` (``None``
     for a dataset written before the block existed, which reads ``Z planes: not recorded`` and never ``1``);
     *acquisition* is the dataset's acquisition record (the import's ``z_import`` and ``z_planes`` are per timepoint
@@ -756,15 +742,14 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     step = block.get("z_step_um")
     kept = imported["kept"]
     cut = bool(kept) and planes is not None and len(kept) == planes and bool(imported.get("z_planes"))
-    measured_on = _measured_on_row(block, handling, imported, all_page0)
+    from pipeline.zstack_record import measured_on_words
+    measured_on = measured_on_words(block, import_state=imported, all_page0=all_page0)
     clause = mixed_clause(block, wells)
     if measured_on and clause:
         measured_on = f"{measured_on}{MIXED_CLAUSE_SEP}{clause}"
     rows: list[tuple[str, object]] = [
         ("Z planes", f"{planes} of {int(imported['z_planes'])}" if cut else planes),
         ("Measured on", measured_on),
-        ("Planes used", _planes_used(block, handling, all_page0, imported["kept"],
-                                     imported.get("z_planes"))),
         ("Z step", None if step is None else f"{float(step):g} µm"),
     ]
     if grids is not None:

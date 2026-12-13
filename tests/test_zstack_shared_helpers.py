@@ -376,12 +376,12 @@ def _unknown_record(request):
     return _record(*UNKNOWN_TOTAL_RECORDS[request.param])
 
 
-def test_pipeline_info_planes_used_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_record):
-    from review.domain.z_view import pipeline_info_z_rows
+def test_the_plot_note_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_record):
+    from review.domain.z_view import measured_on_sentence
 
-    assert dict(pipeline_info_z_rows(_ALL_THREE, _unknown_record))["Planes used"] == "3, 5, 7"
-    known = dict(pipeline_info_z_rows({"handling": "max", "planes_total": 5, "plane_indices": [2, 4]}, _record(CUT)))
-    assert known["Planes used"] == "3, 5 of 11"
+    assert measured_on_sentence(_ALL_THREE, _unknown_record).endswith("(planes 3, 5, 7)")
+    known = measured_on_sentence({"handling": "max", "planes_total": 5, "plane_indices": [2, 4]}, _record(CUT))
+    assert known.endswith("(planes 3, 5 of 11)")
 
 
 def test_the_tiles_note_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_total):
@@ -1193,8 +1193,20 @@ def test_a_depth_in_a_converter_log_is_a_count_and_not_a_literal_s():
     from pipeline.czi_read import CziLayout, z_description
 
     layout = CziLayout(size_z=11)
-    assert z_description(layout, "kept") == ", 11 Z-planes, kept"
+    assert z_description(layout, "kept") == ", 11 Z-planes kept"
     assert z_description(layout, "max_projection") == ", 11 Z-planes max-projected"
+
+
+def test_every_converter_words_its_z_clause_through_z_log_note():
+    from pipeline.czi_read import CziLayout, z_description
+    from util.z_words import z_log_note
+
+    assert z_log_note(11, 11, True) == ", 11 Z-planes kept"
+    assert z_log_note(5, 3, False) == ", 3 to 5 Z-planes max-projected"
+    assert z_log_note(1, 1, True) == ""
+    assert z_log_note(11, 11, True, "GFP 11 Z-planes, BF 1") == ", GFP 11 Z-planes, BF 1 kept"
+    layout = CziLayout(size_z=11, z_planes_by_channel={0: 11, 1: 1}, channel_names=["GFP", "BF"])
+    assert z_description(layout, "kept") == z_log_note(11, 11, True, "GFP 11 Z-planes, BF 1")
 
 
 def test_a_converters_depth_clause_is_the_shared_phrase():
@@ -1232,6 +1244,8 @@ def test_the_two_sentences_for_timepoints_that_keep_different_planes_are_the_one
 # -- the guard: the Z words are written in one place ------------------------------------------------------------------
 #: The module that words a handling, and the places that carry one of its labels as a literal anyway, each with why.
 HANDLING_LABELS = frozenset({"Max projection", "Mean projection", "Best-focus plane", "One plane", "Whole volume (3-D)"})
+#: The handling words as they read in the middle of a sentence (``handling_phrase`` lower-cases the first letter).
+LOWER_HANDLING_WORDS = ("best focus", "max projection", "mean projection")
 WORDS_HOME = {"pipeline/zstack_record.py", "util/z_words.py"}
 WORD_EXEMPT: dict[str, str] = {
     "pipeline/run_report.py::page0_sentence": (
@@ -1239,6 +1253,30 @@ WORD_EXEMPT: dict[str, str] = {
         "tests/test_every_well_marker_reaches_the_plate.py and the pattern services/pipeline_runner.py reads the run plate's row "
         "from, both of which read the template from this source line; the depth there is always above 1, so it never needs "
         "the singular."
+    ),
+    "review/features/image_browser/playground/zbar_view.py::<module>": (
+        "The Z bar's own sentence for a loose file ('it opens as its max projection'): the bar and its sync belong to tracker "
+        "row H9d, which words what the viewer says about a loose file; it is not a run's handling label."
+    ),
+    "analyze/z_stack_section.py::ZStackSection._build_z_stack_section": (
+        "The Z card's help text, which names the choices in running prose ('its max or mean projection, its sharpest plane') "
+        "so a person can tell what the card is for; the choices themselves are the card's options, built from HANDLING_WORDS."
+    ),
+    "pipeline/cli_args.py::build_parser": (
+        "The --z_handling option's help text lists the choices in prose for a person at a terminal, beside each one's "
+        "command-line value; it is documentation of the flag and not a handling label shown anywhere else."
+    ),
+    "pipeline/zstack.py::best_focus_index": (
+        "An internal error message ('No planes to choose a best focus from'): 'a best focus' is the noun for the sharpest "
+        "plane in a programmer's message, not the handling's label."
+    ),
+    "pipeline/zstack_measure.py::run_m6": (
+        "A measurement experiment's own case title ('on the max projection (T, Y, X)') in the Z-stack measurement harness, "
+        "naming the input given to a model, which is not a run's handling label."
+    ),
+    "pipeline/zstack_measure.py::run_m10": (
+        "A measurement experiment's own case title ('the mean projection of each crop (2-D)') in the Z-stack measurement "
+        "harness, naming the input given to a model, which is not a run's handling label."
     ),
     "review/core/z_bar_view.py::<module>": (
         "The Z bar's Show choices ('As measured', 'One plane', 'Max projection', 'Mean projection') are the bar's own "
@@ -1260,12 +1298,43 @@ def _scoped_nodes(tree: ast.AST):
             stack.append((inner, child))
 
 
+def _docstring_ids(tree: ast.AST) -> set[int]:
+    """``id()`` of each string node that is a module, class or function docstring, which describes the words and is not one."""
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+                out.add(id(first.value))
+    return out
+
+
+def _is_z_plane_text(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and "Z-plane" in node.value
+
+
 def _word_violations(tree: ast.AST, *, handling_labels: bool = True) -> list[tuple[str, int, str]]:
     """``(scope, line, what)`` of each hand-written Z word: an ordinal suffix table, a literal ``Z-plane(s)``, a count built
-    by hand in front of ``Z-plane``, a ``Z-plane``/``Z-planes`` chosen by a condition, and (when *handling_labels*) a
-    handling's label as a whole string."""
+    by hand in front of ``Z-plane`` (an f-string, ``str(n) + " Z-planes"``, ``"%d Z-planes" % n`` or ``.format``), a
+    ``Z-plane``/``Z-planes`` chosen by a condition, and (when *handling_labels*) a handling's label as a whole string or
+    its lower-case mid-sentence spelling (``best focus``, ``max projection``, ``mean projection``) in any string that is
+    not a docstring."""
     found = []
+    docstrings = _docstring_ids(tree)
     for scope, node in _scoped_nodes(tree):
+        if handling_labels and isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            for word in LOWER_HANDLING_WORDS:
+                if word in node.value:
+                    found.append((scope, node.lineno, f"the lower-case handling word {word!r}"))
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and _is_z_plane_text(node.left):
+            found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))
+        if (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
+                and any(_is_z_plane_text(side) and side.value.startswith(" Z-plane") for side in (node.left, node.right))
+                and not all(isinstance(side, ast.Constant) for side in (node.left, node.right))):
+            found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format"
+                and _is_z_plane_text(node.func.value)):
+            found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))
         if isinstance(node, ast.Dict):
             keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
             values = [v.value for v in node.values if isinstance(v, ast.Constant)]

@@ -40,40 +40,40 @@ def _values(rows):
 @pytest.mark.parametrize("case, block, record, expected", [
     # Planes 3, 5, 7, 9 of 11 (indices 2, 4, 6, 8): the stride case. Numbers, never the stored indices.
     ("stride", _block("max", rng="2:8", every=2), None,
-     {"Z planes": 11, "Measured on": "Max projection", "Planes used": "3, 5, 7, 9 of 11", "Z step": None}),
+     {"Z planes": 11, "Measured on": "Max projection · planes 3 to 9, every 2nd", "Z step": None}),
     ("every plane", _block("mean"), None,
-     {"Z planes": 11, "Measured on": "Mean projection", "Planes used": "all 11", "Z step": None}),
+     {"Z planes": 11, "Measured on": "Mean projection", "Z step": None}),
     ("best focus", _block("best_focus", rng="0:4"), None,
-     {"Z planes": 11, "Measured on": "Best-focus plane", "Planes used": "1, 2, 3, 4, 5 of 11", "Z step": None}),
+     {"Z planes": 11, "Measured on": "Best-focus plane · planes 1 to 5", "Z step": None}),
     # Index 5 is plane 6 as a person reads it.
     ("one plane", _block("plane", plane=5), None,
-     {"Z planes": 11, "Measured on": "Plane 6", "Planes used": "6 of 11", "Z step": None}),
+     {"Z planes": 11, "Measured on": "One plane (plane 6)", "Z step": None}),
     ("with a step", _block("max", step=0.5), None,
-     {"Z planes": 11, "Measured on": "Max projection", "Planes used": "all 11", "Z step": "0.5 µm"}),
+     {"Z planes": 11, "Measured on": "Max projection", "Z step": "0.5 µm"}),
     # The run recorded no step; Pipeline info reports what the run recorded, so the acquisition's step is not borrowed.
     ("step only in the acquisition", _block("max"), _record("kept", step=0.25),
-     {"Z planes": 11, "Measured on": "Max projection", "Planes used": "all 11", "Z step": None}),
+     {"Z planes": 11, "Measured on": "Max projection", "Z step": None}),
     # A whole-volume run: the Analyze card's words are not invented for it yet, but the row names it.
     ("volume", _block("volume"), None,
-     {"Z planes": 11, "Measured on": "Whole volume (3-D)", "Planes used": "all 11", "Z step": None}),
+     {"Z planes": 11, "Measured on": "Whole volume (3-D)", "Z step": None}),
     # Stacks the converter collapsed: the run saw 2-D images, so it has no block; the acquisition record says why.
     ("import projection", None, _record("max_projection"),
-     {"Z planes": 11, "Measured on": "max projection at import (11 planes)", "Planes used": None, "Z step": None}),
+     {"Z planes": 11, "Measured on": "max projection at import (11 planes)", "Z step": None}),
     # Converted by a run that has no block and an import record that did not project: nothing is claimed.
     ("import kept, no block", None, _record("kept"),
-     {"Z planes": None, "Measured on": None, "Planes used": None, "Z step": None}),
+     {"Z planes": None, "Measured on": None, "Z step": None}),
     # A dataset written before the block existed: nothing recorded, and above all never "1".
     ("legacy", None, None,
-     {"Z planes": None, "Measured on": None, "Planes used": None, "Z step": None}),
+     {"Z planes": None, "Measured on": None, "Z step": None}),
     ("legacy with its handling None", {"handling": None}, None,
-     {"Z planes": None, "Measured on": None, "Planes used": None, "Z step": None}),
+     {"Z planes": None, "Measured on": None, "Z step": None}),
     # Every well was kept at page 0 by an earlier version.
     ("page 0", _block(None, total=3, page0=["C01", "C02"]), None,
-     {"Z planes": 3, "Measured on": "Plane 1 (earlier version)", "Planes used": None, "Z step": None}),
+     {"Z planes": 3, "Measured on": "Plane 1 (earlier version)", "Z step": None}),
 ])
 def test_z_rows(case, block, record, expected):
     rows = pipeline_info_z_rows(block, record)
-    assert [name for name, _ in rows] == ["Z planes", "Measured on", "Planes used", "Z step"]
+    assert [name for name, _ in rows] == ["Z planes", "Measured on", "Z step"]
     assert _values(rows) == expected
 
 
@@ -83,18 +83,16 @@ def test_page0_covering_every_well_with_results_reads_plane_1_whatever_the_handl
     block = _block("max", total=3, page0=["C01", "C02"])
     rows = _values(pipeline_info_z_rows(block, None, None, ["C01", "C02"]))
     assert rows["Measured on"] == "Plane 1 (earlier version)"
-    assert rows["Planes used"] == "1 of 3"
     assert rows["Z planes"] == 3
     # A listed well with no results does not matter; the wells with results are what is decided against.
     rows = _values(pipeline_info_z_rows(block, None, None, ["C01"]))
-    assert (rows["Measured on"], rows["Planes used"]) == ("Plane 1 (earlier version)", "1 of 3")
+    assert rows["Measured on"] == "Plane 1 (earlier version)"
 
 
 def test_page0_covering_only_some_wells_reads_the_handling():
     block = _block("max", total=3, page0=["C01"])
     rows = _values(pipeline_info_z_rows(block, None, None, ["C01", "C02"]))
     assert rows["Measured on"] == "Max projection; 1 well on plane 1 (earlier version)"
-    assert rows["Planes used"] == "all 3"
     # Wells not given: coverage is undecidable, and a handling that was recorded is reported as recorded.
     assert _values(pipeline_info_z_rows(block, None))["Measured on"] == "Max projection"
 
@@ -111,8 +109,7 @@ def test_located_on_row_only_with_the_rule():
     block = _block("max")
     rule = {GEOMETRY_IMAGE_KEY: GEOMETRY_PHASE_BEST_FOCUS}
     names = lambda grids: [n for n, _ in pipeline_info_z_rows(block, None, grids)]          # noqa: E731
-    assert names([{"status": "ok"}, rule]) == ["Z planes", "Measured on", "Planes used", "Z step",
-                                              "Nanowells located on"]
+    assert names([{"status": "ok"}, rule]) == ["Z planes", "Measured on", "Z step", "Nanowells located on"]
     assert _values(pipeline_info_z_rows(block, None, [rule]))["Nanowells located on"] == \
         "each tile's best-focus phase plane"
     # A block with no rule key (a folder made before the rule was recorded), the page-0 rule, and no grids at all.
@@ -162,7 +159,7 @@ def test_the_tree_shows_not_recorded_for_a_legacy_dataset(qapp, tmp_path):
     image_plate(tmp_path)          # two wells, 2-D, a sidecar with no z block
     ctx, _host = _build(tmp_path)
     items = _acquisition_items(ctx)
-    for name in ("Z planes", "Measured on", "Planes used", "Z step"):
+    for name in ("Z planes", "Measured on", "Z step"):
         assert items[name].text(1) == NOT_RECORDED, name
         assert items[name].foreground(1).color() == QColor(getattr(theme.Colors, UNSET_INK)), name
 
@@ -182,8 +179,8 @@ def test_the_tree_reads_the_run_the_acquisition_record_and_the_grids(qapp, tmp_p
         {"timepoints": {"0h": {GEOMETRY_IMAGE_KEY: GEOMETRY_PHASE_BEST_FOCUS}}}))
     ctx, _host = _build(tmp_path)
     shown = {name: item.text(1) for name, item in _acquisition_items(ctx).items()}
-    assert {k: shown[k] for k in ("Z planes", "Measured on", "Planes used", "Z step", "Nanowells located on")} == {
-        "Z planes": "11", "Measured on": "Max projection", "Planes used": "3, 5, 7, 9 of 11", "Z step": "0.5 µm",
+    assert {k: shown[k] for k in ("Z planes", "Measured on", "Z step", "Nanowells located on")} == {
+        "Z planes": "11", "Measured on": "Max projection · planes 3 to 9, every 2nd", "Z step": "0.5 µm",
         "Nanowells located on": "each tile's best-focus phase plane"}
 
 
@@ -213,8 +210,8 @@ def test_the_tree_reads_page0_against_the_dataset_s_wells(qapp, tmp_path):
     (out / "pipeline_info.json").write_text(json.dumps(info))
     ctx, _host = _build(tmp_path, wells=("A01", "B01"))
     shown = {name: item.text(1) for name, item in _acquisition_items(ctx).items()}
-    assert (shown["Measured on"], shown["Planes used"]) == ("Plane 1 (earlier version)", "1 of 3")
+    assert shown["Measured on"] == "Plane 1 (earlier version)"
     ctx, _host = _build(tmp_path, wells=("A01", "B01", "C01"))      # a well with results that was not kept at page 0
     shown = {name: item.text(1) for name, item in _acquisition_items(ctx).items()}
-    assert (shown["Measured on"], shown["Planes used"]) == (
-        "Max projection; 2 wells on plane 1 (earlier version)", "all 3")
+    assert shown["Measured on"] == "Max projection; 2 wells on plane 1 (earlier version)"
+    assert "Planes used" not in shown

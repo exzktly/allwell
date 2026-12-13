@@ -76,7 +76,7 @@ from pipeline.io import first_2d_plane
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels, normalize_well_order
 from util.zip_write import atomic_zip
-from util.z_words import planes_phrase
+from util.z_words import z_log_note
 
 # How a single-image file's flat T-frame sequence splits into (position, timepoint):
 #   "single"      — every frame is a distinct position; one timepoint.
@@ -1384,10 +1384,8 @@ def _plane_cut(layout: OmeLayout, stride: int, subset) -> "tuple[list[int] | Non
 
 def _z_note(shallowest: int, deepest: int, keep_planes: bool) -> str:
     """The run log's Z clause: the depth (a range when positions differ) and what was done."""
-    if deepest <= 1:
-        return ""
-    note = f", {planes_phrase(deepest, shallowest)} {'kept' if keep_planes else 'max-projected'}"
-    if shallowest != deepest:
+    note = z_log_note(deepest, shallowest, keep_planes)
+    if note and shallowest != deepest:
         note += " (positions differ in depth; each is read for its own)"
     return note
 

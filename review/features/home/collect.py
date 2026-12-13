@@ -25,12 +25,11 @@ from dataclasses import dataclass
 
 from pipeline import completeness
 from pipeline.zstack_record import (
-    PAGE0_WORDS, Z_SETTING_STAMP_KEY, handling_words, setting_differs, setting_words, z_setting)
+    Z_SETTING_STAMP_KEY, measured_on_words, setting_differs, setting_words, z_setting)
 from review.core.lazy import lazy
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
 from util.timepoint import hours_label
-from util.z_words import ordinal, planes_range
 
 # Saved Plots is removable, so this is a proxy rather than an import: it resolves
 # on first call and only in a build that ships the feature. The guard above every
@@ -212,6 +211,15 @@ def _record(ctx) -> dict:
     info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None) or {}
     block = info.get("run_check")
     return block if isinstance(block, dict) else {}
+
+
+def acquisition_record(ctx) -> dict | None:
+    """The dataset's acquisition record (the Z import's ``z_import`` and ``z_planes`` live in its timepoints), or ``None``."""
+    data_dir = getattr(getattr(ctx.state, "dataset", None), "data_dir", None)
+    if not data_dir:
+        return None
+    from review.domain.acquisition_time import read_acquisition_record
+    return read_acquisition_record(data_dir)[0]
 
 
 def _sidecar(ctx) -> dict:
@@ -677,7 +685,7 @@ def run_parameters(ctx) -> list:
     rows.extend(_correction_parameter_rows(flatfield, qc, execution,
                                            which="flatfield"))
 
-    measured_on = _measured_on_row(info, execution)
+    measured_on = _measured_on_row(info, execution, acquisition_record(ctx))
     if measured_on is not None:
         rows.append(measured_on)
 
@@ -694,49 +702,17 @@ def run_parameters(ctx) -> list:
     return rows
 
 
-def _plane_numbers(indices) -> list[int] | None:
-    """Recorded 0-based plane indices as the plane numbers a person reads, or ``None`` when they are not integers."""
-    from pipeline.zstack import plane_number
-
-    try:
-        return [plane_number(int(i)) for i in indices]
-    except (TypeError, ValueError):
-        return None
-
-
-def _measured_on_row(info: dict, execution: dict) -> dict | None:
+def _measured_on_row(info: dict, execution: dict, acquisition: dict | None = None) -> dict | None:
     """The receipt's *Measured on* row: how each Z stack became the image a field was measured on.
 
-    Read from the sidecar's ``z`` block, and failing that from ``execution_options``. The value is the handling in words
-    (``Max projection``, ``One plane (plane 6)``, ``Best-focus plane``) and, when the range or the stride narrowed the
-    set, the planes used (``Best-focus plane · planes 3 to 9``). No row when neither source holds a handling and the
-    record does not say the plate held stacks; ``Plane 1 (earlier version)`` when it does say
-    so and holds no handling: a run before the choice was recorded measured each stack at its first plane.
+    The words are :func:`pipeline.zstack_record.measured_on_words`, the one line Pipeline info's row of the same name shows
+    too (``Max projection``, ``One plane (plane 6)``, ``Max projection \u00b7 planes 3 to 9, every 2nd``, ``Plane 1 (earlier
+    version)``, ``max projection at import (11 planes)`` from *acquisition*, the dataset's acquisition record). No row when
+    nothing says the dataset held stacks.
     """
-    block = info.get("z") if isinstance(info.get("z"), dict) else {}
-    handling = block.get("handling") or execution.get("z_handling")
-    if not handling:
-        total = block.get("planes_total")
-        stacks = isinstance(total, int) and not isinstance(total, bool) and total > 1
-        return {"label": "Measured on", "value": PAGE0_WORDS} if stacks else None
-    words = handling_words(handling)
-    plane = block.get("plane_index", execution.get("z_plane_index"))
-    if handling == "plane" and plane is not None:
-        numbers = _plane_numbers([plane])
-        return {"label": "Measured on", "value": f"{words} (plane {numbers[0]})" if numbers else words}
-    narrowed = ""
-    span = block.get("range_index")
-    if span is None and execution.get("z_range_index"):
-        text = str(execution["z_range_index"]).split(":")
-        span = text if len(text) == 2 else None
-    numbers = _plane_numbers(span) if span is not None else None
-    total = block.get("planes_total")
-    if numbers and len(numbers) == 2 and not (numbers[0] == 1 and numbers[1] == total):
-        narrowed = f" · {planes_range(numbers[0], numbers[1])}"
-    step = block.get("step_every", execution.get("z_step_every"))
-    if isinstance(step, int) and not isinstance(step, bool) and step > 1:
-        narrowed += f", every {ordinal(step)}" if narrowed else f" · every {ordinal(step)} plane"
-    return {"label": "Measured on", "value": words + narrowed}
+    from util.acquisition_record import dataset_z
+    value = measured_on_words(info.get("z"), execution, import_state=dataset_z(acquisition))
+    return {"label": "Measured on", "value": value} if value is not None else None
 
 
 def _number(value, fallback: str = "—") -> str:

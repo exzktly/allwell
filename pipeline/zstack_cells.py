@@ -108,10 +108,20 @@ def cell_centre_plane(labels_stack: np.ndarray, label: int, plane_indices: Seque
     return int(plane_indices[measured_centre_plane(z_mean)])
 
 
-def acquisition_position(z_mean: np.ndarray, indices: Sequence[int]) -> np.ndarray:
-    """Positions on the measured axis mapped onto the **acquisition** plane axis by linear interpolation over *indices* (the
-    acquisition index of each measured plane): with a stride, or a cut dataset whose stored pages are acquisition planes
-    ``[0, 2, 4, 6, 8]``, a cell on measured planes 1 and 2 (indices 2 and 4) is at index 3, not 1.5. An uncut, unstrided run
-    has ``indices == range(n)`` and is unchanged. This is the axis the stacks a run writes are tagged with
-    (``pipeline.zstack.read_plane_indices``), so a cell's CSV Z index and its plane in the label stack are the same number."""
-    return np.interp(z_mean, np.arange(len(indices)), np.asarray(indices, dtype=np.float64))
+def acquisition_position(labels: np.ndarray, ids: np.ndarray, indices: Sequence[int]) -> np.ndarray:
+    """Each of *ids*' voxel-mean Z on the **acquisition** plane axis: the mean of ``indices[z]`` over the cell's voxels, where
+    ``indices`` holds the acquisition index of each measured plane. With a stride, or a cut dataset whose stored pages are
+    acquisition planes ``[0, 2, 4, 6, 8]``, a cell evenly on measured planes 1 and 2 (indices 2 and 4) is at index 3, not 1.5;
+    on an uneven cut ``[1, 2, 5]`` a cell evenly on all three is at 2.667 (a linear map of the measured-axis mean would give
+    2.0). An uncut, unstrided run has ``indices == range(n)`` and is the plain voxel-mean Z. This is the axis the stacks a run
+    writes are tagged with (``pipeline.zstack.read_plane_indices``), so a cell's CSV Z index and its plane in the label stack
+    are the same number."""
+    ids = np.asarray(ids)
+    out = np.full(len(ids), np.nan)
+    if len(ids) == 0:
+        return out
+    z, y, x = np.nonzero(labels)
+    index = np.searchsorted(ids, labels[z, y, x])
+    counts = np.bincount(index, minlength=len(ids))
+    acquired = np.asarray(indices, dtype=np.float64)[z]
+    return np.bincount(index, weights=acquired, minlength=len(ids)) / np.maximum(counts, 1)

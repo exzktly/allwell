@@ -152,7 +152,7 @@ def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dic
     centroids = cell_centroids_3d(labels, ids)
     extents = z_extents(labels, ids)
     centre = np.array([measured_centre_plane(z) for z in centroids[:, 0]])
-    z_position = acquisition_position(centroids[:, 0], np.arange(len(labels)) if indices is None else indices)
+    z_position = acquisition_position(labels, ids, np.arange(len(labels)) if indices is None else indices)
     border_ids, z_end_ids = sfc.labels_touching_border(labels), sfc.labels_touching_z_end(labels)
     focus_by_id = centre_plane_focus(nir_corr, labels, ids, centre) if measure_focus else {}
     sized = scale is not None and None not in (scale.z_um, scale.y_um, scale.x_um)

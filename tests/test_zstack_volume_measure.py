@@ -119,6 +119,13 @@ def test_a_cut_datasets_cell_has_the_same_z_index_as_its_plane_in_the_label_stac
     assert _measure(labels, indices=[1, 3, 5, 7, 9])[1]["centroid_z_index"] == 4.0
 
 
+def test_on_an_uneven_cut_the_z_index_is_the_mean_of_the_voxels_acquisition_planes():
+    """A dataset cut to acquisition planes [1, 2, 5]: a cell with the same voxels on all three is at (1 + 2 + 5) / 3, the
+    voxel mean on the acquisition axis. A linear map of its measured-axis mean (page 1.0) onto [1, 2, 5] would say 2.0."""
+    labels = _box(3, (0, 3), (10, 14), (20, 25))
+    assert _measure(labels, indices=[1, 2, 5])[1]["centroid_z_index"] == pytest.approx(8 / 3)
+
+
 def test_centroid_row_and_col_are_y_and_x_not_z_and_y():
     # One thin blob on plane 0 and one broad block on planes 1-2: the voxel mean is neither's centroid, and all three axes
     # differ so a Z-into-row mapping cannot agree with it.

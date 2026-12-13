@@ -20,7 +20,6 @@ from skimage.segmentation import find_boundaries
 import process_microscopy as pm
 from pipeline import io as pio
 from pipeline.output_images import write_processed_images
-from pipeline.track_tables import label_frames
 from pipeline.zstack import ZSpec, page_count, read_plane_indices, read_stack
 from pipeline.zstack_volume import VolumePlan, VolumeScale
 from review.data.effective_mask import read_label_frame
@@ -163,6 +162,7 @@ def _archive(tmp_path: Path, labels: np.ndarray, **tags) -> tuple[Path, str]:
 
 
 def test_label_frames_lists_a_stacked_member_without_opening_it(tmp_path):
+    label_frames = pytest.importorskip("pipeline.track_tables").label_frames  # the tracking feature's; absent in a build without it
     path, member = _archive(tmp_path, np.zeros((3, 16, 16), np.int32), plane_indices=[2, 3, 4])
     frames = label_frames(path, schema=SCHEMA, sep="_")
     assert [(f.member, f.timepoint) for fs in frames.values() for f in fs] == [(member, "0h")]

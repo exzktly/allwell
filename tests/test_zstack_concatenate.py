@@ -83,7 +83,20 @@ STEP_CASES = {
     "changed-mid-timelapse": ({"0h": _z(11, 1.0), "24h": _z(11, 0.5)}, {"0h": _z(11, 0.5)}, ()),
     "changed-at-the-join": ({"0h": _z(11, 0.5), "24h": _z(11, 1.0)}, {"0h": _z(11, 0.5)},
                             ("Z step differs: 1 µm in dataset 1, 0.5 µm in dataset 2.",)),
-    "unknown-is-not-a-difference": ({"0h": _z(11, None)}, {"0h": _z(11, 0.5)}, ()),
+    "unknown-is-not-a-difference": ({"0h": _z(11, 0.5)}, {"0h": _z(11, 0.5)}, ()),
+    # A step stated for one dataset only is said so (Merge Plates' rule, one shared function), in the words of a joined
+    # record: each timepoint keeps its own step, so it is not "the merged record states none".
+    "step-known-on-the-second-only": ({"0h": _z(11, None)}, {"0h": _z(11, 0.5)},
+                                      ("The Z step (0.5 µm) is recorded for dataset 2 only, so only that dataset's "
+                                       "timepoints state it.",)),
+    "step-known-on-the-first-only": ({"0h": _z(11, 0.25)}, {"0h": _z(11, None)},
+                                     ("The Z step (0.25 µm) is recorded for dataset 1 only, so only that dataset's "
+                                      "timepoints state it.",)),
+    "step-known-on-one-side-of-a-flat-plate-is-nothing-to-state": ({"0h": _z(1, None)}, {"0h": _z(1, 0.5)}, ()),
+    # The join compares dataset 1's *last* timepoint: its first states a step, its last does not.
+    "step-read-at-the-join-not-the-first-timepoint": ({"0h": _z(11, 0.5), "24h": _z(11, None)}, {"0h": _z(11, 0.5)},
+                                                      ("The Z step (0.5 µm) is recorded for dataset 2 only, so only "
+                                                       "that dataset's timepoints state it.",)),
 }
 
 
@@ -95,6 +108,36 @@ def test_the_z_step_difference_is_warned(tmp_path, case):
     plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "dest", gap_hours=24.0)
     assert plan.z_warnings == expected, (
         f"warned {plan.z_warnings!r} at a join where the steps are {first!r} then {second!r}")
+
+
+# ── kept against projected ──────────────────────────────────────────────────────────────────────────────────────────
+KEPT_FIRST = "Dataset 1's stacks were kept and dataset 2's were max-projected at import, so dataset 2's wells will be measured on projections whatever Analyze is asked."
+KEPT_SECOND = "Dataset 1's stacks were max-projected at import and dataset 2's were kept, so dataset 1's wells will be measured on projections whatever Analyze is asked."
+
+
+@pytest.mark.parametrize("first, second, expected", [
+    ("kept", "max_projection", (KEPT_FIRST,)),
+    ("max_projection", "kept", (KEPT_SECOND,)),
+    ("kept", "kept", ()),
+    ("max_projection", "max_projection", ()),
+])
+def test_stacks_kept_on_one_side_and_projected_on_the_other_are_warned(tmp_path, first, second, expected):
+    _analysed(tmp_path / "d1", {"0h": _z(11, 0.5, z_import=first)})
+    _analysed(tmp_path / "d2", {"0h": _z(11, 0.5, z_import=second)})
+    plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "dest", gap_hours=24.0)
+    assert plan.z_warnings == expected
+
+
+def test_concatenate_and_merge_plates_word_the_kept_against_projected_sentence_alike():
+    from util.acquisition_record import z_record_differences
+
+    def record(z_import):
+        r = new_record()
+        r["timepoints"]["0h"] = {**new_timepoint(started_at="2026-03-01T09:00:00+00:00"), **_z(11, 0.5, z_import=z_import)}
+        return r
+
+    assert z_record_differences(record("kept"), record("max_projection")) == [KEPT_FIRST]
+    assert z_record_differences(record("kept"), record("max_projection"), depths=(11, 11), step_at=(0.5, 0.5)) == [KEPT_FIRST]
 
 
 # ── depth ────────────────────────────────────────────────────────────────────────────────────────────────────────

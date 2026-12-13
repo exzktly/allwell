@@ -415,7 +415,7 @@ def _focus_edge_detail(rec: dict, z: dict, kept: tuple[int, ...] | None = None, 
     index, depth, rng = rec.get(FOCUS_PLANE_KEY), rec.get("z_planes"), z.get("range_index")
     try:
         considered = (ZSpec.from_block(z) or ZSpec()).with_kept(kept).planes(depth)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, IndexError):
         considered = []
     if not isinstance(index, int) or not considered or index not in (considered[0], considered[-1]):
         return "Best focus on an end plane. The stack may have missed focus."

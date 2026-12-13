@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 import tifffile
 
-from tests._repo_scan import parse_source, python_sources, rel
+from tests._repo_scan import REPO_ROOT, parse_source, python_sources, rel
 from util.acquisition_record import (
     dataset_z, held_planes, new_record, new_timepoint, normalised_kept, timepoint_depth, write_record_file,
 )
@@ -1020,10 +1020,14 @@ def test_reduce_pages_is_the_one_arithmetic_max_keeps_the_dtype_and_mean_is_floa
 
     with open_stack(_ramp_stack()) as stack:
         mx = reduce_pages(stack, "max", [0, 2, 1])
-        mean = reduce_pages(stack, "mean", [0, 3])
+        mean = reduce_pages(stack, "mean", [0, 1, 3])
         want = np.tile(np.arange(COLUMNS, dtype=np.uint16) % 3, (ROWS, 1))
     assert mx.dtype == np.uint16 and np.array_equal(mx, want + 20)
-    assert mean.dtype == np.float32 and np.array_equal(mean, (want + (want + 30)).astype(np.float64).__truediv__(2).astype(np.float32))
+    # planes 0, 1 and 3 hold want, want + 10 and want + 30: the sum is 3 * want + 40, never a multiple of 3, so the mean is
+    # fractional and an integer (uint16) mean, or one accumulated in the planes' own dtype, cannot equal it.
+    expected = ((3 * want.astype(np.float64) + 40.0) / 3).astype(np.float32)
+    assert mean.dtype == np.float32 and np.array_equal(mean, expected)
+    assert not np.array_equal(mean, np.floor(mean))
 
 
 def test_reduce_stack_and_reviews_read_are_that_one_reduction():
@@ -1098,10 +1102,23 @@ def test_a_malformed_range_in_the_run_options_is_refused_with_the_one_sentence()
     ("2:5", " · planes 3 to 6"), ("x:y", ""), ("1:2:3", ""), ("5", ""), ("2:", ""), ("-1:3", ""),
 ])
 def test_the_receipt_reads_the_options_range_through_parse_range(text, tail):
+    """Pins the receipt's *output* for each spelling of the options' range. It does not pin the routing: the earlier
+    ``.split(":")`` code at ``review/features/home/collect.py`` gave the same text for all of these, so this test passes on
+    either implementation. That ``parse_range`` is the one reader is held by the AST guard below
+    (``test_no_module_reduces_planes_rebuilds_a_zspec_or_splits_a_range_by_hand``)."""
     from review.features.home.collect import _measured_on_row
 
     row = _measured_on_row({"z": {"handling": "max", "planes_total": 8}}, {"z_range_index": text})
     assert row["value"] == "Max projection" + tail
+
+
+def test_the_triage_end_plane_row_survives_a_one_entry_range_in_the_record():
+    """A hand-edited or damaged ``range_index`` of one entry makes ``ZSpec.from_block`` raise IndexError; the row falls back
+    to the generic sentence rather than escaping into the triage build."""
+    from review.features.home.triage.collect import _focus_edge_detail
+
+    text = _focus_edge_detail({"best_focus_plane_index": 0, "z_planes": 5}, {"handling": "best_focus", "range_index": [2]}, None, None)
+    assert text == "Best focus on an end plane. The stack may have missed focus."
 
 
 # ── the H9g guard ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1124,10 +1141,39 @@ def _singles_reads(tree: ast.AST, *, home: bool = False) -> list[tuple[int, str]
         return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "maximum"
                 and any(k.arg == "out" for k in node.keywords))
 
+    def is_np_maximum_rebind(node: ast.AST) -> bool:
+        """``acc = np.maximum(acc, plane)``: the running maximum written without ``out=``."""
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):
+            return False
+        call = node.value
+        return (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "maximum"
+                and any(isinstance(a, ast.Name) and a.id == node.targets[0].id for a in call.args))
+
+    def hand_mean_loops(scope: ast.AST) -> list[int]:
+        """Lines of a loop that sums into a name (``total += plane``) which the same function then divides (``total / n``)."""
+        divided = {n.left.id for n in ast.walk(scope)
+                   if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div) and isinstance(n.left, ast.Name)}
+        # The accumulator is started from a plane read as floats (``total = plane.astype(np.float64)``): the shape of the
+        # reduction's own first line, which a sum of counts or of shifted copies of one image does not share.
+        divided &= {n.targets[0].id for n in ast.walk(scope)
+                    if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
+                    and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Attribute)
+                    and n.value.func.attr == "astype"}
+        lines = []
+        for loop in (n for n in ast.walk(scope) if isinstance(n, (ast.For, ast.While))):
+            lines += [a.lineno for a in ast.walk(loop)
+                      if isinstance(a, ast.AugAssign) and isinstance(a.op, ast.Add)
+                      and isinstance(a.target, ast.Name) and a.target.id in divided]
+        return lines
+
+    if not home:
+        for scope in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)):
+            for line in hand_mean_loops(scope):
+                found.append((line, "a mean accumulated plane by plane (use pipeline.zstack.reduce_pages)"))
     for node in ast.walk(tree):
         if not home and isinstance(node, (ast.For, ast.While)):
             for inner in ast.walk(node):
-                if is_np_maximum_out(inner):
+                if is_np_maximum_out(inner) or is_np_maximum_rebind(inner):
                     found.append((inner.lineno, "a max reduction loop (use pipeline.zstack.reduce_pages)"))
         if (not home and isinstance(node, ast.Call)
                 and ((isinstance(node.func, ast.Name) and node.func.id == "ZSpec")
@@ -1150,15 +1196,39 @@ def _singles_reads(tree: ast.AST, *, home: bool = False) -> list[tuple[int, str]
     return found
 
 
+#: Sites that fold with ``np.maximum`` but are not a reduction over Z planes. Keyed by file, valued by the statement.
+_NOT_A_Z_REDUCTION = {
+    # Composites the channels' tinted images into one RGB crop: the loop is over channels, each already a normalised
+    # colour layer, so no plane set, page order or mean is involved and reduce_pages cannot express it.
+    "review/features/image_browser/cell_browser/worker.py": "rgb = np.maximum(rgb, norm[..., None] * np.asarray(tint, dtype=np.float32))",
+}
+
+
+def _exempt(path: str, tree: ast.AST, line: int) -> bool:
+    statement = _NOT_A_Z_REDUCTION.get(path)
+    return statement is not None and any(
+        isinstance(n, ast.Assign) and n.lineno == line and ast.unparse(n) == statement for n in ast.walk(tree))
+
+
+def test_the_exempt_channel_composite_is_still_a_site_the_guard_flags():
+    """An exemption stays only while it describes a real flagged site (it is deleted with the code it covers)."""
+    for path, statement in _NOT_A_Z_REDUCTION.items():
+        tree = parse_source(REPO_ROOT / path)
+        flagged = [line for line, _ in _singles_reads(tree)]
+        assert any(_exempt(path, tree, line) for line in flagged), f"{path} no longer holds {statement!r}"
+
+
 def test_no_module_reduces_planes_rebuilds_a_zspec_or_splits_a_range_by_hand():
     offenders = []
     for path in python_sources():
-        for line, what in _singles_reads(parse_source(path), home=rel(path) == SINGLES_HOME):
-            offenders.append(f"{rel(path)}:{line} {what}")
+        tree = parse_source(path)
+        for line, what in _singles_reads(tree, home=rel(path) == SINGLES_HOME):
+            if not _exempt(rel(path), tree, line):
+                offenders.append(f"{rel(path)}:{line} {what}")
     assert not offenders, (
         f"{len(offenders)} copy(ies) of a shared Z helper: " + "; ".join(offenders)
         + ". They are one reduction (reduce_pages), one ZSpec from a block (ZSpec.from_block) and one range parser "
-        "(parse_range); the copies disagreed on bad input (audit A7, A10, A11)."
+        "(parse_range); the reduction and spec copies disagreed on bad input (audit A7, A10), and the range split was a third copy (A11)."
     )
 
 
@@ -1176,13 +1246,18 @@ def test_running_max_copies_the_first_plane_keeps_the_dtype_and_says_nothing_for
 
 
 def test_the_converters_projections_are_that_running_max():
-    """ome_explode's per-position maximum and a plane-by-plane max of the same pages agree byte for byte."""
+    """ome_explode's per-position maximum and a plane-by-plane max of the same pages agree byte for byte.
+
+    The pages are ordered so the brightest (4) is neither first nor last: a projection that returned the first page named
+    (``_read_page(..., indices[0])``) or the last would differ from the maximum.
+    """
     from pipeline.ome_explode import _series_plane
     from pipeline.zstack import reduce_pages, open_stack
 
     with tifffile.TiffFile(io.BytesIO(_ramp_stack())) as tif, open_stack(_ramp_stack()) as stack:
-        got = _series_plane(tif.series[0], "ZYX", 0, 0, [4, 1, 3])
-        assert np.array_equal(got, reduce_pages(stack, "max", [4, 1, 3]))
+        got = _series_plane(tif.series[0], "ZYX", 0, 0, [1, 4, 3])
+        assert np.array_equal(got, reduce_pages(stack, "max", [1, 4, 3]))
+        assert not np.array_equal(got, reduce_pages(stack, "max", [1]))
 
 # ── H9c: one first-image depth ─────────────────────────────────────────────────────────────────────────────────────
 # Every probe of a dataset's or well's first image member goes through ``pipeline.zstack_record.probe_first_member`` /

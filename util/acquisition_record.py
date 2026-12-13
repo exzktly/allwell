@@ -624,22 +624,32 @@ def depth_difference(depth1, depth2) -> str | None:
     return f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {depth2}."
 
 
-def z_record_differences(first, second) -> list[str]:
-    """The sentences a merge of two plates shows when their Z records differ, in dataset terms.
+def z_record_differences(first, second, *, depths=None, step_at=None) -> list[str]:
+    """The sentences a join of two datasets shows when their Z records differ, in dataset terms.
 
-    Only what both records state is compared: a record with no depth (one written before the Z keys, or a plate
-    whose timepoints disagree) is unknown, so it never produces a sentence, and ``None`` is never printed. Depth is
-    what a dataset *holds* (the kept planes' count when it was cut), the same count the page shows for it.
+    The one rule Merge Plates and Concatenate both word: a different depth, stacks kept on one side and max-projected
+    on the other, and a Z step stated for one dataset only. Only what both datasets state is compared: a record with no
+    depth (one written before the Z keys, or a plate whose timepoints disagree) is unknown, so it never produces a
+    sentence, and ``None`` is never printed. A dataset with no record at all (a raw one) states nothing, except what
+    *depths* and *step_at* supply for it. Depth is what a dataset *holds* (the kept planes' count when it was cut), the
+    same count the page shows for it.
+
+    *depths*, a pair, replaces each record's own held depth (Concatenate reads it from the images of a dataset that has
+    no record). *step_at*, a pair of steps in micrometres (``None`` for unstated), replaces each record's dataset-wide
+    step: Concatenate compares the join point, dataset 1's last timepoint against dataset 2's first, because its datasets
+    may keep a different step per timepoint. With *step_at* the one-sided step is worded for a joined record, which
+    keeps every timepoint's own step, rather than for a merged one, which can state only one.
     """
-    if first is None or second is None:
+    if depths is None and (first is None or second is None):
         return []
-    one, two = dataset_z(first), dataset_z(second)
+    one = dataset_z(first) if first is not None else None
+    two = dataset_z(second) if second is not None else None
+    depth1, depth2 = depths if depths is not None else (one["kept_depth"], two["kept_depth"])
     sentences = []
-    depth1, depth2 = one["kept_depth"], two["kept_depth"]
     depth_sentence = depth_difference(depth1, depth2)
     if depth_sentence:
         sentences.append(depth_sentence)
-    kept1, kept2 = one["z_import"], two["z_import"]
+    kept1, kept2 = (one or {}).get("z_import"), (two or {}).get("z_import")
     if kept1 is not None and kept2 is not None and kept1 != kept2:
         if kept1 == "kept":
             sentences.append("Dataset 1's stacks were kept and dataset 2's were max-projected at import, so dataset "
@@ -647,13 +657,14 @@ def z_record_differences(first, second) -> list[str]:
         else:
             sentences.append("Dataset 1's stacks were max-projected at import and dataset 2's were kept, so dataset "
                              "1's wells will be measured on projections whatever Analyze is asked.")
-    step1, step2 = one["z_step_um"], two["z_step_um"]
+    step1, step2 = step_at if step_at is not None else ((one or {}).get("z_step_um"), (two or {}).get("z_step_um"))
     if (step1 is None) != (step2 is None):
-        known, unknown_side = (1, two) if step1 is not None else (2, one)
-        if unknown_side["kept_depth"] != 1:  # a one-plane plate has no spacing to state
+        known, unknown_depth = (1, depth2) if step1 is not None else (2, depth1)
+        if unknown_depth != 1:  # a one-plane plate has no spacing to state
             step = step1 if step1 is not None else step2
-            sentences.append(f"The Z step ({step:g} µm) is recorded for dataset {known} only, so the merged "
-                             "record states none.")
+            tail = ("so only that dataset's timepoints state it." if step_at is not None
+                    else "so the merged record states none.")
+            sentences.append(f"The Z step ({step:g} µm) is recorded for dataset {known} only, {tail}")
     return sentences
 
 

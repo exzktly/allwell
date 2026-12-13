@@ -582,8 +582,8 @@ def running_max(planes: Iterator[np.ndarray] | Sequence[np.ndarray]) -> np.ndarr
     The dtype is the planes' own. The first plane is **copied**, never referenced: a plane read from a memory-mapped
     file is a view that dies with the file's handle, and the maximum of one plane is the common case. ``None`` for no
     planes, which the caller words in its own error. :func:`reduce_pages` and the converters' projections
-    (``pipeline.nd2_read``, ``pipeline.ome_explode``), whose planes come from a reader rather than a
-    :func:`open_stack` source, are all this one loop.
+    (``pipeline.nd2_read``, ``pipeline.ome_explode``, ``pipeline.czi_read``), whose planes come from a reader rather
+    than a :func:`open_stack` source, are all this one loop.
     """
     out: np.ndarray | None = None
     for plane in planes:

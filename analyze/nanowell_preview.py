@@ -266,13 +266,15 @@ class NanowellPreviewWindow(QWidget):
     def _job(self) -> dict:
         from analyze.domain.nanowell_fields import pattern_from_opts
         from analyze.nanowell_section import settings_from_opts
+        from services.nanowell_preview_job import z_job
 
         opts = self._tab._collect_run_options()
         well = self._well_cb.currentText()
         return {"zip": self._wells[well], "well": well, "timepoint": self._tp_cb.currentText(),
                 "settings": settings_from_opts(opts), "pattern": pattern_from_opts(opts),
                 "schema": self._tab._build_schema_arg(),
-                "sep": self._tab._form_state.filename_sep, "phase_token": self._tab._phase_token()}
+                "sep": self._tab._form_state.filename_sep, "phase_token": self._tab._phase_token(),
+                "z": z_job(self._tab._z_option_values())}
 
     def run(self) -> None:
         if self._bridge is not None:

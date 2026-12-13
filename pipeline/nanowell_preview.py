@@ -16,6 +16,7 @@ import numpy as np
 
 from pipeline import nanowell_run as nr
 from pipeline import nanowell_task as nt
+from pipeline import nanowell_tiles as ntl
 from util.nanowell_address import coordinate_text
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,10 @@ class PreviewResult:
     #: Whether cells were counted. ``False`` when the segmenter could not be loaded (Cellpose not installed or not
     #: importable): the nanowells, their addresses and states stand, and no site carries a count.
     counted: bool = True
+    #: Under a Z handling: each tile's stored plane (0-based, its acquisition index) the wells were located on; empty
+    #: with no handling. ``geometry_image`` is ``pipeline.nanowell_tiles.geometry_rule``'s name of that image.
+    geometry_planes: dict[str, int] = field(default_factory=dict)
+    geometry_image: str = ntl.GEOMETRY_PAGE0
 
     def counts(self) -> dict[str, int]:
         """Sites per state, with ``fused`` counted beside the states (it is a flag on a measured site)."""
@@ -130,8 +135,13 @@ def _crop_for(site: dict, tile, located, px: float, half_um: float) -> dict | No
 
 def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.NanowellSettings, *, grouper, parse, schema,
                       sep: str, phase_token: str, scratch: Path, segmenter=None, n_crops: int = 4,
-                      pattern: dict | None = None) -> PreviewResult:
-    """Locate, measure and describe one (well, timepoint). Never raises on bad data: a refusal is the result's status."""
+                      pattern: dict | None = None, z_spec=None) -> PreviewResult:
+    """Locate, measure and describe one (well, timepoint). Never raises on bad data: a refusal is the result's status.
+
+    *z_spec* is the form's Z handling (``None``: page 0, as ever). Each phase member is read once with the run's own
+    reads (:func:`pipeline.nanowell_tiles.geometry_frame`, which the wells are located on, and
+    :func:`~pipeline.nanowell_tiles.measure_phase_frame`, which they are measured and their crops cut from), so the
+    preview finds the wells where the run will. A stack that lacks the plane asked for is a refusal naming the member."""
     from pipeline import nanowell_measure as nm
     from pipeline.io import extract_zip
     from util.acquisition_record import read_record_file
@@ -156,17 +166,28 @@ def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.Nanowell
         result.reason = f"{zip_path.name} holds no {phase_token} image at timepoint {timepoint!r}."
         return result
     extract_zip(zip_path, scratch, members_to_extract=wanted & set(needed))
-    images = {fov: nt._read_tif(nuclear) for (tp, fov), (nuclear, _fl) in index.items() if tp == timepoint}
+    try:
+        frames, measured_frames = _read_phase_tiles(index, timepoint, z_spec)
+    except ValueError as exc:                       # a plane the stack does not have (``PlaneRequestError``)
+        result.reason = str(exc)
+        return result
+    if getattr(z_spec, "handling", None) is not None:
+        result.geometry_image = ntl.geometry_rule(z_spec)
+        result.geometry_planes = {fov: f.plane_index for fov, f in frames.items() if f.plane_index is not None}
+        result.notes = [_z_note(z_spec, frames)]
+    z_notes = list(result.notes)
+    geometry = {fov: f.image.astype(np.float32, copy=False) for fov, f in frames.items()}
+    images = {fov: f.image.astype(np.float32, copy=False) for fov, f in measured_frames.items()}
     try:
         manual = nt._well_manual_anchors(zip_path.parent, well)[0].get(timepoint)   # as the run would use it
     except nt.NanowellInputError as exc:
         result.reason = str(exc)
         return result
-    located = nr.locate_timepoint(timepoint, record, well, images, settings,
+    located = nr.locate_timepoint(timepoint, record, well, geometry, settings,
                                   expected_shape=tuple(pattern["grid"]) if described else None,
                                   manual_anchor_um=manual)
     result.status, result.reason = located.status, located.reason
-    result.tile_count = len(images)
+    result.tile_count = len(geometry)
     # Everything below is sized from the diameter the run measured, as the run sizes it: the overlap a nanowell
     # needs, the crops and the roster's coverage test read the format's otherwise (review F21a).
     if located.diameter_um is not None:
@@ -202,9 +223,9 @@ def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.Nanowell
             result.counted, segment = False, None
     except Exception as exc:          # the location above is still worth showing; the reason goes with it (X27)
         log.warning("Test detection: measuring %s %s failed", well, timepoint, exc_info=True)
-        result.notes = [f"Measuring failed ({type(exc).__name__}: {exc}); the lattice and addresses above stand."]
+        result.notes = [*z_notes, f"Measuring failed ({type(exc).__name__}: {exc}); the lattice and addresses above stand."]
         return result
-    result.notes = list(measured.notes)
+    result.notes = [*z_notes, *measured.notes]
     if not result.counted:
         result.notes.insert(0, f"Cells were not counted: Cellpose could not be loaded ({missing}). The nanowells, "
                                "their addresses and states are found without it; a run needs it to count cells, so "
@@ -224,6 +245,34 @@ def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.Nanowell
                                      0.75 * settings.diameter_um, n_crops, settings.segment_on, settings.segment_scope,
                                      settings.segment_scale)
     return result
+
+
+def _read_phase_tiles(index: dict, timepoint: str, z_spec) -> tuple[dict, dict]:
+    """``(geometry frames, measurement frames)`` of the timepoint's phase members, by tile: each member read once by the
+    run's own two reads (:func:`pipeline.nanowell_tiles.geometry_frame`, :func:`~pipeline.nanowell_tiles.measure_phase_frame`).
+    A member lacking the plane asked for raises :class:`pipeline.io.PlaneRequestError`, which names it."""
+    frames, measured = {}, {}
+    for (tp, fov), (member, _fl) in index.items():
+        if tp != timepoint:
+            continue
+        frames[fov] = ntl.geometry_frame(member, z_spec, name=member)
+        measured[fov] = ntl.measure_phase_frame(member, z_spec, geometry=frames[fov], name=member)
+    return frames, measured
+
+
+def _z_note(z_spec, frames: dict) -> str:
+    """What the preview says of the Z handling: the planes it located on (plane *numbers*, as a person reads them) and,
+    under ``plane``, the one it counted on."""
+    from pipeline.zstack import plane_number
+    from util.z_words import plane_list
+
+    considered = {i for frame in frames.values() for i in ntl.considered_planes(z_spec, frame)}
+    total = max((f.planes_total for f in frames.values()), default=1)
+    numbers = plane_list(plane_number(i) for i in considered) or plane_list([1])
+    note = f"Located on each tile's sharpest phase plane ({numbers} of {total})"
+    if z_spec.handling == "plane":
+        note += f"; cells counted on plane {plane_number(z_spec.plane_index)}"
+    return note
 
 
 def reference_input_note(settings: nr.NanowellSettings, well: str) -> str | None:

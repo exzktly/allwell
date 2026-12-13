@@ -19,6 +19,7 @@ import os
 import queue
 import shutil
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -177,3 +178,37 @@ def set_aside_unreadable_zip(target: Path, well: str, *, log: Callable[[str], No
         log(f"[remote] WARNING {well}: could not record the loss in errors/ ({exc})\n")
     log(f"[remote] WARNING {well}: {message}\n")
     return message
+
+
+def pull_archive(fetcher, well: str, tmp_zip: Path, combined_bytes: int | None, rsync_argv: list[str]) -> bool:
+    """Pull one well's ``<well>_out.zip`` into *tmp_zip* with *rsync_argv* (the Fetcher builds it, so the transport it
+    names is the one its tests patch); ``False`` when it could not be pulled, with the well journalled not-fetched and left
+    for the end-of-run retry. On success it logs the zip's line, which the plate's download dial pairs with the CSV's —
+    a run that writes no archive never gets here (``zstack_volume.NO_ARCHIVE_FETCHED`` stands in)."""
+    from services.remote_scratch import _zip_is_complete
+    from util.aw_safe import swallow
+    from services.remote_transport import _fmt_secs
+
+    t0 = time.monotonic()
+    log, run = fetcher._log, fetcher.run
+    fetcher._set_activity(well, "downloading the output zip")
+    with fetcher._transfer_heartbeat(well, tmp_zip, total_bytes=combined_bytes):
+        # ``--timeout`` is rsync's own I/O-idle timeout: a stalled link (or an rsync waiting on a half-closed connection
+        # after the data is across) aborts in 2 min instead of blocking until the 5-min subprocess deadline.
+        ok = fetcher._rsync(rsync_argv)
+    # rsync can report a non-zero exit (timeout / connection reset on close) *after* the zip is fully across. Don't throw
+    # away a complete file and re-fetch it forever — if the .zip is intact on disk, proceed.
+    if not ok and not _zip_is_complete(tmp_zip):
+        log(f"[remote] ↓ {well}: WARN could not pull {well}_out.zip from {run.remote_output_dir}; "
+            f"will retry at end of run.\n")
+        with swallow(f"removing the partial {tmp_zip.name}"):
+            tmp_zip.unlink(missing_ok=True)       # don't leave a partial in scratch (audit X9)
+        fetcher._journal_well(well, "not-fetched", reason=f"the output zip could not be pulled from {run.remote_output_dir}")
+        return False
+    if not ok:
+        log(f"[remote] ↓ {well}: rsync returned an error but the .zip is complete on disk — proceeding.\n")
+    elapsed = time.monotonic() - t0
+    mb = (tmp_zip.stat().st_size if tmp_zip.exists() else 0) / (1024 * 1024)
+    mbps = (mb * 8) / elapsed if elapsed > 0 else 0.0
+    log(f"[remote] ↓ {well}: {mb:.1f} MB zip in {_fmt_secs(elapsed)} ({mbps:.0f} Mbps)\n")
+    return True

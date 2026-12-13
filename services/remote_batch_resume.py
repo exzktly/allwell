@@ -42,8 +42,10 @@ from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from pipeline.nanowell_reference import DIR_NAME as _REFERENCE_DIR
-from pipeline.run_report import COMPLETE_DIRNAME, cross_build_note, finished_wells, well_of_out_zip, well_of_seal
+from pipeline.run_report import (
+    COMPLETE_DIRNAME, cross_build_note, finished_wells, well_of_csv, well_of_out_zip, well_of_seal)
 from services.remote_transport import _remote_quote
+from util.csv_gz import is_csv_name
 from util.well_token import canonical_well_label
 
 _BATCH_DIR = re.compile(r"b\d+")
@@ -114,12 +116,16 @@ def _roots(own_run_dir: str, own_output_dir: str, earlier: Iterable[dict]) -> li
 
 
 def find_leftovers(cache, *, own_run_dir: str, own_output_dir: str, earlier: Iterable[dict],
-                   log: Callable[[str], None]) -> Leftovers:
+                   log: Callable[[str], None], no_archive: bool = False) -> Leftovers:
     """List the input archives and finished wells under this run's directory and each *earlier* address.
 
     *earlier* is the run journal's matching addresses (dicts with ``remote_input_dir`` / ``remote_output_dir``).
     One remote script lists every root, each line tagged with its root's index and relative to it, so nothing
     here has to match a ``~``-expanded path against an unexpanded one. A failed listing is "nothing found".
+
+    With *no_archive* (a run that writes no ``<well>_out.zip``, ``services.remote_finished_wells.argv_writes_no_archive``)
+    a well's output in an output directory is its non-empty CSV, so those are listed beside the archives and read
+    where an archive would be.
     """
     roots = _roots(own_run_dir, own_output_dir, earlier)
     # A run directory's root also lists its output directory's completion seals (`./out/.aw_complete/A01.json`).
@@ -127,8 +133,10 @@ def find_leftovers(cache, *, own_run_dir: str, own_output_dir: str, earlier: Ite
     seals = [f"for f in ./{_remote_quote(f'{r.out_name}/{COMPLETE_DIRNAME}')}/*.json; do [ -f \"$f\" ] && "
              f"echo \"$f {_BUILD_TAG}$(sed -n {_BUILD_SED} \"$f\" | head -n 1)\"; done; " if r.run_dir else ""
              for r in roots]
+    wanted = (r"\( -name '*.zip' -o \( -size +0c \( -name '*.csv' -o -name '*.csv.gz' \) \) \)" if no_archive
+              else "-name '*.zip'")
     script = "".join(
-        f"if cd {_remote_quote(r.path)} 2>/dev/null; then {{ find . -maxdepth 2 -type f -name '*.zip'; {seals[i]}}} "
+        f"if cd {_remote_quote(r.path)} 2>/dev/null; then {{ find . -maxdepth 2 -type f {wanted}; {seals[i]}}} "
         f"| sed 's|^|{i}\t|'; fi\n" for i, r in enumerate(roots)) + "true\n"
     result = cache._ssh_script(script, check=False)
     found = Leftovers()
@@ -154,9 +162,11 @@ def find_leftovers(cache, *, own_run_dir: str, own_output_dir: str, earlier: Ite
             continue
         sub = parts[0] if len(parts) == 2 else ""
         if root.run_dir and sub == root.out_name:
-            if well := well_of_out_zip(name):
+            if well := (well_of_csv if no_archive else well_of_out_zip)(name):
                 outputs.setdefault(where, (set(), set()))[0].add(well)
             continue
+        if no_archive and is_csv_name(name):
+            continue             # a measurements file is output where it sits in an output directory, never an input archive
         if root.run_dir and not (sub in ("in", "bg") or _BATCH_DIR.fullmatch(sub)):
             continue             # in/, a staged batch, or bg/ (the empty-well reference); nothing else is input
         if not root.run_dir and sub:
@@ -332,7 +342,7 @@ def take_from_remote(proc, zips: list, *, force: bool) -> tuple[list, list[str]]
     except OSError:
         earlier = []
     found = find_leftovers(runner._cache, own_run_dir=remote_run_dir(runner.host, proc._run_id),
-                           own_output_dir=own_output, earlier=earlier, log=proc._log)
+                           own_output_dir=own_output, earlier=earlier, log=proc._log, no_archive=run.no_archive)
     proc._leftovers = found
     _say_what_the_journal_expected(proc, zips, found)
     if force:

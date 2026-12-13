@@ -25078,10 +25078,17 @@ per-field checkpoints, resume). The path, in order:
   with a sentence (both its estimates read the archives), and the completeness record and Validate classify the well
   `complete` (`pipeline.completeness.health(archive_expected=False)`, from `zstack_record.outputs_none(output_dir)`, which
   reads the `z` block; the record carries `archive_expected: false` for such a well). Review's triage and Home read that
-  stored health, so they follow. The remote readers that list `<well>_out.zip` on the host to decide what is finished
-  (`remote_finished_wells.list_remote_outputs` and its callers) still require an archive, and so does the in-stream fetcher
-  (`remote_fetch.Fetcher._fetch_one` returns before pulling the CSV when `<well>_out.zip` is missing); a later row (V12)
-  makes remote volume runs work before the form offers them.
+  stored health, so they follow. The remote readers follow too, from the run's own argv and not from the sidecar: the in-stream
+  fetcher pulls its first well before the host has merged the `z` block, and the pre-flight, resume and re-attach listings run
+  before there is a host run, so `services.remote_finished_wells.argv_writes_no_archive` reads `--z_handling volume` through
+  `zstack_volume.args_write_no_archive` (the same answer as `writes_no_archive` of the plan) into `_RemoteRun.no_archive` once,
+  where the run is built. With it set, a well's output on the host is its non-empty CSV: `list_remote_outputs(no_archive=)`
+  (reuse's pre-flight and re-attach, recover) lists CSVs where it lists archives, so a sealed volume well is finished;
+  `remote_batch_resume.find_leftovers(no_archive=)` and `remote_listing.list_completed_wells(no_archive=)` do the same for batch
+  resume and for verification's discovery of wells the host skipped; `Fetcher._fetch_one` pulls no archive, says
+  `[remote] ↓ <well>: no image archive to fetch` where the zip's line would be (`zstack_volume.NO_ARCHIVE_FETCHED`, which
+  `ProgressTracker` reads as the zip half of the pair, so the plate turns the well downloaded), and `_retry_missing_wells`
+  and `well_shortfall` neither re-pull nor require one. A 2-D well still requires its archive everywhere.
 - **Workers are sized by memory** (`pipeline.parallelism.volume_worker_cap`): the bytes of one group's input stacks (read from
   the first well's headers by `group_bytes`) times `VOLUME_PEAK_FACTOR`, measured, against `MEMORY_SHARE` of the memory
   available. A reduction is logged as `Wells in parallel reduced from 8 to 3 to fit memory.`, and memory that cannot be read
@@ -25633,7 +25640,8 @@ every well verification's own check passes once it is done with it, including a 
 it did not have to re-pull, and neither for a well it could not complete —
 and under CSV-only, which keeps no zip, the zip half is still emitted
 (`remote_fetch_place.local_output_mb` answers 0 MB), as the in-stream fetch
-emits it — because by the time it runs the well has usually registered
+emits it, and for a run that writes no archive (a whole-volume run) the zip half is the
+`no image archive to fetch` line, in the fetch and in the retry alike — because by the time it runs the well has usually registered
 *neither*: the in-stream fetcher returns early when the zip pull fails, before
 it reaches the CSVs. Reusing the fetch vocabulary rather than inventing a form of its own means
 a rescued well reaches green by the same route, with nothing extra for the

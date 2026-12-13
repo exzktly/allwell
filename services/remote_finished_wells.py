@@ -436,21 +436,47 @@ class RemoteOutputs:
 _LISTED = "AW_LISTED"
 
 
-def list_remote_outputs(cache, remote_dir: str) -> RemoteOutputs | None:
+def argv_writes_no_archive(pipeline_argv: Sequence[str]) -> bool:
+    """Whether the run *pipeline_argv* describes writes no ``<well>_out.zip`` (a whole-volume run), read from its
+    arguments, which are known from the start of the run.
+
+    Not read from the sidecar's ``z`` block (``pipeline.zstack_record.outputs_none``), the way the end-of-run
+    verification reads it: the in-stream fetch pulls its first well before the host has merged that block, and the
+    pre-flight, resume and re-attach listings run before there is a host run at all. The answer is
+    ``pipeline.zstack_volume.args_write_no_archive`` over the parsed argv — the same predicate the host's own skip
+    and log read — and an argv that does not parse is a run that writes archives, as it was."""
+    from pipeline.cli_args import build_parser
+    from pipeline.zstack_volume import args_write_no_archive
+
+    try:
+        args = build_parser().parse_known_args(_flags(pipeline_argv))[0]
+    except SystemExit:
+        return False
+    return args_write_no_archive(args)
+
+
+def list_remote_outputs(cache, remote_dir: str, *, no_archive: bool = False) -> RemoteOutputs | None:
     """List *remote_dir*'s ``<well>_out.zip`` files and completion seals in one ssh; ``None`` when that failed.
+
+    With *no_archive* (a run that writes none, :func:`argv_writes_no_archive`) a well's output is its non-empty CSV,
+    as the host's own skip reads it (``pipeline.well_skip.output_exists_for_well``), so *with_output* names the wells
+    that have one and a sealed well is finished without an archive.
 
     ``None`` is "unknown" and every caller reads it as "nothing finished" (:func:`finished_on_remote`). A listing
     that failed used to come back as an empty set, the same answer as "the remote holds nothing" — fine for a
     question whose wrong "no" costs a recompute, wrong for every caller that acts on the answer. A directory that
     does not exist is a real, known answer: nothing.
     """
-    from pipeline.run_report import COMPLETE_DIRNAME, well_of_out_zip, well_of_seal
+    from pipeline.run_report import COMPLETE_DIRNAME, well_of_csv, well_of_out_zip, well_of_seal
     from services.remote_transport import _remote_quote
 
     where = _remote_quote(remote_dir)
+    # A run that writes no archive has its output in the CSVs, and `[ -s ]` is the host's "present and not empty".
+    outputs = ("for f in ./*.csv ./*.csv.gz; do [ -s \"$f\" ] && echo \"O ${f#./}\"; done\n" if no_archive else
+               "for f in ./*_out.zip; do [ -f \"$f\" ] && echo \"O ${f#./}\"; done\n")
     script = (f"if [ ! -d {where} ]; then echo {_LISTED}; exit 0; fi\n"
               f"cd {where} || exit 3\n"
-              "for f in ./*_out.zip; do [ -f \"$f\" ] && echo \"O ${f#./}\"; done\n"
+              + outputs +
               f"for f in ./{COMPLETE_DIRNAME}/*.json; do [ -f \"$f\" ] && echo \"S ${{f##*/}} "
               "$(sed -n 's/.*\"build\": *\"\\([^\"]*\\)\".*/\\1/p' \"$f\" | head -n 1)\"; done\n"
               f"echo {_LISTED}\n")
@@ -461,7 +487,8 @@ def list_remote_outputs(cache, remote_dir: str) -> RemoteOutputs | None:
     lines = (getattr(result, "stdout", "") or "").splitlines() if result is not None else []
     if result is None or getattr(result, "returncode", 1) != 0 or not lines or lines[-1].strip() != _LISTED:
         return None
-    with_output = {w for ln in lines if ln.startswith("O ") and (w := well_of_out_zip(ln[2:].strip()))}
+    well_of = well_of_csv if no_archive else well_of_out_zip
+    with_output = {w for ln in lines if ln.startswith("O ") and (w := well_of(ln[2:].strip()))}
     builds = {w: build.strip() for ln in lines if ln.startswith("S ")
               for name, _, build in [ln[2:].strip().partition(" ")] if (w := well_of_seal(name))}
     return RemoteOutputs(frozenset(with_output), frozenset(builds), builds)

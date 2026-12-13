@@ -417,6 +417,8 @@ _RE_JOB_UNKNOWN = re.compile(re.escape(JOB_UNKNOWN_PREFIX.strip()))
 # download trigger on its own.
 _RE_REMOTE_UP_WELL = re.compile(r"\[remote\] (?:sent ahead )?↑.*?([A-Ha-h]\d{1,2})\.zip")
 _RE_FETCH_ZIP = re.compile(r"\[remote\] ↓ ([A-Ha-h]\d{1,2}): [\d.]+ MB zip")
+# What a fetch says where the zip's line would be for a well whose run writes no archive (``zstack_volume.NO_ARCHIVE_FETCHED``).
+_RE_FETCH_NO_ARCHIVE = re.compile(r"\[remote\] ↓ ([A-Ha-h]\d{1,2}): no image archive to fetch")
 _RE_FETCH_CSV = re.compile(r"\[remote\] ↓ ([A-Ha-h]\d{1,2}): \d+ CSV file")
 # Auto-threshold pass completes each well: "completed well 3/12 (A01_out.zip)".
 _RE_THRESH_WELL = re.compile(r"Auto-threshold: completed well \d+/\d+ \(([A-Ha-h]\d{1,2})")
@@ -520,7 +522,7 @@ def parse_well_transfer(line: str) -> tuple[str, str, float] | None:
 _STATE_PATTERNS: tuple[re.Pattern, ...] = (
     _RE_MODE_WELLS, _RE_WELL_START, _RE_WELL_DONE_ID, _RE_WELL_FAIL, _RE_WELL_UPTODATE, _RE_TRACK_WELL,
     _RE_WELL_SKIP, _RE_REMOTE_UPTODATE, _RE_WELL_WORKER_FAIL, _RE_WELL_NOT_STARTED,
-    *(p for p, _why in _PARTIAL_MARKERS), _RE_REMOTE_UP_WELL, _RE_FETCH_ZIP, _RE_FETCH_CSV,
+    *(p for p, _why in _PARTIAL_MARKERS), _RE_REMOTE_UP_WELL, _RE_FETCH_ZIP, _RE_FETCH_NO_ARCHIVE, _RE_FETCH_CSV,
     _RE_THRESH_WELL, _RE_SCHED_REQUEST, _RE_SCHED_HANDED, _RE_SCHED_EARLY_ENDED, _RE_SCHED_GRANTED, _RE_SCHED_QUEUED,
     _RE_SCHED_ALLOCATED, _RE_JOB_CLOSED, _RE_JOB_UNKNOWN, _RE_WELL_REANCHORING, _RE_WELL_REANCHORED,
     _RE_WELL_REANCHOR_FAILED, _RE_WELL_REANCHOR_UNCHANGED, _RE_WELL_HELD,
@@ -804,6 +806,9 @@ class ProgressTracker:
         mz = _RE_FETCH_ZIP.search(line)
         if mz and self._mark_fetch_part(mz.group(1), "zip"):
             events.append(("well_stage", (mz.group(1), "download")))
+        mn = _RE_FETCH_NO_ARCHIVE.search(line)
+        if mn and self._mark_fetch_part(mn.group(1), "zip"):
+            events.append(("well_stage", (mn.group(1), "download")))
         mc = _RE_FETCH_CSV.search(line)
         if mc and self._mark_fetch_part(mc.group(1), "csv"):
             events.append(("well_stage", (mc.group(1), "download")))

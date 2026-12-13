@@ -95,17 +95,22 @@ def list_remote_glob(
     return alias, files, total
 
 
-def list_completed_wells(ssh_script, remote_dir: str, *,
+def list_completed_wells(ssh_script, remote_dir: str, *, no_archive: bool = False,
                          on_failure: Callable[[str], None] | None = None) -> set[str] | None:
     """The wells with an ``<well>_out.zip`` in *remote_dir*, or ``None`` when the listing failed.
+
+    With *no_archive* (a run that writes none: ``services.remote_finished_wells.argv_writes_no_archive``) the wells with
+    a non-empty CSV instead, which is the output such a well has.
 
     *ssh_script* is ``DatasetCache._ssh_script``. A directory that does not exist lists as empty (the remote ran
     and found nothing); only a failure of the listing itself is ``None``.
     """
+    from pipeline.run_report import well_of_csv
     from services.remote_run_state import _canonical_well_from_path
 
+    pattern = f"{remote_dir}/*.csv {remote_dir}/*.csv.gz" if no_archive else f"{remote_dir}/*_out.zip"
     try:
-        listing = ssh_script(glob_script(f"{remote_dir}/*_out.zip"), check=False)
+        listing = ssh_script(glob_script(pattern), check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         if on_failure is not None:
             on_failure(describe_failure(None, exc=exc))
@@ -117,6 +122,10 @@ def list_completed_wells(ssh_script, remote_dir: str, *,
         return None
     wells: set[str] = set()
     for line in str(listing.stdout or "").splitlines():
+        if no_archive:
+            if label := well_of_csv(line.strip()):
+                wells.add(label)
+            continue
         stem = Path(line.strip()).name.removesuffix(".zip")
         if stem.endswith("_out"):
             label = _canonical_well_from_path(stem[:-len("_out")])

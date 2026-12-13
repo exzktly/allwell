@@ -50,7 +50,8 @@ def preflight_cache_hit(runner, zipped, pipeline_argv: list[str], remote_output:
     if expected <= 0:
         return False
     log(f"[remote] pre-flight: checking {runner.host.ssh_alias}:{remote_output} for prior outputs\n")
-    listing = _finished.list_remote_outputs(runner._cache, remote_output)
+    listing = _finished.list_remote_outputs(runner._cache, remote_output,
+                                             no_archive=_finished.argv_writes_no_archive(pipeline_argv))
     if listing is None:
         log("[remote] pre-flight: could not list the remote output dir — launching the pipeline, which decides "
             "for itself which wells are finished\n")
@@ -107,7 +108,8 @@ def reattach_output_dir(runner, fresh: str, local_output_dir: Path, pipeline_arg
     # discarded is a wait the user pays for twice — once here, once when the pipeline runs anyway.
     has_outputs = False
     if not forced:
-        listing = _finished.list_remote_outputs(runner._cache, candidate)
+        listing = _finished.list_remote_outputs(runner._cache, candidate,
+                                                 no_archive=_finished.argv_writes_no_archive(pipeline_argv))
         has_outputs = listing is not None and bool(listing.with_output)
     chosen, reason = _choose_remote_output_dir(fresh, candidate, forced=forced, remote_has_outputs=has_outputs)
     if reason:
@@ -252,7 +254,7 @@ def _all_brought_home(runner, out: str, *, log: Callable[[str], None]) -> bool:
     """Whether every well an earlier attempt's output directory *out* holds output for is here, as a CSV."""
     if not out:
         return True
-    listing = _finished.list_remote_outputs(runner._cache, out)
+    listing = _finished.list_remote_outputs(runner._cache, out, no_archive=runner._run.no_archive)
     local = Path(runner._run.local_output_dir)
     missing = None if listing is None else sorted(
         w for w in listing.with_output if not any(local.glob(f"*_{w}.csv*")))

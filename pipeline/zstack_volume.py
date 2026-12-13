@@ -64,6 +64,11 @@ IMAGES_NOT_WRITTEN = "Whole-volume images are not written yet."
 #: The well's log line where an archive's would be, for a run that writes none.
 NO_ARCHIVE_WRITTEN = "Well %s: no image archive written (%s)"
 
+#: What a remote fetch says of a well whose run writes no archive, where it would say ``<n> MB zip``: the plate's per-well
+#: dial pairs the zip half with the CSV half (``services.pipeline_runner._RE_FETCH_NO_ARCHIVE``), and a well with no
+#: archive has nothing to put in the first.
+NO_ARCHIVE_FETCHED = "[remote] ↓ {well}: no image archive to fetch (%s)" % IMAGES_NOT_WRITTEN
+
 NO_Z_STEP = "no Z step"
 NO_PIXEL_SIZE = "no pixel size"
 
@@ -97,6 +102,19 @@ class VolumePlan:
     fallbacks: tuple[dict, ...] = ()
     #: What the run writes of images: ``"none"`` until the masks are (``pipeline.zstack_record.OUTPUTS_NONE``).
     outputs: str = OUTPUTS_NONE
+
+
+def is_volume_run(args) -> bool:
+    """Whether *args* (the parsed command line) asks for a whole-volume run: the one test of it, here and on the remote
+    side, where only the arguments exist yet and the run's plan does not."""
+    return getattr(args, "z_handling", None) == "volume"
+
+
+def args_write_no_archive(args) -> bool:
+    """:func:`writes_no_archive` for a caller that has the run's arguments and not its plan: a volume run's plan carries
+    :class:`VolumePlan`'s own default for what is written, so the two answer alike
+    (``tests/test_remote_volume_runs.py::test_the_argv_answer_is_the_plans``)."""
+    return is_volume_run(args) and VolumePlan.outputs == OUTPUTS_NONE
 
 
 def writes_no_archive(shared_kwargs: dict) -> bool:
@@ -265,7 +283,7 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     depth comes from the record's held depth, else from a probe of the first well. Logs the entered Z step against the
     record, each fallback, and that no images are written.
     """
-    if getattr(args, "z_handling", None) != "volume":
+    if not is_volume_run(args):
         return None
     from pipeline.input_layout import find_well_zips
     from pipeline.zstack_record import plate_depth, read_input_record

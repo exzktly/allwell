@@ -113,3 +113,6 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [01:26 UTC 12-13] H12 r2 ac6a157b0 -> Opus review ad6204696ad1dea7e. H9e r2 resumed a5157bce536f8cc5f. Sonnet: H13 a3e413e6, R20 afa7e790, H9f r3 afc2e576, H9e r2.
 [01:28 UTC 12-13] H13+R19+R21 built (zstack/h13 6ebb7cb14) -> Opus review aa04633a77ea64020 (must drop R14 xfail/KNOWN for R19,R21; tracker H13 row filename -> tests/test_tracking_zstack.py, R10 text too). T2 done 93e12b77b. T3 Sonnet acde7756f4c03e830. Opus: H12 r2, H13 review. Sonnet: R20, H9f r3, H9e r2, T3.
 [01:31 UTC 12-13] R20 built zstack/r20 839be23d3 -> Opus review a3131e5d47de341fe. E3 Sonnet a188fd2f43dffbd5c. Opus(3): H12 r2, H13 trio, R20. Sonnet(4): H9f r3, H9e r2, T3, E3. WIP loop beq3l1q17 ends ~01:35Z: restart.
+[01:35 UTC 12-13] H9e r2 done zstack/h9e 8d0b84f33 -> QUEUED Opus re-review (cap). Sonnet slot free but held: E5 waits for H13+R20 merges (same every-page files); T5 waits T3; G3 waits G1 (stage 2); D1/D2 last.
+[01:36] H12 r2 review ACCEPT WITH SMALL FIXES -> h12_fix3.md to Sonnet a33efcb2a34cb91f8; I verify. H9e r2 -> Opus re-review.
+[01:37] H13 trio review: H13/R19 small fixes, R21 REJECT -> h13_fix.md QUEUED for Sonnet a3e413e6e613d0d24 (Sonnet at cap 4: H9f r3, T3, E3, H12 r3). Opus: R20, H9e r2.

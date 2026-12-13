@@ -167,6 +167,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
 | `agent-ad3c472d5a3df1564` | Review H11 (deepest probe) |
 | `agent-ad4c880b7ab958414` | Implement H9d |
+| `agent-ad6204696ad1dea7e` | Review H12 round 2 |
 | `agent-ad68ff23e9bca5773` | Review E0 (LZW TIFF decode) |
 | `agent-ad6ebcf40054bbbef` | Implement R11 |
 | `agent-ad71dfe83f7fa702b` | Implement I13a (Validate Z) |

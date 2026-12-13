@@ -10349,6 +10349,11 @@ Turns a single packed OME-TIFF (one file holding every well, channel, Z-plane an
 timepoint of a plate scan) into an ordinary dataset folder of per-well images —
 the layout Analyze processes. Do this first, then open the result in Analyze.
 
+A multi-file OME-TIFF set (such as `tubhiswt_C0_TP0.ome.tif` to `tubhiswt_C1_TP42.ome.tif`, whose files
+point at each other) is converted by picking **one** of its files, with every file beside it: All-Well reads the whole set
+through that one file as a single packed image. Such an image's time axis is a frame sequence, so set **FOVs per well**
+and **Frame order** (step 3) or its timepoints become fields.
+
 1. **OME-TIFF source** — pick the `.ome.tif` file. All-Well reads its metadata
    immediately and suggests a **Destination folder** (`<name>_dataset` beside the
    file); change it if you like. The converted wells go into an `in/` folder

@@ -53,6 +53,11 @@ def require(name: str) -> Path:
         pytest.fail(f"{name} is corrupt: {exc}")
 
 
+def scratch_dir(prefix: str) -> Path:
+    """A fresh directory under this worker's ``ALLWELL_SCRATCH_DIR`` (never a numbered pytest temporary directory, CLAUDE.md section 2)."""
+    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=os.environ.get("ALLWELL_SCRATCH_DIR") or None))
+
+
 def extract(zip_path: Path, members: list[str], dest: Path | None = None) -> list[Path]:
     """Extract only the named *members* of *zip_path* (never the whole archive) and return their paths, in order.
 
@@ -61,8 +66,7 @@ def extract(zip_path: Path, members: list[str], dest: Path | None = None) -> lis
     in the session a directory listing (CLAUDE.md §2, rule 4). A name the archive lacks raises ``KeyError``.
     """
     if dest is None:
-        root = os.environ.get("ALLWELL_SCRATCH_DIR") or None
-        dest = Path(tempfile.mkdtemp(prefix="public-data-", dir=root))
+        dest = scratch_dir("public-data")
     with zipfile.ZipFile(zip_path) as archive:
         for member in members:
             archive.getinfo(member)   # KeyError before anything is written

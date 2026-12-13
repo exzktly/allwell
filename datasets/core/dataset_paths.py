@@ -689,7 +689,7 @@ def dataset_depth(ds: DatasetPaths, *, read_images: bool = True) -> tuple[int | 
 
     Depth is what the dataset *holds*: the kept planes' count for a dataset a Subset cut, otherwise the acquired
     depth its acquisition record states (``dataset_z``). A dataset with no record, or whose timepoints state
-    different depths, is read from the first image's header when *read_images* (one header, no pixel decoded);
+    different depths, is read from the headers of one image per channel of the first well when *read_images* (no pixel decoded);
     ``(None, False)`` when that is declined or finds nothing. ``None`` is unknown, never a depth of its own.
     """
     with swallow(f"read {ds.root}'s acquisition record for its depth"):

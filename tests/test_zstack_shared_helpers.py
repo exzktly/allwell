@@ -1366,17 +1366,62 @@ def test_a_folder_is_probed_by_its_first_well_only(tmp_path):
     assert probe_first_member(folder) == FirstMember("Exp1_BF_A01_F001_0h.tif", 1, False)
 
 
-def test_the_probe_of_a_large_folder_reads_a_bounded_sample_of_its_names():
-    import time
-
+def test_the_probe_of_a_large_folder_reads_a_bounded_sample_of_its_names(monkeypatch):
+    """The schema is inferred from a bounded sample (a stride plus tile partners), not from every name; what the probe
+    answers is the first well's first image of each channel."""
+    import util.schema_infer as schema_infer
     from pipeline.zstack_record import _first_image_of_each_channel
 
+    received: list[int] = []
+    real = schema_infer.infer_schema
+    monkeypatch.setattr(schema_infer, "infer_schema", lambda stems, **kw: received.append(len(list(stems))) or real(stems, **kw))
     wells = [f"{r}{c:02d}" for r in "ABCDEFGH" for c in range(1, 13)]
     names = [f"Exp1_{ch}_{w}_f{f:02d}_t{t:02d}.tif" for w in wells for ch in ("BF", "DAPI", "GFP", "RFP")
              for f in range(1, 26) for t in range(1, 6)]
-    started = time.perf_counter()
     assert _first_image_of_each_channel(names) == [f"Exp1_{ch}_A01_f01_t01.tif" for ch in ("BF", "DAPI", "GFP", "RFP")]
-    assert time.perf_counter() - started < 1.0
+    assert len(names) == 48_000
+    assert received and max(received) <= schema_infer._SAMPLE_LIMIT + schema_infer._PARTNER_PICKS * 8
+
+
+def _channel_last_names() -> list[tuple[str, int]]:
+    """1,600 members of one well, the channel varying fastest (``A01_f001_t01_BF.tif``): BF one page, the others five."""
+    return [(f"A01_f{f:03d}_t{t:02d}_{c}.tif", 1 if c == "BF" else 5)
+            for f in range(1, 101) for t in range(1, 5) for c in ("BF", "DAPI", "GFP", "RFP")]
+
+
+@pytest.mark.parametrize("where", ["a zip", "a folder"])
+def test_a_plate_whose_channel_token_varies_fastest_still_reads_its_stack(tmp_path, where):
+    """A stride over such names lands on one channel (BF, flat) and finds no channel slot; the tile partners in the sample
+    supply the other channels, so the first image of each is probed and the deepest wins."""
+    from pipeline.zstack_record import probe_first_member
+
+    one, five = _paged_tif(1), _paged_tif(5)
+    members = _channel_last_names()
+    if where == "a zip":
+        source = tmp_path / "A01.zip"
+        with zipfile.ZipFile(source, "w") as zf:
+            for name, pages in members:
+                zf.writestr(name, one if pages == 1 else five)
+    else:
+        source = tmp_path / "in"
+        source.mkdir()
+        for name, pages in members:
+            (source / name).write_bytes(one if pages == 1 else five)
+    probed = probe_first_member(source)
+    assert (probed.name, probed.depth, probed.unreadable) == ("A01_f001_t01_DAPI.tif", 5, False)
+
+
+def test_every_schema_sample_of_a_long_listing_goes_through_one_sampler():
+    """The folder scans, Analyze's run-time detection and the Z probe draw their schema sample from
+    ``util.schema_infer.sample_names``; none strides on its own."""
+    import util.schema_infer as schema_infer
+    from services import run_detect
+
+    names = [name[:-4] for name, _ in _channel_last_names()]
+    sample = schema_infer.sample_names(names)
+    guess = schema_infer.infer_schema(sample)
+    assert guess is not None and guess.fields == ["well", "fov", "timepoint", "channel"]
+    assert "_spread" not in vars(run_detect) and "with_tile_partners" not in vars(run_detect)
 
 
 def test_a_plate_whose_channels_are_all_one_page_reads_as_flat(tmp_path):

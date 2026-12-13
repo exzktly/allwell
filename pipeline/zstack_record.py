@@ -270,19 +270,19 @@ def _first_image_of_each_channel(names) -> list[str]:
     """The first image by sorted name of each channel among the first well's *names* (the members a run reads), in that order.
 
     A name's channel and well are read from the filename schema inferred from a bounded sample of the names
-    (:func:`util.schema_infer.infer_schema` over at most ``_SAMPLE_LIMIT`` stems spread across them, so a folder of
+    (:func:`util.schema_infer.infer_schema` over the stems :func:`util.schema_infer.sample_names` draws, a stride plus tile partners, so a folder of
     thousands of loose images costs what an archive's few do). The first well is the well of the first name by sorted
     name; only its names are grouped, so a folder of a whole plate is probed as its first well is. Names the schema cannot
     place, or no schema with a channel position, leave the one first image of them all, so a plate whose names say
     nothing about channels is probed as one."""
     from util.image_exts import is_run_input_member
     from util.schema import channel_slot
-    from util.schema_infer import _SAMPLE_LIMIT, _spread, infer_schema
+    from util.schema_infer import infer_schema, sample_names
 
     images = sorted(n for n in set(names) if is_run_input_member(n))
     if not images:
         return []
-    schema = infer_schema([Path(n).stem for n in _spread(images, _SAMPLE_LIMIT)])
+    schema = infer_schema(sample_names([Path(n).stem for n in images]))
     slot = channel_slot(schema.fields) if schema is not None else None
     if slot is None:
         return images[:1]
@@ -532,8 +532,8 @@ def recorded_depth(info: dict) -> int | None:
     """The largest ``z_planes`` any field record of the sidecar's ``field_quality`` block holds, or ``None``.
 
     Each field record states the depth of the member it measured (``GroupLoader.planes_record``), so this is the
-    plate's deepest stack; a plate whose first image is 2-D and whose other fields are stacks reads its true depth
-    here and not from the first image. A run with no handling states no ``z_planes`` (it measured page 0), so the
+    plate's deepest stack; a plate whose probed channels are 2-D and whose other fields are stacks reads its true depth
+    here and not from the probe of the first well's channels. A run with no handling states no ``z_planes`` (it measured page 0), so the
     run report's ``page0_pages`` of each well it found stacks in is read as well.
     """
     depths = [f.get("z_planes") for rec in ((info.get("field_quality") or {}).get("wells") or {}).values()

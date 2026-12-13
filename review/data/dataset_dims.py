@@ -249,7 +249,7 @@ def plane_options(ctx) -> list[tuple[str, int]]:
     """The planes of the dataset's stacks as ``(label, plane index)``, the label being the plane *number*.
 
     The depth is the run's recorded ``z.planes_total`` when ``pipeline_info`` has a ``z`` block, else the page
-    count of the first image the dataset holds (no pixels decoded). ``[]`` for a dataset of 2-D images, which is
+    count of the deepest channel's image in the dataset's first well (:func:`_first_image_depth`; no pixels decoded). ``[]`` for a dataset of 2-D images, which is
     what hides every Z control on one.
 
     The numbers are the acquisition's own: from 1 for a file holding the whole stack, and the source's numbers

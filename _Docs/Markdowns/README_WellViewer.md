@@ -1361,12 +1361,24 @@ cell has no region. `qc_edge_focus` is measured on each cell's **centre plane** 
 dimensions, because the axial blur is several times the lateral one and a width measured across Z would not compare
 between wells.
 
+**smFISH counts in a whole-volume dataset.** *Apply global threshold* on the smFISH page counts each 3-D cell over all of its planes
+and writes two columns beside each other, because a spot seen on several planes can be counted two ways. `<channel>_smfish_count`
+is the number of **voxels** above the threshold inside the cell, so a spot that shows on three planes adds three. The Property
+list shows it as *smFISH Count (voxels)*. `<channel>_smfish_spots3d`, listed as *smFISH Spots (3-D)*, groups the above-threshold
+voxels of a cell into connected spots (voxels that touch by a face, an edge or a corner are one spot) and counts each spot once;
+a spot that crosses from one cell into the next is cut at the boundary and counts in each cell. Neither number compares with a 2-D
+run's count, which is of pixels on one image, and a plot of either says so in its *Measured on* line. A cell whose image and
+label stacks differ in size is left blank in both columns and counted in the run's closing message. The smFISH page itself
+still draws one plane, and says so in the title: it shows the spots above the threshold on that plane, and beside them the
+frame's two whole-cell totals as the columns will hold them.
+
 **What a whole-volume run writes as images.** The same `<well>_out.zip` as any run. Its `_labels` image and its
 corrected (`_tophat`) images are **stacks**: one page per plane the run measured, each file recording which plane of the
 input each page is (so a run over a range of planes, or every second plane, says so) and the spacing between its planes in
 µm. The `_overlay` is still one picture: the maximum projection of the nuclear stack with every cell's footprint outlined in
 red, so two cells stacked in Z both keep their outline even where their footprints overlap. A whole-volume run writes none of
-the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-of-run default for *Fraction on* is not
+the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). A whole-volume run with smFISH channels also writes each
+channel's filtered stack as `_smfish` (one page per plane, the filter chosen by `--smfish_filter_z`), which the smFISH page counts on. The end-of-run default for *Fraction on* is not
 estimated for a whole-volume run, and the log says so, because that estimate reads one plane of each image; Cell Gating's
 *Auto-threshold* button says the same on such a dataset and estimates nothing.
 

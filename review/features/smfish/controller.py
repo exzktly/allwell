@@ -39,6 +39,19 @@ def read_image_arrays(sm_ref: SmfishImgRef, mk_ref: SmfishImgRef) -> tuple | Non
     return log_img, labels, sorted_vals
 
 
+def read_volume_arrays(sm_ref: SmfishImgRef, mk_ref: SmfishImgRef) -> tuple | None:
+    """The whole stacks ``(smfish, labels)`` of a whole-volume frame, read through ``pipeline.zstack.read_stack`` (the count of
+    a 3-D cell is over every plane), or ``None`` when either fails to load or their shapes differ."""
+    sm_raw = read_member_bytes(zip_path=sm_ref.zip_path, member=sm_ref.zip_member, logger=logger)
+    mk_raw = read_member_bytes(zip_path=mk_ref.zip_path, member=mk_ref.zip_member, logger=logger)
+    if sm_raw is None or mk_raw is None:
+        return None
+    from pipeline.zstack import read_stack
+
+    image, labels = read_stack(sm_raw).astype(np.float32), read_stack(mk_raw)
+    return (image, labels) if image.shape == labels.shape else None
+
+
 def read_labels(mk_ref: SmfishImgRef) -> np.ndarray | None:
     """The mask member of a frame (plane 0, as :func:`read_image_arrays` reads it), or ``None`` when it fails to load."""
     raw = read_member_bytes(zip_path=mk_ref.zip_path, member=mk_ref.zip_member, logger=logger)

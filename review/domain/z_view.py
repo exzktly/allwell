@@ -30,6 +30,12 @@ from pipeline.field_quality_record import FOCUS_PLANE_KEY, recorded_focus_plane 
 #: The field-record key holding the plane a phase channel took under a reduction.
 PHASE_PLANE_KEY = "phase_plane_index"
 
+def is_volume_block(z_block) -> bool:
+    """Whether a ``pipeline_info.json`` ``z`` block says the run measured whole volumes (``handling == "volume"``): the one
+    reading of that fact for the places that count or label a volume run's cells. ``None`` and a malformed block are not."""
+    return isinstance(z_block, dict) and z_block.get("handling") == "volume"
+
+
 NO_FOCUS_RECORD = "No best-focus plane is recorded for this field."
 #: The tail of the chip on a well kept from an earlier version, which measured it at page 0 of its stack.
 OLD_WELL_TAIL = "measured by an earlier version"

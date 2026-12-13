@@ -22,12 +22,14 @@ import math  # noqa: F401 — keeps parity with the original method bodies
 import pandas as pd
 
 from core import debug_flags as _debug_flags
+from review.data.dataset_dims import dataset_is_volume
 from review.data.data_loading import (
     detect_fluor_channels,
     detect_nuclear_channel_token,
     detect_review_image_channels,
     detect_shape_features,
     detect_smfish_channels,
+    detect_smfish_spots3d_channels,
     merge_fluor_channels,
     normalize_channel_tokens,
 )
@@ -36,7 +38,7 @@ from review.domain.gating_state import fluor_gate_for, fluor_gate_in_force, reso
 from review.domain.heatmap_metrics import (
     METRIC_MEAN_ALL, METRICS_NEEDING_CUTOFF,
 )
-from review.domain.metric_registry import channel_supports_smfish
+from review.domain.metric_registry import COLUMN_METRIC_CHANNELS, channel_supports_metric
 from review.domain.ratio_models import (
     RatioMetric, is_ratio_key, ratio_name_from_key)
 from pipeline.shape_features import is_shape_column
@@ -120,6 +122,7 @@ def _recalculate_threshold(ctx) -> None:
     sample_df = _sample_frame(ctx)
     detected = detect_fluor_channels(sample_df)
     detected_smfish = detect_smfish_channels(sample_df)
+    detected_spots3d = detect_smfish_spots3d_channels(sample_df)
     pipeline_fluor_raw = [
         str(tok).strip().lower()
         for tok in (
@@ -163,6 +166,7 @@ def _recalculate_threshold(ctx) -> None:
     # before smFISH Count could be picked.
     channel_state = ctx.state.channel
     channel_state.smfish_channels = set(normalize_channel_tokens(detected_smfish))
+    channel_state.smfish_spots3d_channels = set(normalize_channel_tokens(detected_spots3d))
     update_channel_selector(ctx)
 
     # Let ChannelState re-assert its invariants: drop a stale smfish_count
@@ -761,13 +765,16 @@ def populate_metric_combo(
             idx = cb.findText(fallback)
             if idx >= 0:
                 cb.setCurrentIndex(idx)
-        sm_idx = cb.findText("smFISH Count")
         # Case-insensitive by way of the shared helper: the scatter and stats
         # combos pass the displayed label ("GFP") where this one passes the
         # normalised token ("gfp"), and a raw ``in`` test against the
         # normalised set greyed smFISH Count out for good on the upper-case
-        # side.
-        if sm_idx >= 0 and not channel_supports_smfish(smfish_channel or "", channel.smfish_channels):
+        # side. Each metric that exists only where its column does (the two
+        # smFISH counts) is greyed for a channel without that column.
+        for key in COLUMN_METRIC_CHANNELS:
+            idx = cb.findText(METRIC_KEY_TO_LABEL[key])
+            if idx < 0 or channel_supports_metric(key, smfish_channel or "", channel):
+                continue
             # Greyed through the combo's own item data (the flags a
             # QStandardItemModel keeps at ``Qt.UserRole - 1``), never through a
             # ``model.item()`` wrapper: a QStandardItem is no QObject, so the
@@ -780,7 +787,7 @@ def populate_metric_combo(
             # so only the disabled case writes anything. Qt is imported here, not
             # at module scope, for the reason ``update_channel_selector`` gives.
             from PySide6.QtCore import Qt
-            cb.setItemData(sm_idx, int(Qt.ItemFlag.ItemIsSelectable.value), Qt.UserRole - 1)
+            cb.setItemData(idx, int(Qt.ItemFlag.ItemIsSelectable.value), Qt.UserRole - 1)
     finally:
         cb.blockSignals(blocked)
 
@@ -790,7 +797,7 @@ def populate_metric_combo(
 HEADER_PREFIX = "header:"
 NO_CHANNEL = "—"
 SHAPE_HEADER = "Shape Features"
-NO_SMFISH_TIP = "This channel has no smFISH count column."
+NO_SMFISH_TIP = "This channel has no column for this smFISH count."
 NO_PROPERTY_CHOICE = "A calculated value has one property, so there is nothing to choose."
 
 
@@ -828,16 +835,22 @@ def metric_options(ctx, *, channel_entry: str, smfish_channel: str | None = None
     ``Calculated Val`` entry; a real channel gets every metric (and, with *include_fraction*, the fraction and the
     count of cells above the ON cutoff), with ``smFISH Count`` greyed — and saying why — for a channel that carries no
     count column."""
-    from review.data.metric_labels import CALCULATED_VAL_LABEL, EVENTS_LABEL, FRACTION_LABEL, METRIC_ORDER
+    from review.data.metric_labels import (
+        CALCULATED_VAL_LABEL, EVENTS_LABEL, FRACTION_LABEL, METRIC_LABEL_TO_KEY, METRIC_ORDER, metric_display_label)
 
     channel = ctx.state.channel
     mapped = channel.label_to_channel_key.get(channel_entry)
     if mapped and (is_ratio_key(mapped) or is_shape_column(mapped)):
         return [Option(CALCULATED_VAL_LABEL, CALCULATED_VAL_LABEL)]
-    supports = channel_supports_smfish(smfish_channel or "", channel.smfish_channels)
     labels = list(METRIC_ORDER) + ([FRACTION_LABEL, EVENTS_LABEL] if include_fraction else [])
-    return [Option(label, label, enabled=(supports or label != "smFISH Count"),
-                   tip=("" if (supports or label != "smFISH Count") else NO_SMFISH_TIP)) for label in labels]
+    volume = dataset_is_volume(ctx)
+    out = []
+    for label in labels:
+        key = METRIC_LABEL_TO_KEY.get(label, "")
+        supported = channel_supports_metric(key, smfish_channel or "", channel)
+        out.append(Option(label, metric_display_label(key, volume=volume) or label, enabled=supported,
+                          tip="" if supported else NO_SMFISH_TIP))
+    return out
 
 
 def metric_disabled_reason(ctx, *, channel_entry: str) -> str | None:
@@ -1004,7 +1017,7 @@ def set_band_metric(ctx, metric_label: str) -> None:
     metric = METRIC_LABEL_TO_KEY.get(str(metric_label or ""), "mean_intensity")
     # smFISH count only makes sense on smfish channels; gracefully fall back to mean intensity so the user sees a redraw
     # instead of an empty plot.
-    if metric == "smfish_count" and ctx.state.channel.active_channel not in ctx.state.channel.smfish_channels:
+    if not channel_supports_metric(metric, ctx.state.channel.active_channel, ctx.state.channel):
         metric = "mean_intensity"
     set_active_metric(ctx, metric)
 
@@ -1044,12 +1057,12 @@ def col_for_scatter_axis(ctx, channel_entry: str, metric_key: str) -> str:
     # they carry no metric suffix, like ratios.
     if mapped_key and is_shape_column(mapped_key):
         return mapped_key
-    if metric_key in (*SYNTHETIC_METRIC_KEYS, "smfish_count"):
+    if metric_key in (*SYNTHETIC_METRIC_KEYS, *COLUMN_METRIC_CHANNELS):
         # Fraction-on and events-above use MFI as the underlying value
-        # column (the ON cutoff is defined on it); smFISH
-        # uses the dedicated count column. (.lower(): CSV cols are lower-case.)
-        if metric_key == "smfish_count":
-            return f"{channel_entry.lower()}_smfish_count"
+        # column (the ON cutoff is defined on it); each smFISH count
+        # uses its dedicated column. (.lower(): CSV cols are lower-case.)
+        if metric_key in COLUMN_METRIC_CHANNELS:
+            return f"{channel_entry.lower()}_{metric_key}"
         return f"{channel_entry.lower()}_mean_intensity"
     return f"{channel_entry.lower()}_{metric_key}"
 

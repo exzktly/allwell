@@ -37,6 +37,29 @@ INTENSITY_SUFFIXES = tuple(f"_{k}" for k in INTENSITY_METRIC_KEYS)
 
 SMFISH_SUFFIX = "_smfish_count"
 
+#: The column a whole-volume run's smFISH counting writes beside ``_smfish_count``: connected spots, each counted once.
+SMFISH_SPOTS3D_SUFFIX = "_smfish_spots3d"
+
+#: What each smFISH count is, in a whole-volume dataset, for a Details line and the saved-plot note (row V9). Neither is
+#: presented as comparable with a 2-D run's pixel count.
+SMFISH_COUNT_VOLUME_NOTE = ("Counted in 3-D cells: voxels above the threshold, "
+                            "not comparable with a 2-D run's pixel count.")
+SMFISH_SPOTS3D_NOTE = "Connected spots in each 3-D cell, each counted once."
+_VOLUME_METRIC_NOTES = {"smfish_count": SMFISH_COUNT_VOLUME_NOTE, "smfish_spots3d": SMFISH_SPOTS3D_NOTE}
+
+
+def metric_display_label(metric_key: str, *, volume: bool = False) -> str:
+    """The words a Property list shows for *metric_key*; ``""`` for a key that is not a metric. In a whole-volume dataset
+    ``smFISH Count`` reads ``smFISH Count (voxels)``, since its cells are 3-D and it counts voxels there. The metric's own
+    label (:data:`METRIC_KEY_TO_LABEL`, what saved selections and :data:`METRIC_LABEL_TO_KEY` hold) is never changed."""
+    label = METRIC_KEY_TO_LABEL.get(metric_key, "")
+    return f"{label} (voxels)" if volume and metric_key == "smfish_count" else label
+
+
+def volume_metric_note(metric_key: str, *, volume: bool) -> str:
+    """The sentence that says what *metric_key* counts in a whole-volume dataset, ``""`` for any other metric or dataset."""
+    return _VOLUME_METRIC_NOTES.get(metric_key, "") if volume else ""
+
 # Display label used in Property combos when a ratio channel is the
 # active selection. Ratios have a single computed value per cell
 # (``ratio:<name>``), so none of the intensity flavours apply — the
@@ -97,6 +120,9 @@ def split_metric_col(col: str) -> tuple[str, str, str] | None:
     if col.endswith(SMFISH_SUFFIX):
         ch = col[: -len(SMFISH_SUFFIX)]
         return ch, "smfish_count", f"{ch.upper()} (spots)"
+    if col.endswith(SMFISH_SPOTS3D_SUFFIX):
+        ch = col[: -len(SMFISH_SPOTS3D_SUFFIX)]
+        return ch, "smfish_spots3d", f"{ch.upper()} (3-D spots)"
     for suf, key in zip(INTENSITY_SUFFIXES, INTENSITY_METRIC_KEYS, strict=True):
         if col.endswith(suf):
             ch = col[: -len(suf)]
@@ -220,4 +246,6 @@ def column_label(col: str) -> str:
     _ch, metric_key, label = parts
     if metric_key == "smfish_count":
         return f"{label.split(' ')[0]} smFISH Count"
+    if metric_key == "smfish_spots3d":
+        return f"{label.split(' ')[0]} smFISH Spots (3-D)"
     return label

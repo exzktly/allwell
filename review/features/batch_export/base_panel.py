@@ -809,7 +809,8 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         from review.data.metric_labels import (
             CALCULATED_VAL_LABEL, METRIC_ORDER, SYNTHETIC_METRIC_LABEL_TO_KEY,
         )
-        from review.domain.metric_registry import channel_supports_smfish
+        from review.data.metric_labels import METRIC_LABEL_TO_KEY
+        from review.domain.metric_registry import channel_supports_metric
         from review.domain.ratio_models import is_ratio_key as _is_ratio_key
 
         pick = self._picks[attr]
@@ -819,8 +820,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         items = list(METRIC_ORDER)
         if pick.include_fraction:
             items += list(SYNTHETIC_METRIC_LABEL_TO_KEY)
-        smfish = channel_supports_smfish(pick.channel, self._ctx.state.channel.smfish_channels)
-        return [(label, smfish or label != "smFISH Count") for label in items]
+        state = self._ctx.state.channel
+        return [(label, channel_supports_metric(METRIC_LABEL_TO_KEY.get(label, ""), pick.channel, state))
+                for label in items]
 
     def _reconcile_metric(self, attr: str) -> None:
         """Keep the pair's Property inside what its channel offers: the one it had if still listed, else the

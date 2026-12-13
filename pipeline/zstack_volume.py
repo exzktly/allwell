@@ -440,8 +440,8 @@ def correct_volume(correct: Callable, nir_stack, fluor_stacks, *, plan: VolumePl
     every plane (``flatfield_override``); an empty-well field is one per channel and timepoint already, read from blanks
     reduced by the mean of the measured planes (``pipeline.io.load_2d_reduced``).
 
-    A whole-volume run does not yet call it with smFISH tokens: it does not filter or count smFISH spots until row V9 adds
-    both (``process_volume_group`` passes none), so the capability below is exercised by its tests only.
+    A whole-volume run passes its smFISH tokens (``process_volume_group``), so the filter below runs for each smFISH channel and
+    its result is the fifth value returned.
 
     The smFISH filter is not run inside the per-plane call (``smfish_tokens=()``, or the channel would be filtered twice).
     It runs here on each smFISH channel's background-corrected stack, as *plan* chose: ``3d`` is one
@@ -532,11 +532,9 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
     The records carry the intensity, shape, volume, region, border and focus columns of ``quantify_volume``, which states
     each rule; *shape_features* and *measure_focus* are the 2-D run's own options.
 
-    A volume run does not yet run the smFISH filter: nothing reads its output until row V9 counts spots, so *smfish_tokens*
-    is accepted and not passed on (``smfish_tokens=()``), and no float32 LoG is computed per group to be discarded. For the
-    same reason no ``_smfish`` image is written (``smfish_set=set()``): the fifth result of an smFISH channel is its unfiltered
-    top-hat here, which that suffix would mislabel. :func:`correct_volume` keeps the capability; V9 passes the tokens through,
-    consumes the fifth result and writes the image.
+    An smFISH channel's filtered stack (``correct_volume``'s fifth result, filtered as *volume_plan* chose) is written as the
+    ``_smfish`` image, one page per measured plane like every other stack, because Review's spot counts read it (row V9:
+    ``review.data.smfish_frames.spot_counts`` and ``spot_counts_3d`` over the whole stack).
     """
     from pipeline import field_quality as _field_quality
     from pipeline.field_quality_record import FOCUS_COLUMN
@@ -553,7 +551,7 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
         fluor_tokens=fluor_tokens, tophat_nir=tophat_nir, tophat_radius_nir=tophat_radius_nir, tophat_fluor=tophat_fluor,
         tophat_radius_fluor=tophat_radius_fluor, fft_small_nir=fft_small_nir, fft_small_fluor=fft_small_fluor,
         flatfield_mode=flatfield_mode, flatfield_models=flatfield_models, background_method=background_method,
-        background_models=background_models, smfish_tokens=(), mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
+        background_models=background_models, smfish_tokens=smfish_tokens, mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
         schema=schema, sep=sep, phase_token=phase_token, plan=plan)
     seeds_outside = None
     if segmentation_method == SEEDED_ENGINE:
@@ -573,7 +571,7 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
         write_processed_images(
             save_tophat_images=save_tophat_images, nuclear_path=nuclear_path, fluor_paths=fluor_paths,
             fluor_tokens=fluor_tokens, output_dir=output_dir, nir_raw=nir_raw, nir_corr=nir_corr, fluor_tophat=fluor_tophat,
-            fluor_corr=fluor_corr, smfish_set=set(), segmentation_method=segmentation_method,
+            fluor_corr=fluor_corr, smfish_set=set(smfish_tokens or ()), segmentation_method=segmentation_method,
             nuclear_points=None, cytoplasm_tophat=None, cytoplasm_binary_mask=None, labels=labels,
             background_method=background_method, nuclear_token=nuclear_token, phase_token=phase_token,
             phase_output=phase_output, tophat_dtype=tophat_dtype, nuclear_ceiling=ceilings[0], fluor_ceilings=ceilings[1:],

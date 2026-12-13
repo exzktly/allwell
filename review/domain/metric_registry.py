@@ -55,6 +55,7 @@ METRICS: tuple[MetricDef, ...] = (
     MetricDef("min_intensity",   "Min Intensity",   "intensity", False),
     MetricDef("std_intensity",   "Std Intensity",   "intensity", False),
     MetricDef("smfish_count",    "smFISH Count",    "count",     True),
+    MetricDef("smfish_spots3d",  "smFISH Spots (3-D)", "count",  True),
 )
 
 METRIC_BY_KEY: dict[str, MetricDef] = {m.key: m for m in METRICS}
@@ -208,6 +209,25 @@ def cutoff_kind_for_column(col: str) -> str:
     if is_shape_column(col):
         return CUTOFF_NONE
     return CUTOFF_INTENSITY
+
+
+#: The metrics that exist only where a dataset's CSVs carry their column, each with the ``ChannelState`` attribute that
+#: lists the channels that do. Every other metric is offered for every channel. ``smfish_spots3d`` is written only for a
+#: whole-volume run (``review.features.smfish.worker``), so a 2-D dataset never offers it.
+COLUMN_METRIC_CHANNELS: dict[str, str] = {
+    "smfish_count": "smfish_channels",
+    "smfish_spots3d": "smfish_spots3d_channels",
+}
+
+
+def channel_supports_metric(metric_key: str, channel_entry: str, channel_state) -> bool:
+    """True when *metric_key* can be drawn for *channel_entry*: always for a metric that is not in
+    :data:`COLUMN_METRIC_CHANNELS`, else only when the dataset carries that metric's column for the channel (case-folded as
+    :func:`channel_supports_smfish` does). *channel_state* is ``ctx.state.channel``."""
+    attribute = COLUMN_METRIC_CHANNELS.get(metric_key)
+    if attribute is None:
+        return True
+    return channel_supports_smfish(channel_entry, getattr(channel_state, attribute, ()))
 
 
 def channel_supports_smfish(channel_entry: str, smfish_channels) -> bool:

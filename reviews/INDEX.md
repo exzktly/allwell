@@ -59,6 +59,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a39ba77d422c1f668` | Review T4 (max oracle) |
 | `agent-a39ef292c723238de` | Fix R14 round 2 + R22 |
 | `agent-a3aeeec9f9fff85c8` | Implement R4 (Z view label) |
+| `agent-a3c804af95abb5801` | Implement G4 (stack registration test) |
 | `agent-a3e413e6e613d0d24` | Implement H13 + R19 + R21 |
 | `agent-a3eaba380a05a9436` | Implement N9 (Nanowells Z bar) |
 | `agent-a3ee7af4d8811b4a7` | Review I11c (Subset Z page) |
@@ -153,6 +154,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa7a7f7ac87853d14` | Review I3a (resume keeps shortfall) |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |
+| `agent-aac5a3f124be546fd` | Review G3 (registered views per plane) |
 | `agent-aaec7108083a56980` | Review T3 (Z view guard) |
 | `agent-aaf08ad16082daec3` | Review S5 (capacity for stacks) |
 | `agent-ab07e4002b0196b86` | Review I3b (Subset gap notes) |

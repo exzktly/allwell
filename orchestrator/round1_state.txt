@@ -202,3 +202,7 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [09:49] P19 done 616ceb9e5 (+ remote manifest mirror z_words fix). H14 r2 ACCEPT small -> merged; stray skip fixed by me; merged-tree run bg472g0ja. Opus: E5. Sonnet: V3, G3, V12.
 [09:53] G3 r3 1890df4b9 done (I verify+merge after bg472g0ja finishes, to avoid a run straddling a merge). Opus: E5. Sonnet: V3, V12.
 [09:54] V3 r2 4593a44bc accepted on branch (stage 2). Tracker edit pending commit (after bg472g0ja).
+[09:57] H14 done. G3 merged 8e0709067, run blu4kyjlw. E5 r3 fixes by me pushed (merge after blu4kyjlw). Started stage-2 Sonnet: V4 a7c5d3926ba79917d, V8 a6fa5749c81bdcf78, V7 ae1e23b15e9e5fd48 (all on zstack/v3 4593a44bc). Sonnet: V12, V4, V8, V7. Opus: none.
+[10:03] V12 r2 f3134b0ed -> Opus re-review a278042b961e23478 (incl. unsealed-volume end-of-run retry check, 2-D oracle for csv_prefix). Opus: V12. Sonnet: V4, V8, V7.
+[10:05] G3 done (238 passed). E5 merged 0bdb756fe; run bwul6xza3.
+[10:05] D2 stage-1 pass -> Sonnet ada7be3addfad56a1 (zstack/d2). D1 waits for a Sonnet slot. Sonnet: V4, V8, V7, D2 (cap). Opus: V12.

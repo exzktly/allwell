@@ -111,11 +111,13 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a6c57294a14737359` | Implement K0 (tracking on stacks) |
 | `agent-a6da213b3053ca164` | Implement H9g |
 | `agent-a6e5e69779235d04c` | Review I13a (Validate Z) |
+| `agent-a6fa5749c81bdcf78` | Implement V8 (volume columns in pickers) |
 | `agent-a6fc1321d3c5d02cb` | Implement R23 (reference reads) |
 | `agent-a700f6d12bcb177aa` | Implement E1 (public data fetch) |
 | `agent-a75379ab35cf60e27` | Implement N2 (tile cache on stacks) |
 | `agent-a75a203307d7d8b3e` | Implement P18 (memory guard cache) |
 | `agent-a75aba0144486901f` | Review V12 (remote volume runs) |
+| `agent-a7c5d3926ba79917d` | Implement V4 (volume outputs as stacks) |
 | `agent-a7d9808b4212ca041` | Review V1c (3-D classical watershed) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
 | `agent-a8196492836361c94` | Implement P3 (run Z record) |
@@ -223,11 +225,13 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ad9062f7895c7e5d5` | Implement H7 (one decode door) |
 | `agent-ad98dbbf9867a5c64` | Implement V1b (plane linking) |
 | `agent-ad999a1041b93e7c9` | Implement R7 (cell crops read planes) |
+| `agent-ada7be3addfad56a1` | Implement D2 stage-1 (manual) |
 | `agent-adb6cb52ad569d9ce` | Review R11 (Nanowells reads Z) |
 | `agent-adcd2cfe58f071474` | Fix H9d round 2 |
 | `agent-add7a55be2dc2731e` | Review H9a (kept planes) |
 | `agent-adecf0d05e1610386` | Implement V2 (3-D corrections, smFISH filter) |
 | `agent-ae06e4142275041d8` | Review P8 (edge best focus) |
+| `agent-ae1e23b15e9e5fd48` | Implement V7 (Spatial in 3-D) |
 | `agent-ae35e1fd629be4ce1` | Review P3 (run Z record) |
 | `agent-ae6904b45247cfdf7` | Review R1 (Review decode door) |
 | `agent-ae7591be0e2c65a03` | Review P13+P17 (cut-dataset planes) |

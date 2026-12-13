@@ -64,6 +64,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a36ddb589c9f08bb0` | Fix V2 round 2 |
 | `agent-a39ba77d422c1f668` | Review T4 (max oracle) |
 | `agent-a39ef292c723238de` | Fix R14 round 2 + R22 |
+| `agent-a3ace8948cb5d6bbf` | Review V8 (volume size gate) |
 | `agent-a3aeeec9f9fff85c8` | Implement R4 (Z view label) |
 | `agent-a3c804af95abb5801` | Implement G4 (stack registration test) |
 | `agent-a3e0d8317665ea504` | Implement P19 (deterministic thresholds) |
@@ -124,6 +125,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a75379ab35cf60e27` | Implement N2 (tile cache on stacks) |
 | `agent-a75a203307d7d8b3e` | Implement P18 (memory guard cache) |
 | `agent-a75aba0144486901f` | Review V12 (remote volume runs) |
+| `agent-a796b6d0e47eee986` | Review V12b (remote volume runs) |
 | `agent-a7c5d3926ba79917d` | Implement V4 (volume outputs as stacks) |
 | `agent-a7d9808b4212ca041` | Review V1c (3-D classical watershed) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
@@ -245,6 +247,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-adecf0d05e1610386` | Implement V2 (3-D corrections, smFISH filter) |
 | `agent-ae06e4142275041d8` | Review P8 (edge best focus) |
 | `agent-ae1e23b15e9e5fd48` | Implement V7 (Spatial in 3-D) |
+| `agent-ae1fe022d24b2a580` | Fix D1 round 2 (ARCHITECTURE) |
 | `agent-ae35e1fd629be4ce1` | Review P3 (run Z record) |
 | `agent-ae6904b45247cfdf7` | Review R1 (Review decode door) |
 | `agent-ae7591be0e2c65a03` | Review P13+P17 (cut-dataset planes) |

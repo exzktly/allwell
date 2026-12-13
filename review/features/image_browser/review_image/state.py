@@ -116,6 +116,11 @@ class ReviewImageState:
     # field for the "flatfield" view, so the (possibly multi-image) estimate is
     # computed once per channel. Cleared on dataset load / rescan.
     flatfield_field_cache: dict = field(default_factory=dict)
+    #: The cache keys whose field is being built on a worker, and the bridges of those workers (a garbage-collected bridge never
+    #: delivers). The sentence the flat-field preview last put on the status line, so only that sentence is cleared.
+    flatfield_building: set = field(default_factory=set)
+    flatfield_bridges: list = field(default_factory=list)
+    flatfield_status: str = ""
     binary_mask: bool = False
     show_outline: bool = True
     #: Colour each excluded cell by the layer that removed it.

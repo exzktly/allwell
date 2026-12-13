@@ -71,9 +71,9 @@ def build_reference_fields(ctx, well: str, chan_lower: str, *,
     frames_by_blank: dict[bool, list] = {}
     for blank in purposes:
         frames_by_blank[blank] = frames = []
-        for (fov, tp), ref in sample:
+        for _key, ref in sample:
             try:
-                arr = reference_array(ctx, ref, well=well, chan_lower=chan_lower, fov=fov, tp=tp, blank=blank)
+                arr = reference_array(ctx, ref, chan_lower=chan_lower, blank=blank)
             except Exception:
                 arr = None
             if arr is not None:

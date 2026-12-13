@@ -47,6 +47,7 @@ from review.features.image_browser.review_image.collect import (  # noqa: F401
     _split_background_wells,
     any_review_rows,
     exclusion_phrase,
+    flatfield_field_async,
     flatfield_field_for,
     review_build_include_map,
     review_build_threshold_map,

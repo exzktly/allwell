@@ -101,12 +101,12 @@ def _flatfield_qc(ctx, key: str, default: str = "") -> str:
     return str(qc.get(key, default) or default).strip()
 
 
-def _load_arrays_from_refs(ctx, refs, *, limit: int, well: str, chan_lower: str, blank: bool, tp=None):
+def _load_arrays_from_refs(ctx, refs, *, limit: int, chan_lower: str, blank: bool, tp=None):
     """Decode up to *limit* arrays from a ``(fov,tp)->ImgRef`` map, each read as the run reads it.
 
     *blank* says the frames are an empty well's (a blank takes the middle plane under best focus) rather than the plate's
-    own, which the ``basic`` flat-field samples; *well* is the well the refs belong to. A stack is reduced as the run reduced
-    it (``frame_load.reference_array``), never read at page 0. A frame whose plane the run recorded none for is left out.
+    own, which the ``basic`` flat-field samples. A stack is reduced as the run reduced
+    it (``frame_load.reference_array``), never read at page 0.
 
     When *tp* is given, only frames whose timepoint normalizes to the same key
     are decoded (per-timepoint empty-well field); otherwise all frames pool."""
@@ -115,10 +115,10 @@ def _load_arrays_from_refs(ctx, refs, *, limit: int, well: str, chan_lower: str,
     want = normalize_tp(tp) if tp is not None else None
     out = []
     for k, ref in list((refs or {}).items()):
-        ref_fov, ref_tp = (k[0], k[1]) if isinstance(k, tuple) and len(k) > 1 else (k, k)
+        ref_tp = k[1] if isinstance(k, tuple) and len(k) > 1 else k
         if want is not None and normalize_tp(ref_tp) != want:
             continue
-        arr = reference_array(ctx, ref, well=well, chan_lower=chan_lower, fov=ref_fov, tp=ref_tp, blank=blank)
+        arr = reference_array(ctx, ref, chan_lower=chan_lower, blank=blank)
         if arr is not None:
             out.append(_np.asarray(arr, dtype=_np.float32))
         if len(out) >= limit:
@@ -161,15 +161,100 @@ def _preview_blank_wells(ctx, well: str | None) -> list[str]:
     return [blank] if blank else []
 
 
+def _flatfield_key(ctx, mode: str, chan: str, tp, well):
+    """The cache key of the field for this view, and the blanks it is built from.
+
+    ``basic`` is built from the well on screen's own frames, so the well is part of its key; the empty-well field is built from
+    the blanks (in the key), and is the same for every well they serve."""
+    from domain.image_identity import normalize_tp
+    tp_key = normalize_tp(tp) if (mode == "empty_well" and tp is not None) else ""
+    blanks = _preview_blank_wells(ctx, well) if mode == "empty_well" else []
+    return (chan, mode, tp_key, tuple(blanks), (well or "") if mode == "basic" else ""), blanks
+
+
+def _flatfield_jobs(ctx, mode: str, blanks, channel: str, well) -> list:
+    """What the estimate decodes: ``[(well, {(fov, tp): ImgRef}, blank)]``, gathered on the GUI thread (it reads state the
+    estimate, which may run on a worker, must not touch)."""
+    if mode == "basic":
+        return [(well or "", dict(ctx.state.preview.fluor or {}), False)]
+    jobs = []
+    for w in blanks:
+        fluor, _ov, _mk, _th = ctx.state.images.images_for_well(w, channel)
+        if fluor:
+            jobs.append((w, dict(fluor), True))
+    return jobs
+
+
+def _estimate_flatfield(ctx, mode: str, chan: str, tp, jobs, blanks) -> tuple:
+    """``(field, reason)``: the mean-1 field built from *jobs*, or ``None`` and why it could not be. Safe off the GUI thread."""
+    import pipeline.flatfield as _ffc
+    try:
+        if mode == "empty_well" and not blanks:
+            return None, "no blank well applies to this well"
+        if not jobs:
+            return None, "the blank well holds no frame of this channel"
+        arrs = []
+        if mode == "empty_well" and tp is not None:
+            # Prefer frames at the displayed timepoint; pool across wells.
+            for w, refs, blank in jobs:
+                arrs.extend(_load_arrays_from_refs(ctx, refs, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES, tp=tp,
+                                                   chan_lower=chan, blank=blank))
+        if not arrs:
+            for w, refs, blank in jobs:
+                arrs.extend(_load_arrays_from_refs(ctx, refs, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES,
+                                                   chan_lower=chan, blank=blank))
+        if not arrs:
+            return None, "none of the frames could be read"
+        field = _ffc.estimate_basic_flatfield(arrs)
+        return (field, "") if field is not None else (None, "the frames do not give a flat-field")
+    except Exception as exc:  # a failed preview field falls back to raw, and says so
+        _logger.exception("flat-field preview recompute failed (mode=%s)", mode)
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def _flatfield_say(ctx, text: str) -> None:
+    """Show *text* on the status line as the flat-field preview's; ``""`` clears the line only if it is still the preview's."""
+    ri = ctx.state.review_image
+    if text:
+        ctx.notify.set_status(text)
+        ri.flatfield_status = text
+    elif getattr(ri, "flatfield_status", ""):
+        ctx.notify.set_status("")
+        ri.flatfield_status = ""
+
+
+def _flatfield_apply(ctx, entry: tuple):
+    """The field of a cache entry ``(field, reason)``, with the status line made to say what that entry is: the reason when it
+    is a failure (the frame is then shown uncorrected, which must not read as a flat-field that changed nothing), nothing
+    otherwise -- so a later success, or a hit on a good entry, clears an earlier failure's message."""
+    field, reason = entry
+    _flatfield_say(ctx, f"Flat-field preview unavailable ({reason}); showing the frame uncorrected." if reason else "")
+    return field
+
+
+def _flatfield_setup(ctx, channel: str, fluor_arr, tp, well):
+    """``(immediate, key, mode, chan, blanks)``: *immediate* is ``(field,)`` for the modes needing no cache, else ``None``."""
+    import pipeline.flatfield as _ffc
+    mode = _flatfield_qc(ctx, "flatfield", "none").lower()
+    if mode in ("", "none"):
+        return (None,), None, mode, "", []
+    if mode == "gaussian":
+        # Self-referential (one image) — cheap, recomputed per frame.
+        return (_ffc.estimate_gaussian_flatfield(fluor_arr),), None, mode, "", []
+    chan = str(channel or "").lower()
+    key, blanks = _flatfield_key(ctx, mode, chan, tp, well)
+    return None, key, mode, chan, blanks
+
+
 def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
                         well: str | None = None) -> np.ndarray | None:
-    """Return the mean-1 flat-field field for the current view, or None (identity).
+    """Return the mean-1 flat-field field for the current view, or None (identity), building it **on the calling thread**.
 
     Recomputes the flat-field METHOD the pipeline used (read from
     ``pipeline_info['qc_options']['flatfield']``) so the Segmentation tab can
     show the flat-field stage in isolation, before any background subtraction.
-    Cached in ``ReviewImageState.flatfield_field_cache``, keyed as described
-    below.
+    Cached in ``ReviewImageState.flatfield_field_cache`` as ``(field, reason)``, keyed as described below. The Segmentation
+    page does not call this: it calls :func:`flatfield_field_async`, which builds the same field on a worker.
 
     Fidelity: exact for ``none`` / ``gaussian`` / ``empty_well`` (same estimator
     and inputs the pipeline used); ``basic`` is approximated from the *current
@@ -177,84 +262,65 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
     the field from the blank(s) the run would have used for this well — every
     named blank pooled, or the one blank a pairing map assigns it — taking the
     frames at the *displayed* timepoint (background drifts over time) and
-    falling back to the all-timepoint estimate when that timepoint is absent. The estimate is
-    capped at a few frames and cached so the UI thread isn't blocked on repeats.
+    falling back to the all-timepoint estimate when that timepoint is absent. The estimate is capped at a few frames and cached.
+    Every frame is read as the run reads it (``frame_load.reference_array``).
 
     *well* is the well on screen, and it matters when the run paired its blanks
     (``background_well_map``): the preview must then build the field from that
     well's **own** blank rather than from all of them pooled, or it shows a
     correction the run did not apply. The blank is part of the cache key for the
-    same reason — two wells of one plate can now legitimately have different
-    fields, and one entry keyed only by channel would serve the first well's
-    field to the second.
+    same reason, and so is the well for ``basic``.
+
+    A field that cannot be built is cached with its reason and is not rebuilt until the key changes; the status line says why
+    each time the entry is used, and is cleared the first time a good entry is.
     """
-    import pipeline.flatfield as _ffc
-
-    mode = _flatfield_qc(ctx, "flatfield", "none").lower()
-    if mode in ("", "none"):
-        return None
-    if mode == "gaussian":
-        # Self-referential (one image) — cheap, recomputed per frame.
-        return _ffc.estimate_gaussian_flatfield(fluor_arr)
-
-    chan = str(channel or "").lower()
-    from domain.image_identity import normalize_tp
-    tp_key = normalize_tp(tp) if (mode == "empty_well" and tp is not None) else ""
-    blanks = _preview_blank_wells(ctx, well) if mode == "empty_well" else []
+    immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well)
+    if immediate is not None:
+        return immediate[0]
     cache = ctx.state.review_image.flatfield_field_cache
-    # ``basic`` is built from the well on screen's own frames, so the well is part of its key; the empty-well field is built from
-    # the blanks (already in the key), and is the same for every well they serve.
-    key = (chan, mode, tp_key, tuple(blanks), (well or "") if mode == "basic" else "")
-    if key in cache:
-        return cache[key]
+    if key not in cache:
+        label = "basic" if mode == "basic" else "empty well"
+        _flatfield_say(ctx, f"Computing flat-field ({label}) for preview…")
+        jobs = _flatfield_jobs(ctx, mode, blanks, channel, well)
+        cache[key] = _estimate_flatfield(ctx, mode, chan, tp, jobs, blanks)
+    return _flatfield_apply(ctx, cache[key])
 
-    field = None
-    unavailable = ""
-    try:
-        if mode == "basic":
-            ctx.notify.set_status("Computing flat-field (basic) for preview…")
-            arrs = _load_arrays_from_refs(
-                ctx, ctx.state.preview.fluor, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES,
-                well=well or "", chan_lower=chan, blank=False)
-            field = _ffc.estimate_basic_flatfield(arrs) if arrs else None
-            unavailable = "" if arrs else "none of this well's frames could be read"
-        elif mode == "empty_well":
-            wells = blanks
-            if wells:
-                ctx.notify.set_status("Computing flat-field (empty well) for preview…")
-                refs_by_well = []
-                for w in wells:
-                    fluor, _ov, _mk, _th = ctx.state.images.images_for_well(
-                        w, channel)
-                    if fluor:
-                        refs_by_well.append((w, fluor))
-                # Prefer frames at the displayed timepoint; pool across wells.
-                arrs = []
-                if tp is not None:
-                    for w, refs in refs_by_well:
-                        arrs.extend(_load_arrays_from_refs(
-                            ctx, refs, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES, tp=tp,
-                            well=w, chan_lower=chan, blank=True))
-                if not arrs:
-                    # Global pooled-median fallback (timepoint absent / no tp).
-                    for w, refs in refs_by_well:
-                        arrs.extend(_load_arrays_from_refs(
-                            ctx, refs, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES,
-                            well=w, chan_lower=chan, blank=True))
-                field = _ffc.estimate_basic_flatfield(arrs) if arrs else None
-                unavailable = "" if arrs else "none of the blank's frames could be read"
-    except Exception as exc:  # a failed preview field falls back to raw
-        _logger.exception("flat-field preview recompute failed (mode=%s)", mode)
-        field = None
-        unavailable = f"{type(exc).__name__}: {exc}"
 
-    if unavailable:
-        # Not cached, and said on the status line: the frame below is the raw one, and a field that could not be built must not
-        # read as a flat-field that corrected nothing (§7: degraded output is never indistinguishable from good).
-        ctx.notify.set_status(f"Flat-field preview unavailable ({unavailable}); showing the frame uncorrected.")
-        return None
-    cache[key] = field
-    return field
+def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready):
+    """``(field, pending)``: the field for the view, built off the GUI thread (CLAUDE.md §5).
+
+    A cached field, or one needing no estimate, comes back at once with ``pending`` false. Otherwise the build starts on a
+    worker (``core.worker_bridge.run_off_thread``, once per key however often the page redraws meanwhile), the status line says
+    ``Building flat-field preview…``, ``(None, True)`` is returned and the caller draws the frame without a field; when the
+    build lands the entry is cached, the status line is set from it and ``on_ready()`` repaints."""
+    immediate, key, mode, chan, blanks = _flatfield_setup(ctx, channel, fluor_arr, tp, well)
+    if immediate is not None:
+        return immediate[0], False
+    ri = ctx.state.review_image
+    if key in ri.flatfield_field_cache:
+        return _flatfield_apply(ctx, ri.flatfield_field_cache[key]), False
+    if key not in ri.flatfield_building:
+        from core.worker_bridge import run_off_thread
+
+        jobs = _flatfield_jobs(ctx, mode, blanks, channel, well)
+        ri.flatfield_building.add(key)
+
+        def _landed(entry):
+            ri.flatfield_building.discard(key)
+            ri.flatfield_field_cache[key] = entry
+            if bridge in ri.flatfield_bridges:
+                ri.flatfield_bridges.remove(bridge)
+            _flatfield_apply(ctx, entry)
+            on_ready()
+
+        def _failed(message):
+            _landed((None, str(message)))
+
+        bridge = run_off_thread(lambda: _estimate_flatfield(ctx, mode, chan, tp, jobs, blanks),
+                                on_done=_landed, on_failed=_failed)
+        ri.flatfield_bridges.append(bridge)
+    _flatfield_say(ctx, "Building flat-field preview…")
+    return None, True
 
 
 #: The verdict layers, in the order a cell's exclusion is *explained*.

@@ -643,7 +643,7 @@ def measured_read(read: ZRead, kept: tuple[int, ...] | None) -> ZRead:
     return replace(read, acquisition=True, kept=kept)
 
 
-def reference_array(ctx, ref, *, well: str, chan_lower: str, fov, tp, blank: bool) -> np.ndarray | None:
+def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | None:
     """One reference frame as the run reduces it, greyscale at native depth.
 
     The frames a flat-field or a background is estimated from, which Segmentation's flat-field view and the Playground's
@@ -652,8 +652,8 @@ def reference_array(ctx, ref, *, well: str, chan_lower: str, fov, tp, blank: boo
     names none, the run took the member's **own sharpest plane** (``load_2d_reduced`` is given no ``focus_index`` for these
     frames), so this chooses it the same way on the channel's own stack, with the run's own score
     (``pipeline.zstack.best_focus_index``) over the considered planes: a phase channel under a projection, a plate frame under
-    best focus. It is never the plane the run recorded for the field, which was chosen on the segmentation channel. *well*,
-    *fov* and *tp* are kept for the callers' call shape and are not read.
+    best focus. It is never the plane the run recorded for the field, which was chosen on the segmentation channel. The
+    planes a cut member holds are the member's own record (``plane_indices``), else the dataset's kept planes.
 
     Raises what :func:`reference_read` raises. A dataset with no Z handling, and a member of one page, are decoded as they
     always were.
@@ -667,7 +667,10 @@ def reference_array(ctx, ref, *, well: str, chan_lower: str, fov, tp, blank: boo
         return ImageRepository.array(ref, greyscale=True)
     depth = ImageRepository.page_count(ref)
     phase = chan_lower == phase_channel(info)
-    kept = source_planes(ctx)[0] if depth > 1 else None
+    kept = None
+    if depth > 1:
+        own = ImageRepository.plane_indices(ref)
+        kept = tuple(own) if own is not None and len(own) == depth else source_planes(ctx)[0]
     read = reference_read(z_block, depth, blank=blank, phase=phase, kept=kept)
     if read is None:
         read = _sharpest_read(ref, z_block, depth, kept)

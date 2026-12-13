@@ -120,14 +120,14 @@ def test_the_fixture_tells_the_reductions_apart():
 def test_a_reference_frame_is_the_array_the_run_measures(member, label, block, blank, phase, record):
     expected = _oracle(block, blank=blank, phase=phase).image
     ctx = _ctx(block, phase=phase, plane_index=record)
-    got = frame_load.reference_array(ctx, member, well="A01", chan_lower="gfp", fov="F001", tp="0", blank=blank)
+    got = frame_load.reference_array(ctx, member, chan_lower="gfp", blank=blank)
     assert got is not None
     assert np.array_equal(np.asarray(got, dtype=np.float32), expected), (label, blank, phase)
 
 
 def test_a_frame_without_a_handling_is_page_zero_as_before(member):
     ctx = _ctx({"handling": None}, phase=False)
-    got = frame_load.reference_array(ctx, member, well="A01", chan_lower="gfp", fov="F001", tp="0", blank=True)
+    got = frame_load.reference_array(ctx, member, chan_lower="gfp", blank=True)
     assert np.array_equal(np.asarray(got, dtype=np.float32), _stack()[0].astype(np.float32))
 
 
@@ -137,7 +137,7 @@ def test_a_plate_frame_takes_its_own_sharpest_plane_not_the_recorded_one(member)
     block = {"handling": "best_focus", "planes_total": 5}
     for record in RECORDS:
         ctx = _ctx(block, phase=False, plane_index=record)
-        got = frame_load.reference_array(ctx, member, well="A01", chan_lower="gfp", fov="F001", tp="0", blank=False)
+        got = frame_load.reference_array(ctx, member, chan_lower="gfp", blank=False)
         assert np.array_equal(np.asarray(got, dtype=np.float32), _stack()[SHARP].astype(np.float32)), record
 
 
@@ -195,7 +195,7 @@ def test_segmentations_blank_frames_are_the_runs_reduction(member):
 
     block = {"handling": "mean", "range_index": [1, 3], "planes_total": 5}
     ctx = _ctx(block, phase=False)
-    out = _load_arrays_from_refs(ctx, {("F001", "0"): member}, limit=3, well="H12", chan_lower="gfp", blank=True)
+    out = _load_arrays_from_refs(ctx, {("F001", "0"): member}, limit=3, chan_lower="gfp", blank=True)
     assert len(out) == 1
     assert np.array_equal(out[0], _oracle(block, blank=True, phase=False).image)
     assert not np.array_equal(out[0], _stack()[0].astype(np.float32))
@@ -207,7 +207,7 @@ def test_the_flat_field_preview_is_built_on_the_runs_blank(member):
     block = {"handling": "best_focus", "planes_total": 5}
     ctx = _ctx(block, phase=False)
     ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "empty_well", "background_well": "H12"}
-    ctx.state.review_image = types.SimpleNamespace(flatfield_field_cache={})
+    ctx.state.review_image = _review_image_state()
     ctx.state.images = types.SimpleNamespace(images_for_well=lambda w, channel: ({("F001", "0"): member}, None, None, None))
     ctx.notify = types.SimpleNamespace(set_status=lambda text: None)
     field = collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="A01")
@@ -215,10 +215,15 @@ def test_the_flat_field_preview_is_built_on_the_runs_blank(member):
     assert not np.array_equal(field, estimate_basic_flatfield([_stack()[0].astype(np.float32)]))
 
 
+def _review_image_state():
+    from review.features.image_browser.review_image.state import ReviewImageState
+    return ReviewImageState()
+
+
 def _collect_ctx(block, members):
     ctx = _ctx(block, phase=False)
     ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "basic"}
-    ctx.state.review_image = types.SimpleNamespace(flatfield_field_cache={})
+    ctx.state.review_image = _review_image_state()
     ctx.state.preview = types.SimpleNamespace(fluor=members)
     ctx.statuses = []
     ctx.notify = types.SimpleNamespace(set_status=ctx.statuses.append)
@@ -250,12 +255,122 @@ def test_the_basic_flat_field_is_each_wells_own(member, tmp_path):
     assert np.array_equal(b, estimate_basic_flatfield([expected_b]))
 
 
-def test_a_flat_field_that_could_not_be_built_says_so_and_is_not_cached(tmp_path):
+def _gone(tmp_path):
+    return D.ImgRef(zip_path=tmp_path / "missing.zip", zip_member="x.tif")
+
+
+def _unavailable(ctx):
+    return [t for t in ctx.statuses if t.startswith("Flat-field preview unavailable")]
+
+
+def test_a_flat_field_that_could_not_be_built_says_so_and_is_cached_with_its_reason(tmp_path, monkeypatch):
     from review.features.image_browser.review_image import collect
 
-    gone = D.ImgRef(zip_path=tmp_path / "missing.zip", zip_member="x.tif")
-    ctx = _collect_ctx({"handling": "max", "planes_total": 5}, {("F001", "0"): gone})
+    calls = []
+    real = collect._estimate_flatfield
+    monkeypatch.setattr(collect, "_estimate_flatfield", lambda *a, **k: calls.append(1) or real(*a, **k))
+    ctx = _collect_ctx({"handling": "max", "planes_total": 5}, {("F001", "0"): _gone(tmp_path)})
+    for _ in range(3):
+        assert collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="A01") is None
+    assert len(calls) == 1, "a key whose build failed was rebuilt on a redraw"
+    assert ctx.statuses[-1] == "Flat-field preview unavailable (none of the frames could be read); showing the frame uncorrected."
+    (entry,) = ctx.state.review_image.flatfield_field_cache.values()
+    assert entry == (None, "none of the frames could be read")
+
+
+def test_an_estimate_that_gives_no_field_and_a_blank_less_well_are_said_and_cached(member, monkeypatch):
+    from review.features.image_browser.review_image import collect
+
+    block = {"handling": "max", "planes_total": 5}
+    ctx = _collect_ctx(block, {("F001", "0"): member})
+    monkeypatch.setattr("pipeline.flatfield.estimate_basic_flatfield", lambda arrs, *a, **k: None)
     assert collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="A01") is None
-    said = [t for t in ctx.statuses if t.startswith("Flat-field preview unavailable")]
-    assert len(said) == 1, ctx.statuses
-    assert ctx.state.review_image.flatfield_field_cache == {}
+    assert ctx.statuses[-1] == "Flat-field preview unavailable (the frames do not give a flat-field); showing the frame uncorrected."
+    assert list(ctx.state.review_image.flatfield_field_cache.values()) == [(None, "the frames do not give a flat-field")]
+    # empty_well with no blank for the well
+    ctx = _collect_ctx(block, {})
+    ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "empty_well", "background_well": ""}
+    assert collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="A01") is None
+    assert ctx.statuses[-1] == "Flat-field preview unavailable (no blank well applies to this well); showing the frame uncorrected."
+    assert list(ctx.state.review_image.flatfield_field_cache.values()) == [(None, "no blank well applies to this well")]
+
+
+def test_a_failure_message_is_cleared_by_the_next_success(member, tmp_path):
+    from review.features.image_browser.review_image import collect
+
+    block = {"handling": "max", "planes_total": 5}
+    ctx = _collect_ctx(block, {("F001", "0"): _gone(tmp_path)})
+    shown = []
+    ctx.notify = types.SimpleNamespace(set_status=lambda text: (ctx.statuses.append(text), shown.append(text)))
+    collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="A01")
+    assert shown[-1].startswith("Flat-field preview unavailable")
+    ctx.state.preview.fluor = {("F001", "0"): member}       # another well, whose frames read
+    field = collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="B02")
+    assert field is not None and shown[-1] == "", shown
+    # and a cache hit on the good entry says nothing; a hit on the bad one says why again
+    collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="B02")
+    assert shown[-1] == ""
+    collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="A01")
+    assert shown[-1].startswith("Flat-field preview unavailable")
+
+
+def test_the_gui_thread_returns_before_the_flat_field_is_built(member, qtbot, monkeypatch):
+    """CLAUDE.md §5: the build (8 frames x every plane under best focus) runs on a worker; the redraw says it is building and
+    the field is drawn, through ``on_ready``, when it lands."""
+    import threading
+
+    from review.features.image_browser.review_image import collect
+
+    release = threading.Event()
+    real = collect._estimate_flatfield
+
+    def slow(*a, **k):
+        assert release.wait(10), "the test never released the build"
+        return real(*a, **k)
+
+    monkeypatch.setattr(collect, "_estimate_flatfield", slow)
+    block = {"handling": "best_focus", "planes_total": 5}
+    ctx = _collect_ctx(block, {("F001", "0"): member})
+    ready = []
+    arr = np.zeros((H, W), np.float32)
+    assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append(1)) == (None, True)
+    assert ctx.statuses[-1] == "Building flat-field preview…" and not ready
+    # a redraw while it builds starts no second build and is still pending
+    assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append(2)) == (None, True)
+    assert len(ctx.state.review_image.flatfield_bridges) == 1
+    release.set()
+    qtbot.waitUntil(lambda: ready == [1], timeout=10000)
+    field, pending = collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append(3))
+    assert not pending and ctx.statuses[-1] == ""
+    assert np.array_equal(field, estimate_basic_flatfield([_oracle(block, blank=False, phase=False).image]))
+    assert ready == [1] and ctx.state.review_image.flatfield_building == set()
+
+
+def test_the_renderer_asks_for_the_field_off_the_gui_thread():
+    """The Segmentation page's redraw calls the asynchronous builder and does not cache the frame it drew without the field."""
+    import inspect
+
+    from review.features.image_browser.review_image import renderer
+
+    src = inspect.getsource(renderer)
+    assert "flatfield_field_async(" in src and "flatfield_field_for(" not in src
+    assert "if not flatfield_pending:" in src
+
+
+def test_a_cut_member_is_planned_on_its_own_recorded_planes(tmp_path):
+    from pipeline.zstack import write_stack
+
+    stack = _stack()[:3]
+    buf = io.BytesIO()
+    write_stack(buf, stack, z_step_um=None, plane_indices=[2, 4, 6])
+    zp = tmp_path / "C03.zip"
+    with zipfile.ZipFile(zp, "w") as zf:
+        zf.writestr("C03_GFP_F001_0.tif", buf.getvalue())
+    ref = D.ImgRef(zip_path=zp, zip_member="C03_GFP_F001_0.tif")
+    block = {"handling": "plane", "plane_index": 4, "planes_total": 9}
+    ctx = _ctx(block, phase=False)               # the dataset records no kept planes: only the member knows
+    got = frame_load.reference_array(ctx, ref, chan_lower="gfp", blank=True)
+    assert np.array_equal(np.asarray(got, dtype=np.float32), stack[1].astype(np.float32))
+    ctx = _ctx({"handling": "best_focus", "planes_total": 9}, phase=False)
+    got = frame_load.reference_array(ctx, ref, chan_lower="gfp", blank=True)    # middle of the three held planes: plane 4
+    assert np.array_equal(np.asarray(got, dtype=np.float32), stack[1].astype(np.float32))

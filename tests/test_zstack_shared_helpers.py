@@ -106,8 +106,16 @@ def _dataset(tmp_path: Path, timepoints) -> Path:
     return tmp_path
 
 
+def _loaded_record(data_dir: Path):
+    """The copy of the dataset's acquisition record that ``DatasetState.begin_load`` holds (what ``source_planes`` reads)."""
+    from review.domain.acquisition_time import read_acquisition_record
+
+    return read_acquisition_record(data_dir)[0]
+
+
 def _ctx(data_dir: Path):
-    return SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(data_dir=data_dir), review_image=None))
+    return SimpleNamespace(state=SimpleNamespace(
+        dataset=SimpleNamespace(data_dir=data_dir, acquisition_record=_loaded_record(data_dir)), review_image=None))
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
@@ -420,6 +428,7 @@ def _frame_ctx(qtbot, tmp_path: Path, z_block: dict, *, timepoints=(CUT,)):
 
     ctx, _window = minimal_shell(qtbot)
     ctx.state.dataset.data_dir = _dataset(tmp_path, timepoints)
+    ctx.state.dataset.acquisition_record = _loaded_record(ctx.state.dataset.data_dir)
     ctx.state.dataset.pipeline_info = {"z": z_block}
     ctx.state.review_image.has_stacks = True
     return ctx

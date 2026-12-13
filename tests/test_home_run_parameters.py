@@ -221,7 +221,9 @@ def test_a_dataset_projected_at_import_reads_the_same_in_the_receipt_and_in_pipe
 
 
 def test_the_receipt_reads_the_acquisition_record_beside_the_dataset(tmp_path):
-    """The wiring: ``run_parameters`` hands the dataset's own acquisition record to the row (a dataset the converter projected)."""
+    """The wiring: ``run_parameters`` hands the dataset's own acquisition record (the copy ``DatasetState.begin_load`` read when the
+    dataset opened) to the row (a dataset the converter projected)."""
+    from review.core.dataset_state import DatasetState
     from util.acquisition_record import new_record, new_timepoint, write_record
 
     record = new_record()
@@ -230,7 +232,10 @@ def test_the_receipt_reads_the_acquisition_record_beside_the_dataset(tmp_path):
     (tmp_path / "in").mkdir()
     write_record(tmp_path, record)
     ctx = _ctx_with({})
-    ctx.state.dataset.data_dir = tmp_path
+    dataset = DatasetState()
+    dataset.begin_load(tmp_path)
+    dataset.pipeline_info = {}
+    ctx.state.dataset = dataset
     row = {r["label"]: r for r in hc.run_parameters(ctx)}.get("Measured on")
     assert row == {"label": "Measured on", "value": "max projection at import (11 planes)"}
 

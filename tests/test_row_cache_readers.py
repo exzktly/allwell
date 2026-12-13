@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import ast
 
-from tests._repo_scan import REPO_ROOT, parse_source, python_sources, rel
+from tests import _track_build
+from tests._repo_scan import parse_source, python_sources, rel
 
 #: ``path::function`` → why that function may read only the held frames.
 _HELD_ONLY_READERS: dict[str, str] = {
@@ -172,7 +173,7 @@ def test_the_roster_describes_real_sites():
     # An entry for a file the Tracking feature owns describes nothing in a build that deleted the feature (row J14):
     # the join is the only such entry, and only a file that is *absent* from disk is let off, never one that is present.
     gone = {entry for entry in _HELD_ONLY_READERS
-            if _inside(entry.split("::")[0]) and not (REPO_ROOT / entry.split("::")[0]).exists()}
+            if _inside(entry.split("::")[0]) and not _track_build.in_this_build()}
     stale = sorted(set(_HELD_ONLY_READERS) - gone - set(_readers()))
     assert stale == [], f"These roster entries no longer read the row cache; remove them: {stale}"
 

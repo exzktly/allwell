@@ -135,8 +135,16 @@ def test_the_chip_says_not_measured(qtbot, tmp_path):
 
 # ── plane lists ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+def _loaded_record(data_dir):
+    """The copy of the dataset's acquisition record that ``DatasetState.begin_load`` holds (what ``source_planes`` reads)."""
+    from review.domain.acquisition_time import read_acquisition_record
+
+    return None if data_dir is None else read_acquisition_record(data_dir)[0]
+
+
 def _ctx(block, data_dir=None):
-    dataset = SimpleNamespace(pipeline_info={"z": block} if block else {}, data_dir=data_dir)
+    dataset = SimpleNamespace(pipeline_info={"z": block} if block else {}, data_dir=data_dir,
+                              acquisition_record=_loaded_record(data_dir))
     return SimpleNamespace(state=SimpleNamespace(dataset=dataset))
 
 
@@ -200,6 +208,7 @@ def test_the_readout_of_a_cut_file_reads_the_source_numbers(qtbot, tmp_path):
     block = {"handling": "max", "planes_total": 7, "plane_indices": list(range(2, 9)), "page0_wells": []}
     world = _World(qtbot, tmp_path, block=block, depth=7)
     world.ctx.state.review_image.source_planes = None                 # the record was written after the first refresh
+    world.ctx.state.dataset.acquisition_record = _loaded_record(tmp_path)
     world.refresh()
     qtbot.waitUntil(world.window.isActiveWindow, timeout=5000)        # the keys are scoped to the page in the active window
     assert world.bar.scrubber.readout.text() == "3 / 11", "the first page of source planes 3 to 9 of 11, not 1 / 7"
@@ -282,6 +291,7 @@ def test_chip_label_and_readout_agree_on_a_cut_file(qtbot, tmp_path):
     block = {"handling": "max", "planes_total": 7, "plane_indices": list(range(2, 9)), "page0_wells": []}
     world = _World(qtbot, tmp_path, block=block, depth=7)
     world.ctx.state.review_image.source_planes = None                 # the record was written after the first refresh
+    world.ctx.state.dataset.acquisition_record = _loaded_record(tmp_path)
     view = ZView("plane", 0)
     _show(world, view)
     cell = {"chan": "gfp", "well": "A01", "fov": "F001", "tp": "0"}

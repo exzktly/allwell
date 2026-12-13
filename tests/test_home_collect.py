@@ -558,3 +558,23 @@ def test_a_dataset_with_no_record_loads_none(tmp_path):
     state.begin_load(tmp_path)
     assert state.acquisition_record is None
     assert state.acquisition_record_why == "there is no acquisition record"
+
+
+def test_the_plot_note_s_measured_on_line_reads_the_loaded_record_and_opens_no_file(tmp_path, monkeypatch):
+    """``z_note.measured_on_line`` (the Plotting note, the saved plot's note, the per-cell export header) takes the record from
+    the state ``begin_load`` filled; a wrong implementation that re-reads ``in/acquisition.json`` raises here."""
+    import builtins
+
+    from review.core.z_note import measured_on_line
+
+    state = _opened_dataset(tmp_path)
+    ctx = types.SimpleNamespace(state=types.SimpleNamespace(dataset=state))
+
+    def _no(*a, **kw):
+        raise AssertionError("the plot note must not read the dataset")
+
+    monkeypatch.setattr(builtins, "open", _no)
+    monkeypatch.setattr(Path, "open", _no)
+    assert measured_on_line(ctx) == "Measured on: max projection at import (11 planes)"
+    state.acquisition_record = None            # the loaded copy is what is read: with none, the line has nothing to say
+    assert measured_on_line(ctx) == ""

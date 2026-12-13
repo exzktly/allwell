@@ -40,6 +40,7 @@ from __future__ import annotations
 import ast
 import re
 
+from tests import _track_build
 from tests._repo_scan import REPO_ROOT, parse_source, python_sources, rel
 from tests.test_one_image_reader import _dotted, _own_nodes
 
@@ -327,7 +328,8 @@ def test_every_feature_package_is_named_by_the_registry():
     named = registry_packages()
     on_disk = {p.name for p in _FEATURES.iterdir() if p.is_dir() and (p / "__init__.py").is_file()}
     unnamed = sorted(on_disk - named - set(_NOT_A_FEATURE))
-    ghosts = sorted(named - on_disk)
+    # The registry's lazy-build strings name Tracking whether or not the feature is in this build.
+    ghosts = sorted(named - on_disk - ({"tracking"} if not _track_build.in_this_build() else set()))
     assert not unnamed, (
         "feature packages the registry does not name, so the Z-view guard would not scan them: "
         + ", ".join(unnamed) + ". Register them, or add them to _NOT_A_FEATURE with the reason they are not features."
@@ -363,16 +365,12 @@ def test_the_single_frame_viewers_pass_the_shared_view():
     )
 
 
-def _in_a_build_without_tracking(key: str) -> bool:
-    path = key.split("::")[0]
-    return path.startswith("review/features/tracking/") and not (REPO_ROOT / path).is_file()
-
-
 def test_the_allowed_roster_is_live():
     unnamed = set(_every_unnamed())
-    # Only the Tracking feature is deletable (``tests/test_track_feature_removable.py``), so an entry under its folder
-    # whose file is not on disk is a build without the feature; any other missing file is a stale entry and fails.
-    dead = sorted(k for k in ALLOWED if k not in unnamed and not _in_a_build_without_tracking(k))
+    # Only the Tracking feature is deletable (``tests/test_track_feature_removable.py``): its entries are let off when the
+    # feature is absent from the build, never per file, so a stale entry under its folder fails in a build that has it.
+    allowed = _track_build.keep(ALLOWED, tracking=lambda k: k.startswith("review/features/tracking/"))
+    dead = sorted(k for k in allowed if k not in unnamed)
     assert not dead, (
         "ALLOWED names a function that no longer calls a door without its Z keyword, or a file that is gone (a "
         "stale entry would let a future call in under its name; a deleted site is removed from the roster, never "

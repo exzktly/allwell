@@ -131,3 +131,10 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [03:28] R23 REJECT -> r23_fix.md to Sonnet a6fc1321d3c5d02cb (slot free).
 [03:29] I16 built zstack/i16 f201cd0d0 -> Opus review.
 [03:29] I14 REJECT (ARCHITECTURE duplicated 19k lines; 1-coordinate auto-apply; false page text) -> i14_fix.md to a35d344d76e5d0c5e. I16 review running.
+[03:32] I15 review ACCEPT w/ small (disagreeing tiles, merge reason, display) -> i15_fix.md QUEUED for a0908f30ed69340a8 (Sonnet at cap).
+[03:33] E3 r2 done zstack/e3 cdb28b15d (merge after bko7zku1r). I15 r2 resumed.
+[03:34] R23 r2 zstack/r23 135b33cbd -> Opus re-review. Sonnet: H13, I14 r2, I15 r2 (3). Slot free; T5 held until E3/I14/I16/R23 merge.
+[03:34] H9f done. E3 merged 40822720b (public-data tests running). Sonnet slot free (H13, I14 r2, I15 r2 running). Opus: I16, R23 r2.
+[03:36] I14 r2 zstack/i14 71f9e8781 -> Opus re-review (new guard test_docs_repeat_no_section_heading). Opus: I16, R23 r2, I14 r2.
+[03:36] I16 REJECT (all companions open at once -> EMFILE) -> i16_fix.md to a86e915b02cb8a942 (Sonnet slot).
+[03:42] E3 done. OWED: E3 [full] manual run; I15 merge must update e3 record assertion.

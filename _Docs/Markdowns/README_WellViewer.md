@@ -1342,8 +1342,10 @@ on:
 A **Phase** channel measured on a projection or on the best-focus plane uses its own best-focus plane whatever
 **Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`), because a projection of phase
 contrast is not an image anyone reads. Whole volume (`--z_handling volume`) and each plane separately (`--z_handling planes`)
-are not offered: the card has no row for them and the command line refuses them (`Whole volume is not available yet.`, `Each
-plane separately is not available yet.`).
+are not offered on the card, which has no row for them. Whole volume runs from the command line with the classical
+segmenter, StarDist and the seeded watershed (below); the command line refuses it for Cellpose, a nanowell run and a tracked
+run (`Whole volume is not available yet.`), and refuses each plane separately outright (`Each plane separately is not
+available yet.`).
 
 **What a whole-volume run (`--z_handling volume`, command line only for now) writes per cell.** One row per 3-D cell. Its
 intensity columns cover every voxel of the cell. The columns that describe shape (`area_px` and every `shape_*` column)
@@ -1445,8 +1447,9 @@ earlier setting are kept, and only automatic values measured on another setting 
 `best_focus`, `plane`, or empty for a run given no Z setting, which measured plane 1 of each stack), `planes_total` (the
 stack's depth in pages), `plane_indices` (the planes the handling considered), `plane_index` (the one plane of **One plane**),
 `range_index` and `step_every` (**Planes** and **Use every nth plane**), `z_step_um` (the spacing the acquisition stated, or
-empty), `volume_method`, `smfish_filter_z` (both empty, because no whole-volume run exists), `fallbacks` (always an empty list:
-nothing writes it yet) and `page0_wells` (the wells kept from a run that measured plane 1). Index values in the file count planes from 0 and are the acquisition's own
+empty), and, empty except in a whole-volume run, `pixel_size_um`, `volume_method`, `smfish_filter_z`, `smfish_sigma`,
+`blank_reduction` and `outputs` (`stacks`); `fallbacks` (a list of what a whole-volume run substituted for a setting it
+could not use, such as `3d` replaced by `linked` with no Z step, and empty otherwise) and `page0_wells` (the wells kept from a run that measured plane 1). Index values in the file count planes from 0 and are the acquisition's own
 numbers, never renumbered after a range, a stride or a Subset cut; the app shows them from 1. Each field's own record, its entry in the
 `field_quality` block of `pipeline_info.json` (which also carries its `z_planes`), adds
 `best_focus_plane_index` for a **Best-focus plane** run and `phase_plane_index` for the plane a phase channel took. The
@@ -2018,8 +2021,8 @@ skip what is done".
     `pipeline_info.json` lists it under `z.page0_wells`. **Fill in what's missing** refuses to add to
     such a well when the input holds stacks, and says so before anything is written; on an input with no
     stacks every handling reads the same pixels, so it goes ahead. A remote run answers the same way:
-    the app checks the earlier output on this computer before anything is uploaded. `--z_handling volume` and `planes`
-    are refused until they are built. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection). Wells tracked before this was built are linked again once on the next tracked run.
+    the app checks the earlier output on this computer before anything is uploaded. `--z_handling planes`
+    is refused until it is built, and `--z_handling volume` with Cellpose, a nanowell run or tracking. A tracked run with a Z stack follows the cells in the image *Measure on* produced: the maximum or mean projection, the plane under *One plane*, or the plane *Best-focus plane* chose (a phase channel under *Label-free* takes its own best plane under a projection). Wells tracked before this was built are linked again once on the next tracked run.
 - **Only these wells.** Comma-separated wells to process — and no others. Every
   other well's output, and its records in `pipeline_info.json`, are left
   exactly as they are, so you can re-run part of a plate without touching the

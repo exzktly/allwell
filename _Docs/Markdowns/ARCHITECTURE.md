@@ -25368,7 +25368,8 @@ reduced by the same spec (`z_spec` and `phase_token` travel with the builders' k
 be sharp on, so under `best_focus` it takes the **middle** of the considered planes (the upper middle when their
 number is even); a blank's phase channel follows the phase rule. The plate's own frames that the `basic`
 flat-field samples take their own sharpest plane. The tracking step and the nanowell locator read their members through `load_2d_reduced` under the same spec
-(`pipeline/tracking._read_raw_plane`, `pipeline/nanowell_tiles.TileReads`); whole volume is not built. `tests/test_zstack_reduce_run.py`.
+(`pipeline/tracking._read_raw_plane`, `pipeline/nanowell_tiles.TileReads`); a tracked or nanowell run refuses whole volume
+(`Z_VOLUME_NOT_BUILT`), so neither reader meets a volume spec. `tests/test_zstack_reduce_run.py`.
 
 **The scoring is split in two, and the split is the feature.**
 `review/domain/field_quality_scores.py` scores the *acquisition* metrics

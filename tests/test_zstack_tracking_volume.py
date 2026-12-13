@@ -9,6 +9,7 @@ wrong order, changes the array.
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 
 import numpy as np
@@ -95,7 +96,7 @@ def test_labels_and_raw_of_different_depth_skip_the_field_with_both_numbers(tmp_
 
 def test_a_raw_member_that_lacks_a_label_plane_skips_the_field(tmp_path):
     well = wf.build_well(tmp_path, stack_planes=3, label_planes=2, label_indices=(1, 4))
-    with pytest.raises(trk.FieldSkipped, match=r"does not hold plane 5"):
+    with pytest.raises(trk.FieldSkipped, match=r"Plane 5 is not in this stack \(3 planes\)"):
         _read(well)
 
 
@@ -110,6 +111,38 @@ def test_a_single_page_label_in_a_volume_run_skips_the_field(tmp_path):
     well = wf.build_well(tmp_path, stack_planes=5)
     with pytest.raises(trk.FieldSkipped, match=r"is a single plane"):
         _read(well)
+
+
+def test_a_frame_whose_label_planes_are_other_planes_skips_the_field_naming_both_sets(tmp_path):
+    in_zip, out_zip = wf.build_well(tmp_path, stack_planes=5, label_planes=2, label_indices=(2, 4))
+    _rewrite(out_zip, wf.label_member("1", "T3"), _stack_bytes(2, plane_indices=[0, 1]))
+    with pytest.raises(trk.FieldSkipped, match=r"T3_labels.tif has the planes \(0, 1\), the field's other frames have \(2, 4\)"):
+        _read((in_zip, out_zip))
+
+
+def test_a_frame_of_another_shape_skips_the_field_naming_both_shapes(tmp_path):
+    in_zip, out_zip = wf.build_well(tmp_path, stack_planes=5, label_planes=2, label_indices=(2, 4))
+    other = (wf.SHAPE[0] + 4, wf.SHAPE[1])
+    buffer = io.BytesIO()
+    write_stack(buffer, np.ones((2, *other), dtype=np.uint16), z_step_um=None, plane_indices=[2, 4])
+    _rewrite(out_zip, wf.label_member("1", "T3"), buffer.getvalue())
+    _rewrite(in_zip, wf.raw_member("1", "T3"), wf.stack_tif(np.ones((5, *other), dtype=np.uint16)))
+    with pytest.raises(trk.FieldSkipped, match=re.escape(f"T3_labels.tif is {other}, the field's other frames are {wf.SHAPE}")):
+        _read((in_zip, out_zip))
+
+
+def test_a_raw_member_of_another_shape_than_its_labels_skips_the_field(tmp_path):
+    in_zip, out_zip = wf.build_well(tmp_path, stack_planes=5, label_planes=2, label_indices=(2, 4))
+    other = (wf.SHAPE[0] + 4, wf.SHAPE[1])
+    _rewrite(in_zip, wf.raw_member("1", "T3"), wf.stack_tif(np.ones((5, *other), dtype=np.uint16)))
+    with pytest.raises(trk.FieldSkipped, match=re.escape(f"T3.tif is {other}, ") + ".*" + re.escape(f"T3_labels.tif is {wf.SHAPE}")):
+        _read((in_zip, out_zip))
+
+
+def test_z_planes_of_a_volume_field_is_the_deepest_raw_member_not_the_label_depth(tmp_path):
+    stacks = _read(wf.build_well(tmp_path, stack_planes=5, label_planes=3, label_indices=(0, 2, 4)))
+    assert stacks.labels.shape[1] == 3
+    assert stacks.z_planes == 5
 
 
 def test_the_memory_check_multiplies_by_the_depth(tmp_path, monkeypatch):

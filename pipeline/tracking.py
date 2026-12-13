@@ -106,8 +106,8 @@ class FieldStacks:
     ``plane_indices`` has one entry per frame: the 0-based plane of the raw member the frame *is* (page 0 of a stack
     read with no Z handling, or the plane ``plane``, ``best_focus`` or a phase channel's own best plane took), and
     ``None`` for a projection, for a 2-D member and for every frame of a volume. ``z_planes`` is the depth of the
-    deepest raw member of the field (1 for 2-D input), whatever the handling, and the label stack's depth in a
-    volume run.
+    deepest raw member of the field (1 for 2-D input), whatever the handling, a whole-volume run included (the label
+    stack's depth is the length of ``z_plane_indices``).
     """
 
     fov: str
@@ -655,25 +655,24 @@ def _stack_images(images: Sequence[np.ndarray]) -> np.ndarray:
     return np.stack(images) if len(dtypes) == 1 else np.stack(images).astype(np.float32)
 
 
-def _label_plane_indices(label_source, raw_source, z_spec, label_member: str, raw_member: str) -> tuple[int, ...]:
+def _label_plane_indices(label_source, raw_source, considered: tuple, label_member: str, raw_member: str) -> tuple[int, ...]:
     """The acquisition index of each plane of a volume run's label stack: the one place those planes are named.
 
     The label member's own record (``write_stack(plane_indices=)``, :func:`pipeline.zstack.read_plane_indices`) when it
-    carries one; otherwise the planes *z_spec* considers in the raw member (``considered_pages``, the rule the run wrote
+    carries one; otherwise the planes the Z request considers in the raw member (*considered*, the ``considered_pages`` of that member, the rule the run wrote
     the stack under, which also honours a cut raw member's own record). A count that differs from the label stack's
     depth is refused naming both numbers: the raw planes could not be matched to the label planes, and guessing would pair
     a mask with the wrong optical section. Every index must be a plane the raw member holds.
     """
-    from pipeline.io import PlaneRequestError, considered_pages
     from pipeline.zstack import read_plane_indices
 
     try:
         own = read_plane_indices(label_source)
-        if own is not None:
-            return tuple(own)
-        planes = considered_pages(raw_source, z_spec, raw_member)[3]
-    except (ValueError, PlaneRequestError) as exc:
+    except ValueError as exc:
         raise FieldSkipped(f"{label_member}: {exc}") from exc
+    if own is not None:
+        return tuple(own)
+    planes = considered[3]
     if len(planes) != label_source.depth:
         raise FieldSkipped(
             f"{label_member} holds {label_source.depth} planes but the Z request names {len(planes)} planes of "
@@ -683,30 +682,27 @@ def _label_plane_indices(label_source, raw_source, z_spec, label_member: str, ra
 
 
 def _volume_frame_plan(label_data: bytes, raw_data: bytes, z_spec, label_member: str, raw_member: str) -> tuple:
-    """``(shape, label depth, raw dtype, plane indices, raw pages)`` of one frame of a volume field from its headers."""
-    from pipeline.io import considered_pages
+    """``(shape, label depth, raw dtype, plane indices, raw pages, raw depth)`` of one frame of a volume field from its headers."""
+    from pipeline.io import PlaneRequestError, considered_pages
     from pipeline.zstack import open_stack
 
     try:
         with open_stack(label_data) as lst, open_stack(raw_data) as rst:
             rows, columns, _ldtype, ldepth = lst.header()
-            raw_rows, raw_columns, raw_dtype, _rdepth = rst.header()
+            raw_rows, raw_columns, raw_dtype, raw_depth = rst.header()
             if ldepth < 2:
                 raise FieldSkipped(f"{label_member} is a single plane; a whole-volume run writes its labels as a stack")
             if (raw_rows, raw_columns) != (rows, columns):
                 raise FieldSkipped(f"{raw_member} is {(raw_rows, raw_columns)}, {label_member} is {(rows, columns)}")
-            indices = _label_plane_indices(lst, rst, z_spec, label_member, raw_member)
-            held = considered_pages(rst, z_spec, raw_member)[1]
-            missing = [i for i in indices if i not in held]
-            if missing:
-                raise FieldSkipped(
-                    f"{raw_member} holds {rst.depth} planes and does not hold plane {missing[0] + 1}, "
-                    f"which {label_member} has a label plane for"
-                )
-            pages = tuple(held.index(i) for i in indices)
-    except ValueError as exc:       # the reader would not guess at this file (axes it cannot read): say why
+            considered = considered_pages(rst, z_spec, raw_member)
+            indices = _label_plane_indices(lst, rst, considered, label_member, raw_member)
+            try:
+                pages = tuple(considered[0].page_of(i, rst.depth) for i in indices)
+            except ValueError as exc:   # a plane the raw member does not hold: the one rule's own sentence
+                raise FieldSkipped(f"{raw_member}: {exc}") from exc
+    except (ValueError, PlaneRequestError) as exc:   # the reader would not guess at this file: say why
         raise FieldSkipped(f"{label_member}: {exc}") from exc
-    return (rows, columns), ldepth, raw_dtype, indices, pages
+    return (rows, columns), ldepth, raw_dtype, indices, pages, raw_depth
 
 
 def _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, limit: int) -> FieldStacks:
@@ -720,8 +716,8 @@ def _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, l
         _volume_frame_plan(labels_zip.read(f.member), raw_zip.read(raw), z_spec, f.member, raw)
         for f, raw in zip(members, raw_members)
     ]
-    shape, depth, _, indices, _ = plans[0]
-    for (frame_shape, frame_depth, _, frame_indices, _), f in zip(plans, members):
+    shape, depth, _, indices, _, _ = plans[0]
+    for (frame_shape, frame_depth, _, frame_indices, _, _), f in zip(plans, members):
         if frame_shape != shape:
             raise FieldSkipped(f"{f.member} is {frame_shape}, the field's other frames are {shape}")
         if frame_depth != depth:
@@ -733,7 +729,7 @@ def _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, l
             raise FieldSkipped(
                 f"{f.member} has the planes {frame_indices}, the field's other frames have {indices}"
             )
-    itemsize = max(dtype.itemsize for _, _, dtype, _, _ in plans)
+    itemsize = max(plan[2].itemsize for plan in plans)
     need = field_memory_bytes(len(members), (shape[0], shape[1]), itemsize, depth=depth)
     if need > limit:
         raise FieldSkipped(
@@ -756,7 +752,7 @@ def _read_volume_field(labels_zip, raw_zip, fov, members, raw_members, z_spec, l
         images=_stack_images(images),
         shape_px=(int(shape[0]), int(shape[1])),
         plane_indices=(None,) * len(members),
-        z_planes=depth,
+        z_planes=max(plan[5] for plan in plans),
         z_plane_indices=indices,
     )
 

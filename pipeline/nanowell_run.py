@@ -554,8 +554,10 @@ def locate_timepoint(timepoint: str, record: dict, well: str, images: dict, sett
     from pipeline.nanowell_lattice import index_points, resolve_origin
     from pipeline.nanowell_sites import check_format
     from pipeline.tile_grid import OK as GRID_OK, tiles_from_record
-    from pipeline.tile_register import TileObservation, build_montage, register_tiles
+    from pipeline.tile_register import TileObservation, _require_2d, build_montage, register_tiles
 
+    for tile_id in sorted(images):                      # a stack is a programming error: name the tile before any read
+        _require_2d(tile_id, images[tile_id])
     found = tiles_from_record(record, well, timepoint)
     if found is None:
         return Located(timepoint, NO_RECORD, f"The acquisition record has no tiles for {well} at {timepoint}")
@@ -694,8 +696,10 @@ def _rebuilt(given: dict, record: dict, well: str, timepoint: str, images: dict,
     """A ``Located`` from an earlier run's located result (``pipeline.nanowell_located``), taken as it is: its tile
     plan rebuilt from the record and its montage from the kept positions and *images*. Its grid block names the folder
     it was taken from (``located_from``), and its registration the same folder."""
-    from pipeline.tile_register import build_montage
+    from pipeline.tile_register import _require_2d, build_montage
 
+    for tile_id in sorted(images):
+        _require_2d(tile_id, images[tile_id])
     given = dict(given)
     folder = given.pop("_reused_from")
     located = Located(**given)

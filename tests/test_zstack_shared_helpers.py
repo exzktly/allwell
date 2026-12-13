@@ -1970,3 +1970,22 @@ def test_the_image_table_asks_for_a_members_pages_with_its_own_cache_channel_and
     monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: 5))
     cell_z_token(ctx, {"chan": "GFP", "well": "A01", "fov": "1", "tp": "24h"}, ZView.MEASURED)
     assert len(seen) == 1 and seen[0][0] is shared and seen[0][1:] == ("A01", "gfp")
+
+
+# ── one reading of the recorded focus plane ──────────────────────────────────────────────────────────────────────────────
+def test_a_boolean_focus_plane_is_no_plane_to_any_reader():
+    """``True`` is an ``int``: ``int(True) + 1`` read as plane 2 in the chip, the label and the frame's resolver, each of which
+    had its own ``int(index)``. Every reader is ``recorded_focus_plane`` now, so a record holding a boolean holds no plane."""
+    from pipeline.field_quality import note_end_plane
+    from pipeline.field_quality_record import FOCUS_PLANE_KEY
+    from pipeline.zstack import ZSpec
+    from review.domain.z_view import ZView, chip_text, label_token, resolve
+
+    record = {FOCUS_PLANE_KEY: True, "z_planes": 5}
+    block = {"handling": "best_focus", "planes_total": 5}
+    assert chip_text(ZView.MEASURED, z_block=block, field_record=record) == "As measured · best-focus plane not recorded"
+    assert label_token(ZView.MEASURED, z_block=block, field_record=record) == "Z:focus"
+    assert resolve(ZView.MEASURED, z_block=block, field_record=record, phase=False, well="A01") is None
+    acquisition = dict(record)
+    note_end_plane(acquisition, ZSpec("best_focus"))
+    assert "best_focus_edge" not in acquisition

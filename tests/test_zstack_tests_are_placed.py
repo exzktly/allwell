@@ -11,8 +11,9 @@ a hand list of this work's test files is one every new file escapes until someon
 The widening of the nanowell glob to every ``test_*nanowell*.py`` is not done here. It would find fifteen fast-lane files
 today (Scatter, Image Table and Multivariate tests that read nanowell observations); that is a separate decision.
 
-This file reads the source tree through ``parse_source``, so it is itself a whole-tree guard: it runs on every push, is in
-no roster, and has its own cases in ``tests/test_guards_bite.py``, which also hold each rule below.
+This file counts as a whole-tree guard because its text names ``python_sources``, ``parsed_sources`` and ``root_modules``
+(the pattern below): it runs on every push, is in no roster, and has its own cases in ``tests/test_guards_bite.py``, which
+also hold each rule below.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import ast
 import re
 from pathlib import Path
 
+from tests._lanes import FULL_APP_OR_WHOLE_TREE, WHOLE_TREE_GUARD
 from tests._repo_scan import parse_source
 
 HERE = Path(__file__).resolve().parent
@@ -29,14 +31,13 @@ REMOTE_HOSTS = ("tests._fake_remote", "tests._standin_remote", "tests._hold_clus
 NANOWELL_MODULES = ("tests._nanowell_synth", "review.features.nanowell", "pipeline.nanowell_")
 PUBLIC_DATA_HELPER = "tests._public_data"
 
-#: A full-app file is ``slow`` and in no fast lane, and a whole-tree guard runs on every push: neither belongs in a
-#: roster. The same exemption as ``test_the_fast_lane_stays_fast.py::test_a_nanowell_test_file_joins_a_nanowell_roster``.
-_EXEMPT = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app"
-                     r"|python_sources|parsed_sources|root_modules)\b")
-#: What ``test_no_guard_is_in_a_lane`` reads as "this file walks the whole tree". ``parse_source`` is deliberately not in it:
-#: four files in this work's set (``test_zstack_fixtures``, ``_measure``, ``_reader``, ``_tracking_reads``) call it on one
-#: named module for one AST check inside a behavioural file, which is no guard over the tree and has nothing to bite.
-_WHOLE_TREE = re.compile(r"\b(python_sources|parsed_sources|root_modules)\b")
+#: The full-app and whole-tree exemptions are the lane module's, shared with
+#: ``test_the_fast_lane_stays_fast.py::test_a_nanowell_test_file_joins_a_nanowell_roster``. ``parse_source`` is deliberately
+#: not in the whole-tree pattern: four files in this work's set (``test_zstack_fixtures``, ``_measure``, ``_reader``,
+#: ``_tracking_reads``) call it on one named module for one AST check inside a behavioural file, which is no guard over
+#: the tree and has nothing to bite.
+_EXEMPT = FULL_APP_OR_WHOLE_TREE
+_WHOLE_TREE = WHOLE_TREE_GUARD
 
 #: Files that call ``tests._public_data.require`` and belong in no public-data lane, each with its reason. The helper's
 #: own test calls it on a ``file://`` dataset served from a scratch directory, so it never reaches a network.
@@ -65,21 +66,42 @@ def imported_modules(tree: ast.Module) -> set[str]:
 
 
 def _reaches(imports: set[str], prefixes: tuple[str, ...]) -> bool:
-    return any(name == prefix or name.startswith(prefix) or name.startswith(prefix + ".")
+    """A prefix ending in ``_`` (``pipeline.nanowell_``) names a family of modules; any other is one module or a package."""
+    return any(name == prefix or name.startswith(prefix if prefix.endswith("_") else prefix + ".")
                for name in imports for prefix in prefixes)
 
 
+def _dotted(node: ast.AST) -> str:
+    """``a.b.c`` for a chain of attribute reads on a name, else an empty string."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return ".".join([node.id, *reversed(parts)]) if isinstance(node, ast.Name) else ""
+
+
 def calls_require(tree: ast.Module) -> bool:
-    """Whether the file calls ``require`` of ``tests._public_data`` (as ``require(...)`` or ``<alias>.require(...)``)."""
-    if PUBLIC_DATA_HELPER not in imported_modules(tree):
-        return False
+    """Whether the file calls ``require`` of ``tests._public_data``, under whatever local name it bound it to.
+
+    ``require(...)``, ``from tests._public_data import require as fetch`` then ``fetch(...)``, and ``<module>.require(...)``
+    for the module bound by ``from tests import _public_data [as m]`` or ``import tests._public_data [as m]``.
+    """
+    functions: set[str] = set()
+    modules: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
-            func = node.func
-            if (isinstance(func, ast.Name) and func.id == "require") or \
-                    (isinstance(func, ast.Attribute) and func.attr == "require"):
-                return True
-    return False
+        if isinstance(node, ast.ImportFrom) and not node.level:
+            for alias in node.names:
+                if node.module == PUBLIC_DATA_HELPER and alias.name == "require":
+                    functions.add(alias.asname or alias.name)
+                elif f"{node.module}.{alias.name}" == PUBLIC_DATA_HELPER:
+                    modules.add(alias.asname or alias.name)
+        elif isinstance(node, ast.Import):
+            modules.update(alias.asname or alias.name for alias in node.names if alias.name == PUBLIC_DATA_HELPER)
+    return any(isinstance(node, ast.Call)
+               and ((isinstance(node.func, ast.Name) and node.func.id in functions)
+                    or (isinstance(node.func, ast.Attribute) and node.func.attr == "require"
+                        and _dotted(node.func.value) in modules))
+               for node in ast.walk(tree))
 
 
 def _rosters():

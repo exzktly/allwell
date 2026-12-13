@@ -54,6 +54,16 @@ each of its guards has a case in ``tests/test_guards_bite.py``.
 """
 from __future__ import annotations
 
+import re
+
+#: A test that builds a real ``ReviewApp``: ``slow``, in no fast lane, and in no roster that lists it as a fast file.
+FULL_APP_FIXTURES = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app)\b")
+#: A guard: its text names the helpers that walk the whole source tree, so any change can break it and it runs on every push.
+WHOLE_TREE_GUARD = re.compile(r"\b(python_sources|parsed_sources|root_modules)\b")
+#: What a roster has no use for: a full-app file or a whole-tree guard.
+FULL_APP_OR_WHOLE_TREE = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app"
+                                 r"|python_sources|parsed_sources|root_modules)\b")
+
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
     "test_a_band_summary_stands_level.py": "a picker's summary button the same height and level as a panel's on the band, measured in geometry under the theme",

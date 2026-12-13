@@ -11296,7 +11296,7 @@ list:
   `PUBLIC_DATA_FILES`, and every file in that roster calls it.
 - `test_every_zstack_guard_has_a_bite_case` — a file in the set that reads the whole tree (the regex of
   `test_no_guard_is_in_a_lane`, line 497: `python_sources|parsed_sources|root_modules`, plus `parse_source`) is named,
-  as a module string, in `tests/test_guards_bite.py`.
+  as a module string, in `tests/test_guards_bite.py`. As built, `parse_source` is left out of that regex: four behavioural files in the set (`test_zstack_fixtures.py`, `_measure.py`, `_reader.py`, `_tracking_reads.py`) call it on one named module for one AST check each, and none walks the tree, so a bite case for them would be false.
 - Each rule gets a bite case in `tests/test_guards_bite.py` (a synthetic `test_zstack_x.py` importing
   `tests._fake_remote` and in no roster must fire), so the meta-guard is itself held.
 

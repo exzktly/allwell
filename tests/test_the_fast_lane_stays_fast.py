@@ -483,8 +483,9 @@ def test_a_nanowell_test_file_joins_a_nanowell_roster():
     rostered = set(NANOWELL_E2E_FILES) | set(NANOWELL_FEATURE_FILES) | set(UI_LANE_FILES)
     # Exempt by what they are, not by name: a full-app file is ``slow`` and in no
     # fast lane, and a whole-tree guard runs on every push.
-    exempt = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app"
-                        r"|python_sources|parsed_sources|root_modules)\b")
+    from tests._lanes import FULL_APP_OR_WHOLE_TREE
+
+    exempt = FULL_APP_OR_WHOLE_TREE
     loose = sorted(p.name for p in here.glob("test_nanowell*.py")
                    if p.name not in rostered and not exempt.search(p.read_text(encoding="utf-8")))
     assert not loose, f"nanowell test files in no roster (tests/_lanes.py): {loose}"
@@ -495,7 +496,9 @@ def test_no_guard_is_in_a_lane():
     import re
 
     here = Path(__file__).resolve().parent
-    whole_tree = re.compile(r"\b(python_sources|parsed_sources|root_modules)\b")
+    from tests._lanes import WHOLE_TREE_GUARD
+
+    whole_tree = WHOLE_TREE_GUARD
     offenders = [name for roster in _rosters().values() for name in roster
                  if whole_tree.search((here / name).read_text(encoding="utf-8"))]
     assert not offenders, f"guards in a gated or local-only lane: {offenders}"
@@ -508,7 +511,9 @@ def test_no_full_app_file_is_in_the_ui_lane():
     from tests._lanes import UI_LANE_FILES
 
     here = Path(__file__).resolve().parent
-    full_app = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app)\b")
+    from tests._lanes import FULL_APP_FIXTURES
+
+    full_app = FULL_APP_FIXTURES
     offenders = [name for name in UI_LANE_FILES
                  if full_app.search((here / name).read_text(encoding="utf-8"))]
     assert not offenders, f"full-app files in the UI roster: {offenders}"

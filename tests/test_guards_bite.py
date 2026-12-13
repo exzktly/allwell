@@ -8184,7 +8184,9 @@ def test_the_placement_guard_fires_on_a_zstack_test_that_imports_a_remote_host_a
     assert guard.misplaced_remote([bad], {}, {bad.name: "r"}, {}) == []
     assert guard.misplaced_remote([bad], {}, {}, {bad.name: "r"}) == []
     clean = _write(tmp_path, "test_zstack_plain.py", "from tests._fake_remote_notes import x\nimport os\n")
-    assert guard.misplaced_remote([clean], {}, {}, {}) == [clean.name], "a prefix of a host's name is still that host"
+    assert guard.misplaced_remote([clean], {}, {}, {}) == [], "a module whose name merely starts like a host's is not it"
+    family = _write(tmp_path, "test_zstack_family.py", "from pipeline.nanowell_tiles import read_native\n")
+    assert guard.misplaced_nanowell([family], {}, {}) == [family.name], "a trailing-underscore prefix is a family"
     clean = _write(tmp_path, "test_zstack_plain2.py", "import os\nfrom pipeline import zstack\n")
     assert guard.misplaced_remote([clean], {}, {}, {}) == []
 
@@ -8212,14 +8214,20 @@ def test_the_placement_guard_fires_on_a_public_data_test_outside_its_roster_and_
                   "from tests._public_data import require\ndef test_x():\n    require('cho')\n")
     aliased = _write(tmp_path, "test_zstack_aliased.py",
                      "from tests import _public_data\ndef test_x():\n    _public_data.require('cho')\n")
+    renamed = _write(tmp_path, "test_zstack_renamed.py",
+                     "from tests._public_data import require as fetch\ndef test_x():\n    fetch('cho')\n")
+    module_alias = _write(tmp_path, "test_zstack_module_alias.py",
+                          "import tests._public_data as pd\ndef test_x():\n    pd.require('cho')\n")
     never = _write(tmp_path, "test_zstack_never.py",
                    "from tests._public_data import REQUIRED_VAR\ndef test_x():\n    assert REQUIRED_VAR\n")
     named_only = _write(tmp_path, "test_zstack_named.py", "def require(name):\n    return name\nrequire('cho')\n")
-    files = [asks, aliased, never, named_only]
+    files = [asks, aliased, renamed, module_alias, never, named_only]
     problems = guard.public_data_mismatches(files, {})
-    assert [p.split(" ")[0] for p in problems] == ["test_zstack_asks.py", "test_zstack_aliased.py"]
-    assert guard.public_data_mismatches(files, {asks.name: "r", aliased.name: "r"}) == []
-    problems = guard.public_data_mismatches(files, {asks.name: "r", aliased.name: "r", never.name: "r"})
+    assert [p.split(" ")[0] for p in problems] == [
+        "test_zstack_asks.py", "test_zstack_aliased.py", "test_zstack_renamed.py", "test_zstack_module_alias.py"]
+    called = {asks.name: "r", aliased.name: "r", renamed.name: "r", module_alias.name: "r"}
+    assert guard.public_data_mismatches(files, called) == []
+    problems = guard.public_data_mismatches(files, {**called, never.name: "r"})
     assert len(problems) == 1 and problems[0].startswith("test_zstack_never.py is in PUBLIC_DATA_FILES")
 
 

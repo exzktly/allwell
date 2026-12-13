@@ -24,8 +24,6 @@ run with no Z flag (page 0) must measure something else.
 """
 from __future__ import annotations
 
-import os
-import tempfile
 import zipfile
 from pathlib import Path
 
@@ -35,7 +33,7 @@ import tifffile
 
 from datasets.ome_import import apply
 from datasets.ome_import.ome_import_compute import ConversionParams, plan_conversion, read_layout
-from tests._public_data import extract, require
+from tests._public_data import extract, require, scratch_dir
 from tests._zstack_oracle import csv_text, first_difference, label_members, run_plate
 from util.acquisition_record import dataset_z, read_record
 
@@ -46,11 +44,6 @@ SHORT, FULL = (0, 1, 2), tuple(range(43))
 FILES = [f"tubhiswt-4D/tubhiswt_C{c}_TP{t}.ome.tif" for c in (0, 1) for t in range(43)]
 #: How the file is converted so that its ``T`` axis is time: one well, one field per well, time on the inside.
 SETTINGS = dict(grid_rows=1, grid_cols=1, fovs_per_well=1, frame_order="time_in_pos", experiment="E")
-
-
-def _workdir(prefix: str) -> Path:
-    """A fresh directory under this worker's scratch root (never a numbered pytest temp directory, CLAUDE.md section 2)."""
-    return Path(tempfile.mkdtemp(prefix=prefix + "-", dir=os.environ.get("ALLWELL_SCRATCH_DIR") or None))
 
 
 def _members(archive: Path) -> dict[str, bytes]:
@@ -70,7 +63,7 @@ class _Dataset:
 
     def __init__(self, times: tuple[int, ...]) -> None:
         self.times = times
-        self.root = _workdir(f"tubhiswt-{len(times)}")
+        self.root = scratch_dir(f"tubhiswt-{len(times)}")
         paths = extract(require("tubhiswt"), FILES, self.root / "source")
         self.source = paths[0].parent
         self.first = self.source / FIRST_FILE
@@ -174,9 +167,10 @@ def test_the_channel_is_chosen_by_measurement_when_the_ome_names_none(short):
     assert short.page(1, 0).max() == 255 and short.page(0, 0).max() < 255
 
 
-@pytest.mark.timeout(900)   # three runs of the classical segmenter on 512 x 512 frames: well past the 90 s default
-@pytest.mark.parametrize("times", [SHORT, pytest.param(FULL, marks=[pytest.mark.slow, pytest.mark.timeout(7200)])],
-                         ids=["short", "full"])
+# Three runs of the classical segmenter on 512 x 512 frames: well past the 90 s default.  The timeout is on each case, not
+# on the function: a function-level mark is read first and would override the full form's.
+@pytest.mark.parametrize("times", [pytest.param(SHORT, marks=pytest.mark.timeout(900), id="short"),
+                                   pytest.param(FULL, marks=[pytest.mark.slow, pytest.mark.timeout(7200)], id="full")])
 def test_kept_and_projected_runs_agree_byte_for_byte(times, monkeypatch):
     data = _dataset(times)
     nuclear, fluor = nuclear_channel(data)
@@ -204,3 +198,21 @@ def test_the_record_states_the_z_import_and_step(short):
         assert z["kept"] is None and z["kept_differs"] is False
         record = read_record(short.converted(mode))
         assert sorted(record["timepoints"]) == [f"t{t}" for t in SHORT]
+        # No plane was cut, so the record carries no acquired step and no reason: the reason is set only when a cut makes the
+        # step differ (I5's rule, by I10b's uneven pick).  Tracker row I15 will make a stepless source carry "the source
+        # states no Z step" whether or not planes were cut (its row is in the tracker; the code is not yet merged: the
+        # converters still write None here), and this line then changes to assert that sentence.
+        for name, tp in record["timepoints"].items():
+            assert (tp["z_step_acquired_um"], tp["z_step_reason"]) == (None, None), (mode, name)
+
+
+def test_the_full_form_resolves_its_own_timeout():
+    """The 43-timepoint case must keep its 7200 s: a mark on the function would give it the short form's 900 s.
+
+    Read from the parametrization itself, because the lane deselects the slow case before any item could be asked.
+    """
+    function = test_kept_and_projected_runs_agree_byte_for_byte
+    assert not [m for m in getattr(function, "pytestmark", []) if m.name == "timeout"], "a function-level timeout overrides the cases'"
+    (parametrize,) = [m for m in function.pytestmark if m.name == "parametrize"]
+    seconds = {case.id: [m.args[0] for m in case.marks if m.name == "timeout"] for case in parametrize.args[1]}
+    assert seconds == {"short": [900], "full": [7200]}

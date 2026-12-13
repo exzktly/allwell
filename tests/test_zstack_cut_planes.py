@@ -319,12 +319,13 @@ def test_the_tiles_note_of_a_cut_dataset_counts_against_the_planes_acquired():
 def test_the_gallery_reads_the_tiles_note_through_the_datasets_kept_planes(tmp_path):
     from types import SimpleNamespace
 
+    from review.domain.acquisition_time import read_acquisition_record
     from review.features.image_browser.cell_browser.controller import _tiles_note_line
 
     write_record(tmp_path, _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT))
     ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
-        data_dir=tmp_path, pipeline_info={"z": _cut_block(z_handling="plane", z_plane_index=4)}),
-        review_image=None))
+        data_dir=tmp_path, acquisition_record=read_acquisition_record(tmp_path)[0],
+        pipeline_info={"z": _cut_block(z_handling="plane", z_plane_index=4)}), review_image=None))
     assert _tiles_note_line(ctx) == "\nTiles show the measured image (plane 5 of 11)."
 
 
@@ -341,14 +342,15 @@ def test_pipeline_infos_z_planes_row_of_a_cut_dataset_is_pages_of_planes_acquire
 def test_qc_triage_end_plane_rows_read_the_datasets_kept_planes(tmp_path):
     from types import SimpleNamespace
 
+    from review.domain.acquisition_time import read_acquisition_record
     from review.features.home.triage import collect
 
     write_record(tmp_path, _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT))
     rec = {"well": "C01", "fov": "F001", "timepoint": "0h", "best_focus_plane_index": 7, "z_planes": 7,
            "best_focus_edge": True}
     ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
-        data_dir=tmp_path, pipeline_info={"z": _cut_block(z_handling="best_focus", z_range_index="3:7")}),
-        review_image=None))
+        data_dir=tmp_path, acquisition_record=read_acquisition_record(tmp_path)[0],
+        pipeline_info={"z": _cut_block(z_handling="best_focus", z_range_index="3:7")}), review_image=None))
     import review.data.field_quality_cache as fq
 
     fq_block = {"wells": {"C01": {"fields": [rec]}}}
@@ -370,3 +372,26 @@ def test_the_gallery_counts_only_the_wells_with_results_in_the_plane_1_clause(tm
     ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
         data_dir=tmp_path, pipeline_info={"z": block}, well_paths={"A01": "x", "B01": "y"}), review_image=None))
     assert _tiles_note_line(ctx).endswith("; 1 well on plane 1 (earlier version).")
+
+
+def test_source_planes_reads_the_loaded_copy_of_the_record_and_opens_no_file(tmp_path, monkeypatch):
+    """The gallery's note and the QC triage rows ask on the GUI thread: the answer is the copy ``begin_load`` holds. The folder
+    here holds a record that says something else, and ``open`` is blocked, so a re-read of the folder fails either way."""
+    import builtins
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from review.data.dataset_dims import source_planes
+
+    write_record(tmp_path, _z_record(z_planes=5, z_import="kept", z_plane_indices_kept=[0, 1]))
+    loaded = _z_record(z_planes=11, z_import="kept", z_plane_indices_kept=KEPT)
+
+    def _no(*a, **kw):
+        raise AssertionError("source_planes must not read the dataset folder")
+
+    monkeypatch.setattr(builtins, "open", _no)
+    monkeypatch.setattr(Path, "open", _no)
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(data_dir=tmp_path, acquisition_record=loaded)))
+    assert source_planes(ctx) == (tuple(KEPT), 11)
+    ctx.state.dataset.acquisition_record = None
+    assert source_planes(ctx) == (None, None)

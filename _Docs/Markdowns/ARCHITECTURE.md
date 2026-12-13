@@ -24631,7 +24631,7 @@ depth (2-D) it has none. The Segmentation renderer's `z_frame` sets `ZFrame.unme
 paints no outline of any kind (kept, excluded, size class or focused cell), draws no legend, leaves `label._mask_arr` unset so the
 hover and a click find no cell, and writes `UNMEASURED_PLANE_STATUS`; the cell tools stay greyed with `EDIT_LOOK_ONLY`.
 
-**Original plane numbers.** `dataset_dims.source_planes(ctx)` reads the acquisition record (`dataset_z`) for `kept` and `z_planes`: the kept planes are
+**Original plane numbers.** `dataset_dims.source_planes(ctx)` reads the dataset's loaded acquisition record (`DatasetState.acquisition_record`, read once by `begin_load`; no file is opened) through `dataset_z` for `kept` and `z_planes`: the kept planes are
 returned whenever the timepoints agree on them, and the total is `None` when the timepoints state different `z_planes` (or one cut timepoint states
 only a depth per channel), so the numbers stay the acquisition's and every surface drops the total rather than print the held count in its place:
 the chip and the tuning sentence read `Plane 7 · measured on max projection`, the label `Z:7`, the bar's readout `7`, and a triage end-plane row

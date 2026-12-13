@@ -26,6 +26,7 @@ from review.domain.time_rescale import format_scaled as format_scaled_tp
 from review.domain.time_rescale import OFF as tr_OFF
 from review.domain.time_rescale import rescale_for as time_rescale_for
 from review.domain.selections_model import figure_names_map
+from review.features.spatial import distances_compute as sp_dist
 from review.features.spatial import state as sp_state
 from util.timepoint import hours_label
 
@@ -156,13 +157,13 @@ def _render_frames_grid(fig, st) -> None:
         ax = fig.add_subplot(rows, cols, i + 1)
         _render_one_panel(ax, st, payload)
     fig._aw_spatial_n, fig._aw_spatial_shape = n, (rows, cols)
+    lines = [frame_note for frame_note in dict.fromkeys(f.get("distances_note") or "" for f in frames) if frame_note]
     if getattr(st, "frames_truncated", 0):
+        lines.insert(0, f"Showing {n} of {n + st.frames_truncated} selected wells "
+                        f"(narrow the selection to see the rest)")
+    if lines:
         _bg, title_fg, _muted, _grid, _spine = _tokens(fig.axes[0])
-        fig.suptitle(
-            f"Showing {n} of {n + st.frames_truncated} selected wells "
-            f"(narrow the selection to see the rest)",
-            color=title_fg, fontsize=theme.PlotType.body,
-        )
+        fig.suptitle("\n".join(lines), color=title_fg, fontsize=theme.PlotType.body)
     # The engine, not ``fig.tight_layout()``: that call lays the panels out once,
     # from the type sizes this renderer drew them at, and the Properties pass
     # then enlarges them (and a resize changes the room) — so each panel's
@@ -609,6 +610,14 @@ def _summary_matrix(payload, key: str) -> tuple[np.ndarray, list, list]:
     return matrix, wells, tps
 
 
+def _state_distances(fig, payload) -> None:
+    """The mode the numbers were computed in, and what stays in X and Y, as the figure's title — said on a
+    whole-volume dataset only (``distances_note`` is empty for any other, whose figure is as it was)."""
+    text = payload.get("distances_note")
+    if text and fig.axes:
+        fig.suptitle(text, color=_tokens(fig.axes[0])[1], fontsize=theme.PlotType.body)
+
+
 def _summary_metric_label(key: str) -> tuple[str, str]:
     """Return ``(label, units)`` for a summary field, or the key if unknown."""
     for k, lbl, units in sp_state_metric_catalog():
@@ -640,7 +649,8 @@ def _render_summary_panel(fig, st, rescale=tr_OFF, *, names=None) -> None:
         _draw_message(fig, "The summary produced no wells or timepoints.")
         return
     label, units = _summary_metric_label(key)
-    units = in_unit(units, payload)
+    from review.domain.spatial_compute import summary_units
+    units = in_unit(summary_units(key, units, 3 if payload.get("distances") == sp_dist.DISTANCES_3D else 2), payload)
     ylabel = f"{label} ({units})" if units else label
 
     # One name per well for both displays, so the heatmap's y axis and the
@@ -651,6 +661,7 @@ def _render_summary_panel(fig, st, rescale=tr_OFF, *, names=None) -> None:
                                 rescale)
     else:
         _render_summary_lines(fig, matrix, shown, tps, ylabel, rescale)
+    _state_distances(fig, payload)
 
 
 def _shown_wells(wells, names) -> list[str]:

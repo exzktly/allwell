@@ -2653,7 +2653,7 @@ review/
 │   │                                 every problem the plate's records report,
 │   │                                 one row each, with the action each admits
 │   │                                 [removable]
-│   ├── spatial/      controller.py, controls.py, collect.py, renderer.py, state.py, tab_view.py
+│   ├── spatial/      controller.py, controls.py, collect.py, distances_compute.py, renderer.py, state.py, tab_view.py
 │   ├── nanowell/     collect.py, series_compute.py, summary_compute.py,
 │   │                 beeswarm_compute.py, distribution_compute.py, renderer.py,
 │   │                 controller.py, controls.py, state.py, tab_view.py, view_state_io.py,
@@ -9097,6 +9097,33 @@ nanowell cell table has a `timepoint` label and no `timepoint_hours`, so
 (`spatial/cell_scope_compute.cell_scope`: the same position columns as required
 columns, `tp_fallback=True`, and its first-timepoint rule) all go through
 `data_loading.resolved_timepoints`, the loader's one label-to-hours resolver.
+
+**3-D distances on a whole-volume dataset** (`spatial/distances_compute.py`, Qt-free).
+A dataset whose `pipeline_info.json` `z` block says `handling == "volume"` is offered the
+`Distances` control (`spatial.distances`: `"3d"` default, `"2d"`; session-saved like `level`, an
+unknown saved value reads as 3-D). `distances_compute.dataset_distances(ctx)` is the one reader of whether
+it is offered and usable: 3-D needs the block's `z_step_um` (the step `centroid_z_um` was written
+with) and the XY pixel size, per axis, from the acquisition record
+(`util.acquisition_record.dataset_pixel_size_um`) else the one the run states in its `z` block; without
+either the control is disabled with the sentence naming it (`3-D distances need the Z step, which is
+not recorded.`, `... the pixel size ...`, both when both are missing) and `effective_mode` falls back
+to 2-D, so a Z in µm is never beside an X in pixels. A dataset that is not a volume run has no mode
+(`payload["distances"]` is `None`) and every number is as it was. In 3-D `collect.positions` returns
+`[x, y, z]` in µm (`shape_centroid_col` × pixel size X, `shape_centroid_row` × pixel size Y,
+`centroid_z_um`); the frame payload's `points` stays the `(N, 2)` X and Y the maps draw (now in µm) and
+`points_xyz` is the `(N, 3)` the statistics run on. Whether positions are per field follows the
+**columns** read (`positions` returns `per_field`; only the nanowell well frame is one frame), not the
+unit, because a 3-D position is in µm and still in its own field's frame. `spatial_compute`'s dimension rule:
+`_as_points` takes `(N, 2)` or `(N, 3)`; the neighbour distances and colony detection are
+dimension-agnostic; `local_density` is `k / (4/3 · π · d_k³)` (cells per unit volume, the k nearest
+lie in the sphere of radius `d_k`, as in 2-D they lie in the disc) for three columns; Ripley's L, colony hull
+area and packing density, distance to the hull edge, intra-colony geometry and the radial profile are
+planar and compute on `_planar(points)`, the X and Y columns, each with its reason in its docstring
+(Ripley's edge correction is for a plane and a slab correction is new statistics; a convex hull in 3-D is
+a volume and the metrics are named as areas). The Summary matrix's density unit is
+`spatial_compute.summary_units` (`cells/µm³`). The figure states the mode as its title (`renderer._state_distances`,
+the grid's title when wells are truncated too) on a volume dataset only, and the cell export's
+`geometry` note and required columns name the three position columns.
 
 **Multi-well faceting.** The per-frame levels (Cell / Colony /
 Intra-colony) now draw **one panel per selected well** — a faceted grid

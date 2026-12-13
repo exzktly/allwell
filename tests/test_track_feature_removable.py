@@ -392,6 +392,8 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 #: feature is gone. Nothing else under ``tests/`` may name it: a new entry needs a reason a reviewer accepts, and the
 #: deleted-copy test below runs every file here (or, for a helper, the tests that import it) in a tree without the files.
 TESTS_THAT_NAME_THE_FEATURE = {
+    "tests/test_zstack_volume_outputs.py": "imports the tracking feature's ``label_frames`` inside its one test, through "
+                                           "``pytest.importorskip``, which skips that test when the feature is absent",
     "tests/_design_rosters.py": "a table of file paths and counts, read as data; a path with no file is never opened",
     "tests/_track_build.py": "names the page's package only to ask whether it is on disk (``find_spec``), which is how "
                              "a roster drops its Tracking entries",

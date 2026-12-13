@@ -831,6 +831,36 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
     original extension is preserved so the codec auto-detects the
     format from the path.
     """
+    suffix = Path(out_path).suffix.lower()
+
+    def _write(tmp: Path) -> None:
+        if suffix == ".png":
+            iio.imwrite(str(tmp), data)
+        else:
+            imwrite(str(tmp), data)
+
+    _atomic_write(out_path, int(getattr(data, "nbytes", 0) or 0), _write)
+
+
+def _safe_imwrite_stack(out_path: Path | str, stack: np.ndarray, *, z_step_um: float | None,
+                        plane_indices=None) -> None:
+    """:func:`_safe_imwrite` for a ``ZYX`` stack: the same atomic write and retries
+    (:func:`_atomic_write`), the bytes made by :func:`pipeline.zstack.write_stack`, so the file is minisblack pages with
+    the plane indices and the spacing in its metadata and never the RGB page tifffile guesses for a 3- or 4-plane stack.
+
+    *z_step_um* is the **effective** spacing between the planes the stack holds (the stack holds only the measured
+    planes, so a stride widens it); it is not the acquisition record's stored-plane spacing."""
+    from pipeline.zstack import write_stack
+
+    arr = np.asarray(stack)
+    _atomic_write(out_path, int(arr.nbytes),
+                  lambda tmp: write_stack(tmp, arr, z_step_um=z_step_um, plane_indices=plane_indices))
+
+
+def _atomic_write(out_path: Path | str, need: int, write: Callable[[Path], None]) -> None:
+    """The write loop of :func:`_safe_imwrite`: *write* puts the bytes at the temp path it is handed, *need* is the bytes
+    the file will hold (for the full-volume check). Everything the docstring of ``_safe_imwrite`` says of retries, the
+    temp name and clean-up is this function's."""
     out_path = Path(out_path)
     # `__aw_tmp_` prefix is unique enough that the scratch-file
     # exclusion can match on it without false positives from user
@@ -839,8 +869,6 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
     tmp = out_path.with_name(
         f"__aw_tmp_{out_path.stem}.pid{os.getpid()}{out_path.suffix}"
     )
-    suffix = out_path.suffix.lower()
-    need = int(getattr(data, "nbytes", 0) or 0)
 
     def _cleanup_tmp() -> None:
         try:
@@ -851,10 +879,7 @@ def _safe_imwrite(out_path: Path | str, data: np.ndarray) -> None:
 
     for attempt in range(_WRITE_MAX_ATTEMPTS):
         try:
-            if suffix == ".png":
-                iio.imwrite(str(tmp), data)
-            else:
-                imwrite(str(tmp), data)
+            write(tmp)
             _fsync_path(tmp)
             os.replace(str(tmp), str(out_path))
             return
@@ -1689,14 +1714,33 @@ def merge_images_into_zip(out_zip: Path | str, image_dir: Path | str) -> int:
     return len(to_add)
 
 
+def _write_outline_png(grey_source: np.ndarray, outline: np.ndarray, out_path: Path) -> None:
+    """Write the one 8-bit RGB overlay PNG: *grey_source* (``YX``) scaled min to max onto 0-255 (all zero when flat), three
+    channels, and the pixels of the boolean *outline* mask painted red. The one place an overlay's grey, stack and red are made,
+    shared by :func:`save_overlay` and :func:`save_volume_overlay`."""
+    mn, mx = grey_source.min(), grey_source.max()
+    grey = ((grey_source - mn) / (mx - mn) * 255).astype(np.uint8) if mx > mn \
+           else np.zeros_like(grey_source, dtype=np.uint8)
+    rgb = np.stack([grey, grey, grey], axis=-1)
+    rgb[outline, 0] = 255
+    rgb[outline, 1] = 0
+    rgb[outline, 2] = 0
+    _safe_imwrite(out_path, rgb)
+
+
 def save_overlay(nir_raw: np.ndarray, labels: np.ndarray, out_path: Path) -> None:
     """Save an 8-bit RGB PNG with nucleus boundaries drawn in red."""
-    mn, mx = nir_raw.min(), nir_raw.max()
-    grey = ((nir_raw - mn) / (mx - mn) * 255).astype(np.uint8) if mx > mn \
-           else np.zeros_like(nir_raw, dtype=np.uint8)
-    rgb = np.stack([grey, grey, grey], axis=-1)
-    boundaries = find_boundaries(labels, mode="outer")
-    rgb[boundaries, 0] = 255
-    rgb[boundaries, 1] = 0
-    rgb[boundaries, 2] = 0
-    _safe_imwrite(out_path, rgb)
+    _write_outline_png(nir_raw, find_boundaries(labels, mode="outer"), out_path)
+
+
+def save_volume_overlay(nir_raw_stack: np.ndarray, labels: np.ndarray, out_path: Path) -> None:
+    """Save the overlay of a whole-volume field as the one 8-bit RGB PNG a 2-D run writes.
+
+    The grey image is the maximum projection of the raw nuclear stack (*nir_raw_stack*, ``ZYX``). The red outlines are
+    :func:`pipeline.zstack_cells.footprint_outlines` of *labels* (``ZYX``): the union of each cell's footprint boundary, so two
+    cells stacked one above the other in Z, whose footprints overlap, are both outlined, which a boundary drawn from the
+    maximum-projected labels would not do.
+    """
+    from pipeline.zstack_cells import footprint_outlines
+
+    _write_outline_png(np.asarray(nir_raw_stack).max(axis=0), footprint_outlines(np.asarray(labels)), out_path)

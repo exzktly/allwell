@@ -47,11 +47,12 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
 
-from pipeline.io import _safe_imwrite, save_overlay
+from pipeline.io import _safe_imwrite, _safe_imwrite_stack, save_overlay, save_volume_overlay
 from pipeline.output_policy import (
     DEFAULT_PHASE_OUTPUT,
     DEFAULT_TOPHAT_DTYPE,
@@ -155,16 +156,28 @@ def build_processed_output_path(
     return output_dir / f"{src_path.stem}{suffix}{ext}"
 
 
+def _write_array(path: Path, arr: np.ndarray, *, stack: bool, z_step_um: float | None,
+                 plane_indices: Sequence[int] | None) -> None:
+    """Write one output image: a 2-D frame through :func:`pipeline.io._safe_imwrite`, exactly as before, and a ``ZYX`` stack
+    (*stack*, a whole-volume group's) through :func:`pipeline.io._safe_imwrite_stack`, which tags it with *plane_indices* and
+    *z_step_um*."""
+    if stack:
+        _safe_imwrite_stack(path, arr, z_step_um=z_step_um, plane_indices=plane_indices)
+    else:
+        _safe_imwrite(path, arr)
+
+
 def _write_corrected(path: Path, arr: np.ndarray, ceiling: float | None,
-                     *, mode: str, label: str) -> None:
-    """Write one ``_tophat`` frame under the storage policy, logging a fallback."""
+                     *, mode: str, label: str, stack: bool = False, z_step_um: float | None = None,
+                     plane_indices: Sequence[int] | None = None) -> None:
+    """Write one ``_tophat`` frame (or stack) under the storage policy, logging a fallback."""
     out, reason = storage_array(np.clip(arr, 0, None), ceiling, mode=mode)
     if reason and mode == TOPHAT_DTYPE_SOURCE:
         # A float or signed input is float32 on every frame of the plate, so it
         # is not news per frame; a frame that overflowed its ceiling is.
         level = logging.DEBUG if reason == _NOT_INTEGER_INPUT else logging.INFO
         log.log(level, "  tophat %s: stored float32 (%s)", label, reason)
-    _safe_imwrite(path, out)
+    _write_array(path, out, stack=stack, z_step_um=z_step_um, plane_indices=plane_indices)
 
 
 def write_processed_images(
@@ -174,6 +187,7 @@ def write_processed_images(
     background_method, nuclear_token="", phase_token="",
     phase_output=DEFAULT_PHASE_OUTPUT, tophat_dtype=DEFAULT_TOPHAT_DTYPE,
     nuclear_ceiling=None, fluor_ceilings=None,
+    plane_indices: Sequence[int] | None = None, z_step_um: float | None = None,
 ):
     """Write the background-corrected tifs, label image, and overlay.
 
@@ -188,7 +202,18 @@ def write_processed_images(
     ``_smfish`` and ``_cytoplasm_tophat`` are always float32. A Laplacian-of-
     Gaussian response is small and fractional by construction, and rounding it
     to counts would erase the spots it exists to show.
+
+    **A whole-volume group** hands ``ZYX`` arrays (*labels* is 3-D). Every TIFF is then written as a stack, one page per
+    measured plane, tagged with *plane_indices* (the stored page of each measured plane, ``ZSpec.planes(depth)``, so a
+    run over ``--z_range_index 2:8`` or ``--z_step_every 2`` says which pages it holds) and *z_step_um*, which is the
+    **effective** spacing between those planes (``VolumeScale.z_um``): the stack holds only the measured planes, so it is
+    the stored step times the stride, not the acquisition record's stored-plane spacing. The overlay stays one PNG, the
+    maximum projection of the raw nuclear stack with each cell's footprint outlined
+    (:func:`pipeline.io.save_volume_overlay`). The seeded-watershed intermediates are written when given: a volume group's
+    segmenter returns the labels alone, so for it there are none. A 2-D group's bytes and path are unchanged.
     """
+    volume = np.ndim(labels) == 3
+    tags = dict(stack=volume, z_step_um=z_step_um, plane_indices=plane_indices)
     # Keep schema tokens in output stems so output names stay harmonized with
     # input naming conventions and schema-driven resolvers.
     #
@@ -210,7 +235,7 @@ def write_processed_images(
                 build_processed_output_path(nuclear_path, output_dir=output_dir,
                                             suffix="_tophat"),
                 nir_corr, nuclear_ceiling, mode=tophat_dtype,
-                label=str(nuclear_token or "nuclear").lower())
+                label=str(nuclear_token or "nuclear").lower(), **tags)
         for fc, tok, fp, ceiling in zip(fluor_tophat, fluor_tokens, fluor_paths,
                                         fluor_ceilings):
             if reference_phase and is_phase_token(tok, phase_token):
@@ -220,7 +245,7 @@ def write_processed_images(
             _write_corrected(
                 build_processed_output_path(fp, output_dir=output_dir,
                                             suffix="_tophat"),
-                fc, ceiling, mode=tophat_dtype, label=str(tok).lower())
+                fc, ceiling, mode=tophat_dtype, label=str(tok).lower(), **tags)
         for i, (tok, fp) in enumerate(zip(fluor_tokens, fluor_paths)):
             if tok in smfish_set:
                 smfish_path = build_processed_output_path(
@@ -228,46 +253,46 @@ def write_processed_images(
                     output_dir=output_dir,
                     suffix="_smfish",
                 )
-                _safe_imwrite(smfish_path, np.clip(fluor_corr[i], 0, None).astype(np.float32))
-        if segmentation_method == "stardist_seeded_watershed_cell":
+                _write_array(smfish_path, np.clip(fluor_corr[i], 0, None).astype(np.float32), **tags)
+        if segmentation_method == "stardist_seeded_watershed_cell" and not (volume and nuclear_points is None):
             assert nuclear_points is not None
             assert cytoplasm_tophat is not None
             assert cytoplasm_binary_mask is not None
-            _safe_imwrite(
+            _write_array(
                 build_processed_output_path(
                     nuclear_path,
                     output_dir=output_dir,
                     suffix="_nuclear_points",
                 ),
-                nuclear_points.astype(np.int32),
+                nuclear_points.astype(np.int32), **tags,
             )
-            _safe_imwrite(
+            _write_array(
                 build_processed_output_path(
                     nuclear_path,
                     output_dir=output_dir,
                     suffix="_cytoplasm_tophat",
                 ),
-                np.clip(cytoplasm_tophat, 0, None).astype(np.float32),
+                np.clip(cytoplasm_tophat, 0, None).astype(np.float32), **tags,
             )
-            _safe_imwrite(
+            _write_array(
                 build_processed_output_path(
                     nuclear_path,
                     output_dir=output_dir,
                     suffix="_cytoplasm_otsu_mask",
                 ),
-                cytoplasm_binary_mask.astype(np.uint8),
+                cytoplasm_binary_mask.astype(np.uint8), **tags,
             )
         log.info("  bg-corrected tifs written  (method=%s, suffix=_tophat [legacy], "
                  "storage=%s, phase=%s)", background_method, tophat_dtype, phase_output)
-    _safe_imwrite(
+    _write_array(
         build_processed_output_path(
             nuclear_path,
             output_dir=output_dir,
             suffix="_labels",
         ),
-        labels,
+        np.asarray(labels, dtype=np.int32) if volume else labels, **tags,
     )
-    save_overlay(
+    (save_volume_overlay if volume else save_overlay)(
         nir_raw,
         labels,
         build_processed_output_path(

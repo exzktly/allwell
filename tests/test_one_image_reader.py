@@ -46,11 +46,6 @@ ALLOWED: dict[str, str] = {
         "module is one file the Remotes dialog sends alone to a host, so it imports nothing from this repository "
         "(its docstring) and cannot call pipeline.zstack. A decode that fails is caught by stack_data and recorded."
     ),
-    "review/data/effective_mask.py::read_label_frame": (
-        "Reads one label image of a run's own output archive and refuses anything that is not 2-D, which is the "
-        "right answer for a 2-D run's mask: a label stack is a volume run's output, and editing a mask in 3-D "
-        "is not built."
-    ),
     "review/features/tracking/bundle_compute.py::read_returned": (
         "Reads the tracking bundle's own labels.tif that came back from the tracker, a T x Y x X stack by design "
         "(one frame per timepoint), whole: the bundle is not an input or output image member of a well."

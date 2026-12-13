@@ -593,7 +593,7 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
     finds the page through the member's own ``plane_indices`` or the acquisition record's ``z_plane_indices_kept``. With no
     handling ``plane_indices`` is ``[0]`` on an uncut stack and the first kept plane on a cut one (the page a run of that
     kind reads), and ``[]`` when the depth is unknown. ``volume_method``, ``smfish_filter_z``, ``smfish_sigma`` (the ``[z, y, x]`` σ of the 3-D filter, in planes and pixels), ``blank_reduction`` (``"mean"``: how an empty-well or BaSiC frame was reduced, written only by a volume run that reads such frames), ``pixel_size_um`` and ``outputs`` are ``None`` except in a whole-volume run, which
-    states them (``outputs`` is ``"none"`` while no image of a volume is written). ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the
+    states them (``outputs`` is ``"stacks"``). ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the
     remote client imports it).
     """
     from pipeline.zstack import ZSpec
@@ -710,21 +710,24 @@ def merge_threshold_estimates(cell_gating: dict, estimates: dict[str, tuple[floa
     return merged, written, replaced, recorded
 
 
-#: What the ``z`` block's ``outputs`` says when a run wrote no image archive: a whole-volume run's images are not written yet.
-OUTPUTS_NONE = "none"
+#: What the ``z`` block's ``outputs`` says of a whole-volume run: its masks and corrected images are stacks of the measured
+#: planes and its overlay is a projection (``pipeline.output_images``). Every other run records ``None``.
+OUTPUTS_STACKS = "stacks"
+
+#: The sentence for the end-of-run Auto-threshold pass's skip of a whole-volume run, and for the Cell Gating button's refusal of a
+#: whole-volume dataset: the two say the same thing, so they are one string.
+AUTO_THRESHOLD_SKIPPED_FOR_VOLUME = "Auto-threshold skipped: a whole-volume run's images are stacks, which the estimate does not read."
 
 
-def outputs_none(output_dir) -> bool:
-    """Whether the run that wrote *output_dir* wrote no image archive, as its ``z`` block says (``outputs == "none"``).
+def outputs_are_stacks(output_dir) -> bool:
+    """Whether the run that wrote *output_dir* was a whole-volume run, as its ``z`` block says (``outputs == "stacks"``).
 
-    A well of such a run has measurements and no ``<well>_out.zip``, and that is how it is finished: the skip, the
-    completeness record, Validate and the fetch check each ask this before reading a missing archive as a loss. The
-    sidecar is the first that exists of *output_dir*'s own and its parent's (a later run's own sidecar wins over an
+    The sidecar is the first that exists of *output_dir*'s own and its parent's (a later run's own sidecar wins over an
     earlier run's at the dataset root)."""
     from pipeline.auto_threshold_pass import _sidecar_path       # the tree's rule: the folder's own sidecar, else its parent's
 
     path = _sidecar_path(Path(output_dir))
-    return path is not None and read_z_block(path).get("outputs") == OUTPUTS_NONE
+    return path is not None and read_z_block(path).get("outputs") == OUTPUTS_STACKS
 
 
 def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: dict | None = None,

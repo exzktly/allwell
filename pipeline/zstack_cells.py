@@ -14,7 +14,7 @@ and, in later rows, by Review's tiles and masks and by tracking:
   ask this one rule.
 
 Planes are positions on the **measured** axis (0 .. n-1 of the label stack) unless a function says it takes or returns stored
-pages; ``pages[k]`` is the stored page of measured plane ``k``.
+pages or acquisition indices; ``pages[k]`` is the stored page and ``indices[k]`` the acquisition index of measured plane ``k``.
 """
 
 from __future__ import annotations
@@ -40,6 +40,23 @@ def cell_footprints(labels: np.ndarray) -> dict[int, tuple[slice, slice, np.ndar
             continue
         out[i] = (sl[1], sl[2], (labels[sl] == i).any(axis=0))
     return out
+
+
+def footprint_outlines(labels: np.ndarray) -> np.ndarray:
+    """The union, over every cell of a ``ZYX`` *labels*, of the outer boundary of that cell's **footprint**, as a boolean ``YX``
+    image: two cells stacked in Z whose footprints overlap are both outlined, which the boundaries of the maximum-projected
+    labels (one id per pixel) would not give. Each boundary is found on the cell's own crop (:func:`cell_footprints`), padded by
+    one pixel because ``mode="outer"`` draws outside the footprint, and OR-ed into the frame."""
+    from skimage.segmentation import find_boundaries
+
+    height, width = labels.shape[1:]
+    outline = np.zeros((height, width), dtype=bool)
+    for ys, xs, footprint in cell_footprints(labels).values():
+        y0, y1, x0, x1 = max(ys.start - 1, 0), min(ys.stop + 1, height), max(xs.start - 1, 0), min(xs.stop + 1, width)
+        padded = np.zeros((y1 - y0, x1 - x0), dtype=bool)
+        padded[ys.start - y0:ys.stop - y0, xs.start - x0:xs.stop - x0] = footprint
+        outline[y0:y1, x0:x1] |= find_boundaries(padded, mode="outer")
+    return outline
 
 
 def footprint_union(labels: np.ndarray) -> np.ndarray:
@@ -91,8 +108,20 @@ def cell_centre_plane(labels_stack: np.ndarray, label: int, plane_indices: Seque
     return int(plane_indices[measured_centre_plane(z_mean)])
 
 
-def stored_page_position(z_mean: np.ndarray, pages: Sequence[int]) -> np.ndarray:
-    """Positions on the measured axis mapped onto the stack's own axis of stored pages by linear interpolation over *pages*:
-    with a stride the measured planes 1 and 2 of pages ``[0, 2, 4, 6]`` are pages 2 and 4, and a cell on both is at page 3,
-    not 1.5."""
-    return np.interp(z_mean, np.arange(len(pages)), np.asarray(pages, dtype=np.float64))
+def acquisition_position(labels: np.ndarray, ids: np.ndarray, indices: Sequence[int]) -> np.ndarray:
+    """Each of *ids*' voxel-mean Z on the **acquisition** plane axis: the mean of ``indices[z]`` over the cell's voxels, where
+    ``indices`` holds the acquisition index of each measured plane. With a stride, or a cut dataset whose stored pages are
+    acquisition planes ``[0, 2, 4, 6, 8]``, a cell evenly on measured planes 1 and 2 (indices 2 and 4) is at index 3, not 1.5;
+    on an uneven cut ``[1, 2, 5]`` a cell evenly on all three is at 2.667 (a linear map of the measured-axis mean would give
+    2.0). An uncut, unstrided run has ``indices == range(n)`` and is the plain voxel-mean Z. This is the axis the stacks a run
+    writes are tagged with (``pipeline.zstack.read_plane_indices``), so a cell's CSV Z index and its plane in the label stack
+    are the same number."""
+    ids = np.asarray(ids)
+    out = np.full(len(ids), np.nan)
+    if len(ids) == 0:
+        return out
+    z, y, x = np.nonzero(labels)
+    index = np.searchsorted(ids, labels[z, y, x])
+    counts = np.bincount(index, minlength=len(ids))
+    acquired = np.asarray(indices, dtype=np.float64)[z]
+    return np.bincount(index, weights=acquired, minlength=len(ids)) / np.maximum(counts, 1)

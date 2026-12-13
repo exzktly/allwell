@@ -153,3 +153,5 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [04:59] E3 [full] passed 1393s at 2cb83ae7d (recorded). Waiting H13 re-review.
 [05:32] Stage-2 roots started (merge only after stage-1 PR opens): V1b Sonnet ad98dbbf9867a5c64 (zstack/v1b), G1 Sonnet ad88708cbd8581b93 (zstack/g1). Opus: H13 re-review. WIP loop b0v4imzlf.
 [05:51] H13 r2 REJECT (R21 cause: control_band.setForm leaks QWidgetItem) -> h13_fix3.md to a3e413e6e613d0d24. G1 built -> Opus review ac46253d1e24db343. Sonnet: V1b, N6 (stage1 half), N2. Correction: N2,N6,G1,G4,G3 are STAGE 1 (§5).
+[06:10] N2 built zstack/n2 2a4fc4acc -> Opus review a5822953bb9a5a6b5. Opus: G1, N2 reviews. Sonnet: H13 r3, V1b, N6.
+[06:14] N6 built zstack/n6 a759bd019 -> Opus review (3rd). Opus at cap: G1, N2, N6. Sonnet: H13 r3, V1b.

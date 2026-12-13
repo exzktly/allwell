@@ -81,6 +81,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a55c5419574c73e9c` | Review E3 (tubhiswt e2e) |
 | `agent-a57d244f69061152d` | Review I8 (Datasets tools and Z) |
 | `agent-a57fff28152fc2863` | Review R2 (Z view state) |
+| `agent-a5822953bb9a5a6b5` | Review N2 (tile cache on stacks) |
 | `agent-a593c11a44b75ca44` | Implement R14 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
 | `agent-a61b71402602bebec` | Review S2 (schema z field) |

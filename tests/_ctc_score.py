@@ -62,6 +62,29 @@ def marker_pixels(markers) -> dict[int, set[tuple[int, int]]]:
     return out
 
 
+def _majority_owner(run_values, object_size: int) -> tuple[int, int] | None:
+    """The challenge's matching rule, shared by TRA detection and SEG: the run label covering **more than half** of an
+    object of *object_size* pixels, given the run's labels under that object (zeros for background count against it).
+    Returns ``(run label, pixels it covers)``, or ``None`` when no run object covers more than half. At most one can."""
+    values = np.asarray(run_values, dtype=np.int64)
+    values = values[values > 0]
+    if len(values) == 0:
+        return None
+    ids, counts = np.unique(values, return_counts=True)
+    best = int(np.argmax(counts))
+    if int(counts[best]) * 2 > object_size:
+        return int(ids[best]), int(counts[best])
+    return None
+
+
+def _run_image(labels_2d) -> np.ndarray:
+    """The run's labels as one 2-D image, or ``ValueError``: the run being scored is a 2-D image."""
+    run = np.asarray(labels_2d)
+    if run.ndim != 2:
+        raise ValueError(f"the run's labels must be one 2-D image, got shape {run.shape}")
+    return run
+
+
 def detection_matches(markers_2d, labels_2d) -> dict[int, int]:
     """``{truth label: run label}`` by the Cell Tracking Challenge's TRA rule: a truth marker is matched to the run object
     that covers **more than half of the marker's pixels**.
@@ -72,30 +95,22 @@ def detection_matches(markers_2d, labels_2d) -> dict[int, int]:
     object is missed and has no entry. Several markers may be matched to the same run object: that is a merge, which
     :func:`link_scores` reports and does not credit. The centroid rule, which is looser, is :func:`centroid_matches`.
     """
-    run = np.asarray(labels_2d)
-    if run.ndim != 2:
-        raise ValueError(f"the run's labels must be one 2-D image, got shape {run.shape}")
+    run = _run_image(labels_2d)
     height, width = run.shape
     matches: dict[int, int] = {}
     for label, pixels in marker_pixels(markers_2d).items():
         inside = [(r, c) for r, c in pixels if 0 <= r < height and 0 <= c < width]
-        hits = np.array([run[r, c] for r, c in inside], dtype=np.int64)
-        hits = hits[hits > 0]
-        if len(hits) == 0:
-            continue
-        ids, counts = np.unique(hits, return_counts=True)
-        best = int(np.argmax(counts))
-        if counts[best] * 2 > len(pixels):
-            matches[label] = int(ids[best])
+        # A marker pixel outside the run's image is covered by no run object: it counts against every candidate.
+        owner = _majority_owner([run[r, c] for r, c in inside], len(pixels))
+        if owner is not None:
+            matches[label] = owner[0]
     return matches
 
 
 def centroid_matches(markers_2d, labels_2d) -> dict[int, int]:
     """``{truth label: run label}`` by the **centroid rule** (looser than, and not, the challenge's rule): the run object
     that covers the marker's centroid (:func:`marker_centroids`, rounded half up). Reported beside the TRA rule only."""
-    run = np.asarray(labels_2d)
-    if run.ndim != 2:
-        raise ValueError(f"the run's labels must be one 2-D image, got shape {run.shape}")
+    run = _run_image(labels_2d)
     height, width = run.shape
     matches: dict[int, int] = {}
     for label, (row, col) in marker_centroids(markers_2d).items():
@@ -219,9 +234,8 @@ def seg_score(truth_labels, run_labels) -> float:
     for t_id in t_ids:
         mask = truth == t_id
         t_size = int(mask.sum())
-        inside, counts = np.unique(run[mask & (run > 0)], return_counts=True)
-        for r_id, inter in zip(inside, counts):
-            if inter * 2 > t_size:
-                total += inter / (t_size + int(r_sizes[r_id]) - inter)
-                break
+        owner = _majority_owner(run[mask], t_size)
+        if owner is not None:
+            r_id, inter = owner
+            total += inter / (t_size + int(r_sizes[r_id]) - inter)
     return float(total / len(t_ids))

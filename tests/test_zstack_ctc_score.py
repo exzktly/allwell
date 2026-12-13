@@ -162,6 +162,27 @@ def test_a_merged_detection_is_reported_and_credits_nothing():
     assert (got["n_merged"], got["n_merged_by_t"], got["n_run_links_touching_merge"]) == (1, {0: 1}, 1)
 
 
+def test_a_merge_at_the_later_frame_credits_nothing_either():
+    """The first test mirrored to t1: markers 1 and 2 match run objects 5 and 6 at t0 (unique) and both match run object
+    7 at t1 (a merge). The run links 5@0 -> 7@1. A scorer that guarded only the link's first end would credit truth
+    link 1@0->1@1 to recall while leaving the run link out of precision; it must credit nothing, and count the run link
+    as touching the merge."""
+    tracks = ctc.parse_man_track("1 0 1 0\n2 0 1 0\n")
+    got = ctc.link_scores(tracks, [((0, 5), (1, 7))], {0: {1: 5, 2: 6}, 1: {1: 7, 2: 7}})
+    assert (got["recall"], got["precision"]) == (0.0, None)
+    assert (got["n_merged"], got["n_merged_by_t"], got["n_run_links_touching_merge"]) == (1, {1: 1}, 1)
+
+
+def test_marker_pixels_outside_the_run_image_count_against_the_match():
+    """Marker 1 is a 2 x 2 block at rows 18-19, cols 4-5 in a 20-row marker image; the run's image has 19 rows, so row 19
+    lies outside it. Run object 4 covers row 18 (2 of the marker's 4 pixels): exactly half, not more, so no match. A
+    scorer that divided by the pixels inside the run's image (2 of 2) would match it."""
+    markers = _marker((17, 3), 1)
+    run = np.zeros((19, 20), np.uint16)
+    run[18, 4:6] = 4
+    assert ctc.detection_matches(markers, run) == {}
+
+
 def test_a_cell_merged_in_every_frame_is_never_credited_twice():
     """Both markers match run object 5 at t0 and at t1: two merges (n_merged 2), and a run that links 5@0 -> 5@1 would,
     unguarded, reproduce both truth links. Recall is 0 of 2, precision None, and the one run link touched a merge."""

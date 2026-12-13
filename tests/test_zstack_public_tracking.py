@@ -122,7 +122,7 @@ def _measure(n: int) -> dict:
     print(f"  detection recall, challenge TRA rule (> half of the marker's pixels): {matched}/{truth_cells} = {result['detection_recall']:.3f}")
     print(f"  detection recall, centroid rule (looser): {centroid_matched}/{truth_cells} = {result['detection_recall_centroid_rule']:.3f}")
     print(f"  merged run objects (one object matched by several markers): {scores['n_merged']}; run cells per frame, median: {result['run_cells_per_frame_median']}")
-    print(f"  link recall: {scores['n_reproduced']}/{scores['n_truth_links']} = {scores['recall']:.3f}")
+    print(f"  link recall: {scores['n_reproduced']}/{scores['n_truth_links']} = {'n/a' if scores['recall'] is None else format(scores['recall'], '.3f')}")
     print(f"  link precision: {scores['n_run_links_correct']}/{scores['n_run_links_between_matched']}; run links {scores['n_run_links']}, "
           f"touching a merge {scores['n_run_links_touching_merge']}")
     return result

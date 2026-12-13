@@ -82,6 +82,12 @@ def dataset_size_unit(ctx) -> str:
     return size_unit(size_column(getattr(channel, "shape_features", None) or ()))
 
 
+def _text(v: float | None) -> str | None:
+    """A size bound as the panel's box shows it (``:g``, six significant digits); ``None`` stays ``None``. The panel
+    rebuilds every bound from that text, so two bounds are the same edit-wise when their texts are."""
+    return None if v is None else f"{v:g}"
+
+
 def _first_col(df, names) -> str | None:
     for n in names:
         if n in df.columns:
@@ -280,37 +286,53 @@ class QCParams:
         cleared: list[str] = []
         out = self
         gate_names = ("min_area", "max_area")
-        if (self.min_area, self.max_area) != (current.min_area, current.max_area) or touched & set(gate_names):
+        # The panel rebuilds a bound from its box text, formatted with ``:g`` (six significant digits), so an untouched
+        # 1234567 comes back as 1234570. Bounds are therefore compared through that text, and a bound that was not
+        # committed keeps *current*'s exact value rather than the rounded one.
+        gate_committed = {n for n in gate_names
+                          if n in touched or _text(getattr(self, n)) != _text(getattr(current, n))}
+        if gate_committed:
             changes: dict[str, Any] = {"size_unit": stamp}
-            if (current.size_unit or PIXEL_UNIT) != unit:
-                for name in gate_names:
-                    if (getattr(self, name) is not None and name not in touched
-                            and getattr(self, name) == getattr(current, name)):
-                        changes[name] = None
-                        cleared.append(f"the gate's {'minimum' if name == 'min_area' else 'maximum'} "
-                                       f"({_set_in(current.size_unit or PIXEL_UNIT)})")
+            moved_gate = (current.size_unit or PIXEL_UNIT) != unit
+            for name in gate_names:
+                if name in gate_committed:
+                    continue
+                kept = getattr(current, name)
+                changes[name] = kept
+                if moved_gate and kept is not None:
+                    changes[name] = None
+                    cleared.append(f"the gate's {'minimum' if name == 'min_area' else 'maximum'} "
+                                   f"({_set_in(current.size_unit or PIXEL_UNIT)})")
             out = replace(out, **changes)
         else:
-            out = replace(out, size_unit=current.size_unit)
+            out = replace(out, size_unit=current.size_unit,
+                          **{n: getattr(current, n) for n in gate_names})
         rule, was = self.size_classes, current.size_classes
         committed = {(k, part) for k, (a, b) in enumerate(zip(rule.classes, was.classes)) for part in ("min", "max")
-                     if getattr(a, f"{part}_area") != getattr(b, f"{part}_area")}
+                     if _text(getattr(a, f"{part}_area")) != _text(getattr(b, f"{part}_area"))}
         committed |= {(int(n.rsplit("_", 1)[1]), n.split("_")[1]) for n in touched
                       if n.startswith(("size_min_", "size_max_"))}
         if committed:
             moved = was.unit_text != unit
             rows = []
             for k, c in enumerate(rule.classes):
+                old = was.classes[k] if k < len(was.classes) else None
                 lo, hi = c.min_area, c.max_area
                 for part in ("min", "max"):
-                    if moved and (k, part) not in committed and getattr(c, f"{part}_area") is not None:
+                    if (k, part) in committed:
+                        continue
+                    kept = getattr(old, f"{part}_area") if old is not None else getattr(c, f"{part}_area")
+                    if moved and kept is not None:
                         cleared.append(f"{c.label or f'class {k + 1}'}'s {'minimum' if part == 'min' else 'maximum'} "
                                        f"({_set_in(was.unit_text)})")
-                        lo, hi = (None, hi) if part == "min" else (lo, None)
+                        kept = None
+                    lo, hi = (kept, hi) if part == "min" else (lo, kept)
                 rows.append(SizeClass(c.label, lo, hi))
             rule = SizeClassRule(tuple(rows), unit=stamp)
         else:
-            rule = replace(rule, unit=was.unit)
+            rule = SizeClassRule(tuple(SizeClass(c.label, o.min_area, o.max_area) for c, o in
+                                       zip(rule.classes, was.classes)) + tuple(rule.classes[len(was.classes):]),
+                                 unit=was.unit)
         return replace(out, size_classes=rule), cleared
 
     def with_size_unit(self, current: QCParams, unit: str, touched=()) -> QCParams:

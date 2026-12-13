@@ -107,11 +107,13 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9261d48d083139e5` | Implement S5 (capacity for stacks) |
 | `agent-a93061be9b4659a07` | Implement E0 (LZW TIFF decode) |
 | `agent-a9577cf454e2659a5` | Implement R10 (Tracking and Z) |
+| `agent-a95f6e0c028b891eb` | Review H9e (one chip assembly) |
 | `agent-a96669fc0412863e0` | Implement I2 (ND2 keeps planes) |
 | `agent-a9807ad9ec5e67aba` | Review I12a round 2 |
 | `agent-a9899a54450b7ecdf` | Review H9g round 2 |
 | `agent-a9a0e2ec6a3e55d8d` | Implement H2 (page-0 record) |
 | `agent-a9ab40bb2c28eece1` | Implement R15 (Home Z notices) |
+| `agent-a9cdc040db9821c7b` | Review H11 round 2 |
 | `agent-a9d0ef9f789391d32` | Implement H9f |
 | `agent-a9f0dd114de0d2c3c` | Implement I3 (CZI keeps planes) |
 | `agent-a9f65d54e9ff56a37` | Implement R9 (smFISH and Z) |

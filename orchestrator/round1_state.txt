@@ -107,3 +107,5 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [00:52 UTC 12-13] H9g merged (verification b92wavux6). H11 r2 resumed af3a1c20a47a420d0. Sonnet 4 (H9e, H13+R19+R21, R20, H11-r2). Queue: H9f r3.
 [00:59 UTC 12-13] Q95-Q98 recorded 1e1f919f5. H11 r2 built 5d184e34c -> Opus review a9cdc040db9821c7b (timing assertion must become deterministic). H9f r3 resumed afc2e576bb56988a2 (fix3 incl Q95-Q98). Opus 2 (H12, H11-r2). Sonnet 4 (H9e, H13+R19+R21, R20, H9f-r3).
 [01:01 UTC 12-13] H9e built 1bcadc9ea -> Opus review a95f6e0c028b891eb; H9e worker stopped (work pushed). Opus 3 (H12, H11-r2, H9e). Sonnet 3 (H13+R19+R21, R20, H9f-r3).
+[01:09 UTC 12-13] H11 r2 REJECT (sampler regression: _spread without with_tile_partners loses channel slot; timing test) -> resumed af3a1c20a47a420d0 for r3. Opus 2 (H12, H9e). Sonnet 4 (H13+R19+R21, R20, H9f-r3, H11-r3).
+[01:14 UTC 12-13] H12 REJECT (stale has_stacks on dataset swap: smFISH hook runs before image browser's clear_caches) -> h12_fix.md queued; resume a33efcb2a34cb91f8 when a Sonnet slot frees. Opus 1 (H9e).

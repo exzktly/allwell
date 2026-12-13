@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from pipeline import nanowell_located as nl
+from pipeline import nanowell_run as nr
 from pipeline import nanowell_parallel as par
 from pipeline import nanowell_sites
 from pipeline import nanowell_tiles as ntl
@@ -255,3 +256,22 @@ def test_a_short_stack_fails_the_well_naming_the_member(tmp_path, monkeypatch, s
     with pytest.raises(PlaneRequestError, match=r"exp_PHASE_A01_F2_0h\.tif"):
         _run(monkeypatch, plate, "out", "--z_handling", "plane", "--z_plane_index", "4")
     assert not (plate / "out" / "nanowells" / f"{WELL}.csv").exists()
+
+
+def test_locating_receives_two_d_geometry_images(tmp_path, monkeypatch, stacks):
+    phase, fluor, record = stacks
+    seen: list = []
+    real = nr.locate_timepoint
+
+    def spy(timepoint, record, well, images, *args, **kwargs):
+        seen.append(dict(images))
+        return real(timepoint, record, well, images, *args, **kwargs)
+
+    monkeypatch.setattr(nr, "locate_timepoint", spy)
+    _run(monkeypatch, _plate(tmp_path, record, phase, fluor), "out", "--z_handling", "max")
+    assert seen, "the run never located a timepoint"
+    for images in seen:
+        assert sorted(images) == sorted(FOCUS)
+        for tile, image in images.items():
+            assert image.ndim == 2, f"{tile} reached locating as a {image.ndim}-D array of shape {image.shape}"
+            assert np.array_equal(image, phase[tile][FOCUS[tile]]), f"{tile} is not its focus plane {FOCUS[tile]}"

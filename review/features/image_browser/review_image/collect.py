@@ -12,6 +12,7 @@ matplotlib drawing stays in ``review_image/renderer``.
 from __future__ import annotations
 
 import logging
+import types
 from collections.abc import Mapping
 
 import numpy as np
@@ -213,13 +214,16 @@ def _estimate_flatfield(ctx, mode: str, chan: str, tp, jobs, blanks) -> tuple:
 
 
 def _flatfield_say(ctx, text: str) -> None:
-    """Show *text* on the status line as the flat-field preview's; ``""`` clears the line only if it is still the preview's."""
+    """Show *text* on the status line as the flat-field preview's. ``""`` clears the line only while the preview's own sentence
+    is what it shows: a message another feature wrote since stays (the line's label is read when the window has one)."""
     ri = ctx.state.review_image
     if text:
         ctx.notify.set_status(text)
         ri.flatfield_status = text
-    elif getattr(ri, "flatfield_status", ""):
-        ctx.notify.set_status("")
+    elif ri.flatfield_status:
+        label = getattr(getattr(ctx, "window", None), "_status_lbl", None)
+        if label is None or not hasattr(label, "text") or label.text() == ri.flatfield_status:
+            ctx.notify.set_status("")
         ri.flatfield_status = ""
 
 
@@ -303,20 +307,28 @@ def flatfield_field_async(ctx, channel: str, fluor_arr, tp, well, on_ready):
         from core.worker_bridge import run_off_thread
 
         jobs = _flatfield_jobs(ctx, mode, blanks, channel, well)
+        # The worker reads the dataset's z block and folder while it runs; it gets the ones of *this* moment, so a build that
+        # spans a dataset load decodes old refs against the old block, and then lands on nothing (below).
+        dataset = ctx.state.dataset
+        snapshot = types.SimpleNamespace(state=types.SimpleNamespace(dataset=types.SimpleNamespace(
+            pipeline_info=dataset.pipeline_info, data_dir=getattr(dataset, "data_dir", None))))
+        generation = ri.flatfield_generation
         ri.flatfield_building.add(key)
 
         def _landed(entry):
-            ri.flatfield_building.discard(key)
-            ri.flatfield_field_cache[key] = entry
             if bridge in ri.flatfield_bridges:
                 ri.flatfield_bridges.remove(bridge)
+            if generation != ri.flatfield_generation:
+                return        # another dataset's: its field is neither cached under this key nor drawn nor said
+            ri.flatfield_building.discard(key)
+            ri.flatfield_field_cache[key] = entry
             _flatfield_apply(ctx, entry)
             on_ready()
 
         def _failed(message):
             _landed((None, str(message)))
 
-        bridge = run_off_thread(lambda: _estimate_flatfield(ctx, mode, chan, tp, jobs, blanks),
+        bridge = run_off_thread(lambda: _estimate_flatfield(snapshot, mode, chan, tp, jobs, blanks),
                                 on_done=_landed, on_failed=_failed)
         ri.flatfield_bridges.append(bridge)
     _flatfield_say(ctx, "Building flat-field preview…")

@@ -79,3 +79,33 @@ def test_flatfield_cache_invalidated_on_dataset_caches_clear(loaded_app):
     app._app_state.review_image.flatfield_field_cache[("gfp", "basic")] = object()
     app._app_state.review_image.clear_caches()
     assert app._app_state.review_image.flatfield_field_cache == {}
+
+
+def test_the_redraw_repaints_when_the_flat_field_lands_and_does_not_cache_the_pending_frame(loaded_app, monkeypatch):
+    """The page's redraw hands ``flatfield_field_async`` the callback that repaints it, and a frame drawn without the field
+    is not cached as the flat-field frame (it would be served again once the field exists)."""
+    from review.features.image_browser.review_image import renderer
+
+    app = loaded_app
+    ctx = app._ctx
+    _build_segmentation_panel(app)
+    _set_flatfield_mode(app, "basic")
+    renderer.set_review_image_source(ctx, "flatfield")
+    import types as _types
+
+    from review.features.image_browser.review_image.renderer import ZFrame
+    ref = _types.SimpleNamespace(name="A01_GFP_F001_0.tif", full_path_str="/x/A01_GFP_F001_0.tif")
+    monkeypatch.setattr(renderer, "_resolve_review_fov_tp", lambda *a, **k: ("F001", "F001", "0", "0"))
+    monkeypatch.setattr(renderer, "review_resolve_image_refs", lambda *a, **k: (ref, None))
+    monkeypatch.setattr(renderer, "z_frame", lambda *a, **k: ZFrame(None, 1, None, None, False, False))
+    monkeypatch.setattr(renderer, "_decode_frame", lambda *a, **k: (np.full((16, 16), 5.0, np.float32), ""))
+    asked = []
+    monkeypatch.setattr(renderer, "flatfield_field_async", lambda *a: asked.append(a[-1]) or (None, True))
+    app._app_state.review_image.frame_cache = None
+    renderer.refresh_review_image_ctx(ctx)
+    assert asked, "the redraw never asked for the flat-field"
+    assert app._app_state.review_image.frame_cache is None, "the frame drawn without the field was cached as the flat-field's"
+    refreshed = []
+    monkeypatch.setattr(renderer, "refresh_review_image_ctx", lambda c: refreshed.append(c))
+    asked[-1]()
+    assert refreshed == [ctx]

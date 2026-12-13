@@ -489,6 +489,21 @@ def read_stack(source) -> np.ndarray:
         return np.stack(list(st.all_planes()))
 
 
+def held_planes(own: Sequence[int] | None, kept: Sequence[int] | None, depth: int) -> tuple[int, ...] | None:
+    """The acquisition index of each page of a *depth*-page member, or ``None`` when its pages are the acquisition's own planes.
+
+    The member's own record (*own*, ``ZStack.plane_indices``, which refuses a list that does not match its pages) is the one
+    that describes it and always wins. Failing that the dataset's kept planes (*kept*) describe it **only when their number is
+    the member's depth**: a record that does not fit the member is not guessed at (the rule of :meth:`ZSpec.held`). The one
+    place Review's decode door and its reference-frame reader take it from.
+    """
+    if own is not None:
+        return tuple(int(i) for i in own)
+    if kept is not None and len(kept) == depth:
+        return tuple(int(i) for i in kept)
+    return None
+
+
 def read_plane_indices(source) -> list[int] | None:
     """The original plane indices ``source`` records (see :func:`write_stack`), or ``None`` when it records none.
 

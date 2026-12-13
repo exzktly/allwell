@@ -19,6 +19,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a1444193ec6aeab74` | Implement I11b (Subset refuses Z cut) |
 | `agent-a14b70517102465d8` | Implement P12 (refuse mixed reruns) |
 | `agent-a16452bbac6628483` | Implement I10d (recipes drop plane pick) |
+| `agent-a188fd2f43dffbd5c` | Implement E3 (tubhiswt e2e) |
 | `agent-a189cfc93a8359f0b` | Implement I5 (record states Z import) |
 | `agent-a18cdc9006a4249b2` | Implement T1 (stack fixtures) |
 | `agent-a19f6e0c65145e222` | Review P9 (rescale warning) |
@@ -41,6 +42,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a2e8fce89bfcc395b` | Review I4 (OME keeps planes) |
 | `agent-a2f0ccd99b985767e` | Review R8 (Playground Z) |
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
+| `agent-a3131e5d47de341fe` | Review R20 (sideways fit) |
 | `agent-a329e31a6ca1391dc` | Review R9 (smFISH and Z) |
 | `agent-a338bd6c945668087` | Implement R3 (Z bar widget) |
 | `agent-a33efcb2a34cb91f8` | Implement H12 (has-stacks rule) |
@@ -119,6 +121,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9f65d54e9ff56a37` | Implement R9 (smFISH and Z) |
 | `agent-a9fcf62b1ecfac6c9` | Implement S6a (phase best focus) |
 | `agent-aa003011bd2bc2698` | Review tabs 2-D assumptions survey |
+| `agent-aa04633a77ea64020` | Review H13+R19+R21 |
 | `agent-aa0bfd0701668827b` | Fix H9a round 2 |
 | `agent-aa12ecc14bd1b1190` | Implement I1 (shared explode code) |
 | `agent-aa1f996dec7f20f54` | Implement R7b (Scatter popup chip) |
@@ -161,6 +164,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac7f30cf8bd23ef3e` | Review P6 (remote Z runs) |
 | `agent-acd2b1c7f8282b863` | Review S4 (Z step in record) |
 | `agent-acd6cfee55c50f264` | Implement H1 (decode rule) |
+| `agent-acde7756f4c03e830` | Implement T3 (Z view guard) |
 | `agent-acea101dd92a275c2` | Implement P7 (Playground Z) |
 | `agent-aced25b7f6c672458` | Implement N1 (nanowell geometry plane) |
 | `agent-acedb932a318fd95e` | Review N1 (nanowell geometry plane) |

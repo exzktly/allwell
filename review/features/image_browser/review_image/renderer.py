@@ -371,6 +371,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         if status is not None:
             status.setText(f"Could not render review image ({exc})")
         _hide_z_chip(ctx)
+        sync_z_bar(ctx, ZFrame(None, 0, None, None, False, False))     # no usable bar either, as for smFISH and the Playground
         return
     sync_z_bar(ctx, zf)
     update_z_chip(ctx, zf, well=well, fov_raw=fov_raw, tp_raw=tp_raw)

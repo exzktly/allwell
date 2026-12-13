@@ -228,7 +228,10 @@ def _ragged_archive(path: Path) -> None:
         zf.writestr("exp_mcherry_A01_1_24h.tif", tif(np.ones((24, 32), np.uint16)))
 
 
-def test_smfish_greys_the_bar_of_a_one_plane_field_of_a_dataset_with_no_z_block(qtbot, tmp_path):
+def test_smfish_greys_the_bar_of_a_one_plane_field_of_a_dataset_with_no_handling_recorded(qtbot, tmp_path):
+    """The dataset's sidecar has no ``z`` block, but ``read_pipeline_info`` (``review/domain/viewer_state.py``) gives every
+    loaded dataset ``z = {"handling": None}``, so smFISH never sees a missing block: this is "no handling recorded". A truly
+    absent block is the Playground's case below, whose context takes the sidecar as given."""
     from review.core.ui_helpers import refresh_empty_state_pages
     from review.features.smfish import tab_view
     from tests._minimal_shell import build_page
@@ -246,7 +249,20 @@ def test_smfish_greys_the_bar_of_a_one_plane_field_of_a_dataset_with_no_z_block(
     assert bar.isVisible() and not bar.isEnabled() and bar.unavailable_reason() == ONE_PLANE
 
 
-def test_playground_greys_the_bar_of_a_one_plane_field_of_a_dataset_with_no_z_block(qapp, tmp_path, monkeypatch):
+def test_playground_greys_the_bar_of_a_one_plane_field_of_a_dataset_with_no_z_block_at_all(qapp, tmp_path, monkeypatch):
     ctx, bar = _playground(tmp_path, monkeypatch, z=None, pages=1, ragged_first_image=True)
     assert ctx.state.playground.z_frame.stacks and not bar.isHidden()
     assert not bar.isEnabled() and bar.unavailable_reason() == ONE_PLANE
+
+
+# ── a z block the frame reader refuses ───────────────────────────────────────────────────────────────────────────────────
+def test_segmentation_hides_its_bar_after_a_swap_to_a_dataset_whose_z_block_is_refused(qtbot, tmp_path):
+    from tests.test_zstack_segmentation import PLANE_RUN
+
+    w = _segmentation(qtbot, tmp_path, block=PLANE_RUN)
+    assert w.bar.isVisible() and w.bar.isEnabled()
+    w.ctx.state.dataset.pipeline_info = {"available_timepoints": ["0"],
+                                         "z": {"handling": "volume", "planes_total": 5}}     # a whole-volume run: refused
+    w.R.invalidate_review_image_frame_cache(w.ctx)
+    w.refresh()
+    assert w.bar.isHidden(), "the earlier dataset's usable bar outlived a z block the frame reader refuses"

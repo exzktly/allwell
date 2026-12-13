@@ -79,7 +79,7 @@ def test_the_2d_kernel_does_not_run_inside_the_per_plane_correction_of_a_3d_run(
     # correction would not change a value: it would filter every smFISH plane a second time and throw the result away.
     # The orchestrator's kernel is therefore counted, and the keyword each plane's call is given is read.
     seen: list = []
-    real = pm.apply_smfish_log
+    real = apply_smfish_log
     monkeypatch.setattr(pm, "apply_smfish_log", lambda image: seen.append(1) or real(image))
     stack = _spots()
     _correct(stack, _plan("3d"))
@@ -145,7 +145,7 @@ def test_a_volume_run_does_not_filter_smfish_until_row_v9(tmp_path, monkeypatch)
     import pipeline.zstack_volume as zv
 
     calls: list[str] = []
-    real_vol, real_2d, real_pm = zv.filter_volume, zv.apply_smfish_log, pm.apply_smfish_log
+    real_vol, real_2d, real_pm = zv.filter_volume, zv.apply_smfish_log, apply_smfish_log
     monkeypatch.setattr(zv, "filter_volume", lambda *a, **k: calls.append("3d") or real_vol(*a, **k))
     monkeypatch.setattr(zv, "apply_smfish_log", lambda *a, **k: calls.append("per_plane") or real_2d(*a, **k))
     monkeypatch.setattr(pm, "apply_smfish_log", lambda *a, **k: calls.append("2d") or real_pm(*a, **k))

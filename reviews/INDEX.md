@@ -68,6 +68,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3c804af95abb5801` | Implement G4 (stack registration test) |
 | `agent-a3e0d8317665ea504` | Implement P19 (deterministic thresholds) |
 | `agent-a3e413e6e613d0d24` | Implement H13 + R19 + R21 |
+| `agent-a3e89f21a9f394f3e` | Fix D2 round 2 (manual) |
 | `agent-a3eaba380a05a9436` | Implement N9 (Nanowells Z bar) |
 | `agent-a3ee7af4d8811b4a7` | Review I11c (Subset Z page) |
 | `agent-a3f7ac2cd88b06f9e` | Fix P16 after review |
@@ -83,6 +84,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
 | `agent-a4a7f5f2d62980ff7` | Review H9f (Z words) |
+| `agent-a4c36a032fafe91cf` | Review P20 (unsealed remote well) |
 | `agent-a4c6175ccb18e745e` | Review V1b (plane linking) |
 | `agent-a4d07e45c8b55e7aa` | Implement N6 stage-1 half |
 | `agent-a4ecca9ce1533bb38` | Review I13a round 2 |
@@ -175,6 +177,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aac5a3f124be546fd` | Review G3 (registered views per plane) |
 | `agent-aaec7108083a56980` | Review T3 (Z view guard) |
 | `agent-aaf08ad16082daec3` | Review S5 (capacity for stacks) |
+| `agent-aafc119162d31f71f` | Review D1 stage-1 (ARCHITECTURE) |
 | `agent-ab07e4002b0196b86` | Review I3b (Subset gap notes) |
 | `agent-ab08c25a15587366c` | Implement H4 (auto_threshold slicing) |
 | `agent-ab4db2afe8662358a` | Implement P10 (focus column) |

@@ -477,7 +477,6 @@ def test_a_nanowell_test_file_joins_a_nanowell_roster():
     lane, which is how the fast lane came to spend a third of its time on them."""
     from tests._lanes import NANOWELL_E2E_FILES, NANOWELL_FEATURE_FILES, UI_LANE_FILES
 
-    import re
 
     here = Path(__file__).resolve().parent
     rostered = set(NANOWELL_E2E_FILES) | set(NANOWELL_FEATURE_FILES) | set(UI_LANE_FILES)
@@ -493,7 +492,6 @@ def test_a_nanowell_test_file_joins_a_nanowell_roster():
 
 def test_no_guard_is_in_a_lane():
     """A guard reads the whole tree, so any change can break it: it runs on every push."""
-    import re
 
     here = Path(__file__).resolve().parent
     from tests._lanes import WHOLE_TREE_GUARD
@@ -506,7 +504,6 @@ def test_no_guard_is_in_a_lane():
 
 def test_no_full_app_file_is_in_the_ui_lane():
     """A full-app test there is ``slow`` already; listing it here says nothing true."""
-    import re
 
     from tests._lanes import UI_LANE_FILES
 

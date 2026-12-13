@@ -13924,6 +13924,16 @@ are independent until the tile-layout agreement), as many at once as `_locate_th
 of memory (`_thread_share`: the worker's budget less the tile cache's `CACHE_SHARE` of it), a timepoint counted as
 `LOCATE_TILE_COPIES` float32 copies of its tiles, sized from the record's `tile_size_px`, plus `MONTAGE_WORK_BYTES`
 (the montage's float64 arrays at the 4096-pixel cap, measured at 803-850 MiB above the inputs of a 2 x 2 well).
+**A Z stack adds its transient decode to both counts.** Reading a tile of a stack holds the member's bytes and the
+reduction's working set (`STACK_DECODE_COPIES`, 2 times the planes' pixel bytes, measured with `tracemalloc` over
+`load_2d_reduced` on an 11 x 2048 x 2048 `uint16` member: the working set peaked at 0.36 of the planes' bytes for `plane`
+and `max`, 0.82 for `best_focus` and a phase channel's own best plane, 1.00 for `mean`, plus the member's own bytes) and
+the Tenengrad workspace (`FOCUS_WORK_BYTES_PER_PX`, 16 bytes a pixel of one plane, same measurement). `_stack_read_bytes(record,
+timepoint)` (`_stack_bytes` is its arithmetic) is added to each timepoint's size in `_locate_threads_why` and, through
+`_Prepared.stack_planes` (set by `run_well` from the record), to each tile thread's working memory in `_tile_threads_why`;
+the planes are the depth the files hold (`util.acquisition_record.timepoint_depth`, so a cut dataset counts its kept
+planes), `0` for a 2-D record, whose numbers and sentences are exactly what they were, and the reason names them when the
+memory limit decided it ("... a timepoint (tiles of 11 planes)").
 **A timepoint's tiles are measured on the threads** (`_finish_timepoint`, `_tile_threads`: as many as fit beside
 this timepoint's and the next one's tiles at `TILE_WORK_BYTES_PER_PX`, measured at 40 bytes a pixel), the segmenter
 behind the worker's one re-entrant lock (`serialised`), so a worker never has two Cellpose calls in flight and the
@@ -13974,8 +13984,18 @@ unmeasurable), within `CACHE_SHARE` (half) of the worker's memory share (`worker
 node, what the process's memory cgroup and each ancestor setting a limit still allow (`cgroup_headroom`, v1 and v2),
 and Slurm's `SLURM_MEM_PER_NODE` or `SLURM_MEM_PER_CPU` allocation (`slurm_allocation`). A tile without room is read
 again. A machine that cannot say how much memory is free (macOS, Windows) keeps nothing and reads every tile as it
-did before the cache existed. A tile comes back as the float32 a fresh read gives, as a fresh copy. The estimate is the uncompressed size of the
-members of the timepoints this run reads, so an incremental run adding one timepoint estimates that one. When the
+did before the cache existed. A tile comes back as the float32 a fresh read gives, as a fresh copy. **A member serving several reads is read from the
+archive once** (`WellTiles.tiles(member, reads)`, of which `tile` is the one-key form): the geometry read and the named-plane
+read of a phase member under `plane` are both taken from one `ZipMemberReader.open`, a read already kept is not run again, and
+a member all of whose reads are kept is not opened. What is kept is each read's 2-D result in the form `kept_form` gives it:
+one stored plane (a named plane, a best-focus plane) and a maximum projection in the member's own dtype, cast back from the
+float32 `load_2d_reduced` returns by `pipeline.zstack.native_dtype`, which casts only where nothing is lost (an integer plane
+up to 24 bits, byte for byte); a mean as float32. The estimate (`_kept_bytes`) is what the cache keeps: the uncompressed
+size of the members of the timepoints this run reads, divided by their page count (one member's header,
+`_member_planes`, so a cut dataset counts the planes its files hold), once for every read kept of a member (twice for a
+phase member under `plane`, `WellTiles(..., twice=)`), so a stack's estimate no longer counts planes the cache never holds
+and `_copy_pays` and the summary ("about 0.4 GB of tiles (each a reduction of 11 planes)") speak of the reductions. An
+incremental run adding one timepoint estimates that one. When the
 archive is on a network filesystem (`filesystem_type`, the longest `/proc/mounts` entry containing it, its octal
 escapes decoded, in `NETWORK_FILESYSTEMS`) and copying it reads less than reading in place would (`_copy_pays`: the
 archive's size against the estimate plus the part the cache cannot hold, read twice), it is first copied to the
@@ -14555,7 +14575,10 @@ read from the archives' member names (`_pattern_report`, which also logs how the
 custom format's diameter and pitch, and the tile grid's fields, are checked in `nanowell_option_errors`, and the
 form shows the diameter and pitch rows only for Custom) and **warnings** are logged and the run goes on (an overlap shorter than a nanowell needs, with the
 expected seam-site count from `ownership_report` laid over an ideal lattice at several phases; an upper
-bound, since the array may be smaller than the tiles). **Test detection** opens a non-modal window that
+bound, since the array may be smaller than the tiles; and, with a Z handling set (`opts["z_handling"]`) and a record whose
+deepest timepoint holds more than one plane (`timepoint_depth`), `_stack_warnings`' one sentence that every tile is read whole
+to take its sharpest phase plane and a well reads about that many times the data of a 2-D run, from the record alone: no
+archive member is opened). **Test detection** opens a non-modal window that
 runs `pipeline.nanowell_preview.preview_timepoint` off the GUI thread through `core.worker_bridge.run_off_thread`,
 the bridge Review's Array view reads its full-resolution tiles through — and, from that thread, in a **child process**
 (`services/nanowell_preview_job.run_preview`), never in the app's own. Counting cells loads Cellpose and Torch, and

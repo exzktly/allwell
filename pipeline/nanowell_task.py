@@ -898,11 +898,14 @@ def process_well_zip(well_label, zip_path, output_dir, shared_kwargs_template, n
     # to locate its timepoint and again to measure it, a fluorescence tile for its floor level and its intensities.
     # Sized by the timepoints this run reads: an incremental run that adds one timepoint to a long well estimates one.
     wanted = set(todo)
+    z_spec = shared_kwargs_template.get("z_spec")
     tiles = WellTiles(zip_path, well_label, [name for (tp, _fov), (nuclear, fluors) in index.items() if tp in wanted
-                                             for name in (nuclear, *fluors)])
+                                             for name in (nuclear, *fluors)],
+                      twice=[nuclear for (tp, _fov), (nuclear, _fluors) in index.items()
+                             if tp in wanted and getattr(z_spec, "handling", None) == "plane"])
     # Which plane of each tile every read takes (the geometry the wells are located on, the phase and the fluorescence
     # they are measured on): one place, so locating and measuring cannot disagree (pipeline.nanowell_tiles.TileReads).
-    reads = TileReads(tiles, index, shared_kwargs_template.get("z_spec"))
+    reads = TileReads(tiles, index, z_spec)
     channels = {t: reads.channel(k) for k, t in enumerate(fluor_tokens)}
     # The masks the segmenter made of these pixels before, under any settings and anchors: keyed on its input, so a
     # well re-run after a click segments only what the click changed (``pipeline.nanowell_masks``).

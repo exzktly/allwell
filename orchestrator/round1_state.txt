@@ -120,3 +120,6 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [01:49] H9e r2 review ACCEPT w/ small fixes (perf gate!) -> h9e_fix3.md QUEUED Sonnet a5157bce536f8cc5f (Sonnet 3 running -> start now). Tracker §10.1 shared-names row still names focus_planes: orchestrator fixes.
 [01:49] H9f r3 zstack/h9f 7b649166c -> Opus re-review. Opus: R20, T3, H9f. Sonnet: E3, H13 r2, H9e r3.
 [03:08 UTC] H12 done 945fe1920; rows R23 (ref-field reads), I14 (OME layout suggest); Q99,Q100. H9e merged 14c8f8c4c (tests running). Sonnet: H13 r2, R20 r2 (r20_fix.md), H9f r4 (h9f_fix4.md), T3 r2 (t3_fix.md). Opus: E3 review a55c5419574c73e9c. Next Sonnet when free: R23, I14. Then E5 (after H13+R20), T5 (after T3).
+[03:13] R20 r2 done zstack/r20 224e9ad86 — merge after b1u64iklv (H9e merged-tree tests) finishes. R23 Sonnet started.
+[03:17] H9e done 689f4af7e; R20 merged bcb83983b (tests br728w3lh). T3 r2 done zstack/t3 e32fbd59e — verify+merge after br728w3lh. I14 Sonnet started. Sonnet: H13 r2, H9f r4, R23, I14. Opus: E3.
+[03:19] E3 review ACCEPT w/ small -> e3_fix.md QUEUED (Sonnet a188fd2f43dffbd5c). New rows I15, I16 queued.

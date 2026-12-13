@@ -48,6 +48,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a33efcb2a34cb91f8` | Implement H12 (has-stacks rule) |
 | `agent-a3469c85987d9a6b7` | Review H9g (shared reductions) |
 | `agent-a351b7fe3c151fa7a` | Fix H9b round 2 |
+| `agent-a35d344d76e5d0c5e` | Implement I14 (OME layout) |
 | `agent-a3631c4f1b0f5c545` | Review R5 (segmentation Z bar) |
 | `agent-a36bbbbb6e12543c4` | Implement R16 (plane numbering) |
 | `agent-a39ba77d422c1f668` | Review T4 (max oracle) |
@@ -91,6 +92,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a6c57294a14737359` | Implement K0 (tracking on stacks) |
 | `agent-a6da213b3053ca164` | Implement H9g |
 | `agent-a6e5e69779235d04c` | Review I13a (Validate Z) |
+| `agent-a6fc1321d3c5d02cb` | Implement R23 (reference reads) |
 | `agent-a700f6d12bcb177aa` | Implement E1 (public data fetch) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
 | `agent-a8196492836361c94` | Implement P3 (run Z record) |

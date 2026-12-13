@@ -100,21 +100,24 @@ class ZField:
     #: (``frame_load.FrameZ``); the bar numbers its readout by them.
     numbers: tuple[int, ...] | None = None
     total: int | None = None
+    #: Whether the channel is the phase channel (never an smFISH channel), for the chip's frame.
+    phase: bool = False
 
 
 def z_field(ctx, well: str, channel: str, tp: str, fov: str) -> ZField:
     """Resolve the Z handling of one field of the smFISH channel *channel*.
 
-    A dataset of 2-D images (no handling recorded, one plane) is ``stacks=False``: no bar and no chip, so the page reads and
-    draws as it always did. The frame is :func:`review.data.frame_load.resolve_frame`, as for every viewer; an smFISH channel
+    A dataset of 2-D images is ``stacks=False`` (``dataset_dims.dataset_offers_z_bar``, the rule Segmentation and the
+    Playground share): no bar and no chip, so the page reads and draws as it always did. The field's own depth never decides
+    that; it only sets the bar's state (greyed on a one-plane field or a missing input). The frame is :func:`review.data.frame_load.resolve_frame`, as for every viewer; an smFISH channel
     is never the phase channel. Raises ``ValueError`` / ``NotImplementedError`` for a ``z`` block the frame reader refuses."""
     from review.data import frame_load
+    from review.data.dataset_dims import dataset_offers_z_bar
 
-    z_block = (ctx.state.dataset.pipeline_info or {}).get("z") or {"handling": None}
     depth = input_depth(ctx, well, channel, tp, fov)
     frame = frame_load.resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=channel, depth=depth, phase=False)
-    return ZField(bool(z_block.get("handling")) or depth > 1, depth, frame.measured_index, frame.record, frame.numbers,
-                  frame.total)
+    return ZField(dataset_offers_z_bar(ctx), depth, frame.measured_index, frame.record, frame.numbers,
+                  frame.total, frame.phase)
 
 
 # Re-exports — the canonical implementations now live in image_identity.

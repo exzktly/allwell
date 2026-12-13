@@ -127,37 +127,21 @@ def measured_chips(ctx, address, channels: list[str]) -> dict[str, str]:
     """Each channel's chip sentence for this cell's field: the words every viewer's chip uses for the measured image.
 
     The popup always shows the image the run measured (``ZView.MEASURED``), so the sentence is
-    :func:`review.domain.z_view.chip_text` for it with the dataset's ``z`` block and the field's quality record, named
-    by the arguments the Segmentation page's chip is given (the shown channel's plane count, the acquisition's numbering of
-    a cut file, whether the channel is the phase channel). ``""`` for a channel of a dataset of 2-D images, and for a
-    ``z`` block the decode door refuses (logged). Reads page counts only, so it is safe off the GUI thread."""
+    :func:`review.data.frame_load.field_chip` for it, given the shown channel's plane count: the same call every viewer's chip
+    makes, so a cut file reads the acquisition's planes of the true total. ``""`` for a channel of a dataset of 2-D images, and
+    for a ``z`` block the decode door refuses (logged). Reads page counts only, so it is safe off the GUI thread."""
     from review.data import frame_load
-    from review.data.dataset_dims import dataset_has_stacks, source_numbering
-    from review.data.image_repository import ImageRepository
-    from review.domain.z_view import ZView, chip_text
+    from review.domain.z_view import ZView
 
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
-    z_block = info.get("z")
-    handling = (z_block or {}).get("handling")
-    # ``read_pipeline_info`` always yields a block (``{"handling": None}`` before the Z work), so the gate is the handling and,
-    # without one, whether the dataset's images are stacks: a 2-D dataset does no scan per click.
-    if not handling and not (z_block or {}).get("page0_wells") and not dataset_has_stacks(ctx):
+    # A 2-D dataset does no scan per click (``frame_load.dataset_has_z``).
+    if not frame_load.dataset_has_z(ctx):
         return {}
-    record = frame_load.field_record(ctx, address.well, address.fov, address.tp) if handling else None
-    phase_chan = frame_load.phase_channel(info)
     chips: dict[str, str] = {}
     for channel in channels:
         lower = str(channel).strip().lower()
-        fluor = frame_load.load_well_channel(ctx, {}, address.well, lower, use_tophat=False)
-        ref, _kind = frame_load.match_image_ref(fluor, address.fov, address.tp) if fluor else (None, "")
-        depth = ImageRepository.page_count(ref) if ref is not None else 0
-        numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
-        try:
-            chips[channel] = chip_text(ZView.MEASURED, z_block=z_block, field_record=record, stage=None, well=address.well,
-                                       phase=lower == phase_chan, numbers=numbers, source_total=total, depth=depth)
-        except ValueError as exc:
-            _logger.warning("Z chip not drawn: %s", exc)
-            chips[channel] = ""
+        depth = frame_load.member_depth(ctx, {}, address.well, lower, address.fov, address.tp) or 0
+        chips[channel] = frame_load.field_chip(ctx, ZView.MEASURED, well=address.well, fov=address.fov, tp=address.tp,
+                                               channel=lower, depth=depth)
     return chips
 
 

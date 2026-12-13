@@ -371,6 +371,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         if status is not None:
             status.setText(f"Could not render review image ({exc})")
         _hide_z_chip(ctx)
+        sync_z_bar(ctx, ZFrame(None, 0, None, None, False, False))     # no usable bar either, as for smFISH and the Playground
         return
     sync_z_bar(ctx, zf)
     update_z_chip(ctx, zf, well=well, fov_raw=fov_raw, tp_raw=tp_raw)
@@ -650,13 +651,11 @@ class ZFrame:
 
 
 def _has_stacks(ctx) -> bool:
-    """Whether the dataset holds stacks, asked once per dataset (``ReviewImageState.has_stacks``)."""
-    ri = ctx.state.review_image
-    if ri.has_stacks is None:
-        from review.data.dataset_dims import dataset_has_stacks
+    """Whether the dataset holds stacks, asked once per dataset (``dataset_dims.dataset_offers_z_bar``, the rule the three
+    single-frame viewers share)."""
+    from review.data.dataset_dims import dataset_offers_z_bar
 
-        ri.has_stacks = bool(dataset_has_stacks(ctx))
-    return ri.has_stacks
+    return dataset_offers_z_bar(ctx)
 
 
 def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFrame:
@@ -733,8 +732,7 @@ def update_z_chip(ctx, zf: ZFrame, *, well: str, fov_raw: str, tp_raw: str) -> N
     chip = ctx.widgets.get_or_none("_review_image_z_chip")
     if chip is None:
         return
-    update_chip(chip, ctx, zf.record, stage=stage_word(ctx), well=well, phase=zf.phase, numbers=zf.numbers,
-                source_total=zf.total, depth=zf.depth)
+    update_chip(chip, ctx, zf, stage=stage_word(ctx), well=well)
     place_z_chip(chip)
 
 
@@ -799,8 +797,8 @@ def _decode_frame(ctx, ref, z) -> tuple:
     from review.data.zip_members import ZReadError
 
     try:
-        # A page-0 read passes no ``z``, as every read here did before the Z work.
-        arr = ctx.state.images.array(ref, greyscale=True) if z is None else ctx.state.images.array(ref, greyscale=True, z=z)
+        # ``z`` is ``None`` for the measured frame, which the door reads as page 0 (its default).
+        arr = ctx.state.images.array(ref, greyscale=True, z=z)
     except (ZReadError, MissingCodecError) as exc:
         return None, str(exc)
     if arr is None:
@@ -1554,6 +1552,11 @@ def invalidate_review_image_frame_cache(ctx) -> None:
     ctx.state.review_image.frame_cache = None
     ctx.state.review_image.include_cache.clear()
     ctx.state.review_image.override_version += 1
+    # The dataset-wide answers kept beside the frame cache (does it hold stacks, which planes do its files hold) are the
+    # previous dataset's once the data is swapped. This runs before the on_dataset_loaded hooks, and smFISH's hook reads them
+    # before Image Browser's own ``clear_caches`` runs, so they are dropped here, not only there.
+    ctx.state.review_image.has_stacks = None
+    ctx.state.review_image.source_planes = None
 
 
 

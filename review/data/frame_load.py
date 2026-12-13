@@ -586,17 +586,31 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
         return None
 
 
-def field_record(ctx, well: str, fov, tp) -> dict | None:
-    """The field-quality record of one ``(well, fov, timepoint)``, or ``None`` when the run recorded none."""
-    from review.data.field_quality_cache import field_quality_block
+def find_field_record(block: dict | None, well: str, fov, tp) -> dict | None:
+    """The field-quality record of one ``(well, fov, timepoint)`` in a collected ``field_quality`` *block*, or ``None``.
 
-    block = field_quality_block(ctx) or {}
-    record = (block.get("wells") or {}).get(well) or {}
+    The one lookup of a field's record (§10.18 A23): the well is matched exactly, then by its canonical label (a run that
+    keyed ``A01`` is found by ``A1``), and the field and timepoint tokens as the rest of Review matches them (``1`` /
+    ``001``)."""
+    from util.well_token import canonical_well_label
+
+    wells = (block or {}).get("wells") or {}
+    record = wells.get(well)
+    if record is None:
+        want = canonical_well_label(well)
+        record = next((r for w, r in wells.items() if want is not None and canonical_well_label(w) == want), None)
     target = (norm_token(fov), norm_token(tp))
-    for field in record.get("fields") or ():
+    for field in (record or {}).get("fields") or ():
         if isinstance(field, dict) and (norm_token(field.get("fov", "")), norm_token(field.get("timepoint", ""))) == target:
             return field
     return None
+
+
+def field_record(ctx, well: str, fov, tp) -> dict | None:
+    """The field-quality record of one ``(well, fov, timepoint)`` of the loaded dataset, or ``None`` when the run recorded none."""
+    from review.data.field_quality_cache import field_quality_block
+
+    return find_field_record(field_quality_block(ctx), well, fov, tp)
 
 
 def read_for_field(ctx, z_view: ZView, well: str, chan_lower: str, tp, fov) -> ZRead | None | bool:
@@ -667,6 +681,126 @@ def resolve_frame(ctx, *, well: str, fov, tp, chan_lower: str, depth: int, phase
     index = measured.plane_index if handling and measured is not None and measured.kind == "plane" else None
     numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
     return FrameZ(depth, measured_page(index, depth, numbers), record, phase, numbers, total)
+
+
+def dataset_has_z(ctx) -> bool:
+    """Whether any chip, label or member count of a field is worth making: the run recorded a handling, a well kept from an
+    earlier version is listed, or the dataset's images are stacks (:func:`~review.data.dataset_dims.dataset_offers_z_bar`,
+    asked once per dataset). The one gate of every caller that would otherwise open an image per call (the Scatter popup, the
+    Image Table's labels and tooltips), so a dataset of 2-D images costs them nothing."""
+    from review.data.dataset_dims import dataset_offers_z_bar
+
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    block = info.get("z") or {}
+    return bool(block.get("handling") or block.get("page0_wells") or dataset_offers_z_bar(ctx))
+
+
+def member_depth(ctx, cache: dict, well: str, chan_lower: str, fov, tp) -> int | None:
+    """The page count of the member holding one field of *chan_lower* (no pixels decoded), or ``None`` when the dataset holds
+    no such member. What a viewer passes :func:`field_chip` / :func:`field_label` as *depth*, so channels of different depths
+    (A3) each number by their own cut, and what the Scatter popup and the Image Table both ask. *cache* is the caller's
+    :func:`load_well_channel` cache. ``None`` without a page count for a dataset of 2-D images (:func:`dataset_has_z`)."""
+    from review.data.image_repository import ImageRepository
+
+    if not dataset_has_z(ctx):
+        return None
+    fluor = load_well_channel(ctx, cache, well, chan_lower, use_tophat=False)
+    ref, _kind = match_image_ref(fluor, fov, tp) if fluor else (None, "")
+    return ImageRepository.page_count(ref) if ref is not None else None
+
+
+#: ``(the pipeline_info it was counted for, the dataset's folder, its depth)``: a stack dataset from before Z handling has no
+#: block to say how many planes its files hold, so one image is counted, once per loaded dataset and not on every frame step.
+_depth_memo: tuple[object, object, int] | None = None
+_said: set[tuple] = set()
+
+
+def dataset_depth(ctx, z_block: dict | None = None) -> int:
+    """The planes of a dataset's field member when the caller holds no file to count: the run block's ``planes_total``, and for a
+    dataset from before the ``z`` block (no handling) the depth of the deepest channel of its first well
+    (``dataset_dims.plane_options``), taken once per loaded dataset. ``0`` when
+    nothing says; an image that cannot be counted counts as one plane, so no note claims a count."""
+    global _depth_memo
+    from review.data import dataset_dims
+
+    dataset = getattr(getattr(ctx, "state", None), "dataset", None)
+    info = getattr(dataset, "pipeline_info", None)
+    block = z_block if z_block is not None else ((info or {}).get("z") or {"handling": None})
+    if block.get("handling") is not None:
+        pages = block.get("planes_total")
+        return int(pages) if isinstance(pages, int) and not isinstance(pages, bool) and pages > 0 else 0
+    folder = getattr(dataset, "data_dir", None)
+    if _depth_memo is None or _depth_memo[0] is not info or _depth_memo[1] != folder:
+        try:
+            _depth_memo = (info, folder, len(dataset_dims.plane_options(ctx)) or 1)
+        except (OSError, ValueError) as exc:
+            _say_once(ctx, f"the images could not be counted: {exc}")
+            return 1
+    return _depth_memo[2]
+
+
+def _say_once(ctx, reason: str) -> None:
+    """Log *reason* once per loaded dataset: a block the viewers draw no words for is refused on every frame step, and the log
+    needs it once, but a second dataset with the same defect is a second thing to say."""
+    dataset = getattr(getattr(ctx, "state", None), "dataset", None)
+    key = (str(getattr(dataset, "data_dir", None)), reason)
+    if key not in _said:
+        _said.add(key)
+        logger.warning("Z words not drawn: %s", reason)
+
+
+def _field_words(ctx, view: ZView, make, *, well: str, fov, tp, channel: str, depth: int | None, frame) -> str:
+    """The shared front half of :func:`field_chip` and :func:`field_label`: the dataset's ``z`` block, the field's frame
+    (record, phase, the numbering of a cut member) and its depth, handed to *make*; ``""`` for a block the decode door refuses."""
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    z_block = info.get("z")
+    try:
+        if depth is None:
+            depth = getattr(frame, "depth", None)
+        if depth is None:
+            depth = dataset_depth(ctx, z_block or {"handling": None})
+        if frame is None:
+            frame = resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=str(channel or "").strip().lower(), depth=depth)
+        return make(view, z_block, frame, depth)
+    except (ValueError, NotImplementedError) as exc:
+        _say_once(ctx, str(exc))
+        return ""
+
+
+def field_chip(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str = "", depth: int | None = None,
+               stage: str | None = None, frame=None) -> str:
+    """The words of the chip (or note) on one field's image, from everything that decides them (§10.18 A18): the dataset's ``z``
+    block, the field's quality record, whether *channel* is the phase channel, the member's *depth*, and the numbering of a
+    member a converter cut (``dataset_dims.source_numbering``: the acquisition's plane numbers and, only when the record states
+    it, the true total; a cut file of unknown acquired depth prints no total, §8a Q88).
+
+    *depth* is the member's page count, which a caller holding the file passes; without it the dataset's own
+    (:func:`dataset_depth`). *frame* is a frame the viewer resolved already (:func:`resolve_frame`, or the viewer's own record of
+    it: anything with ``record``, ``phase``, ``numbers``, ``total``), so one field is resolved once. ``""`` for a 2-D dataset, and
+    for a ``z`` block the decode door refuses (a ``plane`` run with no plane, a whole-volume run), said once in the log.
+    Every chip and note in Review is this call; ``review.domain.z_view.chip_text`` is its words."""
+    from review.domain.z_view import chip_text
+
+    def make(view, z_block, frame, depth):
+        return chip_text(view, z_block=z_block, field_record=frame.record, stage=stage, well=well, phase=frame.phase,
+                         numbers=frame.numbers, source_total=frame.total, depth=depth)
+
+    return _field_words(ctx, view, make, well=well, fov=fov, tp=tp, channel=channel, depth=depth, frame=frame)
+
+
+def field_label(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str = "", depth: int | None = None,
+                frame=None) -> str:
+    """The Z token an image's identity label ends with (``Z:max``, ``Z:6/11``), resolved as :func:`field_chip` resolves the chip,
+    so the label, the chip and the bar's readout name the same plane of the same acquisition (A18). A stack from before the
+    ``z`` block was measured on its first plane and is labelled so (``Z:1/11``), where the chip reads ``As measured · plane 1 of
+    11``."""
+    from review.domain.z_view import label_token
+
+    def make(view, z_block, frame, depth):
+        return label_token(view, z_block=z_block, field_record=frame.record, well=well, phase=frame.phase,
+                           numbers=frame.numbers, source_total=frame.total, depth=depth)
+
+    return _field_words(ctx, view, make, well=well, fov=fov, tp=tp, channel=channel, depth=depth, frame=frame)
 
 
 def _frame_key(well: str, token: str, tp) -> tuple:

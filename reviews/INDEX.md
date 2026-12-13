@@ -115,6 +115,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a6a19c8a0c3482f82` | Review R6 (Image Table Z) |
 | `agent-a6a24a86be0bba690` | Review I10a (Z-plane picker) |
 | `agent-a6c57294a14737359` | Implement K0 (tracking on stacks) |
+| `agent-a6d5a18fb21a97d03` | Fix P20 round 2 |
 | `agent-a6da213b3053ca164` | Implement H9g |
 | `agent-a6e5e69779235d04c` | Review I13a (Validate Z) |
 | `agent-a6fa5749c81bdcf78` | Implement V8 (volume columns in pickers) |

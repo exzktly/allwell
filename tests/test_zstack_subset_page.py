@@ -298,9 +298,11 @@ def test_the_blurb_and_warning(qapp):
     page = ctrl.page
     texts = [label.text() for label in page.findChildren(QLabel)]
     blurb = ("Copy a filtered slice of a dataset — chosen wells, timepoints, FOVs and/or Z-planes — into a new "
-             "folder, leaving the source untouched. Timepoints keep their original hours and planes their "
-             "original numbers; nothing is relabelled.")
+             "folder, leaving the source untouched.")
     assert blurb in texts
+    # The second sentence is the page's "more" text (tool_page(..., more=...)): a help line opens short.
+    assert ("Timepoints keep their original hours and planes their original numbers; nothing is relabelled."
+            in texts)
     assert page._in_place_warning.text() == (
         "Edit in place removes every unticked well, timepoint, FOV, channel and Z-plane from this dataset's own "
         "archives. Nothing removed is kept anywhere, and it cannot be undone. Each well is rewritten on its own, "

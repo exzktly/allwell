@@ -72,6 +72,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3e0d8317665ea504` | Implement P19 (deterministic thresholds) |
 | `agent-a3e413e6e613d0d24` | Implement H13 + R19 + R21 |
 | `agent-a3e89f21a9f394f3e` | Fix D2 round 2 (manual) |
+| `agent-a3e9d8aab170f74f2` | Fix 9 slow-lane failures |
 | `agent-a3eaba380a05a9436` | Implement N9 (Nanowells Z bar) |
 | `agent-a3ee7af4d8811b4a7` | Review I11c (Subset Z page) |
 | `agent-a3f7ac2cd88b06f9e` | Fix P16 after review |

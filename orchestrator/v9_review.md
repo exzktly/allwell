@@ -80,3 +80,8 @@ The core of the row is sound: `spot_counts_3d`, the worker's volume branch, the 
 - "Connected spots in each 3-D cell, each counted once."
 - Page title: "Spots above threshold on this plane: n" / "Whole cells, in 3-D: v voxels, s spots (the outlines and circles mark this plane only)"
 - Also the worker's own wording: "(3-D spots)" as the stats/scatter column label (`metric_labels.split_metric_col`), "smFISH Spots (3-D)" in `column_label`, and `NO_SMFISH_TIP` "This channel has no column for this smFISH count."
+
+## User rulings (2026-12-13, Q103-Q105)
+- Q103: the 3-D spot count gets its OWN per-channel cutoff, set in Cell Gating like the voxel count's. Neither scale is judged against the other's number (fixes finding 7 and the channel_state_controller.py:1403 / cell_gating 1886,1928 retarget sites).
+- Q104: in a 2-D dataset 'smFISH Spots (3-D)' is HIDDEN from every Property list (not greyed); restore NO_SMFISH_TIP's earlier wording for 2-D greying.
+- Q105: V9's words approved as written.

@@ -24,6 +24,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a1444193ec6aeab74` | Implement I11b (Subset refuses Z cut) |
 | `agent-a14b70517102465d8` | Implement P12 (refuse mixed reruns) |
 | `agent-a16452bbac6628483` | Implement I10d (recipes drop plane pick) |
+| `agent-a1872eec4b40c3278` | Review Z-stack row V11 |
 | `agent-a188fd2f43dffbd5c` | Implement E3 (tubhiswt e2e) |
 | `agent-a189cfc93a8359f0b` | Implement I5 (record states Z import) |
 | `agent-a18cdc9006a4249b2` | Implement T1 (stack fixtures) |
@@ -117,6 +118,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a68b2f06443582c41` | Implement T6 |
 | `agent-a6a19c8a0c3482f82` | Review R6 (Image Table Z) |
 | `agent-a6a24a86be0bba690` | Review I10a (Z-plane picker) |
+| `agent-a6b03a1a7c5819701` | Review Z-stack row V10 |
 | `agent-a6c57294a14737359` | Implement K0 (tracking on stacks) |
 | `agent-a6d5a18fb21a97d03` | Fix P20 round 2 |
 | `agent-a6da213b3053ca164` | Implement H9g |
@@ -231,6 +233,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aced25b7f6c672458` | Implement N1 (nanowell geometry plane) |
 | `agent-acedb932a318fd95e` | Review N1 (nanowell geometry plane) |
 | `agent-acee5426f484d6de1` | Implement G3 (registered views per plane) |
+| `agent-acf1b1db864f0abd8` | Implement Z-stack row K1 |
 | `agent-acf4c623d1769a375` | Implement D1 stage-1 (ARCHITECTURE) |
 | `agent-ad1cdff0cb97948ef` | Review E5 (every-page tour on CHO) |
 | `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
@@ -254,6 +257,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-adcd2cfe58f071474` | Fix H9d round 2 |
 | `agent-add7a55be2dc2731e` | Review H9a (kept planes) |
 | `agent-adecf0d05e1610386` | Implement V2 (3-D corrections, smFISH filter) |
+| `agent-adf5f3eff25d3f358` | Implement Z-stack row V9 |
 | `agent-ae06e4142275041d8` | Review P8 (edge best focus) |
 | `agent-ae1e23b15e9e5fd48` | Implement V7 (Spatial in 3-D) |
 | `agent-ae1fe022d24b2a580` | Fix D1 round 2 (ARCHITECTURE) |

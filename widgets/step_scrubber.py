@@ -29,7 +29,7 @@ import re
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QGridLayout, QWidget
 
-from ui import buttons, text_roles, theme
+from ui import buttons, metrics, text_roles, theme
 from widgets.styled_slider import StyledSlider
 
 #: One wheel notch, in the eighths of a degree Qt reports.
@@ -40,8 +40,6 @@ _NO_CEILING = 16777215
 
 
 
-#: A text's advance comes back rounded down, so a label exactly that wide can clip its last pixel.
-_ADVANCE_ROUNDING_PX = 1
 
 class WheelStepper:
     """Turns wheel events into whole steps: +1 per notch forward, -1 per notch back.
@@ -176,13 +174,10 @@ class StepScrubber(QWidget):
         self.forward_button.setEnabled(0 <= index < count - 1)
         self.readout.ensurePolished()
         pin = re.sub(r"\d", "8", widest if widest is not None else text)
-        # Fixed, not only a minimum: the label's size hint adds its margins to the text's advance, so a label held
-        # only at a minimum grew by a pixel for some numbers in some fonts (DejaVu Sans) and the slider beside it
-        # moved. The width is the widest text's advance (or this text's, if wider still) plus those margins.
-        metrics, margins = self.readout.fontMetrics(), self.readout.contentsMargins()
-        frame = 2 * (self.readout.frameWidth() + self.readout.margin()) + margins.left() + margins.right()
-        advance = max(metrics.horizontalAdvance(pin), metrics.horizontalAdvance(text))
-        self.readout.setFixedWidth(advance + frame + _ADVANCE_ROUNDING_PX)
+        # Fixed, not only a minimum: a label held only at a minimum grew by a pixel for some numbers in some fonts
+        # (DejaVu Sans) and the slider beside it moved. The width is what the label needs to show the widest text
+        # (or this text, if wider still) whole, measured the way its own size hint measures it.
+        self.readout.setFixedWidth(metrics.text_width(self.readout, pin, text))
         self.readout.setText(text)
         self._rearrange_if_crossed(self.width())
 

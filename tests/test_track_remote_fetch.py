@@ -385,7 +385,7 @@ def test_a_batched_run_deletes_a_well_s_four_tracking_files_with_its_other_files
     monkeypatch.setattr(rf, "delete_remote_paths", lambda host_, paths, **k: deleted.append(list(paths)) or True)
     _fetch(runner, "A1", monkeypatch, [])
     out, rin = run.remote_output_dir, run.remote_input_dir
-    assert deleted == [[f"{rin}/A1.zip", f"{out}/A1_out.zip", f"{out}/*_A1.csv", f"{out}/*_A1.csv.gz",
+    assert deleted == [[f"{rin}/A1.zip", f"{out}/A1_out.zip", f"{out}/measurements_A1.csv", f"{out}/measurements_A1.csv.gz",
                         *[f"{out}/tracks/{n}" for n in _names("A1")]]]
 
 
@@ -400,7 +400,7 @@ def _a_run(**kw):
 def test_the_delete_list_has_the_tracking_paths_only_for_a_tracked_run_whose_files_were_seen():
     from services.remote_fetch_nanowells import well_files_to_delete
 
-    plain = ["/r/in/A1.zip", "/r/out/A1_out.zip", "/r/out/*_A1.csv", "/r/out/*_A1.csv.gz"]
+    plain = ["/r/in/A1.zip", "/r/out/A1_out.zip", "/r/out/measurements_A1.csv", "/r/out/measurements_A1.csv.gz"]
     assert well_files_to_delete(_a_run(), "A1") == plain
     assert well_files_to_delete(_a_run(tracked=True), "A1", keep_tracks=True) == plain
     assert well_files_to_delete(_a_run(tracked=True), "A1") == plain + [f"/r/out/tracks/{n}" for n in _names("A1")]

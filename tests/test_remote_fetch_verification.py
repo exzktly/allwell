@@ -20,6 +20,7 @@ ones that now catch them:
 from __future__ import annotations
 
 import gzip
+import types
 import zipfile
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -41,6 +42,8 @@ from tests._remote_run_fixtures import host  # noqa: E402,F401
 
 
 def _run(tmp_path, **kw) -> _RemoteRun:
+    """A run whose CSVs are ``plate_<well>``, as every fixture in this file writes them."""
+    kw.setdefault("csv_prefix", "plate")
     return _RemoteRun(
         run_id="r", cache_key="k", remote_input_dir="/r/in",
         remote_output_dir="/r/out", remote_pidfile="/r/pid",
@@ -200,14 +203,14 @@ def test_an_incremental_well_csv_is_merged_into_the_local_one(host, tmp_path, mo
     assert sorted(rows[1:]) == ["A01,1,0,1,10", "A01,2,0,1,20"]
 
 
-def _drive_fetch_one(host, out, run, monkeypatch, *, pulled_name, events):
+def _drive_fetch_one(host, out, run, monkeypatch, *, pulled_name, events, listed=None):
     """Run ``_fetch_one`` with the transport stubbed; ``events`` records the
     order of remote compression, listing and pull."""
     fetcher = _fetcher(host, run)
 
     def fake_list(self, src):
         events.append(("list", src))
-        return "test-host", [f"/r/out/{pulled_name}"], 20
+        return "test-host", [f"/r/out/{n}" for n in (listed or [pulled_name])], 20
 
     def fake_pull_listed(self, host, files, dest_dir):
         events.append(("pull", list(files)))
@@ -246,6 +249,28 @@ def test_a_well_not_yet_transferred_is_compressed_on_the_remote_first(host, tmp_
     assert kinds == ["compress", "list", "pull"]
     listing = events[1][1]
     assert listing.endswith(":/r/out/*_A01.csv /r/out/*_A01.csv.gz")
+
+
+def test_a_fetch_pulls_only_the_runs_own_csv_of_the_well(host, tmp_path, monkeypatch):
+    """The remote glob matches ``*_A01.csv*`` under any prefix; the Fetcher keeps the run's (``well_of_csv``)."""
+    out = tmp_path / "out"
+    out.mkdir()
+    events: list = []
+    _drive_fetch_one(host, out, _run(out, csv_prefix="cells"), monkeypatch, pulled_name="cells_A01.csv.gz",
+                     listed=["other_A01.csv.gz", "cells_A01.csv.gz"], events=events)
+    assert [e[1] for e in events if e[0] == "pull"] == [["/r/out/cells_A01.csv.gz"]]
+
+
+def test_the_retry_listing_keeps_only_the_runs_own_csv_of_the_well(monkeypatch):
+    import services.remote_listing as listing
+    from services.remote_csv import list_remote_csvs
+
+    monkeypatch.setattr(listing, "list_remote_glob", lambda *a, **k: (
+        "h", ["/r/out/other_A01.csv.gz", "/r/out/cells_A01.csv.gz"], 2))
+    host = types.SimpleNamespace(ssh_alias="h")
+
+    assert list_remote_csvs(host, "/r/out", "A01", lambda _m: None, compress=False,
+                            csv_prefix="cells") == ["/r/out/cells_A01.csv.gz"]
 
 
 def test_a_well_already_transferred_is_not_compressed_again(host, tmp_path, monkeypatch):

@@ -69,8 +69,9 @@ from util.well_token import WELL_LABEL_PATTERN, canonical_well_label as _canonic
 from services import run_journal
 from util.aw_safe import swallow, swallowed
 from services.remote_csv import (
-    compress_remote_csvs, csvs_of_well, list_remote_csvs, remote_csv_globs, retire_superseded_csvs)
-from util.csv_gz import csv_is_whole, glob_csvs as _glob_csvs
+    compress_remote_csvs, csv_bytes_landed, csvs_of_well, list_remote_csvs, local_csvs_of_well, remote_csv_globs,
+    retire_superseded_csvs)
+from util.csv_gz import csv_is_whole
 # The shared "retry an OSError with a backoff, then fail with an actionable
 # message" shield. A remote run does as much I/O on the user's own volumes as a
 # local one — it reads the whole plate off the input volume to stage the upload
@@ -826,7 +827,7 @@ class Fetcher:
             local_zip = run.local_output_dir / f"{well}_out.zip"
             if not (local_zip.exists() and _zip_is_complete(local_zip)):
                 return None
-        if not _glob_csvs(run.local_output_dir, f"*_{well}"):
+        if not local_csvs_of_well(run.local_output_dir, well, run.csv_prefix):
             return None
         return "already complete locally and untouched by this run"
 
@@ -963,18 +964,7 @@ class Fetcher:
         def _csv_bytes_landed(dest_dir: Path) -> int:
             """Bytes of this well's CSVs on disk, including rsync's partials —
             the same accounting the zip half uses, over several files."""
-            total = 0
-            try:
-                paths = {*dest_dir.glob(f"*_{well}.csv*"),
-                         *dest_dir.glob(f".*_{well}.csv.*")}
-            except OSError:
-                return 0
-            for p in paths:
-                try:
-                    total += p.stat().st_size
-                except OSError:
-                    pass
-            return total
+            return csv_bytes_landed(dest_dir, well, self.run.csv_prefix)
 
         def _csv_dir_heartbeat(dest_dir: Path):
             """The dial, continuing across the CSV half of this well's fetch.
@@ -1489,6 +1479,7 @@ class FetchedOutputVerifier:
         self._cache = cache
         self._cancelled = cancelled
         self._finished_only = finished_only      # a Resume's sealed wells (remote_recover); None: every well with an archive
+        self._part_way: set[str] = set()         # the wells the last listing held output for and `_finished_only` dropped
 
     def verify(self, ok: bool, *, log: Callable[[str], None], suspended: bool = False) -> FetchVerification:
         """Pull top-level artefacts, then check every well arrived.
@@ -1765,7 +1756,7 @@ class FetchedOutputVerifier:
                 f"(end-of-run retry)\n")
 
         def _report_csvs(well: str, elapsed: float) -> None:
-            found = _glob_csvs(run.local_output_dir, f"*_{well}")
+            found = local_csvs_of_well(run.local_output_dir, well, run.csv_prefix)
             if found:
                 log(f"[remote] ↓ {well}: {len(found)} CSV file(s) in "
                     f"{_fmt_secs(elapsed)} (end-of-run retry)\n")
@@ -1803,7 +1794,7 @@ class FetchedOutputVerifier:
             log(f"[remote] end-of-run retry: {well} cannot be repaired here ({shortfall}); the remote copy is "
                 f"kept.\n")
             return False
-        local_csvs = _glob_csvs(run.local_output_dir, f"*_{well}")
+        local_csvs = local_csvs_of_well(run.local_output_dir, well, run.csv_prefix)
         csv_ok = bool(local_csvs) and all(p.stat().st_size > 0 and csv_is_whole(p) for p in local_csvs)
         stale_csv = replace and not run.incremental and not any(_artifact_changed(run, p) for p in local_csvs)
         pulled_all = True
@@ -1904,13 +1895,15 @@ class FetchedOutputVerifier:
             return ""
         listed = self._list_remote_completed_wells()
         remote_wells = sorted(listed or ())
+        part_way = sorted(self._part_way)        # a Resume's unsealed wells: output on the remote, not finished
         on_remote = "unknown — the listing failed" if listed is None else str(len(remote_wells))
         lines = [
             f"run_id: {run.run_id}",
             f"force: {run.force}",
             f"force_wells: {', '.join(sorted(run.force_wells)) or '(none)'}",
             f"incremental: {run.incremental}",
-            f"wells with output on the remote: {on_remote}",
+            f"wells finished on the remote: {on_remote}",
+            f"wells part way on the remote, left there: {', '.join(part_way) or '(none)'}",
             "",
         ]
         counts, well_lines = _classify_fetched_wells(
@@ -1944,7 +1937,8 @@ class FetchedOutputVerifier:
         summary = (
             f"[remote] fetch reconciliation: "
             f"{', '.join(parts) if parts else 'no wells'}"
-            f" (of {on_remote} with output on the remote).\n"
+            f" (of {on_remote} finished on the remote"
+            f"{'; part way and left there: ' + ', '.join(part_way) if part_way else ''}).\n"
         )
         log(summary)
         report = run.local_output_dir / "remote_fetch_report.txt"
@@ -2025,4 +2019,7 @@ class FetchedOutputVerifier:
         completed well" cannot come to mean two things a few lines apart.
         """
         listed = list_completed_wells(self._cache._ssh_script, remote_dir)
-        return listed if listed is None or self._finished_only is None else listed & self._finished_only
+        if listed is None or self._finished_only is None:
+            return listed
+        self._part_way = listed - self._finished_only      # named by the reconciliation, never fetched or counted
+        return listed & self._finished_only

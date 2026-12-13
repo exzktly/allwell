@@ -58,16 +58,18 @@ def remote(tmp_path, host, monkeypatch):  # noqa: F811
 
 
 def _opts(**extra):
-    return {"filename_schema": SCHEMA, "filename_sep": "_", "fluor_tokens": ["GFP"], "nuclear_token": "DAPI",
+    """The run's options; a value of ``None`` leaves that option out (a 2-D run carries no ``z_handling``)."""
+    opts = {"filename_schema": SCHEMA, "filename_sep": "_", "fluor_tokens": ["GFP"], "nuclear_token": "DAPI",
             "csv_prefix": "measurements", "z_handling": "max", **extra}
+    return {k: v for k, v in opts.items() if v is not None}
 
 
-def _seed_well(seeded: Path, well: str, digest: str, *, sealed: bool) -> None:
+def _seed_well(seeded: Path, well: str, digest: str, *, sealed: bool, prefix: str = "measurements") -> None:
     with zipfile.ZipFile(seeded / f"{well}_out.zip", "w") as zf:
         zf.writestr(f"e_DAPI_{well}_1_T01_overlay.png", b"\0" * 64)
     # An unsealed well holds only the rows it got to: one field of two.
     rows = "".join(f"{well},{fov},T01,1\n" for fov in ((1, 2) if sealed else (1,)))
-    (seeded / f"measurements_{well}.csv").write_text(f"well,fov,timepoint,nucleus_id\n{rows}")
+    (seeded / f"{prefix}_{well}.csv").write_text(f"well,fov,timepoint,nucleus_id\n{rows}")
     marker = seeded / ".aw_settings" / f"{well}.json"
     marker.parent.mkdir(exist_ok=True)
     marker.write_text(json.dumps({"well": well, "digest": digest}))
@@ -77,7 +79,7 @@ def _seed_well(seeded: Path, well: str, digest: str, *, sealed: bool) -> None:
         seal.write_text(json.dumps({"well": well}))
 
 
-def _finished_on_the_server(plate, host, remote, stop_fetchers, *, unsealed=()):
+def _finished_on_the_server(plate, host, remote, stop_fetchers, *, unsealed=(), **options):
     """Run one: spawned, ran every well on the host (those in *unsealed* stopped part way), suspended before any download."""
     from pipeline.cli_args import settings_key_from_argv
     from services.pipeline_service import build_pipeline_args
@@ -85,30 +87,31 @@ def _finished_on_the_server(plate, host, remote, stop_fetchers, *, unsealed=()):
     from util.settings_digest import primary_settings_key
 
     inp, out = plate
-    opts = _opts()
+    opts = _opts(**options)
     r = _pipeline_runner(host, stop_fetchers)
     args = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)
     r._open_journal(inp, out, args, opts)
     zipped = stage_local_zips(inp, filename_schema=SCHEMA, filename_sep="_", prior_output_dir=out)
     r._remote_runner.spawn(zipped, out, args, output_filter=OutputFilter.FULL, batch_size=0)
     remote_out = r._remote_runner._run.remote_output_dir
+    remote.spawned_run = r._remote_runner._run
     seeded = remote.path(remote_out)
     digest = primary_settings_key(settings_key_from_argv(args[2:]))
     seeded.mkdir(parents=True, exist_ok=True)
     (seeded / "pipeline_info.json").write_text("{}")
     for well in WELLS:
-        _seed_well(seeded, well, digest, sealed=well not in unsealed)
+        _seed_well(seeded, well, digest, sealed=well not in unsealed, prefix=opts["csv_prefix"])
     r._suspend_requested.set()
     r._close_journal()
-    assert not list(out.glob("*_out.zip")) + list(out.glob("measurements_*")), "the fixture leaves nothing downloaded"
+    assert not list(out.glob("*_out.zip")) + list(out.glob(f"{opts['csv_prefix']}_*")), "the fixture leaves nothing downloaded"
     return remote_out
 
 
-def _resume(plate, host, stop_fetchers):
+def _resume(plate, host, stop_fetchers, **options):
     from services.pipeline_service import build_pipeline_args
 
     inp, out = plate
-    opts = _opts(incremental=True)
+    opts = _opts(incremental=True, **options)
     r = _pipeline_runner(host, stop_fetchers)
     args = build_pipeline_args(Path("process_microscopy.py"), inp, out, opts)
     r._open_journal(inp, out, args, opts)
@@ -123,13 +126,14 @@ def _text(events):
     return "".join(str(e[1]) for e in events if e[0] in ("line", "done", "error"))
 
 
-def test_resume_uploads_and_launches_the_well_the_host_left_unsealed(plate, host, remote, stop_fetchers):
+@pytest.mark.parametrize("z_handling", [None, "max", "volume"], ids=["2-D", "max", "volume"])
+def test_resume_uploads_and_launches_the_well_the_host_left_unsealed(plate, host, remote, stop_fetchers, z_handling):
     """B02 has rows and an archive on the host and no seal. Resume downloads A01, never B02's partial CSV, and sends B02 up
-    to be run again — the whole sequence, not a listing."""
-    _finished_on_the_server(plate, host, remote, stop_fetchers, unsealed={"B02"})
+    to be run again — the whole sequence, not a listing — for a 2-D run, a Z-max run and a Z-volume run."""
+    _finished_on_the_server(plate, host, remote, stop_fetchers, unsealed={"B02"}, z_handling=z_handling)
     launches, uploads_before = len(remote.launched), len(remote.uploads)
 
-    _r, events = _resume(plate, host, stop_fetchers)
+    _r, events = _resume(plate, host, stop_fetchers, z_handling=z_handling)
     text = _text(events)
     out = plate[1]
 
@@ -141,6 +145,25 @@ def test_resume_uploads_and_launches_the_well_the_host_left_unsealed(plate, host
     assert len(remote.launched) == launches + 1, "the pipeline was not launched again for B02"
     body = gzip.decompress((out / "measurements_A01.csv.gz").read_bytes()).decode().splitlines()[1:]
     assert [r.split(",")[1] for r in body] == ["1", "2"], "the sealed well was not downloaded"
+
+
+def test_resume_of_a_custom_prefix_brings_home_its_sealed_well_and_runs_the_unsealed_one(plate, host, remote, stop_fetchers):
+    """The prefix a run was given is the one its CSVs are listed, fetched and judged complete under: ``cells_A01.csv.gz``
+    comes home, B02 (no seal) is uploaded alone and run again, and the log's reconciliation names it as part way."""
+    _finished_on_the_server(plate, host, remote, stop_fetchers, unsealed={"B02"}, csv_prefix="cells")
+    launches, uploads_before = len(remote.launched), len(remote.uploads)
+
+    _r, events = _resume(plate, host, stop_fetchers, csv_prefix="cells")
+    text = _text(events)
+    out = plate[1]
+
+    assert sorted(p.name for p in out.glob("*.csv*")) == ["cells_A01.csv.gz"], f"{sorted(p.name for p in out.iterdir())}\n{text}"
+    body = gzip.decompress((out / "cells_A01.csv.gz").read_bytes()).decode().splitlines()[1:]
+    assert [r.split(",")[1] for r in body] == ["1", "2"], "the sealed well was not downloaded"
+    assert remote.uploads[uploads_before:] == [["B02"]], f"B02 alone should be uploaded: {remote.uploads}\n{text}"
+    assert len(remote.launched) == launches + 1, "the pipeline was not launched again for B02"
+    assert "Nothing to upload" not in text, text
+    assert "1 fetched (of 1 finished on the remote; part way and left there: B02)" in text, text
 
 
 def test_resume_still_runs_nothing_when_every_well_is_sealed(plate, host, remote, stop_fetchers):
@@ -185,6 +208,8 @@ def test_the_verifier_credits_only_the_finished_wells_it_was_given(tmp_path):
     ("._measurements_A01.csv", "measurements", None),         # an AppleDouble sidecar
     ("measurements_A01.csv.part", "measurements", None),      # rsync's half
     ("run_2_B02.csv", "run_2", "B02"),
+    ("Measurements_A01.csv", "measurements", None),           # the prefix is matched exactly, as completeness does
+    ("measurements_A01.CSV.GZ", "measurements", "A01"),       # the suffix without regard to case, as completeness does
 ])
 def test_well_of_csv(name, prefix, well):
     from services.remote_finished_wells import well_of_csv
@@ -219,3 +244,93 @@ def test_an_earlier_attempts_output_is_not_brought_home_by_another_prefixs_csv(t
     assert "not downloaded here (A01)" in "".join(lines)
     (local / "measurements_A01.csv.gz").write_bytes(b"x")
     assert remote_reuse._all_brought_home(runner, "/r/out", log=lines.append) is True
+
+
+# ── the local checks read the same definition ───────────────────────────────
+
+def test_the_local_csv_of_a_well_is_the_runs_only(tmp_path):
+    """``local_csvs_of_well`` is ``csvs_of_well``'s twin on disk: another prefix's file, a sidecar and a half-pulled
+    partial are not the well's CSV, and each logical file is named once."""
+    from services.remote_csv import local_csvs_of_well
+
+    for name in ("other_A01.csv", "measurements_A01.csv.gz", "measurements_A1.csv", "._measurements_A01.csv",
+                 "measurements_A01.csv.part", "measurements_B02.csv.gz"):
+        (tmp_path / name).write_bytes(b"x")
+
+    found = sorted(p.name for p in local_csvs_of_well(tmp_path, "A01", "measurements"))
+
+    assert found == ["measurements_A01.csv.gz", "measurements_A1.csv"]
+
+
+def test_the_bytes_landed_count_the_runs_csv_and_its_partials_only(tmp_path):
+    from services.remote_csv import csv_bytes_landed
+
+    (tmp_path / "measurements_A01.csv.gz").write_bytes(b"x" * 100)
+    (tmp_path / ".measurements_A01.csv.gz.Xy12Ab").write_bytes(b"x" * 10)      # rsync's temporary name
+    (tmp_path / "other_A01.csv.gz").write_bytes(b"x" * 1000)
+    (tmp_path / "measurements_B02.csv.gz").write_bytes(b"x" * 10000)
+
+    assert csv_bytes_landed(tmp_path, "A01", "measurements") == 110
+
+
+def test_a_folder_holding_another_prefixs_csv_does_not_verify_the_well(tmp_path):
+    """Verification's local check: ``other_A01.csv`` is no CSV for A01 of a ``measurements`` run."""
+    from services.remote_fetch_verify import well_shortfall
+    from services.remote_run_state import _RemoteRun
+    from services.remote_runner import LocalInputMode
+
+    (tmp_path / "other_A01.csv").write_text("well\nA01\n")
+    run = _RemoteRun(run_id="r", cache_key="k", remote_input_dir="/r/in", remote_output_dir="/r/out",
+                     remote_pidfile="/r/pid", local_output_dir=tmp_path, local_input_mode=LocalInputMode.ZIP)
+
+    assert well_shortfall(run, "A01", replace=False) == ["missing CSV for A01"]
+    (tmp_path / "measurements_A01.csv").write_text("well\nA01\n")
+    assert "missing CSV for A01" not in well_shortfall(run, "A01", replace=False)
+
+
+def test_resume_into_a_folder_holding_another_prefixs_csv_still_downloads_the_well(plate, host, remote, stop_fetchers):
+    """A folder that already holds ``other_A01.csv.gz`` is not one where A01 is "already complete locally"."""
+    _finished_on_the_server(plate, host, remote, stop_fetchers)
+    out = plate[1]
+    (out / "other_A01.csv.gz").write_bytes(gzip.compress(b"well,fov\nA01,9\n"))
+    (out / "A01_out.zip").write_bytes(b"")
+
+    _r, events = _resume(plate, host, stop_fetchers)
+
+    assert (out / "measurements_A01.csv.gz").is_file(), _text(events)
+    assert (out / "other_A01.csv.gz").is_file()
+
+
+# ── every place a run is built carries its prefix ───────────────────────────
+# The Resume path builds its run in ``remote_recover``; a plain run in ``RemoteRunner.spawn`` and a batched one in
+# ``_BatchedRemoteProcess``. A site that drops ``csv_prefix=`` leaves the default, and that run then lists, fetches and
+# judges ``measurements_<well>`` while its pipeline wrote ``cells_<well>``.
+
+def test_a_spawned_run_carries_its_csv_prefix(plate, host, remote, stop_fetchers):
+    _finished_on_the_server(plate, host, remote, stop_fetchers, csv_prefix="cells")
+
+    assert remote.spawned_run.csv_prefix == "cells"
+
+
+def test_a_batched_run_carries_its_csv_prefix(tmp_path, monkeypatch):
+    import services.remote_process as rp
+
+    class _Stop(Exception):
+        pass
+
+    def _stop(*_a, **_k):
+        raise _Stop
+
+    monkeypatch.setattr(rp, "reattach_output_dir", lambda runner, d, keys, legacy, *, fresh, forced, log: fresh)
+    monkeypatch.setattr(rp, "_run_prepared", _stop)         # the run exists by here; nothing is sent
+    runner = types.SimpleNamespace(
+        _cache=types.SimpleNamespace(cache_key=lambda zipped: "k" * 32, _ssh_run=lambda *a, **k: None),
+        _host_argv_extras=lambda _f: [],
+        host=types.SimpleNamespace(remote_staging_dir="~/.allwell-staging", ssh_alias="h"))
+    argv = ["process_microscopy.py", "--input_dir", str(tmp_path), "--output_dir", str(tmp_path / "out"),
+            "--csv_prefix", "cells"]
+    with pytest.raises(_Stop):
+        rp._BatchedRemoteProcess(runner, types.SimpleNamespace(well_zips=(), mode=None, incremental=False),
+                                 tmp_path / "out", argv, 2, output_filter=None)
+
+    assert runner._run.csv_prefix == "cells"

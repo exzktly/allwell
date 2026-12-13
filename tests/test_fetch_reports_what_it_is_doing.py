@@ -247,6 +247,6 @@ def test_the_per_well_remote_delete_pipes_its_script_to_bash(monkeypatch, tmp_pa
     assert seen["argv"][-2:] == ["bash", "-s"]
     # Through the delete layer (``aw_rm`` under the staging directory), grouped so a script cut in transfer runs
     # nothing.
-    wanted = command("/r", ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/*_A01.csv", "/r/out/*_A01.csv.gz"])
+    wanted = command("/r", ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/measurements_A01.csv", "/r/out/measurements_A01.csv.gz"])
     assert seen["input"] == guard_script(wanted).encode()
-    assert wanted.endswith("aw_rm /r /r/in/A01.zip /r/out/A01_out.zip /r/out/*_A01.csv /r/out/*_A01.csv.gz\n")
+    assert wanted.endswith("aw_rm /r /r/in/A01.zip /r/out/A01_out.zip /r/out/measurements_A01.csv /r/out/measurements_A01.csv.gz\n")

@@ -40,7 +40,7 @@ class _Fetcher:
 
     def __init__(self, local: Path, *, fetched, remote_files, short_pull=()):
         self.run = SimpleNamespace(
-            nanowell=True, local_output_dir=local, remote_input_dir="/r/in", remote_output_dir="/r/out",
+            nanowell=True, csv_prefix="measurements", local_output_dir=local, remote_input_dir="/r/in", remote_output_dir="/r/out",
             fetched_wells=set(fetched), nanowell_released=set())
         self.host = SimpleNamespace(ssh_alias="gpu")
         self.remote_files = set(remote_files)      # names under /r/out (and nanowells/<name>)
@@ -88,8 +88,8 @@ def test_a_finished_batch_s_wells_are_deleted_and_the_re_anchored_one_pulled_aga
 
     assert released == ["A01", "B02"]
     assert deleted == [
-        ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/*_A01.csv", "/r/out/*_A01.csv.gz"],
-        ["/r/in/B02.zip", "/r/out/B02_out.zip", "/r/out/*_B02.csv", "/r/out/*_B02.csv.gz"],
+        ["/r/in/A01.zip", "/r/out/A01_out.zip", "/r/out/measurements_A01.csv", "/r/out/measurements_A01.csv.gz"],
+        ["/r/in/B02.zip", "/r/out/B02_out.zip", "/r/out/measurements_B02.csv", "/r/out/measurements_B02.csv.gz"],
     ], "C03 never landed locally, so its remote copy is the only one and must stay"
     assert not any("nanowells" in p for paths in deleted for p in paths), (
         "every later batch's plate fit reads the grid records in nanowells/")
@@ -142,12 +142,12 @@ def test_verification_does_not_pull_a_released_well_again(tmp_path):
     _grid(folder, "C03", ["plate_rigid"])          # another run's well: the local folder holds the whole plate
     pulled: list[str] = []
     verifier = SimpleNamespace(
-        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True,
+        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True, csv_prefix="measurements",
                              nanowell_released={"A01"}, fetched_wells={"A01", "B02"}),
         host=SimpleNamespace(ssh_alias="gpu"),
         _rsync_optional=lambda src, dest, *, log_fn, absent_note="": pulled.append(src) or True)
     pull_nanowell_results(verifier, log=lambda _m: None)
-    assert pulled == ["gpu:/r/out/nanowells/", "gpu:/r/out/B02_out.zip", "gpu:/r/out/*_B02.csv.gz"]
+    assert pulled == ["gpu:/r/out/nanowells/", "gpu:/r/out/B02_out.zip", "gpu:/r/out/measurements_B02.csv.gz"]
 
 
 def test_a_well_an_earlier_attempt_held_is_this_run_s_to_pull_after_its_pass(tmp_path, monkeypatch):
@@ -167,7 +167,7 @@ def test_a_well_an_earlier_attempt_held_is_this_run_s_to_pull_after_its_pass(tmp
 
     pulled: list[str] = []
     verifier = SimpleNamespace(
-        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True,
+        _run=SimpleNamespace(local_output_dir=tmp_path, remote_output_dir="/r/out", nanowell=True, csv_prefix="measurements",
                              nanowell_released=set(), fetched_wells=set(), nanowell_adopted_holds={"B02"}),
         host=SimpleNamespace(ssh_alias="gpu"),
         _rsync_optional=lambda src, dest, *, log_fn, absent_note="": pulled.append(src) or True)

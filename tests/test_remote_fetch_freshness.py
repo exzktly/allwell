@@ -153,6 +153,7 @@ class _Verifier:
     def __init__(self, run, remote_wells):
         self._run = run
         self._remote = set(remote_wells)
+        self._part_way = set()
 
     def _list_remote_completed_wells(self):
         return self._remote
@@ -283,6 +284,7 @@ class _Reconciler:
     def __init__(self, run, remote_wells):
         self._run = run
         self._remote = set(remote_wells)
+        self._part_way = set()
 
     def _list_remote_completed_wells(self):
         return self._remote
@@ -309,11 +311,29 @@ def test_every_well_is_classified_in_a_file_beside_the_outputs(tmp_path):
     assert "force: True" in report
 
 
+def test_the_reconciliation_names_the_wells_a_resume_left_part_way(tmp_path):
+    """A Resume's verifier counts only the sealed wells as "finished on the remote", so the line says that and lists
+    the unsealed ones beside it, in the summary and in the report: "N fetched (of N with output)" while part-way
+    wells were dropped from both numbers read as a complete accounting."""
+    run = _run(tmp_path)
+    run.expected_wells.add("A01")
+    rec = _Reconciler(run, {"A01"})
+    rec._part_way = {"C03", "B02"}
+
+    summary = remote_fetch.FetchedOutputVerifier._reconcile_fetch(rec, log=lambda _m: None)
+
+    assert summary == ("[remote] fetch reconciliation: 1 fetched (of 1 finished on the remote; "
+                       "part way and left there: B02, C03).\n")
+    report = (tmp_path / "remote_fetch_report.txt").read_text()
+    assert "wells finished on the remote: 1\n" in report
+    assert "wells part way on the remote, left there: B02, C03\n" in report
+
+
 def test_the_summary_accounts_for_every_well_the_report_lists(
         tmp_path, monkeypatch):
     """The parts have to sum to the whole, on the day a state is added.
 
-    The summary sits directly under "wells with output on the remote: N", so a
+    The summary sits directly under "wells finished on the remote: N", so a
     bucket it drops is a well the per-well lines name and the tally does not.
     That happened once with a fixed four-outcome list, which lost ``failed``;
     it was then re-created by driving the tally off the phrase table, which
@@ -384,7 +404,7 @@ def test_the_summary_accounts_for_every_well_it_names(tmp_path, monkeypatch):
     The summary named a fixed four outcomes, so a well recorded ``failed`` — the
     state this run's own Fetcher writes when output arrives and cannot be
     materialised — appeared in the per-well lines and in none of the numbers.
-    The tally sat directly under "wells with output on the remote: N" and no
+    The tally sat directly under "wells finished on the remote: N" and no
     longer added up to N, which is a report quietly dropping the one outcome a
     user most needs to see.
     """

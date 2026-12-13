@@ -813,7 +813,7 @@ def test_verify_manifest_uses_remote_listing_as_backstop(runner_with_run, monkey
     flow gets the CSV back without re-analyzing.
 
     runner_with_run sets expected_wells={'A01'} and pre-creates
-    *_A01.csv locally. We add B02 to the remote listing and check
+    measurements_A01.csv locally. We add B02 to the remote listing and check
     that B02 ends up flagged as missing."""
     monkeypatch.setattr(
         DatasetCache, "_ssh_script",
@@ -2234,7 +2234,7 @@ def runner_with_run(host, tmp_path, monkeypatch):
     )
     run.expected_wells = {"A01"}
     runner._run = run
-    (tmp_path / "x_A01.csv").write_text("ok\n")
+    (tmp_path / "measurements_A01.csv").write_text("ok\n")
     # v5.2.29: the verify step now also requires the per-well
     # out_zip / extracted folder when output_filter=FULL (the
     # default). Pre-create the zip so existing happy-path tests
@@ -2445,7 +2445,7 @@ def test_verify_and_cleanup_skips_when_local_missing(runner_with_run, monkeypatc
     runner = runner_with_run
     # Delete the CSV the fixture created — verification must fail and
     # cleanup must NOT fire.
-    (runner_with_run._run.local_output_dir / "x_A01.csv").unlink()
+    (runner_with_run._run.local_output_dir / "measurements_A01.csv").unlink()
 
     calls: list[list[str]] = []
 
@@ -2999,7 +2999,7 @@ def test_verify_and_cleanup_defaults_to_none(host, tmp_path, monkeypatch):
     )
     run.expected_wells = {"A01"}
     runner._run = run
-    (tmp_path / "x_A01.csv").write_text("ok\n")
+    (tmp_path / "measurements_A01.csv").write_text("ok\n")
 
     rm_calls = []
     monkeypatch.setattr(

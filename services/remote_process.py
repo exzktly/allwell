@@ -35,6 +35,7 @@ from services.remote_config import (
 )
 from util.channel_roles import LABELFREE_METHODS, quantified_channel_tokens
 from util.aw_safe import swallow, swallowed
+from services.remote_finished_wells import csv_prefix_from_argv
 from services.remote_registration import named_registration, send_registration
 from services.remote_run_state import (
     OutputFilter,
@@ -320,8 +321,14 @@ def _auto_threshold_args_from_argv(argv):
     zeroes the channel the form happened to name and leaves the channel actually
     segmented with a threshold derived from a brightfield image. ``input_dir`` is
     the local input folder: a referenced phase channel is read from its archives.
+
+    The namespace also carries the four Z options (``z_handling``, ``z_plane_index``, ``z_range_index``,
+    ``z_step_every``), ``None`` when the argv has none: the pass reads the plane the host measured, not page 0.
     """
     from types import SimpleNamespace
+
+    def _optional_int(value):
+        return int(value) if value not in (None, "") else None
 
     flags = _parse_argv_flags(
         argv,
@@ -330,6 +337,7 @@ def _auto_threshold_args_from_argv(argv):
             "--nuclear_token", "--cytoplasm_token", "--segmentation_method", "--csv_prefix",
             "--filename_schema", "--filename_sep", "--pos_control_well", "--neg_control_well",
             "--phase_token", "--input_dir", "--phase_output",
+            "--z_handling", "--z_plane_index", "--z_range_index", "--z_step_every",
         },
     )
     nuclear_token = flags.get("--nuclear_token", "")
@@ -350,6 +358,10 @@ def _auto_threshold_args_from_argv(argv):
         neg_control_well=flags.get("--neg_control_well", ""),
         input_dir=flags.get("--input_dir") or None,
         phase_output=flags.get("--phase_output") or None,
+        z_handling=flags.get("--z_handling") or None,
+        z_plane_index=_optional_int(flags.get("--z_plane_index")),
+        z_range_index=flags.get("--z_range_index") or None,
+        z_step_every=_optional_int(flags.get("--z_step_every")),
     )
 
 
@@ -496,7 +508,7 @@ class _BatchedRemoteProcess:
             output_filter=output_filter,
             incremental=zipped.incremental,
             force=_force, force_wells=_forced_wells, nanowell="--nanowell_format" in pipeline_argv,
-            tracked="--track" in pipeline_argv,
+            tracked="--track" in pipeline_argv, csv_prefix=csv_prefix_from_argv(pipeline_argv),
             pre_run_artifacts=_snapshot_local_artifacts(local_output_dir),
             reattached=remote_output != own.out,
         )

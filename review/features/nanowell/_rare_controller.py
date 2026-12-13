@@ -151,7 +151,7 @@ def compose(fig, metrics, groups: dict, *, control: str, timepoint: str, note: s
             request, moving: int = 0, baseline_moving: int = 0, moving_centred: bool = False, cohort: bool = False,
             unit_set: bool = False, hidden: dict | None = None, guessed: str = "", column: str = "",
             value_label: str = "", direction: str = "higher", stamped: str = "", variables=None,
-            donor: str = donors.AUTO) -> RareResult | None:
+            donor: str = donors.AUTO, z_note: str = "") -> RareResult | None:
     """Draw the Rare responders test into *fig*: its result when *store* holds it, else a sentence while *request*
     (``request(key, job)``) has it computed, or one saying why it cannot run. Returns the result drawn, or ``None``.
 
@@ -163,7 +163,8 @@ def compose(fig, metrics, groups: dict, *, control: str, timepoint: str, note: s
 
     *variables* (the plate's ``VariableSet``) and *donor* (the band's choice, ``rare_donor_compute.resolve``) split the
     groups by donor (:func:`donor_plan`): only the groups a donor family tests are read, and those that cannot be
-    placed are said above the result."""
+    placed are said above the result. *z_note* is the sentence saying which plane the page's images are of
+    (``z_view.nanowell_z_sentence``), listed in Details with the page's other notes; ``""`` for a 2-D dataset."""
     timepoint = drawn_timepoint(metrics, groups, timepoint)
     reason = why_not(groups, control, metrics, timepoint, hidden, column)
     if reason:
@@ -215,6 +216,7 @@ def compose(fig, metrics, groups: dict, *, control: str, timepoint: str, note: s
              f"{values} Timepoint: {timepoint_phrase(timepoint, timepoint_hours(metrics, timepoint))}.",
              *([mvc.describe(moving, column, baseline_moving, moving_centred)] if averaging else []),
              *([NOT_APPLIED] if cohort else []), *([UNIT_IGNORED] if unit_set else []), *([note] if note else []),
+             *([z_note] if z_note else []),
              *[f"Not tested: {line}" for line in plan.refused], *([unsplit.removeprefix("⚠ ")] if unsplit else [])]
     held.page_notes = notes                               # what Details lists under the report (:func:`footer_of`)
     lead = [*([unsplit] if unsplit else []), *([guessed_note(control)] if guessed and guessed == control else []),

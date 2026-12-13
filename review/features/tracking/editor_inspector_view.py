@@ -70,6 +70,7 @@ from PySide6.QtWidgets import QAbstractButton, QFrame, QGridLayout, QHBoxLayout,
 
 from core import app_settings as settings
 from core.worker_bridge import run_off_thread
+from review.data.focus_gate import focus_label
 from review.features.tracking import _inspector_reads as reads
 from review.features.tracking import editor_header_compute as hc
 from review.features.tracking import editor_legend_compute as lc
@@ -593,6 +594,8 @@ class CellInspector(QWidget):
             lay.addWidget(self._label("No frame is on show.", "help", wrap=True))
             return
         lay.addWidget(self._label(f"{s.timepoint} · {s.cells} cell{'s' if s.cells != 1 else ''}", "body"))
+        if s.z_note:
+            lay.addWidget(self._label(s.z_note, "help", wrap=True))
         lay.addWidget(self._label(NOTHING_PICKED, "help", wrap=True))
         side = self.fontMetrics().height() * 3 // 4
         dpr = self.devicePixelRatioF()
@@ -824,13 +827,14 @@ class InspectorFeed(QObject):
             if label and label in cell_states:
                 self._inspector.show_state(ic.build_cell(
                     label, tp, timepoints, fov, links, cell_states[label], tracks, rows, tools.history.done,
-                    hovering=hovering, reading=self._busy, focused=focused, cell_states=cell_states))
+                    hovering=hovering, reading=self._busy, focused=focused, cell_states=cell_states,
+                    focus_label=focus_label(editor.ctx, "Edge focus")))
                 return
         if self._problems is None:
             self._problems = {kind: psc.problem_cells(kind, links, editor._bounds, timepoints, fov) for kind in psc.KINDS} if fov else {}
         self._inspector.show_state(ic.build_summary(
             tp, timepoints, cell_states, editor.ghost_labels(), self._problems, len(tools.history.done), reading=self._busy,
-            by_track=editor.colour_by_track(), peeking=editor.peeking()))
+            by_track=editor.colour_by_track(), peeking=editor.peeking(), z_note=editor._z_note()))
 
 
 def attach_inspector(editor, parent: QWidget | None = None) -> CellInspector:

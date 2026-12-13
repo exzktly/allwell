@@ -232,3 +232,41 @@ def build_channel_property_controls(ctx, band) -> Binder:
         ctx.widgets.register(name, item.item if item.item is not None else item.widget)
     binder.refresh()
     return binder
+
+
+def build_z_line(ctx, band) -> QLabel:
+    """The static line saying what the loaded dataset's plots were measured on (``_plotting_z_line``), one label in the band's
+    help row (``_plotting_notes``), as the Observations band's cells-only sentence is. It is built once for the shared band,
+    so every leaf in ``features.sub_leaves("Plotting")`` has it with no list of tabs; :func:`refresh_z_line` sets its text and
+    shows it only when :func:`review.core.z_note.measured_on_line` has something to say. It is never drawn on a canvas
+    (§6.4 rule 7)."""
+    label = QLabel("")
+    label.setProperty("textRole", "help")
+    label.setWordWrap(True)
+    label.setVisible(False)
+    notes = ctx.widgets.get_or_none("_plotting_notes")
+    if notes is not None and notes.layout() is not None:
+        notes.layout().addWidget(label)
+    else:
+        band.add_scope("", label)
+    ctx.widgets.register("_plotting_z_line", label)
+    # Which wells a figure draws follows the selection and group visibility, so the line does too.
+    bus = getattr(ctx, "bus", None)
+    if bus is not None:
+        bus.selection_changed.connect(lambda *_: refresh_z_line(ctx))
+    return label
+
+
+def refresh_z_line(ctx, title: str | None = None) -> None:
+    """Re-read the line from the loaded dataset and the wells the leaf *title* (the current one when ``None``) draws: called
+    wherever the band follows a load or a leaf switch, and when the well or group selection changes."""
+    import shiboken6
+
+    label = ctx.widgets.get_or_none("_plotting_z_line")
+    if label is None or not shiboken6.isValid(label):
+        return
+    from review.core.z_note import figure_wells, measured_on_line
+
+    text = measured_on_line(ctx, figure_wells(ctx, title))
+    label.setText(text)
+    label.setVisible(bool(text))

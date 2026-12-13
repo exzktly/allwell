@@ -23,7 +23,8 @@ claimed.
 from __future__ import annotations
 
 from util.timepoint import sort_key as tp_sort_key
-from review.data.frame_load import MONTAGE_TOKEN, NUC_SEG_TOKEN, binary_variant, norm_token
+from review.data.frame_load import MONTAGE_TOKEN, NUC_SEG_TOKEN, base_channel, binary_variant, norm_token
+from review.data.nanowell_images import is_nanowell_frame
 from review.domain.viewer_state import parse_rc
 
 
@@ -167,3 +168,163 @@ def fov_options(ctx) -> list[str]:
 
 def well_options(ctx) -> list[str]:
     return sorted(ctx.state.dataset.well_paths.keys(), key=parse_rc)
+
+
+def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
+    """``(kept, total)``: which planes of the acquired stack the dataset's files hold, from the acquisition record.
+
+    *kept* is the 0-based acquisition indices the files hold, in file order (``z_plane_indices_kept``, which a Subset cut or a
+    stride at conversion writes), and *total* the acquired stack's plane count (``z_planes``). Both are ``None`` for a dataset
+    whose files hold every plane the acquisition had (no cut), whose record is absent or unreadable, or whose timepoints
+    disagree about *which* planes they keep: the files' own numbering is then the original one. When the timepoints agree on the kept
+    planes but state different ``z_planes`` (or the one cut timepoint states only a depth per channel), *kept* is returned and
+    *total* is ``None``: the plane numbers are known and the acquired count is not, so a caller prints the numbers without a total.
+    The record is the dataset's loaded copy (``DatasetState.acquisition_record``, read once by ``begin_load``): this runs on the
+    GUI thread and opens no file.
+    """
+    return planes_of_record(getattr(ctx.state.dataset, "acquisition_record", None))
+
+
+def planes_of_record(record: dict | None) -> tuple[tuple[int, ...] | None, int | None]:
+    """``(kept, total)`` of an acquisition *record* already in hand, as :func:`source_planes` reads the dataset's loaded copy: ``(None, None)`` for no record or one that does not describe a cut."""
+    if record is None:
+        return None, None
+    from util.acquisition_record import dataset_z
+
+    z = dataset_z(record)
+    kept = z["kept"]
+    if kept is None:
+        return None, None
+    total = z["z_planes"]
+    return kept, (total if isinstance(total, int) and not isinstance(total, bool) and total >= 1 else None)
+
+
+def original_numbers(kept: tuple[int, ...] | None, depth: int) -> tuple[int, ...] | None:
+    """The plane *numbers* (from 1, the acquisition's own) of a file's *depth* pages, or ``None`` when the file's own order
+    is the acquisition's (no cut, or a cut whose record does not describe a file of this depth)."""
+    if kept is None or len(kept) != depth:
+        return None
+    from pipeline.zstack import plane_number
+
+    return tuple(plane_number(i) for i in kept)
+
+
+def source_numbering(ctx, depth: int) -> tuple[tuple[int, ...] | None, int | None]:
+    """``(numbers, total)`` for a raw member of *depth* pages: the acquisition's number of each page and the acquired stack's
+    plane count, ``(None, None)`` when the file's own numbering is the acquisition's. The acquisition record is read once per
+    dataset (``ReviewImageState.source_planes``), so the Segmentation frame, its chip and the image table's identity label
+    ask the one question the one way."""
+    ri = getattr(getattr(ctx, "state", None), "review_image", None)
+    cached = getattr(ri, "source_planes", None)
+    if cached is None:
+        cached = source_planes(ctx)
+        if ri is not None:
+            ri.source_planes = cached
+    kept, total = cached
+    numbers = original_numbers(kept, depth)
+    return numbers, (total if numbers is not None else None)
+
+
+def measured_page(measured_index: int | None, depth: int, numbers: tuple[int, ...] | None) -> int | None:
+    """The page of a *depth*-page file that the run's recorded plane is, for a bar that steps pages.
+
+    The run records the acquisition's plane index; a file holding only some of the acquired planes (*numbers*, the acquisition's
+    number of each page) numbers its pages differently, so the page is where that plane number sits in *numbers*. ``None``
+    (the bar opens on its first page) for no recorded plane, for a plane the file does not hold, and for an index past the
+    file, so the bar is never pointed past the last page."""
+    if measured_index is None:
+        return None
+    if numbers is not None:
+        return numbers.index(measured_index + 1) if measured_index + 1 in numbers else None
+    return measured_index if 0 <= measured_index < depth else None
+
+
+def plane_options(ctx) -> list[tuple[str, int]]:
+    """The planes of the dataset's stacks as ``(label, plane index)``, the label being the plane *number*.
+
+    The depth is the run's recorded ``z.planes_total`` when ``pipeline_info`` has a ``z`` block, else the page
+    count of the deepest channel's image in the dataset's first well (:func:`_first_image_depth`; no pixels decoded). ``[]`` for a dataset of 2-D images, which is
+    what hides every Z control on one.
+
+    The numbers are the acquisition's own: from 1 for a file holding the whole stack, and the source's numbers
+    (``z_plane_indices_kept``) for a cut one, so a file holding source planes 3 to 9 is listed ``3`` to ``9``, never ``1`` to ``7``
+    (:func:`source_planes`). A plane the run did not measure carries ``" (not measured)"``: the planes a range or a stride left
+    out. A best-focus run measured a different plane in each field, so a plane is marked only when no field could have been measured
+    on it: one outside the run's range or stride (``plane_indices``).
+    """
+    from pipeline.zstack import plane_number
+    from review.domain.z_view import NOT_MEASURED_SUFFIX, measured_planes
+
+    info = ctx.state.dataset.pipeline_info or {}
+    z_block = info.get("z")
+    depth = (z_block or {}).get("planes_total")
+    if depth is None:
+        depth = _first_image_depth(ctx)
+    depth = int(depth or 1)
+    if depth <= 1:
+        return []
+    numbers = original_numbers(source_planes(ctx)[0], depth)
+    measured = measured_planes(z_block or {"handling": None})
+    options = []
+    for i in range(depth):
+        label = str(numbers[i] if numbers is not None else plane_number(i))
+        if measured is not None and (numbers[i] - 1 if numbers is not None else i) not in measured:
+            label += NOT_MEASURED_SUFFIX
+        options.append((label, i))
+    return options
+
+
+def dataset_has_stacks(ctx) -> bool:
+    """Whether the dataset's images are stacks, so that a Z control is worth showing."""
+    return bool(plane_options(ctx))
+
+
+def dataset_offers_z_bar(ctx) -> bool:
+    """Whether the three single-frame viewers (Segmentation, smFISH, the Playground) offer the Z bar for this dataset: the one
+    rule they share (:func:`dataset_has_stacks`, a property of the dataset and not of the field shown), asked once per dataset.
+
+    The answer is kept on ``ctx.state.review_image.has_stacks`` until the dataset is swapped (``ReviewImageState.clear_caches``),
+    because answering it for a dataset with no recorded depth opens an image. A viewer never decides the bar's presence from
+    the shown field's own depth: the field only chooses the bar's state (``ZBar.sync``: greyed with a reason on a one-plane
+    field or a missing member).
+
+    The uncached path (a context with no ``review_image`` slice) is reached only in a build without Image Browser, which no
+    shipped profile is, and by bare test contexts; the answer is then asked again on each call."""
+    review_image = getattr(ctx.state, "review_image", None)
+    if review_image is None:
+        return dataset_has_stacks(ctx)
+    if review_image.has_stacks is None:
+        review_image.has_stacks = bool(dataset_has_stacks(ctx))
+    return review_image.has_stacks
+
+
+def _first_image_depth(ctx) -> int:
+    """The page count of the dataset's deepest channel, 1 when the dataset has none to count.
+
+    A dataset with an input archive for its first well is answered as the run answers it
+    (:func:`pipeline.zstack_record.first_member_depth`: the deepest of one image per channel of that archive), so Review and
+    the run's ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
+    loose-file layout) has no run to agree with, and the first image the repository offers for its first well is counted.
+    """
+    from pathlib import Path
+
+    from pipeline.zstack_record import first_member_depth
+    from review.data.data_loading import extract_well_token
+    from review.data.image_discovery import find_plain_well_zips_in_dir
+    from review.data.image_repository import ImageRepository
+
+    in_dir = getattr(ctx.state.dataset, "in_dir", None)
+    wells = well_options(ctx)
+    if in_dir and Path(in_dir).is_dir() and wells:
+        archives = find_plain_well_zips_in_dir(Path(in_dir), extract_well_token(wells[0]) or wells[0])
+        if archives:
+            return first_member_depth(archives[0])
+    repo = ImageRepository(ctx)
+    for well in wells:
+        for chan in channel_options(ctx):
+            if chan == NUC_SEG_TOKEN or base_channel(chan) != chan or is_nanowell_frame(chan):
+                continue
+            fluor = repo.images_for_well(well, chan.lower())[0]
+            for ref in fluor.values():
+                return ImageRepository.page_count(ref)
+    return 1

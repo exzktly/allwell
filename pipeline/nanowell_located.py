@@ -36,6 +36,8 @@ import zlib
 
 import numpy as np
 
+from pipeline.nanowell_tiles import GEOMETRY_IMAGE_KEY, GEOMETRY_PAGE0, GEOMETRY_PHASE_BEST_FOCUS
+
 log = logging.getLogger(__name__)
 
 #: The layout of an entry. A file of another layout cannot be taken (the run that names it is refused).
@@ -193,11 +195,22 @@ def given_located(folder, well: str) -> dict[str, dict]:
             for tp, (blob, arrays) in read_located(path).items()}
 
 
-def refuse_unfitting_folder(folder, well_zips, record_for, error) -> None:
+#: How a located result's image is named in the refusal sentence, by ``GEOMETRY_IMAGE_KEY``'s value.
+_GEOMETRY_WORDS = {GEOMETRY_PAGE0: "page 0",
+                   GEOMETRY_PHASE_BEST_FOCUS: "the phase channel's best-focus plane of each tile"}
+
+
+def refuse_unfitting_folder(folder, well_zips, record_for, error, *, geometry_image: str = GEOMETRY_PAGE0) -> None:
     """Stop the run (*error* exits) unless *folder* holds a located result for every timepoint of every well in
-    *well_zips* (``(label, zip path)``), over exactly the tiles the acquisition record lists for it. *record_for* maps a
-    zip path to its acquisition record, or ``None`` when it has none (that well fails on its own, as it would without
-    the folder). Every problem is named at once."""
+    *well_zips* (``(label, zip path)``), over exactly the tiles the acquisition record lists for it, found on the image
+    this run locates on (*geometry_image*, ``nanowell_tiles.geometry_rule``). *record_for* maps a zip path to its
+    acquisition record, or ``None`` when it has none (that well fails on its own, as it would without the folder).
+    Every problem is named at once.
+
+    A located result is taken as it is, so it must have been found on the same kind of image: wells located on page 0
+    of a stack are not where its sharpest phase plane puts them. A folder made before the rule was recorded located on
+    page 0 (its grid block has no ``geometry_image``); a timepoint with no grid block was not located and says nothing.
+    """
     problems = []
     for well, zip_path in well_zips:
         record = record_for(zip_path)
@@ -221,10 +234,17 @@ def refuse_unfitting_folder(folder, well_zips, record_for, error) -> None:
             if tp not in kept:
                 problems.append(f"{well} at {tp}: the folder has no located result for this timepoint")
                 continue
-            positions = decode_located(*kept[tp]).get("positions") or {}
+            decoded = decode_located(*kept[tp])
+            positions = decoded.get("positions") or {}
             if positions and set(positions) != wanted[tp]:
                 problems.append(f"{well} at {tp}: the folder's result covers tiles {sorted(positions)}, the "
                                 f"acquisition record lists {sorted(wanted[tp])}")
+            grid = decoded.get("grid") or {}
+            theirs = grid.get(GEOMETRY_IMAGE_KEY, GEOMETRY_PAGE0)
+            if grid and theirs != geometry_image:
+                problems.append(f"{well} at {tp}: the folder's wells were located on "
+                                f"{_GEOMETRY_WORDS.get(theirs, theirs)}, this run locates them on "
+                                f"{_GEOMETRY_WORDS.get(geometry_image, geometry_image)}")
     if problems:
         error(f"--nanowell_registration_from {folder} does not fit this plate, so nothing was run:\n  "
               + "\n  ".join(problems))

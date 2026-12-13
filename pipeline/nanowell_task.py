@@ -33,7 +33,8 @@ from pipeline.nanowell_outlines import outlines_path, write_well_outlines
 from pipeline import nanowell_run as nr
 from pipeline.nanowell_parallel import release_cellpose_gpu_cache
 from pipeline.run_report import withdraw_seal
-from pipeline.nanowell_tiles import WellTiles, read_native
+from pipeline.zstack import ZSpec
+from pipeline.nanowell_tiles import TileReads, WellTiles, geometry_rule
 from util.csv_gz import existing_csv
 from util.timepoint import parse_hours
 
@@ -114,14 +115,16 @@ def _prior_array(prior: dict | None) -> tuple[float | None, list | None]:
 def _run_with_prior(well_label, record, todo, prior, load_phase, settings, segmenter, channels, plate_rigid,
                     template_path, staging_dir, settings_key, scratch_dir, expected_shape, stored_placements=None,
                     manual_anchors=MappingProxyType({}), release=None, confluence_reference=None, mask_store=None,
-                    given_located=None, keep_located=nr._keep_nothing):
+                    given_located=None, keep_located=nr._keep_nothing, geometry=None, stack_itemsize=2):
     """``run_well`` over *todo* on what an earlier run kept (*prior*, or ``None``): ``(outcome, fixed radius,
     fixed roster, kept template)``. *expected_shape* is a described grid's shape: a well short of a whole row or
     column is incomplete, which a record's positions alone could not show. *confluence_reference* is what the well's
     confluence is read against (:func:`_confluence_reference_for` when not given): the one its kept timepoints were
     checked against, so the timepoints it measures are read against the same. *mask_store* is the well's kept cell
     masks (``pipeline.nanowell_masks``); *given_located* and *keep_located* are ``run_well``'s (the located results a
-    named folder gives, and where this run's go: ``pipeline.nanowell_located``)."""
+    named folder gives, and where this run's go: ``pipeline.nanowell_located``); *geometry* is
+    ``run_well``'s (the image each tile is located on, ``pipeline.nanowell_tiles.TileReads.geometry_source``); *stack_itemsize* is
+    ``run_well``'s (the bytes a pixel of the tiles' files hold)."""
     if confluence_reference is None:
         confluence_reference = _confluence_reference_for(well_label, settings, template_path)
     fixed, fixed_roster = _prior_array(prior)
@@ -138,7 +141,8 @@ def _run_with_prior(well_label, record, todo, prior, load_phase, settings, segme
                           site_progress=lambda tp, done, total: _log_sites(well_label, tp, done, total),
                           note=lambda text: log.info("Well %s — %s", well_label, text), release=release,
                           confluence_reference=confluence_reference, mask_store=mask_store,
-                          given_located=given_located, keep_located=keep_located)
+                          given_located=given_located, keep_located=keep_located, geometry=geometry,
+                          stack_itemsize=stack_itemsize)
     return outcome, fixed, fixed_roster, saved
 
 
@@ -319,14 +323,6 @@ def timepoint_order(record: dict, well: str) -> list[str]:
     return sorted(found, key=key)
 
 
-def _read_tif(path):
-    """A tile as float32, from a path or from an open binary file (a member read out of the well's archive in
-    place, :class:`pipeline.zip_members.ZipMemberReader`)."""
-    import tifffile
-
-    return np.asarray(tifffile.imread(path if hasattr(path, "read") else str(path)), dtype=np.float32)
-
-
 def _placing_record(record: dict | None, well: str, pattern: dict | None) -> dict | None:
     """*record*, or ``None`` when it cannot place *well* and a grid is described to place it instead.
 
@@ -355,11 +351,8 @@ def _pattern_record(well: str, zip_path, index: dict, pattern: dict) -> dict:
     Each timepoint's tile size is read from the header of one of its phase images in the archive, so a
     timepoint imaged at another size is placed with its own.
     """
-    import io
-
-    import tifffile
-
     from pipeline.nanowell_pattern_record import record_from_pattern
+    from pipeline.zstack import stack_header
 
     fields: dict[str, list] = {}
     first: dict[str, str] = {}
@@ -370,8 +363,8 @@ def _pattern_record(well: str, zip_path, index: dict, pattern: dict) -> dict:
     with zipfile.ZipFile(zip_path) as zf:
         members = {Path(name).name: name for name in zf.namelist()}
         for tp, name in first.items():
-            with tifffile.TiffFile(io.BytesIO(zf.read(members[name]))) as tif:
-                height, width = tif.pages[0].shape[:2]
+            # The page's own size, which stack_header states once (a planar-colour page's `shape` leads with its planes).
+            height, width, _dtype, _depth = stack_header(zf.read(members[name]))
             sizes[tp] = (width, height)
     log.info("Well %s has no acquisition record: tiles placed from a %s grid, scan %s, %s%% overlap, %s um per "
              "pixel, fields in the order of their names", well, "x".join(map(str, pattern["grid"])),
@@ -890,31 +883,29 @@ def process_well_zip(well_label, zip_path, output_dir, shared_kwargs_template, n
                                    well_label)
 
     def run(prior, todo):
-        return _run_with_prior(well_label, record, todo, prior, load_phase, settings, segmenter, channels, plate_rigid,
+        return _run_with_prior(well_label, record, todo, prior, reads.phase, settings, segmenter, channels, plate_rigid,
                                Path(prior_dir or output_dir) / NANOWELL_DIR / template_path.name, staging_dir,
                                settings_key, scratch_dir, tuple(pattern["grid"]) if described else None, placements,
-                               manual, tiles.release, reference, masks, given, kept_located.__setitem__)
+                               manual, tiles.release, reference, masks, given, kept_located.__setitem__,
+                               reads.geometry_source(), tiles.itemsize)
 
-    def load_phase(tp, tile) -> np.ndarray | None:
-        found = index.get((tp, tile))
-        return None if found is None else tiles.tile((tp, Path(found[0]).name), found[0], read_native)
-
-    def channel_loader(position):
-        def load(tp, tile) -> np.ndarray | None:
-            found = index.get((tp, tile))
-            if found is None or position >= len(found[1]):
-                return None
-            return tiles.tile((tp, Path(found[1][position]).name), found[1][position], read_native)
-        return load
-
-    channels = {t: channel_loader(k) for k, t in enumerate(fluor_tokens)}
     template_path = output_dir / NANOWELL_DIR / f"{well_label}{TEMPLATE_SUFFIX}"
     # Every tile is read once and kept until its timepoint is measured, as far as memory allows: a phase tile is read
     # to locate its timepoint and again to measure it, a fluorescence tile for its floor level and its intensities.
     # Sized by the timepoints this run reads: an incremental run that adds one timepoint to a long well estimates one.
     wanted = set(todo)
+    z_spec = shared_kwargs_template.get("z_spec")
     tiles = WellTiles(zip_path, well_label, [name for (tp, _fov), (nuclear, fluors) in index.items() if tp in wanted
-                                             for name in (nuclear, *fluors)])
+                                             for name in (nuclear, *fluors)],
+                      planes=_member_depths_from(record, index, wanted, nuclear_token, fluor_tokens),
+                      twice=[nuclear for (tp, _fov), (nuclear, _fluors) in index.items()
+                             if tp in wanted and getattr(z_spec, "handling", None) == "plane"],
+                      probes=next(((nuclear, *fluors) for (tp, _fov), (nuclear, fluors) in index.items() if tp in wanted),
+                                  ()))
+    # Which plane of each tile every read takes (the geometry the wells are located on, the phase and the fluorescence
+    # they are measured on): one place, so locating and measuring cannot disagree (pipeline.nanowell_tiles.TileReads).
+    reads = TileReads(tiles, index, z_spec)
+    channels = {t: reads.channel(k) for k, t in enumerate(fluor_tokens)}
     # The masks the segmenter made of these pixels before, under any settings and anchors: keyed on its input, so a
     # well re-run after a click segments only what the click changed (``pipeline.nanowell_masks``).
     masks = MaskStore(_masks_source(Path(prior_dir or output_dir), shared_kwargs_template["_nanowell"].get(
@@ -934,6 +925,25 @@ def process_well_zip(well_label, zip_path, output_dir, shared_kwargs_template, n
         tiles.close()
         _save_masks(well_label, masks)
         _save_located(output_dir, well_label, kept_located, given)
+
+
+def _member_depths_from(record: dict, index: dict, wanted, nuclear_token, fluor_tokens) -> dict:
+    """``{member basename: planes}`` the acquisition record states for the members of the timepoints in *wanted*: each
+    timepoint's depth for the member's own channel (``util.acquisition_record.timepoint_depth``: a dataset whose channels
+    differ in depth, a cut dataset's kept planes), so no member is sized by another channel's stack. A member whose
+    timepoint states no depth is left out, and the tile cache reads its header instead."""
+    from util.acquisition_record import timepoint_depth
+
+    timepoints = record.get("timepoints") or {}
+    depths: dict = {}
+    for (tp, _fov), (nuclear, fluors) in index.items():
+        if tp not in wanted:
+            continue
+        for member, channel in ((nuclear, nuclear_token), *zip(fluors, fluor_tokens)):
+            depth = timepoint_depth(timepoints.get(tp), channel)
+            if depth is not None:
+                depths[Path(member).name] = depth
+    return depths
 
 
 def _fluorescence_floor(block) -> dict:
@@ -1185,7 +1195,8 @@ def prepare_nanowell_run(options: dict, args, well_zips, refuse, input_dir, info
     force the wells whose anchors changed since their last run (:func:`force_wells_with_new_anchors`)."""
     refuse_nanowell_without_zips(options, well_zips, refuse)
     if options and _takes_located(options):
-        refuse_unfitting_folder(options["registration_from"], well_zips, _record_or_none, refuse)
+        refuse_unfitting_folder(options["registration_from"], well_zips, _record_or_none, refuse,
+                                geometry_image=geometry_rule(ZSpec.from_args(args)))
     record_nanowell_info(info_path, options, input_dir)
     force_wells_with_new_anchors(options, args, input_dir, Path(info_path).parent)
 

@@ -130,6 +130,7 @@ class AnalyzeRunProblemsMixin:
                 ("Auto-threshold", "Control Well Error", self._auto_threshold_validation_error),
                 ("Nanowell array", "Nanowell Error", self._nanowell_validation_error),
                 ("Track cells", "Tracking Error", self._tracking_validation_error),
+                ("Z stack", "Z stack Error", self._z_validation_error),
                 ("Run scope", "Well List Error", self._well_scope_validation_error)):
             message = check(check_input=check_input)
             if message:

@@ -177,6 +177,8 @@ def build_parser() -> argparse.ArgumentParser:
                        "'channel' and 'well' must each appear exactly once.  "
                        "Slots whose content is not needed should be labelled "
                        "'ignore'.  "
+                       "\"z\" marks a slot that numbers Z-planes of one image; "
+                       "the run refuses such files (Datasets → Zip loose folder stacks them).  "
                        f"Default: '{DEFAULT_SCHEMA}' matches the convention "
                        "Exp01_NIR_B03_F001_02d04h30m.tif"
                    ))
@@ -317,6 +319,10 @@ def build_parser() -> argparse.ArgumentParser:
                         "dataset's own cut (0 = none stated). The run RECORDS "
                         "it and does not apply it; Review's Cell Gating tab "
                         "applies it, reversibly.")
+    p.add_argument("--focus_min_z_setting", default=None,
+                   help="The Z setting (a JSON object, pipeline.zstack_record.z_setting) the --focus_min above was "
+                        "typed for, recorded beside it in pipeline_info.json so a reader can tell a cut set on one "
+                        "Z handling from one set on another. Recorded only; the run never acts on it.")
 
     p.add_argument("--no_save_tophat",   action="store_true",
                    help="Do not save top-hat/smFISH intermediate TIFFs")
@@ -653,6 +659,21 @@ def build_parser() -> argparse.ArgumentParser:
                    help=("A nanowell imaged in less than this share (0 to 1) of its disk, because the edge of the "
                          "tiles cuts it, is clipped and carries no cell count or confluence."))
 
+    zstack = p.add_argument_group(
+        "Z stack", "How a multi-page image (a Z stack) is measured. The flags take 0-based plane indices; the app "
+                   "shows plane numbers, which start at 1. Absent, a stack is measured at its first plane.")
+    zstack.add_argument("--z_handling", choices=("max", "mean", "best_focus", "plane", "volume", "planes"),
+                        default=None,
+                        help=("What each stack is measured on: its max projection, its mean projection, its "
+                              "sharpest plane (best_focus), one plane you choose (plane, with --z_plane_index), or "
+                              "the whole volume. Absent: the first plane of each stack."))
+    zstack.add_argument("--z_plane_index", type=int, default=None,
+                        help="With --z_handling plane: the plane to measure on, counted from 0.")
+    zstack.add_argument("--z_range_index", default=None, metavar="A:B",
+                        help="The planes every handling considers, first to last inclusive, counted from 0 (2:8).")
+    zstack.add_argument("--z_step_every", type=int, default=None,
+                        help="Consider every nth plane of the range, starting at its first.")
+
     tracking = p.add_argument_group(
         "Tracking", "Link each well's cells across timepoints once the well is measured. Remote runs only: the "
                     "step runs in its own interpreter (--track_python), which the remote launch supplies.")
@@ -675,13 +696,61 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+#: The sentence for ``--z_handling volume`` until the volume path exists (a V row deletes it).
+Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
+
+
+def z_options_from_args(args, error) -> None:
+    """Validate the four Z flags and put them in the one spelling the settings digest sees.
+
+    Validated here, in the self-sufficient entry point, because a remote run arrives as argv. *error* is
+    ``parser.error``. A no-op when ``--z_handling`` is absent and none of the other three is given. The range is
+    stored back as the canonical string ``"A:B"``; a stride of 1 is stored as ``None``, so "every plane" and the flag
+    absent are one digest.
+    """
+    handling = args.z_handling
+    if handling is None:
+        if args.z_plane_index is not None:
+            error("--z_plane_index needs --z_handling plane.")
+        if args.z_range_index is not None or args.z_step_every is not None:
+            error("--z_range_index and --z_step_every need --z_handling: they narrow which planes it considers.")
+        return
+    if handling == "planes":
+        error("Each plane separately is not available yet.")
+    if handling == "volume":
+        error(Z_VOLUME_NOT_BUILT)
+    if handling == "plane" and args.z_plane_index is None:
+        error("--z_handling plane needs --z_plane_index: the plane to measure on, counted from 0.")
+    if handling != "plane" and args.z_plane_index is not None:
+        error("--z_plane_index is only for --z_handling plane.")
+    if args.z_plane_index is not None and args.z_plane_index < 0:
+        error("--z_plane_index counts from 0; it cannot be negative.")
+    if args.z_range_index is not None:
+        from pipeline.zstack_record import parse_range
+
+        try:
+            first, last = parse_range(args.z_range_index)
+        except ValueError as exc:
+            error(str(exc))
+        if first < 0 or last < first:
+            error(f"--z_range_index runs from a first plane (0 or more) to a later one, not {args.z_range_index}.")
+        args.z_range_index = f"{first}:{last}"
+    if args.z_step_every is not None:
+        if args.z_step_every < 1:
+            error("--z_step_every must be 1 or more.")
+        if args.z_step_every == 1:
+            args.z_step_every = None
+
+
 def tracking_options_from_args(args, error) -> dict | None:
     """The tracking settings the worker receives, or ``None`` when ``--track`` is absent.
 
     Validated here, in the self-sufficient entry point, because a remote run arrives as argv. *error* is
     ``parser.error``. Call it after :func:`nanowell_options_from_args`: ``nuclear_token`` is the one the
     pipeline segments on by then (a nanowell run's phase channel takes that slot), and the schema and separator are
-    what ``write_pipeline_info`` is given. The values are plain and picklable, so they cross the worker pool.
+    what ``write_pipeline_info`` is given. Call it after :func:`z_options_from_args` too: ``"z"`` carries the Z
+    request exactly as that call left it on *args* (the range in its canonical ``"A:B"`` form, a stride of 1 as
+    ``None``). The values are plain and picklable, so they cross the worker pool.
     """
     if args.track is None:
         return None
@@ -697,7 +766,10 @@ def tracking_options_from_args(args, error) -> dict | None:
     return {"mode": str(args.track), "model": str(args.track_model), "drift": not args.track_no_drift,
             "interval_min": None if interval is None else float(interval), "python": str(args.track_python or ""),
             "nuclear_token": str(args.nuclear_token), "schema": str(args.filename_schema),
-            "sep": str(args.filename_sep)}
+            "sep": str(args.filename_sep),
+            "z": {"handling": args.z_handling, "plane_index": args.z_plane_index,
+                  "range_index": args.z_range_index, "step_every": args.z_step_every},
+            "phase_token": str(args.phase_token or "")}
 
 
 def _count_thresholds(args, error) -> dict:
@@ -871,7 +943,22 @@ def qc_options_from_args(args) -> dict:
         # a well's own distribution, which is where a user finds
         # theirs).
         "focus_min": float(args.focus_min or 0.0),
+        # The Z setting that cut was typed for (a dict), or None when the run was not told.
+        "focus_min_z_setting": _focus_cut_setting(getattr(args, "focus_min_z_setting", None)),
     }
+
+
+def _focus_cut_setting(text) -> dict | None:
+    """The ``--focus_min_z_setting`` JSON as a dict, ``None`` when absent or not an object."""
+    import json
+
+    if not text:
+        return None
+    try:
+        value = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def apply_labelfree_preset(args) -> bool:
@@ -908,6 +995,7 @@ def settings_key_from_argv(argv) -> str | None:
         args = build_parser().parse_known_args([str(a) for a in argv])[0]
         apply_labelfree_preset(args)
         nanowell_options_from_args(args, refuse)
+        z_options_from_args(args, refuse)
     except (SystemExit, ValueError):
         return None
     return settings_key_for(vars(args)) or None

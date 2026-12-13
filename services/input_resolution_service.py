@@ -15,8 +15,18 @@ from pathlib import Path
 from typing import NamedTuple
 from util.dir_scan import files_in
 from util.image_exts import is_run_input_member
-from util.well_token import canonical_well_label, is_well_archive
-from pipeline.input_layout import PLANNER_MAX_FOLDERS, NonZipInput, ZIP_LOOSE_FOLDER_REMEDY, non_zip_input
+from util.well_token import canonical_well_label, is_well_archive, well_archives
+from util.aw_safe import swallowed
+from pipeline.zstack_record import handling_phrase
+from pipeline.input_layout import (
+    PLANNER_MAX_FOLDERS,
+    NonZipInput,
+    ZIP_LOOSE_FOLDER_REMEDY,
+    non_zip_input,
+    planes_as_files_in,
+    planes_as_files_sentence,
+)
+from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema
 
 
 def build_bootstrap_cmd(bootstrap: Path, alias: str) -> list[str]:
@@ -75,6 +85,9 @@ GROUPED = "grouped"
 #: Loose images or per-well folders a zips-only run would not read. Datasets →
 #: Zip loose folder converts them; Analyze does not.
 NEEDS_ZIPPING = "needs_zipping"
+#: The folder holds per-well zips, but at least one holds a Z stack as one file per plane, which the run
+#: refuses (``pipeline.input_layout.planes_as_members``). Only decided when the caller passes the filename schema.
+PLANES_AS_FILES = "planes_as_files"
 #: An ``in/`` that holds something, none of which parses as a well.
 UNRECOGNISED = "unrecognised"
 #: The folder holds more folders than one plate's input could
@@ -171,6 +184,169 @@ class InputPlan:
         return self.action in RUNNABLE_ACTIONS
 
 
+@dataclass(frozen=True)
+class ZProbe:
+    """What a plate's well archives say about Z stacks, from a few sampled members.
+
+    *planes* is the deepest member found (1: the sampled members are single images, no stacks) and ``None``
+    when nothing could be read and the acquisition record says nothing either. *sampled* is how many members
+    were opened. *mixed* is set when the sampled members disagree about their depth. *z_step_um* and *z_import*
+    come from ``in/acquisition.json`` when it records them (``z_import`` is ``"kept"``, ``"max_projection"`` or
+    ``None``).
+    """
+
+    planes: int | None
+    sampled: int
+    mixed: bool
+    z_step_um: float | None
+    z_import: str | None
+    #: Archives whose first TIFF member could not be read (sampled and failed, never counted as one page).
+    unreadable: int = 0
+    #: ``in/acquisition.json`` exists and could not be read, so the Z step (and any import note) is unknown.
+    record_unreadable: bool = False
+    #: The acquisition indices an import kept when every timepoint of the record cut the stack the same way, else ``None``.
+    planes_kept: tuple[int, ...] | None = None
+    #: Whether any timepoint of the record keeps only some of the acquired planes (true when the timepoints disagree
+    #: even though *planes_kept* is ``None``).
+    planes_subset: bool = False
+    #: The acquired stack's plane count, from the record's ``z_planes`` (so a dataset keeping planes 3 to 9 of 11 reads
+    #: ``planes`` 7 and ``acquired_planes`` 11), or ``None`` when the record states none.
+    acquired_planes: int | None = None
+    #: Archives in which a TIFF channel of the sample could not be read although another gave a reading (or none was
+    #: needed): the depth is then a lower bound, and a flat reading may hide a stack.
+    partly_unread: int = 0
+
+    @property
+    def has_stacks(self) -> bool:
+        """Whether the plate's own members are stacks (an import projection leaves single images)."""
+        return self.z_import != "max_projection" and (self.planes or 0) > 1
+
+
+_NO_PROBE = ZProbe(None, 0, False, None, None)
+
+
+def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bool, tuple[int, ...] | None, bool]:
+    """``(z_planes, z_step_um, z_import, unreadable, planes_kept, planes_subset)`` from the dataset's acquisition record.
+
+    The first three are ``None`` when the record is absent or unreadable; *unreadable* is set only for a record that
+    is there and could not be read. *planes_kept* is the kept acquisition indices where every timepoint agrees, and
+    *planes_subset* is whether any timepoint kept only some planes.
+    """
+    from util.acquisition_record import dataset_z, read_record
+
+    dataset = input_dir.parent if input_dir.name.lower() == "in" else input_dir
+    try:
+        record = read_record(dataset)
+    except Exception:
+        swallowed("reading the acquisition record for the Z probe")
+        return None, None, None, True, None, False
+    if not record:
+        return None, None, None, False, None, False
+    # Per timepoint in the record, so the dataset-level reading is the one that agrees across them.
+    z = dataset_z(record)
+    planes, step, imported = z["z_planes"], z["z_step_um"], z["z_import"]
+    kept = z["kept"]
+    subset = kept is not None or z["kept_differs"]
+    return (planes if isinstance(planes, int) and not isinstance(planes, bool) and planes >= 1 else None,
+            float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0 else None,
+            imported if imported in ("kept", "max_projection") else None, False, kept, subset)
+
+
+def _archive_depth(archive: Path) -> tuple[int | None, bool]:
+    """``(depth, partly_unread)`` for *archive*: the deepest of one image per channel, as the run counts it
+    (:func:`pipeline.zstack_record.probe_first_member`: the first image by name of each channel, never the order the
+    archive was written in). *depth* is ``None`` when the deciding image is not a TIFF or the archive has none, ``0`` when no
+    image could be read (never a page count, so a failure is told from a flat image). *partly_unread* is set when a TIFF
+    channel could not be read, so a depth beside it is a lower bound and a flat reading may hide a stack.
+
+    The members are chosen by the run's own question, so a ``__MACOSX/`` sidecar, ``.DS_Store`` or directory entry never
+    stands for the plate. Pages are counted without decoding pixels (``pipeline.zstack.page_count``), which still reads
+    most of a deflated member.
+    """
+    from pipeline.zstack_record import probe_first_member
+
+    first = probe_first_member(archive)
+    if first.unreadable:
+        return 0, False                   # probe_first_member has already logged why
+    return (first.depth if first.is_tiff else None), first.unread > 0
+
+
+def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
+    """Whether *input_dir*'s wells hold Z stacks, and how deep. Reads files: never call it on the GUI thread.
+
+    *input_dir* is the folder of well archives, or the dataset folder holding ``in/``. The acquisition record is
+    read first; unless it says the stacks were projected at import, one image per channel of up to
+    *sample_wells* archives is opened. An unreadable member is skipped, never counted as one page, and a folder
+    with no well archive answers ``planes=None`` (no stacks) rather than raising.
+    """
+    input_dir = Path(input_dir)
+    try:
+        record_planes, step, imported, record_bad, kept, subset = _record_z(input_dir)
+        sub = input_dir / "in"
+        archives = well_archives(input_dir) or (well_archives(sub) if sub.is_dir() else [])
+    except OSError:
+        swallowed("listing the well archives for the Z probe")
+        return _NO_PROBE
+    depths: list[int] = []
+    unreadable = partly = 0
+    if imported != "max_projection":
+        for archive in archives[:max(0, sample_wells)]:
+            depth, partly_unread = _archive_depth(archive)
+            partly += partly_unread
+            if depth == 0:
+                unreadable += 1
+            elif depth is not None:
+                depths.append(depth)
+    planes = max(depths) if depths else record_planes
+    return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset,
+                  record_planes, partly)
+
+
+def _wells(count: int) -> str:
+    return f"{count} sample {'well' if count == 1 else 'wells'}"
+
+
+def z_probe_sentence(probe: ZProbe | None) -> str:
+    """The layout readout's Z sentence, or ``""`` when the plate has no stacks and nothing went unread.
+
+    A sample that could not be read is said whenever there was one: a flat-looking plate whose sampled member was
+    junk must not read like a plate that was looked at.
+    """
+    if probe is None:
+        return ""
+    n = probe.planes
+    said_unreadable = False
+    if probe.z_import == "max_projection":
+        text = f"Z stacks: {handling_phrase('max')} at import" + (f" ({n} planes)" if n and n > 1 else "")
+    elif n and n > 1:
+        text = f"Z stacks: {n} planes"
+        if probe.z_step_um:
+            text += f", {probe.z_step_um:g} µm apart"
+        if probe.mixed:
+            text += "; wells differ in depth"
+    elif probe.unreadable and not probe.sampled:
+        text = "Z stacks: could not read a sample image"
+        said_unreadable = True
+    else:
+        text = ""
+    if probe.unreadable and not said_unreadable:
+        note = f"{_wells(probe.unreadable)} could not be read"
+        text = f"{text}; {note}" if text else note[0].upper() + note[1:]
+    if probe.partly_unread:
+        note = f"{_wells(probe.partly_unread)} had an image that could not be read, so the depth may be more"
+        text = f"{text}; {note}" if text else note[0].upper() + note[1:]
+    if probe.record_unreadable:
+        note = "the Z step could not be read (acquisition.json is unreadable)"
+        text = f"{text}; {note}" if text else note[0].upper() + note[1:]
+    return text
+
+
+def layout_readout(plan: InputPlan, probe: ZProbe | None) -> str:
+    """The whole line under Analyze's input field: the plan's message, then the Z sentence for a runnable plan."""
+    sentence = z_probe_sentence(probe) if plan.runnable else ""
+    return f"{plan.message} {sentence}" if sentence else plan.message
+
+
 def _unreadable_plan(folder: Path, exc: OSError) -> InputPlan:
     """The plan for a directory that exists and could not be listed.
 
@@ -228,7 +404,8 @@ def _needs_zipping_plan(found: NonZipInput, where: str) -> InputPlan:
     )
 
 
-def _plan_grouped_root(root: Path, output_dir: Path, *, named_in: bool) -> InputPlan:
+def _plan_grouped_root(root: Path, output_dir: Path, *, named_in: bool,
+                       schema: str | None = None, sep: str = DEFAULT_SEP) -> InputPlan:
     """Classify a folder that is being used as the pipeline's input directly.
 
     The verdict is :func:`pipeline.input_layout.non_zip_input`'s, the same
@@ -247,6 +424,10 @@ def _plan_grouped_root(root: Path, output_dir: Path, *, named_in: bool) -> Input
     if found.refused:
         return _needs_zipping_plan(found, f"{root.name}/")
     if well_zips:
+        if schema is not None:
+            planes = planes_as_files_in(well_zips, parse_schema(schema or DEFAULT_SCHEMA), sep)
+            if planes:
+                return InputPlan(PLANES_AS_FILES, None, None, 0, planes_as_files_sentence(planes))
         return InputPlan(
             GROUPED, root, output_dir, 0,
             "Using the selected folder as input" if named_in
@@ -263,7 +444,7 @@ def _plan_grouped_root(root: Path, output_dir: Path, *, named_in: bool) -> Input
     )
 
 
-def plan_input_layout(raw: Path) -> InputPlan:
+def plan_input_layout(raw: Path, *, schema: str | None = None, sep: str = DEFAULT_SEP) -> InputPlan:
     """Decide whether *raw* — the folder the user selected — is runnable input.
 
     Pure: reads the filesystem, changes nothing. :func:`resolve_input_output`
@@ -276,6 +457,10 @@ def plan_input_layout(raw: Path) -> InputPlan:
     folders are refused by name (:data:`NEEDS_ZIPPING`) — at the selected root
     as well as inside ``in/``, because a run would silently skip either — and
     the message sends the user to Datasets → Zip loose folder.
+
+    With *schema* (the form's filename-schema string, ``""`` for the default) and *sep*, a folder whose archives
+    hold a Z stack as one file per plane is :data:`PLANES_AS_FILES` instead of :data:`GROUPED`, on the same
+    predicate the pipeline refuses on. Without it the verdict is the layout's alone.
     """
     packed = detect_packed_input(raw)
     if packed is not None:
@@ -284,7 +469,7 @@ def plan_input_layout(raw: Path) -> InputPlan:
         return InputPlan(NOT_A_DIR, None, None, 0, "Not a directory.")
 
     if raw.name.lower() == "in":
-        return _plan_grouped_root(raw, raw.parent / "out", named_in=True)
+        return _plan_grouped_root(raw, raw.parent / "out", named_in=True, schema=schema, sep=sep)
 
     in_sub = raw / "in"
     try:
@@ -301,7 +486,7 @@ def plan_input_layout(raw: Path) -> InputPlan:
     if has_in:
         if loose:
             return _needs_zipping_plan(NonZipInput(loose, [], []), f"{raw.name}/")
-        return _plan_grouped_root(in_sub, raw / "out", named_in=False)
+        return _plan_grouped_root(in_sub, raw / "out", named_in=False, schema=schema, sep=sep)
     if found.too_large:
         return _too_large_plan(f"{raw.name}/" if raw.name else str(raw))
     if found.refused:
@@ -334,6 +519,8 @@ def _layout_error(plan: InputPlan, raw: Path) -> str:
             "in the folder is unknown rather than known to be nothing.\n\n"
             f"Folder selected: {raw}"
         )
+    if plan.action == PLANES_AS_FILES:
+        return f"{plan.message}\n\nFolder selected: {raw}"
     if plan.action == NEEDS_ZIPPING:
         return f"{plan.message}\n\n{ZIP_LOOSE_FOLDER_REMEDY}\n\nFolder selected: {raw}"
     if plan.action == EMPTY_IN:
@@ -499,7 +686,7 @@ def detect_packed_input(raw: Path) -> PackedInput | None:
     return None
 
 
-def resolve_input_output(raw: Path) -> tuple[Path, Path]:
+def resolve_input_output(raw: Path, *, schema: str | None = None, sep: str = DEFAULT_SEP) -> tuple[Path, Path]:
     """Resolve the folder the user selected into ``(input_dir, output_dir)``.
 
     Acts on :func:`plan_input_layout`'s verdict and nothing else, so the run
@@ -508,7 +695,7 @@ def resolve_input_output(raw: Path) -> tuple[Path, Path]:
     moved: loose images and per-well folders are refused, and Datasets → Zip
     loose folder is where they become zips.
     """
-    plan = plan_input_layout(raw)
+    plan = plan_input_layout(raw, schema=schema, sep=sep)
     if not plan.runnable:
         raise ValueError(_layout_error(plan, raw))
     assert plan.input_dir is not None and plan.output_dir is not None  # guaranteed by `runnable`

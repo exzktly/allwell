@@ -23,11 +23,12 @@ blank whenever an acquisition record places the tiles (the form's own rule: a re
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import io
 import math
 from pathlib import Path
 
 import numpy as np
+
+from pipeline.zstack import ZSpec
 
 #: The plate formats the pipeline knows, as (option value, label). Read from ``analyze.domain.nanowell_fields``
 #: would cross a pane boundary, so the known formats come from the pipeline's own table and the labels are the
@@ -178,22 +179,45 @@ def archive_contents(zip_path, *, fields=None, sep: str | None = None) -> dict:
     return out
 
 
-def _read_member(archive, name: str) -> np.ndarray:
-    import tifffile
+#: What the montage says when its tiles are stacks: every handling locates on each tile's sharpest phase plane
+#: (``pipeline.nanowell_tiles.geometry_rule``), so a search made here agrees with a Z run over the whole stack.
+STACK_CAPTION = "located on each tile's sharpest phase plane, as a Z-stack run locates them"
 
-    image = np.squeeze(np.asarray(tifffile.imread(io.BytesIO(archive.read(name))), dtype=np.float32))
+
+def _member_frame(archive, name: str, z_spec=None):
+    """One tile of *archive* as the frame a run locates on (:func:`pipeline.nanowell_tiles.geometry_frame`): its first
+    page with no Z handling, its sharpest phase plane under one. A colour image whose planes differ is refused by the
+    reader."""
+    from pipeline.nanowell_tiles import geometry_frame
+
+    return geometry_frame(archive.read(name), z_spec, name=name)
+
+
+def _plane_of(frame, name: str) -> np.ndarray:
+    image = np.asarray(frame.image, dtype=np.float32)
     if image.ndim != 2:
         raise ValueError(f"{Path(name).name} is not a single 2-D plane (shape {image.shape})")
     return image
 
 
+#: Passed as ``z_spec`` for a dataset whose own run recorded no Z handling (it read page 0): its tiles are located
+#: on page 0 as that run located them, never on a plane the run did not use. ``None`` means "no dataset": a stack
+#: archive is then located on its sharpest plane.
+DATASET_READ_PAGE_0 = ZSpec()
+#: What an archive of stacks with no dataset is read with: best focus over every plane.
+BEST_FOCUS_OVER_ALL = ZSpec("best_focus", None, None, 1)
+
+
 def montage_from_archive(zip_path, *, timepoint: str | None = None, channel: str | None = None,
-                         fields=None, sep: str | None = None) -> ArchiveMontage:
+                         fields=None, sep: str | None = None, z_spec=None) -> ArchiveMontage:
     """One well's tiles at one timepoint stitched as a run stitches them. Never raises on bad data.
 
     The acquisition record must sit beside the archive (``acquisition.json``, as in a dataset's ``in/``):
     it is what places the tiles. *timepoint* defaults to the well's first in time; *channel* to the one
-    named like a phase or brightfield image (or the only one).
+    named like a phase or brightfield image (or the only one). *z_spec* is the loaded dataset's own Z handling (``ZSpec.from_block``,
+    or :data:`DATASET_READ_PAGE_0` when its run recorded none), honoured as it stands. With no dataset (``None``)
+    tiles that are stacks are located on their sharpest plane over every plane, which agrees with a Z run over the
+    whole stack, and the montage says so (:data:`STACK_CAPTION`).
     """
     import zipfile
 
@@ -240,9 +264,14 @@ def montage_from_archive(zip_path, *, timepoint: str | None = None, channel: str
         out.reason = f"{zip_path.name} has no {channel!r} images at {timepoint}; it has {', '.join(channels)}."
         return out
     out.timepoint, out.channel = timepoint, channel
+    stacks = False
     try:
         with zipfile.ZipFile(zip_path) as archive:
-            images = {fov: _read_member(archive, name) for fov, name in contents[timepoint][channel].items()}
+            members = contents[timepoint][channel]
+            frames = {fov: _member_frame(archive, name, BEST_FOCUS_OVER_ALL if z_spec is None else z_spec)
+                      for fov, name in members.items()}
+            stacks = z_spec is None and any(frame.planes_total > 1 for frame in frames.values())
+            images = {fov: _plane_of(frame, members[fov]) for fov, frame in frames.items()}
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         out.reason = f"A tile could not be read: {exc}"
         return out
@@ -254,6 +283,8 @@ def montage_from_archive(zip_path, *, timepoint: str | None = None, channel: str
         out.reason = f"The tiles could not be stitched: {located.reason or located.status}"
         return out
     montage = located.montage
+    if stacks:
+        out.notes.append(f"Tiles are stacks: {STACK_CAPTION}.")
     out.ok, out.image, out.covered, out.um_per_px = True, montage.image, montage.covered, montage.um_per_px
     plan = located.plan
     out.facts.append(("Tiles", f"{len(images)} ({plan.rows} × {plan.cols} grid)" if plan is not None

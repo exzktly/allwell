@@ -78,6 +78,19 @@ STAGE_LOADING = "loading TensorFlow and the StarDist model"
 STAGE_SEGMENTING = "segmenting"
 
 
+def _require_2d(arr) -> None:
+    """Refuse anything but one 2-D frame, before a model is touched.
+
+    The preview segments the frame the Playground shows. A stack that got here
+    means a reduction was missed upstream; StarDist's 2-D model would read it as
+    a ``(Z, H, W)`` image or fail deep inside, far from the cause, so it is
+    named here instead.
+    """
+    shape = tuple(getattr(arr, "shape", ()))
+    if len(shape) != 2:
+        raise ValueError(f"The preview segments one 2-D frame; this one has shape {shape}.")
+
+
 def segment_frame(arr, *, prob_thresh=None, nms_thresh=None, tile_px: int = 0,
                   on_stage=None):
     """Segment one displayed frame and return its int32 label image.
@@ -96,6 +109,7 @@ def segment_frame(arr, *, prob_thresh=None, nms_thresh=None, tile_px: int = 0,
     begins. Only the first run of a session loads anything; after that the two
     arrive back to back and the caller simply shows the second.
     """
+    _require_2d(arr)
     missing = missing_stardist_deps()
     if missing:
         raise RuntimeError(_MISSING_DEPS_MSG.format(missing=", ".join(missing)))
@@ -313,6 +327,7 @@ def sweep_frame(arr, thresholds, *, nms_thresh=None,
     asked to stop is still evidence. ``on_progress(i, n)`` is called after each
     point.
     """
+    _require_2d(arr)
     from pipeline.stardist import is_near_constant, prepare_stardist_input
 
     # Named first, ahead of everything else, because it is the reason nothing

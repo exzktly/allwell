@@ -11,7 +11,7 @@ This is that step for a remote run, asked once, before staging, with the pipelin
 * **the settings** are the key ``pipeline.cli_args.settings_key_from_argv`` derives from the run's argv plus the
   flags the host adds (``RemoteRunner._host_argv_extras``) — the key the host's pipeline records in
   ``.aw_settings/<well>.json``, which the Fetcher brings back — compared by ``well_settings_allow_reuse``, with and
-  without ``--no_auto_threshold`` (``_key_either_way``: it changes no well's own output, and a batched host, or one
+  without ``--no_auto_threshold`` (``settings_key_either_way``: it changes no well's own output, and a batched host, or one
   sent part of a plate, is always given it);
 * **the output** is the well's per-cell CSV, present and not empty. Not ``<well>_out.zip`` as the local check also
   asks: a fetched well keeps that archive only in a zip-layout, full-output fetch (a folder layout extracts it, a
@@ -106,9 +106,10 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
         return []
     if args.force or args.incremental:
         return []
-    key = _key_either_way([*flags, *(str(e) for e in extras)])
+    key = settings_key_either_way([*flags, *(str(e) for e in extras)])
     if not key:
         return []
+    page0_key = _page0_key_either_way(flags, extras) if args.z_handling else ""
     never = _canonical_force_wells(args.force_wells) | {canonical_well_label(w) or w for w in keep}
     if args.nanowell_format:
         # A well whose output was made under other anchors than the ones set now is not finished, whatever its
@@ -125,7 +126,9 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
         if label in never or label in out:
             continue
         csv = existing_csv(Path(output_dir) / f"{prefix}_{label}.csv")
-        if (csv is not None and csv.stat().st_size > 0 and well_settings_allow_reuse(output_dir, label, key)
+        if (csv is not None and csv.stat().st_size > 0
+                and (well_settings_allow_reuse(output_dir, label, key)
+                     or (page0_key and well_settings_allow_reuse(output_dir, label, page0_key)))
                 and _whole(records.get(label)) and covered(label)):
             out.append(label)
     return _read_against_the_reference(output_dir, args, wells, out) if args.nanowell_format else out
@@ -167,7 +170,7 @@ def _read_against_the_reference(output_dir: Path, args, wells: Iterable[str], fi
 _OUTPUT_NEUTRAL_FLAG = "--no_auto_threshold"
 
 
-def _key_either_way(flags: list[str]) -> str:
+def settings_key_either_way(flags: list[str]) -> str:
     """The settings key of *flags*, with the digests of the same run with and without ``--no_auto_threshold``
     joined as aliases (``util.settings_digest.KEY_ALIAS_SEP``), or ``""`` when either cannot be derived."""
     from pipeline.cli_args import settings_key_from_argv
@@ -176,6 +179,28 @@ def _key_either_way(flags: list[str]) -> str:
     plain = [f for f in flags if f != _OUTPUT_NEUTRAL_FLAG]
     keys = [settings_key_from_argv(plain), settings_key_from_argv([*plain, _OUTPUT_NEUTRAL_FLAG])]
     return KEY_ALIAS_SEP.join(keys) if all(keys) else ""
+
+
+def _page0_key_either_way(flags: list[str], extras: Sequence[str]) -> str:
+    """The key of the same run with its Z flags dropped: what a build without Z handling recorded.
+
+    A well measured then read page 0 of each stack and is kept until *Redo it* (``pipeline.well_skip.finished_output``
+    keeps it on the host); a client that uploaded it would send what the host will not run. Only the whole-well
+    decision takes it, as there — never the per-field coverage. ``""`` when the flags cannot be keyed.
+    """
+    from pipeline.zstack_record import Z_KEYS
+
+    names = {f"--{k}" for k in Z_KEYS}
+    kept: list[str] = []
+    skip = False
+    for flag in flags:
+        if skip:
+            skip = False
+        elif flag in names:
+            skip = True
+        elif flag.split("=", 1)[0] not in names:
+            kept.append(flag)
+    return settings_key_either_way([*kept, *(str(e) for e in extras)])
 
 
 def _completeness_records(output_dir: Path) -> dict:
@@ -339,16 +364,29 @@ def _wells_directory(input_dir: Path) -> Path:
     return input_dir / "in" if (input_dir / "in").is_dir() else input_dir
 
 
+def well_of_csv(name: str, csv_prefix: str = "measurements") -> str | None:
+    """The canonical well a per-cell CSV file name (``<csv_prefix>_<well>.csv`` or ``.csv.gz``) belongs to, or ``None``
+    for any other file: another prefix's CSV, a dot-file sidecar, a ``.part`` half, a name that parses to no well.
+
+    **The** definition of "this is the run's CSV for that well", for the listings and for the local checks that read
+    them: a ``*_<well>.csv*`` glob answered it for any prefix at all, so a run with a custom prefix counted (and pulled)
+    another run's files that happened to end in the same well."""
+    head = f"{csv_prefix}_"
+    if not name.startswith(head) or not name.endswith((".csv", ".csv.gz")):
+        return None
+    return canonical_well_label(name[len(head):].removesuffix(".gz").removesuffix(".csv"))
+
+
+def csv_prefix_from_argv(pipeline_argv: Sequence[str]) -> str:
+    """The ``--csv_prefix`` a run's argv names; the pipeline's default when it names none."""
+    from services.remote_run_id import _parse_argv_flags
+
+    return _parse_argv_flags(pipeline_argv, multi=set(), single={"--csv_prefix"}).get("--csv_prefix") or "measurements"
+
+
 def wells_with_csvs(output_dir: Path, csv_prefix: str = "measurements") -> list[str]:
     """Every well with a per-cell CSV (plain or gzipped) in *output_dir*, as canonical labels, sorted."""
-    head = f"{csv_prefix}_"
-    found = set()
-    for path in Path(output_dir).glob(f"{head}*.csv*"):
-        stem = path.name[len(head):].removesuffix(".gz").removesuffix(".csv")
-        label = canonical_well_label(stem)
-        if label is not None and path.name.endswith((".csv", ".csv.gz")):
-            found.add(label)
-    return sorted(found)
+    return sorted({w for path in Path(output_dir).glob(f"{csv_prefix}_*.csv*") if (w := well_of_csv(path.name, csv_prefix))})
 
 
 def drop_finished(zipped, finished: Iterable[str]):

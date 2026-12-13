@@ -14,6 +14,7 @@ from typing import Any
 from core.safe import swallowed
 from review.features.image_browser.image_table._output_controls import GENERATE_LABEL, is_movie
 from review.features.image_browser.image_table.builder_view import builder_refresh
+from review.features.image_browser.image_table.state import plane_token, plane_view
 # Module scope, like ``builder_refresh`` above: ``controller`` does not import this
 # module, so there is no cycle to work around and no reason to spend one of the
 # deferred-feature-import budget's slots (``test_deferred_imports``) on it.
@@ -226,6 +227,22 @@ def snapshot_image_table(ctx) -> dict:
     return out
 
 
+def _clamp_restored_plane(ctx) -> None:
+    """A pinned plane saved on a deeper stack than this dataset holds is pinned to the last plane, and the status line says
+    so. On a dataset of 2-D images there is nothing to pin: the stored plane stays in the layout, unused."""
+    from review.data.dataset_dims import plane_options
+
+    held = ctx.state.image_table.fixed_vals
+    view = plane_view(held.get("plane"))
+    depth = len(plane_options(ctx))
+    if view.kind != "plane" or not depth or view.plane_index < depth:
+        return
+    held["plane"] = plane_token("plane", depth - 1)
+    sentence = f"Plane {view.plane_index + 1} is not in this stack ({depth} planes). Using {depth}."
+    ctx.state.image_table.plane_clamp = (held["plane"], sentence)
+    ctx.notify.set_status(f"Image Table: {sentence}")
+
+
 def apply_image_table(ctx, state: dict) -> None:
     """Restore the Image Table grid (dimensions, per-cell combos, toggles,
     per-channel LUTs) and re-render via image_table_generate."""
@@ -260,6 +277,7 @@ def apply_image_table(ctx, state: dict) -> None:
         copts = dict(state.get("channel_opts") or {})
         ctx.state.image_table.channel_opts = copts
         ctx.state.image_table.fixed_vals = dict(state.get("fixed_vals") or {})
+        _clamp_restored_plane(ctx)
         ctx.runtime.image_table.builder_spec = None
         # Overlay: restore the switch + the selected-channel set the blend
         # iterates. active_channels == the channel_opts keys (spec_to_state_fields

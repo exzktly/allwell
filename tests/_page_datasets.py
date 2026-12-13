@@ -6,14 +6,20 @@ datasets that carry data for the pages they cover, select the wells, and configu
 pages whose content depends on a choice the user makes (comparison groups, feature
 columns, a generated gallery). :func:`prepare` does that when the tour reaches a page.
 
-Four datasets, because no single one carries everything:
+Six datasets, because no single one carries everything:
 
 * ``mini`` — four wells, three timepoints, two fluorescent channels, per-cell shape features (so
   Spatial and Multivariate have columns) and an smFISH spot-count column, no images;
 * ``nanowell`` — a nanowell plate with measurements, for every Nanowells page;
 * ``images`` — two wells of real TIFFs with segmentation labels, for the Image Browser;
 * ``tracked`` — two wells of tracked cells with their images (``tests/fixtures/tracked_dataset.py``), for the
-  Tracking page's five views and its track viewer.
+  Tracking page's five views and its track viewer;
+* ``stacks`` — the ``images`` plate with every ``in/`` member an eleven-plane Z stack and the run recorded as max
+  projection (:func:`image_plate` with ``planes=``), so the Z bar, the chip and the look-only states are on the pages
+  that host them; the tour presses ``.`` on each (``tests/_page_tour.py``);
+* ``cho`` — the public Fluo-N3DH-CHO stacks (one well, two fields, three timepoints, five planes, run at max projection
+  through the real pipeline), the one case with a real stack and a real time lapse. It needs the cached public archive
+  (:func:`cho_plate`); a machine without it skips the case with the reason :func:`public_data_missing` gives.
 """
 
 from __future__ import annotations
@@ -21,16 +27,25 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import zipfile
 from pathlib import Path
 
-from PySide6.QtWidgets import QAbstractButton
-
-from tests._screens import pump
 from tests._track_build import in_this_build
 
 #: ``tracked`` exists for the Tracking page alone, so a build without the feature does not render it.
-DATASETS = ("mini", "nanowell", "images") + (("tracked",) if in_this_build() else ())
+DATASETS = ("mini", "nanowell", "images", "stacks", "cho") + (("tracked",) if in_this_build() else ())
+
+#: The depth of the ``stacks`` dataset's members, and the readout its tour stops press ``.`` to reach (plane 2 of 11).
+STACK_PLANES = 11
+STACK_READOUT = f"2 / {STACK_PLANES}"
+
+#: The same for ``cho``: the CHO frames hold five planes (``tests/test_zstack_public_cho.py::DEPTH``).
+CHO_PLANES = 5
+CHO_READOUT = f"2 / {CHO_PLANES}"
+
+#: The datasets whose members are Z stacks, with the readout the tour's pressed stop reads on each.
+STACK_READOUTS = {"stacks": STACK_READOUT, "cho": CHO_READOUT}
 
 
 def build(kind: str, root: Path) -> tuple[Path, set[str]]:
@@ -48,12 +63,58 @@ def build(kind: str, root: Path) -> tuple[Path, set[str]]:
         return out, set(COUNTS)
     if kind == "images":
         return image_plate(root / "images") / "out", {"A01", "A02"}
+    if kind == "stacks":
+        return image_plate(root / "stacks", planes=STACK_PLANES, handling="max") / "out", {"A01", "A02"}
+    if kind == "cho":
+        return cho_plate(root / "cho"), {"A01"}
     if kind == "tracked":
         from tests.fixtures.tracked_dataset import build_tracked_dataset
 
         wells = ("A01", "A02")
         return build_tracked_dataset(root / "tracked", wells=wells, copies={}, with_images=True).out_dir, set(wells)
     raise ValueError(kind)
+
+
+def cho_plate(root: Path) -> Path:
+    """The public CHO stacks as an analysed dataset: the short form of ``tests/test_zstack_public_cho.py`` (well A01, fields
+    f0 and f1, timepoints t000, t014 and t032, five planes each) built through Zip Loose Folder and run through the real
+    ``process_microscopy.py`` at max projection with the classical segmenter, the arguments that file's runs use. Returns
+    the output folder Review loads, laid out as ``image_plate`` does (``<root>/in`` beside ``<root>/out``), because Review
+    finds a field's raw stack at ``<out>/../in``: without it the Z bar has nothing to step through. Skips (or fails under
+    ``ALLWELL_PUBLIC_DATA_REQUIRED=1``) when the archive is absent."""
+    import shutil
+
+    from tests.test_zstack_public_cho import SHORT, _Plate
+
+    plate = _Plate(SHORT, root / "work")
+    done = plate.run(plate.form("multipage"), "--z_handling", "max")
+    (root / "in").symlink_to(plate.form("multipage"), target_is_directory=True)
+    return Path(shutil.move(str(done), str(root / "out")))
+
+
+def public_data_missing(kind: str) -> tuple[str, str] | None:
+    """Why *kind* cannot be built on this machine, as ``("skip" | "fail", reason)``, or ``None`` when it can.
+
+    ``require`` skips a network that refuses, fails it under ``ALLWELL_PUBLIC_DATA_REQUIRED=1`` and fails a corrupt
+    archive (``pytest.fail``, or ``PublicDataCorrupt`` if the fetcher's own exception gets out): all three are caught
+    here and carried to the case that needs them, so the other datasets' cases are not taken down with it.
+
+    Asked by the every-page test before it starts a case, so that a case needing a public archive that is not cached is
+    skipped with the reason where it is reported, rather than missing from the case list or dying in its subprocess.
+    ``ALLWELL_PUBLIC_DATA_REQUIRED=1`` makes the missing archive a failure instead, as everywhere else."""
+    if kind != "cho":
+        return None
+    import pytest
+
+    from tests._public_data import fetch_module, require
+
+    try:
+        require("cho")
+    except pytest.skip.Exception as skipped:
+        return "skip", str(skipped)
+    except (pytest.fail.Exception, fetch_module().PublicDataCorrupt) as failed:
+        return "fail", str(failed)
+    return None
 
 
 def _give_cells_hours(out: Path) -> None:
@@ -72,18 +133,26 @@ def _give_cells_hours(out: Path) -> None:
 
 
 def image_plate(root: Path, *, size: int = 64,
-                boxes=((10, 24, 10, 24), (36, 54, 30, 50))) -> Path:
+                boxes=((10, 24, 10, 24), (36, 54, 30, 50)), planes: int = 1, handling: str | None = None) -> Path:
     """Two wells × DAPI/GFP, one field, real TIFFs in the pipeline's in/out layout — enough for the Image
     Table to draw a grid. Returns *root*; the dataset Review loads is ``root / "out"``. *size* is the field's
-    side in pixels and *boxes* the cells' ``(y0, y1, x0, x1)``, nucleus 1 first."""
+    side in pixels and *boxes* the cells' ``(y0, y1, x0, x1)``, nucleus 1 first.
+
+    With ``planes > 1`` every ``in/`` member is a minisblack ``ZYX`` stack whose plane *k* holds ``10 * (k + 1)``
+    inside a centred disc and ``k`` outside it (``tests.fixtures.zstack_stacks.stack_array``, so the planes, a
+    projection and page 0 all differ), the ``out/`` frames are the reduction *handling* names (``max``, ``mean``,
+    ``best_focus`` — the plane the sidecar records — or ``plane``, plane 2), and the sidecar carries the run's ``z``
+    block (``pipeline.zstack_record.z_block_for_run``) and, for ``best_focus``, each field's recorded plane. GFP is
+    also the plate's smFISH channel, so the smFISH page has a field and a Z bar to show. The default ``planes=1``
+    writes the 2-D plate every other caller has always had."""
     import numpy as np
     import pytest
 
     tifffile = pytest.importorskip("tifffile")
 
-    def tif(a):
+    def tif(a, **write):
         b = io.BytesIO()
-        tifffile.imwrite(b, a)
+        tifffile.imwrite(b, a, **write)
         return b.getvalue()
 
     (root / "in").mkdir(parents=True)
@@ -93,6 +162,20 @@ def image_plate(root: Path, *, size: int = 64,
             "well_index": 2, "channel_index": 1, "fov_index": 3, "tp_index": 4,
             "nuclear_token": "dapi", "fluor_tokens": ["dapi", "gfp"],
             "available_timepoints": ["0h"], "available_fovs": ["F001"]}
+    stacks = planes > 1
+    if stacks:
+        from pipeline.field_quality_record import FOCUS_PLANE_KEY
+        from pipeline.zstack_record import z_block_for_run
+        from tests.fixtures.zstack_stacks import stack_array
+
+        opts = {"z_handling": handling}
+        if handling == "plane":
+            opts["z_plane_index"] = _PAGE_PLANE
+        info["z"] = z_block_for_run(opts, planes_total=planes, z_step_um=None)
+        info["smfish_tokens"] = ["gfp"]
+        if handling == "best_focus":
+            info["field_quality"] = {"wells": {well: {"fields": [
+                {"fov": "F001", "timepoint": "0h", FOCUS_PLANE_KEY: _PAGE_FOCUS}]} for well in ("A01", "A02")}}
     (root / "out" / "pipeline_info.json").write_text(json.dumps(info))
     lab = np.zeros((size, size), np.int32)
     for i, (y0, y1, x0, x1) in enumerate(boxes, start=1):
@@ -104,15 +187,24 @@ def image_plate(root: Path, *, size: int = 64,
             for ch, peak in (("DAPI", 3000), ("GFP", 900)):
                 img = np.where(lab > 0, peak, 100).astype(np.uint16)
                 stem = f"exp_{ch}_{well}_F001_0h"
-                zin.writestr(stem + ".tif", tif(img))
+                if stacks:
+                    stack = stack_array(planes, size=(size, size))
+                    zin.writestr(stem + ".tif", tif(stack, photometric="minisblack", metadata={"axes": "ZYX"}))
+                    img = _reduced(stack, handling)
+                else:
+                    zin.writestr(stem + ".tif", tif(img))
                 zout.writestr(stem + "_tophat.tif", tif(img))
+                if stacks and ch == "GFP":
+                    zout.writestr(stem + "_smfish.tif", tif(img))
+                    zout.writestr(stem + "_labels.tif", tif(lab))
             zout.writestr(f"exp_DAPI_{well}_F001_0h_labels.tif", tif(lab))
         for i in range(1, len(boxes) + 1):
             rows.append({"filename": f"exp_DAPI_{well}_F001_0h.tif", "experiment": "exp",
                          "channel": "dapi", "well": well, "fov": "F001",
                          "timepoint": "0h", "timepoint_hours": 0.0, "nucleus_id": i,
                          "area_px": int((lab == i).sum()), "gfp_mean_intensity": 900.0,
-                         "dapi_mean_intensity": 3000.0})
+                         "dapi_mean_intensity": 3000.0,
+                         **({"gfp_smfish_count": i} if stacks else {})})
         with (root / "out" / f"measurements_{well}.csv").open("w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=list(rows[0]))
             w.writeheader()
@@ -120,9 +212,29 @@ def image_plate(root: Path, *, size: int = 64,
     return root
 
 
+#: The plane the ``plane`` handling is asked for (plane number 3) and the one a ``best_focus`` run records, as indexes.
+_PAGE_PLANE, _PAGE_FOCUS = 2, 4
+
+
+def _reduced(stack, handling: str | None):
+    """The frame a run with *handling* writes to ``out/``, worked out here with numpy alone: the fixture states what
+    the answer is, and never asks the pipeline for it."""
+    if handling == "mean":
+        return stack.mean(axis=0).astype(stack.dtype)
+    if handling == "plane":
+        return stack[_PAGE_PLANE]
+    if handling == "best_focus":
+        return stack[_PAGE_FOCUS]
+    if handling in (None, "max"):
+        return stack.max(axis=0) if handling == "max" else stack[0]
+    raise ValueError(handling)
+
+
 def press(win, text: str) -> bool:
     """Click the first enabled button whose text contains *text*, wherever it is (a control band hidden behind
     the phone's Controls sheet is still a button)."""
+    from PySide6.QtWidgets import QAbstractButton
+
     for button in win.findChildren(QAbstractButton):
         try:
             if text in button.text() and button.isEnabled():
@@ -133,9 +245,22 @@ def press(win, text: str) -> bool:
     return False
 
 
+def assert_image_table_drew(kind: str, cells, status: str) -> None:
+    """Fail, naming *kind*, when the Image Table's grid is not a grid of real images: a cell with no well or no
+    channel is the "(no image)" placeholder the tour would then photograph as if it were the page, and the status
+    line must read ``generated N of N`` (every cell drawn, none short)."""
+    flat = [cell for row in cells for cell in row]
+    blank = [cell for cell in flat if not cell.get("well") or not cell.get("chan")]
+    assert flat and not blank, f"{kind}: the Image Table grid has {len(blank)} of {len(flat)} cells with no well or channel"
+    match = re.search(r"generated (\d+) of (\d+)", status)
+    assert match and match[1] == match[2] == str(len(flat)), f"{kind}: the Image Table status reads {status!r}, not 'generated {len(flat)} of {len(flat)}'"
+
+
 def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
     """Give *page* the choices that make it draw data, if it needs any. *page* is ``"Section/Sub-page"`` or
     ``"Section"`` as the tour names it; *wells* are the dataset's wells."""
+    from tests._screens import pump
+
     ctx = win._review._ctx
     if page == "Plotting/Heat Map":
         press(win, "Auto-populate from selection")
@@ -202,17 +327,21 @@ def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
                                                or not wells <= set(state.data)):
             pump(qapp, 10, 100)
         tracking.set_focus(ctx, "A01", 6)
-    elif kind == "images" and page == "Image Browser/Image Table":
+    elif kind in ("images", "stacks", "cho") and page == "Image Browser/Image Table":
         from review.features.image_browser.image_table import controller as table
 
         table.image_table_repopulate_dropdowns(ctx)
-        win._review._app_state.image_table.active_channels = {"DAPI", "GFP"}
+        # The table's channel tokens are the upper-case ones the dataset's files carry (NUC, NUC+SEG), and a
+        # lower-case token matches none of them: the grid then holds six cells with no well and no channel.
+        win._review._app_state.image_table.active_channels = {"NUC", "NUC+SEG"} if kind == "cho" else {"DAPI", "GFP"}
         table.image_table_apply_dims_preset(ctx, ["well"], ["channel"])
         table.image_table_generate(ctx)
-    elif kind == "images" and page == "Image Browser/Cell Browser":
+        pump(qapp, 10, 100)
+        assert_image_table_drew(kind, ctx.runtime.image_table.cells, win._status_lbl_app.text())
+    elif kind in ("images", "stacks", "cho") and page == "Image Browser/Cell Browser":
         from review.features.image_browser.cell_browser import controller as cell_browser
 
         cell_browser.apply_filters(ctx, live_sync=True)
-    elif kind == "images" and page == "Image Browser/Playground":
+    elif kind in ("images", "stacks", "cho") and page == "Image Browser/Playground":
         press(win, "Use dataset")
     pump(qapp, 30, 600)

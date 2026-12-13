@@ -95,10 +95,34 @@ class ReviewImageState:
     # applied, recomputed on the fly — a validation view of the flat-field step
     # in isolation, before any background/top-hat subtraction).
     image_source: str = "corrected"
+    #: The Stage the user had chosen when the Show choice left *As measured*, to put back when it returns. While Show is a
+    #: plane or a projection the stage is forced to ``raw`` (Corrected and Flat-field images exist only as measured);
+    #: ``None`` when no look-only view has displaced a stage. Session-only, and dropped by :meth:`clear_caches`.
+    stage_before_look: str | None = None
+    #: Whether this dataset's images are stacks, so the Z bar is worth showing (``dataset_dims.dataset_has_stacks``). Asked once
+    #: per dataset, because answering it for a dataset with no recorded depth opens an image; ``None`` until asked.
+    has_stacks: bool | None = None
+    #: ``(kept, total)`` of ``dataset_dims.source_planes``: which acquired planes the dataset's files hold. Asked once per dataset
+    #: (it reads the acquisition record); ``None`` until asked.
+    source_planes: tuple | None = None
+    #: The members (``ImgRef.full_path_str``) the Z step's worker has already decoded a plane of. The first decode of a field
+    #: shows ``Loading planes…`` on the bar, and later steps in it do not.
+    z_warm: set = field(default_factory=set)
+    #: Which Z step's decode is the newest; a result that comes back for an older one is not drawn (a newer one will be).
+    z_decode_seq: int = 0
+    #: The bridges of the Z step's workers still running. A garbage-collected bridge never delivers, so they are held here.
+    z_bridges: list = field(default_factory=list)
     # Per-(channel, flatfield-mode) cache of the recomputed mean-1 flat-field
     # field for the "flatfield" view, so the (possibly multi-image) estimate is
     # computed once per channel. Cleared on dataset load / rescan.
     flatfield_field_cache: dict = field(default_factory=dict)
+    #: The cache keys whose field is being built on a worker, and the bridges of those workers (a garbage-collected bridge never
+    #: delivers). The sentence the flat-field preview last put on the status line, so only that sentence is cleared.
+    flatfield_building: set = field(default_factory=set)
+    flatfield_bridges: list = field(default_factory=list)
+    flatfield_status: str = ""
+    #: Bumped by :meth:`clear_caches` (a dataset load or rescan): a build that started before it lands on nothing.
+    flatfield_generation: int = 0
     binary_mask: bool = False
     show_outline: bool = True
     #: Colour each excluded cell by the layer that removed it.
@@ -140,6 +164,16 @@ class ReviewImageState:
         self.threshold_map_cache.clear()
         self.size_class_cache.clear()
         self.flatfield_field_cache.clear()
+        self.flatfield_building.clear()
+        self.flatfield_generation += 1
+        # The Stage the user chose before a plane or projection forced Raw is theirs: a dataset swap resets the Z view to
+        # *As measured*, so it comes back with it rather than leaving the new dataset on a Raw nobody chose.
+        if self.stage_before_look is not None:
+            self.image_source = self.stage_before_look
+        self.stage_before_look = None
+        self.has_stacks = None
+        self.source_planes = None
+        self.z_warm.clear()
 
 
 @dataclass

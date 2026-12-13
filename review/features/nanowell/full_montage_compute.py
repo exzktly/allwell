@@ -29,7 +29,6 @@ Qt-free; reading tiles is file work, so the page's controller calls :meth:`TileS
 
 from __future__ import annotations
 
-import io
 import math
 import threading
 import zipfile
@@ -39,7 +38,8 @@ from pathlib import Path
 
 import numpy as np
 
-from review.features.nanowell.image_compute import _member_for
+from review.domain.z_view import ZView
+from review.features.nanowell.image_compute import _member_for, no_plane_sentence, read_tile, tile_read
 
 #: Levels this coarse and coarser (1/4 resolution, 1/8, …) are kept for every tile once it is read.
 KEEP_FROM_LEVEL = 2
@@ -73,6 +73,9 @@ class MontageSource:
     reason: str                                # and its reason, when it has one
     origin_method: str | None
     channel: str = ""                          # the fluorescence channel drawn; "" for the phase image
+    #: How many pages the tiles hold (counted on the first, from its TIFF header), 0 when not counted. Counted only for a
+    #: dataset whose run recorded no Z handling, which is the one that has no ``planes_total`` to say whether it is a stack.
+    depth: int = 0
 
     def extent_um(self) -> tuple[float, float, float, float]:
         """``(left, top, right, bottom)`` of every tile together, in the well frame."""
@@ -122,26 +125,45 @@ def montage_source(data, well: str, timepoint: str, channel: str = "") -> tuple[
     if not size.get("x") or not size.get("y"):
         # A plate placed from a scan pattern has no record to state a tile size; the run read it from the image.
         shape = _tile_shape(archive, tiles[0].member)
-        if shape is None:
-            return None, f"The tile size of {well} at {timepoint} is not recorded and {tiles[0].member} cannot be read."
+        if isinstance(shape, str):
+            return None, (f"The tile size of {well} at {timepoint} is not recorded and {tiles[0].member} "
+                          f"cannot be read: {shape}")
         size = {"x": shape[1], "y": shape[0]}
     note = (f" {len(unfound)} tile(s) have no image in {archive.name} and are not drawn: {', '.join(unfound)}."
             if unfound else "")
+    depth = 0 if (getattr(data, "z_block", None) or {}).get("handling") else _tile_depth(archive, tiles[0].member)
     return MontageSource(well, timepoint, archive, px, tuple(tiles),
                          (float(size["x"]) * px, float(size["y"]) * px), str(block.get("status") or ""),
-                         str(block.get("reason") or "") + note, block.get("origin_method"), channel), ""
+                         str(block.get("reason") or "") + note, block.get("origin_method"), channel, depth), ""
 
 
-def _tile_shape(archive: Path, member: str) -> tuple[int, int] | None:
-    """``(rows, columns)`` of one tile image, from its TIFF header."""
+def _tile_shape(archive: Path, member: str) -> tuple[int, int] | str:
+    """``(rows, columns)`` of one tile image, from its TIFF header; the reader's reason (a ``str``) when it cannot be read."""
     import tifffile
 
+    from pipeline.zstack import stack_header
+
     try:
-        with zipfile.ZipFile(archive) as zf, tifffile.TiffFile(io.BytesIO(zf.read(member))) as tif:
-            shape = tif.pages[0].shape
+        with zipfile.ZipFile(archive) as zf:
+            rows, columns, _dtype, _depth = stack_header(zf.read(member))
+    except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError) as exc:
+        return str(exc) or type(exc).__name__
+    return rows, columns
+
+
+def _tile_depth(archive: Path, member: str) -> int:
+    """How many pages one tile image holds, decoding no pixel; 1 for an image that cannot be read (the read says so itself)."""
+    # Not ImageRepository.page_count: that reads the member into Review's decode cache, which the nanowell stores avoid
+    # (read_tile uses cache=False), and it must count the shown channel's own tile (Q87), not the archive's first member.
+    import tifffile
+
+    from pipeline.zstack import page_count
+
+    try:
+        with zipfile.ZipFile(archive) as zf, zf.open(member) as handle:
+            return page_count(handle)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError):
-        return None
-    return int(shape[0]), int(shape[1])
+        return 1
 
 
 def pyramid(image: np.ndarray) -> list[np.ndarray]:
@@ -170,8 +192,13 @@ class TileStore:
     builds a pyramid before taking it, so the GUI never waits on a decode.
     """
 
-    def __init__(self, source: MontageSource):
+    def __init__(self, source: MontageSource, view: ZView = ZView.MEASURED, *, data):
         self.source = source
+        #: The Z view the tiles are read at, and the dataset whose ``z`` block and per-tile located planes say what
+        #: ``measured`` means (:func:`image_compute.tile_read`). *data* is required: a store built without it would
+        #: read page 0 of every stack in silence.
+        self.view = view
+        self.data = data
         self._coarse: dict[str, dict[int, np.ndarray]] = {}
         self._fine: OrderedDict[tuple[str, int], np.ndarray] = OrderedDict()     # (tile, level) -> pixels
         self._fine_bytes = 0
@@ -187,10 +214,17 @@ class TileStore:
         self.cancelled = False
 
     def _read(self, tile: PlacedTile) -> np.ndarray:
-        import tifffile
-
-        with zipfile.ZipFile(self.source.archive) as zf:
-            return np.asarray(tifffile.imread(io.BytesIO(zf.read(tile.member))))
+        """One tile's pixels through the decode door, un-cached (the store holds its own pyramids). A tile whose
+        plane cannot be told raises ``ValueError`` naming it, so :meth:`load` records it as failed and the figure
+        says so, rather than drawing another plane."""
+        name = getattr(tile, "tile", "")
+        try:
+            read = tile_read(self.data, self.source.well, self.source.timepoint, name, self.source.channel, self.view)
+        except NotImplementedError as exc:             # a whole-volume run: said, as a tile that could not be read
+            raise ValueError(str(exc)) from exc
+        if read is None:
+            raise ValueError(no_plane_sentence(name))
+        return read_tile(self.source.archive, tile.member, read)
 
     def load(self, names, *, level: int | None = None) -> None:
         """Read *names* (tile ids): their coarse levels and, with *level* finer than those, that level too.

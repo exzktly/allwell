@@ -157,3 +157,6 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [06:14] N6 built zstack/n6 a759bd019 -> Opus review (3rd). Opus at cap: G1, N2, N6. Sonnet: H13 r3, V1b.
 [06:20] E6 unblocked (trackastra installable; separate CPU venv) -> Sonnet a87737f6181975022 zstack/e6. Sonnet: H13 r3, V1b, E6. Opus: G1, N2, N6 reviews.
 [06:25] V1b built zstack/v1b 020d576ab -> Opus review QUEUED (cap). Note for V4: volume well writes empty out zip / IMAGES_NOT_WRITTEN; check completeness/seal. Starting V1c, V1d (Sonnet) based on zstack/v1b.
+[06:29] G1 review ACCEPT-small -> g1_fix2.md to ad88708cbd8581b93. V1b review starting (Opus slot freed).
+[06:31] N6 review ACCEPT-small -> n6_fix2.md QUEUED for a4d07e45c8b55e7aa (Sonnet at 5/4; wait for one to finish; prefer after N2 verdict). Opus: N2, V1b reviews (1 slot free).
+[06:36] H13 r3 verified + merged f9ac500da (band/phone/inspector run b0utzezqw). Sonnet 4/4: E6, V1c, V1d, G1 fix. Queue (Sonnet): N6 fix (n6_fix2.md), E5 (now unblocked). Opus: N2, V1b reviews.

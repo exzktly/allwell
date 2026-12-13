@@ -43,6 +43,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a2df21ac5b521a203` | Implement P1 (Z run flags) |
 | `agent-a2e8fce89bfcc395b` | Review I4 (OME keeps planes) |
 | `agent-a2f0ccd99b985767e` | Review R8 (Playground Z) |
+| `agent-a2f314db325d0e66f` | Implement V1c (3-D classical watershed) |
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
 | `agent-a3131e5d47de341fe` | Review R20 (sideways fit) |
 | `agent-a32645aa0b549ea56` | Review I15 (Z-step reason) |
@@ -71,6 +72,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
 | `agent-a4a7f5f2d62980ff7` | Review H9f (Z words) |
+| `agent-a4c6175ccb18e745e` | Review V1b (plane linking) |
 | `agent-a4d07e45c8b55e7aa` | Implement N6 stage-1 half |
 | `agent-a4ecca9ce1533bb38` | Review I13a round 2 |
 | `agent-a4eec06f2bf62bfe4` | Fix R9 after review |
@@ -179,6 +181,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac6becc8e2cdcb11a` | Review K0 (tracking on stacks) |
 | `agent-ac6c6007a7ba7ecb2` | Fix I11c after review |
 | `agent-ac7f30cf8bd23ef3e` | Review P6 (remote Z runs) |
+| `agent-ac8a6c2c13bfe290a` | Implement V1d (3-D seeded watershed) |
 | `agent-acd2b1c7f8282b863` | Review S4 (Z step in record) |
 | `agent-acd6cfee55c50f264` | Implement H1 (decode rule) |
 | `agent-acde7756f4c03e830` | Implement T3 (Z view guard) |

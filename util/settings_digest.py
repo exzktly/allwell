@@ -159,6 +159,9 @@ KEYED_ON: dict[str, str] = {
     "z_plane_index":               "which plane 'one plane' measures on",
     "z_range_index":               "which planes every handling considers",
     "z_step_every":                "which planes of the range every handling considers",
+    "z_volume_method":             "plane linking and a 3-D segmentation draw different objects, so every label",
+    "z_step_um":                   "the spacing between planes scales every 3-D distance and every volume",
+    "pixel_size_um":               "the XY pixel size scales every 3-D distance and every volume",
     # ── how a filename is read ──────────────────────────────────────────────
     "filename_schema":             "decides which token is the well, fov, timepoint",
     "filename_sep":                "the same, and a wrong one groups nothing",

@@ -463,6 +463,14 @@ def native_dtype(plane: np.ndarray, dtype) -> np.ndarray:
     return cast if np.array_equal(cast.astype(np.float32), plane) else plane
 
 
+def colour_image_error(st: StackSource) -> ColourImageError:
+    """The refusal for an opened member that is a colour image, naming it: every reader of a whole member says it alike."""
+    return ColourImageError(
+        f"{st.name} is a color image (axes {st.axes}). "
+        "The pipeline measures one grey plane per channel; export each channel as its own greyscale image."
+    )
+
+
 def read_stack(source) -> np.ndarray:
     """Every plane of ``source``: ``ZYX``, or ``YX`` for a 2-D member. A colour image is refused, never read as a stack."""
     if isinstance(source, np.ndarray):
@@ -480,10 +488,7 @@ def read_stack(source) -> np.ndarray:
         return arr
     with open_stack(source) as st:
         if st.kind == "colour":
-            raise ColourImageError(
-                f"{st.name} is a color image (axes {st.axes}). "
-                "The pipeline measures one grey plane per channel; export each channel as its own greyscale image."
-            )
+            raise colour_image_error(st)
         if st.kind == "plane":
             return st.plane(0)
         return np.stack(list(st.all_planes()))

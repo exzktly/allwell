@@ -125,6 +125,9 @@ OTHER = {
     "z_plane_index": 3,
     "z_range_index": "2:8",
     "z_step_every": 2,
+    "z_volume_method": "linked",
+    "z_step_um": 0.5,
+    "pixel_size_um": 0.65,
 }
 
 

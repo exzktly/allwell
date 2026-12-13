@@ -161,6 +161,14 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     # What a run records about its Z handling, and the page-0 key the whole-well skip accepts; standard library only,
     # so the remote client reads it too (services/remote_finished_wells.py).
     "pipeline/zstack_load.py",
+    # The shared whole-volume path (V1b): plan, load, correct, segment per plane, link, quantify. The orchestrator imports
+    # them at module scope, so a remote run needs every one.
+    "pipeline/zstack_volume.py",
+    "pipeline/zstack_link.py",
+    "pipeline/zstack_quantify.py",
+    # The classical segmenter and the smFISH spot filter, each applied to one plane (process_microscopy and the volume path).
+    "pipeline/classical_segment.py",
+    "pipeline/smfish_filter.py",
     "pipeline/zstack_record.py",
     # The settings a run states in its log before it starts (process_microscopy.main).
     "pipeline/run_settings_log.py",

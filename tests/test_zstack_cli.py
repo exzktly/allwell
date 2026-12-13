@@ -82,9 +82,14 @@ def test_planes_and_volume_are_refused_with_their_sentences():
     with pytest.raises(Refused) as planes:
         _parsed("--z_handling", "planes")
     assert str(planes.value) == "Each plane separately is not available yet."
-    with pytest.raises(Refused) as volume:
-        _parsed("--z_handling", "volume")
-    assert str(volume.value) == Z_VOLUME_NOT_BUILT
+    for flags in (("--segmentation_method", "cellpose"), ("--segmentation_method", "cellpose_labelfree"),
+                  ("--track", "greedy")):
+        with pytest.raises(Refused) as volume:
+            _parsed("--z_handling", "volume", *flags)
+        assert str(volume.value) == Z_VOLUME_NOT_BUILT
+    # StarDist and the classical segmenter measure a volume by plane linking, which needs no refusal.
+    assert _parsed("--z_handling", "volume").z_handling == "volume"
+    assert _parsed("--z_handling", "volume", "--segmentation_method", "classical_threshold").z_handling == "volume"
 
 
 def test_nanowell_with_a_z_handling_is_accepted():
@@ -92,7 +97,7 @@ def test_nanowell_with_a_z_handling_is_accepted():
     assert (args.z_handling, args.nanowell_format) == ("max", "100um")
     plane = _parsed("--z_handling", "plane", "--z_plane_index", "2", "--nanowell_format", "100um", "--phase_token", "BF")
     assert (plane.z_handling, plane.z_plane_index) == ("plane", 2)
-    # The whole-volume refusal is not this row's: it stays.
+    # No volume path exists for a nanowell run yet: the refusal stays.
     with pytest.raises(Refused) as volume:
         _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF")
     assert str(volume.value) == Z_VOLUME_NOT_BUILT
@@ -127,7 +132,7 @@ def test_each_z_flag_changes_the_digest_alone():
 
 def test_settings_key_from_argv_applies_the_z_validation():
     assert settings_key_from_argv([*BASE, "--z_handling", "plane"]) is None
-    assert settings_key_from_argv([*BASE, "--z_handling", "volume"]) is None
+    assert settings_key_from_argv([*BASE, "--z_handling", "volume", "--segmentation_method", "cellpose"]) is None
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--nanowell_format", "100um",
                                    "--phase_token", "BF"])
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--track", "greedy"])

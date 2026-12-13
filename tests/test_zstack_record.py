@@ -21,7 +21,7 @@ from tests.test_zstack_reduce_run import _stack
 
 DEPTH = 11
 RULED_KEYS = {"handling", "planes_total", "plane_indices", "plane_index", "range_index", "step_every", "z_step_um",
-              "volume_method", "smfish_filter_z", "fallbacks", "page0_wells"}
+              "pixel_size_um", "volume_method", "smfish_filter_z", "fallbacks", "outputs", "page0_wells"}
 
 
 def _opts(**kw) -> dict:
@@ -34,6 +34,7 @@ def test_the_block_holds_every_ruled_key():
     assert set(block) == RULED_KEYS == set(BLOCK_KEYS)
     assert block["fallbacks"] == [] and block["page0_wells"] == []
     assert block["volume_method"] is None and block["smfish_filter_z"] is None
+    assert block["pixel_size_um"] is None and block["outputs"] is None      # stated by a whole-volume run only
 
 
 def test_plane_indices_follow_range_and_stride():

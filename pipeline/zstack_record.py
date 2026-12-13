@@ -32,7 +32,7 @@ Z_KEYS = ("z_handling", "z_plane_index", "z_range_index", "z_step_every")
 #: The keys of the sidecar's ``z`` block, exactly: a run writes every one, so a reader never has to ask whether a
 #: key is absent because it was unset or because the block predates it.
 BLOCK_KEYS = ("handling", "planes_total", "plane_indices", "plane_index", "range_index", "step_every", "z_step_um",
-              "volume_method", "smfish_filter_z", "fallbacks", "page0_wells")
+              "pixel_size_um", "volume_method", "smfish_filter_z", "fallbacks", "outputs", "page0_wells")
 
 
 def parse_range(text) -> tuple[int, int]:
@@ -571,8 +571,8 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
     (``--z_plane_index 4``) records ``plane_index`` 4 and ``plane_indices`` ``[4]``, never the page 2 that holds it. Review
     finds the page through the member's own ``plane_indices`` or the acquisition record's ``z_plane_indices_kept``. With no
     handling ``plane_indices`` is ``[0]`` on an uncut stack and the first kept plane on a cut one (the page a run of that
-    kind reads), and ``[]`` when the depth is unknown. ``volume_method`` and ``smfish_filter_z`` stay ``None`` until the
-    whole-volume rows write them. ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the
+    kind reads), and ``[]`` when the depth is unknown. ``volume_method``, ``smfish_filter_z``, ``pixel_size_um`` and ``outputs`` are ``None`` except in a whole-volume run, which
+    states them (``outputs`` is ``"none"`` while no image of a volume is written). ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the
     remote client imports it).
     """
     from pipeline.zstack import ZSpec
@@ -591,9 +591,11 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
         "range_index": list(spec.range_index) if spec.range_index else None,
         "step_every": int(opts.get("z_step_every") or 1),
         "z_step_um": None if z_step_um is None else float(z_step_um),
+        "pixel_size_um": opts.get("pixel_size_um"),
         "volume_method": opts.get("z_volume_method"),
         "smfish_filter_z": opts.get("smfish_filter_z"),
         "fallbacks": [dict(f) for f in fallbacks],
+        "outputs": opts.get("outputs"),
         "page0_wells": [],
     }
 

@@ -1773,6 +1773,7 @@ def test_required_files_list_is_what_we_promised():
         # and Slurm probes go through it.
         "util/bounded_run.py",
         "util/acquisition_record.py",
+        "util/z_words.py",
         "util/nanowell_address.py",
         "util/nanowell_anchors.py",
         # One os.scandir in place of a stat per directory entry; client-side
@@ -1855,6 +1856,11 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/nanowell_preview.py",
         "pipeline/zstack.py",
         "pipeline/zstack_load.py",
+        "pipeline/zstack_volume.py",
+        "pipeline/zstack_link.py",
+        "pipeline/zstack_quantify.py",
+        "pipeline/classical_segment.py",
+        "pipeline/smfish_filter.py",
         "pipeline/zstack_record.py",
         "pipeline/run_settings_log.py",
         "pipeline/tiff_codecs.py",

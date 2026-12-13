@@ -201,7 +201,7 @@ def test_the_gfp_disc_covers_every_mask(plate):
     """The GFP value is flat only inside its disc, so a nuclear mask that reaches past ``GFP_RADIUS`` makes a cell's
     mean inexact.  Segment the most blurred DAPI plane (page 0 of a ``z0 = 4`` field), the maximum and the mean with
     the pipeline's classical segmenter and require every labelled pixel to lie within the disc of its nucleus."""
-    from process_microscopy import _segment_classical
+    from pipeline.classical_segment import segment_classical
 
     yy, xx = np.mgrid[0:plate.size, 0:plate.size]
     checked = 0
@@ -210,7 +210,7 @@ def test_the_gfp_disc_covers_every_mask(plate):
             dapi = tifffile.imread(io.BytesIO(zf.read(plate.member_name("DAPI", well, fov, tp))))
         images = {"page0": dapi[0], "max": dapi.max(axis=0), "mean": dapi.mean(axis=0)}
         for name, img in images.items():
-            lab = _segment_classical(img.astype(np.float32))
+            lab = segment_classical(img.astype(np.float32))
             assert len(np.unique(lab[lab > 0])) == 4, (well, fov, tp, name)
             dist = np.min([np.hypot(yy - cy, xx - cx) for cy, cx in (n.centre for n in field.nuclei)], axis=0)
             reach = float(dist[lab > 0].max())

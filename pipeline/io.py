@@ -232,6 +232,56 @@ def _ceiling_of(dtype) -> float | None:
     return None
 
 
+def member_label(source, name: object = "") -> object:
+    """What to call an input member in a refusal: *name*, else the source's own name, else its path, else "an input image"."""
+    return name or getattr(source, "name", None) or (source if isinstance(source, (str, Path)) else "an input image")
+
+
+def considered_pages(st, z_spec, label) -> tuple:
+    """``(spec, held, depth, planes, pages)`` of an opened stack *st* under *z_spec*: the spec with the member's own record
+    of the acquisition planes its pages hold (the one that describes it), those planes (:meth:`ZSpec.held`), the member's
+    depth, the acquisition indices the spec considers, and the page of each. A plane or range the member does not hold is
+    refused as :class:`PlaneRequestError` naming *label*. The one place a run turns a ``ZSpec`` and a member into pages,
+    shared by the 2-D reduction (:func:`load_2d_reduced`) and the whole-volume load (``pipeline.zstack_volume``)."""
+    depth = st.depth
+    try:
+        own = st.plane_indices
+    except ValueError as exc:
+        raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+    spec = z_spec if own is None else z_spec.with_kept(own)
+    held = spec.held(depth)
+    handling = getattr(z_spec, "handling", None)
+    try:
+        if depth == 1:
+            if handling == "plane":
+                spec.planes(1)
+            planes = [held[0]]
+        else:
+            planes = spec.planes(depth)
+    except ValueError as exc:
+        raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
+    if not planes:
+        raise PlaneRequestError(f"{Path(str(label)).name}: no planes are left to measure.")
+    pages = [0] if depth == 1 else [held.index(i) for i in planes]
+    return spec, held, depth, planes, pages
+
+
+def largest_saturation(st, pages) -> tuple[float | None, float | None]:
+    """``(ceiling, sat)``: the integer ceiling of the stack's type (``None`` for a float) and the largest fraction of any one
+    of *pages* at that ceiling, read plane by plane (the mean of a clipped and an unclipped plane is not at the ceiling, so
+    averaging would read as unsaturated). ``sat`` is ``None`` when the type has no ceiling."""
+    ceiling = None
+    sat: float | None = None
+    for i in pages:
+        plane = st.plane(i)
+        if ceiling is None:
+            ceiling = _ceiling_of(plane.dtype)
+        frac = _field_quality.saturated_fraction(plane, dtype_max=ceiling)
+        if frac is not None:
+            sat = frac if sat is None else max(sat, frac)
+    return ceiling, sat
+
+
 def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | None = None,
                     name: object = "", blank: bool = False) -> ReducedFrame:
     """Load one input member as the single 2-D frame the run measures, reducing a stack as ``z_spec`` asks.
@@ -260,7 +310,7 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
     if handling is None:
         img, ceiling, depth = _load_page0(source)
         return ReducedFrame(img, ceiling, None, None, depth)
-    label = name or getattr(source, "name", None) or (source if isinstance(source, (str, Path)) else "an input image")
+    label = member_label(source, name)
     with open_stack(source if hasattr(source, "read") or isinstance(source, (bytes, bytearray)) else str(source)) as st:
         if st.kind == "colour":
             if handling == "plane":
@@ -271,35 +321,8 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
             plane0 = read_page0_2d(st, label)
             return ReducedFrame(plane0.astype(np.float32), _ceiling_of(plane0.dtype), None,
                                 0 if handling == "plane" else None, 1)
-        depth = st.depth
-        try:
-            own = st.plane_indices
-        except ValueError as exc:
-            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
-        # The member's own record of the acquisition planes its pages hold is the one that describes it.
-        spec = z_spec if own is None else z_spec.with_kept(own)
-        held = spec.held(depth)
-        try:
-            if depth == 1:
-                if handling == "plane":
-                    spec.planes(1)
-                planes = [held[0]]
-            else:
-                planes = spec.planes(depth)
-        except ValueError as exc:
-            raise PlaneRequestError(f"{Path(str(label)).name}: {exc}") from exc
-        if not planes:
-            raise PlaneRequestError(f"{Path(str(label)).name}: no planes are left to measure.")
-        pages = [0] if depth == 1 else [held.index(i) for i in planes]
-        ceiling = None
-        sat: float | None = None
-        for i in pages:
-            plane = st.plane(i)
-            if ceiling is None:
-                ceiling = _ceiling_of(plane.dtype)
-            frac = _field_quality.saturated_fraction(plane, dtype_max=ceiling)
-            if frac is not None:
-                sat = frac if sat is None else max(sat, frac)
+        spec, held, depth, planes, pages = considered_pages(st, z_spec, label)
+        ceiling, sat = largest_saturation(st, pages)
         chosen: int | None = None
         if depth > 1 and handling in ("max", "mean", "best_focus") and (phase or handling == "best_focus"):
             if phase or focus_index is None:

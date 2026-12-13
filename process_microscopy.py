@@ -58,9 +58,6 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 import tifffile                                      # noqa: F401  (side-effects)
 import numpy as np
-from scipy import ndimage as ndi
-from skimage.filters import threshold_otsu
-from skimage.segmentation import watershed
 from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts, quantified_channel_tokens
 from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
@@ -69,7 +66,7 @@ from pipeline.cli_args import (
     tracking_options_from_args, z_options_from_args,
 )
 from pipeline.run_settings_log import STARDIST_METHODS, log_segmentation_settings
-from pipeline.zstack_record import Page0Reuse, merge_z_block, plate_depth, plate_kept, read_prior_z_block, recorded_z_step, run_z_spec
+from pipeline.zstack_record import Page0Reuse, merge_z_block, plate_depth, plate_kept, read_prior_z_block, run_z_spec
 from pipeline.pipeline_info_schema import schema_index_block
 from pipeline.input_layout import find_well_zips, refuse_non_zip_input
 from pipeline.tracking_launch import set_tracking_block, track_finished_well, tracking_block_from_options
@@ -555,20 +552,6 @@ def correct_single_frame(image, *, flatfield_mode: str = "none",
         combined_ew=combined_ew, ff_field=ff_field)
 
 
-SMFISH_LOG_KERNEL = np.array([
-    [-4, -1, 0, -1, -4],
-    [-1, 2, 3, 2, -1],
-    [0, 3, 4, 3, 0],
-    [-1, 2, 3, 2, -1],
-    [-4, -1, 0, -1, -4],
-], dtype=np.float32)
-
-
-def apply_smfish_log(image: np.ndarray) -> np.ndarray:
-    from scipy.ndimage import convolve
-    return convolve(image.astype(np.float32), SMFISH_LOG_KERNEL)
-
-
 def compute_shape_features(
     labels: np.ndarray,
     selected_keys: list[str] | None,
@@ -695,37 +678,6 @@ def compute_region_areas(
     return out
 
 
-def _segment_classical(image: np.ndarray) -> np.ndarray:
-    """Label-free segmentation by Otsu threshold + distance-transform watershed.
-
-    Splits touching objects without any deep-learning model: Otsu (via
-    ``threshold_otsu``) gives the foreground mask; the EDT peaks seed a
-    watershed (both already imported for the seeded-watershed mode). Reads the
-    designated phase channel. No new dependency.
-    """
-    from skimage.feature import peak_local_max
-    from skimage.measure import label as _label
-    img = np.asarray(image, dtype=np.float32)
-    try:
-        thresh = threshold_otsu(img)
-    except ValueError:
-        thresh = float(np.mean(img))
-    mask = img > thresh
-    if not np.any(mask):
-        return np.zeros(img.shape, dtype=np.int32)
-    distance = ndi.distance_transform_edt(mask)
-    # Seed one marker per local distance maximum (≈ one per object).
-    coords = peak_local_max(distance, min_distance=5, labels=mask)
-    markers = np.zeros(distance.shape, dtype=np.int32)
-    for i, (y, x) in enumerate(coords, start=1):
-        markers[y, x] = i
-    if markers.max() == 0:
-        # No peaks (e.g. a single blob) — fall back to connected components.
-        return _label(mask).astype(np.int32)
-    labels = watershed(-distance, markers=markers, mask=mask)
-    return np.asarray(labels, dtype=np.int32)
-
-
 # ---------------------------------------------------------------------------
 # Auto-threshold estimation (self-contained — runs without review)
 # ---------------------------------------------------------------------------
@@ -748,6 +700,10 @@ from pipeline.auto_threshold_pass import (
     run_auto_threshold_pass,
 )
 from util.aw_safe import swallowed
+from pipeline.classical_segment import segment_classical
+from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
+from pipeline.zstack_volume import VolumeSteps, block_arguments, prepare_volume_run, process_volume_group
+from pipeline.smfish_filter import apply_smfish_log
 from pipeline.output_images import write_processed_images as _write_processed_images
 from pipeline.zstack_load import GroupLoader as _GroupLoader
 from pipeline.output_policy import (
@@ -1037,7 +993,7 @@ def _segment_image_group(
         log.info("  cellpose:    %.1f s  (%d cells detected; model=%s)",
                  time.perf_counter() - _t, len(np.unique(labels)) - 1, cellpose_model)
     elif segmentation_method == "classical_threshold":
-        labels = _segment_classical(nir_corr)
+        labels = segment_classical(nir_corr)
         log.info("  classical:   %.1f s  (%d objects detected)",
                  time.perf_counter() - _t, len(np.unique(labels)) - 1)
     else:
@@ -1063,31 +1019,9 @@ def _quantify_image_group(
     _t = time.perf_counter()
     records: list[dict] = []
     idx = np.asarray(nuc_ids, dtype=np.int32)
-    # ``scipy.ndimage``'s centered statistics (``standard_deviation`` /
-    # ``variance``) internally compute ``sums / counts`` over the *full* label
-    # histogram — every integer from 0 to ``labels.max()`` — before selecting our
-    # ``index`` entries (scipy _measurements.py:646). The seeded-watershed method
-    # routinely emits *non-contiguous* label ids (a marker whose basin lands
-    # entirely outside the cytoplasm mask leaves a gap), so those gap ids have a
-    # zero count and scipy hits 0/0 -> a stream of "invalid value encountered in
-    # divide" RuntimeWarnings. The per-cell results for the ids we actually pass
-    # in ``idx`` are unaffected (they always have count >= 1), so this is pure log
-    # noise; silence just the numpy FP flags around the measurement calls rather
-    # than relabelling (which would renumber every cell's nucleus_id).
-    area = ndi.sum(np.ones_like(labels, dtype=np.float32), labels=labels, index=idx)
-    fluor_stats: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]] = []
-    # Quantification is always computed from top-hat corrected fluorescence
-    # images. smFISH LoG outputs are only produced as optional intermediates.
-    with np.errstate(invalid="ignore", divide="ignore"):
-        for fc, tok in zip(fluor_tophat, fluor_tokens):
-            fluor_stats.append((
-                ndi.sum(fc, labels=labels, index=idx),
-                ndi.mean(fc, labels=labels, index=idx),
-                ndi.maximum(fc, labels=labels, index=idx),
-                ndi.minimum(fc, labels=labels, index=idx),
-                ndi.standard_deviation(fc, labels=labels, index=idx),
-                tok.lower(),
-            ))
+    # Quantification is always computed from top-hat corrected fluorescence images. smFISH LoG outputs are only
+    # produced as optional intermediates.
+    area, fluor_stats = cell_intensity_stats(labels, idx, fluor_tophat, fluor_tokens)
 
     # Per-cell morphology (selected shape features + always-on centroids), one
     # regionprops pass over the label image. Channel-independent → emitted with
@@ -1126,12 +1060,7 @@ def _quantify_image_group(
             "nucleus_id": int(nid),
             "area_px":    int(area[i]),
         }
-        for total, mean, maxv, minv, stdv, pfx in fluor_stats:
-            rec[f"{pfx}_total_intensity"] = float(total[i])
-            rec[f"{pfx}_mean_intensity"]  = float(mean[i])
-            rec[f"{pfx}_max_intensity"]   = float(maxv[i])
-            rec[f"{pfx}_min_intensity"]   = float(minv[i])
-            rec[f"{pfx}_std_intensity"]   = float(stdv[i])
+        add_intensity_columns(rec, i, fluor_stats)
         rec.update(shape_by_id.get(int(nid), {}))
         rec["qc_region_area"] = float(region_by_id.get(int(nid), 0.0))
         rec[BORDER_COLUMN] = int(int(nid) in border_ids)
@@ -1186,6 +1115,7 @@ def process_image_group(
     tophat_dtype: str = DEFAULT_TOPHAT_DTYPE,
     open_image=None,
     z_spec=None,
+    volume_plan=None,
 ) -> tuple[list[dict], dict]:
     """
     Process one nuclear image together with an arbitrary number of fluorescent
@@ -1211,11 +1141,15 @@ def process_image_group(
                            integer type where that is lossless up to rounding.
     *open_image*         : path -> file to read; a zip-mode well reads its
                            members in place (``pipeline.zip_members``).
-    *z_spec*             : the run's ``ZSpec``; every input frame is reduced by it (``pipeline.zstack_load``).
+    *z_spec*             : the run's ``ZSpec``; every input frame is reduced by it (``pipeline.zstack_load``); a
+                           ``volume`` handling hands the group to ``pipeline.zstack_volume`` with *volume_plan*.
 
     Output CSV columns for each fluor channel are prefixed with the lower-cased
     token, e.g. "gfp_total_intensity", "mcherry_mean_intensity".
     """
+    if z_spec is not None and z_spec.handling == "volume":
+        return process_volume_group(VolumeSteps(_correct_image_group, _segment_image_group, parse_filename,
+                                                lambda path: _stardist.set_fov_label(path.name)), **locals())
     nir_raw, fluor_raws, acquisition, ceilings = _load_image_group(
         nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec,
         nuclear_token=nuclear_token, phase_token=phase_token)
@@ -2825,6 +2759,8 @@ def main() -> None:
     well_zips = scope_to_only_wells(well_zips, args.only_wells, refuse=parser.error,
                                     log=log, absent_ok=args.only_wells_absent_ok)
     ran_wells = replaced_wells(nanowell, args, [w for w, _p in well_zips])
+    volume_plan, workers = prepare_volume_run(args, input_dir, well_zips, shared_kwargs, workers,
+                                              len(fluor_tokens_for_quant), log)   # before the digest: the scale is in it
 
     # Precompute per-channel flat-field models once (basic / empty_well); gaussian is per image, 'none' a no-op, and a
     # nanowell run builds neither model (``empty_well.corrections_built``).
@@ -2951,9 +2887,10 @@ def main() -> None:
         replaced_wells=() if args.incremental else ran_wells,
     )
     # After the field-quality block: the plate's depth is the deepest z_planes its field records state.
-    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, vars(args), prior_page0=prior_z.get("page0_wells"), prior_block=prior_z,
+    z_opts, z_extra = block_arguments(args, volume_plan, input_dir)
+    merge_z_block(output_dir / PIPELINE_INFO_FILENAME, z_opts, prior_page0=prior_z.get("page0_wells"), prior_block=prior_z,
                   measured=[w for w, _p in well_zips if w not in page0.stood], kept={w: dict(well_zips)[w] for w in page0.kept},
-                  planes_total=plate_depth(well_zips), z_step_um=recorded_z_step(input_dir), plane_kept=plate_kept(well_zips, input_dir))
+                  planes_total=plate_depth(well_zips), plane_kept=plate_kept(well_zips, input_dir), **z_extra)
 
     # Auto-threshold: every well is processed and the output zips, per-well CSVs
     # and sidecar are on disk, so write the default ThreshFracOn cut per channel

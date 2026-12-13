@@ -67,8 +67,8 @@ from pipeline.completeness import (
 )
 from pipeline.incremental_keys import fov_keys_from_member_names
 from pipeline import zstack
-from pipeline.zstack import plane_number
 from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, timepoint_depth, validate_against_archives
+from util.z_words import planes_phrase
 from util.timepoint import parse_hours, sort_key as tp_sort_key
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
@@ -489,10 +489,6 @@ def _timepoint_text(token: str) -> str:
 _NOT_REPAIRED = "Re-convert or re-zip the source; Validate does not invent planes."
 
 
-def _planes_noun(n: int) -> str:
-    return f"{n} Z-plane" + ("" if n == 1 else "s")
-
-
 def _short_label(item: _Probed) -> str:
     """``A03 FOV 2, 4 h, GFP``: the member's coordinates, leaving out a field the schema does not have."""
     parts = [f"{item.well} FOV {_fov_text(item.fov)}"]
@@ -504,7 +500,7 @@ def _short_label(item: _Probed) -> str:
 
 
 def _short_finding(item: _Probed, expected: int, *, inferred: bool) -> Finding:
-    text = f"{_short_label(item)}: {item.depth} of {_planes_noun(expected)}"
+    text = f"{_short_label(item)}: {item.depth} of {planes_phrase(expected)}"
     if inferred:
         text += f" (expected {expected}, the most common depth for {item.channel or 'this dataset'}; no Z record)"
     return Finding(severity="warning", code="short_stack", message=f"{text}. {_NOT_REPAIRED}", well=item.well)
@@ -1483,14 +1479,14 @@ def _z_disk_findings(record, budget: _ProbeBudget) -> list[Finding]:
         first = over[0]
         findings.append(Finding(
             "error", "z_record_mismatch",
-            f"The record says {_planes_noun(first.expected)}; {len(over)} image(s) hold more, "
+            f"The record says {planes_phrase(first.expected)}; {len(over)} image(s) hold more, "
             f"e.g. {first.name} holds {first.depth}. {_NOT_REPAIRED}"))
     kept = [p for p in stated if p.expected > 1]
     if kept and all(p.depth == 1 for p in kept):
         depth = max(p.expected for p in kept)
         findings.append(Finding(
             "error", "z_record_mismatch",
-            f"The record says {_planes_noun(depth)} were kept; the archives hold one plane per image. "
+            f"The record says {planes_phrase(depth)} were kept; the archives hold one plane per image. "
             f"{_NOT_REPAIRED}"))
     if budget.images and (budget.skipped or budget.unreadable):
         head = f"Checked the depth of {budget.probed:,} of {budget.images:,} images; "
@@ -1502,20 +1498,6 @@ def _z_disk_findings(record, budget: _ProbeBudget) -> list[Finding]:
             body = compressed if budget.skipped else unreadable
         findings.append(Finding("info", "z_probe_coverage", head + body + "."))
     return findings
-
-
-def _planes_text(indices) -> str:
-    """Plane indices as the plane numbers a person reads: ``planes 1 to 11``, ``planes 3, 5, 7``, ``plane 4``."""
-    numbers = [plane_number(int(i)) for i in indices]
-    if len(numbers) == 1:
-        return f"plane {numbers[0]}"
-    if numbers == list(range(numbers[0], numbers[0] + len(numbers))):
-        return f"planes {numbers[0]} to {numbers[-1]}"
-    return "planes " + ", ".join(str(n) for n in numbers)
-
-
-def _plane_count(n: int) -> str:
-    return f"{n} plane" + ("" if n == 1 else "s")
 
 
 def _z_record_findings(record, info) -> list[Finding]:
@@ -1531,10 +1513,10 @@ def _z_record_findings(record, info) -> list[Finding]:
     if z.get("z_import") and z.get("z_planes"):
         depth = int(z["z_planes"])
         kept = "kept" if z["z_import"] == "kept" else "projected"
-        text = f"{_plane_count(depth)} {kept} at import"
+        text = f"{planes_phrase(depth)} {kept} at import"
         by_channel = z.get("z_planes_by_channel")
         if by_channel:
-            text += " (" + ", ".join(f"{name} {_plane_count(int(n))}" for name, n in by_channel.items()) + ")"
+            text += " (" + ", ".join(f"{name} {planes_phrase(int(n))}" for name, n in by_channel.items()) + ")"
         step = z.get("z_step_um")
         if isinstance(step, (int, float)) and not isinstance(step, bool):
             text += f", {step:g} µm apart"
@@ -1546,7 +1528,7 @@ def _z_record_findings(record, info) -> list[Finding]:
         handling_key = key[1:] if key[0] == "page0" else key       # a mixed plate keeps its handling's range
         planes = ""
         if handling_key and handling_key[0] in ("max", "mean", "best_focus") and isinstance(indices, list) and indices:
-            planes = _planes_text(indices)
+            planes = zstack.plane_words(indices)
         text = f"measured on {z_measurement_description(info, planes=planes)}"
         parts.append(text)
     if not parts:

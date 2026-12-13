@@ -130,9 +130,10 @@ def _root_values(ctx, dim: str) -> list[str]:
 def _plane_choices(ctx) -> list[tuple[str, str]]:
     """The Plane chip's choices as ``(label, stored token)``: the Show strings of the Z bar, then each plane by its
     *number* (from 1) with the 0-based index in the token."""
+    from pipeline.zstack_record import handling_words
     from review.data.dataset_dims import plane_options
 
-    return ([("As measured", PLANE_MEASURED), ("Max projection", "max"), ("Mean projection", "mean")]
+    return ([("As measured", PLANE_MEASURED), (handling_words("max"), "max"), (handling_words("mean"), "mean")]
             + [(label, plane_token("plane", index)) for label, index in plane_options(ctx)])
 
 

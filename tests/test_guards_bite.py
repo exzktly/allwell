@@ -7855,6 +7855,59 @@ def test_the_header_guard_clears_what_is_not_a_hand_read_shape(shape):
     assert _header_reads(ast.parse(HEADER_READ_CLEAN[shape])) == []
 
 
+# -- the Z-words guard (tests/test_zstack_shared_helpers.py, tracker H9f): an ordinal, a Z-plane count or a handling's label
+#    written by hand instead of through util.z_words / pipeline.zstack_record ---------------------------------------------
+
+Z_WORD_VIOLATIONS = {
+    "an_ordinal_suffix_table": "def f(n):\n    return f\"{n}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th') }\"\n",
+    "a_literal_plural_in_parentheses": "def f(n):\n    return f'{n} Z-plane(s) kept'\n",
+    "a_count_built_by_hand": "def f(n):\n    return f'{n} Z-planes kept'\n",
+    "a_count_with_its_own_plural": "def f(n):\n    return f'{n} Z-plane' + ('' if n == 1 else 's')\n",
+    "a_noun_chosen_by_a_condition": "def f(n):\n    return 'Z-plane' if n == 1 else 'Z-planes'\n",
+    "a_handling_label": "def f():\n    return 'Best-focus plane'\n",
+    "the_volume_label": "LABEL = 'Whole volume (3-D)'\n",
+    "a_lower_case_best_focus": "def f():\n    return 'measured on the best focus of each field'\n",
+    "a_lower_case_max_projection": "def f(n):\n    return f'max projection of {n} planes'\n",
+    "a_lower_case_mean_projection": "NOTE = 'the mean projection is shown'\n",
+    "a_count_added_to_the_noun": "def f(n):\n    return str(n) + ' Z-planes'\n",
+    "a_count_formatted_by_percent": "def f(n):\n    return '%d Z-planes' % n\n",
+    "a_plane_list_joined_from_indices": "def f(held):\n    return ', '.join(str(i + 1) for i in held)\n",
+    "a_plane_list_joined_from_plane_number": "def f(held):\n    return ', '.join(str(plane_number(i)) for i in held)\n",
+    "a_count_formatted_by_format": "def f(n):\n    return '{} Z-planes'.format(n)\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_WORD_VIOLATIONS))
+def test_the_z_words_guard_catches_a_hand_written_word(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _word_violations
+
+    assert _word_violations(ast.parse(Z_WORD_VIOLATIONS[shape])), f"the {shape} went uncaught"
+
+
+Z_WORD_CLEAN = {
+    "the_shared_count": "from util.z_words import planes_phrase\n\n\ndef f(n):\n    return planes_phrase(n)\n",
+    "the_shared_ordinal": "from util.z_words import ordinal\n\n\ndef f(n):\n    return ordinal(n)\n",
+    "a_dict_of_other_keys": "D = {1: 'one', 2: 'two', 3: 'three'}\n",
+    "a_label_inside_a_longer_sentence": "S = 'Z stacks are kept whole unless you choose Max projection only'\n",
+    "a_plane_count_with_no_z": "def f(n):\n    return f'{n} planes'\n",
+    "a_label_of_a_row": "L = 'Keep every nth Z-plane'\n",
+    "a_docstring_that_names_the_words": "def f():\n    \"\"\"Says max projection or best focus.\"\"\"\n    return 1\n",
+    "a_join_of_other_things": "def f(names):\n    return ', '.join(str(n) for n in names)\n",
+    "a_plane_list_label_with_no_count": "def f(ps):\n    return 'Z-planes ' + ', '.join(ps)\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_WORD_CLEAN))
+def test_the_z_words_guard_clears_what_is_not_a_hand_written_word(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _word_violations
+
+    assert _word_violations(ast.parse(Z_WORD_CLEAN[shape])) == []
+
+
 # -- the H9g guard (tests/test_zstack_shared_helpers.py, tracker H9g): a max loop, a ZSpec from a block, a range split --
 
 SINGLES_VIOLATIONS = {

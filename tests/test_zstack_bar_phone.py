@@ -159,3 +159,23 @@ def _status_line_reads_its_first_sentence(page) -> None:
     assert text.endswith("Plane 2 of 5 · measured on max projection"), text
     need = label.fontMetrics().horizontalAdvance(text)
     assert label.wordWrap() or need <= PHONE.width(), f"smFISH: the status line is one line of {need} px on a {PHONE.width()} px phone: {text!r}"
+
+
+# ── R20: held sideways, height is what the page lacks ─────────────────────────────────────────────────────────────────
+
+def test_held_sideways_the_slider_keeps_the_chevrons_row_and_segmentation_fits_the_phone_s_height(phone_page, qapp):
+    from tests._screens import PHONE_SIDEWAYS
+
+    if phone_page.name != "Segmentation":
+        pytest.skip("the every-page tour found the sideways phone's height short on Segmentation alone; the bar is the same on all three")
+    window, sc = phone_page.window, phone_page.bar.scrubber
+    upright_two_rows = sc.slider.geometry().top() >= sc.back_button.geometry().bottom()
+    assert upright_two_rows, "upright, the slider has a row of its own"
+    window.resize(PHONE_SIDEWAYS.width(), PHONE_SIDEWAYS.height())
+    qapp.processEvents()
+    window.layout().activate()
+    assert sc.slider.geometry().top() < sc.back_button.geometry().bottom(), "sideways, the slider shares the chevrons' row"
+    assert sc.slider.maximumWidth() > PHONE.width(), "no ceiling on a phone"
+    # The bar asks for one chevron's height, not two rows' (118 of the 432 px measured in the every-page tour, 64 + 46 + the gap).
+    chevron = sc.back_button.height()
+    assert phone_page.bar.minimumSizeHint().height() <= chevron * 3 // 2, (phone_page.bar.minimumSizeHint(), chevron)

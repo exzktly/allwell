@@ -82,7 +82,7 @@ def remote_csv_globs(remote_output_dir: str, well: str) -> str:
     return f"{remote_output_dir}/*_{well}.csv {remote_output_dir}/*_{well}.csv.gz"
 
 
-def csv_stem(csv_prefix: str, well: str) -> str:
+def run_csv_name(csv_prefix: str, well: str) -> str:
     """The remote file name of the run's CSV for *well*: ``<csv_prefix>_<well>.csv`` (add ``.gz`` for the compressed
     twin). A prefix the delete guard would refuse as a file name (a space, a quote: ``remote_delete.refusal``) would
     make the whole delete list refuse, so it is spelled ``*`` instead, the pattern every remote path here used before

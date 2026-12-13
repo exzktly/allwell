@@ -229,7 +229,7 @@ def test_a_queued_job_naming_planes_its_input_lacks_is_refused(qapp, tmp_path):
     spec = ctrl.collect_spec()
     spec["plane_indices"] = [6, 7]
     ctrl.start_from_queue(spec)
-    assert finished == [(False, "The source doesn't hold everything this job keeps — no Z-planes 7, 8 (the source "
+    assert finished == [(False, "The source doesn't hold everything this job keeps — no Z-planes 7 to 8 (the source "
                                 "has planes 1 to 6). Nothing was copied; edit the job to choose from what the "
                                 "source holds.")]
     assert ctrl._worker is None

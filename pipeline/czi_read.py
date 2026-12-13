@@ -70,7 +70,7 @@ if TYPE_CHECKING:                       # annotations only — see the
 from pipeline.timepoints import TimeScan  # noqa: F401 (re-export)
 from util.filename_token import safe_token
 from util.well_token import canonical_well_label
-from util.z_words import planes_phrase, z_log_note
+from util.z_words import plane_list, planes_phrase, z_log_note
 
 # ── ZISRAW on-disk structures ────────────────────────────────────────────────
 #
@@ -2058,8 +2058,8 @@ class CziReader:
             if not indices:
                 raise CziReadError(
                     f"{self._path.name}: scene {scene}, tile {tile}, timepoint {t}, channel {c} holds planes "
-                    f"{', '.join(str(z + 1) for z in held)} only; none of the kept planes "
-                    f"({', '.join(str(z + 1) for z in sorted(wanted))}) are among them.")
+                    f"{plane_list((z + 1 for z in held), words=False)} only; none of the kept planes "
+                    f"({plane_list(z + 1 for z in wanted)}) are among them.")
         import numpy as np
 
         out: np.ndarray | None = None

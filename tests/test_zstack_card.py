@@ -421,7 +421,7 @@ def test_a_plane_index_that_is_not_an_integer_is_said(tab, qtbot, tmp_path):
     assert tab._z_restore_lbl.text() == "The recorded plane ('x') is not a plane index, so no plane is set."
 
 
-@pytest.mark.parametrize("handling, what", [("volume", "the whole volume"), ("planes", "each plane separately")])
+@pytest.mark.parametrize("handling, what", [("volume", "Whole volume (3-D)"), ("planes", "each plane separately")])
 def test_a_handling_the_card_does_not_offer_is_said(tab, qtbot, tmp_path, handling, what):
     _land(tab, qtbot, tmp_path)
     _choose(tab, "mean")
@@ -465,7 +465,7 @@ def test_a_dataset_that_kept_only_some_planes_names_the_planes_it_kept(tab, qtbo
     _land_differing(tab, qtbot, tmp_path)
     assert not tab._z_kept_lbl.isHidden()
     assert tab._z_kept_lbl.text() == ("The timepoints of this dataset keep different planes of the 9 that were "
-                                      "acquired, so plane numbers cannot be used.")
+                                      "acquired, so a plane number, a narrowed range or a stride would mean a different plane in each.")
     _land(tab, qtbot, tmp_path, name="whole")
     qtbot.waitUntil(lambda: not tab._z_kept, timeout=10000)
     assert tab._z_kept_lbl.isHidden()

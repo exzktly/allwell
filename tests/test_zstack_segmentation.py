@@ -44,7 +44,7 @@ CHIP_CASES = [
     ("mean run, measured", ZView.MEASURED, MEAN_BLOCK, None, None, "As measured · mean of 11 planes"),
     ("best focus, measured", ZView.MEASURED, FOCUS_BLOCK, FOCUS_RECORD, None, "As measured · best-focus plane 4 of 11"),
     ("plane run, measured", ZView.MEASURED, PLANE_BLOCK, None, None, "As measured · plane 6 of 11"),
-    ("a subset of planes", ZView.MEASURED, SUBSET_BLOCK, None, None, "As measured · max of planes 3–9 of 11"),
+    ("a subset of planes", ZView.MEASURED, SUBSET_BLOCK, None, None, "As measured · max of planes 3 to 9 of 11"),
     ("plane on a max run", PLANE_6, MAX_BLOCK, None, None, "Plane 6 of 11 · measured on max projection"),
     ("mean view on a max run", ZView("mean"), MAX_BLOCK, None, None,
      "Mean of 11 planes · measured on max projection"),

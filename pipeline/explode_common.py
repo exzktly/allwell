@@ -42,7 +42,7 @@ from pipeline.timepoints import (  # noqa: F401
     regularise_hours,
 )
 from util.well_token import canonical_well_label
-from util.z_words import ordinal, planes_phrase
+from util.z_words import ordinal, plane_list, planes_phrase
 
 
 def publishing_total(images_per_well: int) -> int:
@@ -310,7 +310,7 @@ def plane_plan(depth: int, stride: int = 1, subset=(), *, image: "str | list[str
     if wanted:
         bad = [i for i in wanted if i < 0 or i >= depth]
         if bad:
-            numbers = ", ".join(str(i + 1) for i in bad)
+            numbers = plane_list((i + 1 for i in bad), words=False)
             if image is not None:
                 names = [image] if isinstance(image, str) else list(image)
                 many = len(names) > 1
@@ -358,13 +358,12 @@ def kept_planes_note(depth: int, stride: int, n_picked: int, kept: "list[int] | 
     """
     if kept is None or depth <= 1 or len(kept) >= depth:
         return ""
-    numbers = [str(i + 1) for i in kept]
-    shown = ", ".join(numbers) if len(numbers) <= 4 else f"{', '.join(numbers[:3])}, … {numbers[-1]}"
+    shown = plane_list(i + 1 for i in kept)
     picked = 0 < n_picked < depth
     if stride > 1:
         of = f"{n_picked} picked of {depth}" if picked else f"{depth}"
-        return f" (every {ordinal(stride)} of {of}: planes {shown})"
-    return f" ({n_picked} of {depth} picked: planes {shown})" if picked else f" (planes {shown})"
+        return f" (every {ordinal(stride)} of {of}: {shown})"
+    return f" ({n_picked} of {depth} picked: {shown})" if picked else f" ({shown})"
 
 
 def expected_members(experiment: str, channels, well: str, fovs: int,

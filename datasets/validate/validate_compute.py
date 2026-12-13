@@ -1500,10 +1500,6 @@ def _z_disk_findings(record, budget: _ProbeBudget) -> list[Finding]:
     return findings
 
 
-def _plane_count(n: int) -> str:
-    return f"{n} plane" + ("" if n == 1 else "s")
-
-
 def _z_record_findings(record, info) -> list[Finding]:
     """One ``info`` finding stating the Z record: what the import kept and what the analysis measured on.
 
@@ -1517,10 +1513,10 @@ def _z_record_findings(record, info) -> list[Finding]:
     if z.get("z_import") and z.get("z_planes"):
         depth = int(z["z_planes"])
         kept = "kept" if z["z_import"] == "kept" else "projected"
-        text = f"{_plane_count(depth)} {kept} at import"
+        text = f"{planes_phrase(depth)} {kept} at import"
         by_channel = z.get("z_planes_by_channel")
         if by_channel:
-            text += " (" + ", ".join(f"{name} {_plane_count(int(n))}" for name, n in by_channel.items()) + ")"
+            text += " (" + ", ".join(f"{name} {planes_phrase(int(n))}" for name, n in by_channel.items()) + ")"
         step = z.get("z_step_um")
         if isinstance(step, (int, float)) and not isinstance(step, bool):
             text += f", {step:g} µm apart"

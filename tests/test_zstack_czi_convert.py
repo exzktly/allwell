@@ -237,7 +237,7 @@ def test_short_stacks_are_recorded_beside_the_dataset(tmp_path):
     dest = tmp_path / "dest"
     apply.convert(src, dest, ConversionParams(experiment="E"))
     text = (dest / "INCOMPLETE_WELLS.txt").read_text(encoding="utf-8")
-    assert "A01\tGFP, field 0, 0h: planes 1, 2, 4 of 4" in text.splitlines(), text
+    assert "A01\tGFP, field 0, 0h: planes 1 to 2, 4 of 4" in text.splitlines(), text
     # The counts section is for missing images only, and a short stack is not one.
     from datasets.core.convert_marker import read_gap_record
 
@@ -485,7 +485,7 @@ def test_a_resumed_conversion_keeps_the_short_stacks_of_the_wells_it_kept(tmp_pa
     _interrupt_after_a01(src, dest, params)
     summary = apply.convert(src, dest, params)
     lines = (dest / "INCOMPLETE_WELLS.txt").read_text(encoding="utf-8").splitlines()
-    assert "A01\tGFP, field 0, 0h: planes 1, 2, 4 of 4" in lines
+    assert "A01\tGFP, field 0, 0h: planes 1 to 2, 4 of 4" in lines
     assert "A02\tGFP, field 0, 0h: plane 4 only, of 4" in lines
     assert "(1 kept from an interrupted run)" in summary
     assert "2 stack(s) hold fewer Z-planes than their channel does elsewhere" in summary

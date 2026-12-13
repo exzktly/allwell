@@ -77,7 +77,7 @@ from pipeline.zstack import running_max
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels, normalize_well_order
 from util.zip_write import atomic_zip
-from util.z_words import z_log_note
+from util.z_words import plane_list, z_log_note
 
 # How a single-image file's flat T-frame sequence splits into (position, timepoint):
 #   "single"      — every frame is a distinct position; one timepoint.
@@ -1351,7 +1351,7 @@ def check_planes(layout: OmeLayout, stride: int, subset) -> None:
         # A plane no image holds is stated once, for the file; only planes some images lack are named per image.
         beyond = sorted({int(i) for i in (subset or ()) if int(i) >= deepest})
         if beyond:
-            numbers = ", ".join(str(i + 1) for i in beyond)
+            numbers = plane_list((i + 1 for i in beyond), words=False)
             problems.append(f"The Z-planes to convert include {numbers}, which no image in this file holds: "
                             f"the deepest has planes 1 to {deepest}.{tail}")
             subset = [i for i in subset if int(i) < deepest]

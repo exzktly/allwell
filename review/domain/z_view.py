@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal
 
 from util.z_words import lower_first as _lower_first
+from util.z_words import plane_list
 
 #: The field-record key holding the plane a best-focus run chose for the segmentation channel (§10.1).
 #: Moves to ``pipeline/field_quality_record.py`` when row P3 lands; this module then imports it from there.
@@ -148,26 +149,26 @@ def _subset_text(handling: str, indices: list[int] | None, total: int | None, nu
         return f"{handling} of {len(planes)} planes"
     first, last = planes[0], planes[-1]
     if planes == list(range(first, last + 1)):
-        span = f"plane {first + 1}" if first == last else f"planes {first + 1}\u2013{last + 1}"
-        return f"{handling} of {span}" + (f" of {total}" if total else "")
+        return f"{handling} of {plane_list(p + 1 for p in planes)}" + (f" of {total}" if total else "")
     return f"{handling} of {len(planes)} of {total} planes" if total else f"{handling} of {len(planes)} planes"
 
 
-def tiles_note(z_block: dict | None, kept=None, acquired: int | None = None) -> str:
+def tiles_note(z_block: dict | None, kept=None, acquired: int | None = None, *, wells) -> str:
     """The sentence under a cell surface's count saying its tiles are the measured image; ``""`` for a 2-D dataset.
 
     Cell tiles are always as measured (the outline and the measurement belong to that image), so the sentence
-    names what the run measured: ``max of 11 planes`` (``max of planes 3\u20139 of 11`` for a subset), each field's
+    names what the run measured: ``max of 11 planes`` (``max of planes 3 to 9 of 11`` for a subset), each field's
     best-focus plane, or one plane. Wells a run kept from an earlier version (``page0_wells``) were measured on
     plane 1, and the sentence says so: alone for a dataset with no handling, after the handling sentence as
     ``; N wells on plane 1 (earlier version)`` otherwise. A dataset written before the ``z`` block existed and a
     whole-volume run (whose tiles are a later row's) give ``""``. The recorded indices are the acquisition's, so on a dataset a
     converter cut (*kept*, the acquisition index of each page, and *acquired*, its plane count) the planes read against the
-    planes acquired: ``max of planes 3\u20139 of 11``, ``plane 5 of 11``.
+    planes acquired: ``max of planes 3 to 9 of 11``, ``plane 5 of 11``. *wells* is the wells with results: only those are
+    counted in ``N wells on plane 1`` (:func:`wells_at_page0`), as everywhere else that says it.
     """
     block = z_block or {}
     handling = block.get("handling")
-    page0 = len(block.get("page0_wells") or [])
+    page0 = len(wells_at_page0(block, wells))
     if handling is None:
         return "Tiles show plane 1 of each stack (measured by an earlier version)." if page0 else ""
     if handling not in ("max", "mean", "best_focus", "plane"):
@@ -502,7 +503,7 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     return f"Z:{_plane_index(block) + 1}{'/' + str(total) if total else ''}"
 
 
-def nanowell_z_sentence(z_block: dict | None, channel: str, acquisition: dict | None = None) -> str:
+def nanowell_z_sentence(z_block: dict | None, channel: str, acquisition: dict | None = None, *, wells) -> str:
     """What a Nanowells image or figure is of along Z: where the wells were located and what *channel* was measured on, e.g.
     ``Wells located on each tile's best-focus phase plane; GFP measured on max projection (11 planes).``; ``""`` for a 2-D
     dataset and one written before the ``z`` block.
@@ -512,11 +513,11 @@ def nanowell_z_sentence(z_block: dict | None, channel: str, acquisition: dict | 
     the planes acquired; the located clause is Pipeline info's (:data:`LOCATED_ON_WORDS`), the rule of every handling. With
     no *channel* (the phase image) the sentence says only where the wells were located. Wells a run kept from an earlier
     version (``page0_wells``) were located and measured on plane 1, which is said after the sentence as :func:`tiles_note`
-    says it, ``; 2 wells on plane 1 (earlier version)``; a dataset with no handling and such wells says only that.
+    says it, ``; 2 wells on plane 1 (earlier version)`` (the wells with results, *wells*); a dataset with no handling and such wells says only that.
     """
     block = z_block if isinstance(z_block, dict) else {}
     handling = block.get("handling")
-    page0 = len(block.get("page0_wells") or [])
+    page0 = len(wells_at_page0(block, wells))
     if handling is None:
         return "Wells shown on plane 1 of each stack (measured by an earlier version)." if page0 else ""
     located = f"Wells located on {LOCATED_ON_WORDS}"
@@ -576,10 +577,18 @@ def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbe
 
 def page0_clause(n: int) -> str:
     """``1 well on plane 1 (earlier version)`` / ``12 wells on plane 1 (earlier version)``: the one wording of the clause that
-    says how many wells an earlier version measured at page 0. Which wells are counted is the caller's rule: Pipeline info,
-    the Plotting band and the plot note count the wells with results (:func:`mixed_clause`), the tiles note and the Nanowells
-    sentence count every well the block lists."""
+    says how many wells an earlier version measured at page 0. The count is :func:`wells_at_page0` everywhere: the wells with
+    results the block lists (Pipeline info, the Plotting band, the plot note, the tiles note and the Nanowells sentence)."""
     return f"{n} {'well' if n == 1 else 'wells'} on plane 1 (earlier version)"
+
+
+def wells_at_page0(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
+    """The wells with results that the ``z`` block lists in ``page0_wells``, sorted: the one count of the wells an earlier
+    version measured at page 0. A name left in the list for a well that is not loaded is not a well the user can see, so it
+    is not counted; ``()`` when the wells are not known."""
+    loaded = {str(w) for w in wells_with_results or ()}
+    listed = {str(w) for w in ((z_block or {}).get("page0_wells") or ())}
+    return tuple(sorted(loaded & listed))
 
 
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
@@ -593,9 +602,8 @@ def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
     if not (z_block or {}).get("handling"):
         return ()        # a run with no handling measured every well at page 0: nothing to tell apart
     loaded = {str(w) for w in wells_with_results or ()}
-    listed = {str(w) for w in ((z_block or {}).get("page0_wells") or ())}
-    old = loaded & listed
-    return tuple(sorted(old)) if old and (loaded - old) else ()
+    old = wells_at_page0(z_block, loaded)
+    return old if old and (loaded - set(old)) else ()
 
 
 def mixed_sentence(n_old: int, n_total: int, handling_words: str) -> str:
@@ -654,7 +662,7 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
         words += f" ({str(used)[4:]} planes)"     # a cut dataset: every plane the file holds, counted against the acquisition's
     elif used and not str(used).startswith("all"):
         # A run over part of the stack: its plane numbers, ``planes 3, 4, 5 of 11`` (``plane 4 of 11`` for one).
-        words += f" ({'planes' if ',' in str(used) else 'plane'} {used})"
+        words += f" ({'plane' if len(block.get('plane_indices') or ()) == 1 else 'planes'} {used})"
     elif total:
         words += f" ({int(total)} {'plane' if int(total) == 1 else 'planes'})"
     return f"Measured on: {words}{sep}{mixed}"
@@ -696,7 +704,7 @@ def _planes_used(block: dict, handling: str | None, all_page0: bool = False, kep
         return f"all {total} of {of}" if of else f"all {total}"
     if not cut and total is not None and planes == list(range(total)):
         return f"all {total}"
-    shown = ", ".join(str(plane_number(i)) for i in planes)
+    shown = plane_list((plane_number(i) for i in planes), words=False)
     return f"{shown} of {of}" if of else shown
 
 
@@ -714,7 +722,7 @@ def mixed_clause(z_block: dict | None, wells) -> str:
 
 
 def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=None,
-                         wells=None) -> list[tuple[str, object]]:
+                         wells=None, execution: dict | None = None) -> list[tuple[str, object]]:
     """The Z rows of Home's Pipeline info, ``(name, value)``, a ``None`` value being ``not recorded``.
 
     ``Z planes``, ``Measured on`` (the one line Home's run summary shows too, :func:`pipeline.zstack_record.measured_on_words`) and
@@ -724,7 +732,8 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     *acquisition* is the dataset's acquisition record (the import's ``z_import`` and ``z_planes`` are per timepoint
     there; a dataset the converter projected, which has no ``z`` block, shows the acquired plane count from it);
     *grids* is an iterable of the nanowell grid records' timepoint blocks, read only until one carries the rule;
-    *wells* is the wells with results, against which ``page0_wells`` is decided to cover the dataset or not.
+    *wells* is the wells with results, against which ``page0_wells`` is decided to cover the dataset or not; *execution* is the
+    sidecar's ``execution_options``, which names the handling when the ``z`` block does not (as Home's receipt reads it).
     ``Z step`` is the run's own record only: a run that recorded none reads ``not recorded``.
     """
     block = z_block if isinstance(z_block, dict) else {}
@@ -743,7 +752,7 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     kept = imported["kept"]
     cut = bool(kept) and planes is not None and len(kept) == planes and bool(imported.get("z_planes"))
     from pipeline.zstack_record import measured_on_words
-    measured_on = measured_on_words(block, import_state=imported, all_page0=all_page0)
+    measured_on = measured_on_words(block, execution, import_state=imported, all_page0=all_page0)
     clause = mixed_clause(block, wells)
     if measured_on and clause:
         measured_on = f"{measured_on}{MIXED_CLAUSE_SEP}{clause}"

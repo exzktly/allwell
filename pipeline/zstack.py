@@ -83,16 +83,8 @@ def plane_index(number: int) -> int:
 def plane_words(indices: Iterable[int]) -> str:
     """The planes of 0-based *indices* as a sentence names them: ``plane 4``, ``planes 3 to 9`` for a run (a pair included),
     else ``planes 3, 5, 7`` (:func:`util.z_words.plane_list`, over plane numbers, never indices). Subset's and Validate's
-    sentences use it; :func:`numbers_text` is the bare list a sentence puts its own noun in front of."""
+    sentences use it."""
     return plane_list(plane_number(int(i)) for i in indices)
-
-
-def numbers_text(indices: Sequence[int]) -> str:
-    """Plane *numbers* of 0-based *indices* as a person reads them: ``3 to 9`` for a run, else ``1, 3, 5, 7, 9``."""
-    numbers = [plane_number(i) for i in indices]
-    if len(numbers) > 2 and numbers == list(range(numbers[0], numbers[-1] + 1)):
-        return f"{numbers[0]} to {numbers[-1]}"
-    return ", ".join(str(n) for n in numbers)
 
 
 def _not_in_stack(index: int, depth: int) -> str:
@@ -214,7 +206,7 @@ class ZSpec:
         if index < 0:
             return f"Plane index {index} is not in this stack."
         return (f"Plane {plane_number(index)} was not kept in this dataset. "
-                f"It holds planes {numbers_text(held)}.")
+                f"It holds {plane_words(held)}.")
 
     def planes(self, depth: int) -> list[int]:
         """The acquisition indices this spec considers in a member of ``depth`` pages, in order.
@@ -238,7 +230,7 @@ class ZSpec:
         if self.plane_index is not None and self.plane_index not in chosen:
             raise ValueError(
                 f"Plane {plane_number(self.plane_index)} is not among the planes asked for "
-                f"(plane numbers {', '.join(str(plane_number(i)) for i in chosen)})."
+                f"({plane_words(chosen)})."
             )
         return [self.plane_index] if self.plane_index is not None else chosen
 
@@ -559,7 +551,7 @@ def reduce_stack(stack, spec: ZSpec, *, focus_index: int | None = None) -> np.nd
         if focus_index not in spec.planes(depth):
             raise ValueError(
                 f"Plane {plane_number(focus_index)} is not among the planes asked for "
-                f"(plane numbers {', '.join(str(plane_number(i)) for i in spec.planes(depth))})."
+                f"({plane_words(spec.planes(depth))})."
             )
         return _plane_of(stack, page)
     planes = spec.pages(depth)

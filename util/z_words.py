@@ -58,13 +58,31 @@ def planes_range(first: int, last: int) -> str:
     return f"planes {first} to {last}"
 
 
-def plane_list(numbers: Iterable[int]) -> str:
-    """The plane numbers *numbers* as a person reads them: ``plane 4``, ``planes 3 to 5`` for a run, else ``planes 3, 5, 7``.
+#: How many runs and single planes :func:`plane_list` writes before it cuts the list with ``… (11 planes)``.
+PLANE_LIST_MAX = 6
 
-    Sorted first, so the words do not depend on the order the numbers came in. A pair that is a run reads ``planes 3 to 4``."""
+
+def plane_list(numbers: Iterable[int], *, words: bool = True) -> str:
+    """The plane numbers *numbers* as a person reads them, by one rule everywhere a sentence lists planes.
+
+    Consecutive planes are a run written with ``to`` and gaps are commas: ``plane 4``, ``planes 3 to 5``, ``planes 3 to 5, 7, 9``,
+    ``planes 3, 5, 7``. A pair that is consecutive is a run (``planes 3 to 4``). Sorted first, so the words do not depend on
+    the order the numbers came in. More than :data:`PLANE_LIST_MAX` runs and single planes is cut after that many and ends
+    ``… (11 planes)``, the count being the planes listed. ``words=False`` leaves off the leading ``plane`` / ``planes``, for a
+    sentence that puts its own noun in front (``6 of 11 planes: 1, 3, 5, 7, 9, 11``)."""
     ordered = sorted(int(n) for n in numbers)
-    if len(ordered) == 1:
-        return f"plane {ordered[0]}"
-    if ordered == list(range(ordered[0], ordered[-1] + 1)):
-        return planes_range(ordered[0], ordered[-1])
-    return "planes " + ", ".join(str(n) for n in ordered)
+    items: list[str] = []
+    start = previous = None
+    for n in ordered + [None]:
+        if start is not None and (n is None or n != previous + 1):
+            items.append(str(start) if start == previous else f"{start} to {previous}")
+            start = None
+        if n is not None and start is None:
+            start = n
+        previous = n
+    body = ", ".join(items)
+    if len(items) > PLANE_LIST_MAX:
+        body = ", ".join(items[:PLANE_LIST_MAX]) + f", \u2026 ({len(ordered)} planes)"
+    if not words:
+        return body
+    return ("plane " if len(ordered) == 1 else "planes ") + body

@@ -231,7 +231,7 @@ def refuse_unheld_planes(info: dict, wanted: Collection[int]) -> None:
         if held and not set(wanted) & set(held):
             raise RawSchemaError(
                 f"{(shown.get(channel) or channel or 'The images').upper()} holds {zstack.plane_words(held)} only; "
-                f"none of the ticked planes ({', '.join(str(zstack.plane_number(i)) for i in sorted(wanted))}) are in it.")
+                f"none of the ticked planes ({zstack.plane_words(sorted(wanted))}) are in it.")
 
 
 def resolve_raw_source(paths: DatasetPaths, *, typed_schema: str = "", typed_sep: str = DEFAULT_SEP,

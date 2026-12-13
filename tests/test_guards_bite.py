@@ -7783,6 +7783,8 @@ Z_WORD_VIOLATIONS = {
     "a_lower_case_mean_projection": "NOTE = 'the mean projection is shown'\n",
     "a_count_added_to_the_noun": "def f(n):\n    return str(n) + ' Z-planes'\n",
     "a_count_formatted_by_percent": "def f(n):\n    return '%d Z-planes' % n\n",
+    "a_plane_list_joined_from_indices": "def f(held):\n    return ', '.join(str(i + 1) for i in held)\n",
+    "a_plane_list_joined_from_plane_number": "def f(held):\n    return ', '.join(str(plane_number(i)) for i in held)\n",
     "a_count_formatted_by_format": "def f(n):\n    return '{} Z-planes'.format(n)\n",
 }
 
@@ -7804,6 +7806,7 @@ Z_WORD_CLEAN = {
     "a_plane_count_with_no_z": "def f(n):\n    return f'{n} planes'\n",
     "a_label_of_a_row": "L = 'Keep every nth Z-plane'\n",
     "a_docstring_that_names_the_words": "def f():\n    \"\"\"Says max projection or best focus.\"\"\"\n    return 1\n",
+    "a_join_of_other_things": "def f(names):\n    return ', '.join(str(n) for n in names)\n",
     "a_plane_list_label_with_no_count": "def f(ps):\n    return 'Z-planes ' + ', '.join(ps)\n",
 }
 

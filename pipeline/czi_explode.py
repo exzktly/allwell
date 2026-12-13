@@ -70,7 +70,7 @@ from pipeline.explode_common import (
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels
 from util.zip_write import atomic_zip
-from util.z_words import planes_phrase
+from util.z_words import plane_list, planes_phrase
 
 #: Where the well label of each scene comes from. ``"file"`` reads the names
 #: the CZI's own metadata gives its scenes; ``"grid"`` ignores them and lays the
@@ -321,7 +321,7 @@ def plan_planes(czi_set: CziSet, stride: int = 1, subset=()) -> list[int]:
             if depth > 1 and not any(i < depth for i in kept):
                 raise ValueError(
                     f"{name} holds planes 1 to {depth} only; none of the ticked planes "
-                    f"({', '.join(str(i + 1) for i in kept)}) are in it.")
+                    f"({plane_list(i + 1 for i in kept)}) are in it.")
     return kept
 
 
@@ -475,7 +475,7 @@ def czi_shortfall_summary(result: ExplodeResult) -> str:
 
 def _plane_numbers(indices: "list[int]") -> str:
     """``"1, 2, 4"``: 0-based indices as a person numbers planes."""
-    return ", ".join(str(index + 1) for index in indices)
+    return plane_list((index + 1 for index in indices), words=False)
 
 
 def short_stack_summary(z_short: dict) -> str:

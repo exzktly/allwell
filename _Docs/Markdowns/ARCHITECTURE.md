@@ -12445,12 +12445,14 @@ Merge Plates' and Concatenate's sentences and the chip's *measured on …* tail 
 everywhere (the Z bar's own *Show* choices are the one exception, owned with the bar). The words of a count, a plane list and a stride are
 `util/z_words.py`: `planes_phrase` is the one `N Z-planes` (the converters' readouts, Validate, Import loose, Merge Plates), `z_log_note` the one Z clause of every converter's run log
 and readout (`, 11 Z-planes kept`, `, 3 to 5 Z-planes max-projected`; it lives in `util/z_words.py`, not `pipeline/explode_common.py`, because
-`pipeline/czi_read.py` may not import numpy), `ordinal` the one `2nd`, `plane_list` / `planes_range` the one `planes 3 to 9` (through `pipeline.zstack.plane_words`
-for indices), and `datasets.core.dataset_paths.page0_wells_clause` and `review.domain.z_view.page0_clause` the one clause for the wells an
-earlier version measured at page 0. The notes for a dataset whose timepoints keep different planes are a pair beside each other in
-`pipeline/zstack_record.py` (`PLANES_DIFFER`, the refusal, and `planes_differ_note`, the card's note). `tests/test_zstack_shared_helpers.py`
+`pipeline/czi_read.py` may not import numpy), `ordinal` the one `2nd`, `plane_list` / `planes_range` the one rule for a list of planes (consecutive planes as `to`, gaps as commas, `planes 3 to 5, 7, 9`; more than six runs and
+planes is cut as `… (11 planes)`; `words=False` leaves off the leading noun; `pipeline.zstack.plane_words` is it over 0-based indices), and
+`datasets.core.dataset_paths.page0_wells_clause` and `review.domain.z_view.page0_clause` the one clause for the wells an
+earlier version measured at page 0, whose count is always the wells with results the block lists (`z_view.wells_at_page0`: the tiles note, the
+Nanowells sentence, Pipeline info, the band and the plot note all take it, so the number matches the plate). The sentence for a dataset whose timepoints keep different planes is one, in
+`pipeline/zstack_record.py`: `planes_differ_note` is the card's note, and `PLANES_DIFFER`, the refusal, is that note plus what to do. `tests/test_zstack_shared_helpers.py`
 holds a guard (an AST scan of every source file) that fails on a hand-written ordinal table, a literal `Z-plane(s)`, a count built by hand
-in front of `Z-plane`, a `Z-plane` / `Z-planes` chosen by a condition, or a handling's label as a whole string or its lower-case spelling (`best focus`, `max projection`, `mean projection`) outside those homes. A count
+in front of `Z-plane`, a plane list joined by hand (`", ".join(str(i + 1) for i in …)`), a `Z-plane` / `Z-planes` chosen by a condition, or a handling's label as a whole string or its lower-case spelling (`best focus`, `max projection`, `mean projection`) outside those homes. A count
 built by `str(n) + " Z-planes"`, `"%d Z-planes" % n` or `.format` is caught like one built in an f-string. The run report is **not** a caller of
 `planes_phrase`: `run_report.page0_sentence` is the exempt exception, because its per-well marker's template (the words `Z-planes`
 written out) is a roster entry of `tests/test_every_well_marker_reaches_the_plate.py` and the pattern `services/pipeline_runner.py` reads the

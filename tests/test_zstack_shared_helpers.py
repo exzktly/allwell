@@ -388,20 +388,20 @@ def test_the_tiles_note_prints_no_total_when_the_acquired_depth_is_unknown(_unkn
     from review.domain.z_view import tiles_note
 
     kept, total = (2, 4, 6), _unknown_total[1]          # ``source_planes`` of the record, which the fixture asserts
-    assert tiles_note(_ONE_PLANE, kept, total) == "Tiles show the measured image (plane 5)."
-    assert tiles_note(_TWO_OF_THREE, kept, total) == "Tiles show the measured image (max of 2 planes)."
+    assert tiles_note(_ONE_PLANE, kept, total, wells=[]) == "Tiles show the measured image (plane 5)."
+    assert tiles_note(_TWO_OF_THREE, kept, total, wells=[]) == "Tiles show the measured image (max of 2 planes)."
     one_of_five = {"handling": "plane", "plane_index": 4, "planes_total": 5}
-    assert tiles_note(one_of_five, (2, 4, 6, 8, 10), 11) == "Tiles show the measured image (plane 5 of 11)."
+    assert tiles_note(one_of_five, (2, 4, 6, 8, 10), 11, wells=[]) == "Tiles show the measured image (plane 5 of 11)."
 
 
 def test_the_nanowell_sentence_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_record):
     from review.domain.z_view import nanowell_z_sentence
 
     head = "Wells located on each tile's best-focus phase plane; GFP measured on "
-    assert nanowell_z_sentence(_ONE_PLANE, "GFP", _unknown_record) == head + "plane 5."
-    assert nanowell_z_sentence(_TWO_OF_THREE, "GFP", _unknown_record) == head + "max projection (planes 3, 5)."
-    assert nanowell_z_sentence(_ALL_THREE, "GFP", _unknown_record) == head + "max projection (planes 3, 5, 7)."
-    cut = nanowell_z_sentence({"handling": "plane", "plane_index": 4, "planes_total": 5}, "GFP", _record(CUT))
+    assert nanowell_z_sentence(_ONE_PLANE, "GFP", _unknown_record, wells=[]) == head + "plane 5."
+    assert nanowell_z_sentence(_TWO_OF_THREE, "GFP", _unknown_record, wells=[]) == head + "max projection (planes 3, 5)."
+    assert nanowell_z_sentence(_ALL_THREE, "GFP", _unknown_record, wells=[]) == head + "max projection (planes 3, 5, 7)."
+    cut = nanowell_z_sentence({"handling": "plane", "plane_index": 4, "planes_total": 5}, "GFP", _record(CUT), wells=[])
     assert cut == head + "plane 5 of 11."
 
 
@@ -1033,9 +1033,35 @@ def test_depth_range_and_planes_range_and_lower_first():
 @pytest.mark.parametrize("numbers, expected", [
     ([4], "plane 4"), ([3, 4], "planes 3 to 4"), ([3, 4, 5], "planes 3 to 5"), ([3, 5, 7], "planes 3, 5, 7"),
     ([7, 3, 5], "planes 3, 5, 7"),                       # the words do not depend on the order given
+    ([3, 4, 5, 7, 9], "planes 3 to 5, 7, 9"),            # Q95: runs as 'to', gaps as commas
+    ([1, 2, 5, 6, 7, 10], "planes 1 to 2, 5 to 7, 10"),
+    (list(range(1, 12)), "planes 1 to 11"),             # one run is never cut, however long
+    ([1, 3, 5, 7, 9, 11], "planes 1, 3, 5, 7, 9, 11"),   # six items: whole
+    ([1, 3, 5, 7, 9, 11, 13], "planes 1, 3, 5, 7, 9, 11, \u2026 (7 planes)"),   # seven: cut after six, with the count
 ])
 def test_plane_list_words_a_run_as_a_range_and_the_rest_as_a_list(numbers, expected):
     assert plane_list(numbers) == expected
+
+
+def test_plane_list_without_its_noun_is_the_same_list():
+    assert plane_list([3, 4, 5, 7], words=False) == "3 to 5, 7"
+    assert plane_list([4], words=False) == "4"
+    assert plane_list(range(1, 16, 2), words=False) == "1, 3, 5, 7, 9, 11, \u2026 (8 planes)"
+
+
+def test_every_plane_list_site_words_a_run_the_same_way():
+    """Q95: the converters' note, Analyze's readout and kept note, the cut Subset sentence and the zip reader's refusal all
+    read the one rule."""
+    from analyze.z_stack_section import kept_note, planes_readout
+    from pipeline.explode_common import kept_planes_note
+    from pipeline.zstack import plane_words
+    from review.domain.z_view import _subset_text
+
+    assert plane_words([2, 3, 4, 6, 8]) == "planes 3 to 5, 7, 9"
+    assert kept_planes_note(11, 1, 5, [2, 3, 4, 6, 8]) == " (5 of 11 picked: planes 3 to 5, 7, 9)"
+    assert kept_note((3, 4, 5, 7, 9), 11) == "This dataset keeps planes 3 to 5, 7, 9 of the 11 that were acquired. Plane numbers here are the acquisition's."
+    assert _subset_text("max", [2, 3, 4, 5], 11) == "max of planes 3 to 6 of 11"
+    assert planes_readout(15, 1, 15, 2) == "8 of 15 planes: 1, 3, 5, 7, 9, 11, \u2026 (8 planes)"
 
 
 def test_plane_words_numbers_indices_and_agrees_with_plane_list():
@@ -1144,11 +1170,11 @@ def test_the_page0_clause_is_one_wording_for_every_surface():
     assert page0_clause(1) == "1 well on plane 1 (earlier version)"
     assert page0_clause(12) == "12 wells on plane 1 (earlier version)"
     block = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11)), "page0_wells": ["A01", "B02"]}
-    assert tiles_note(block).endswith("; 2 wells on plane 1 (earlier version).")
-    assert nanowell_z_sentence(block, "").endswith("; 2 wells on plane 1 (earlier version).")
+    assert tiles_note(block, wells=["A01", "B02"]).endswith("; 2 wells on plane 1 (earlier version).")
+    assert nanowell_z_sentence(block, "", wells=["A01", "B02"]).endswith("; 2 wells on plane 1 (earlier version).")
     assert mixed_clause(block, ["A01", "B02", "C03"]) == "2 wells on plane 1 (earlier version)"
     one = {**block, "page0_wells": ["A01"]}
-    assert tiles_note(one).endswith("; 1 well on plane 1 (earlier version).")
+    assert tiles_note(one, wells=["A01"]).endswith("; 1 well on plane 1 (earlier version).")
     assert mixed_clause(one, ["A01", "C03"]) == "1 well on plane 1 (earlier version)"
 
 
@@ -1172,8 +1198,8 @@ def test_every_surface_of_the_page0_clause_calls_the_one_function(monkeypatch):
 
     monkeypatch.setattr(z_view, "page0_clause", lambda n: f"<{n} old>")
     block = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11)), "page0_wells": ["A01", "B02"]}
-    assert z_view.tiles_note(block).endswith("; <2 old>.")
-    assert z_view.nanowell_z_sentence(block, "").endswith("; <2 old>.")
+    assert z_view.tiles_note(block, wells=["A01", "B02"]).endswith("; <2 old>.")
+    assert z_view.nanowell_z_sentence(block, "", wells=["A01", "B02"]).endswith("; <2 old>.")
     assert z_view.mixed_clause(block, ["A01", "B02", "C03"]) == "<2 old>"
 
 
@@ -1234,11 +1260,12 @@ def test_validate_and_the_import_readouts_count_depth_the_same_way():
 def test_the_two_sentences_for_timepoints_that_keep_different_planes_are_the_one_pair():
     from pipeline.zstack_record import PLANES_DIFFER, planes_differ_note
 
-    assert planes_differ_note(11) == ("The timepoints of this dataset keep different planes of the 11 that were acquired, "
-                                      "so plane numbers cannot be used.")
-    assert planes_differ_note(None) == ("The timepoints of this dataset keep different planes of those that were acquired, "
-                                        "so plane numbers cannot be used.")
-    assert PLANES_DIFFER.startswith("The timepoints of this dataset keep different planes, so a plane number")
+    note = ("The timepoints of this dataset keep different planes of the 11 that were acquired, so a plane number, a narrowed "
+            "range or a stride would mean a different plane in each.")
+    assert planes_differ_note(11) == note
+    assert planes_differ_note(None) == note.replace("the 11 that were", "those that were")
+    # the refusal is the card's note and what to do, in the same words
+    assert PLANES_DIFFER == planes_differ_note(None) + " Measure on a projection or the best-focus plane, over every plane."
 
 
 # -- the guard: the Z words are written in one place ------------------------------------------------------------------
@@ -1253,10 +1280,6 @@ WORD_EXEMPT: dict[str, str] = {
         "tests/test_every_well_marker_reaches_the_plate.py and the pattern services/pipeline_runner.py reads the run plate's row "
         "from, both of which read the template from this source line; the depth there is always above 1, so it never needs "
         "the singular."
-    ),
-    "review/features/image_browser/playground/zbar_view.py::<module>": (
-        "The Z bar's own sentence for a loose file ('it opens as its max projection'): the bar and its sync belong to tracker "
-        "row H9d, which words what the viewer says about a loose file; it is not a run's handling label."
     ),
     "analyze/z_stack_section.py::ZStackSection._build_z_stack_section": (
         "The Z card's help text, which names the choices in running prose ('its max or mean projection, its sharpest plane') "
@@ -1309,6 +1332,16 @@ def _docstring_ids(tree: ast.AST) -> set[int]:
     return out
 
 
+def _is_plane_number_text(node: ast.AST) -> bool:
+    """``str(i + 1)`` or ``str(plane_number(i))``: a plane's number made from its 0-based index to be joined into a list."""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "str" and len(node.args) == 1):
+        return False
+    arg = node.args[0]
+    if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add) and isinstance(arg.right, ast.Constant) and arg.right.value == 1:
+        return True
+    return isinstance(arg, ast.Call) and getattr(arg.func, "id", getattr(arg.func, "attr", "")) == "plane_number"
+
+
 def _is_z_plane_text(node: ast.AST) -> bool:
     return isinstance(node, ast.Constant) and isinstance(node.value, str) and "Z-plane" in node.value
 
@@ -1332,6 +1365,10 @@ def _word_violations(tree: ast.AST, *, handling_labels: bool = True) -> list[tup
                 and any(_is_z_plane_text(side) and side.value.startswith(" Z-plane") for side in (node.left, node.right))
                 and not all(isinstance(side, ast.Constant) for side in (node.left, node.right))):
             found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "join"
+                and isinstance(node.func.value, ast.Constant) and node.func.value.value == ", " and len(node.args) == 1
+                and isinstance(node.args[0], (ast.GeneratorExp, ast.ListComp)) and _is_plane_number_text(node.args[0].elt)):
+            found.append((scope, node.lineno, "a plane list joined by hand"))
         if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format"
                 and _is_z_plane_text(node.func.value)):
             found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))

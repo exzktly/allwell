@@ -454,13 +454,6 @@ def first_member_kept(zip_path) -> tuple[int, ...] | None:
     return kept
 
 
-#: Why a plane, a narrowed range or a stride is refused on a dataset whose timepoints keep different planes (the pipeline's
-#: refusal and Analyze's problem line): a number would mean a different plane in each timepoint. The card's note under the
-#: same state is :func:`planes_differ_note`; the two are the one pair of sentences for it.
-PLANES_DIFFER = ("The timepoints of this dataset keep different planes, so a plane number, a narrowed range or a stride "
-                 "would mean a different plane in each. Measure on a projection or the best-focus plane, over every plane.")
-
-
 def acquired_clause(acquired: int | None) -> str:
     """`` of the 11 that were acquired`` (`` of those that were acquired`` when the record states no count): how Analyze's
     notes on a dataset a converter cut say what its planes are of."""
@@ -468,9 +461,15 @@ def acquired_clause(acquired: int | None) -> str:
 
 
 def planes_differ_note(acquired: int | None) -> str:
-    """The note on Analyze's card for a dataset whose timepoints keep different planes (*acquired*: the planes acquired, when
-    the record states one). The refusal of the same state is :data:`PLANES_DIFFER`."""
-    return f"The timepoints of this dataset keep different planes{acquired_clause(acquired)}, so plane numbers cannot be used."
+    """The sentence for a dataset whose timepoints keep different planes (*acquired*: the planes acquired, when the record
+    states one): Analyze's card note, and the first half of the refusal :data:`PLANES_DIFFER`, in the same words."""
+    return (f"The timepoints of this dataset keep different planes{acquired_clause(acquired)}, so a plane number, a narrowed "
+            "range or a stride would mean a different plane in each.")
+
+
+#: Why a plane, a narrowed range or a stride is refused on a dataset whose timepoints keep different planes (the pipeline's
+#: refusal and Analyze's problem line): the card's note under the same state (:func:`planes_differ_note`) and what to do.
+PLANES_DIFFER = f"{planes_differ_note(None)} Measure on a projection or the best-focus plane, over every plane."
 
 
 def recorded_planes_differ(input_dir) -> bool:

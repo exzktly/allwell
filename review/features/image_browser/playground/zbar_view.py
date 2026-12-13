@@ -33,13 +33,14 @@ from review.domain.z_view import (
 )
 from review.features.image_browser.review_image.renderer import look_only_dash_mask
 from review.features.image_browser.review_image.worker import request_decode
+from pipeline.zstack_record import handling_phrase
 from ui import theme
 
 BAR_KEY = "_playground_z_bar"
 CHIP_KEY = "_playground_z_chip"
 PHONE_SHOW_KEY = "_playground_phone_show"
 
-LOOSE_REASON = "A loose file has no run; it opens as its max projection."
+LOOSE_REASON = f"A loose file has no run; it opens as its {handling_phrase('max')}."
 
 
 @dataclass(frozen=True)

@@ -65,6 +65,9 @@ def _values(rows):
     # A dataset written before the block existed: nothing recorded, and above all never "1".
     ("legacy", None, None,
      {"Z planes": None, "Measured on": None, "Z step": None}),
+    # A plate that held stacks and whose run recorded no handling measured page 0 of each.
+    ("stacks, no handling", {"handling": None, "planes_total": 11}, None,
+     {"Z planes": 11, "Measured on": "Plane 1 (earlier version)", "Z step": None}),
     ("legacy with its handling None", {"handling": None}, None,
      {"Z planes": None, "Measured on": None, "Z step": None}),
     # Every well was kept at page 0 by an earlier version.
@@ -215,3 +218,26 @@ def test_the_tree_reads_page0_against_the_dataset_s_wells(qapp, tmp_path):
     shown = {name: item.text(1) for name, item in _acquisition_items(ctx).items()}
     assert shown["Measured on"] == "Max projection; 2 wells on plane 1 (earlier version)"
     assert "Planes used" not in shown
+
+
+def test_a_handling_only_in_the_execution_options_reads_as_it_does_on_home():
+    from review.features.home.collect import _measured_on_row
+
+    block = {"planes_total": 11}
+    execution = {"z_handling": "plane", "z_plane_index": 5}
+    assert dict(pipeline_info_z_rows(block, None, execution=execution))["Measured on"] == "One plane (plane 6)"
+    assert _measured_on_row({"z": block}, execution)["value"] == "One plane (plane 6)"
+
+
+def test_the_tree_reads_a_handling_recorded_only_in_the_execution_options(qapp, tmp_path):
+    from tests._page_datasets import image_plate
+
+    image_plate(tmp_path)
+    out = tmp_path / "out"
+    info = json.loads((out / "pipeline_info.json").read_text())
+    info["z"] = {"planes_total": 11}
+    info["execution_options"] = {**(info.get("execution_options") or {}), "z_handling": "plane", "z_plane_index": 5}
+    (out / "pipeline_info.json").write_text(json.dumps(info))
+    ctx, _host = _build(tmp_path)
+    shown = {name: item.text(1) for name, item in _acquisition_items(ctx).items()}
+    assert shown["Measured on"] == "One plane (plane 6)"

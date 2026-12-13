@@ -685,7 +685,9 @@ def run_parameters(ctx) -> list:
     rows.extend(_correction_parameter_rows(flatfield, qc, execution,
                                            which="flatfield"))
 
-    measured_on = _measured_on_row(info, execution, acquisition_record(ctx))
+    dataset = getattr(ctx.state, "dataset", None)
+    measured_on = _measured_on_row(info, execution, acquisition_record(ctx),
+                                   dict(getattr(dataset, "well_paths", None) or {}))
     if measured_on is not None:
         rows.append(measured_on)
 
@@ -702,16 +704,25 @@ def run_parameters(ctx) -> list:
     return rows
 
 
-def _measured_on_row(info: dict, execution: dict, acquisition: dict | None = None) -> dict | None:
+def _measured_on_row(info: dict, execution: dict, acquisition: dict | None = None, wells=None) -> dict | None:
     """The receipt's *Measured on* row: how each Z stack became the image a field was measured on.
 
     The words are :func:`pipeline.zstack_record.measured_on_words`, the one line Pipeline info's row of the same name shows
     too (``Max projection``, ``One plane (plane 6)``, ``Max projection \u00b7 planes 3 to 9, every 2nd``, ``Plane 1 (earlier
     version)``, ``max projection at import (11 planes)`` from *acquisition*, the dataset's acquisition record). No row when
     nothing says the dataset held stacks.
+
+    *wells* is the wells with results. When ``page0_wells`` covers every one of them the whole dataset was kept at page 0 and
+    the row reads ``Plane 1 (earlier version)`` whatever handling the sidecar records, exactly as Pipeline info's row does
+    (both ask :func:`review.domain.z_view._all_page0`). The two may differ only for a *mixed* dataset, where some wells were
+    kept at page 0 and others not: Pipeline info's row appends the clause ``12 wells on plane 1 (earlier version)`` and this
+    receipt row does not, because Home says it in its own next-step notice (:func:`z_mixed_notice`, R15), one place per page.
     """
+    from review.domain.z_view import _all_page0
     from util.acquisition_record import dataset_z
-    value = measured_on_words(info.get("z"), execution, import_state=dataset_z(acquisition))
+    block = info.get("z") if isinstance(info.get("z"), dict) else {}
+    value = measured_on_words(block, execution, import_state=dataset_z(acquisition),
+                              all_page0=_all_page0(block, wells))
     return {"label": "Measured on", "value": value} if value is not None else None
 
 

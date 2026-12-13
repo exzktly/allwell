@@ -582,8 +582,8 @@ def filter_record_to_planes(record, kept) -> dict:
             continue
         if not now:
             raise AcquisitionRecordError(
-                f"The Z-planes kept ({', '.join(str(i + 1) for i in sorted(wanted))}) leave timepoint {token!r} "
-                "no plane: it holds planes " + ", ".join(str(i + 1) for i in held) + ".")
+                f"The Z-planes kept ({plane_list(i + 1 for i in wanted)}) leave timepoint {token!r} "
+                f"no plane: it holds {plane_list(i + 1 for i in held)}.")
         acquired = metadata.get("z_step_acquired_um")
         if acquired is None and metadata.get("z_plane_indices_kept") is None:
             # An uncut record states one spacing, the source's own, and has nothing yet in the acquired key.
@@ -616,7 +616,7 @@ def depth_difference(depth1, depth2) -> str | None:
     agree or either does not state a depth (unknown is never a difference, and ``None`` is never printed)."""
     if depth1 is None or depth2 is None or depth1 == depth2:
         return None
-    return f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {depth2}."
+    return f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {planes_phrase(depth2)}."
 
 
 def z_record_differences(first, second, *, depths=None, step_at=None) -> list[str]:

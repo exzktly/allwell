@@ -163,7 +163,7 @@ def test_validate_states_the_z_record(tmp_path):
     found = _validated(tmp_path, record_tiles=TileSource((1.0, 2.0), (0.5, 0.5), (4, 4), 0.5, 11, "kept"),
                        z=_z("max", total=11))
     assert [(f.severity, f.message) for f in found] == [
-        ("info", "Z: 11 planes kept at import, 0.5 µm apart; measured on max projection of planes 1 to 11.")]
+        ("info", "Z: 11 Z-planes kept at import, 0.5 µm apart; measured on max projection of planes 1 to 11.")]
 
 
 def test_validate_names_the_planes_by_number_and_the_handling(tmp_path):
@@ -180,7 +180,7 @@ def test_validate_states_a_projection_at_import_and_page_zero_wells(tmp_path):
     found = _validated(tmp_path, record_tiles=TileSource((1.0, 2.0), (0.5, 0.5), (4, 4), None, 3, "max_projection"),
                        z=_z(None, page0=["A01"], total=3))
     assert [f.message for f in found] == [
-        "Z: 3 planes projected at import; measured on the first plane of each stack (earlier version)."]
+        "Z: 3 Z-planes projected at import; measured on the first plane of each stack (earlier version)."]
 
 
 def test_validate_states_the_depth_of_each_channel_when_they_differ(tmp_path):
@@ -191,7 +191,7 @@ def test_validate_states_the_depth_of_each_channel_when_they_differ(tmp_path):
     write_record(tmp_path, record)
     found = [f for f in vc.build_report(tmp_path).findings if f.code == "z_record"]
     assert [f.message for f in found] == [
-        "Z: 11 planes kept at import (GFP 11 planes, BF 1 plane), 0.5 µm apart; measured on max projection of planes 1 to 11."]
+        "Z: 11 Z-planes kept at import (GFP 11 Z-planes, BF 1 Z-plane), 0.5 µm apart; measured on max projection of planes 1 to 11."]
 
 
 def test_validate_names_the_page_zero_wells_of_a_mixed_plate(tmp_path):

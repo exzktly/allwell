@@ -228,7 +228,7 @@ def test_the_chip_words_every_handling_and_a_cut_dataset():
     located = "Located on phase, best-focus plane · showing "
     view = ZView.MEASURED
     assert nanowell_chip_text(view, {"handling": "mean", "planes_total": 11, "plane_indices": [2, 3, 4]}, "GFP") == (
-        located + "GFP as measured (mean of planes 3–5 of 11)")
+        located + "GFP as measured (mean of planes 3 to 5 of 11)")
     assert nanowell_chip_text(view, {"handling": "best_focus", "planes_total": 11}, "GFP") == (
         located + "GFP as measured (each tile's best-focus plane)")
     assert nanowell_chip_text(view, {"handling": "plane", "plane_index": 5, "planes_total": 11}, "GFP") == (

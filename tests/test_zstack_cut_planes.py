@@ -310,10 +310,10 @@ def test_the_tiles_note_of_a_cut_dataset_counts_against_the_planes_acquired():
     from review.domain.z_view import tiles_note
 
     kept = tuple(KEPT)
-    assert tiles_note(_cut_block(z_handling="max"), kept, 11) == "Tiles show the measured image (max of planes 3–9 of 11)."
-    assert tiles_note(_cut_block(z_handling="plane", z_plane_index=4), kept, 11) == \
+    assert tiles_note(_cut_block(z_handling="max"), kept, 11, wells=[]) == "Tiles show the measured image (max of planes 3 to 9 of 11)."
+    assert tiles_note(_cut_block(z_handling="plane", z_plane_index=4), kept, 11, wells=[]) == \
         "Tiles show the measured image (plane 5 of 11)."
-    assert tiles_note(_cut_block(z_handling="max")) == "Tiles show the measured image (max of planes 3–9 of 7)."   # no record: as before
+    assert tiles_note(_cut_block(z_handling="max"), wells=[]) == "Tiles show the measured image (max of planes 3 to 9 of 7)."   # no record: as before
 
 
 def test_the_gallery_reads_the_tiles_note_through_the_datasets_kept_planes(tmp_path):
@@ -359,3 +359,14 @@ def test_qc_triage_end_plane_rows_read_the_datasets_kept_planes(tmp_path):
     finally:
         fq.field_quality_block, fq.untrusted_wells = orig
     assert [r.detail for r in rows][0].startswith("Best focus on the last plane measured (8 of 11).")
+
+
+def test_the_gallery_counts_only_the_wells_with_results_in_the_plane_1_clause(tmp_path):
+    from types import SimpleNamespace
+
+    from review.features.image_browser.cell_browser.controller import _tiles_note_line
+
+    block = {**_cut_block(z_handling="max"), "page0_wells": ["A01", "H12"]}
+    ctx = SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(
+        data_dir=tmp_path, pipeline_info={"z": block}, well_paths={"A01": "x", "B01": "y"}), review_image=None))
+    assert _tiles_note_line(ctx).endswith("; 1 well on plane 1 (earlier version).")

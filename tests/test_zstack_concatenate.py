@@ -138,7 +138,7 @@ def test_concatenate_and_merge_plates_word_the_kept_against_projected_sentence_a
 
 
 # ── depth ────────────────────────────────────────────────────────────────────────────────────────────────────────
-DEPTH_SENTENCE = ("Dataset 1 has 11 Z-planes and dataset 2 has 9.",)
+DEPTH_SENTENCE = ("Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes.",)
 
 
 def test_a_depth_difference_is_warned_and_raw_pairs_join(tmp_path):
@@ -155,7 +155,7 @@ def test_a_raw_pair_without_records_reads_its_depth_from_the_images(tmp_path):
     _raw(tmp_path / "d1", depth=5)
     _raw(tmp_path / "d2", depth=3)
     plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d2", tmp_path / "dest", gap_hours=24.0)
-    assert plan.z_warnings == ("Dataset 1 has 5 Z-planes and dataset 2 has 3.",)
+    assert plan.z_warnings == ("Dataset 1 has 5 Z-planes and dataset 2 has 3 Z-planes.",)
     same = _raw(tmp_path / "e2", depth=5)
     again = cc.build_merge_plan(tmp_path / "d1", same, tmp_path / "dest2", gap_hours=24.0)
     assert again.z_warnings == ()
@@ -202,7 +202,7 @@ def test_a_flat_raw_plate_has_no_z_line_and_no_depth_warning_against_another_fla
     assert cc.gap_preview(tmp_path / "d1", tmp_path / "d2", "24h").z_lines == ("", "")
     _raw(tmp_path / "d3", depth=4)
     stack_plan = cc.build_merge_plan(tmp_path / "d1", tmp_path / "d3", tmp_path / "dest3", gap_hours=24.0)
-    assert stack_plan.z_warnings == ("Dataset 1 has 1 Z-plane and dataset 2 has 4.",)
+    assert stack_plan.z_warnings == ("Dataset 1 has 1 Z-plane and dataset 2 has 4 Z-planes.",)
 
 
 # ── the merged record and sidecar ────────────────────────────────────────────────────────────────────────────────
@@ -244,7 +244,7 @@ def test_an_identical_z_block_is_kept_whole(tmp_path):
 def test_the_notes_are_logged(tmp_path):
     _plan, log = _merged(tmp_path, _z(11, 0.5), _z(9, 1.0))
     assert "Note: Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2." in log
-    assert "Note: Dataset 1 has 11 Z-planes and dataset 2 has 9." in log
+    assert "Note: Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes." in log
 
 
 def test_the_notes_are_logged_in_place_too(tmp_path):
@@ -253,7 +253,7 @@ def test_the_notes_are_logged_in_place_too(tmp_path):
     plan = in_place.build_append_plan(tmp_path / "d1", tmp_path / "d2", gap_hours=24.0)
     log: list[str] = []
     in_place.append_in_place(plan, log.append, workers=1)
-    assert "Note: Dataset 1 has 11 Z-planes and dataset 2 has 9." in log
+    assert "Note: Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes." in log
 
 
 def test_the_page_shows_both_lines(qapp, tmp_path):
@@ -272,7 +272,7 @@ def test_the_page_shows_both_lines(qapp, tmp_path):
     assert page._z_lines.text() == ("Dataset 1: 11 Z-planes, 0.5 µm apart, measured on max projection\n"
                                     "Dataset 2: 9 Z-planes, 0.5 µm apart, measured on max projection")
     assert not page._z_lines.isHidden()
-    assert "Dataset 1 has 11 Z-planes and dataset 2 has 9." in page._gap_hint.text()
+    assert "Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes." in page._gap_hint.text()
     page.runRequested.emit()
     run_worker_to_completion(ctrl)
     ctrl.shutdown()

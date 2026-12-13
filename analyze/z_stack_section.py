@@ -22,17 +22,14 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import z_stack_controls as zc
 from pipeline.zstack import plane_index, plane_number
-from pipeline.zstack_record import PLANES_DIFFER, acquired_clause, planes_differ_note
-from util.z_words import planes_range
+from pipeline.zstack_record import HANDLING_WORDS, PLANES_DIFFER, acquired_clause, planes_differ_note
+from util.z_words import plane_list, planes_range
 
 TITLE = "Z stack"
 PHASE_NOTE = "The phase channel uses its own best-focus plane."
-_UNOFFERED = {"volume": "the whole volume", "planes": "each plane separately"}
+_UNOFFERED = {"volume": HANDLING_WORDS["volume"], "planes": "each plane separately"}
 #: The handlings whose phase channel is measured on its own best-focus plane (§8 Q9); *One plane* applies to it too.
 _PHASE_NOTED = ("max", "mean", "best_focus")
-
-#: How many plane numbers the readout lists before it says "…" and ends with the last.
-_READOUT_LIST_MAX = 8
 
 NO_Z_OPTIONS = {"z_handling": None, "z_plane_index": None, "z_range_index": None, "z_step_every": None}
 
@@ -52,9 +49,7 @@ def _range_text(first: int, last: int) -> str:
 
 def kept_note(kept: tuple[int, ...], acquired: int | None) -> str:
     """The note on a dataset a converter cut, naming the planes it kept (*kept* are plane numbers)."""
-    from pipeline.zstack import numbers_text
-
-    return (f"This dataset keeps planes {numbers_text([n - 1 for n in kept])}{acquired_clause(acquired)}. "
+    return (f"This dataset keeps {plane_list(kept)}{acquired_clause(acquired)}. "
             "Plane numbers here are the acquisition's.")
 
 
@@ -64,7 +59,7 @@ def planes_readout(depth: int, first: int, last: int, step: int, kept: tuple[int
 
     *kept* (the plane numbers a cut dataset's pages hold) makes it the dataset's own sentence, where the stride counts the
     kept planes: ``6 planes in this dataset (planes 1, 3, 5, 7, 9, 11 of 11 acquired); using 3: 1, 5, 9``."""
-    from pipeline.zstack import ZSpec, numbers_text
+    from pipeline.zstack import ZSpec
 
     if kept:
         spec = ZSpec(range_index=(plane_index(first), plane_index(last)), step_every=step,
@@ -72,12 +67,11 @@ def planes_readout(depth: int, first: int, last: int, step: int, kept: tuple[int
     else:
         spec = ZSpec(range_index=(plane_index(first), plane_index(last)), step_every=step)
     chosen = [plane_number(i) for i in spec.planes(depth)]
-    listed = (", ".join(str(n) for n in chosen) if len(chosen) <= _READOUT_LIST_MAX else
-              ", ".join(str(n) for n in chosen[:_READOUT_LIST_MAX - 2]) + f" … {chosen[-1]}")
+    listed = plane_list(chosen, words=False)
     if not kept:
         return f"{len(chosen)} of {depth} planes: {listed}"
     of = f" of {acquired} acquired" if acquired else ""
-    return (f"{depth} planes in this dataset (planes {numbers_text([n - 1 for n in kept])}{of}); "
+    return (f"{depth} planes in this dataset ({plane_list(kept)}{of}); "
             f"using {len(chosen)}: {listed}")
 
 

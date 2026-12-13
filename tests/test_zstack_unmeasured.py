@@ -289,7 +289,7 @@ def test_chip_label_and_readout_agree_on_a_cut_file(qtbot, tmp_path):
     assert world.chip.text() == "Raw · plane 3 of 11 · measured on max projection"
     assert cell_z_token(world.ctx, cell, view) == "Z:3/11"
     _show(world, ZView.MEASURED)
-    assert world.chip.text() == "As measured · max of planes 3–9 of 11"
+    assert world.chip.text() == "As measured · max of planes 3 to 9 of 11"
 
 
 def test_the_text_of_a_cut_file_uses_the_source_numbers():

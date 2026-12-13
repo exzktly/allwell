@@ -1349,7 +1349,7 @@ controls on every plot page, for example `Measured on: max projection (11 planes
 planes)` or `Measured on: plane 6 of 11`, the same handling Home's Pipeline info lists under *Measured on* (the plot's line counts the planes itself, so it does not repeat the range Pipeline info's row names). The note saved with a plot
 (Saved Plots, and Batch Export's records) carries the same line, so a plot you restore later still says what it was measured on when you
 saved it, and so does the `#` header of an exported per-cell CSV (`# Measured on: …`). A run over part of the stack names its planes, for example
-`planes 3, 4, 5 of 11`. Nothing is written on the figure itself, so an exported image is unchanged. A dataset without stacks shows no line.
+`planes 3 to 5 of 11` (consecutive planes read as a run, gaps as commas: `planes 3 to 5, 7, 9`, and a list of more than six runs and planes ends `… (11 planes)`). Nothing is written on the figure itself, so an exported image is unchanged. A dataset without stacks shows no line.
 
 These rules hold for a run on a remote computer too: when its results are fetched, your thresholds, drawn gates and the
 earlier setting are kept, and only automatic values measured on another setting are replaced by the host's estimates.
@@ -11438,7 +11438,7 @@ What it does to the data:
   The Z step is held to the same 1 % (dataset 1's last timepoint against dataset 2's first); depth is compared
   exactly, with no tolerance:
   datasets of different numbers of Z-planes are joined, and the page and the log say so (*Dataset 1 has 11 Z-planes and
-  dataset 2 has 9.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). Two more warnings are the ones Merge
+  dataset 2 has 9 Z-planes.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). Two more warnings are the ones Merge
   Plates gives (the first in the same words, the second said as a fact about the join): stacks kept in one dataset and max-projected at import in the other (*Dataset 1's
   stacks were kept and dataset 2's were max-projected at import, so dataset 2's wells will be measured on projections
   whatever Analyze is asked.*), and a Z step recorded for one dataset only (*The Z step (0.5 µm) is recorded at the join for
@@ -11990,7 +11990,7 @@ different plane ranges are not refused.
 
 The Z step is part of the calibration: two plates whose records state two different spacings between planes are refused, saying
 so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
-joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9.*): above the status panel it
+joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes.*): above the status panel it
 states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
 recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
 merged plate lists the wells of both, dataset 2's at their new positions. The merged plate's saved Z settings leave blank any of the planes' range, stride, depth or step that the two

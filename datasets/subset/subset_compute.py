@@ -59,7 +59,7 @@ from pipeline.sidecar import without_per_run_blocks
 from pipeline.zstack import plane_number, plane_words
 from pipeline.zstack_record import handling_phrase
 from util.schema import DEFAULT_SEP
-from util.z_words import ordinal, planes_range
+from util.z_words import ordinal, plane_list, planes_range
 
 IN_PROGRESS_MARKER = ".aw_subset_in_progress"
 
@@ -413,7 +413,7 @@ def describe_in_place_marker(marker: dict) -> str:
             parts.append(f"{word} {', '.join(map(str, value))}")
     planes = (marker.get("filter") or {}).get("plane_indices")
     if isinstance(planes, list) and all(type(i) is int for i in planes):
-        parts.append("Z-planes " + ", ".join(str(plane_number(i)) for i in sorted(planes)))
+        parts.append("Z-planes " + plane_list((plane_number(i) for i in planes), words=False))
     return "; ".join(parts) or "everything"
 
 
@@ -546,7 +546,7 @@ def missing_from_source(
         held = set(source_plane_indices)
         gone = sorted(set(plane_indices) - held)
         if gone:
-            numbers = ", ".join(str(plane_number(i)) for i in gone)
+            numbers = plane_list((plane_number(i) for i in gone), words=False)
             has = plane_words(held) if held else "no Z-planes listed"
             out.append(f"Z-planes {numbers} (the source has {has})")
     return out

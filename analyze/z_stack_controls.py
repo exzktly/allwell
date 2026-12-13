@@ -95,9 +95,9 @@ def z_words(store) -> str:
     kept = store.read("analyze.z_kept")
     if not kept:
         return f"1 to {_depth(store)}"
-    from pipeline.zstack import numbers_text
+    from util.z_words import plane_list
 
-    text = numbers_text([n - 1 for n in kept])
+    text = plane_list(kept, words=False)
     acquired = store.read("analyze.z_acquired")
     return f"{text} of {acquired}" if acquired else text
 

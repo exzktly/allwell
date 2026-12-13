@@ -4559,7 +4559,11 @@ nobody recorded.
   this run measured plane 1 of each and ignored the rest.*). *max projection at import (11 planes)* is a dataset
   whose stacks were collapsed when it was converted, so the run saw one plane per image.
 - **Z step**: the distance between planes, such as *0.5 µm*, as the run recorded it; a run that recorded none reads
-  *not recorded*.
+  *not recorded*, followed by the reason when the dataset's acquisition record gives one: *Not recorded (the source
+  states no Z step)* for a source that never stated a spacing, *Not recorded (the tiles do not all state the same Z
+  step)* when its tiles disagreed, *Not recorded (the merged plates do not state one Z step)* for plates merged with
+  different steps, or a pick of planes that are not evenly spaced. A dataset whose stacks were max-projected at import
+  states no reason, since one plane is stored and no spacing is owed, and reads plain *not recorded*.
 - **Nanowells located on**: *each tile's best-focus phase plane*, shown only for a nanowell run that located its
   wells that way. A folder located before the rule was recorded shows no such row.
 
@@ -10348,6 +10352,11 @@ not keep) is counted in the log.
 Turns a single packed OME-TIFF (one file holding every well, channel, Z-plane and
 timepoint of a plate scan) into an ordinary dataset folder of per-well images —
 the layout Analyze processes. Do this first, then open the result in Analyze.
+
+A multi-file OME-TIFF set (such as `tubhiswt_C0_TP0.ome.tif` to `tubhiswt_C1_TP42.ome.tif`, whose files
+point at each other) is converted by picking **one** of its files, with every file beside it: All-Well reads the whole set
+through that one file as a single packed image. Such an image's time axis is a frame sequence, so set **FOVs per well**
+and **Frame order** (step 3) or its timepoints become fields.
 
 1. **OME-TIFF source** — pick the `.ome.tif` file. All-Well reads its metadata
    immediately and suggests a **Destination folder** (`<name>_dataset` beside the

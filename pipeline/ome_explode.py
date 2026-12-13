@@ -40,7 +40,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
@@ -1279,6 +1279,38 @@ def _series_depth(series, axes: str) -> int:
     return int(series.shape[axes.index("Z")]) if "Z" in axes else 1
 
 
+@contextmanager
+def _files_open(pages):
+    """Hold open the files *pages* live in, for the reads made inside the block.
+
+    A multi-file OME set (a master whose ``TiffData``/``UUID`` elements name companion files) is read
+    by tifffile opening each companion to index it and closing it again, so a page of a companion read
+    afterwards reopens its file, and says so: ``UserWarning: reading array from closed file``, once per
+    page. The bytes were right either way; this keeps the handles open for the block, so each file is
+    opened once and no page is read from a closed one. Files already open (the master) are left alone.
+    Callers pass the pages of ONE member, never a whole series: a series can span a file per timepoint,
+    and holding them all would exhaust the process's open-file limit.
+    """
+    with ExitStack() as stack:
+        seen: set[int] = set()
+        for page in pages:
+            parent = getattr(page, "parent", None)
+            if parent is None or id(parent) in seen:
+                continue
+            seen.add(id(parent))
+            handle = parent.filehandle
+            if handle.closed:
+                handle.open()
+                stack.callback(handle.close)
+        yield
+
+
+def _member_pages(series, axes: str, t: int, c: int, planes=None) -> list:
+    """The pages :func:`_encode_member` reads for member ``(t, c)``: one per kept Z plane."""
+    indices = range(_series_depth(series, axes)) if planes is None else planes
+    return [_series_page(series, axes, {"T": t, "C": c, "Z": z}) for z in indices]
+
+
 def _read_page(series, axes: str, t: int, c: int, z: int) -> np.ndarray:
     """One page as one 2-D plane. A colour page whose planes are equal (grey saved as RGB) is that
     plane; one whose planes differ is refused (``ColourImageError``), never read as its first channel."""
@@ -1697,9 +1729,9 @@ def explode_ome_tiff(
                                 t_read = (_frame_index(pos, ti, n_positions, n_timepoints,
                                                        frame_order)
                                           if layout.single_image else ti)
-                                data = _encode_member(
-                                    series, axes, t_read, c, keep_planes,
-                                    _position_planes(series, axes, z_plane_stride, z_plane_indices))
+                                planes = _position_planes(series, axes, z_plane_stride, z_plane_indices)
+                                with _files_open(_member_pages(series, axes, t_read, c, planes)):
+                                    data = _encode_member(series, axes, t_read, c, keep_planes, planes)
                                 read_s += time.perf_counter() - r0
                                 w0 = time.perf_counter()
                                 member = (f"{exp_tok}_{layout.channel_names[c]}_"

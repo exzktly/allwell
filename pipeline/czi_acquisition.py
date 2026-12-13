@@ -19,7 +19,7 @@ from pipeline.czi_read import AcquisitionClock, CziReader
 from pipeline.timepoints import elapsed_hour_tokens
 from util.acquisition_record import (
     AcquisitionRecordError, RECORD_FILENAME, new_record, new_timepoint, parse_record_text,
-    publication_marker, record_plane_cut, write_record_file,
+    publication_marker, record_plane_cut, source_z_step, write_record_file,
 )
 from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
@@ -370,9 +370,9 @@ class RecordBuilder:
                 sizes = {size[0 if axis == "x" else 1] if size is not None else None
                          for size in sizes_by_timepoint[token]}
                 metadata["tile_size_px"][axis] = next(iter(sizes)) if len(sizes) == 1 else None
-            steps = {self.layouts[path].z_step_um for path in paths}
+            z_step, unstated = source_z_step([self.layouts[path].z_step_um for path in paths], "files")
             depths = {_stated_depth(self.layouts[path]) for path in paths}
-            metadata["z_step_um"] = next(iter(steps)) if len(steps) == 1 else None
+            metadata["z_step_um"] = z_step
             metadata["z_planes"] = next(iter(depths)) if len(depths) == 1 else None
             metadata["z_step_acquired_um"] = metadata["z_step_um"]
             # Gated on the deepest file, not on the agreed depth: files of different depth agree on none
@@ -382,7 +382,7 @@ class RecordBuilder:
                 metadata["z_import"] = self.z_import
                 # The plan was made against the deepest channel of the set, so it names planes a shallower file
                 # does not hold; what is recorded is the cut of the deepest, which is what ``z_planes`` counts.
-                record_plane_cut(metadata, self.z_kept, z_import=self.z_import)
+                record_plane_cut(metadata, self.z_kept, z_import=self.z_import, unstated=unstated)
             by_channel = [_depth_by_channel(self.layouts[path]) for path in paths]
             if by_channel[0] is not None and all(item == by_channel[0] for item in by_channel):
                 metadata["z_planes_by_channel"] = by_channel[0]

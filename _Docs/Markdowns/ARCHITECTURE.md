@@ -12656,8 +12656,15 @@ through `util.acquisition_record.record_plane_cut`: `z_plane_indices_kept` is
 `None` for every plane and the list otherwise; for a kept stack `z_step_um` is
 `effective_z_step(z_step_acquired_um, kept)`, the source's spacing times the
 common gap between kept planes, or `None` with a `z_step_reason` when the planes
-are unevenly spaced, one plane is kept, or the source states no step. A
-projection records the planes projected and leaves the step alone. `z_planes`
+are unevenly spaced, one plane is kept, or the source states no step. The rule runs
+for every kept stack, cut or not (a stack kept whole is `kept=None`), so a source
+that states no Z step records `z_step_reason` "the source states no Z step" beside
+`z_step_acquired_um` `null` whether or not planes were cut; the reason says why the
+step is null and never that planes were cut (`z_plane_indices_kept` says that). The
+stepless reason wins over the uneven-pick and one-plane reasons, since with no
+spacing there is none to be uneven. A projection records the planes projected and
+leaves the step and the reason alone, and a source of one plane (`z_import`
+`null`) records no reason. `z_planes`
 stays the acquired depth.
 
 The picker's behaviour lives in `datasets/core/timepoint_picker.TokenPicker`, a
@@ -29337,6 +29344,21 @@ download link of each.
   and timepoint (plane 3 at `f0` t014, plane 2 at `f1` t032, plane 0 at the other four frames), so a best focus that
   always picks plane 0, or picks once per well, fails it; the full form chooses planes 0, 2, 3 and 4 across 184 frames
   (the frames hold planes 0 to 4) and asserts more than one is chosen. Each run's `pipeline_info.json` `z` block and the plane recorded per field are asserted too.
+- **`tests/test_zstack_public_ome.py`** converts the `tubhiswt-4D` set (86 `.ome.tif` files) through Convert OME-TIFF
+  (`datasets.ome_import.apply.convert`), handing the converter the first file only: `tifffile` follows the files' own
+  `TiffData` references, so the set reads as one single-image file of 2 channels, 43 timepoints and 10 planes (`CTZYX`),
+  with no companion missing, and nothing is converted 86 times. The `T` axis of such a file is its frame sequence, so
+  the test sets one well, `FOVs per well` 1 and `Frame order` `time_in_pos` (at the page's defaults the 43 timepoints would
+  become 43 fields of one timepoint, and the page suggests nothing for this file). Timepoints t0, t1 and t2 are
+  converted twice, with the planes kept and with them projected (the 43-timepoint form is a `slow` case). Every kept
+  member is checked against the source file's own pages, in order, and every projected member against their maximum;
+  then the kept dataset is run with `--z_handling max` and the projected one with no Z flag through
+  `tests/_zstack_oracle.run_plate` (the oracle of tracker row T4, on a file another program wrote), and the decompressed
+  per-well CSV and every `_labels` and `_tophat` member must be equal, while the kept dataset run with no Z flag (page 0)
+  must measure something else. The OME names neither channel and states no `PhysicalSizeZ`, so the nuclear channel is
+  read from the names when there are any and otherwise chosen by a measurement the test pins (`c1`, the dark-background
+  fluorescence channel; `c0` reads as transmitted light), and the record's Z step is `None`; the record gives
+  `z_import` `kept` or `max_projection` and 10 planes.
 
 ## 11. How-to guides
 

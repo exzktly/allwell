@@ -47,9 +47,22 @@ is a behaviour test even when it builds a Qt form: it must run in CI and does
 not belong there. Each UI entry gives the reason it is a layout test.
 
 No file is in two rosters, and no guard (a test that reads the whole source
-tree) is in any: guards run on every push.
+tree) is in any: guards run on every push. ``tests/test_zstack_tests_are_placed.py``
+holds the Z-stack work's test files to the lane their imports put them in (the
+remote test hosts, the nanowell modules, the public-data helper) and asks that
+each of its guards has a case in ``tests/test_guards_bite.py``.
 """
 from __future__ import annotations
+
+import re
+
+#: A test that builds a real ``ReviewApp``: ``slow``, in no fast lane, and in no roster that lists it as a fast file.
+FULL_APP_FIXTURES = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app)\b")
+#: A guard: its text names the helpers that walk the whole source tree, so any change can break it and it runs on every push.
+WHOLE_TREE_GUARD = re.compile(r"\b(python_sources|parsed_sources|root_modules)\b")
+#: What a roster has no use for: a full-app file or a whole-tree guard.
+FULL_APP_OR_WHOLE_TREE = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app"
+                                 r"|python_sources|parsed_sources|root_modules)\b")
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
@@ -210,6 +223,8 @@ NANOWELL_E2E_FILES = {
 NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_zstack_nanowell_bar.py": "the Nanowells page's Z bar and its chip: shown with the raw tiles of a Z dataset only, a step reads each tile again at that plane, the view is the page's own and never saved, the hover values say they are the run's (tracker N9); builds nanowell data and the page",
     "test_zstack_nanowell_reads.py": "the Nanowells page's raw-tile readers go through the decode door at the plane each image is of: phase on the plane the wells were located on, fluorescence as measured, and the sentences that say so (tracker R11); builds nanowell data and the page",
+    "test_zstack_pipeline_info.py": "Home > Pipeline info's rows naming what a run did to Z, including the Nanowells geometry's image kind and plane (tracker row R12); imports pipeline.nanowell_tiles, so the Z-stack placement guard puts it here",
+    "test_zstack_readers_read_one_plane.py": "every reader of a possibly multi-page tif reads plane one, the nanowell tile readers included; imports pipeline.nanowell_tiles, pipeline.nanowell_task and the Nanowells page's crop readers (placed by the Z-stack placement guard)",
     "test_zstack_nanowell_reuse_rule.py": "a located result found on another kind of image is refused for reuse, naming both rules (tracker N1)",
     "test_nanowell_test_helpers_stay_cheap.py": "the synthetic-plate painter and tile renderer: exact, and cheap",
     "test_nanowell_observations_service.py": "the plot tools' nanowell observations, from the Nanowells service",

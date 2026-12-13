@@ -59,7 +59,7 @@ def _single_shot(monkeypatch, argv):
     stored, fresh = "/stg/runs/run-old/out", "/stg/runs/run-new/out"
     monkeypatch.setattr(run_journal, "stored_remote_address", lambda *a, **k: {"remote_output_dir": stored})
     monkeypatch.setattr(remote_finished_wells, "list_remote_outputs",
-                        lambda cache, d: remote_finished_wells.RemoteOutputs(frozenset({"A01"}), frozenset({"A01"})))
+                        lambda cache, d, **_k: remote_finished_wells.RemoteOutputs(frozenset({"A01"}), frozenset({"A01"})))
     log: list[str] = []
     chosen = remote_reuse.reattach_output_dir(types.SimpleNamespace(_cache=None), fresh, "/local/out", argv,
                                               argv_digest="d", source_key="s", host_alias="h", log=log.append)

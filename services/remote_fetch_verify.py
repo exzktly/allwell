@@ -89,7 +89,8 @@ def well_shortfall(run, well: str, *, replace: bool) -> list[str]:
     missing: list[str] = []
     if replace and not run.incremental and not any(artifact_changed(run, p) for p in csvs):
         missing.append(f"the CSV for {well} was not replaced (same size and timestamp as before the run)")
-    if run.output_filter is OutputFilter.FULL and not outputs_none(out_dir):
+    # The run's own argv says it writes none from the start; the sidecar's `z` block says so once the host has merged it.
+    if run.output_filter is OutputFilter.FULL and not (run.no_archive or outputs_none(out_dir)):
         out_zip = out_dir / f"{well}_out.zip"
         if not out_zip.exists() or out_zip.stat().st_size == 0:
             missing.append(f"missing {well}_out.zip locally")

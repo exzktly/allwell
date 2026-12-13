@@ -561,7 +561,7 @@ def _make_spawn_test_runner(
     )
     from services import remote_finished_wells
 
-    monkeypatch.setattr(remote_finished_wells, "list_remote_outputs", lambda cache, remote_dir: (
+    monkeypatch.setattr(remote_finished_wells, "list_remote_outputs", lambda cache, remote_dir, **_k: (
         None if listing_fails else remote_finished_wells.RemoteOutputs(
             frozenset(completed_remote_wells) | frozenset(unsealed_remote_wells),
             frozenset(completed_remote_wells))))

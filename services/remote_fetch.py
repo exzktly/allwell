@@ -87,10 +87,12 @@ from services.remote_run_state import (
 from services.remote_log_adapter import LogFnLogger as _LogFnLogger
 from services.remote_staging import input_well_containers
 from services.remote_fetch_place import (
-    Placer, discard_transit_dir, local_output_mb, merge_fetched_csv_dir, place_whole, set_aside_unreadable_zip)
+    Placer, discard_transit_dir, local_output_mb, merge_fetched_csv_dir, place_whole, pull_archive,
+    set_aside_unreadable_zip)
 from services.remote_fetch_verify import (  # noqa: F401 — the snapshot is re-exported: runner, resume and batch use it
     artifact_changed as _artifact_changed, partial_wells, snapshot_local_artifacts as _snapshot_local_artifacts,
     well_shortfall, wells_to_replace)
+from pipeline.zstack_volume import NO_ARCHIVE_FETCHED
 from services.remote_listing import list_completed_wells, list_remote_glob
 from services.remote_registration import localize_recorded_registration
 from services.remote_fetch_nanowells import (
@@ -822,7 +824,7 @@ class Fetcher:
             # from ``expected_wells`` means its completion marker was never
             # seen, which is a reason to look harder, not to skip.
             return None
-        if run.output_filter is OutputFilter.FULL:
+        if run.output_filter is OutputFilter.FULL and not run.no_archive:
             local_zip = run.local_output_dir / f"{well}_out.zip"
             if not (local_zip.exists() and _zip_is_complete(local_zip)):
                 return None
@@ -886,8 +888,8 @@ class Fetcher:
         # the denominator for this well's download dial; without it the
         # heartbeat can only say how many bytes have arrived, which cannot be
         # turned into a proportion.
-        expected_bytes = self._remote_file_size(
-            f"{self.run.remote_output_dir}/{well}_out.zip")
+        expected_bytes = (None if self.run.no_archive else
+                          self._remote_file_size(f"{self.run.remote_output_dir}/{well}_out.zip"))
 
         # A well's output arrives as TWO transfers — the zip, then its CSVs —
         # and the dial has to span both or it stops moving partway through a
@@ -904,52 +906,15 @@ class Fetcher:
         combined_bytes = (expected_bytes + csv_bytes
                           if expected_bytes and csv_bytes else expected_bytes)
 
-        # Output zip — exists iff the pipeline finished this well. Pull it
-        # even under CSV-only mode: we'll discard it after extracting the
-        # files we want.
+        # Output zip — exists iff the pipeline finished this well, and a run that writes none (a whole-volume run) has
+        # nothing to pull: its well is the CSV alone, and says so where the zip's line would be.
         t0 = time.monotonic()
-        self._set_activity(well, "downloading the output zip")
-        with self._transfer_heartbeat(well, tmp_zip, total_bytes=combined_bytes):
-            ok = self._rsync(
-                # ``--timeout`` is rsync's own I/O-idle timeout: if the link
-                # stalls (or rsync hangs after the data is across, waiting on a
-                # half-closed connection) rsync aborts in 2 min instead of the
-                # whole transfer blocking until the 5-min subprocess deadline —
-                # which used to leave the final fetch sitting there for minutes.
-                [resolve_rsync_binary(), *_rsync_ssh_transport(self.host),
-                 "-a", "--partial", "--timeout=120", zip_src, to_rsync_path(tmp_zip)]
-            )
-        # rsync can report a non-zero exit (timeout / connection reset on close)
-        # *after* the zip is fully across. Don't throw away a complete file and
-        # re-fetch it forever — if the .zip is intact on disk, proceed.
-        if not ok and not _zip_is_complete(tmp_zip):
-            self._log(
-                f"[remote] ↓ {well}: WARN could not pull {well}_out.zip from "
-                f"{self.run.remote_output_dir}; will retry at end of run.\n"
-            )
-            try:
-                tmp_zip.unlink()   # don't leave a partial in scratch (audit X9)
-            except OSError:
-                pass
-            self._journal_well(
-                well, "not-fetched",
-                reason=f"the output zip could not be pulled from "
-                       f"{self.run.remote_output_dir}")
+        if self.run.no_archive:
+            self._log(NO_ARCHIVE_FETCHED.format(well=well) + "\n")
+        elif not pull_archive(self, well, tmp_zip, combined_bytes, [
+                resolve_rsync_binary(), *_rsync_ssh_transport(self.host),
+                "-a", "--partial", "--timeout=120", zip_src, to_rsync_path(tmp_zip)]):
             return
-        if not ok:
-            self._log(
-                f"[remote] ↓ {well}: rsync returned an error but the .zip is "
-                f"complete on disk — proceeding.\n"
-            )
-
-        zip_elapsed = time.monotonic() - t0
-        zip_size = tmp_zip.stat().st_size if tmp_zip.exists() else 0
-        mb = zip_size / (1024 * 1024)
-        mbps = (mb * 8) / zip_elapsed if zip_elapsed > 0 else 0.0
-        self._log(
-            f"[remote] ↓ {well}: {mb:.1f} MB zip in "
-            f"{_fmt_secs(zip_elapsed)} ({mbps:.0f} Mbps)\n"
-        )
 
         # CSVs live at the top of the remote output_dir, not inside the
         # well zip — pull them separately. A failure here isn't fatal:
@@ -1157,6 +1122,9 @@ class Fetcher:
         """
         dest = self.run.local_output_dir
         dest.mkdir(parents=True, exist_ok=True)
+
+        if getattr(self.run, "no_archive", False):
+            return True          # the run writes no archive: nothing was pulled, so nothing is placed (the CSV came on its own)
 
         if self.output_filter is OutputFilter.CSV_ONLY:
             # Nothing to extract — the CSV was pulled separately. Drop
@@ -1728,7 +1696,7 @@ class FetchedOutputVerifier:
         # so the retry re-pull has to be able to fetch it too — otherwise a FULL
         # run whose out-zip failed to land loops verify→retry forever and remote
         # cleanup never happens (audit G2).
-        want_zip = run.output_filter is OutputFilter.FULL
+        want_zip = run.output_filter is OutputFilter.FULL and not run.no_archive
 
         def _pull(remote_src: str) -> bool:
             result = _rsync_with_retry(
@@ -1756,6 +1724,9 @@ class FetchedOutputVerifier:
             reports that half too). Not padding: the pair completes only when
             *both* halves are reported, and a well reaches this backstop having
             registered neither."""
+            if run.no_archive:                       # the zip's line, for a run that writes none (`NO_ARCHIVE_FETCHED`)
+                log(NO_ARCHIVE_FETCHED.format(well=well) + " (end-of-run retry)\n")
+                return
             mb = local_output_mb(run, well)          # also a FOLDER-mode or CSV-only well (remote_fetch_place)
             if mb is None:
                 return
@@ -2022,4 +1993,5 @@ class FetchedOutputVerifier:
         re-attaching to it is safe. One implementation, so "what counts as a
         completed well" cannot come to mean two things a few lines apart.
         """
-        return list_completed_wells(self._cache._ssh_script, remote_dir)
+        return list_completed_wells(self._cache._ssh_script, remote_dir,
+                                    no_archive=bool(getattr(self._run, "no_archive", False)))

@@ -79,6 +79,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a4333e3cb93209ea0` | Review N6 stage-1 half |
 | `agent-a43787c29da778422` | Review I16 (OME companions) |
 | `agent-a45df49a118e5f7b2` | Fix E5 round 2 |
+| `agent-a46d456f4d8eaaeed` | Implement P20 (unsealed remote well) |
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
 | `agent-a4a7f5f2d62980ff7` | Review H9f (Z words) |
@@ -96,6 +97,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a57fff28152fc2863` | Review R2 (Z view state) |
 | `agent-a5822953bb9a5a6b5` | Review N2 (tile cache on stacks) |
 | `agent-a593c11a44b75ca44` | Implement R14 |
+| `agent-a59e85503d4b43fc7` | Fix V4 round 2 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
 | `agent-a61b71402602bebec` | Review S2 (schema z field) |
 | `agent-a63db9f2bd4dd0629` | Review H1 (decode rule) |
@@ -182,6 +184,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ab89f1e00718aa2e2` | Review T6 (legacy datasets) |
 | `agent-aba04fff914fce7c7` | Implement H5 (cellpose warning) |
 | `agent-aba402a4e0bf4d3c6` | Implement I4 (OME keeps planes) |
+| `agent-abc1be797c5b45a11` | Review V7 (Spatial in 3-D) |
 | `agent-abc3057500454457e` | Implement H9c |
 | `agent-abc36c7a7cce42933` | Review H9c (first-image depth) |
 | `agent-abd329065473adff2` | Review H5 (cellpose warning) |

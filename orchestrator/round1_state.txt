@@ -207,3 +207,6 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [10:05] G3 done (238 passed). E5 merged 0bdb756fe; run bwul6xza3.
 [10:05] D2 stage-1 pass -> Sonnet ada7be3addfad56a1 (zstack/d2). D1 waits for a Sonnet slot. Sonnet: V4, V8, V7, D2 (cap). Opus: V12.
 [10:10] V4 built 5ef6497a2 (volume runs WRITE archives now; conflicts with V12) -> Opus review adbab4110a3c7a2c9; told V12 reviewer to assess reconciliation. D1 stage-1 -> Sonnet acf4c623d1769a375 (zstack/d1). Opus: V12, V4. Sonnet: V8, V7, D2, D1.
+[10:19] V7 built 785f862b0 (zstack/v7 on v3); Opus review queued (cap: V12r2, V4, D2 running). Departures to rule: pixel-size sentence for §10.15; mode statement in suptitle; summary CSV no unit col.
+[10:21] V12 r2 ACCEPT-SMALL but moot under V4: rework after V4 verdict (remove no_archive, keep well_of_csv unify, re-point harness). P20 added (pre-existing unsealed remote well) -> Sonnet a46d456f4d8eaaeed zstack/p20. V7 review Opus abc1be797c5b45a11. Opus: V4, D2, V7. Sonnet: V8, D1, P20.
+[10:25] V4 ACCEPT-SMALL -> v4_fix.md, Sonnet a59e85503d4b43fc7. Ruled: centroid_z_index acquisition axis; drop OUTPUTS_NONE. V10 deps +V5,V6,V9,V11. Opus: D2, V7 (1 free). Sonnet: V8, D1, P20, V4fix (cap).

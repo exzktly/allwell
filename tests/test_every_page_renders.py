@@ -5,10 +5,11 @@ puts the app on a real screen — a 1640×980 desktop, a phone held upright (432
 sideways (936×432), the iPhone Duo unfolded upright (939×1335) and sideways (1335×939), where the page's
 Controls are docked beside it, and folded (699×1017), and a 16:9 tablet held sideways in phone layout (1280×720) — loads a dataset that carries data for the pages it covers, visits every page
 (``tests/_page_tour.py``) and measures each for the defects a person finds by looking
-(``tests/_layout_checks.py``). Five datasets, seven screens: thirty-five app constructions, each in a
+(``tests/_layout_checks.py``). Six datasets, seven screens: forty-two app constructions, each in a
 process of its own (a full app's widgets are never reclaimed in-process, and nine in one process
-slowed from seconds per page to minutes per page), a few at a time: about 7,500 s of work in all (141 tests),
-which is forty-two minutes three at a time and about sixty-two with two workers, so it is a slow-lane file run on its own::
+slowed from seconds per page to minutes per page), ``PARALLEL_CASES`` at a time (169 tests). The first five datasets
+are about 7,500 s of work, forty-two minutes three at a time and about sixty-two two at a time; ``cho`` adds about
+thirty-six minutes three at a time, so it is a slow-lane file run on its own::
 
     scripts/test.sh tests/test_every_page_renders.py -m ""
 
@@ -42,7 +43,7 @@ import pytest
 
 from tests._layout_checks import Finding
 from tests._page_tour import OVER, PLANE_STOP, SHEET_PAGES_SCREEN, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND
-from tests._page_datasets import DATASETS
+from tests._page_datasets import DATASETS, public_data_missing
 from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
 
@@ -93,6 +94,7 @@ _NO_NANOWELLS_IN_STACKS = (
     "a nanowell record means a second plate of rendered tiles per case, which is not cheap, and the bar's own behaviour is "
     "held by tests/test_zstack_nanowell_bar.py")
 _NO_SMFISH = "the dataset carries no smFISH spot counts ('No smFISH data was generated during the processing pipeline.')"
+_NO_SMFISH_CHO = _NO_SMFISH + "; the CHO run names one channel (nuc) and no smFISH channel"
 _NO_IMAGES = "the dataset folder holds no images, so there is nothing for the Image Browser to generate from"
 _NO_TRACKED_IMAGES = ("the tracked dataset writes only the frames the Tracking viewer reads, and the Image Browser finds nothing "
                       "there to generate its table or cells from, so it shows its empty state (measured, not traced)")
@@ -115,6 +117,8 @@ EMPTY: dict[tuple[str, str], dict[str, str]] = {
                     **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("stacks", {**{f"Nanowells/{name}": _NO_NANOWELLS_IN_STACKS for name in _NANOWELL_PAGES},
                     **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
+        ("cho", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH_CHO,
+                 **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("tracked", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
                      "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES}),
     )
@@ -167,12 +171,35 @@ def _boot_log_tail(root: Path, kind: str, screen: str) -> str:
         return f"\n--- no boot log could be read: {exc} ---"
 
 
+def _selected_cases(request) -> list[tuple[str, str]]:
+    """The cases the session is going to read: every one when a test reads them all (``all_cases`` itself), otherwise the
+    ones its ``rendered`` parameters name, so that ``-k cho`` renders the seven ``cho`` cases and not the other thirty-five."""
+    wanted: set[tuple[str, str]] = set()
+    for item in request.session.items:
+        if "rendered" in item.fixturenames and hasattr(item, "callspec"):
+            wanted.add(item.callspec.params["rendered"])
+        elif "all_cases" in item.fixturenames:
+            return list(CASES)
+    return [case for case in CASES if case in wanted]
+
+
+def _run_or_skip(case: tuple[str, str], root: Path, missing: tuple[str, str] | None) -> list[dict] | tuple[str, str]:
+    """The case's pages, or *missing*, ``("skip" | "fail", reason)`` for a case that cannot run here (a public archive that is
+    not cached, or one a required run could not fetch): the case stays in ``CASES`` on every machine and is skipped or
+    failed where it is reported, never dropped from the list."""
+    return missing if missing is not None else _run_case(*case, root)
+
+
 @pytest.fixture(scope="module")
-def all_cases(tmp_path_factory) -> dict:
-    """Every case, three processes at a time. ``(dataset, screen) -> pages``."""
+def all_cases(request, tmp_path_factory) -> dict:
+    """Every case, three processes at a time. ``(dataset, screen) -> pages``, or ``("skip" | "fail", reason)``."""
     root = tmp_path_factory.mktemp("page_render")
+    cases = _selected_cases(request)
+    # Asked here, once per dataset and before the pool, so the archive is fetched once rather than by every case at once
+    # (``tests._public_data.fetch_module`` is itself safe to call from several threads).
+    missing = {kind: public_data_missing(kind) for kind in dict.fromkeys(kind for kind, _screen in cases)}
     with ThreadPoolExecutor(max_workers=PARALLEL_CASES) as pool:
-        futures = {case: pool.submit(_run_case, *case, root) for case in CASES}
+        futures = {case: pool.submit(_run_or_skip, case, root, missing[case[0]]) for case in cases}
         return {case: future.result() for case, future in futures.items()}
 
 
@@ -180,6 +207,9 @@ def all_cases(tmp_path_factory) -> dict:
 def rendered(request, all_cases):
     """``((dataset, screen), {page: (findings, showing_empty_state)})`` for one case."""
     pages = all_cases[request.param]
+    if isinstance(pages, tuple):
+        how, reason = pages
+        (pytest.fail if how == "fail" else pytest.skip)(reason)
     return request.param, {p["page"]: ([Finding(*f) for f in p["findings"]], p["empty"]) for p in pages}
 
 
@@ -228,7 +258,8 @@ def test_the_known_findings_are_all_still_found(rendered):
 
 
 def test_the_design_pending_findings_still_fire(all_cases):
-    found = {_design_key(p["page"], f[0]) for pages in all_cases.values() for p in pages for f in p["findings"]}
+    found = {_design_key(p["page"], f[0]) for pages in all_cases.values() if not isinstance(pages, tuple)
+             for p in pages for f in p["findings"]}
     stale = sorted(key for key in DESIGN_PENDING if key not in found)
     assert not stale, f"these DESIGN_PENDING entries no longer fire on any page — delete them: {stale}"
 

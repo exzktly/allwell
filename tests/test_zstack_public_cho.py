@@ -58,10 +58,12 @@ def _name(field: str, t: int, suffix: str = "") -> str:
 class _Plate:
     """The CHO frames of the given timepoints of both sequences, and the runs made on them (cached)."""
 
-    def __init__(self, times: tuple[int, ...], fields: tuple[str, ...] = FIELDS) -> None:
+    def __init__(self, times: tuple[int, ...], root: Path | None = None, fields: tuple[str, ...] = FIELDS) -> None:
         self.times = times
         self.fields = fields
-        self.root = scratch_dir(f"cho-{len(times)}")
+        # ``root`` is where a caller that owns its own folder (the every-page tour's dataset builder) wants the plate.
+        self.root = scratch_dir(f"cho-{len(times)}") if root is None else root
+        self.root.mkdir(parents=True, exist_ok=True)
         members = [f"Fluo-N3DH-CHO/{SEQUENCE[f]}/t{t:03d}.tif" for f in fields for t in times]
         paths = extract(require("cho"), members, self.root / "source")
         self.source_files: dict[tuple[str, int], Path] = {}
@@ -306,6 +308,23 @@ def test_each_run_records_what_it_did(short, form, handling):
     header = rows[0]
     seen = {(r[header.index("fov")], r[header.index("timepoint")]) for r in rows[1:]}
     assert seen == {(f, f"t{t:03d}") for f in FIELDS for t in SHORT}
+
+
+def test_the_page_dataset_builder_writes_an_analysed_stack_dataset(tmp_path):
+    """The dataset the every-page tour's ``cho`` case loads (tracker row E5), checked here in the public-data lane so a broken
+    builder is caught in seconds and not after a 50-minute tour."""
+    from tests._page_datasets import CHO_PLANES, build
+
+    out, wells = build("cho", tmp_path)
+    assert out == tmp_path / "cho" / "out" and wells == {"A01"}
+    assert sorted(p.name for p in (out.parent / "in").iterdir()) == ["A01.zip"]
+    z = _info(out)["z"]
+    assert (z["handling"], z["planes_total"]) == ("max", DEPTH) and DEPTH == CHO_PLANES
+    rows = [line.split(",") for line in _csv_text(out).splitlines()]
+    header = rows[0]
+    assert {(r[header.index("fov")], r[header.index("timepoint")]) for r in rows[1:]} == {
+        (f, f"t{t:03d}") for f in FIELDS for t in SHORT}
+    assert (out / "A01_out.zip").is_file() and _labels(out)
 
 
 # -- the full sequence (92 timepoints), by hand: scripts/test.sh tests/test_zstack_public_cho.py -m "" ---------------------

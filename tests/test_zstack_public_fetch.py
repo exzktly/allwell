@@ -201,3 +201,56 @@ def test_check_downloads_nothing(served, monkeypatch, capsys):
     assert "not cached" in capsys.readouterr().out
     assert not cache.exists() or list(cache.iterdir()) == []
     assert fetcher.check("fake") == (cache / "fake.zip", "not cached")
+
+
+# ── the loader and the classification the every-page tour relies on ──────────────────────────────────────────────────
+
+def _fake_script(tmp_path, body: str):
+    script = tmp_path / "fake_fetch.py"
+    script.write_text(body)
+    return script
+
+
+def test_a_second_thread_never_gets_a_half_built_fetch_module(tmp_path, monkeypatch):
+    import threading
+
+    from tests import _public_data
+
+    monkeypatch.setitem(sys.modules, "fetch_public_data", None)   # undo removes the fake; delitem would leave it
+    monkeypatch.setattr(_public_data, "_SCRIPT", _fake_script(tmp_path, "import time\ntime.sleep(0.5)\nFINISHED = True\n"))
+    seen: list[bool] = []
+
+    def ask():
+        seen.append(hasattr(_public_data.fetch_module(), "FINISHED"))
+
+    threads = [threading.Thread(target=ask) for _ in range(2)]
+    threads[0].start()
+    while sys.modules.get("fetch_public_data") is None and threads[0].is_alive():
+        pass   # the first thread has registered the module and is inside its slow exec
+    threads[1].start()
+    for thread in threads:
+        thread.join()
+    assert seen == [True, True], "a thread was handed the module before its exec finished"
+
+
+def test_a_fetch_module_that_failed_to_load_is_not_left_registered(tmp_path, monkeypatch):
+    from tests import _public_data
+
+    monkeypatch.setitem(sys.modules, "fetch_public_data", None)   # undo removes the fake; delitem would leave it
+    monkeypatch.setattr(_public_data, "_SCRIPT", _fake_script(tmp_path, "raise RuntimeError('broken script')\n"))
+    with pytest.raises(RuntimeError, match="broken script"):
+        _public_data.fetch_module()
+    assert sys.modules.get("fetch_public_data") is None
+
+
+@pytest.mark.parametrize("raised, expected", [
+    (lambda: pytest.skip("no network"), ("skip", "no network")),
+    (lambda: pytest.fail("required and refused", pytrace=False), ("fail", "required and refused")),
+    (lambda: (_ for _ in ()).throw(fetch_module().PublicDataCorrupt("bad hash")), ("fail", "bad hash")),
+])
+def test_a_missing_public_archive_is_classified_not_raised(raised, expected, monkeypatch):
+    from tests import _page_datasets
+
+    monkeypatch.setattr("tests._public_data.require", lambda name: raised())
+    assert _page_datasets.public_data_missing("cho") == expected
+    assert _page_datasets.public_data_missing("mini") is None

@@ -14,6 +14,7 @@ import importlib.util
 import os
 import sys
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 
@@ -23,15 +24,27 @@ REQUIRED_VAR = "ALLWELL_PUBLIC_DATA_REQUIRED"
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "fetch_public_data.py"
 
 
+_LOAD_LOCK = threading.Lock()
+
+
 def fetch_module():
-    """The one loaded ``scripts/fetch_public_data.py`` (registered, so its dataclass resolves its own module)."""
-    module = sys.modules.get("fetch_public_data")
-    if module is None:
-        spec = importlib.util.spec_from_file_location("fetch_public_data", _SCRIPT)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules["fetch_public_data"] = module
-        spec.loader.exec_module(module)
-    return module
+    """The one loaded ``scripts/fetch_public_data.py`` (registered, so its dataclass resolves its own module).
+
+    Loaded under a lock, so a second thread waits for the first to finish rather than receiving the half-built module
+    that ``sys.modules`` holds while ``exec_module`` runs; a load that raises is unregistered, so the next call
+    tries again instead of returning a module that never finished."""
+    with _LOAD_LOCK:
+        module = sys.modules.get("fetch_public_data")
+        if module is None:
+            spec = importlib.util.spec_from_file_location("fetch_public_data", _SCRIPT)
+            module = importlib.util.module_from_spec(spec)
+            sys.modules["fetch_public_data"] = module
+            try:
+                spec.loader.exec_module(module)
+            except BaseException:
+                sys.modules.pop("fetch_public_data", None)
+                raise
+        return module
 
 
 def require(name: str) -> Path:

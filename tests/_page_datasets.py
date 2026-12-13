@@ -6,7 +6,7 @@ datasets that carry data for the pages they cover, select the wells, and configu
 pages whose content depends on a choice the user makes (comparison groups, feature
 columns, a generated gallery). :func:`prepare` does that when the tour reaches a page.
 
-Five datasets, because no single one carries everything:
+Six datasets, because no single one carries everything:
 
 * ``mini`` — four wells, three timepoints, two fluorescent channels, per-cell shape features (so
   Spatial and Multivariate have columns) and an smFISH spot-count column, no images;
@@ -16,7 +16,10 @@ Five datasets, because no single one carries everything:
   Tracking page's five views and its track viewer;
 * ``stacks`` — the ``images`` plate with every ``in/`` member an eleven-plane Z stack and the run recorded as max
   projection (:func:`image_plate` with ``planes=``), so the Z bar, the chip and the look-only states are on the pages
-  that host them; the tour presses ``.`` on each (``tests/_page_tour.py``).
+  that host them; the tour presses ``.`` on each (``tests/_page_tour.py``);
+* ``cho`` — the public Fluo-N3DH-CHO stacks (one well, two fields, three timepoints, five planes, run at max projection
+  through the real pipeline), the one case with a real stack and a real time lapse. It needs the cached public archive
+  (:func:`cho_plate`); a machine without it skips the case with the reason :func:`public_data_missing` gives.
 """
 
 from __future__ import annotations
@@ -24,17 +27,25 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import zipfile
 from pathlib import Path
 
 from tests._track_build import in_this_build
 
 #: ``tracked`` exists for the Tracking page alone, so a build without the feature does not render it.
-DATASETS = ("mini", "nanowell", "images", "stacks") + (("tracked",) if in_this_build() else ())
+DATASETS = ("mini", "nanowell", "images", "stacks", "cho") + (("tracked",) if in_this_build() else ())
 
 #: The depth of the ``stacks`` dataset's members, and the readout its tour stops press ``.`` to reach (plane 2 of 11).
 STACK_PLANES = 11
 STACK_READOUT = f"2 / {STACK_PLANES}"
+
+#: The same for ``cho``: the CHO frames hold five planes (``tests/test_zstack_public_cho.py::DEPTH``).
+CHO_PLANES = 5
+CHO_READOUT = f"2 / {CHO_PLANES}"
+
+#: The datasets whose members are Z stacks, with the readout the tour's pressed stop reads on each.
+STACK_READOUTS = {"stacks": STACK_READOUT, "cho": CHO_READOUT}
 
 
 def build(kind: str, root: Path) -> tuple[Path, set[str]]:
@@ -54,12 +65,56 @@ def build(kind: str, root: Path) -> tuple[Path, set[str]]:
         return image_plate(root / "images") / "out", {"A01", "A02"}
     if kind == "stacks":
         return image_plate(root / "stacks", planes=STACK_PLANES, handling="max") / "out", {"A01", "A02"}
+    if kind == "cho":
+        return cho_plate(root / "cho"), {"A01"}
     if kind == "tracked":
         from tests.fixtures.tracked_dataset import build_tracked_dataset
 
         wells = ("A01", "A02")
         return build_tracked_dataset(root / "tracked", wells=wells, copies={}, with_images=True).out_dir, set(wells)
     raise ValueError(kind)
+
+
+def cho_plate(root: Path) -> Path:
+    """The public CHO stacks as an analysed dataset: the short form of ``tests/test_zstack_public_cho.py`` (well A01, fields
+    f0 and f1, timepoints t000, t014 and t032, five planes each) built through Zip Loose Folder and run through the real
+    ``process_microscopy.py`` at max projection with the classical segmenter, the arguments that file's runs use. Returns
+    the output folder Review loads, laid out as ``image_plate`` does (``<root>/in`` beside ``<root>/out``), because Review
+    finds a field's raw stack at ``<out>/../in``: without it the Z bar has nothing to step through. Skips (or fails under
+    ``ALLWELL_PUBLIC_DATA_REQUIRED=1``) when the archive is absent."""
+    import shutil
+
+    from tests.test_zstack_public_cho import SHORT, _Plate
+
+    plate = _Plate(SHORT, root / "work")
+    done = plate.run(plate.form("multipage"), "--z_handling", "max")
+    (root / "in").symlink_to(plate.form("multipage"), target_is_directory=True)
+    return Path(shutil.move(str(done), str(root / "out")))
+
+
+def public_data_missing(kind: str) -> tuple[str, str] | None:
+    """Why *kind* cannot be built on this machine, as ``("skip" | "fail", reason)``, or ``None`` when it can.
+
+    ``require`` skips a network that refuses, fails it under ``ALLWELL_PUBLIC_DATA_REQUIRED=1`` and fails a corrupt
+    archive (``pytest.fail``, or ``PublicDataCorrupt`` if the fetcher's own exception gets out): all three are caught
+    here and carried to the case that needs them, so the other datasets' cases are not taken down with it.
+
+    Asked by the every-page test before it starts a case, so that a case needing a public archive that is not cached is
+    skipped with the reason where it is reported, rather than missing from the case list or dying in its subprocess.
+    ``ALLWELL_PUBLIC_DATA_REQUIRED=1`` makes the missing archive a failure instead, as everywhere else."""
+    if kind != "cho":
+        return None
+    import pytest
+
+    from tests._public_data import fetch_module, require
+
+    try:
+        require("cho")
+    except pytest.skip.Exception as skipped:
+        return "skip", str(skipped)
+    except (pytest.fail.Exception, fetch_module().PublicDataCorrupt) as failed:
+        return "fail", str(failed)
+    return None
 
 
 def _give_cells_hours(out: Path) -> None:
@@ -190,6 +245,17 @@ def press(win, text: str) -> bool:
     return False
 
 
+def assert_image_table_drew(kind: str, cells, status: str) -> None:
+    """Fail, naming *kind*, when the Image Table's grid is not a grid of real images: a cell with no well or no
+    channel is the "(no image)" placeholder the tour would then photograph as if it were the page, and the status
+    line must read ``generated N of N`` (every cell drawn, none short)."""
+    flat = [cell for row in cells for cell in row]
+    blank = [cell for cell in flat if not cell.get("well") or not cell.get("chan")]
+    assert flat and not blank, f"{kind}: the Image Table grid has {len(blank)} of {len(flat)} cells with no well or channel"
+    match = re.search(r"generated (\d+) of (\d+)", status)
+    assert match and match[1] == match[2] == str(len(flat)), f"{kind}: the Image Table status reads {status!r}, not 'generated {len(flat)} of {len(flat)}'"
+
+
 def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
     """Give *page* the choices that make it draw data, if it needs any. *page* is ``"Section/Sub-page"`` or
     ``"Section"`` as the tour names it; *wells* are the dataset's wells."""
@@ -261,17 +327,21 @@ def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
                                                or not wells <= set(state.data)):
             pump(qapp, 10, 100)
         tracking.set_focus(ctx, "A01", 6)
-    elif kind in ("images", "stacks") and page == "Image Browser/Image Table":
+    elif kind in ("images", "stacks", "cho") and page == "Image Browser/Image Table":
         from review.features.image_browser.image_table import controller as table
 
         table.image_table_repopulate_dropdowns(ctx)
-        win._review._app_state.image_table.active_channels = {"DAPI", "GFP"}
+        # The table's channel tokens are the upper-case ones the dataset's files carry (NUC, NUC+SEG), and a
+        # lower-case token matches none of them: the grid then holds six cells with no well and no channel.
+        win._review._app_state.image_table.active_channels = {"NUC", "NUC+SEG"} if kind == "cho" else {"DAPI", "GFP"}
         table.image_table_apply_dims_preset(ctx, ["well"], ["channel"])
         table.image_table_generate(ctx)
-    elif kind in ("images", "stacks") and page == "Image Browser/Cell Browser":
+        pump(qapp, 10, 100)
+        assert_image_table_drew(kind, ctx.runtime.image_table.cells, win._status_lbl_app.text())
+    elif kind in ("images", "stacks", "cho") and page == "Image Browser/Cell Browser":
         from review.features.image_browser.cell_browser import controller as cell_browser
 
         cell_browser.apply_filters(ctx, live_sync=True)
-    elif kind in ("images", "stacks") and page == "Image Browser/Playground":
+    elif kind in ("images", "stacks", "cho") and page == "Image Browser/Playground":
         press(win, "Use dataset")
     pump(qapp, 30, 600)

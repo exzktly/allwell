@@ -28411,9 +28411,9 @@ you're in before you type the command.
   1.9 s took 69–88 s. The app's own event loop (`QApplication.exec`) releases the GIL
   and has no such cost. `tests/test_screens_wait_frees_workers.py` fails if the wait
   holds the GIL again.
-  The file runs five datasets (`tests/_page_datasets.py`: `mini`, `nanowell`,
-  `images`, `stacks`, and `tracked`, which fills the Tracking page) on those seven screens,
-  thirty-five cases, each in a **subprocess of its own**
+  The file runs six datasets (`tests/_page_datasets.py`: `mini`, `nanowell`,
+  `images`, `stacks`, `cho`, and `tracked`, which fills the Tracking page) on those seven screens,
+  forty-two cases, each in a **subprocess of its own**
   (`python -m tests._page_render_case <dataset> <screen> <out.json>`, three at a
   time), because a process that builds nine full apps slows to minutes a page.
   Each case first gives the application the bundled fonts every launch uses
@@ -28466,6 +28466,15 @@ you're in before you type the command.
   453 px of the 432 the screen has, in the page's own stack, with the status line wrapping); the Cell Browser's Z note
   (R21) and Segmentation sideways (R20) are fixed and hold no entry.
   `tests/test_zstack_page_dataset.py` reads the dataset's files back with tifffile; it imports no Qt.
+  `cho` is the public Fluo-N3DH-CHO stacks (`_page_datasets.cho_plate`: well A01, fields f0 and f1, three
+  timepoints, five planes, built through Zip Loose Folder and run through the real `process_microscopy.py` at
+  `--z_handling max` by `tests/test_zstack_public_cho.py::_Plate`, so the tour and the public-data lane build it one
+  way); the pressed stops read `2 / 5` (`STACK_READOUTS`), and smFISH has none because the run measured no spots. The
+  case is in `CASES` on every machine: where the cached archive is absent `public_data_missing("cho")` makes the case
+  skip with `tests._public_data.require`'s reason (a failure under `ALLWELL_PUBLIC_DATA_REQUIRED=1`), never a shorter
+  case list. The `all_cases` fixture runs only the cases the selected tests read (`-k cho` renders the seven `cho`
+  cases), and every case at once when a test reads them all. `test_the_page_dataset_builder_writes_an_analysed_stack_dataset`
+  holds the builder in the public-data lane.
   `tests/_layout_checks.py` then measures each: text clipped
   by its widget (a word-wrapped label whose widest word is wider than the label too, since a label breaks at spaces, after a
   hyphen or a slash, and at a zero-width space, and nowhere else), scroll content wider than its viewport with no bar, a control cut

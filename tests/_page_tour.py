@@ -14,7 +14,7 @@ from collections.abc import Iterator
 
 from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit, QWidget
 
-from tests._page_datasets import STACK_READOUT, prepare
+from tests._page_datasets import STACK_READOUT, STACK_READOUTS, prepare
 from tests._screens import pump
 
 
@@ -127,16 +127,19 @@ def _plane_two(win, qapp, kind: str, name: str, phone: bool) -> Iterator[str]:
     so the pages after it are measured as opened.
 
     Sends the key to the page; setting the view on the bar or the state would leave the key binding untested."""
-    if kind != "stacks":
+    if kind not in STACK_READOUTS:
         return
     key = _z_bar_keys().get(name)
     if key is None:
+        return
+    if kind == "cho" and name == "smFISH":
+        # The CHO run measured no spots, so the smFISH page shows its empty state and has no Z bar to step.
         return
     shell = win._phone
     ctx = win._review._ctx
     bar = ctx.widgets.get_or_none(key)
     assert bar is not None and bar.isVisible(), f"{name}: the Z bar is not on the page, so there is no plane to step to"
-    press_period(win, qapp, name, bar)
+    press_period(win, qapp, name, bar, STACK_READOUTS[kind])
     stop = name + PLANE_STOP
     pump(qapp, 20, 450)
     yield stop

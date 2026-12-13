@@ -42,7 +42,7 @@ import pytest
 
 from tests._layout_checks import Finding
 from tests._page_tour import OVER, PLANE_STOP, SHEET_PAGES_SCREEN, SHEET_SUFFIX, SHEETS_WITH_NOTHING_BEHIND
-from tests._page_datasets import DATASETS
+from tests._page_datasets import DATASETS, public_data_missing
 from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
 
@@ -93,6 +93,7 @@ _NO_NANOWELLS_IN_STACKS = (
     "a nanowell record means a second plate of rendered tiles per case, which is not cheap, and the bar's own behaviour is "
     "held by tests/test_zstack_nanowell_bar.py")
 _NO_SMFISH = "the dataset carries no smFISH spot counts ('No smFISH data was generated during the processing pipeline.')"
+_NO_SMFISH_CHO = _NO_SMFISH + "; the CHO run names one channel (nuc) and no smFISH channel"
 _NO_IMAGES = "the dataset folder holds no images, so there is nothing for the Image Browser to generate from"
 _NO_TRACKED_IMAGES = ("the tracked dataset writes only the frames the Tracking viewer reads, and the Image Browser finds nothing "
                       "there to generate its table or cells from, so it shows its empty state (measured, not traced)")
@@ -115,6 +116,8 @@ EMPTY: dict[tuple[str, str], dict[str, str]] = {
                     **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("stacks", {**{f"Nanowells/{name}": _NO_NANOWELLS_IN_STACKS for name in _NANOWELL_PAGES},
                     **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
+        ("cho", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH_CHO,
+                 **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("tracked", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
                      "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES}),
     )
@@ -167,12 +170,34 @@ def _boot_log_tail(root: Path, kind: str, screen: str) -> str:
         return f"\n--- no boot log could be read: {exc} ---"
 
 
+def _selected_cases(request) -> list[tuple[str, str]]:
+    """The cases the session is going to read: every one when a test reads them all (``all_cases`` itself), otherwise the
+    ones its ``rendered`` parameters name, so that ``-k cho`` renders the seven ``cho`` cases and not the other thirty-five."""
+    wanted: set[tuple[str, str]] = set()
+    for item in request.session.items:
+        if "rendered" in item.fixturenames and hasattr(item, "callspec"):
+            wanted.add(item.callspec.params["rendered"])
+        elif "all_cases" in item.fixturenames:
+            return list(CASES)
+    return [case for case in CASES if case in wanted]
+
+
+def _run_or_skip(case: tuple[str, str], root: Path, missing: str | None) -> list[dict] | str:
+    """The case's pages, or *missing*, the reason it cannot run here (a public archive that is not cached): the case stays
+    in ``CASES`` on every machine and is skipped where it is reported, never dropped from the list."""
+    return missing if missing is not None else _run_case(*case, root)
+
+
 @pytest.fixture(scope="module")
-def all_cases(tmp_path_factory) -> dict:
-    """Every case, three processes at a time. ``(dataset, screen) -> pages``."""
+def all_cases(request, tmp_path_factory) -> dict:
+    """Every case, three processes at a time. ``(dataset, screen) -> pages``, or the reason it was skipped."""
     root = tmp_path_factory.mktemp("page_render")
+    cases = _selected_cases(request)
+    # Asked here, one dataset at a time on this thread: ``tests._public_data.fetch_module`` registers its module before it has
+    # run, so three threads asking at once see a half-built one.
+    missing = {kind: public_data_missing(kind) for kind in dict.fromkeys(kind for kind, _screen in cases)}
     with ThreadPoolExecutor(max_workers=PARALLEL_CASES) as pool:
-        futures = {case: pool.submit(_run_case, *case, root) for case in CASES}
+        futures = {case: pool.submit(_run_or_skip, case, root, missing[case[0]]) for case in cases}
         return {case: future.result() for case, future in futures.items()}
 
 
@@ -180,6 +205,8 @@ def all_cases(tmp_path_factory) -> dict:
 def rendered(request, all_cases):
     """``((dataset, screen), {page: (findings, showing_empty_state)})`` for one case."""
     pages = all_cases[request.param]
+    if isinstance(pages, str):
+        pytest.skip(pages)
     return request.param, {p["page"]: ([Finding(*f) for f in p["findings"]], p["empty"]) for p in pages}
 
 
@@ -228,7 +255,8 @@ def test_the_known_findings_are_all_still_found(rendered):
 
 
 def test_the_design_pending_findings_still_fire(all_cases):
-    found = {_design_key(p["page"], f[0]) for pages in all_cases.values() for p in pages for f in p["findings"]}
+    found = {_design_key(p["page"], f[0]) for pages in all_cases.values() if not isinstance(pages, str)
+             for p in pages for f in p["findings"]}
     stale = sorted(key for key in DESIGN_PENDING if key not in found)
     assert not stale, f"these DESIGN_PENDING entries no longer fire on any page — delete them: {stale}"
 

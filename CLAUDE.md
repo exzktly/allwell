@@ -166,7 +166,9 @@ the container**:
   running it.
 - **Every page, every screen, with data** (`tests/test_every_page_renders.py`, ~62
   minutes with two workers, slow lane; the fifth dataset's seven cases were measured at 1,471 s of case time run two at a
-  time, added to the ~50 minutes the other 28 were documented at): five datasets × desk / phone upright / phone sideways /
+  time, and the sixth's (`cho`, the public CHO stacks; skipped where the archive is not cached) at 2,224 s for its seven
+  cases and 28 tests, run alone with one worker and three cases at a time, added to the ~50 minutes the other 28 were
+  documented at): six datasets × desk / phone upright / phone sideways /
   iPhone Duo unfolded upright / unfolded sideways / folded / a 16:9 tablet sideways (1280×720), each
   case in a subprocess, on a patched screen of the real size (Qt's offscreen 800×800
   is no screen a person has), every page's ⚙ Controls sheet opened on a phone. It

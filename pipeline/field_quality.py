@@ -509,7 +509,8 @@ def record_areas(records) -> list[float]:
 
 
 def group_record(*, acquisition: dict, labels, corrected_image, areas,
-                 cell_focus=None, fov: str = "", timepoint: str = "") -> dict:
+                 cell_focus=None, fov: str = "", timepoint: str = "",
+                 seeds_outside_mask: int | None = None) -> dict:
     """One FOV-group's quality record: the pre-correction half plus the rest.
 
     *acquisition* is what the loader measured **before** anything rewrote the
@@ -534,6 +535,9 @@ def group_record(*, acquisition: dict, labels, corrected_image, areas,
     the filename parse lives in ``process_microscopy``. Both may be ``""`` — a
     plate with no FOV slot in its schema still has one field per well, and an
     empty address is honest where an invented ``1`` is not.
+
+    *seeds_outside_mask* is how many watershed seeds fell outside the cytoplasm mask and were dropped (each is a nucleus that
+    produced no cell); ``None`` for an engine that plants no seeds, so "none dropped" (``0``) and "no seeds" read differently.
     """
     lab = None if labels is None else np.asarray(labels)
     vals = list(areas or ())
@@ -551,6 +555,7 @@ def group_record(*, acquisition: dict, labels, corrected_image, areas,
         # outline reported. See ``field_focus`` for the two measurements that
         # retired the whole-frame statistic this replaces.
         "focus": field_focus(cell_focus),
+        "seeds_outside_mask": None if seeds_outside_mask is None else int(seeds_outside_mask),
     }
     record.update(acquisition)
     return record

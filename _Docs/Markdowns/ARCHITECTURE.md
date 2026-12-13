@@ -25009,7 +25009,8 @@ per-field checkpoints, resume). The path, in order:
   anisotropy falls back to `linked` and says so in the plan's `fallbacks` (`reason` `no Z step` or `no pixel size`), which the
   `z` block records. The resolved method and the two scales are written back onto `args` so the settings digest sees
   them; an entered Z step that differs from the record's by more than `SCALE_TOLERANCE` is logged against it. `BUILT_3D` lists
-  the engines that have a true 3-D segmenter, none yet, and `--z_volume_method 3d` is refused for every other engine.
+  the engines that have a true 3-D segmenter (today the seeded watershed, whose default method is `3d`), and
+  `--z_volume_method 3d` is refused for every other engine.
 - **Load** (`load_volume`): every channel's considered planes as one `ZYX` float32 array, read through
   `pipeline.io.considered_pages` and `largest_saturation` (the same pieces `load_2d_reduced` uses), so a member's own
   plane record and the range and stride are applied exactly as in 2-D. A channel holding other planes than the nuclear one is
@@ -25021,6 +25022,19 @@ per-field checkpoints, resume). The path, in order:
   below `min_iou` (0.5) are never linked, the rest are taken greedily one to one by descending IoU (ties by the lower id on
   the earlier plane, then the lower label), and ids run from 1 by first appearance. Its docstring names the three failure
   shapes (a split, a merge, a pole whose small top plane falls under the threshold), which the accuracy evidence measures.
+- **The seeded watershed** (`stardist_seeded_watershed_cell`) does not go through `segment_volume`; `segment_seeded_group`
+  dispatches on the method, and cytoplasm outlines are never linked by overlap, because touching cells' cytoplasm overlaps
+  far more from plane to plane than nuclei do and linking it is where cells merge. Under `3d` (the default,
+  `pipeline.stardist.segment_seeded_volume`) StarDist finds the nuclei of each plane, `link_planes` joins them into 3-D
+  nuclei, `nucleus_seed_markers` plants one seed per nucleus at its voxel centroid, the cytoplasm is top-hatted per plane
+  (the disk is 2-D), **one** Otsu threshold is read over the whole top-hat stack, and a single watershed of the distance
+  transform (sampled in micrometres with the plan's `z_um`, `y_um`, `x_um`) grows the seeds. Under `linked`
+  (`segment_seeded_linked`) only the nuclei are linked and each plane's cytoplasm is thresholded and grown in 2-D from that
+  plane's slice of every linked nucleus, carrying the nucleus's id; what it lacks against `3d` is the one threshold and a
+  distance that crosses planes. `min_nucleus_area_px` keeps its 2-D meaning in a volume: a nucleus is seeded when its
+  **largest single-plane area** reaches it, not its voxel count. A seed that falls outside the cytoplasm mask is dropped by
+  the watershed; the count is logged and is the field record's `seeds_outside_mask` (an integer, `null` for an engine that
+  plants no seeds), in 2-D runs too. With no Z step or pixel size the default `3d` falls back to `linked` and the `z` block says so.
 - **Quantify** (`pipeline/zstack_quantify.quantify_volume`): the sum, mean, maximum, minimum and standard deviation of each
   channel over every voxel of each object, by the same `cell_intensity_stats` the 2-D quantifier calls. A volume row carries
   `well`, `fov`, `timepoint`, `nucleus_id` and intensity columns, **no shape, region, border or focus column** (those

@@ -1220,6 +1220,7 @@ def process_image_group(
                     if measure_focus else None),
         fov=parsed.get("fov", ""),
         timepoint=parsed.get("timepoint", ""),
+        seeds_outside_mask=_stardist.seeds_outside_mask(nuclear_points, cytoplasm_binary_mask),
     )
 
 

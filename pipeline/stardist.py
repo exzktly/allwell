@@ -482,6 +482,56 @@ def _label_areas(labels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return ids[keep], counts[keep]
 
 
+def _slice_areas(labels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """``(ids, areas)`` of every non-zero label of a ``ZYX`` label image, the area being the label's **largest single-plane
+    area** and not its voxel count.
+
+    ``min_nucleus_area_px`` is a 2-D area the user chose on a 2-D picture; compared with a voxel count, the same number would
+    keep a nucleus a few planes deep that the 2-D run drops, and drop none. Comparing each nucleus's largest slice keeps the
+    number's meaning in a volume (§8a Q55). The ids are ascending, as :func:`_label_areas`'s are.
+    """
+    ids = np.unique(labels[labels > 0])
+    best = np.zeros(ids.size, dtype=np.int64)
+    for plane in labels:
+        plane_ids, plane_areas = _label_areas(plane)
+        at = np.searchsorted(ids, plane_ids)
+        np.maximum.at(best, at, plane_areas)
+    return ids, best
+
+
+def _kept_nuclei(labels: np.ndarray, min_nucleus_area_px: int) -> tuple[np.ndarray, int]:
+    """``(ids of the nuclei large enough to seed, how many nuclei there were)``: a 2-D label image is measured by its area, a
+    ``ZYX`` one by each nucleus's largest single-plane area (:func:`_slice_areas`)."""
+    ids, areas = _slice_areas(labels) if labels.ndim == 3 else _label_areas(labels)
+    return ids[areas >= int(min_nucleus_area_px)], int(ids.size)
+
+
+def _plant_markers(labels: np.ndarray, keep: np.ndarray,
+                   values: np.ndarray | None = None) -> tuple[np.ndarray, int]:
+    """``(markers, n)``: a marker image with one voxel at the rounded centroid of each label in *keep*, carrying ``1..n``
+    (in *keep*'s order, after any label whose centroid is not finite is skipped) or, when *values* is given,
+    ``values[label]``. The labels may have any number of axes.
+
+    Two labels whose rounded centroids land on one voxel leave one marker and one id unused, NumPy's indexed assignment
+    keeping the last write."""
+    markers = np.zeros(labels.shape, dtype=np.int32)
+    if keep.size == 0:
+        return markers, 0
+    centres = np.asarray(
+        ndi.center_of_mass(np.ones(labels.shape, dtype=np.uint8), labels, keep),
+        dtype=float,
+    ).reshape(-1, labels.ndim)
+    finite = np.isfinite(centres).all(axis=1)
+    centres, keep = centres[finite], keep[finite]
+    if centres.size == 0:
+        return markers, 0
+    at = tuple(np.clip(np.rint(centres[:, axis]).astype(np.int64), 0, labels.shape[axis] - 1)
+               for axis in range(labels.ndim))
+    markers[at] = (np.arange(1, keep.size + 1, dtype=np.int32) if values is None
+                   else values[keep].astype(np.int32))
+    return markers, int(keep.size)
+
+
 def nucleus_seed_markers(
     nucleus_labels: np.ndarray, min_nucleus_area_px: int
 ) -> tuple[np.ndarray, int, int]:
@@ -491,6 +541,11 @@ def nucleus_seed_markers(
     marker ids ``1..n_markers`` at the rounded centroid of each surviving
     nucleus, how many seeds were planted, and how many nuclei were rejected for
     being smaller than *min_nucleus_area_px*.
+
+    The labels may have any number of axes: a ``ZYX`` label image (linked 3-D
+    nuclei) is seeded at each nucleus's voxel centroid, and a nucleus is kept by
+    its largest single-plane area (:func:`_slice_areas`), so the number the user
+    set keeps its 2-D meaning.
 
     Whole-array work, not a per-nucleus loop. The loop this replaces asked
     ``np.count_nonzero(labels == nid)`` for the area and
@@ -512,26 +567,8 @@ def nucleus_seed_markers(
     labels = np.asarray(nucleus_labels)
     if labels.size == 0:
         return np.zeros_like(labels, dtype=np.int32), 0, 0
-    ids, areas = _label_areas(labels)
-    n_total = int(ids.size)
-    keep = ids[areas >= int(min_nucleus_area_px)]
-    markers = np.zeros(labels.shape, dtype=np.int32)
-    if keep.size == 0:
-        return markers, 0, n_total
-
-    centres = np.asarray(
-        ndi.center_of_mass(np.ones(labels.shape, dtype=np.uint8), labels, keep),
-        dtype=float,
-    ).reshape(-1, 2)
-    finite = np.isfinite(centres).all(axis=1)
-    centres = centres[finite]
-    if centres.size == 0:
-        return markers, 0, n_total - int(keep.size)
-
-    ys = np.clip(np.rint(centres[:, 0]).astype(np.int64), 0, labels.shape[0] - 1)
-    xs = np.clip(np.rint(centres[:, 1]).astype(np.int64), 0, labels.shape[1] - 1)
-    n_markers = int(ys.size)
-    markers[ys, xs] = np.arange(1, n_markers + 1, dtype=np.int32)
+    keep, n_total = _kept_nuclei(labels, min_nucleus_area_px)
+    markers, n_markers = _plant_markers(labels, keep)
     return markers, n_markers, n_total - int(keep.size)
 
 
@@ -548,8 +585,7 @@ def seed_nucleus_labels(nucleus_labels: np.ndarray, min_nucleus_area_px: int) ->
     labels = np.asarray(nucleus_labels)
     if labels.size == 0:
         return np.zeros_like(labels, dtype=np.int32)
-    ids, areas = _label_areas(labels)
-    keep = ids[areas >= int(min_nucleus_area_px)]
+    keep, _ = _kept_nuclei(labels, min_nucleus_area_px)
     lut = np.zeros(int(labels.max()) + 1, dtype=np.int32)
     lut[keep] = np.arange(1, keep.size + 1, dtype=np.int32)
     return lut[labels]
@@ -606,6 +642,15 @@ def cytoplasm_mask(cytoplasm_tophat: np.ndarray, fov: str) -> np.ndarray:
     return mask
 
 
+def seeds_outside_mask(markers: np.ndarray | None, mask: np.ndarray | None) -> int | None:
+    """How many seed voxels of *markers* fall outside *mask* (and are dropped by ``watershed(mask=...)``); ``None`` for an
+    engine that plants no seeds (*markers* or *mask* is ``None``). The number the field record keeps as
+    ``seeds_outside_mask``."""
+    if markers is None or mask is None:
+        return None
+    return int(np.count_nonzero((markers > 0) & ~mask))
+
+
 def _segment_stardist_seeded_watershed_cell(
     nir_corr: np.ndarray,
     cytoplasm_raw: np.ndarray,
@@ -642,7 +687,7 @@ def _segment_stardist_seeded_watershed_cell(
     # A seed outside the mask is dropped by ``watershed(mask=…)`` without a word,
     # so a frame whose cytoplasm stain does not cover its nuclei loses cells one
     # at a time and reports the shortfall nowhere. Count them here.
-    outside = int(np.count_nonzero((nuclear_points > 0) & ~cytoplasm_binary_mask))
+    outside = seeds_outside_mask(nuclear_points, cytoplasm_binary_mask)
     if outside:
         log.warning(
             "  seg %s: %d of %d watershed seed(s) fall outside the cytoplasm "
@@ -660,3 +705,101 @@ def _segment_stardist_seeded_watershed_cell(
         ).astype(np.int32)
     return (labels, nuclear_points, cytoplasm_tophat, cytoplasm_binary_mask,
             seed_nucleus_labels(stardist_labels, min_nucleus_area_px))
+
+
+def _nuclei_by_plane(nir_stack: np.ndarray) -> np.ndarray:
+    """The StarDist nuclei of every plane of *nir_stack*, linked into 3-D nuclei by overlap
+    (:func:`pipeline.zstack_link.link_planes`): a ``ZYX`` label image whose nucleus keeps one id on every plane it spans."""
+    from pipeline.zstack_link import link_planes
+
+    return link_planes([_segment_stardist_nuclei(plane) for plane in nir_stack])
+
+
+def _log_seeding(fov: str, n_markers: int, n_small: int, min_nucleus_area_px: int, outside: int | None) -> None:
+    """The seeded watershed's two shortfall sentences, as the 2-D path words them (``voxel`` when the seeds are 3-D)."""
+    if n_markers == 0:
+        log.warning(
+            "  seg %s: no watershed seeds — %d nucleus/nuclei were detected and "
+            "all of them are smaller than min_nucleus_area_px=%d, so this FOV "
+            "will yield 0 cells.", fov, n_small, int(min_nucleus_area_px),
+        )
+    elif n_small:
+        log.info("  seg %s: %d nucleus/nuclei below min_nucleus_area_px=%d "
+                 "were not seeded (%d seed(s) planted).",
+                 fov, n_small, int(min_nucleus_area_px), n_markers)
+    if outside:
+        log.warning(
+            "  seg %s: %d of %d watershed seed voxel(s) fall outside the cytoplasm "
+            "mask and are dropped — those nuclei produce no cell.",
+            fov, outside, n_markers,
+        )
+
+
+def segment_seeded_volume(
+    nir_stack: np.ndarray,
+    cytoplasm_stack: np.ndarray,
+    tophat_radius_fluor: int,
+    min_nucleus_area_px: int,
+    scale,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The seeded watershed of a volume as **one 3-D watershed** of the cytoplasm, seeded from linked 3-D nuclei.
+
+    Every array is ``ZYX``. Returns what :func:`_segment_stardist_seeded_watershed_cell` returns, in 3-D:
+    ``(labels, nuclear_points, cytoplasm_tophat, cytoplasm_binary_mask, seed_nuclei)``.
+
+    StarDist finds the nuclei of each plane, ``link_planes`` joins them into 3-D nuclei, and one marker per nucleus
+    large enough (its **largest single-plane area** at least *min_nucleus_area_px*, so the number keeps its 2-D meaning) is
+    planted at its voxel centroid. The cytoplasm frame is top-hatted plane by plane (the disk is 2-D), **one** Otsu threshold
+    is read over the whole top-hat stack, and a single ``watershed`` of the distance transform (measured with *scale*'s
+    ``z_um``, ``y_um`` and ``x_um`` as the sampling, so a plane step is the length it is) grows the markers inside the mask.
+    Cytoplasm outlines are never linked by overlap, which is where touching cells merge between planes.
+    """
+    fov = _SEG_FOV_LABEL or "?"
+    nuclei = _nuclei_by_plane(nir_stack)
+    nuclear_points, n_markers, n_small = nucleus_seed_markers(nuclei, min_nucleus_area_px)
+    cytoplasm_tophat = np.stack([_isotropic_disk_tophat(plane, tophat_radius_fluor) for plane in cytoplasm_stack])
+    cytoplasm_binary_mask = cytoplasm_mask(cytoplasm_tophat, fov)
+    outside = seeds_outside_mask(nuclear_points, cytoplasm_binary_mask)
+    _log_seeding(fov, n_markers, n_small, min_nucleus_area_px, outside)
+    if n_markers == 0:
+        labels = np.zeros(nuclei.shape, dtype=np.int32)
+    else:
+        distance = ndi.distance_transform_edt(
+            cytoplasm_binary_mask, sampling=(scale.z_um, scale.y_um, scale.x_um))
+        labels = watershed(-distance, markers=nuclear_points, mask=cytoplasm_binary_mask).astype(np.int32)
+    return labels, nuclear_points, cytoplasm_tophat, cytoplasm_binary_mask, seed_nucleus_labels(nuclei, min_nucleus_area_px)
+
+
+def segment_seeded_linked(
+    nir_stack: np.ndarray,
+    cytoplasm_stack: np.ndarray,
+    tophat_radius_fluor: int,
+    min_nucleus_area_px: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The seeded watershed of a volume under *Each plane, linked*: only the **nuclei** are linked.
+
+    StarDist nuclei are linked into 3-D nuclei exactly as :func:`segment_seeded_volume` does, and each plane's cytoplasm is
+    then grown **in 2-D** (the 2-D path's threshold, distance transform and watershed, on that plane) from the plane's slice
+    of every kept nucleus, the cell carrying the nucleus's id. Cytoplasm is never linked by overlap, so two touching cells
+    cannot merge between planes; what it lacks against the 3-D watershed is one threshold over the stack and a distance that
+    crosses planes. A nucleus is kept by its largest single-plane area, as in the 3-D function. Returns the same five arrays.
+    """
+    fov = _SEG_FOV_LABEL or "?"
+    nuclei = _nuclei_by_plane(nir_stack)
+    keep, n_total = _kept_nuclei(nuclei, min_nucleus_area_px)
+    seeds = seed_nucleus_labels(nuclei, min_nucleus_area_px)
+    identity = np.arange(int(seeds.max()) + 1, dtype=np.int32)
+    tophat = np.stack([_isotropic_disk_tophat(plane, tophat_radius_fluor) for plane in cytoplasm_stack])
+    labels = np.zeros(nuclei.shape, dtype=np.int32)
+    points = np.zeros(nuclei.shape, dtype=np.int32)
+    mask = np.zeros(nuclei.shape, dtype=bool)
+    for z in range(len(nuclei)):
+        mask[z] = cytoplasm_mask(tophat[z], f"{fov} plane {z}")
+        present = np.unique(seeds[z][seeds[z] > 0])
+        points[z], _ = _plant_markers(seeds[z], present, identity)
+        if present.size:
+            distance = ndi.distance_transform_edt(mask[z])
+            labels[z] = watershed(-distance, markers=points[z], mask=mask[z]).astype(np.int32)
+    n_markers = int(keep.size)
+    _log_seeding(fov, n_markers, n_total - n_markers, min_nucleus_area_px, seeds_outside_mask(points, mask))
+    return labels, points, tophat, mask, seeds

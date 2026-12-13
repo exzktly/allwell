@@ -99,10 +99,10 @@ def test_missing_z_step_falls_back_and_records_it(monkeypatch):
 
 
 def test_an_engine_with_no_3d_path_is_planned_as_linked_and_says_nothing():
-    for engine in ("stardist_nuclei", "classical_threshold", "stardist_seeded_watershed_cell"):
+    for engine in ("stardist_nuclei", "classical_threshold"):
         plan = plan_volume(_args(segmentation_method=engine), None, depth=11)
         assert (plan.volume_method, plan.fallbacks, plan.smfish_filter_z) == ("linked", (), "per_plane")
-    assert not BUILT_3D
+    assert "stardist_nuclei" not in BUILT_3D and "classical_threshold" not in BUILT_3D
 
 
 def test_asking_3d_of_an_engine_without_it_is_refused():

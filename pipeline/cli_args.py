@@ -675,7 +675,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Consider every nth plane of the range, starting at its first.")
     zstack.add_argument("--z_volume_method", choices=("3d", "linked"), default=None,
                         help=("With --z_handling volume: segment the whole volume in 3-D (3d), or segment each plane and "
-                              "link the plane masks into objects by overlap (linked). Absent: the engine's own default."))
+                              "link the plane masks into objects by overlap (linked). The seeded watershed's 3d is one 3-D watershed of the "
+                              "cytoplasm from linked nuclei, and its linked links the nuclei only. Absent: the engine's own "
+                              "default (3d for the seeded watershed)."))
     zstack.add_argument("--z_step_um", type=float, default=None,
                         help=("With --z_handling volume: the spacing between adjacent planes of the stored images, in "
                               "micrometres. Absent: the acquisition record's."))

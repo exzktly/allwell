@@ -7926,7 +7926,8 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     stay where they were registered, **no count, value or table changes with the bar**, and while you are looking at a
     plane or a projection a nanowell's hover value begins *measured:* to say it is the run's. The bar is absent on
     the run montage, on the other views and on a dataset with no Z handling, and is greyed with *This field has one plane.*
-    when the tiles hold one plane. The crops (Extremes, the window) and the Image Table frame stay as measured.
+    when the tiles hold one plane. The crops (Extremes, the window, the site detail) are cut at the bar's plane too, and
+    their note says so in the chip's words; the Image Table's fluorescence montage follows the table's own **Plane**.
   - **Positions** — *Measured*: each nanowell where the run found it, over the image. *Lattice*: each
     nanowell in its place on an ideal lattice of the well's pitch, so it keeps its place as you move the
     slider, even if the plate went back on the stage rotated. The image, the tiles and the anchor have no

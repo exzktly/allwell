@@ -45,6 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from review.data.nanowell_images import NanowellFrame, metric_baseline, metric_label, montage_channel
+from review.domain.z_view import ZView
 from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell.background_compute import bare_label
 from review.features.nanowell.collect import NanowellSchemeError, load_nanowell_data
@@ -137,14 +138,19 @@ def _stored_shape(data, well: str, timepoint: str) -> tuple[int, int] | None:
     return int(height), int(width)
 
 
-def table_frame(ctx, well: str, tp, token: str, *, window=None, oversample: int = 1) -> NanowellFrame | None:
+def table_frame(ctx, well: str, tp, token: str, *, window=None, oversample: int = 1,
+                view: ZView = ZView.MEASURED) -> NanowellFrame | None:
     """The nanowell frame *token* names (``nanowell_images``) for *well* at *tp*, or ``None`` when *token* is not
     one. A frame that cannot be drawn is a :class:`NanowellFrame` with no values and a note saying why.
 
     *window* ``(y0, x0, y1, x1)`` and *oversample* re-paint part of a **metric map** at *oversample* × the frame's
     resolution: the Image Table asks for this when a crop would otherwise blow each disc up into stair steps. A
     disc's geometry is exact, so it can be drawn at any resolution; a montage's pixels are what the run or the tiles
-    hold, and are never re-drawn finer than the frame (the call returns ``None`` for one)."""
+    hold, and are never re-drawn finer than the frame (the call returns ``None`` for one).
+
+    *view* is the plane the Image Table is pinned to (``image_compose.pinned_z_view``): a channel's montage is stitched
+    from that plane of each raw tile. The phase frame is the run's own saved montage picture and a metric map is geometry,
+    so neither has a plane to choose."""
     channel, label = montage_channel(token), metric_label(token)
     if channel is None and label is None:
         return None
@@ -163,7 +169,7 @@ def table_frame(ctx, well: str, tp, token: str, *, window=None, oversample: int 
     if channel == "":
         return _phase_frame(data, well, timepoint, geometry)
     if channel is not None:
-        return channel_frame(data, well, timepoint, channel, geometry)
+        return channel_frame(data, well, timepoint, channel, geometry, view)
     if window is not None:
         geometry = window_geometry(geometry, window, oversample)
         if geometry is None:
@@ -191,8 +197,11 @@ def _phase_frame(data, well: str, timepoint: str, geometry) -> NanowellFrame:
     return NanowellFrame(montage.image.astype(np.float32), geometry[2])
 
 
-def channel_frame(data, well: str, timepoint: str, channel: str, geometry) -> NanowellFrame:
-    """*channel*'s montage of *well* at *timepoint*, stitched from its raw tiles onto *geometry*."""
+def channel_frame(data, well: str, timepoint: str, channel: str, geometry, view: ZView = ZView.MEASURED) -> NanowellFrame:
+    """*channel*'s montage of *well* at *timepoint*, stitched from its raw tiles onto *geometry*, each tile read at *view*.
+
+    The tiles sit where the run's registration put them (``source.tiles``' ``left_um`` / ``top_um``, found on each tile's
+    geometry plane) whatever plane is read: the frame's geometry, the covered mask and the scale do not depend on *view*."""
     left, top, scale, rows, cols = geometry
     spelled = next((c for c in data.image_channels if c.lower() == channel.lower()), None)
     if spelled is None:
@@ -201,7 +210,7 @@ def channel_frame(data, well: str, timepoint: str, channel: str, geometry) -> Na
     source, why = fmc.montage_source(data, well, timepoint, spelled)
     if source is None:
         return NanowellFrame(None, scale, note=why)
-    store = fmc.TileStore(source, data=data)
+    store = fmc.TileStore(source, view, data=data)
     level = fmc.level_for(scale / source.pixel_size_um)
     names = [t.tile for t in source.tiles]
     store.load(names, level=level if level < fmc.KEEP_FROM_LEVEL else None)

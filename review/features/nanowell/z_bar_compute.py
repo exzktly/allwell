@@ -95,7 +95,14 @@ def looking(st) -> bool:
 def chip(st, channel: str) -> str:
     """The chip's words for the page's state, ``""`` when the bar is not offered or the block cannot be worded (said in the
     log; the picture itself fails in words on the figure)."""
-    if not offered(st):
+    return chip_of_view(st, channel) if offered(st) else ""
+
+
+def chip_of_view(st, channel: str) -> str:
+    """The chip's words for the plane the page holds (``st.z_view``) whether or not the Array view is drawing its tiles: the
+    Extremes crops and the Distribution window's crops are cut at that plane too, and say so beside the figure. ``""`` for a
+    dataset with no Z the page can show, or a block that cannot be worded (said in the log)."""
+    if st.data is None or not has_z(st.data, tile_depth(st)):
         return ""
     shown = plan(st.data, tile_depth(st))
     try:

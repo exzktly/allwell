@@ -248,17 +248,24 @@ def _cells_in(cells, left_um: float, top_um: float, um_per_px: float, shape, add
             "outlines": crop_outlines(outlines, rows, left_um, top_um, um_per_px)}
 
 
-def site_crops(data, metrics, site, *, pad: float = 1.4, channel: str = "") -> dict:
+def site_crops(data, metrics, site, *, pad: float = 1.4, channel: str = "", view: ZView = ZView.MEASURED) -> dict:
     """``timepoint -> Crop`` for the nanowell *site* ``(well, q, r)``, over every timepoint of its well, from the phase
-    image or *channel*'s."""
+    image or *channel*'s, read at *view* (:func:`crops_for_sites`)."""
     well, q, r = site
-    return crops_for_sites(data, metrics, [(well, q, r)], pad=pad, channel=channel).get((well, q, r), {})
+    return crops_for_sites(data, metrics, [(well, q, r)], pad=pad, channel=channel, view=view).get((well, q, r), {})
 
 
-def crops_for_sites(data, metrics, sites, *, pad: float = 1.4, channel: str = "", timepoints=None) -> dict:
+def crops_for_sites(data, metrics, sites, *, pad: float = 1.4, channel: str = "", timepoints=None,
+                    view: ZView = ZView.MEASURED) -> dict:
     """``(well, q, r) -> {timepoint: Crop}`` for every nanowell in *sites*, each over every timepoint of its well — or
     only over *timepoints* when given — cut from the phase image or, with *channel*, from that fluorescence channel's
     image.
+
+    *view* is which plane of each owner tile is cut: the page's own (``NanowellState.z_view``), read through
+    :func:`tile_read` exactly as the full-resolution layer reads its tiles. A crop is placed by the registered position
+    of its tile and the nanowell's well-frame position, neither of which depends on the plane: a stack is acquired without
+    lateral motion between planes, so the positions found on each tile's geometry plane hold for every plane, and nothing
+    is registered again here.
 
     The same crops :func:`site_crops` cuts one nanowell at a time, read in one pass: each well's input archive is
     opened once, and the rows are taken in (timepoint, owner tile) order so an owner tile shared by several of
@@ -280,13 +287,14 @@ def crops_for_sites(data, metrics, sites, *, pad: float = 1.4, channel: str = ""
         records = rows.sort_values("tp_order").to_dict("records")
         # Timepoint first, then owner tile: rows that share a tile at a timepoint come one after another.
         records.sort(key=lambda row: (row["tp_order"], str(row.get("owner") or "")))
-        _cut_well(data, str(well), records, pad, out, tifffile, channel)
+        _cut_well(data, str(well), records, pad, out, tifffile, channel, view)
     return out
 
 
-def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel: str = "") -> None:
+def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel: str = "",
+              view: ZView = ZView.MEASURED) -> None:
     """Cut *records* (one well's rows, in timepoint and owner order) into *out*, from *channel*'s images (``""``: the
-    phase image). A fluorescence crop is never cut from the montage, which is phase only."""
+    phase image), each owner tile read at *view*. A fluorescence crop is never cut from the montage, which is phase only."""
     zf, why_not = None, "the input archive is not beside this dataset"
     archive = Path(data.in_dir) / f"{well}.zip" if data.in_dir is not None else None
     if archive is not None and archive.is_file():
@@ -324,7 +332,7 @@ def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel
                 if tile_held[0] != (tp, owner):
                     why_tile: list = []
                     tile_held[:] = [(tp, owner), _owner_tile(zf, names, data, well, tp, owner, tifffile, channel,
-                                                              why=why_tile), "".join(why_tile)]
+                                                              view=view, why=why_tile), "".join(why_tile)]
                 crop = _tile_crop(tile_held[1], data, row, owner, half_um, cells_at(tp), channel, outlines)
             if crop is None and channel:
                 crops[tp] = Crop(None, "", _no_channel_crop(channel, zf is None, why_not, owned,

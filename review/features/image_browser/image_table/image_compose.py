@@ -126,7 +126,7 @@ def _load_array(ctx, cache: dict, well: str, chan_upper: str, tp: str, fov: str,
                            partial_scans=_partial_scans(ctx),
                            z_view=pinned_z_view(ctx))
     if is_nanowell_frame(chan_upper):
-        frame = nanowell_frame_of(cache, well, chan_upper, tp)
+        frame = nanowell_frame_of(cache, well, chan_upper, tp, pinned_z_view(ctx))
         if frame is not None and (frame.note or frame.missing):
             _note_nanowell_frame(ctx, well, chan_upper, tp, frame.note,
                                  missing=frame.missing, total=frame.total)
@@ -1041,7 +1041,7 @@ def _nanowell_frame_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray 
     undefined nanowells drawn as such. It has no segmentation, so the row's boundary and binary renders do not
     apply (a binary render would otherwise report a missing mask on every cell)."""
     chan = cell["chan"]
-    frame = nanowell_frame_of(cache, cell["well"], chan, cell["tp"])
+    frame = nanowell_frame_of(cache, cell["well"], chan, cell["tp"], pinned_z_view(ctx))
     undefined = None if frame is None else frame.undefined
     finer = _finer_metric_map(ctx, cell, crop_tool, arr)
     _set_display_scale(ctx, cell, 1 if finer is None else finer[1])
@@ -1746,7 +1746,8 @@ def _nanowell_frame_bar_px(ctx, cell) -> int:
     short. A frame whose scale is unknown carries no bar, and says so."""
     st = ctx.state.image_table
     length = float(getattr(st, "scale_bar_um", 0.0) or 0.0)
-    frame = nanowell_frame_of(getattr(st, "image_cache", None) or {}, cell.get("well"), cell.get("chan"), cell.get("tp"))
+    frame = nanowell_frame_of(getattr(st, "image_cache", None) or {}, cell.get("well"), cell.get("chan"), cell.get("tp"),
+                              pinned_z_view(ctx))
     scale = getattr(frame, "um_per_px", None)
     if not scale or scale <= 0 or length <= 0:
         if frame is not None and frame.values is not None:

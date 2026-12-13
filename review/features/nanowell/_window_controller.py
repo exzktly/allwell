@@ -638,7 +638,7 @@ def draw_window_popout(ctx, st, fig) -> None:
             fig, comp, _page_crops(st, sites, shown_tps), shown_tps, n_total=len(rows),
             inks=inks, key=key, key_title=key_title, corner=corner, corner_said=corner_said,
             display_range=nwc.display_range(ctx),
-            note=" ".join(filter(None, [strip_text(st), nwc.z_sentence(st.data, nwc.page_image_channel(st))])),
+            note=" ".join(filter(None, [strip_text(st), nwc.crop_z_sentence(st, nwc.page_image_channel(st))])),
             cells=st.crop_cells, view=st.composite_view,
             labels=st.popout_labels)
         _nwc()._call(ctx, "_nw_popout_zoom_refresh")
@@ -659,7 +659,7 @@ def draw_window_popout(ctx, st, fig) -> None:
         fig, model, [(f"Rows {first + 1}–{first + len(shown)} of {len(rows):,}", shown)],
         _page_crops(st, sites, columns),
         label=label, empty=strip_text(st),
-        head=" ".join(filter(None, [strip_text(st), nwc.z_sentence(st.data, image_channel)])),
+        head=" ".join(filter(None, [strip_text(st), nwc.crop_z_sentence(st, image_channel)])),
         # The window ranks the Distribution's values, which are moving averages while that is on: the title says so.
         title=" · ".join(filter(None, [f"Distribution window · {label}", nwc.moving_tag(
             "distribution", metric=metric, channel=channel, moving=st.moving, baseline_moving=st.baseline_moving,
@@ -708,9 +708,9 @@ def _want_crops(ctx, st, sites, timepoints) -> None:
             break
     else:
         return
-    data, metrics, image_channel = st.data, st.metrics, nwc.page_image_channel(st)
+    data, metrics, image_channel, view = st.data, st.metrics, nwc.page_image_channel(st), st.z_view
     nwc._fetch(ctx, "window_crops", (tp, missing),
-               lambda: nwc.crops_for_sites(data, metrics, missing, channel=image_channel, timepoints=[tp]),
+               lambda: nwc.crops_for_sites(data, metrics, missing, channel=image_channel, timepoints=[tp], view=view),
                failed=lambda message: {s: {tp: nwc.Crop(None, "", f"The crops could not be cut: {message}")}
                                        for s in missing},
                deliver=lambda found: st.window_crops.add({**{s: {} for s in missing}, **found}, [tp]))

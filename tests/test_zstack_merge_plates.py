@@ -166,3 +166,36 @@ def test_the_page_states_each_source(qapp, tmp_path):
     page._on_input_changed()
     assert page._z_lines.isHidden() and page._z_warning.isHidden()
     ctrl.shutdown()
+
+
+def _merged_timepoint(first, second):
+    from util.acquisition_record import merge_plate_records, validate_record
+
+    merged = merge_plate_records(_record("A01", **first), _record("C05", **second), {})
+    assert validate_record(merged).ok
+    return merged["timepoints"]["0h"]
+
+
+_KEPT = {"z_planes": 6, "z_import": "kept", "z_plane_indices_kept": None}
+
+
+def test_a_stepless_plate_merged_with_a_stepped_one_says_the_plates_disagree():
+    meta = _merged_timepoint({**_KEPT, "z_step_um": None, "z_step_acquired_um": None,
+                              "z_step_reason": "the source states no Z step"},
+                             {**_KEPT, "z_step_um": 0.3, "z_step_acquired_um": 0.3})
+    assert meta["z_step_um"] is None
+    assert meta["z_step_reason"] == "the merged plates do not state one Z step"
+
+
+def test_an_old_uncut_stepless_plate_merged_with_a_new_one_says_the_source_states_no_step():
+    meta = _merged_timepoint({**_KEPT, "z_step_um": None, "z_step_acquired_um": None, "z_step_reason": None},
+                             {**_KEPT, "z_step_um": None, "z_step_acquired_um": None,
+                              "z_step_reason": "the source states no Z step"})
+    assert meta["z_step_um"] is None and meta["z_step_reason"] == "the source states no Z step"
+
+
+def test_merging_projected_or_flat_plates_invents_no_reason():
+    projected = {"z_planes": 6, "z_import": "max_projection", "z_step_um": None, "z_step_acquired_um": None}
+    assert _merged_timepoint(projected, dict(projected))["z_step_reason"] is None
+    flat = {"z_planes": 1, "z_step_um": None}
+    assert _merged_timepoint(flat, dict(flat))["z_step_reason"] is None

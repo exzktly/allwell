@@ -4559,7 +4559,11 @@ nobody recorded.
   this run measured plane 1 of each and ignored the rest.*). *max projection at import (11 planes)* is a dataset
   whose stacks were collapsed when it was converted, so the run saw one plane per image.
 - **Z step**: the distance between planes, such as *0.5 µm*, as the run recorded it; a run that recorded none reads
-  *not recorded*.
+  *not recorded*, followed by the reason when the dataset's acquisition record gives one: *Not recorded (the source
+  states no Z step)* for a source that never stated a spacing, *Not recorded (the tiles do not all state the same Z
+  step)* when its tiles disagreed, *Not recorded (the merged plates do not state one Z step)* for plates merged with
+  different steps, or a pick of planes that are not evenly spaced. A dataset whose stacks were max-projected at import
+  states no reason, since one plane is stored and no spacing is owed, and reads plain *not recorded*.
 - **Nanowells located on**: *each tile's best-focus phase plane*, shown only for a nanowell run that located its
   wells that way. A folder located before the rule was recorded shows no such row.
 
@@ -10349,6 +10353,11 @@ Turns a single packed OME-TIFF (one file holding every well, channel, Z-plane an
 timepoint of a plate scan) into an ordinary dataset folder of per-well images —
 the layout Analyze processes. Do this first, then open the result in Analyze.
 
+A multi-file OME-TIFF set (such as `tubhiswt_C0_TP0.ome.tif` to `tubhiswt_C1_TP42.ome.tif`, whose files
+point at each other) is converted by picking **one** of its files, with every file beside it: All-Well reads the whole set
+through that one file as a single packed image. Such an image's time axis is a frame sequence, so set **FOVs per well**
+and **Frame order** (step 3) or its timepoints become fields.
+
 1. **OME-TIFF source** — pick the `.ome.tif` file. All-Well reads its metadata
    immediately and suggests a **Destination folder** (`<name>_dataset` beside the
    file); change it if you like. The converted wells go into an `in/` folder
@@ -10586,7 +10595,7 @@ spelled in a way All-Well does not match yet.
 
 The message reads — *"This file records no stage
 coordinates, so the well grid cannot be read from it"* — and you enter the grid
-and FOVs per well yourself. If what you enter doesn't fit, the refusal now names
+and FOVs/well yourself. If what you enter doesn't fit, the refusal now names
 the splits the file's frame count *can* take (`14 position(s) × 7 timepoint(s)`,
 and so on): a frame count has only so many divisors, and seeing them is usually
 enough to recognise your own experiment.
@@ -10616,10 +10625,10 @@ well with one field and 43 timepoint(s) in time order. The file is one image wit
 axis and it records no stage coordinates and declares a time lapse, so its T axis is
 read as time rather than as fields."* (for the coordinate case: *"…and all of its 43
 stage coordinates name one place…"*). On a form you have not answered it is already
-applied: a 1×1 grid, **FOVs per well** 1 and **Frame order** *Timepoints within
+applied: a 1×1 grid, **FOVs/well** 1 and **Frame order** *Timepoints within
 position*. **Apply again** restores it after you change those. A file with a T axis
 that says neither stays your call: its note adds that if this is one position imaged
-over time you should set Frame order to *Timepoints within position* and FOVs per well
+over time you should set Frame order to *Timepoints within position* and FOVs/well
 to 1. A file with several stage positions is read as a plate scan as before.
 
 The **starting well** usually comes from the file too. Many plate scanners

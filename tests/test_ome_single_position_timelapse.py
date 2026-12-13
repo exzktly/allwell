@@ -74,6 +74,21 @@ def test_one_coordinate_on_one_frame_names_nothing_about_the_rest(tmp_path):
     assert suggest_layout(layout) is None
 
 
+def test_coordinates_on_only_some_frames_name_nothing_about_the_rest(tmp_path):
+    # Two frames, and every frame but one, carry a coordinate at the one place: the frames without one are unplaced.
+    for placed in (2, 95):
+        path = tmp_path / f"part{placed}.ome.tif"
+        xml = _ome_xml(96)
+        for i in range(placed):
+            xml = xml.replace(f'<Plane TheT="{i}" TheC="0" TheZ="0"/>',
+                              f'<Plane TheT="{i}" TheC="0" TheZ="0" PositionX="1" PositionY="2"/>')
+        tifffile.imwrite(str(path), np.zeros((96, 6, 6), np.uint16), metadata=None, photometric="minisblack",
+                         description=xml)
+        layout = read_layout(path)
+        assert layout.stage_positions == [(1.0, 2.0)] * placed and layout.n_frames == 96
+        assert suggest_layout(layout) is None
+
+
 def test_the_suggestion_gives_the_reason_the_file_gave(tmp_path):
     coords = suggest_layout(read_layout(write_one_image(tmp_path / "c.ome.tif", coords=[(100.0, 200.0)] * FRAMES)))
     assert coords.describe() == ("one well with one field and 5 timepoint(s) in time order. The file is one image with a "
@@ -156,4 +171,4 @@ def test_the_ambiguous_file_s_note_names_the_control_that_would_settle_it(qapp, 
     assert not page._suggest_btn.isVisibleTo(page)
     assert "records no stage coordinates" in page._suggest_label.text()
     assert page._suggest_label.text().endswith(
-        "If this is one position imaged over time, set Frame order to Timepoints within position and FOVs per well to 1.")
+        "If this is one position imaged over time, set Frame order to Timepoints within position and FOVs/well to 1.")

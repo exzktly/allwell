@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal
 
 from util.z_words import lower_first as _lower_first
-from util.z_words import plane_list
+from util.z_words import plane_list, z_step_not_recorded
 
 #: The field-record key holding the plane a best-focus run chose for the segmentation channel (§10.1), and the one reading of
 #: it (a boolean is not a plane): both are ``pipeline/field_quality_record.py``'s, re-exported here for the viewers that name them.
@@ -740,11 +740,13 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     *grids* is an iterable of the nanowell grid records' timepoint blocks, read only until one carries the rule;
     *wells* is the wells with results, against which ``page0_wells`` is decided to cover the dataset or not; *execution* is the
     sidecar's ``execution_options``, which names the handling when the ``z`` block does not (as Home's receipt reads it).
-    ``Z step`` is the run's own record only: a run that recorded none reads ``not recorded``.
+    ``Z step`` is the run's own record only: a run that recorded none reads ``not recorded``, followed by the acquisition
+    record's reason for a null step when it states one (``Not recorded (the source states no Z step)``). A projected
+    stack states no reason (it stores one plane, so no spacing is owed) and reads plain ``not recorded``.
     """
     block = z_block if isinstance(z_block, dict) else {}
     handling = block.get("handling")
-    from util.acquisition_record import dataset_z
+    from util.acquisition_record import dataset_z, dataset_z_step_reason
     imported = dataset_z(acquisition)
     total = block.get("planes_total")
     if total:
@@ -765,7 +767,7 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     rows: list[tuple[str, object]] = [
         ("Z planes", f"{planes} of {int(imported['z_planes'])}" if cut else planes),
         ("Measured on", measured_on),
-        ("Z step", None if step is None else f"{float(step):g} µm"),
+        ("Z step", z_step_not_recorded(dataset_z_step_reason(acquisition)) if step is None else f"{float(step):g} µm"),
     ]
     if grids is not None:
         from pipeline.nanowell_tiles import GEOMETRY_IMAGE_KEY, GEOMETRY_PHASE_BEST_FOCUS

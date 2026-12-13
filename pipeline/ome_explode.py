@@ -203,6 +203,9 @@ class OmeLayout:
     # the two channels a user has to go and rename; nothing decides anything
     # from these.
     raw_channel_names: list[str] = field(default_factory=list)
+    #: The ``Type`` the file's ``<Experiment>`` declares (OME's own terms: ``"TimeLapse"``, ``"ZStack"``, ...), ``""`` when it
+    #: has none. The one statement a file with no stage coordinates makes about what its ``T`` axis is.
+    experiment_types: list[str] = field(default_factory=list)
 
     def _colliding_tokens(self) -> tuple[str, str, list[str]] | None:
         """The first token collision the exploded filenames would carry.
@@ -1085,6 +1088,17 @@ def _position_names(ome_xml: str | None) -> list[str]:
     return names
 
 
+def _experiment_types(ome_xml: str | None) -> list[str]:
+    """The ``Type`` of every ``<Experiment>`` the OME-XML declares, in document order (``[]`` when none or unparseable)."""
+    if not ome_xml:
+        return []
+    try:
+        root = ET.fromstring(ome_xml)
+    except ET.ParseError:
+        return []
+    return [str(el.get("Type") or "") for el in root.iter() if _localname(el.tag) == "Experiment"]
+
+
 def _referenced_filenames(ome_xml: str | None) -> list[str]:
     """The companion filenames the OME-XML's ``UUID`` elements point at.
 
@@ -1207,6 +1221,7 @@ def read_ome_layout(ome_path: Path | str) -> OmeLayout:
         metadata_blocks=blocks,
         metadata_key_sample=key_sample,
         raw_channel_names=raw_channel_names,
+        experiment_types=_experiment_types(ome_xml),
         z_step_um=_agreed_z_step(ome_xml),
     )
 

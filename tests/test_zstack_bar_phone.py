@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import types
 
+import pytest
+
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from review.core.app_state import AppState

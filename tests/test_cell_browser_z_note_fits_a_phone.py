@@ -72,10 +72,19 @@ def test_the_z_note_is_held_whole_and_the_label_is_the_width_the_case_names(shee
     _settle(qtbot, host, width)
     controller._update_count(ctx)
     qtbot.wait(120)
-    assert tiles_note(Z_BLOCK) in label.text()
+    assert tiles_note(Z_BLOCK, wells={}) in label.text()
     assert 0 < label.width() <= width, f"the label is {label.width()} px in a sheet {width} px wide"
     assert label.height() >= _needed(label), (
         f"wrapped text needs {_needed(label)}px, has {label.height()}px at a sheet {width}px wide (label {label.width()}px)")
+    section = label.parentWidget()
+    below = [c for c in section.children() if c is not label and getattr(c, "isVisible", lambda: False)()
+             and c.objectName() != "ControlSheetSectionTitle"]
+    assert below, "the section holds no row below the caption"
+    first = min(below, key=lambda c: c.y())
+    assert first.y() >= label.y() + label.height(), (
+        f"the first row below the caption starts at {first.y()}, inside it (the caption ends at {label.y() + label.height()})")
+    assert section.height() >= section.minimumSizeHint().height(), (
+        f"the section is {section.height()} px tall where its content needs {section.minimumSizeHint().height()}")
 
 
 def test_the_label_is_a_different_width_in_every_case(sheet, qtbot):
@@ -115,3 +124,21 @@ def test_a_wider_sheet_wraps_to_fewer_lines(sheet, qtbot):
     qtbot.wait(150)
     assert label.height() < narrow, f"{label.height()} px in the wide sheet vs {narrow} px in the narrow one"
     assert label.height() >= _needed(label)
+
+
+def test_giving_the_band_back_restores_the_caption(sheet, qtbot):
+    """The band's own row has the caption as it was: its minimum height back, and no filter left on the label."""
+    from widgets.control_band import band_of
+
+    ctx, label, host = sheet
+    band = band_of(label)
+    _settle(qtbot, host, 300)
+    label.setText("word " * 80)
+    qtbot.wait(150)
+    assert label.minimumHeight() > 30
+    band.setForm(False)
+    assert label.minimumHeight() == 0, f"the caption keeps a minimum of {label.minimumHeight()} px in the band's row"
+    label.resize(120, 20)
+    label.setText("word " * 80)
+    qtbot.wait(100)
+    assert label.minimumHeight() == 0, "the released filter went on setting the label's minimum height"

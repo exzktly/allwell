@@ -39,6 +39,10 @@ WHEEL_NOTCH = 120
 _NO_CEILING = 16777215
 
 
+
+#: A text's advance comes back rounded down, so a label exactly that wide can clip its last pixel.
+_ADVANCE_ROUNDING_PX = 1
+
 class WheelStepper:
     """Turns wheel events into whole steps: +1 per notch forward, -1 per notch back.
 
@@ -178,7 +182,7 @@ class StepScrubber(QWidget):
         metrics, margins = self.readout.fontMetrics(), self.readout.contentsMargins()
         frame = 2 * (self.readout.frameWidth() + self.readout.margin()) + margins.left() + margins.right()
         advance = max(metrics.horizontalAdvance(pin), metrics.horizontalAdvance(text))
-        self.readout.setFixedWidth(advance + frame + 1)                   # +1: the advance is rounded down
+        self.readout.setFixedWidth(advance + frame + _ADVANCE_ROUNDING_PX)
         self.readout.setText(text)
         self._rearrange_if_crossed(self.width())
 

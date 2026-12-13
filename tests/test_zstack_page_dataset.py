@@ -95,3 +95,15 @@ def test_a_three_plane_plate_is_three_pages_not_one_colour_image(tmp_path):
     root = image_plate(tmp_path / "p", planes=3, handling="max")
     with tifffile.TiffFile(io.BytesIO(_member(root))) as tif:
         assert len(tif.pages) == 3 and tif.series[0].axes == "ZYX" and tif.pages[0].photometric.name == "MINISBLACK"
+
+
+def test_a_grid_of_cells_with_no_image_identity_fails_the_dataset_that_built_it():
+    from tests._page_datasets import assert_image_table_drew
+
+    good = [[{"well": "A01", "chan": "NUC"}, {"well": "A01", "chan": "NUC+SEG"}]]
+    assert_image_table_drew("cho", good, "Image Table: generated 2 of 2 cell(s).")
+    empty = [[{"well": "", "chan": ""}, {"well": "", "chan": ""}]]
+    with pytest.raises(AssertionError, match=r"cho: the Image Table grid has 2 of 2 cells with no well or channel"):
+        assert_image_table_drew("cho", empty, "Image Table: generated 0 of 2 cell(s).")
+    with pytest.raises(AssertionError, match=r"cho: the Image Table status reads"):
+        assert_image_table_drew("cho", good, "Image Table: generated 1 of 2 cell(s).")

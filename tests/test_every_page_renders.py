@@ -182,19 +182,20 @@ def _selected_cases(request) -> list[tuple[str, str]]:
     return [case for case in CASES if case in wanted]
 
 
-def _run_or_skip(case: tuple[str, str], root: Path, missing: str | None) -> list[dict] | str:
-    """The case's pages, or *missing*, the reason it cannot run here (a public archive that is not cached): the case stays
-    in ``CASES`` on every machine and is skipped where it is reported, never dropped from the list."""
+def _run_or_skip(case: tuple[str, str], root: Path, missing: tuple[str, str] | None) -> list[dict] | tuple[str, str]:
+    """The case's pages, or *missing*, ``("skip" | "fail", reason)`` for a case that cannot run here (a public archive that is
+    not cached, or one a required run could not fetch): the case stays in ``CASES`` on every machine and is skipped or
+    failed where it is reported, never dropped from the list."""
     return missing if missing is not None else _run_case(*case, root)
 
 
 @pytest.fixture(scope="module")
 def all_cases(request, tmp_path_factory) -> dict:
-    """Every case, three processes at a time. ``(dataset, screen) -> pages``, or the reason it was skipped."""
+    """Every case, three processes at a time. ``(dataset, screen) -> pages``, or ``("skip" | "fail", reason)``."""
     root = tmp_path_factory.mktemp("page_render")
     cases = _selected_cases(request)
-    # Asked here, one dataset at a time on this thread: ``tests._public_data.fetch_module`` registers its module before it has
-    # run, so three threads asking at once see a half-built one.
+    # Asked here, once per dataset and before the pool, so the archive is fetched once rather than by every case at once
+    # (``tests._public_data.fetch_module`` is itself safe to call from several threads).
     missing = {kind: public_data_missing(kind) for kind in dict.fromkeys(kind for kind, _screen in cases)}
     with ThreadPoolExecutor(max_workers=PARALLEL_CASES) as pool:
         futures = {case: pool.submit(_run_or_skip, case, root, missing[case[0]]) for case in cases}
@@ -205,8 +206,9 @@ def all_cases(request, tmp_path_factory) -> dict:
 def rendered(request, all_cases):
     """``((dataset, screen), {page: (findings, showing_empty_state)})`` for one case."""
     pages = all_cases[request.param]
-    if isinstance(pages, str):
-        pytest.skip(pages)
+    if isinstance(pages, tuple):
+        how, reason = pages
+        (pytest.fail if how == "fail" else pytest.skip)(reason)
     return request.param, {p["page"]: ([Finding(*f) for f in p["findings"]], p["empty"]) for p in pages}
 
 
@@ -255,7 +257,7 @@ def test_the_known_findings_are_all_still_found(rendered):
 
 
 def test_the_design_pending_findings_still_fire(all_cases):
-    found = {_design_key(p["page"], f[0]) for pages in all_cases.values() if not isinstance(pages, str)
+    found = {_design_key(p["page"], f[0]) for pages in all_cases.values() if not isinstance(pages, tuple)
              for p in pages for f in p["findings"]}
     stale = sorted(key for key in DESIGN_PENDING if key not in found)
     assert not stale, f"these DESIGN_PENDING entries no longer fire on any page — delete them: {stale}"

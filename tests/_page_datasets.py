@@ -27,6 +27,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import zipfile
 from pathlib import Path
 
@@ -91,8 +92,12 @@ def cho_plate(root: Path) -> Path:
     return Path(shutil.move(str(done), str(root / "out")))
 
 
-def public_data_missing(kind: str) -> str | None:
-    """Why *kind* cannot be built on this machine (the reason ``tests._public_data.require`` skips with), or ``None``.
+def public_data_missing(kind: str) -> tuple[str, str] | None:
+    """Why *kind* cannot be built on this machine, as ``("skip" | "fail", reason)``, or ``None`` when it can.
+
+    ``require`` skips a network that refuses, fails it under ``ALLWELL_PUBLIC_DATA_REQUIRED=1`` and fails a corrupt
+    archive (``pytest.fail``, or ``PublicDataCorrupt`` if the fetcher's own exception gets out): all three are caught
+    here and carried to the case that needs them, so the other datasets' cases are not taken down with it.
 
     Asked by the every-page test before it starts a case, so that a case needing a public archive that is not cached is
     skipped with the reason where it is reported, rather than missing from the case list or dying in its subprocess.
@@ -101,12 +106,14 @@ def public_data_missing(kind: str) -> str | None:
         return None
     import pytest
 
-    from tests._public_data import require
+    from tests._public_data import fetch_module, require
 
     try:
         require("cho")
     except pytest.skip.Exception as skipped:
-        return str(skipped)
+        return "skip", str(skipped)
+    except (pytest.fail.Exception, fetch_module().PublicDataCorrupt) as failed:
+        return "fail", str(failed)
     return None
 
 
@@ -238,6 +245,17 @@ def press(win, text: str) -> bool:
     return False
 
 
+def assert_image_table_drew(kind: str, cells, status: str) -> None:
+    """Fail, naming *kind*, when the Image Table's grid is not a grid of real images: a cell with no well or no
+    channel is the "(no image)" placeholder the tour would then photograph as if it were the page, and the status
+    line must read ``generated N of N`` (every cell drawn, none short)."""
+    flat = [cell for row in cells for cell in row]
+    blank = [cell for cell in flat if not cell.get("well") or not cell.get("chan")]
+    assert flat and not blank, f"{kind}: the Image Table grid has {len(blank)} of {len(flat)} cells with no well or channel"
+    match = re.search(r"generated (\d+) of (\d+)", status)
+    assert match and match[1] == match[2] == str(len(flat)), f"{kind}: the Image Table status reads {status!r}, not 'generated {len(flat)} of {len(flat)}'"
+
+
 def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
     """Give *page* the choices that make it draw data, if it needs any. *page* is ``"Section/Sub-page"`` or
     ``"Section"`` as the tour names it; *wells* are the dataset's wells."""
@@ -313,9 +331,13 @@ def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
         from review.features.image_browser.image_table import controller as table
 
         table.image_table_repopulate_dropdowns(ctx)
-        win._review._app_state.image_table.active_channels = {"nuc"} if kind == "cho" else {"DAPI", "GFP"}
+        # The table's channel tokens are the upper-case ones the dataset's files carry (NUC, NUC+SEG), and a
+        # lower-case token matches none of them: the grid then holds six cells with no well and no channel.
+        win._review._app_state.image_table.active_channels = {"NUC", "NUC+SEG"} if kind == "cho" else {"DAPI", "GFP"}
         table.image_table_apply_dims_preset(ctx, ["well"], ["channel"])
         table.image_table_generate(ctx)
+        pump(qapp, 10, 100)
+        assert_image_table_drew(kind, ctx.runtime.image_table.cells, win._status_lbl_app.text())
     elif kind in ("images", "stacks", "cho") and page == "Image Browser/Cell Browser":
         from review.features.image_browser.cell_browser import controller as cell_browser
 

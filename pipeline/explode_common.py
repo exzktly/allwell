@@ -28,6 +28,9 @@ from pathlib import Path
 import numpy as np
 import tifffile
 
+from pipeline import zstack
+from pipeline.zstack_record import handling_phrase
+
 # Re-exported: the timepoint naming lives in its own module so that a
 # header scan can import it without pulling numpy into the process, and
 # every existing importer of this one keeps working unchanged.
@@ -39,23 +42,27 @@ from pipeline.timepoints import (  # noqa: F401
     regularise_hours,
 )
 from util.well_token import canonical_well_label
+from util.z_words import ordinal, plane_list, planes_phrase
 
 
-def publishing_total(planes_per_well: int) -> int:
-    """The denominator a well's progress is reported against: its planes + 1.
+def publishing_total(images_per_well: int) -> int:
+    """The denominator a well's progress is reported against: its images + 1.
+
+    One unit is one image written as a member of the archive, however many Z planes that
+    member holds, so a kept stack counts once, like a projected plane.
 
     The extra step is the archive being *published* — closed, fsynced,
     re-read and verified, and renamed from its staging name onto
     ``<WELL>.zip`` by :func:`util.zip_write.atomic_zip`. That happens after the
-    last plane is written, and on a large well it is seconds of work. Reporting
-    the last plane as ``planes / planes`` told the page the well was finished
+    last image is written, and on a large well it is seconds of work. Reporting
+    the last image as ``images / images`` told the page the well was finished
     while its archive still sat under a staging name, so the plate drew a
     green ✓ on a well that did not yet exist on disk — and that a cancel or a
-    failed verify at that moment would then leave missing. Every plane is
-    therefore reported out of ``planes + 1``, and only the exit of the
+    failed verify at that moment would then leave missing. Every image is
+    therefore reported out of ``images + 1``, and only the exit of the
     ``atomic_zip`` block reports the final step.
     """
-    return max(1, int(planes_per_well)) + 1
+    return max(1, int(images_per_well)) + 1
 
 
 class ExplodeCancelled(Exception):
@@ -83,9 +90,26 @@ class ExplodeResult:
     #: complete is CLAUDE.md §7's cardinal failure, so this travels with the
     #: result rather than being logged once and forgotten.
     images_missing: dict = field(default_factory=dict)
+    #: Planes per stored member, the deepest channel's; 1 when every member is one 2-D plane.
+    z_planes: int = 1
+    #: ``{channel: planes}``, filled only when channels differ in depth (I3).
+    z_planes_by_channel: dict = field(default_factory=dict)
+    #: ``{well: coordinates written with fewer planes than their own channel holds elsewhere}``,
+    #: for the wells that had any (I3). Such a stack is kept as it is, with the plane indices it
+    #: has, and never padded; it is carried here, beside ``images_missing``, so the run log and
+    #: the closing summary can say which wells hold a short stack.
+    z_short: dict = field(default_factory=dict)
+    #: ``{well: ["GFP, field 0, 0h: planes 1, 2, 4 of 4", ...]}``: one line per member that came
+    #: out short or was skipped, with the reason, planes numbered as a person reads them (CZI).
+    #: Recorded beside the dataset (``INCOMPLETE_WELLS.txt``) so the shortfall is in the artifact.
+    gap_notes: dict = field(default_factory=dict)
+    #: ``{well: images skipped for a reason other than the source holding no plane}``: a subset
+    #: of ``images_missing`` (CZI), kept so the summary does not call a failed read "no data".
+    images_unreadable: dict = field(default_factory=dict)
 
 
-def shortfall_summary(missing: dict) -> str:
+def shortfall_summary(missing: dict, *,
+                      reason: str = "had no data in the source and were skipped") -> str:
     """One line naming the wells a conversion could not fill, or ``""``.
 
     Wells and counts, which is the granularity asked for: enough to know which
@@ -103,7 +127,7 @@ def shortfall_summary(missing: dict) -> str:
     named = ", ".join(f"{well} ({count})"
                       for well, count in sorted(missing.items()))
     total = sum(missing.values())
-    return (f"{total} image(s) had no data in the source and were skipped, in "
+    return (f"{total} image(s) {reason}, in "
             f"{len(missing)} well(s): {named}. Those wells are in the dataset "
             f"and are not complete.")
 
@@ -161,18 +185,6 @@ def resolve_positions(
 
 
 
-def _ordinal_suffix(n: int) -> str:
-    """``st``/``nd``/``rd``/``th`` for *n*.
-
-    The teens are the whole reason this is a function: 11, 12 and 13 take
-    ``th`` despite ending in 1, 2 and 3, and a table keyed on the last digit
-    alone prints "every 21th".
-    """
-    if n % 100 in (11, 12, 13):
-        return "th"
-    return {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-
-
 def stride_note(stride: int, size_t: int, kept_tokens: list[str]) -> str:
     """" (every 3rd of 12: t0, t3, t6, t9)" — or "" when nothing was dropped.
 
@@ -186,8 +198,7 @@ def stride_note(stride: int, size_t: int, kept_tokens: list[str]) -> str:
     shown = ", ".join(kept_tokens[:4])
     if len(kept_tokens) > 4:
         shown += f", ... {kept_tokens[-1]}"
-    ordinal = f"{stride}{_ordinal_suffix(stride)}"
-    return f" (every {ordinal} of {size_t}: {shown})"
+    return f" (every {ordinal(stride)} of {size_t}: {shown})"
 
 
 def timepoint_plan(timepoints, stride: int = 1,
@@ -268,9 +279,91 @@ def kept_timepoints_note(stride: int, size_t: int, n_picked: int,
     if len(kept_tokens) > 4:
         shown += f", ... {kept_tokens[-1]}"
     if stride > 1:
-        ordinal = f"{stride}{_ordinal_suffix(stride)}"
-        return f" (every {ordinal} of {n_picked} picked of {size_t}: {shown})"
+        return f" (every {ordinal(stride)} of {n_picked} picked of {size_t}: {shown})"
     return f" ({n_picked} of {size_t} picked: {shown})"
+
+
+def plane_plan(depth: int, stride: int = 1, subset=(), *, image: "str | list[str] | None" = None,
+               deepest: "int | None" = None) -> list[int]:
+    """The Z-plane indices a conversion keeps from a stack *depth* planes deep, ascending.
+
+    The sibling of :func:`timepoint_plan` for Z, with the same rules. *subset*, when given, names the
+    0-based indices to keep (empty keeps every plane) and is applied first; the *stride* is then applied
+    **within the selection**, counting from its first member, so "planes 2 to 5, every 2nd" keeps planes 2 and
+    4 and not whichever of 2 to 5 happen to be even. **The first is always kept**: it is the plane every later
+    one is spaced from. The indices are the source's own and are never renumbered, because a kept plane's
+    position in the acquisition is what the Z step and every later cut are measured from. A stride below 1
+    raises, and so does an index the stack does not hold, naming **plane numbers** (``index + 1``, as a person
+    counts them) rather than indices, because a run that quietly keeps fewer planes than were asked for looks
+    exactly like one that was asked for fewer (CLAUDE.md section 7).
+
+    *image* and *deepest* are for a source whose images differ in depth: the refusal then names the image
+    that lacks the plane and the deepest image's depth, since "this source does not hold plane 5" is false of
+    the image that does. *image* may be a list when several images share this depth, and the refusal names
+    every one of them: naming only the first leaves the user to find the rest one refusal at a time.
+    """
+    depth = max(1, int(depth))
+    if stride < 1:
+        raise ValueError(
+            f"A Z-plane stride must be 1 or more; got {stride}. Use 1 to keep every plane.")
+    wanted = sorted({int(i) for i in (subset or ())})
+    if wanted:
+        bad = [i for i in wanted if i < 0 or i >= depth]
+        if bad:
+            numbers = plane_list((i + 1 for i in bad), words=False)
+            if image is not None:
+                names = [image] if isinstance(image, str) else list(image)
+                many = len(names) > 1
+                who = (f"{', '.join(names[:-1])} and {names[-1]}" if many else names[0])
+                raise ValueError(
+                    f"The Z-planes to convert include {numbers}, which {who} {'do' if many else 'does'} not "
+                    f"hold: {'they have' if many else 'it has'} planes 1 "
+                    f"to {depth} (the deepest image has 1 to {deepest}). Clear the selection to convert every "
+                    f"plane.")
+            raise ValueError(
+                f"The Z-planes to convert include {numbers}, which this source does "
+                f"not hold. It has planes 1 to {depth}. Clear the selection to convert every plane.")
+        indices = wanted
+    else:
+        indices = list(range(depth))
+    return indices[::stride]
+
+
+def planes_kept(depth: int, stride: int = 1, subset=()) -> "list[int] | None":
+    """The Z indices a run keeps of a stack *depth* planes deep, or ``None`` for every plane (or no stack).
+
+    ``None`` is what keeps a run that keeps everything writing the bytes it wrote before the plane plan existed,
+    and what a record states as "every plane" (``z_plane_indices_kept``).
+    """
+    if depth <= 1:
+        return None
+    kept = plane_plan(depth, stride, subset)
+    return None if len(kept) >= depth else kept
+
+
+def stored_depth(depth: int, kept: "list[int] | None", keep_planes: bool) -> int:
+    """Planes per stored member: one when projected, the planes kept when kept, the stack's depth otherwise."""
+    if not keep_planes:
+        return 1
+    return depth if kept is None else len(kept)
+
+
+def kept_planes_note(depth: int, stride: int, n_picked: int, kept: "list[int] | None") -> str:
+    """The run log's parenthesis on which Z-planes a conversion writes, in plane numbers; ``""`` when all.
+
+    ``" (every 2nd of 11: planes 1, 3, 5, … 11)"`` for a stride, ``" (4 of 11 picked: planes 2, 3, 4, 5)"``
+    for a pick, and both together as ``" (every 2nd of 4 picked of 11: planes …)"``. Both numbers, always,
+    for the reason :func:`kept_timepoints_note` gives: the dataset reads as complete either way.
+    *kept* is ``None`` for every plane, as :func:`planes_kept` returns it.
+    """
+    if kept is None or depth <= 1 or len(kept) >= depth:
+        return ""
+    shown = plane_list(i + 1 for i in kept)
+    picked = 0 < n_picked < depth
+    if stride > 1:
+        of = f"{n_picked} picked of {depth}" if picked else f"{depth}"
+        return f" (every {ordinal(stride)} of {of}: {shown})"
+    return f" ({n_picked} of {depth} picked: {shown})" if picked else f" ({shown})"
 
 
 def expected_members(experiment: str, channels, well: str, fovs: int,
@@ -318,6 +411,149 @@ def encode_tiff(plane: np.ndarray) -> bytes:
     """Encode a 2-D plane as a single-page TIFF in memory (no temp file)."""
     buf = io.BytesIO()
     tifffile.imwrite(buf, plane)
+    return buf.getvalue()
+
+
+#: The two answers a converter's Z choice can take once it is resolved: write every plane of
+#: each image as one multi-page member, or write the one max-projected plane.
+Z_IMPORT_CHOICES = ("kept", "max_projection")
+
+
+def resolve_z_import(z_import: str | None, size_z: int) -> str | None:
+    """The Z choice a conversion runs with, so the run marker carries what was done.
+
+    ``None`` resolves to ``"kept"`` for a stacked source (``size_z > 1``): stacks are kept
+    by default, and resolving before the marker is written is what makes a marker of a
+    stacked source carry the key (``convert_marker.OMITTED_AT`` leaves it out only at the
+    legacy values). For a source of one plane ``None`` stays ``None``: such a conversion
+    writes no ``z_import`` key, so a marker written before stacks could be kept still
+    matches it and an interrupted 2-D conversion resumes. An explicit choice is returned
+    as given, and an unknown one raises.
+    """
+    if z_import is not None and z_import not in Z_IMPORT_CHOICES:
+        raise ValueError(
+            f"Unknown Z choice {z_import!r}; expected one of {', '.join(Z_IMPORT_CHOICES)}.")
+    if z_import is None:
+        return "kept" if size_z > 1 else None
+    return z_import
+
+
+def _step_text(step_um: float) -> str:
+    return f"{step_um:g} \u00b5m"
+
+
+def z_cut_step(acquired_um, kept) -> "tuple[float | None, str | None]":
+    """``(step, words)`` for the readout of a cut stack: the effective step, or the sentence saying why none.
+
+    The step comes from :func:`util.acquisition_record.effective_z_step`, the one rule the record uses.
+    A source that states no step says ``"Z step not recorded in the source"``; a pick whose planes are not
+    evenly spaced says so, since that is a different thing to fix.
+    """
+    from util.acquisition_record import effective_z_step
+    if kept is not None and len(kept) <= 1:
+        return None, ""             # one plane has no spacing, so there is nothing to state
+    step, reason = effective_z_step(acquired_um, kept)
+    if step is not None:
+        return step, None
+    if acquired_um is None:
+        return None, "Z step not recorded in the source"
+    return None, f"no single Z step: {reason}"
+
+
+def _plane_cut_words(stride: int, n_picked: int) -> str:
+    """``"every 2nd"``, ``"4 picked"`` or ``"4 picked, every 2nd"``: how a plane cut was chosen."""
+    parts = []
+    if n_picked > 0:
+        parts.append(f"{n_picked} picked")
+    if stride > 1:
+        parts.append(f"every {ordinal(stride)}")
+    return ", ".join(parts)
+
+
+def z_cost_phrase(z_planes: int, z_import: str | None, *, shallowest: int = 0, kept: "list[int] | None" = None,
+                  stride: int = 1, n_picked: int = 0, step_um: float | None = None,
+                  step_reason: str | None = None) -> str:
+    """The readout's statement of what a stack costs, or ``""`` for a source of one plane.
+
+    ``"11 Z-planes, kept \u00b7 about 11\u00d7 the size"`` when every plane is kept, ``"11 Z-planes, max
+    projection"`` when one image per stack is. *z_import* is the resolved choice
+    (:func:`resolve_z_import`); ``None`` on a stacked source reads as kept, as the run does.
+    *shallowest* is set when positions differ in depth (``"3 to 5 Z-planes"``); the multiple
+    is then the deepest stack's, the most a position can cost.
+
+    *kept* is the original indices a stride or a pick keeps (:func:`planes_kept`; ``None``: every plane),
+    with the *stride* and the number picked that chose them. The tail then says both counts, so that a run
+    that keeps part of the stack never reads like one that keeps all of it (CLAUDE.md section 7):
+    ``"11 Z-planes, every 2nd kept (6) \u00b7 about 6\u00d7 the size \u00b7 planes 1 \u00b5m apart"``,
+    ``"11 Z-planes, 4 picked, kept \u00b7 about 4\u00d7 the size"`` and, projected,
+    ``"11 Z-planes, max projection of 6 (every 2nd)"``. A kept cut also says the spacing between the planes
+    it stores (*step_um*, already the effective step) or why there is none (*step_reason*, else that the
+    source never stated one), since a kept stack at a step nobody can state is not measurable in 3-D.
+    """
+    if z_planes <= 1:
+        return ""
+    planes = planes_phrase(z_planes, shallowest)
+    cut = kept is not None and 0 < len(kept) < z_planes
+    how = _plane_cut_words(stride, n_picked)
+    if z_import == "max_projection":
+        word = handling_phrase("max")
+        if not cut:
+            return f"{planes}, {word}"
+        return f"{planes}, {word} of {len(kept)} ({how})"
+    if not cut:
+        tail = f"{planes}, kept \u00b7 about {z_planes}\u00d7 the size"
+        return f"{tail} \u00b7 {step_reason}" if step_reason else tail
+    if n_picked > 0 and stride > 1:
+        head = f"{planes}, {n_picked} picked, every {ordinal(stride)} kept ({len(kept)})"
+    elif n_picked > 0:
+        head = f"{planes}, {n_picked} picked, kept"
+    else:
+        head = f"{planes}, every {ordinal(stride)} kept ({len(kept)})"
+    tail = f"{head} \u00b7 about {len(kept)}\u00d7 the size"
+    if step_um is not None:
+        return f"{tail} \u00b7 planes {_step_text(step_um)} apart"
+    if step_reason == "":
+        return tail
+    return f"{tail} \u00b7 {step_reason or 'Z step not recorded in the source'}"
+
+
+def plan_z_phrase(plan, *, shallowest: int = 0) -> str:
+    """The readout tail of a conversion plan, from the Z fields all three converters' plans carry.
+
+    ``z_planes``, ``z_import``, ``z_kept`` (original indices, ``None`` for every plane), ``z_plane_stride``,
+    ``z_picked`` and ``z_acquired_step_um``. The effective step is worked out here, at the one place the
+    readout is made, so a plan cannot state a step its kept planes do not have.
+    """
+    kept = plan.z_kept
+    cut = kept is not None and 0 < len(kept) < plan.z_planes
+    if cut:
+        step, words = z_cut_step(plan.z_acquired_step_um, kept)
+    else:
+        # Nothing cut: the step is the source's own and is not restated, but a stack kept whole whose source
+        # states none says so, since a kept stack at an unstated step cannot be measured in 3-D.
+        step = None
+        words = ("Z step not recorded in the source"
+                 if plan.z_acquired_step_um is None and plan.z_import != "max_projection" else None)
+    return z_cost_phrase(plan.z_planes, plan.z_import, shallowest=shallowest, kept=kept,
+                         stride=plan.z_plane_stride, n_picked=plan.z_picked, step_um=step, step_reason=words)
+
+
+def encode_stack(stack: np.ndarray, *, z_step_um: float | None = None,
+                 plane_indices: list[int] | None = None) -> bytes:
+    """Encode a stack member in memory: the sibling of :func:`encode_tiff` for ``ZYX``.
+
+    A 2-D array, or a 3-D array of one plane with no metadata asked for, returns the bytes
+    :func:`encode_tiff` writes for that plane, so a projected or 2-D conversion's archives
+    do not change by one byte (the done-marker top-up and Validate's size comparison read
+    them). Anything deeper goes through ``pipeline.zstack.write_stack``.
+    """
+    arr = np.asarray(stack)
+    if arr.ndim == 3 and arr.shape[0] == 1 and z_step_um is None and plane_indices is None:
+        return encode_tiff(arr[0])
+    if arr.ndim == 2:
+        return encode_tiff(arr)
+    buf = io.BytesIO()
+    zstack.write_stack(buf, arr, z_step_um=z_step_um, plane_indices=plane_indices)
     return buf.getvalue()
 
 

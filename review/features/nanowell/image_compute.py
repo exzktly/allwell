@@ -32,6 +32,9 @@ from pathlib import Path
 
 import numpy as np
 
+from pipeline.nanowell_tiles import GEOMETRY_PLANE_KEY
+from review.data.frame_load import measured_read
+from review.domain.z_view import FOCUS_PLANE_KEY, ZRead, ZView, resolve
 from review.features.nanowell.collect import cell_positions
 
 log = logging.getLogger("review")
@@ -245,17 +248,24 @@ def _cells_in(cells, left_um: float, top_um: float, um_per_px: float, shape, add
             "outlines": crop_outlines(outlines, rows, left_um, top_um, um_per_px)}
 
 
-def site_crops(data, metrics, site, *, pad: float = 1.4, channel: str = "") -> dict:
+def site_crops(data, metrics, site, *, pad: float = 1.4, channel: str = "", view: ZView = ZView.MEASURED) -> dict:
     """``timepoint -> Crop`` for the nanowell *site* ``(well, q, r)``, over every timepoint of its well, from the phase
-    image or *channel*'s."""
+    image or *channel*'s, read at *view* (:func:`crops_for_sites`)."""
     well, q, r = site
-    return crops_for_sites(data, metrics, [(well, q, r)], pad=pad, channel=channel).get((well, q, r), {})
+    return crops_for_sites(data, metrics, [(well, q, r)], pad=pad, channel=channel, view=view).get((well, q, r), {})
 
 
-def crops_for_sites(data, metrics, sites, *, pad: float = 1.4, channel: str = "", timepoints=None) -> dict:
+def crops_for_sites(data, metrics, sites, *, pad: float = 1.4, channel: str = "", timepoints=None,
+                    view: ZView = ZView.MEASURED) -> dict:
     """``(well, q, r) -> {timepoint: Crop}`` for every nanowell in *sites*, each over every timepoint of its well — or
     only over *timepoints* when given — cut from the phase image or, with *channel*, from that fluorescence channel's
     image.
+
+    *view* is which plane of each owner tile is cut: the page's own (``NanowellState.z_view``), read through
+    :func:`tile_read` exactly as the full-resolution layer reads its tiles. A crop is placed by the registered position
+    of its tile and the nanowell's well-frame position, neither of which depends on the plane: a stack is acquired without
+    lateral motion between planes, so the positions found on each tile's geometry plane hold for every plane, and nothing
+    is registered again here.
 
     The same crops :func:`site_crops` cuts one nanowell at a time, read in one pass: each well's input archive is
     opened once, and the rows are taken in (timepoint, owner tile) order so an owner tile shared by several of
@@ -277,13 +287,14 @@ def crops_for_sites(data, metrics, sites, *, pad: float = 1.4, channel: str = ""
         records = rows.sort_values("tp_order").to_dict("records")
         # Timepoint first, then owner tile: rows that share a tile at a timepoint come one after another.
         records.sort(key=lambda row: (row["tp_order"], str(row.get("owner") or "")))
-        _cut_well(data, str(well), records, pad, out, tifffile, channel)
+        _cut_well(data, str(well), records, pad, out, tifffile, channel, view)
     return out
 
 
-def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel: str = "") -> None:
+def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel: str = "",
+              view: ZView = ZView.MEASURED) -> None:
     """Cut *records* (one well's rows, in timepoint and owner order) into *out*, from *channel*'s images (``""``: the
-    phase image). A fluorescence crop is never cut from the montage, which is phase only."""
+    phase image), each owner tile read at *view*. A fluorescence crop is never cut from the montage, which is phase only."""
     zf, why_not = None, "the input archive is not beside this dataset"
     archive = Path(data.in_dir) / f"{well}.zip" if data.in_dir is not None else None
     if archive is not None and archive.is_file():
@@ -303,7 +314,7 @@ def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel
             held_cells[tp] = cell_positions(data, well, tp) if hasattr(data, "cell_tables") else None
         return held_cells[tp]
 
-    tile_held: list = [None, None]           # [(timepoint, owner), decoded tile or None]: the one tile held
+    tile_held: list = [None, None, ""]       # [(timepoint, owner), decoded tile or None, why it is None]: the one tile held
     montage_held: list = [None, None]        # [timepoint, (Montage | None, why)]
     try:
         names = zf.namelist() if zf is not None else []
@@ -319,10 +330,14 @@ def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel
             owned = isinstance(owner, str) and owner != ""
             if zf is not None and owned:
                 if tile_held[0] != (tp, owner):
-                    tile_held[:] = [(tp, owner), _owner_tile(zf, names, data, well, tp, owner, tifffile, channel)]
+                    why_tile: list = []
+                    tile_held[:] = [(tp, owner), _owner_tile(zf, names, data, well, tp, owner, tifffile, channel,
+                                                              view=view, why=why_tile), "".join(why_tile)]
                 crop = _tile_crop(tile_held[1], data, row, owner, half_um, cells_at(tp), channel, outlines)
             if crop is None and channel:
-                crops[tp] = Crop(None, "", _no_channel_crop(channel, zf is None, why_not, owned), channel=channel)
+                crops[tp] = Crop(None, "", _no_channel_crop(channel, zf is None, why_not, owned,
+                                                            tile_held[2] if tile_held[0] == (tp, owner) else ""),
+                                 channel=channel)
                 continue
             if crop is None:
                 if montage_held[0] != tp:
@@ -337,7 +352,9 @@ def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel
                 image = None if cut is None else cut[0]
                 note = ("from the montage: " + (why_not if zf is None else
                                                 "the nanowell has no owner tile (it is fused or shared)"
-                                                if not owned else "the owner tile's image could not be found"))
+                                                if not owned else
+                                                (tile_held[2] if tile_held[0] == (tp, owner) else "")
+                                                or "the owner tile's image could not be found"))
                 crop = (Crop(image, "montage", note,
                              **_cells_in(cells_at(tp), montage.origin_um[0] + cut[1] * montage.um_per_px,
                                          montage.origin_um[1] + cut[2] * montage.um_per_px, montage.um_per_px,
@@ -349,27 +366,101 @@ def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel
             zf.close()
 
 
-def _no_channel_crop(channel: str, no_archive: bool, why_not: str, owned: bool) -> str:
+def _no_channel_crop(channel: str, no_archive: bool, why_not: str, owned: bool, tile_why: str = "") -> str:
     """Why a fluorescence crop could not be cut. The montage is phase only, so there is no lower-resolution
-    fallback to offer."""
+    fallback to offer. *tile_why* is the reason the owner tile's image was not read, when it says one."""
     if no_archive:
         return f"No {channel} crop: {why_not} (the run's montage is phase only)."
     if not owned:
         return f"No {channel} crop: the nanowell has no owner tile (it is fused or shared)."
-    return f"No {channel} crop: the archive holds no {channel} image of the owner tile here."
+    return f"No {channel} crop: {tile_why or f'the archive holds no {channel} image of the owner tile here'}."
 
 
-def _owner_tile(zf, names, data, well, tp, owner, tifffile, channel: str = "") -> np.ndarray | None:
-    """The image of tile *owner* at *tp* — phase, or *channel*'s — as the input archive holds it; ``None`` when it
-    cannot be found or read."""
+def _owner_tile(zf, names, data, well, tp, owner, tifffile, channel: str = "", *, view: ZView = ZView.MEASURED,
+                why: list | None = None) -> np.ndarray | None:
+    """The image of tile *owner* at *tp* — phase, or *channel*'s — as the input archive holds it, read through the
+    decode door at the plane :func:`tile_read` names; ``None`` when it cannot be found or read. A reason the plane
+    itself could not be told (the run did not record the one the wells were located on) is appended to *why*, so the
+    crop says it instead of showing another plane."""
     member = _member_for(names, data, well, tp, owner, channel)
     if member is None:
         return None
     try:
-        return np.asarray(tifffile.imread(io.BytesIO(zf.read(member))))
+        read = tile_read(data, well, tp, owner, channel, view)
+    except (NotImplementedError, ValueError) as exc:
+        # A whole-volume run (not yet shown) or a malformed ``z`` block: said, never a crash and never another plane.
+        log.warning("Nanowells: %s (%s at %s)", exc, well, tp)
+        if why is not None:
+            why.append(str(exc))
+        return None
+    if read is None:
+        sentence = no_plane_sentence(owner)
+        log.warning("Nanowells: %s (%s at %s)", sentence, well, tp)
+        if why is not None:
+            why.append(sentence)
+        return None
+    try:
+        return read_tile(Path(zf.filename), member, read)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, tifffile.TiffFileError) as exc:
         log.warning("Nanowells: could not read %s for a crop: %s", member, exc)
         return None
+
+
+def no_plane_sentence(tile) -> str:
+    """Why a tile's image is not drawn when the plane the wells were located on is not recorded for it."""
+    return f"the plane the wells were located on is not recorded for tile {tile}"
+
+
+def tile_read(data, well: str, tp: str, tile: str, channel: str, view: ZView = ZView.MEASURED) -> ZRead | None:
+    """The :class:`ZRead` that *view* means for *tile*'s image at *tp* — the phase image when *channel* is ``""``.
+
+    A view the user chose (a plane, a max, a mean) is :func:`review.domain.z_view.resolve`'s. ``measured`` is:
+
+    * no Z handling, or a well kept from a run that read page 0 of its stacks: page 0;
+    * the phase image: the plane the tile was **located** on, which the grid block records per tile
+      (``geometry_plane_index``, ``pipeline.nanowell_tiles``). A run with a handling and no such record for the tile
+      gives ``None``, never page 0: a caller says so (:func:`no_plane_sentence`);
+    * a fluorescence channel: the run's own handling. Under ``best_focus`` the plane is the one the tile's phase image
+      was located on (``TileReads.channel`` follows it), so the tile's record stands in as the field's.
+    """
+    block = getattr(data, "z_block", None) or {"handling": None}
+    phase = channel == ""
+    if view.kind != "measured":
+        return resolve(view, z_block=block, field_record=None, phase=phase, well=well)
+    handling = block.get("handling")
+    if handling is None or well in (block.get("page0_wells") or []):
+        return ZRead("plane", 0)
+    grid = ((getattr(data, "grids", None) or {}).get(well) or {}).get(tp) or {}
+    row = next((t for t in grid.get("tiles") or [] if isinstance(t, dict) and str(t.get("tile")) == str(tile)), {})
+    located = row.get(GEOMETRY_PLANE_KEY)
+    if phase:
+        read = None if located is None else ZRead("plane", int(located))
+    else:
+        read = resolve(view, z_block=block, field_record={FOCUS_PLANE_KEY: located}, phase=False, well=well)
+    if read is None:
+        return None
+    # Every index the run recorded is the acquisition's, so the door finds the page holding it (frame_load.measured_read).
+    return measured_read(read, getattr(data, "z_kept", None))
+
+
+def read_tile(archive: Path, member: str, read: ZRead | None) -> np.ndarray:
+    """One tile as a 2-D plane in its own dtype, read through Review's decode door (``cache=False``: the nanowell
+    stores hold their own pixels and must not evict Review's frames).
+
+    A colour image whose planes are equal is its grey plane and one whose planes differ is refused, as
+    :func:`pipeline.nanowell_tiles.read_native` does; an image the door could not decode raises ``ValueError``.
+    """
+    from pipeline.io import first_2d_plane
+    from review.data.image_discovery import ImgRef
+    from review.data.image_repository import ImageRepository
+
+    arr = ImageRepository.array(ImgRef(zip_path=Path(archive), zip_member=member), greyscale=False, z=read,
+                                cache=False)
+    if arr is None:
+        raise ValueError(f"{member} could not be decoded")
+    if arr.ndim == 3:
+        return first_2d_plane(arr, member, axes="YXS")
+    return arr
 
 
 def _tile_crop(image, data, row, owner, half_um, cells=None, channel: str = "", outlines=None) -> Crop | None:

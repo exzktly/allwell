@@ -767,6 +767,23 @@ NOT_OFFERED_BY_THE_WALK = {
         for spec_id in ("nw_x", "nw_y", "nw_subset", "nw_baseline",
                         "agg_nw_x", "agg_nw_y", "agg_nw_subset", "agg_nw_baseline")
     },
+    # The "Z stacks" row is shown only once the chosen source holds Z stacks (Z-stack tracker I6); the walk's
+    # sources are flat, so the row is never offered to it. tests/test_zstack_converter_form.py drives it through
+    # the real ND2, CZI and OME-TIFF pages with stacked sources, and checks its value reaches the conversion.
+    "datasets.core.packed_form": {
+        "packed_z_import": "offered only for a source holding Z stacks, which the walk's flat sources are not; "
+                           "tests/test_zstack_converter_form.py drives it through the real ND2 and CZI pages",
+        "packed_z_stride": "the Keep every nth Z-plane box, offered only for a source holding Z stacks; "
+                           "tests/test_zstack_plane_picker.py sets it through the real ND2 and CZI pages and reads "
+                           "the indices it sends, restores it and keeps it in a queued job",
+    },
+    "datasets.ome_import.controls": {
+        "ome_z_import": "offered only for a source holding Z stacks, which the walk's flat sources are not; "
+                        "tests/test_zstack_converter_form.py drives it through the real OME-TIFF page",
+        "ome_z_stride": "the Keep every nth Z-plane box, offered only for a source holding Z stacks; "
+                        "tests/test_zstack_plane_picker.py sets it through the real OME-TIFF page and reads the "
+                        "indices it sends, restores it and keeps it in a queued job",
+    },
 }
 
 
@@ -793,6 +810,13 @@ WALK_EXEMPT = {
                                                       "editor's own window, not a Review page, so no page walk "
                                                       "reaches it; tests/test_tracking_editor_header.py presses it "
                                                       "through the real editor and checks the Link tool advances",
+    "analyze.z_stack_controls": "the Analyze form's Z stack card (Measure on, Plane, Planes, every nth plane), shown "
+                                "only once the input scan finds stacks, which no page walk's dataset has; "
+                                "tests/test_zstack_card.py drives each row through the real AnalyzeTab on a stack "
+                                "input and reads the flags, the readout, the restore notes and the reasons it greys",
+    "review.core.z_bar_view": "one choice spec (Show) on the Z bar, which sits under three single-frame viewers and is "
+                              "built with each, not by a page walk; tests/test_zstack_bar.py chooses each entry "
+                              "through the real bar and reads the shared view and the slider it leaves",
     "review.features.review_csv.controls": "two action specs and no value; "
                                            "tests/test_review_csv_controls_are_specs.py presses both",
     "review.features.saved_plots.controls": "one action spec (Clear all) and no value; "

@@ -40,8 +40,8 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -51,13 +51,19 @@ import tifffile
 from pipeline.explode_common import (
     ExplodeCancelled,
     ExplodeResult,
+    encode_stack,
     encode_tiff,
     elapsed_hour_tokens,
     expected_members,
     hours_token,
+    kept_planes_note,
     pick_workers,
+    plane_plan,
+    planes_kept,
     publishing_total,
     resolve_positions,
+    resolve_z_import,
+    stored_depth,
     kept_timepoints_note,
     subset_note,
     timepoint_plan,
@@ -66,9 +72,12 @@ from pipeline.explode_common import (
     worker_groups,
 )
 from pipeline.converter_record import discard_record
+from pipeline.io import first_2d_plane
+from pipeline.zstack import running_max
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels, normalize_well_order
 from util.zip_write import atomic_zip
+from util.z_words import plane_list, z_log_note
 
 # How a single-image file's flat T-frame sequence splits into (position, timepoint):
 #   "single"      — every frame is a distinct position; one timepoint.
@@ -175,6 +184,8 @@ class OmeLayout:
     # not a length (OME's default for PositionX is "reference frame", which is
     # the microscope's own and has no fixed size).
     stage_positions_in_um: bool = False
+    #: The spacing between adjacent Z-planes (µm) every image states, ``None`` when none does or they differ.
+    z_step_um: float | None = None
     # What metadata the file turned out to carry, as ``{source: count}``, and a
     # sample of the keys in it. Neither is used to decide anything — they exist
     # so a file that yields no layout can say what it *does* hold instead of
@@ -193,6 +204,9 @@ class OmeLayout:
     # the two channels a user has to go and rename; nothing decides anything
     # from these.
     raw_channel_names: list[str] = field(default_factory=list)
+    #: The ``Type`` the file's ``<Experiment>`` declares (OME's own terms: ``"TimeLapse"``, ``"ZStack"``, ...), ``[]`` when it
+    #: has none. The one statement a file with no stage coordinates makes about what its ``T`` axis is.
+    experiment_types: list[str] = field(default_factory=list)
 
     def _colliding_tokens(self) -> tuple[str, str, list[str]] | None:
         """The first token collision the exploded filenames would carry.
@@ -238,6 +252,28 @@ class OmeLayout:
                     return what, tok, names
         return None
 
+    def z_depths(self) -> tuple[int, int]:
+        """``(shallowest, deepest)`` Z depth over the positions (series), each at least 1.
+
+        Equal for a plate whose positions all hold the same stack. ``size_z`` is series 0's
+        alone, so a run's Z choice is resolved against the deepest, which is what the
+        conversion reads.
+        """
+        depths = [int(s.get("Z", 1)) for s in self.sizes_per_series] or [int(self.size_z)]
+        depths = [max(1, d) for d in depths]
+        return min(depths), max(depths)
+
+    def position_depths(self) -> list[int]:
+        """Each series' Z depth, in series order (at least 1): one entry per position of a multi-image file."""
+        depths = [max(1, int(s.get("Z", 1))) for s in self.sizes_per_series]
+        return depths or [max(1, int(self.size_z))]
+
+    def depth_at(self, position: int) -> int:
+        """The Z depth of stage position *position*: its own series' for a multi-image file, the one series' for
+        a packed single-image file, whose positions all share it."""
+        depths = self.position_depths()
+        return depths[0] if self.single_image else depths[min(position, len(depths) - 1)]
+
     def _ragged_positions(self) -> tuple[str, int, int, int] | None:
         """The first axis on which the positions disagree, or ``None``.
 
@@ -246,12 +282,14 @@ class OmeLayout:
 
         **T and C only.** Those are the axes the explode loop indexes, once per
         position, from series 0's sizes — so a position that holds fewer of
-        them is asked for a plane it does not have. Z is not one of them:
-        :func:`_extract_plane` collapses the whole stack, so positions with
-        different stack depths (routine with per-position autofocus) project
-        correctly and produce exactly the planes they should. Blocking on Z
-        refused a sound file, and said it did so for a reason that was not
-        true.
+        them is asked for a plane it does not have. Z is not one of them: each
+        position is read for its own depth, so positions with different stack
+        depths (routine with per-position autofocus) convert correctly and
+        produce exactly the members they should — a stack of that position's
+        own depth when planes are kept, its maximum when projected. Blocking on
+        Z refused a sound file. A differing depth is not hidden for that:
+        :meth:`z_depths` reports it, the converter's readout states it, and the
+        log names it.
         """
         if self.single_image or len(self.sizes_per_series) < 2:
             return None
@@ -1051,6 +1089,17 @@ def _position_names(ome_xml: str | None) -> list[str]:
     return names
 
 
+def _experiment_types(ome_xml: str | None) -> list[str]:
+    """The ``Type`` of every ``<Experiment>`` the OME-XML declares, in document order (``[]`` when none or unparseable)."""
+    if not ome_xml:
+        return []
+    try:
+        root = ET.fromstring(ome_xml)
+    except ET.ParseError:
+        return []
+    return [str(el.get("Type") or "") for el in root.iter() if _localname(el.tag) == "Experiment"]
+
+
 def _referenced_filenames(ome_xml: str | None) -> list[str]:
     """The companion filenames the OME-XML's ``UUID`` elements point at.
 
@@ -1173,109 +1222,219 @@ def read_ome_layout(ome_path: Path | str) -> OmeLayout:
         metadata_blocks=blocks,
         metadata_key_sample=key_sample,
         raw_channel_names=raw_channel_names,
+        experiment_types=_experiment_types(ome_xml),
+        z_step_um=_agreed_z_step(ome_xml),
     )
 
 
-def _extract_plane(arr: np.ndarray, axes: str, t: int, c: int) -> np.ndarray:
-    """Return the 2-D (Y, X) plane at timepoint *t*, channel *c*, Z max-projected.
+def _agreed_z_step(ome_xml) -> "float | None":
+    """The one Z step every **stacked** image of the XML states, or ``None`` when any lacks it or two disagree.
 
-    Indexes the T and C axes (when present), keeps Y/X/Z, and takes index 0 of
-    any other axis (e.g. a sample axis). Z is collapsed by maximum projection;
-    any residual leading axes are defensively reduced to leave a 2-D result.
+    An image of one plane has no spacing to state, so it neither agrees nor disagrees.
+    """
+    from pipeline.ome_acquisition import ome_tile_sources
+    steps = {s.z_step_um for s in ome_tile_sources(ome_xml).values() if (s.z_planes or 1) > 1}
+    return next(iter(steps)) if len(steps) == 1 else None
 
-    An out-of-range *t* or *c* **raises**, as :func:`_packed_plane` already does
-    for a page it cannot find. It used to clamp with ``min(…, shape - 1)``, and
-    the caller asks for ``t`` in ``range(layout.size_t)`` where ``size_t`` is
-    read from **series[0] only** — so a position that legitimately holds fewer
-    timepoints (an acquisition stopped early at one well) had its last frame
-    written out again under every later timepoint's name. Quantified as a real
-    second timepoint, that is a fold-change over time of exactly 1.000, and
-    nothing distinguishes it from a measured null. A series with no T axis at
-    all was worse: every timepoint got the same frame.
+
+def _series_page(series, axes: str, idx: dict[str, int]):
+    """The page of *series* at the leading-axis coordinates *idx*, or a stated failure.
+
+    Pages are ordered by the series' leading axes (everything but Y/X), first axis slowest,
+    so the flat page index is the mixed-radix ravel of the (T, C, Z) indices against those
+    axis sizes, honouring whatever order the file's ``DimensionOrder`` produced. Both
+    paths read through here: a packed file's single series and a multi-image file's
+    series per position, a page at a time, so no position is ever loaded whole.
+
+    An index the series cannot hold **raises**: a position that legitimately holds fewer
+    timepoints than series 0 must not have its last frame written out again under every
+    later timepoint's name, which a clamped index would do and nothing would then tell
+    from a measured null. An axis the series does not have accepts only index 0.
     """
     axes = axes.upper()
-    sl: list = [slice(None)] * arr.ndim
-    for pos, ax in enumerate(axes):
-        if ax == "T":
-            if t >= arr.shape[pos]:
-                raise ValueError(
-                    f"timepoint {t} requested from a series that holds "
-                    f"{arr.shape[pos]} (axes {axes!r})")
-            sl[pos] = t
-        elif ax == "C":
-            if c >= arr.shape[pos]:
-                raise ValueError(
-                    f"channel {c} requested from a series that holds "
-                    f"{arr.shape[pos]} (axes {axes!r})")
-            sl[pos] = c
-        elif ax in ("Z", "Y", "X"):
-            continue
-        else:
-            sl[pos] = 0
-    # A series with no T (or C) axis at all reaches neither branch above, so
-    # every timepoint would resolve to the same single plane — the same silent
-    # duplication by a different route.
-    if t and "T" not in axes:
-        raise ValueError(
-            f"timepoint {t} requested from a series with no T axis "
-            f"(axes {axes!r})")
-    if c and "C" not in axes:
-        raise ValueError(
-            f"channel {c} requested from a series with no C axis "
-            f"(axes {axes!r})")
-    sub = arr[tuple(sl)]
-
-    remaining = [ax for pos, ax in enumerate(axes) if isinstance(sl[pos], slice)]
-    if "Z" in remaining:
-        sub = np.max(sub, axis=remaining.index("Z"))
-        remaining.pop(remaining.index("Z"))
-    sub = np.asarray(sub)
-    while sub.ndim > 2:
-        sub = sub[0]
-    return sub
-
-
-def _packed_plane(series, axes: str, frame: int, c: int) -> np.ndarray:
-    """Read one 2-D plane (T=*frame*, C=*c*, Z max-projected) from a series' pages.
-
-    A single-image packed file can be far too large to ``asarray`` whole, so the
-    plane is read a page at a time. Pages are ordered by the series' leading axes
-    (everything but Y/X), first axis slowest — so the flat page index is the
-    mixed-radix ravel of the (T, C, Z) indices against those axis sizes, honouring
-    whatever order the file's ``DimensionOrder`` produced.
-    """
-    axes = axes.upper()
-    leading = [a for a in axes if a not in "YX"]
+    page_axes = _page_axes(series)
+    leading = [a for a in axes if a not in page_axes]
     sizes = {a: int(series.shape[axes.index(a)]) for a in leading}
-
-    def _page_index(idx: dict[str, int]) -> int:
-        pi = 0
-        for a in leading:
-            pi = pi * sizes[a] + idx.get(a, 0)
-        return pi
-
-    def _page(z: int):
-        """The page at (frame, c, z), or a stated failure — never a silent gap."""
-        page = series.pages[_page_index({"T": frame, "C": c, "Z": z})]
-        if page is None:
-            # A slot the metadata declares but the file has no data for. The
-            # explode refuses such a file up front (``OmeLayout.missing_planes``),
-            # so reaching here means the gap appeared after that check; say what
-            # is missing rather than raising on ``None.asarray``.
+    for axis, value in idx.items():
+        if axis not in sizes:
+            if value:
+                raise ValueError(
+                    f"{axis} {value} requested from a series with no {axis} axis "
+                    f"(axes {axes!r})")
+        elif value >= sizes[axis]:
             raise ValueError(
-                f"This OME-TIFF declares a plane at frame {frame}, channel {c}, "
-                f"Z {z} that carries no image data — the file is incomplete."
-            )
-        return page
+                f"{axis} {value} requested from a series that holds {sizes[axis]} "
+                f"(axes {axes!r})")
+    flat = 0
+    for a in leading:
+        flat = flat * sizes[a] + idx.get(a, 0)
+    page = series.pages[flat]
+    if page is None:
+        # A slot the metadata declares but the file has no data for. The explode refuses such a
+        # file up front (``OmeLayout.missing_planes``), so reaching here means the gap appeared
+        # after that check; say what is missing rather than raising on ``None.asarray``.
+        raise ValueError(
+            f"This OME-TIFF declares a plane at frame {idx.get('T', 0)}, channel "
+            f"{idx.get('C', 0)}, Z {idx.get('Z', 0)} that carries no image data — "
+            f"the file is incomplete.")
+    return page
 
-    nz = sizes.get("Z", 1)
-    if "Z" in leading and nz > 1:
-        stack = [np.asarray(_page(z).asarray()) for z in range(nz)]
-        return np.max(np.stack(stack), axis=0)
-    plane = np.asarray(_page(0).asarray())
-    while plane.ndim > 2:
-        plane = plane[0]
-    return plane
+
+def _page_axes(series) -> str:
+    """The axes one page holds (``"YX"``, ``"YXS"`` for an interleaved colour page, ``"SYX"`` for a
+    planar one), from the series' key page. Only the axes *outside* a page index its pages: counting
+    the sample axis as one multiplies the flat index by the sample count and reads the wrong page."""
+    keyframe = getattr(series, "keyframe", None)
+    return str(getattr(keyframe, "axes", "YX")).upper()
+
+
+def _series_depth(series, axes: str) -> int:
+    """How many Z-planes *series* holds (1 when it has no Z axis)."""
+    axes = axes.upper()
+    return int(series.shape[axes.index("Z")]) if "Z" in axes else 1
+
+
+@contextmanager
+def _files_open(pages):
+    """Hold open the files *pages* live in, for the reads made inside the block.
+
+    A multi-file OME set (a master whose ``TiffData``/``UUID`` elements name companion files) is read
+    by tifffile opening each companion to index it and closing it again, so a page of a companion read
+    afterwards reopens its file, and says so: ``UserWarning: reading array from closed file``, once per
+    page. The bytes were right either way; this keeps the handles open for the block, so each file is
+    opened once and no page is read from a closed one. Files already open (the master) are left alone.
+    Callers pass the pages of ONE member, never a whole series: a series can span a file per timepoint,
+    and holding them all would exhaust the process's open-file limit.
+    """
+    with ExitStack() as stack:
+        seen: set[int] = set()
+        for page in pages:
+            parent = getattr(page, "parent", None)
+            if parent is None or id(parent) in seen:
+                continue
+            seen.add(id(parent))
+            handle = parent.filehandle
+            if handle.closed:
+                handle.open()
+                stack.callback(handle.close)
+        yield
+
+
+def _member_pages(series, axes: str, t: int, c: int, planes=None) -> list:
+    """The pages :func:`_encode_member` reads for member ``(t, c)``: one per kept Z plane."""
+    indices = range(_series_depth(series, axes)) if planes is None else planes
+    return [_series_page(series, axes, {"T": t, "C": c, "Z": z}) for z in indices]
+
+
+def _read_page(series, axes: str, t: int, c: int, z: int) -> np.ndarray:
+    """One page as one 2-D plane. A colour page whose planes are equal (grey saved as RGB) is that
+    plane; one whose planes differ is refused (``ColourImageError``), never read as its first channel."""
+    page = _series_page(series, axes, {"T": t, "C": c, "Z": z})
+    return first_2d_plane(page.asarray(), f"OME-TIFF plane (T {t}, C {c}, Z {z})",
+                          axes=_page_axes(series))
+
+
+def _series_stack(series, axes: str, t: int, c: int, planes=None) -> np.ndarray:
+    """The ``(Z, Y, X)`` stack at timepoint/frame *t*, channel *c*, read a page at a time.
+
+    *planes*, when given, are the original Z indices to read (ascending): only those pages are decoded.
+    Preallocated at the stack's size, so the peak is one stack. Never calls
+    ``series.asarray()``, which would read every timepoint and channel of the position.
+    """
+    indices = list(range(_series_depth(series, axes)) if planes is None else planes)
+    first = _read_page(series, axes, t, c, indices[0])
+    stack = np.empty((len(indices),) + first.shape, dtype=first.dtype)
+    stack[0] = first
+    for slot, z in enumerate(indices[1:], start=1):
+        stack[slot] = _read_page(series, axes, t, c, z)
+    return stack
+
+
+def _series_plane(series, axes: str, t: int, c: int, planes=None) -> np.ndarray:
+    """The ``(Y, X)`` maximum over Z at *t*, *c* (over *planes* when given), holding one plane and the running maximum."""
+    indices = list(range(_series_depth(series, axes)) if planes is None else planes)
+    if not indices:
+        raise IndexError("a maximum over Z needs at least one plane")
+    return running_max(_read_page(series, axes, t, c, z) for z in indices)
+
+
+def _position_planes(series, axes: str, stride: int, subset) -> "list[int] | None":
+    """The Z indices to keep of this position's stack, or ``None`` for all of them.
+
+    Each position is planned for its own depth, so positions of different depth are each thinned by the
+    same stride and pick. A position of one plane is kept whole whatever the pick (:func:`plane_plan`
+    is not asked: a pick names planes of the stacked positions).
+    """
+    depth = _series_depth(series, axes)
+    if depth <= 1:
+        return None
+    kept = plane_plan(depth, stride, subset)
+    return None if len(kept) >= depth else kept
+
+
+def _encode_member(series, axes: str, t: int, c: int, keep_planes: bool, planes=None) -> bytes:
+    """One member's bytes: the kept ``(Z, Y, X)`` stack, or its maximum as one 2-D plane.
+
+    *planes* are the original Z indices to keep (``None``: every plane). A kept stack that is not the whole
+    one is written with the indices it holds (``encode_stack(plane_indices=)``), so the cut is in the member.
+    """
+    if keep_planes:
+        return encode_stack(_series_stack(series, axes, t, c, planes), plane_indices=planes)
+    return encode_tiff(_series_plane(series, axes, t, c, planes))
+
+
+def check_planes(layout: OmeLayout, stride: int, subset) -> None:
+    """Refuse a stride or pick that some stacked image of *layout* cannot meet, naming that image.
+
+    Each distinct depth is planned once, at the first image that has it; an image of one plane is kept whole
+    whatever the pick. Used by the page's plan and by the run, so both say the same sentence.
+    """
+    depths = layout.position_depths()
+    deepest = max(depths)
+    ragged = len({d for d in depths if d > 1}) > 1 and not layout.single_image
+    problems: list[str] = []
+    tail = " Clear the selection to convert every plane."
+    if ragged:
+        # A plane no image holds is stated once, for the file; only planes some images lack are named per image.
+        beyond = sorted({int(i) for i in (subset or ()) if int(i) >= deepest})
+        if beyond:
+            numbers = plane_list((i + 1 for i in beyond), words=False)
+            problems.append(f"The Z-planes to convert include {numbers}, which no image in this file holds: "
+                            f"the deepest has planes 1 to {deepest}.{tail}")
+            subset = [i for i in subset if int(i) < deepest]
+    for depth in sorted({d for d in depths if d > 1}):
+        # Every image of this depth is named, not the first: a pick beyond the shallower stacks is missing from
+        # all of them, and a refusal that names one sends the user round once per image.
+        images = [f"image {index + 1}" for index, d in enumerate(depths) if d == depth]
+        try:
+            plane_plan(depth, stride, subset, image=images if ragged else None, deepest=deepest)
+        except ValueError as exc:
+            problems.append(str(exc))
+    if len(problems) > 1:
+        raise ValueError(" ".join(p.removesuffix(tail) if i < len(problems) - 1 else p
+                                  for i, p in enumerate(problems)))
+    if problems:
+        raise ValueError(problems[0])
+
+
+def _plane_cut(layout: OmeLayout, stride: int, subset) -> "tuple[list[int] | None, str]":
+    """``(the deepest position's kept planes or None for all, the run log's sentence)``, planned for every depth.
+
+    Every depth a stacked position has is planned before anything is written, so a plane that a shallower
+    position does not hold is refused here and not when the run reaches that position.
+    """
+    check_planes(layout, stride, subset)
+    deepest = layout.z_depths()[1]
+    kept = planes_kept(deepest, stride, subset)
+    return kept, kept_planes_note(deepest, stride, len(subset), kept)
+
+
+def _z_note(shallowest: int, deepest: int, keep_planes: bool) -> str:
+    """The run log's Z clause: the depth (a range when positions differ) and what was done."""
+    note = z_log_note(deepest, shallowest, keep_planes)
+    if note and shallowest != deepest:
+        note += " (positions differ in depth; each is read for its own)"
+    return note
 
 
 def _resolve_single_image(
@@ -1328,6 +1487,8 @@ def explode_ome_tiff(
     fovs_per_well: "int | None" = None,
     timepoint_stride: int = 1,
     timepoint_subset: "tuple[str, ...]" = (),
+    z_plane_stride: int = 1,
+    z_plane_indices: "tuple[int, ...]" = (),
     frame_order: str = "single",
     well_order: "list[str] | None" = None,
     workers: int = 0,
@@ -1337,11 +1498,13 @@ def explode_ome_tiff(
     should_abort: "Callable[[], bool] | None" = None,
     well_subset: "tuple[str, ...]" = (),
     resume: bool = False,
+    z_import: "str | None" = "kept",
 ) -> ExplodeResult:
     """Explode a packed OME-TIFF into per-well ``<WELL>.zip`` archives in *out_in_dir*.
 
-    For every (position, timepoint, channel) the Z stack is max-projected to a
-    2-D plane and stored as a member named
+    For every (position, timepoint, channel) the Z stack is stored whole as one multi-page
+    member, or max-projected to a 2-D plane when *z_import* is ``"max_projection"``, as a
+    member named
     ``<experiment>_<channel>_<well>_f<fov>_<timepoint>.tif`` inside that well's
     archive (the default filename schema -- the layout the pipeline reads
     directly, so no ``well_plate_zipper`` pass is needed). Each stage position maps
@@ -1355,6 +1518,15 @@ def explode_ome_tiff(
     into one series' ``T`` axis; *frame_order* says how that flat frame sequence
     splits into positions x timepoints (see :data:`FRAME_ORDERS`), and planes are
     read one page at a time (the whole array can be far too large to load).
+    A multi-image file's positions are read the same way: no path calls ``series.asarray()``,
+    so a 120-plane position is read a stack, or a plane, at a time. Each position is read for
+    its own depth, so positions of different depths convert to members of those depths.
+
+    *z_import* is the Z choice: ``"kept"`` (the default) writes every plane of a stacked image
+    as one multi-page member, ``"max_projection"`` the one projected plane, and ``None`` is
+    resolved by :func:`pipeline.explode_common.resolve_z_import` against the deepest position
+    (kept when any position is stacked, 2-D otherwise). A position of one plane writes the
+    same bytes either way.
 
     *timepoint_stride* converts every N-th timepoint instead of all of them,
     counting from the first and keeping the source's own tokens -- see
@@ -1362,21 +1534,26 @@ def explode_ome_tiff(
     everything.
     *timepoint_subset* converts only the named source tokens (empty: all of
     them), with the stride then applied within that selection.
+    *z_plane_stride* and *z_plane_indices* thin each stack the same way
+    (:func:`pipeline.explode_common.plane_plan`): the pick (original 0-based indices) narrows
+    first, the stride is applied within it, the first is always kept, and the planes keep their
+    own indices. Each stacked position is planned for its own depth (a position of one plane is
+    kept whole); only the pages kept are read, and a projection is the maximum of them.
 
     Wells are converted in parallel: *workers* threads (0 = auto), each with its
     own read handle, each owning a disjoint set of wells and writing that well's
     archive alone (no locking on the zip handles). *fovs_per_well* is the
     fields-of-view per well; ``None`` derives it.
 
-    *progress_fn* receives ``(planes_written, total_planes)`` as it proceeds, and
-    *well_progress_fn* receives ``(well, planes_written_for_that_well,
-    planes_per_well)`` — the same work split per well, so a caller can draw one
+    *progress_fn* receives ``(images_written, total_images)`` as it proceeds, and
+    *well_progress_fn* receives ``(well, images_written_for_that_well,
+    images_per_well)`` — the same work split per well, so a caller can draw one
     well's share of the conversion rather than only the run's total. It fires
-    once per plane and is deliberately not throttled here: what counts as "often
+    once per image and is deliberately not throttled here: what counts as "often
     enough to be worth a repaint" is a UI question, so the quantising belongs to
     the caller that owns a UI (``datasets.ome_import.apply``), not to the
     pipeline.
-    *should_abort*, polled per plane, raises :class:`OmeExplodeCancelled` when it
+    *should_abort*, polled per image, raises :class:`OmeExplodeCancelled` when it
     returns True -- each in-flight well's staged archive is discarded, so no
     partial ``<WELL>.zip`` is left (a re-run overwrites cleanly). Raises
     ``ValueError`` on any grid / FOVs / frame-order inconsistency, a grid that
@@ -1447,6 +1624,13 @@ def explode_ome_tiff(
                              timepoint_subset)
     tp_tokens = [token for _index, token in tp_plan]
     n_kept_t = len(tp_plan)
+    shallowest, deepest = layout.z_depths()
+    keep_planes = resolve_z_import(z_import, deepest) == "kept"
+    z_note = _z_note(shallowest, deepest, keep_planes)
+    # Planned for every depth a stacked position has before anything is written, so a plane that a shallower
+    # position does not hold is refused here and not when the run reaches that position.
+    deepest_kept, cut_note = _plane_cut(layout, z_plane_stride, z_plane_indices)
+    z_note += cut_note
 
     out_in_dir.mkdir(parents=True, exist_ok=True)
     # A record left by an earlier conversion describes that conversion; this one publishes its own on
@@ -1466,7 +1650,7 @@ def explode_ome_tiff(
         f"{n_kept_t} timepoint(s)"
         f"{kept_note}"
         f", {layout.size_c} channel(s)"
-        f"{f', {layout.size_z} Z-plane(s) max-projected' if layout.size_z > 1 else ''}"
+        f"{z_note}"
         f" -- {n_workers} worker(s).\n"
     )
 
@@ -1491,13 +1675,13 @@ def explode_ome_tiff(
 
     lock = threading.Lock()
     done = 0
-    # Planes one well accounts for: its FOVs x timepoints x channels. Every well
+    # Images one well accounts for: its FOVs x timepoints x channels. Every well
     # writes the same number, so this is the denominator of each well's share.
-    planes_per_well = max(1, fovs * n_kept_t * layout.size_c)
+    images_per_well = max(1, fovs * n_kept_t * layout.size_c)
 
-    # Each plane is reported out of one more than the well holds; the last
+    # Each image is reported out of one more than the well holds; the last
     # step is the archive's publish, reported after ``atomic_zip`` exits.
-    well_total = publishing_total(planes_per_well)
+    well_total = publishing_total(images_per_well)
 
     def _bump(well: "str | None" = None, well_done: int = 0) -> None:
         nonlocal done
@@ -1506,7 +1690,7 @@ def explode_ome_tiff(
             d = done
             if progress_fn:
                 progress_fn(d, total)
-        # The plane count is reported under the lock, so the counts arrive in order and the last one is the total:
+        # The image count is reported under the lock, so the counts arrive in order and the last one is the total:
         # reported after it, a thread holding count 2 could report after another had reported 3 and 4, and the page,
         # which keeps the last count, ended a four-image run on "2 of 4". The per-well report stays outside: each
         # call names its own well, so interleaving is harmless.
@@ -1534,11 +1718,11 @@ def explode_ome_tiff(
                     # that never ran.
                     resumed.append(label)
                     if well_progress_fn:
-                        well_progress_fn(label, planes_per_well, planes_per_well)
-                    # ``planes_per_well``, not the source timepoint count:
+                        well_progress_fn(label, images_per_well, images_per_well)
+                    # ``images_per_well``, not the source timepoint count:
                     # under a stride the two differ, and bumping the larger
                     # one drove a fully-resumed run to 300% of its total.
-                    for _ in range(planes_per_well):
+                    for _ in range(images_per_well):
                         _bump()
                     continue
                 well_written = 0
@@ -1547,34 +1731,33 @@ def explode_ome_tiff(
                                 compression=zipfile.ZIP_STORED) as zf:
                     for local_fov in range(fovs):
                         pos = base + local_fov
-                        arr = axes = None
-                        if not layout.single_image:
-                            r0 = time.perf_counter()
-                            arr = tf.series[pos].asarray()
-                            axes = str(tf.series[pos].axes).upper()
-                            read_s += time.perf_counter() - r0
+                        # The series this position is read from, and its axes: one series for
+                        # the whole packed file, or this position's own. Pages only, never a
+                        # whole-series ``asarray``.
+                        series, axes = ((series0, axes0) if layout.single_image
+                                        else (tf.series[pos], str(tf.series[pos].axes).upper()))
                         for ti, tp_token in tp_plan:
                             for c in range(layout.size_c):
                                 if _abort():
                                     raise OmeExplodeCancelled()
                                 r0 = time.perf_counter()
-                                if layout.single_image:
-                                    frame = _frame_index(pos, ti, n_positions,
-                                                         n_timepoints, frame_order)
-                                    plane = _packed_plane(series0, axes0, frame, c)
-                                else:
-                                    plane = _extract_plane(arr, axes, ti, c)
+                                t_read = (_frame_index(pos, ti, n_positions, n_timepoints,
+                                                       frame_order)
+                                          if layout.single_image else ti)
+                                planes = _position_planes(series, axes, z_plane_stride, z_plane_indices)
+                                with _files_open(_member_pages(series, axes, t_read, c, planes)):
+                                    data = _encode_member(series, axes, t_read, c, keep_planes, planes)
                                 read_s += time.perf_counter() - r0
                                 w0 = time.perf_counter()
                                 member = (f"{exp_tok}_{layout.channel_names[c]}_"
                                           f"{label}_f{local_fov}_{tp_token}.tif")
-                                zf.writestr(member, encode_tiff(plane))
+                                zf.writestr(member, data)
                                 write_s += time.perf_counter() - w0
                                 written += 1
                                 well_written += 1
                                 _bump(label, well_written)
                 # Only now is the archive on disk under its own name — see
-                # ``publishing_total`` for why the last plane is not the end.
+                # ``publishing_total`` for why the last image is not the end.
                 if well_progress_fn:
                     well_progress_fn(label, well_total, well_total)
                 wells.append(label)
@@ -1585,6 +1768,7 @@ def explode_ome_tiff(
         channels=list(layout.channel_names),
         timepoints=tp_tokens,
         fovs_per_well=fovs,
+        z_planes=stored_depth(deepest, deepest_kept, keep_planes),
     )
     all_wells: list[str] = []
     all_resumed: list[str] = []
@@ -1609,16 +1793,20 @@ def explode_ome_tiff(
     _log(
         f"[ome] Wrote {result.images_written} image(s) for "
         f"{len(result.wells)} well(s){kept} into {out_in_dir.name}/ in {wall:.1f}s "
-        f"({rate:.0f} planes/s; read {read_total:.1f}s, write {write_total:.1f}s "
+        f"({rate:.0f} images/s; read {read_total:.1f}s, write {write_total:.1f}s "
         f"summed across {n_workers} worker(s)).\n"
     )
     _publish_record(ome_path, out_in_dir, layout, well_labels, exp_tok, fovs, tp_plan,
-                    (n_positions, n_timepoints, frame_order), _log, written=result.wells, earlier=earlier)
+                    (n_positions, n_timepoints, frame_order), _log, written=result.wells, earlier=earlier,
+                    z_import=resolve_z_import(z_import, deepest) if deepest > 1 else None,
+                    z_plane_stride=z_plane_stride, z_plane_indices=z_plane_indices)
     return result
 
 
 def _publish_record(ome_path: Path, out_in_dir: Path, layout: OmeLayout, well_labels, exp_tok: str,
-                    fovs: int, tp_plan, frames, log_fn, *, written=(), earlier=()) -> None:
+                    fovs: int, tp_plan, frames, log_fn, *, written=(), earlier=(),
+                    z_import: "str | None" = None, z_plane_stride: int = 1,
+                    z_plane_indices: "tuple[int, ...]" = ()) -> None:
     """Write ``in/acquisition.json`` from the OME-XML's stage positions and calibration (tracker I5).
 
     A multi-image file's tile is ``(Image pos, TheT ti)``; a single-image file's is frame
@@ -1644,8 +1832,15 @@ def _publish_record(ome_path: Path, out_in_dir: Path, layout: OmeLayout, well_la
     def locate(well_index: int, fov: int, ti: int):
         pos = well_index * fovs + fov
         if layout.single_image:
-            return tile_source(sources, 0, _frame_index(pos, ti, n_positions, n_timepoints, frame_order))
-        return tile_source(sources, pos, ti)
+            source = tile_source(sources, 0, _frame_index(pos, ti, n_positions, n_timepoints, frame_order))
+        else:
+            source = tile_source(sources, pos, ti)
+        # The choice is the conversion's, the same for every tile; a source with no stack records none. The planes
+        # kept are each position's own: its depth, thinned by the same stride and pick as the run read it with.
+        depth = layout.depth_at(pos)
+        kept = plane_plan(depth, z_plane_stride, z_plane_indices) if depth > 1 else None
+        return replace(source, z_import=z_import,
+                       z_plane_indices_kept=tuple(kept) if kept is not None and len(kept) < depth else None)
 
     publish_record(out_in_dir, ome_path.name, {label: i for i, label in enumerate(well_labels)},
                    experiment=exp_tok, channels=layout.channel_names, fovs=fovs, tp_plan=tp_plan,

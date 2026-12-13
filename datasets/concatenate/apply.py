@@ -837,6 +837,8 @@ def execute_plan(
         emit(f"Note: {plan.gap_warning}")
     if plan.scale_warning:
         emit(f"Note: {plan.scale_warning}")
+    for warning in plan.z_warnings:
+        emit(f"Note: {warning}")
     if plan.format_warning:
         emit(f"Note: {plan.format_warning}")
     for warning in plan.column_warnings:

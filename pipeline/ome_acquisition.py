@@ -40,10 +40,12 @@ def _pixels(image):
     return next((el for el in image.iter() if _local(el.tag) == "Pixels"), None)
 
 
-def _image_calibration(pixels) -> tuple[tuple[float, float] | None, tuple[int, int] | None]:
-    """``(pixel size in µm, (width, height) in px)`` of one ``<Pixels>``, each ``None`` when not stated."""
+def _image_calibration(pixels) -> tuple[tuple[float, float] | None, tuple[int, int] | None,
+                                        float | None, int | None]:
+    """``(pixel size in µm, (width, height) in px, Z step in µm, planes)`` of one ``<Pixels>``, each ``None``
+    when not stated. The Z step is ``PhysicalSizeZ`` read with its ``PhysicalSizeZUnit`` (OME's default, µm)."""
     if pixels is None:
-        return None, None
+        return None, None, None, None
     px = (_um(pixels.get("PhysicalSizeX"), pixels.get("PhysicalSizeXUnit"), "µm"),
           _um(pixels.get("PhysicalSizeY"), pixels.get("PhysicalSizeYUnit"), "µm"))
     try:
@@ -51,7 +53,14 @@ def _image_calibration(pixels) -> tuple[tuple[float, float] | None, tuple[int, i
     except (TypeError, ValueError):
         size = None
     pixel_size = px if all(v is not None and v > 0 for v in px) else None
-    return pixel_size, size if size is not None and min(size) > 0 else None
+    z_step = _um(pixels.get("PhysicalSizeZ"), pixels.get("PhysicalSizeZUnit"), "µm")
+    try:
+        planes = int(pixels.get("SizeZ"))
+    except (TypeError, ValueError):
+        planes = None
+    return (pixel_size, size if size is not None and min(size) > 0 else None,
+            z_step if z_step is not None and z_step > 0 else None,
+            planes if planes is not None and planes >= 1 else None)
 
 
 def _stages(pixels) -> dict[int, tuple[float, float]]:
@@ -87,14 +96,14 @@ def ome_tile_sources(ome_xml: str | None) -> dict[tuple[int, int], TileSource]:
     out = {}
     for index, image in enumerate(el for el in root if _local(el.tag) == "Image"):
         pixels = _pixels(image)
-        pixel_size, tile_size = _image_calibration(pixels)
+        pixel_size, tile_size, z_step, z_planes = _image_calibration(pixels)
         stages = _stages(pixels)
         try:
             size_t = max(1, int(pixels.get("SizeT") or 1)) if pixels is not None else 1
         except ValueError:
             size_t = 1
         for the_t in range(max(size_t, max(stages, default=-1) + 1)):
-            out[(index, the_t)] = TileSource(stages.get(the_t), pixel_size, tile_size)
+            out[(index, the_t)] = TileSource(stages.get(the_t), pixel_size, tile_size, z_step, z_planes)
     return out
 
 

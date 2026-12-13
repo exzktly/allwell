@@ -4,7 +4,7 @@ Kept free of every import beyond the standard library so that
 ``scripts/lane_needed.py`` — which CI runs before it has installed the test
 stack — and ``tests/conftest.py``, which marks the tests, read one copy.
 
-Four rosters, each a lane of its own and each marked by the collection hook:
+Five rosters, each a lane of its own and each marked by the collection hook:
 
 ``NANOWELL_E2E_FILES`` (``nanowell_e2e``, ``scripts/test.sh --nanowell``)
     Rendered tiles through the real detection; seconds to a minute per test.
@@ -15,11 +15,15 @@ Four rosters, each a lane of its own and each marked by the collection hook:
 ``REMOTE_FILES`` (``remote_lane``, ``--remote``)
     ssh, rsync, the remote runner, batches, Slurm, the bootstrap, the Remotes
     dialogs.
+``PUBLIC_DATA_FILES`` (``public_data``, ``--public-data``)
+    The Z-stack work's tests on the two public datasets (``scripts/fetch_public_data.py``), today the
+    archives' shape checks and the best-focus score on CHO, from a download cache outside the tree. A fetch the network refuses skips the test, except under
+    ``ALLWELL_PUBLIC_DATA_REQUIRED=1``, which CI sets.
 ``UI_LANE_FILES`` (``ui_lane``)
     GUI layout and appearance. Part of the *local* fast lane; CI leaves them
     out with ``--no-ui`` and never runs them.
 
-**When the gated lanes run.** Each of the first three has its own gate in
+**When the gated lanes run.** Each of the first four has its own gate in
 ``GATES`` and, on a branch, runs only the test files the change can reach.
 ``scripts/lane_needed.py <gate> --files`` names them: a changed roster file, a
 roster file that names a changed file by path (``process_microscopy.py``,
@@ -43,9 +47,22 @@ is a behaviour test even when it builds a Qt form: it must run in CI and does
 not belong there. Each UI entry gives the reason it is a layout test.
 
 No file is in two rosters, and no guard (a test that reads the whole source
-tree) is in any: guards run on every push.
+tree) is in any: guards run on every push. ``tests/test_zstack_tests_are_placed.py``
+holds the Z-stack work's test files to the lane their imports put them in (the
+remote test hosts, the nanowell modules, the public-data helper) and asks that
+each of its guards has a case in ``tests/test_guards_bite.py``.
 """
 from __future__ import annotations
+
+import re
+
+#: A test that builds a real ``ReviewApp``: ``slow``, in no fast lane, and in no roster that lists it as a fast file.
+FULL_APP_FIXTURES = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app)\b")
+#: A guard: its text names the helpers that walk the whole source tree, so any change can break it and it runs on every push.
+WHOLE_TREE_GUARD = re.compile(r"\b(python_sources|parsed_sources|root_modules)\b")
+#: What a roster has no use for: a full-app file or a whole-tree guard.
+FULL_APP_OR_WHOLE_TREE = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app"
+                                 r"|python_sources|parsed_sources|root_modules)\b")
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
@@ -59,6 +76,8 @@ UI_LANE_FILES: dict[str, str] = {
     "test_the_appearance_tab_takes_the_sheet.py": "the Appearance tab's settings area and foot in a phone sheet's height, at touch sizes",
     "test_bar_relative_to_popover_fit.py": "the Fold change popover grows with the Then relative to row",
     "test_review_bands_fit_one_row.py": "a band's height at the desk width, in the drawn font",
+    "test_zstack_card_phone.py": "the Analyze form's Z stack card, with its Plane row, range, stride and notes shown, at a phone's width, measured in geometry",
+    "test_zstack_bar_phone.py": "the Z bar's phone form: chevrons a thumb wide, the slider on its own full-width row, Show out of the bar, measured in geometry at touch sizes; and, from R14, what each page that hosts the bar asks of a phone once a plane is pressed (its content width, its chip's first sentence), in the same geometry",
     # ── reusable widgets (widgets/), no app knowledge ──────────────────────
     "test_a_plate_keeps_its_size.py": "plate height-for-width beside a growing sibling",
     "test_segment_draws_its_text.py": "a segmented control's text is painted under the app's style sheet (pixels)",
@@ -141,6 +160,7 @@ UI_LANE_FILES: dict[str, str] = {
     "test_phone_layout.py": "phone layout's rules, type tokens and rescale pass",
     "test_phone_layout_app.py": "phone layout through the real window",
     "test_phone_fit.py": "a desk-shaped form narrowed to a phone",
+    "test_zstack_converter_form_fits_a_phone.py": "the converters' pages, with the Z stacks row shown, narrowed to a phone",
     "test_phone_datasets_shell.py": "phone shell fits the Datasets pages",
     "test_phone_form_swipe.py": "form pages scroll by a drag on a phone",
     "test_phone_plot_swipe.py": "a swipe on a plot scrolls its page",
@@ -164,6 +184,8 @@ UI_LANE_FILES: dict[str, str] = {
 #: and the CI workflow to running this lane.
 NANOWELL_E2E_FILES = {
     "test_nanowell_run.py": "the (well, timepoint) task body on rendered tiles; 475 s",
+    "test_zstack_nanowell_geometry.py": "a stack run locates each tile on its own sharpest phase plane, whatever it is measured on, on rendered stacks (tracker N1), and a run under One plane through the task that watches its opens, its tile cache and its thread sizing (tracker N2); about 80 s",
+    "test_zstack_nanowell_preview.py": "Test detection on rendered stacks: locates on the run's geometry images, counts on the named plane, says which planes, refuses a short stack (tracker N6); 135 s",
     "test_nanowell_empty_well_background_run.py": "fluorescence above the empty well's floor, through the real run; 200 s",
     "test_nanowell_confluence_reference_run.py": "confluence read against a named empty well, through the real run",
     "test_nanowell_threads_change_nothing.py": "a rendered well serial against threaded, and through the task",
@@ -200,6 +222,15 @@ NANOWELL_E2E_FILES = {
 #: above. ``scripts/test.sh --nanowell-features``. The description is each file's
 #: own docstring; membership is by subject, so no further reason is owed.
 NANOWELL_FEATURE_FILES: dict[str, str] = {
+    "test_zstack_nanowell_preview_job.py": "Test detection's job carries the form's Z values, compute hands them on, the preview locates on 2-D geometry images, and the Playground's montage reads a stack (tracker N6); builds the Test detection window and renders a small well",
+    "test_zstack_nanowell_bar.py": "the Nanowells page's Z bar and its chip: shown with the raw tiles of a Z dataset only, a step reads each tile again at that plane, the view is the page's own and never saved, the hover values say they are the run's (tracker N9); builds nanowell data and the page",
+    "test_zstack_nanowell_reads.py": "the Nanowells page's raw-tile readers go through the decode door at the plane each image is of: phase on the plane the wells were located on, fluorescence as measured, and the sentences that say so (tracker R11); builds nanowell data and the page",
+    "test_zstack_pipeline_info.py": "Home > Pipeline info's rows naming what a run did to Z, including the Nanowells geometry's image kind and plane (tracker row R12); imports pipeline.nanowell_tiles, so the Z-stack placement guard puts it here",
+    "test_zstack_readers_read_one_plane.py": "every reader of a possibly multi-page tif reads plane one, the nanowell tile readers included; imports pipeline.nanowell_tiles, pipeline.nanowell_task and the Nanowells page's crop readers (placed by the Z-stack placement guard)",
+    "test_zstack_nanowell_tiles.py": "the tile cache reads a stack member from the archive once however many reads it serves, keeps each read in its own dtype, and estimates the reductions it keeps, not the planes (tracker N2); no detection",
+    "test_zstack_nanowell_threads.py": "the nanowell thread limits count a stack tile's transient decode and say the planes; a 2-D record is unchanged (tracker N2); arithmetic only",
+    "test_zstack_nanowell_preflight.py": "the nanowell preflight warns, from the record alone, that a Z handling reads every tile whole (tracker N2)",
+    "test_zstack_nanowell_reuse_rule.py": "a located result found on another kind of image is refused for reuse, naming both rules (tracker N1)",
     "test_nanowell_test_helpers_stay_cheap.py": "the synthetic-plate painter and tile renderer: exact, and cheap",
     "test_nanowell_observations_service.py": "the plot tools' nanowell observations, from the Nanowells service",
     "test_nanowell_confluence_reference.py": "confluence against the empty reference well, on a painted scene",
@@ -357,9 +388,25 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_tile_register.py": "Registration, montage and fused crops, checked against tiles rendered from a known array",
 }
 
+#: Tests that read the public datasets of the Z-stack work (Fluo-N3DH-CHO, tubhiswt-4D). ``scripts/test.sh
+#: --public-data``. Today these are the archives' shape checks and the best-focus score on CHO.
+PUBLIC_DATA_FILES: dict[str, str] = {
+    "test_zstack_public_data.py": "The two public archives are the ones the tracker describes (file counts, page counts, shapes, dtype, compression and OME axes, read with tifffile directly), and the fluorescence best-focus score picks the sharpest plane on 19 of 20 CHO frames, with the floor kept and with 5 grey levels removed",
+    "test_zstack_public_cho.py": "The CHO stacks as an All-Well dataset (one well, two fields, timepoints t000, t014 and t032 in the short form) built through Zip Loose Folder from multi-page and from per-plane files, run through process_microscopy.py at max, mean, best focus and one plane, each equal to a plate of 2-D images an oracle built from the source pixels with numpy (tracker row E2); the 92-timepoint form is a slow case",
+    "test_zstack_public_tracking.py": "Fluo-N3DH-CHO sequence 01 run at the max projection with --track greedy and the general_2d Trackastra model (in its own interpreter, ALLWELL_TRACK_PYTHON), the run's links scored against the challenge's 01_GT/TRA with tests/_ctc_score.py, which imports nothing from the app; the numbers are printed and recorded, not asserted (tracker row E6); 5 timepoints in the lane, 20 as a slow case; skips without Trackastra and its weights",
+    "test_zstack_public_ome_suggestion.py": "Convert OME-TIFF suggests one well, one field per well and time-in-position for the tubhiswt-4D file, whose one image has a T axis of 43 timepoints and declares a time lapse (tracker row I14)",
+    "test_zstack_public_ome.py": "The public tubhiswt-4D OME-TIFF set (86 files, one image of 2 channels, 43 timepoints, 10 planes) converted through Convert OME-TIFF once keeping the planes and once projecting them, the kept dataset run at max equal byte for byte to the projected one run with no Z flag (T4's oracle on a file another program wrote), the kept members equal to the source files' own pages in order, and the record stating the Z import and step (tracker row E3); the 43-timepoint form is a slow case",
+}
+
 #: Remote / HPC tests: ssh, rsync, the remote runner and its batches, Slurm,
 #: the bootstrap and the Remotes dialogs. ``scripts/test.sh --remote``.
 REMOTE_FILES: dict[str, str] = {
+    "test_zstack_incremental_refusal_remote.py": "An incremental remote run, or one the app made incremental by recovery, never adds to a well measured here with other settings (tracker row P12)",
+    "test_zstack_stacked_planes_refused_remote.py": "Remote staging refuses an archive of one file per Z-plane before it uploads anything (tracker S3)",
+    "test_remote_keeps_cell_gating.py": "A remote fetch keeps the local cell_gating, its Z stamp and z_previous (tracker row P14)",
+    "test_zstack_record_fetch.py": "A remote fetch keeps the z block's page-0 wells that the host did not measure (tracker row P3)",
+    "test_zstack_remote.py": "A remote run carries the Z options: the argv digest, the post-batch threshold pass's whitelist, the batch argv, the upload estimate, and the incremental refusal's page-0 key (tracker row P6)",
+    "test_zstack_remote_channel_slot.py": "Remote staging keeps a member by the schema's channel slot",
     "test_track_launch.py": "The pipeline starts the tracking step for each finished well, and the flags reach it through the remote command (tracker D1)",
     "test_track_remote_fetch.py": "A tracked remote run's tracking files are fetched with the well, retried at the end of the run and deleted with it (tracker D5)",
     "test_track_finished_note.py":"A tracked remote run says before it uploads how many already-analysed wells will not be tracked (tracker E2)",
@@ -454,6 +501,7 @@ REMOTE_FILES: dict[str, str] = {
     "test_remote_config.py": "Tests for services/remote_config.py",
     "test_remote_config_writer.py": "Tests for services.remote_config.write_remote / delete_remote",
     "test_remote_dialog.py": "Smoke tests for analyze.remote_dialog (v5.1.0)",
+    "test_zstack_measure.py": "The Z-stack GPU measurements: the script, its launch on a remote host, and the window in Manage remote servers",
     "test_remote_dialog_defects.py": "Audit U4, U5, U9, U10, U11, U14, U15, U16 — the Manage Remotes dialogs",
     "test_remote_dialogs_follow_the_design_language.py": "The Manage Remote Servers dialogs and the windows under them: title, cards, one primary, the foot (#1375)",
     "test_remote_env_readiness.py": "A remote env is ready when the bootstrap's install did not fail and the pipeline's modules import",
@@ -540,6 +588,10 @@ GATES: dict[str, tuple[tuple[dict[str, str], ...], tuple[str, ...]]] = {
     "remote": (
         (REMOTE_FILES,),
         _HARNESS,
+    ),
+    "public-data": (
+        (PUBLIC_DATA_FILES,),
+        _HARNESS + (r"^scripts/fetch_public_data\.py$",),
     ),
 }
 

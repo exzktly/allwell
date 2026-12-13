@@ -24,6 +24,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pipeline import completeness
+from pipeline.zstack_record import (
+    Z_SETTING_STAMP_KEY, measured_on_words, setting_differs, setting_words, z_setting)
 from review.core.lazy import lazy
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
@@ -209,6 +211,11 @@ def _record(ctx) -> dict:
     info = getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None) or {}
     block = info.get("run_check")
     return block if isinstance(block, dict) else {}
+
+
+def acquisition_record(ctx) -> dict | None:
+    """The acquisition record read when the dataset was opened (no file is read here; the Z import's ``z_import`` and ``z_planes`` live in its timepoints), or ``None``."""
+    return getattr(getattr(ctx.state, "dataset", None), "acquisition_record", None)
 
 
 def _sidecar(ctx) -> dict:
@@ -674,6 +681,12 @@ def run_parameters(ctx) -> list:
     rows.extend(_correction_parameter_rows(flatfield, qc, execution,
                                            which="flatfield"))
 
+    dataset = getattr(ctx.state, "dataset", None)
+    measured_on = _measured_on_row(info, execution, acquisition_record(ctx),
+                                   dict(getattr(dataset, "well_paths", None) or {}))
+    if measured_on is not None:
+        rows.append(measured_on)
+
     if qc.get("remove_debris"):
         rows.append({"label": "Debris gating",
                      "value": f"area {_number(qc.get('min_area'))} – "
@@ -685,6 +698,28 @@ def run_parameters(ctx) -> list:
         rows.append({"label": "Duration",
                      "value": _duration(float(block["duration_s"]))})
     return rows
+
+
+def _measured_on_row(info: dict, execution: dict, acquisition: dict | None = None, wells=None) -> dict | None:
+    """The receipt's *Measured on* row: how each Z stack became the image a field was measured on.
+
+    The words are :func:`pipeline.zstack_record.measured_on_words`, the one line Pipeline info's row of the same name shows
+    too (``Max projection``, ``One plane (plane 6)``, ``Max projection \u00b7 planes 3 to 9, every 2nd``, ``Plane 1 (earlier
+    version)``, ``max projection at import (11 planes)`` from *acquisition*, the dataset's acquisition record). No row when
+    nothing says the dataset held stacks.
+
+    *wells* is the wells with results. When ``page0_wells`` covers every one of them the whole dataset was kept at page 0 and
+    the row reads ``Plane 1 (earlier version)`` whatever handling the sidecar records, exactly as Pipeline info's row does
+    (both ask :func:`review.domain.z_view._all_page0`). The two may differ only for a *mixed* dataset, where some wells were
+    kept at page 0 and others not: Pipeline info's row appends the clause ``12 wells on plane 1 (earlier version)`` and this
+    receipt row does not, because Home says it in its own next-step notice (:func:`z_mixed_notice`, R15), one place per page.
+    """
+    from review.domain.z_view import _all_page0
+    from util.acquisition_record import dataset_z
+    block = info.get("z") if isinstance(info.get("z"), dict) else {}
+    value = measured_on_words(block, execution, import_state=dataset_z(acquisition),
+                              all_page0=_all_page0(block, wells))
+    return {"label": "Measured on", "value": value} if value is not None else None
 
 
 def _number(value, fallback: str = "—") -> str:
@@ -968,6 +1003,69 @@ def wells_named_on_figures(ctx) -> int:
                if well_display_label_and_source(ctx, well)[1] != LABEL_FROM_TOKEN)
 
 
+def z_rescale_notice(ctx) -> dict | None:
+    """The next step that says what the user saved was set on another intensity scale, or ``None``.
+
+    The dataset's ``z`` block records the Z setting the output was last measured on; the stamp beside the saved gates and
+    thresholds (``cell_gating.z_setting_at_save``) records the one they were saved against. When it differs, and the
+    output holds stacks, what the user set is on other intensities than the plots now show. A focus cut the user set is
+    dropped when Review loads the dataset (``persistence.qc_params``), which leaves the earlier setting's words on
+    ``ctx.state.qc.focus_cut_reset_from`` for this session, and the notice says the cut was reset. A document saved before
+    the stamps existed has none, and is never told anything.
+    """
+    from pathlib import Path
+
+    from review.domain.gating_state import read_gating_params
+
+    dataset = ctx.state.dataset
+    z = (dataset.pipeline_info or {}).get("z")
+    block = None
+    if dataset.data_dir and isinstance(z, dict):
+        with swallow("reading the saved gates for the Z setting stamp"):
+            block = read_gating_params(Path(dataset.data_dir))
+    gates = isinstance(block, dict) and setting_differs(block.get(Z_SETTING_STAMP_KEY), z)
+    cut_was = getattr(getattr(ctx.state, "qc", None), "focus_cut_reset_from", None)
+    if not (gates or cut_was) or not isinstance(z, dict):
+        return None
+    now = setting_words(z_setting(block=z))
+    if gates:
+        was = setting_words(z_setting(block=block[Z_SETTING_STAMP_KEY]))
+        text = (f"Thresholds you set and gates were set when this output was measured on {was}; it is now measured on "
+                f"{now}. Check them.")
+    else:
+        was, text = cut_was, f"This output is now measured on {now}, not {cut_was}."
+    if cut_was:
+        text += " The focus cut you set was reset, so the default applies."
+    return {"severity": "warn", "lead": "Z setting changed.", "text": text,
+            "action": "gating" if gates else "qc", "label": "Check them" if gates else "Open QC"}
+
+
+def z_mixed_wells(ctx) -> tuple[str, ...]:
+    """The loaded wells an earlier version measured at page 0 of a stack, when other loaded wells were not (R15).
+
+    One list for the notice's count and for what ``Show wells`` selects, so the sentence and the selection cannot differ.
+    """
+    from review.domain.z_view import mixed_wells
+
+    dataset = ctx.state.dataset
+    z = (dataset.pipeline_info or {}).get("z")
+    return mixed_wells(z if isinstance(z, dict) else None, dict(getattr(dataset, "well_paths", None) or {}))
+
+
+def z_mixed_notice(ctx) -> dict | None:
+    """The next step that says some wells were measured by an earlier version at plane 1 and the rest another way, or ``None``."""
+    from review.domain.z_view import mixed_sentence, rest_handling_words
+
+    old = z_mixed_wells(ctx)
+    if not old:
+        return None
+    dataset = ctx.state.dataset
+    total = len(dataset.well_paths)
+    return {"severity": "warn", "lead": "Wells measured two ways.",
+            "text": mixed_sentence(len(old), total, rest_handling_words(dataset.pipeline_info["z"])),
+            "action": "show_wells", "label": "Show wells"}
+
+
 def next_step(ctx) -> dict:
     """The one contextual action, chosen by what most needs doing.
 
@@ -1027,6 +1125,13 @@ def next_step(ctx) -> dict:
                          if run_ended_early(ctx) else
                          f"{unstarted} well(s) were staged and never processed."),
                 "action": "complete", "label": "Finish this run"}
+
+    rescaled = z_rescale_notice(ctx)
+    if rescaled is not None:
+        return rescaled
+    mixed = z_mixed_notice(ctx)
+    if mixed is not None:
+        return mixed
 
     work = {row["key"]: row["count"] for row in your_work(ctx)}
     # **Both rungs ask what the plate has, not which tab it was typed on.**

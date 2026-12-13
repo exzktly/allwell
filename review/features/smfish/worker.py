@@ -7,7 +7,6 @@ tab builder hands in functions that emit Qt signals).
 
 from __future__ import annotations
 
-import io
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -54,7 +53,7 @@ def _process_well(
         classifier=classifier,
         fov_tp_extractor=fov_tp_extractor,
     )
-    from tifffile import imread
+    from pipeline.zstack import read_plane
 
     counts: dict[tuple[str, str, str, str], int] = {}
     for key in sorted(set(smfish).intersection(mask)):
@@ -64,13 +63,13 @@ def _process_well(
         mk_raw = read_member_bytes(zip_path=mk_ref.zip_path, member=mk_ref.zip_member, logger=logger)
         if sm_raw is None or mk_raw is None:
             continue
-        log_img = imread(io.BytesIO(sm_raw)).astype(np.float32)
+        log_img = read_plane(sm_raw, 0).astype(np.float32)
         # Deliberately NOT routed through ``review.data.mask_source.edit_frame_mask``: these counts are written into the
         # run's own per-well CSV by ``_write_counts_to_csvs``, and an edit is an overlay that must leave the run's files
         # untouched (tracker D5: deleting the corrections file returns the original). An edited cell's count is made
         # elsewhere, in its edited outline, and held beside the corrections: the Tracking feature's mask-edit projector
         # counts with the same ``spot_counts`` and the same threshold this run saves (tracker row M9).
-        labels = imread(io.BytesIO(mk_raw))
+        labels = read_plane(mk_raw, 0)
         by_label = spot_counts(log_img, labels, threshold)
         if by_label:
             # Build the counts dict's keys via CellKey so the producer

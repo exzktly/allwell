@@ -93,7 +93,10 @@ __all__ = [
 EDGE_MARGIN_PX = 15
 
 # The record's format; a reader refuses a newer one by name (``TrackFormatTooNew``) rather than misread it.
-RECORD_FORMAT_VERSION = 1
+# Format 2 added ``provenance["z"]`` (the Z handling the raw frames were read under) and, per field, ``z_planes``
+# and ``plane_index_by_timepoint``. A format-1 record has none of them: read them with ``.get``, a missing ``z`` as
+# "no handling" and a missing ``z_planes`` as "not recorded", never as 1.
+RECORD_FORMAT_VERSION = 2
 
 # Cells per frame per tile above which a dense field is linked in overlapping tiles. Recorded in the record's
 # parameters and part of the key, because a different threshold can link differently.
@@ -918,14 +921,15 @@ def describe_columns() -> dict[str, dict[str, dict[str, str]]]:
 _RECORD_KEYS = ("format_version", "well", "timepoints", "provenance", "parameters", "columns", "fields")
 _PROVENANCE_KEYS = (
     "mode", "model", "drift_correction", "weights_hash", "trackastra_version", "frame_interval_min",
-    "nuclear_token",
+    "nuclear_token", "z",
 )
 _PARAMETER_KEYS = (
     "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "filename_schema", "filename_sep",
 )
 _FIELD_KEYS = (
     "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling", "n_cells",
-    "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest",
+    "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest", "z_planes",
+    "plane_index_by_timepoint",
 )
 
 
@@ -1003,6 +1007,8 @@ def untracked_field(
         "n_two_parent_conflicts": 0,
         "n_cells_shifted_out": 0,
         "labels_digest": labels_digest,
+        "z_planes": None,
+        "plane_index_by_timepoint": None,
     }
 
 
@@ -1381,11 +1387,13 @@ def field_is_current(
     trackastra_version: str,
     drift_correction: bool,
     tile_max_cells: int,
+    z: Mapping,
 ) -> bool:
     """Whether a field's recorded tracks are what this run would make again: the step's decision to skip it.
 
     :func:`labels_match`, and each of the five provenance values equals the record's ``provenance`` entry of the
-    same name, and *tile_max_cells* equals the record's ``parameters["tile_max_cells"]``. A key missing from the
+    same name, and *z* (the Z handling the raw frames are read under, :func:`pipeline.tracking.z_provenance`) equals
+    the record's ``provenance["z"]``, and *tile_max_cells* equals the record's ``parameters["tile_max_cells"]``. A key missing from the
     record is a mismatch. A ``failed`` or ``skipped`` field is therefore never current, so it is tried again on
     the next run, which is what lets a host whose weights were missing recover after a bootstrap. A record whose
     ``weights_hash`` or ``trackastra_version`` is null matches no value passed, so its fields are never current.
@@ -1408,5 +1416,6 @@ def field_is_current(
         and _recorded_equals(provenance.get("weights_hash"), weights_hash)
         and _recorded_equals(provenance.get("trackastra_version"), trackastra_version)
         and _recorded_equals(provenance.get("drift_correction"), drift_correction)
+        and _recorded_equals(provenance.get("z"), dict(z))
         and _recorded_equals(parameters.get("tile_max_cells"), tile_max_cells)
     )

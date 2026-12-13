@@ -328,7 +328,14 @@ def write_bundle(
         Path(in_zip), Path(out_zip), schema=schema, sep=sep, nuclear_token=nuclear_token
     )
     try:
-        stacks = tracking.read_field_stacks(Path(in_zip), Path(out_zip), frames, fov)
+        # The frames the step linked: under a Z handling it reduced each stack, and sending page 0 as the nuclear
+        # image would show the editor a frame the linker never saw. A format-1 record reads as no handling.
+        z_spec, phase = tracking.z_spec_from_record(record)
+        if z_spec is not None:                  # the record's indices are the acquisition's; a member that does not say which planes it holds is mapped by the dataset's list
+            from pipeline.zstack_record import recorded_plane_kept
+
+            z_spec = z_spec.with_kept(recorded_plane_kept(Path(in_zip).parent))
+        stacks = tracking.read_field_stacks(Path(in_zip), Path(out_zip), frames, fov, z_spec=z_spec, phase=phase)
     except tracking.FieldSkipped as err:
         raise BundleRefused(str(err)) from err
     edited, mask_op_ids = _effective_labels(
@@ -338,8 +345,10 @@ def write_bundle(
     checksums = _frame_checksums_of(stacks, well_timepoints, frame_checksums, fov)
     n_links = sum(1 for row in rows if row[5] is not None)
 
-    tifffile.imwrite(dest / NUCLEAR_FILE, nuclear)
-    tifffile.imwrite(dest / LABELS_FILE, labels)
+    # ``photometric`` is stated because tifffile stores a (3, H, W) or (4, H, W) array as ONE planar-RGB
+    # page otherwise, which a field of a three- or four-timepoint well would be.
+    tifffile.imwrite(dest / NUCLEAR_FILE, nuclear, photometric="minisblack")
+    tifffile.imwrite(dest / LABELS_FILE, labels, photometric="minisblack")
     (dest / LINKS_FILE).write_bytes(_links_text(rows).encode("utf-8"))
     write_json_atomic(
         dest / MANIFEST_FILE,

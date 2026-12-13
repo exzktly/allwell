@@ -41,6 +41,7 @@ from analyze.pinfo import AnalyzePipelineInfoMixin
 from analyze.presets import AnalyzePresetsMixin
 from analyze.nanowell_hook import nanowell_section_mixin
 from analyze.tracking_hook import tracking_section_mixin
+from analyze.z_stack_section import ZStackSection
 from analyze.qc_section import AnalyzeQCSectionMixin
 from analyze.run_footer import AnalyzeRunFooterMixin
 from analyze.schema_section import AnalyzeSchemaSectionMixin
@@ -67,7 +68,7 @@ AnalyzeTrackingSectionMixin = tracking_section_mixin()
 
 
 class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
-                          AnalyzeNanowellSectionMixin, AnalyzeTrackingSectionMixin, AnalyzeSectionSummaryMixin,
+                          AnalyzeNanowellSectionMixin, AnalyzeTrackingSectionMixin, ZStackSection, AnalyzeSectionSummaryMixin,
                           AnalyzePipelineInfoMixin, AnalyzePresetsMixin, AnalyzeQCSectionMixin,
                           AnalyzeRunFooterMixin, AnalyzeRunScopeMixin,
                           AnalyzeSchemaSectionMixin, AnalyzeAutoThresholdSectionMixin,
@@ -86,6 +87,8 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._build_data_section(parent)
         self._build_schema_section(parent)
         self._build_channels_section(parent)
+        # Shown only once the input scan finds Z stacks.
+        self._build_z_stack_section(parent)
         self._build_segmentation_section(parent)
         self._refresh_schema_preview()
         # Shown only for a nanowell plate (Plate type, in Channels).
@@ -230,6 +233,15 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         self._build_seg_param_stack(sec)
         self._refresh_segmentation_hints()
 
+    def _focus_cut_setting_json(self) -> str | None:
+        """The Z setting the focus cut is for, as JSON for ``--focus_min_z_setting``; ``None`` with no cut. The box shows a
+        cut only while the card reads the setting it is for (``_sync_focus_min_for_z``), so this is the card's setting."""
+        import json
+
+        if not self._form_state.focus_min.strip():
+            return None
+        return json.dumps(self._focus_z_now())
+
     def _collect_run_options(self) -> dict:
         """The form's fields as one run-options dict. Every numeric field is
         carried as the **raw text** the user typed: coercing here would put the
@@ -288,6 +300,7 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             qc_min_solidity=self._form_state.qc_min_solidity.strip(),
             measure_focus=self._form_state.measure_focus,
             focus_min=self._form_state.focus_min.strip(),
+            focus_min_z_setting=self._focus_cut_setting_json(),
             phase_token=self._phase_token(),
             segmentation_method=method,
             cytoplasm_token=cyto,
@@ -299,5 +312,6 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
             cellpose_nuclei_channel=self._form_state.cellpose_nuclei_channel.strip(),
             **self._nanowell_option_values(),
             **self._tracking_option_values(),
+            **self._z_option_values(),
         )
         return opts

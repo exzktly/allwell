@@ -40,14 +40,36 @@ from util.dir_scan import zip_files_in
 from util.json_write import write_json_atomic
 
 
-#: Mapping fields added after markers were already being written, recorded only
-#: when set. A marker left by an earlier version has no such key, and writing
-#: the empty default would make every folder converted before the field existed
-#: — an interrupted run, a finished subset waiting to be topped up — refuse a
-#: run whose settings are in fact identical. Omitting an empty value keeps that
-#: comparison exact: a set value is still a key the earlier marker lacks, so a
-#: run that narrows the timepoints declines the resume as it must.
-OMITTED_WHEN_EMPTY = frozenset({"timepoint_subset"})
+#: Mapping fields added after markers were already being written, and the values
+#: at which each is left out of a signature. A marker left by an earlier version
+#: has no such key, and writing the key at the value that earlier marker meant
+#: would make every folder converted before the field existed — an interrupted
+#: run, a finished subset waiting to be topped up — refuse a run whose settings
+#: are in fact identical. Omitting the key at exactly those values keeps the
+#: comparison exact: any other value is still a key the earlier marker lacks, so
+#: a run that narrows the timepoints, or that keeps Z stacks, declines the
+#: resume as it must.
+#:
+#: The values are what a marker without the key *meant*, which is not always
+#: "empty". ``timepoint_subset`` was always every timepoint, so ``()``.
+#: ``z_import`` is never empty: every marker written before stacks could be kept
+#: describes a run that max-projected any stack it met (or met none), so it is
+#: omitted at ``"max_projection"`` and ``None`` and **not** at the new default
+#: ``"kept"``. Omitting it at the default would let an old projected run resume
+#: as a kept one, leaving half a plate projected and half kept under one set of
+#: filenames. The plane stride and pick are left out at ``1`` and ``()``: every
+#: earlier marker meant every plane. Any other value is a key the earlier
+#: marker lacks, so a run that thins the planes declines to resume a full one.
+OMITTED_AT: dict[str, tuple] = {
+    "timepoint_subset": ((),),
+    "z_import": (None, "max_projection"),
+    # Keeping every plane is what every marker written before the plane plan existed meant, so a run at
+    # the defaults still matches one. A stride of 1 is truthy and the empty pick is falsy: both are listed
+    # here, by value, and not left to a generic "drop what is falsy" rule that would drop one and refuse
+    # every old marker over the other.
+    "z_plane_stride": (1,),
+    "z_plane_indices": ((),),
+}
 
 
 def mapping_signature(src: Path | str, params: object, fields) -> dict:
@@ -62,9 +84,11 @@ def mapping_signature(src: Path | str, params: object, fields) -> dict:
     values: dict = {}
     for name in fields:
         value = getattr(params, name)
-        if name in OMITTED_WHEN_EMPTY and not value:
+        value = list(value) if isinstance(value, tuple) else value
+        if name in OMITTED_AT and any(
+                value == (list(o) if isinstance(o, tuple) else o) for o in OMITTED_AT[name]):
             continue
-        values[name] = list(value) if isinstance(value, tuple) else value
+        values[name] = value
     source = Path(src)
     values["source"] = str(source.resolve())
     # Size and mtime as well as the path: a file replaced at the same name — a
@@ -135,7 +159,9 @@ GAP_RECORD = "INCOMPLETE_WELLS.txt"
 
 
 def write_gap_record(dest: Path | str, missing: dict,
-                     converted: "list[str] | None" = None) -> None:
+                     converted: "list[str] | None" = None,
+                     notes: "dict[str, list[str]] | None" = None,
+                     unreadable: "dict[str, int] | None" = None) -> None:
     """Record which wells came out short, keeping what earlier runs recorded.
 
     *converted* names the wells **this** run wrote. Their entries are replaced
@@ -146,6 +172,16 @@ def write_gap_record(dest: Path | str, missing: dict,
     then hold a short well and a record saying every well is whole, which is
     worse than having no record at all.
 
+    *notes* is ``{well: [line, ...]}``: what a converter can say about each
+    short or skipped member (which one, which planes, why), written in a
+    section of their own after the counts and kept or replaced by well exactly
+    as the counts are. :func:`read_gap_record` ignores that section.
+
+    *unreadable* is ``{well: how many of that well's missing images were skipped because their read
+    failed rather than because the source held no plane}``. It is written after the well's count and
+    kept or replaced by well exactly as the counts are, and it decides the file's first line: a header
+    that says "missing from the source" over images that were present and could not be read is false.
+
     Passing no *converted* list replaces the record outright, which is what a
     caller that converted the whole plate means.
 
@@ -155,25 +191,53 @@ def write_gap_record(dest: Path | str, missing: dict,
     """
     path = Path(dest) / GAP_RECORD
     kept = read_gap_record(dest) if converted is not None else {}
+    kept_notes = read_gap_notes(dest) if converted is not None else {}
+    kept_unreadable = read_gap_unreadable(dest) if converted is not None else {}
     for well in (converted or ()):
         kept.pop(well, None)
+        kept_notes.pop(well, None)
+        kept_unreadable.pop(well, None)
     kept.update(missing)
-    if not kept:
+    kept_unreadable.update({well: n for well, n in (unreadable or {}).items() if n})
+    kept_notes.update({well: list(lines) for well, lines in (notes or {}).items() if lines})
+    if not kept and not kept_notes:
         with swallow(f"remove stale {GAP_RECORD}"):
             path.unlink(missing_ok=True)
         return
     missing = kept
-    lines = [
-        "Some images were missing from the source and were skipped.",
-        "",
-        "These wells are present in this dataset and are NOT complete.",
-        "Each line is a well and the number of images it should have had.",
-        "",
-    ]
-    lines += [f"{well}\t{count}" for well, count in sorted(missing.items())]
-    lines.append("")
+    lines = []
+    if missing:
+        lost = sum(missing.values())
+        unread = sum(min(kept_unreadable.get(well, 0), count) for well, count in missing.items())
+        if unread == 0:
+            first = "Some images were missing from the source and were skipped."
+        elif unread >= lost:
+            first = "Some images could not be read from the source and were skipped."
+        else:
+            first = "Some images were missing from the source and some could not be read; all were skipped."
+        lines += [
+            first,
+            "",
+            "These wells are present in this dataset and are NOT complete.",
+            "Each line is a well and the number of images it should have had"
+            + (", then how many of those could not be read." if unread else "."),
+            "",
+        ]
+        lines += [f"{well}\t{count}" + (f"\t{min(kept_unreadable[well], count)} unreadable"
+                                         if kept_unreadable.get(well) else "")
+                  for well, count in sorted(missing.items())]
+        lines.append("")
+    if kept_notes:
+        lines += [_NOTES_HEADER, ""]
+        lines += [f"{well}\t{text}" for well, texts in sorted(kept_notes.items()) for text in texts]
+        lines.append("")
     with swallow(f"write {GAP_RECORD}"):
         path.write_text("\n".join(lines), encoding="utf-8")
+
+
+#: Opens the per-member section of the gap record (``write_gap_record``'s *notes*).
+_NOTES_HEADER = ("Members that were kept short or skipped, one per line: well, then channel, field, "
+                 "timepoint and what happened (planes are numbered from 1).")
 
 
 def read_gap_record(dest: Path | str) -> dict:
@@ -184,9 +248,48 @@ def read_gap_record(dest: Path | str) -> dict:
     out: dict = {}
     with swallow(f"read {GAP_RECORD}"):
         for line in path.read_text(encoding="utf-8").splitlines():
+            if line == _NOTES_HEADER:
+                break
             well, _, count = line.partition("\t")
+            count = count.partition("\t")[0]
             if count.strip().isdigit():
                 out[well.strip()] = int(count)
+    return out
+
+
+def read_gap_unreadable(dest: Path | str) -> dict:
+    """``{well: images skipped because their read failed}`` recorded for *dest*, or ``{}``."""
+    path = Path(dest) / GAP_RECORD
+    if not path.is_file():
+        return {}
+    out: dict = {}
+    with swallow(f"read {GAP_RECORD}"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line == _NOTES_HEADER:
+                break
+            well, _, rest = line.partition("\t")
+            _count, _, extra = rest.partition("\t")
+            number = extra.partition(" ")[0]
+            if number.isdigit() and extra.strip().endswith("unreadable"):
+                out[well.strip()] = int(number)
+    return out
+
+
+def read_gap_notes(dest: Path | str) -> dict:
+    """``{well: [line, ...]}`` of the per-member section recorded for *dest*, or ``{}``."""
+    path = Path(dest) / GAP_RECORD
+    if not path.is_file():
+        return {}
+    out: dict = {}
+    with swallow(f"read {GAP_RECORD}"):
+        in_notes = False
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line == _NOTES_HEADER:
+                in_notes = True
+                continue
+            well, _, text = line.partition("\t")
+            if in_notes and text:
+                out.setdefault(well.strip(), []).append(text)
     return out
 
 
@@ -200,6 +303,21 @@ def read_done_marker(dest: Path | str) -> dict | None:
     except (OSError, ValueError):
         return None
     return loaded if isinstance(loaded, dict) else None
+
+
+def z_import_of(dest: Path | str) -> str | None:
+    """``"kept"`` when the completed conversion in *dest* kept Z stacks, else ``None``.
+
+    ``None`` does **not** mean "2-D": ``OMITTED_AT`` leaves ``z_import`` out of the done marker at
+    ``"max_projection"`` (so a folder an older app projected still resumes), so a projected folder reads
+    ``None`` here exactly as a flat one and a folder with no done marker do. The marker therefore cannot tell
+    a projection from a plate taken in one plane; the acquisition record (``dataset_z``) can, and is the
+    reader to use wherever the record exists. ``"max_projection"`` is returned only for a marker that was
+    written with the key by hand.
+    """
+    marker = read_done_marker(dest)
+    value = (marker or {}).get("z_import")
+    return value if value in ("kept", "max_projection") else None
 
 
 def read_run_marker(dest: Path | str, marker: str) -> dict | None:
@@ -259,6 +377,21 @@ def resume_state(dest: Path | str, marker: str, signature: dict) -> ResumeState:
         return ResumeState() if done == 0 else ResumeState(mismatched=True,
                                                            wells_done=done)
     return ResumeState(resumable=True, wells_done=done)
+
+
+def refusal_before_reading(dest: Path | str, marker: str) -> str:
+    """The destination refusal that needs no settings: ``""`` if *dest* may be usable, else a reason.
+
+    A converter reads its source before it can know the settings its markers are compared
+    on, so a destination that holds a plate and carries no marker of this tool's (neither an
+    in-progress run nor a completed conversion) is refused here first: whatever the settings
+    turn out to be, nothing in it could make it a resume or a top-up, and a broken or slow
+    source must not be read only to be refused afterwards.
+    """
+    root = Path(dest)
+    if read_run_marker(root, marker) is not None or read_done_marker(root) is not None:
+        return ""
+    return destination_problem(root, marker)
 
 
 def destination_problem(dest: Path | str, marker: str,

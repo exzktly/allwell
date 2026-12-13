@@ -34,12 +34,14 @@ What the adapter is *for*, beyond translation:
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 from pipeline.explode_common import TimeScan
+from pipeline.zstack import running_max
 from util.filename_token import safe_token
 from util.well_token import canonical_well_label
 
@@ -139,6 +141,9 @@ class Nd2Layout:
     #: this layout was read without asking for them.
     time_scan: "TimeScan | None" = None
     warnings: list[str] = field(default_factory=list)
+    #: The file's own spacing between adjacent Z-planes (µm), ``None`` when it states none; what a readout of
+    #: a plane stride works the effective step from.
+    z_step_um: float | None = None
 
     @property
     def timepoint_tokens(self) -> list[str]:
@@ -410,37 +415,59 @@ def read_nd2_layout(path: Path | str, *, read_times: bool = False,
             _say("Reading the acquisition times…")
             layout.time_scan = scan_timepoint_hours(handle, layout,
                                                     report=report)
+    if layout.size_z > 1:
+        layout.z_step_um = read_stage_calibration(path)[2]
     return layout
 
 
-def read_stage_calibration(path: Path | str) -> tuple[list, tuple[float, float] | None]:
-    """``(stage per position, pixel size)`` for the acquisition record (tracker I5).
+def read_stage_calibration(path: Path | str) -> tuple[list, tuple[float, float] | None, float | None]:
+    """``(stage per position, pixel size, Z step)`` for the acquisition record (tracker I5, S4).
 
     The stage is each position-loop point's ``stagePositionUm`` — the format's own unit is µm — or an empty
     list when the file has no position loop. The pixel size is the calibration only when the file flags
     both axes calibrated: an uncalibrated ND2 reports ``1.0``, which is a placeholder, not a measurement.
+    The Z step (µm) is the Z calibration when the file flags that axis calibrated, otherwise the Z-stack
+    loop's own step (``ZStackLoop.parameters.stepUm``), otherwise ``None``; a Z of ``1.0`` the file did not
+    flag is never recorded. It does not depend on the X/Y calibration being present.
     Never raises: a record that cannot be read is a record of unknowns.
     """
     stages: list = []
     pixel = None
+    z_step = None
     try:
         with _open(path) as handle:
+            loop_step = None
             for loop in getattr(handle, "experiment", []) or []:
-                if getattr(loop, "type", "") == "XYPosLoop":
+                kind = getattr(loop, "type", "")
+                if kind == "XYPosLoop":
                     for point in getattr(getattr(loop, "parameters", None), "points", []) or []:
                         at = getattr(point, "stagePositionUm", None)
                         stages.append(None if at is None else (float(at[0]), float(at[1])))
+                elif kind == "ZStackLoop" and loop_step is None:
+                    loop_step = _positive(getattr(getattr(loop, "parameters", None), "stepUm", None))
             # Separately guarded: ``metadata`` is the call ``nd2`` 0.9.0 raises from on a file without a
             # fluorescent-probe block (module docstring), and the stage positions are still good then.
             try:
                 volume = handle.metadata.channels[0].volume
                 if all(volume.axesCalibrated[:2]) and all(v > 0 for v in volume.axesCalibration[:2]):
                     pixel = (float(volume.axesCalibration[0]), float(volume.axesCalibration[1]))
+                if len(volume.axesCalibrated) > 2 and volume.axesCalibrated[2]:
+                    z_step = _positive(volume.axesCalibration[2])
             except Exception as exc:    # the record then says it does not know the pixel size
                 log.warning("ND2 calibration could not be read from %s: %s", Path(path).name, exc)
+            z_step = z_step if z_step is not None else loop_step
     except Exception as exc:            # the images convert either way; the record says what it does not know
         log.warning("ND2 stage positions could not be read from %s: %s", Path(path).name, exc)
-    return stages, pixel
+    return stages, pixel, z_step
+
+
+def _positive(value) -> float | None:
+    """*value* as a finite positive float, or ``None``."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
 
 
 def frame_index_for(layout: Nd2Layout, position: int, t: int, z: int = 0) -> int:
@@ -555,12 +582,14 @@ class Nd2Reader:
             self._handle.close()
             self._handle = None
 
-    def read_projection(self, position: int, t: int, channel: int) -> np.ndarray:
+    def read_projection(self, position: int, t: int, channel: int, planes=None) -> np.ndarray:
         """The Z stack at these coordinates, collapsed by maximum intensity.
 
         The standard reduction for fluorescence quantification and the same one
         the other two exploders apply, so a plate converted from an ND2 and one
         converted from a CZI or an OME-TIFF are measuring the same thing.
+        *planes*, when given, are the original Z indices to project (ascending, as
+        ``pipeline.explode_common.plane_plan`` returns them): only those frames are read.
 
         Reads **one frame**, not the file. The first version of this called
         ``ND2File.asarray()`` and sliced the result, which is correct and
@@ -578,35 +607,57 @@ class Nd2Reader:
         # way ``ome_explode`` and ``czi_read`` gather theirs. Reduced in the
         # loop rather than stacked and maxed at the end, so peak memory is two
         # planes however deep the stack is.
-        out: np.ndarray | None = None
-        for z in range(max(1, self._layout.size_z)):
-            index = self.frame_index(position, t, z)
-            try:
-                frame = self._handle.read_frame(index)
-            except Exception as exc:
-                raise Nd2ReadError(
-                    f"{self._path.name}: could not read the image at position "
-                    f"{position}, timepoint {t}, Z {z}, channel {channel} "
-                    f"({exc})."
-                ) from exc
-            plane = _plane_from_frame(frame, channel, self._layout.size_c)
-            if out is None:
-                # **Copied, not referenced.** ``read_frame`` hands back a view
-                # into the file's memory map, so a plane returned as-is dies
-                # when the handle closes — a segfault with no Python
-                # traceback, in a caller that did nothing wrong. A stack
-                # happened to be safe because ``np.maximum`` allocates, which
-                # made the single-plane case (the common one) the only one
-                # that could crash. Found by a test reading the plane after
-                # the ``with`` block, which is what any caller may do.
-                out = np.array(plane, copy=True)
-            else:
-                np.maximum(out, plane, out=out)
+        # ``running_max`` **copies** the first plane: ``read_frame`` hands back a view into the file's memory map,
+        # so a plane returned as-is dies when the handle closes — a segfault with no Python traceback, in a caller
+        # that did nothing wrong. (A stack happened to be safe because ``np.maximum`` allocates, which made the
+        # single-plane case, the common one, the only one that could crash; found by a test reading the plane
+        # after the ``with`` block, which is what any caller may do.)
+        out = running_max(self._read_z_plane(position, t, z, channel)
+                          for z in (range(max(1, self._layout.size_z)) if planes is None else planes))
         if out is None:      # pragma: no cover — the range is never empty
             raise Nd2ReadError(
                 f"{self._path.name}: no Z plane at position {position}, "
                 f"timepoint {t}, channel {channel}.")
         return out
+
+    def read_stack(self, position: int, t: int, channel: int, planes=None) -> np.ndarray:
+        """Every Z plane at these coordinates, as a ``(Z, Y, X)`` array in source order.
+
+        *planes*, when given, are the original Z indices to keep (ascending): only those frames are read,
+        and the array holds them in that order.
+
+        Built by the same one-frame-per-Z loop as :meth:`read_projection`, and for the same
+        reason (the file is never read whole). Peak memory is one stack: ``Z`` planes held at
+        once, which is what keeping them means. **Each plane is copied** out of the memory
+        map, for the reason :meth:`read_projection` gives: a view dies with the handle, so a
+        stack returned as views would be safe until a caller kept it past the ``with`` block.
+        A source of one plane returns a stack of depth 1.
+        """
+        if self._handle is None:      # pragma: no cover — guarded by callers
+            raise Nd2ReadError("read_stack on a reader that is not open")
+        indices = list(range(max(1, self._layout.size_z)) if planes is None else planes)
+        out: np.ndarray | None = None
+        for slot, z in enumerate(indices):
+            plane = self._read_z_plane(position, t, z, channel)
+            if out is None:
+                # Allocated once at the stack's size, each plane copied straight into it:
+                # collecting copies and stacking them would hold the stack twice at its peak.
+                out = np.empty((len(indices), *plane.shape), dtype=plane.dtype)
+            out[slot] = plane
+        return out
+
+    def _read_z_plane(self, position: int, t: int, z: int, channel: int) -> np.ndarray:
+        """One channel's plane at one Z index: a view into the memory map, not a copy."""
+        index = self.frame_index(position, t, z)
+        try:
+            frame = self._handle.read_frame(index)
+        except Exception as exc:
+            raise Nd2ReadError(
+                f"{self._path.name}: could not read the image at position "
+                f"{position}, timepoint {t}, Z {z}, channel {channel} "
+                f"({exc})."
+            ) from exc
+        return _plane_from_frame(frame, channel, self._layout.size_c)
 
     def frame_index(self, position: int, t: int, z: int = 0) -> int:
         """The sequence index of one ``(position, timepoint, Z)`` coordinate.

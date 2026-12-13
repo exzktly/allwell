@@ -117,7 +117,8 @@ EXISTING_OUTPUT_TIP = (
     "• Skip it (default): leave the well as it is.\n"
     "• Fill in what's missing: process only the fields and timepoints its "
     "output lacks and merge them in — how a crashed or partial run is "
-    "finished.\n"
+    "finished. A well measured with other settings is refused; name it under "
+    "Force these wells to measure it again.\n"
     "• Redo it: process every well from scratch and overwrite its output.")
 
 ONLY_WELLS_TIP = (

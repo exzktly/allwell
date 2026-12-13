@@ -40,7 +40,8 @@ import numpy as np
 from pipeline.background import estimate_background_field
 from pipeline.flatfield import estimate_basic_flatfield
 from pipeline.input_layout import find_well_zips
-from pipeline.io import load_2d_gray
+from pipeline.io import PlaneRequestError, load_2d_reduced
+from pipeline.output_images import is_phase_token
 from util.image_exts import is_run_input_member
 from util.timepoint import parse_hours as _tp_parse_hours
 from util.well_token import (
@@ -89,18 +90,26 @@ def _empty_well_field(models, token: str, tp_key: str):
     return field if field is not None else per_tok.get(_POOLED_TP)
 
 
-def _load_image_source(source) -> np.ndarray | None:
+def _load_image_source(source, z_spec=None, phase: bool = False, *, blank: bool = True) -> np.ndarray | None:
     """Load a 2-D float32 image from either a ``Path`` on disk or a
     ``(zip_path, member_name)`` tuple (a TIFF stored inside a per-well zip).
-    Returns None on any read error so sampling can skip it."""
+    Returns None on any read error so sampling can skip it, except a Z request the blank cannot meet
+    (:class:`pipeline.io.PlaneRequestError`), which propagates naming the blank member.
+
+    A stack is reduced as *z_spec* asks (:func:`pipeline.io.load_2d_reduced`), so a blank is
+    corrected on the same kind of frame the wells it corrects are measured on. *blank* says the frame
+    is an empty-well frame, which under ``best_focus`` takes the middle plane (it has no nuclei to be
+    sharp on); *phase* says it is the phase channel's."""
     try:
         if isinstance(source, tuple):
             zpath, member = source
             with zipfile.ZipFile(zpath, "r") as zf:
                 data = _io.BytesIO(zf.read(member))
             data.name = member      # so a refused colour image is named
-            return load_2d_gray(data)
-        return load_2d_gray(source)
+            return load_2d_reduced(data, z_spec, phase=phase, blank=blank).image
+        return load_2d_reduced(source, z_spec, phase=phase, blank=blank).image
+    except PlaneRequestError:
+        raise                      # the run asked for a plane this blank lacks: stop with that reason, not "no frames"
     except (OSError, zipfile.BadZipFile, ValueError, KeyError) as exc:
         log.debug("skipping unreadable image source %r: %s", source, exc)
         return None
@@ -185,7 +194,8 @@ def _sources_from_well_zips(input_dir: Path, reader: _StemReader,
     return seen
 
 
-def _load_capped(sources: list, max_samples: int) -> list[np.ndarray]:
+def _load_capped(sources: list, max_samples: int, z_spec=None, phase: bool = False,
+                 *, blank: bool = True) -> list[np.ndarray]:
     """Load an evenly-strided sample of at most *max_samples* of *sources*.
 
     Strided rather than truncated so the sample spans the whole set — a blank's
@@ -193,12 +203,12 @@ def _load_capped(sources: list, max_samples: int) -> list[np.ndarray]:
     the well. Unreadable sources are dropped rather than failing the sample.
     """
     step = max(1, len(sources) // max_samples)
-    return [a for a in (_load_image_source(s) for s in sources[::step][:max_samples])
+    return [a for a in (_load_image_source(s, z_spec, phase, blank=blank) for s in sources[::step][:max_samples])
             if a is not None]
 
 
-def _stacks_from_sources(found: _Sources,
-                         max_samples: int) -> dict[str, dict[str, list[np.ndarray]]]:
+def _stacks_from_sources(found: _Sources, max_samples: int, z_spec=None,
+                         phase_token: str = "") -> dict[str, dict[str, list[np.ndarray]]]:
     """Turn collected sources into the per-(channel, timepoint) image stacks.
 
     The pooled entry is built from **every** source for that channel, not from
@@ -209,12 +219,13 @@ def _stacks_from_sources(found: _Sources,
     for tok, by_tp in found.items():
         per_tp: dict[str, list[np.ndarray]] = {}
         pooled_sources: list = []
+        phase = is_phase_token(tok, phase_token)
         for tp_key, sources in by_tp.items():
-            imgs = _load_capped(sources, max_samples)
+            imgs = _load_capped(sources, max_samples, z_spec, phase)
             if imgs:
                 per_tp[tp_key] = imgs
             pooled_sources.extend(sources)
-        pooled = _load_capped(pooled_sources, max_samples)
+        pooled = _load_capped(pooled_sources, max_samples, z_spec, phase)
         if pooled:
             per_tp[_POOLED_TP] = pooled
         if per_tp:
@@ -230,6 +241,8 @@ def sample_empty_well_images(
     sep: str,
     background_wells: list[str],
     max_samples: int = 30,
+    z_spec=None,
+    phase_token: str = "",
 ) -> dict[str, dict[str, list[np.ndarray]]]:
     """Sample empty/background-well frames, pooled across the given *background_
     wells* and **grouped by timepoint**.
@@ -244,6 +257,8 @@ def sample_empty_well_images(
 
     Background drifts over time, so a per-timepoint field corrects each
     timepoint on its own; pooling multiple blank wells de-noises the estimate.
+
+    A blank that is a stack is reduced as *z_spec* asks (see :func:`_load_image_source`).
     """
     reader = _StemReader(
         schema=schema, sep=sep, tokens=tokens,
@@ -254,7 +269,7 @@ def sample_empty_well_images(
 
     found: _Sources = defaultdict(lambda: defaultdict(list))
     _sources_from_well_zips(input_dir, reader, found)
-    return _stacks_from_sources(found, max_samples)
+    return _stacks_from_sources(found, max_samples, z_spec, phase_token)
 
 
 def _require_empty_well_models(what: str, mode: str, models, wells, source) -> None:
@@ -296,6 +311,8 @@ def build_background_models(
     background_wells: list[str] | str = "",
     max_samples: int = 30,
     background_dir: Path | None = None,
+    z_spec=None,
+    phase_token: str = "",
 ) -> dict[str, dict[str, np.ndarray]]:
     """Per-channel, **per-timepoint** additive background fields from the empty/
     background well(s) (for ``--background empty_well``). Pools frames across all
@@ -306,7 +323,8 @@ def build_background_models(
     """
     stacks = sample_empty_well_images(
         background_dir or input_dir, tokens=tokens, schema=schema, sep=sep,
-        background_wells=background_wells, max_samples=max_samples)
+        background_wells=background_wells, max_samples=max_samples,
+        z_spec=z_spec, phase_token=phase_token)
     return _fields_from_stacks(stacks, estimate_background_field)
 
 
@@ -342,6 +360,8 @@ def build_flatfield_models(
     background_wells: list[str] | str = "",
     max_samples: int = 30,
     background_dir: Path | None = None,
+    z_spec=None,
+    phase_token: str = "",
 ) -> dict[str, dict[str, np.ndarray]]:
     """Precompute per-channel flat-field models for the ``basic`` / ``empty_well`` modes.
 
@@ -367,13 +387,14 @@ def build_flatfield_models(
         # plate and must keep looking at the run's own input.
         stacks = sample_empty_well_images(
             background_dir or input_dir, tokens=tokens, schema=schema, sep=sep,
-            background_wells=background_wells, max_samples=max_samples)
+            background_wells=background_wells, max_samples=max_samples,
+            z_spec=z_spec, phase_token=phase_token)
         return _fields_from_stacks(stacks, estimate_basic_flatfield)
-    return _basic_flatfield_models(input_dir, reader, max_samples)
+    return _basic_flatfield_models(input_dir, reader, max_samples, z_spec, phase_token)
 
 
-def _basic_flatfield_models(input_dir: Path, reader: _StemReader,
-                            max_samples: int) -> dict[str, dict[str, np.ndarray]]:
+def _basic_flatfield_models(input_dir: Path, reader: _StemReader, max_samples: int,
+                            z_spec=None, phase_token: str = "") -> dict[str, dict[str, np.ndarray]]:
     """``basic`` mode: one mean-1 field per channel, sampled across the whole plate.
 
     Time-collapsed on purpose — this mode models the microscope's illumination
@@ -405,7 +426,8 @@ def _basic_flatfield_models(input_dir: Path, reader: _StemReader,
 
     models: dict[str, dict[str, np.ndarray]] = {}
     for tok, paths in by_token.items():
-        imgs = _load_capped(paths, max_samples)
+        # The plate's own frames, not blanks: a stack takes its own sharpest plane under best_focus.
+        imgs = _load_capped(paths, max_samples, z_spec, is_phase_token(tok, phase_token), blank=False)
         if not imgs:
             continue
         field = estimate_basic_flatfield(imgs)

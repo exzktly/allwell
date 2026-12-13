@@ -44,6 +44,7 @@ from review.features.nanowell._section_controls import (  # noqa: E402,F401 — 
 from review.features.nanowell.details_view import build_details
 from review.features.nanowell.variables_view import build_variable_controls
 from review.features.nanowell.window_view import build_popout_chrome, build_window_strip
+from review.features.nanowell.z_bar_view import build_z_bar
 from review.features.nanowell.popout_panel_view import build_popout_panel
 from review.features.nanowell import _goto_controller as gtc
 from review.features.nanowell.identity_view import build_blink_timer
@@ -426,6 +427,9 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
     install_canvas_wheel_scroll(card.canvas, figure_scroll)
     reg.register("_nw_figure_scroll", figure_scroll)
     figure_layout.addWidget(figure_scroll)
+    # The Z bar under the figure (tracker N9): the page's own look through the stack the wells were located on.
+    build_z_bar(ctx, band=band, layout=figure_layout, page=main, canvas=card.canvas,
+                on_view=lambda view: nwc.set_z_view(ctx, view), channel_of=nwc.page_image_channel)
     figures = wrap_with_empty_state(ctx.window, figure_host, icon="hexagon", reason=nwc.nanowell_empty_reason)
     layout.addWidget(figures, 1)
     # One chip per condition that shapes the figure — Subset, excluded wells, a window, Cell Gating, a Resolve walk —
@@ -494,6 +498,7 @@ def build_nanowell_tab(ctx, parent: QWidget) -> None:
             data_page.refresh()
             status.refresh()
             variables.refresh(view)
+            nwc._call(ctx, "_nw_z_refresh")                  # the bar and its chip: offered with the raw tiles only
         finally:
             for w, b in zip(signalling, blocked):
                 w.blockSignals(b)

@@ -171,24 +171,28 @@ def mixed_incremental_refusal(wells: list[str], *, prior_opts: dict | None, curr
 
 
 def input_holds_no_stack(input_dir: Path) -> bool:
-    """Whether the first image of the first well archive in *input_dir* holds one plane.
+    """Whether every channel probed in the first well archive in *input_dir* holds one plane
+    (:func:`pipeline.zstack_record.probe_first_member`: one image per channel).
 
     The question the page-0 rule asks, shared by the local refusal and the remote client's so both answer it the same
-    way: an input with no well archive is not one that holds no stack, and neither is one whose first image holds more
-    than one plane.
+    way: an input with no well archive is not one that holds no stack, and neither is one whose deepest channel holds more
+    than one plane, nor one with a channel that could not be read (it may be the stack).
     """
     from pipeline.input_layout import find_well_zips
-    from pipeline.zstack_record import first_member_depth
+    from pipeline.zstack_record import probe_first_member
 
     first = next(iter(find_well_zips(Path(input_dir))), None)
-    return first is not None and first_member_depth(first[1]) == 1
+    if first is None:
+        return False
+    probed = probe_first_member(first[1])
+    return probed.depth == 1 and not probed.unread
 
 
 def _page0_key_when_nothing_differs(options: dict, input_dir: Path) -> str:
     """The key of the same run with the Z options unset, when the plate holds no stack — else ``""``.
 
-    A well measured before Z handling existed was measured at page 0 of each member. On an input whose first image
-    holds one plane every handling reads the same pixels, so an incremental run may add to that well; with stacks it
+    A well measured before Z handling existed was measured at page 0 of each member. On an input whose probed channels
+    each hold one plane every handling reads the same pixels, so an incremental run may add to that well; with stacks it
     may not, and the refusal stands (the rows it added would be projections beside plane-0 rows).
     """
     if not options.get("z_handling"):

@@ -8829,7 +8829,7 @@ says so in a chip over the corner of the image (`As measured · max of 11 planes
 `Raw · plane 3 of 5 · measured on max projection` once Stage is not Corrected). On a phone, **Show** (As measured, a plane, Max
 projection, Mean projection) is in the Controls sheet; at the desk it is the bar's own list. The phone's Show is greyed with
 the bar's reason where the bar is, and a dataset with no stacks shows no bar, no chip and no Show, and its image is
-unchanged.
+unchanged. The smFISH page and the Playground follow the same rule: the bar is there for every field of a dataset that holds stacks and for none of a dataset of 2-D images, and a field with one plane (or no input image) shows it greyed with the reason instead of hiding it, so the bar does not come and go as you move between fields. (A dataset from before Z handling was recorded whose first image has a single page counts as 2-D, so those two pages show no bar for it.)
 
 Anything other than As measured is a look at the raw input, not what was measured, so Segmentation says so everywhere:
 outlines are drawn dashed, the binary render is off, the ON threshold stepper is greyed, **Delete cell**, **Crop cells** and
@@ -9412,7 +9412,7 @@ exact correction and segmentation code).
   image…** has no run to say which plane was measured, so it is opened as its
   **max projection**, and the status line names it ("`name.tif`: max projection
   of 11 planes"). A single-page file is read exactly as before.
-- **The Z bar** — on a stack, a bar under the image (**Show**, ‹ ›, a slider; keys
+- **The Z bar** — on a dataset of stacks, a bar under the image (**Show**, ‹ ›, a slider; keys
   `,` and `.`, Shift + wheel over the image) chooses what the Playground works on:
   *As measured* (the default), one plane, or the max or mean projection. The
   Playground's live correction (**Correct up to**) and live segmentation
@@ -9425,7 +9425,8 @@ exact correction and segmentation code).
   the run measured. A loose stack has no run: its **As measured** entry is greyed
   ("A loose file has no run; it opens as its max projection."), and its chip reads
   "Max of 11 planes · loose file, not measured". On a phone, **Show** is in the
-  controls panel.
+  controls panel. A field with one plane, or with no input image, shows the bar
+  greyed with the reason rather than hiding it.
 - **Correct up to** — the first control in the Correction section, and the one
   that decides what everything below it does: **Raw** shows the unprocessed
   frame and runs no correction at all, **Flat-field only** applies the
@@ -11439,8 +11440,12 @@ What it does to the data:
   The Z step is held to the same 1 % (dataset 1's last timepoint against dataset 2's first); depth is compared
   exactly, with no tolerance:
   datasets of different numbers of Z-planes are joined, and the page and the log say so (*Dataset 1 has 11 Z-planes and
-  dataset 2 has 9.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). A step that either dataset does not
-  record is unknown, never a difference. Under the two dataset fields the page states what each holds
+  dataset 2 has 9.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). Two more warnings are the ones Merge
+  Plates gives (the first in the same words, the second said as a fact about the join): stacks kept in one dataset and max-projected at import in the other (*Dataset 1's
+  stacks were kept and dataset 2's were max-projected at import, so dataset 2's wells will be measured on projections
+  whatever Analyze is asked.*), and a Z step recorded for one dataset only (*The Z step (0.5 µm) is recorded at the join for
+  dataset 2 only.*, not said when the dataset without a step holds a single
+  plane). A step that either dataset does not record is never a *difference* between them. Under the two dataset fields the page states what each holds
   (*Dataset 1: 11 Z-planes, 0.5 µm apart, measured on max projection*); a raw dataset with no acquisition record has
   its depth read from the first image's header and says *(read from the images)*, and a dataset that was cut
   with Subset is counted by the planes it holds. The merged acquisition record keeps each timepoint's own Z record,

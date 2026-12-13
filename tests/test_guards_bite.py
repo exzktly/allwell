@@ -1484,6 +1484,18 @@ Z_VIEWER_VIOLATIONS = {
         "def f(read, kept):\n"
         "    return replace(read, acquisition=True, kept=kept)\n"
     ),
+    "a has-stacks test from the field's depth and the handling": (
+        "def f(z_block, depth):\n"
+        "    return ZField(bool(z_block.get('handling')) or depth > 1, depth)\n"
+    ),
+    "a has-stacks keyword from the z block's existence": (
+        "def f(info, depth):\n"
+        "    return PlaygroundZ(stacks=depth > 1 or bool(info.get('z')), depth=depth)\n"
+    ),
+    "a has-stacks keyword from the handling": (
+        "def f(handling, ref):\n"
+        "    return PlaygroundZ(stacks=ref is not None and bool(handling), depth=1)\n"
+    ),
 }
 Z_VIEWER_CLEAN = {
     "a name that is not the numbering": (
@@ -1493,6 +1505,14 @@ Z_VIEWER_CLEAN = {
     "a membership test that is not the held test": (
         "def f(numbers, x):\n"
         "    return x in numbers\n"
+    ),
+    "the one per-dataset rule": (
+        "def f(ctx, depth):\n"
+        "    return ZField(dataset_offers_z_bar(ctx), depth)\n"
+    ),
+    "a loose file's own depth, with no run": (
+        "def f(depth):\n"
+        "    return PlaygroundZ(stacks=depth > 1, depth=depth)\n"
     ),
     "the bar's own sync": (
         "def f(bar, z):\n"
@@ -1563,13 +1583,13 @@ FIRST_IMAGE_CLEAN = {
 @pytest.mark.parametrize("shape", sorted(Z_VIEWER_VIOLATIONS))
 def test_z_viewer_guard_catches(shape):
     from tests.test_zstack_shared_helpers import z_viewer_offenders_in
-    assert z_viewer_offenders_in(Z_VIEWER_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
+    assert z_viewer_offenders_in(Z_VIEWER_VIOLATIONS[shape], "review/probe.py"), f"the {shape} spelling walked past the guard"
 
 
 @pytest.mark.parametrize("shape", sorted(Z_VIEWER_CLEAN))
 def test_z_viewer_guard_clears(shape):
     from tests.test_zstack_shared_helpers import z_viewer_offenders_in
-    found = z_viewer_offenders_in(Z_VIEWER_CLEAN[shape], "probe.py")
+    found = z_viewer_offenders_in(Z_VIEWER_CLEAN[shape], "review/probe.py")
     assert not found, f"the guard fired on a legitimate {shape}: {found}"
 
 
@@ -7765,3 +7785,66 @@ def test_the_header_guard_clears_what_is_not_a_hand_read_shape(shape):
     from tests.test_zstack_shared_helpers import _header_reads
 
     assert _header_reads(ast.parse(HEADER_READ_CLEAN[shape])) == []
+
+
+# -- the H9g guard (tests/test_zstack_shared_helpers.py, tracker H9g): a max loop, a ZSpec from a block, a range split --
+
+SINGLES_VIOLATIONS = {
+    "a_max_loop_over_planes": ("import numpy as np\n\n\ndef f(planes):\n    acc = planes[0].copy()\n"
+                               "    for p in planes[1:]:\n        np.maximum(acc, p, out=acc)\n    return acc\n"),
+    "a_max_loop_spelled_numpy": ("import numpy\n\n\ndef f(planes, acc):\n    for p in planes:\n"
+                                 "        numpy.maximum(acc, p, out=acc)\n"),
+    "a_max_loop_rebinding_without_out": ("import numpy as np\n\n\ndef f(planes):\n    acc = planes[0]\n"
+                                         "    for p in planes[1:]:\n        acc = np.maximum(acc, p)\n    return acc\n"),
+    "a_hand_mean_loop": ("def f(planes):\n    total = planes[0].astype('float64')\n    for p in planes[1:]:\n"
+                         "        total += p\n    return total / len(planes)\n"),
+    "a_hand_mean_from_zeros": ("import numpy as np\n\n\ndef f(planes):\n    total = np.zeros(planes[0].shape)\n"
+                               "    for p in planes:\n        total += p\n    return total / len(planes)\n"),
+    "a_hand_mean_rebinding_the_sum": ("def f(planes):\n    total = planes[0].astype('float64')\n    for p in planes[1:]:\n"
+                                      "        total = total + p\n    return total / len(planes)\n"),
+    "a_zspec_from_get": ("def f(z):\n    return ZSpec(handling=z.get('handling'), range_index=tuple(z['range_index']))\n"),
+    "a_zspec_from_a_subscript": "def f(z):\n    return ZSpec(z['handling'], None, None)\n",
+    "a_range_split_by_hand": "def f(opts):\n    return [int(p) for p in str(opts['z_range_index']).split(':')]\n",
+    "a_range_split_of_a_span": "def f(span):\n    return span.split(':')\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(SINGLES_VIOLATIONS))
+def test_the_singles_guard_catches_a_copy(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _singles_reads
+
+    assert _singles_reads(ast.parse(SINGLES_VIOLATIONS[shape])), f"the {shape} copy went uncaught"
+
+
+SINGLES_CLEAN = {
+    "a_clip_with_out": "import numpy as np\n\n\ndef f(a):\n    np.maximum(a, 0, out=a)\n",
+    "a_sum_never_divided": "def f(rows):\n    n = 0\n    for r in rows:\n        n += len(r)\n    return n\n",
+    "a_zeros_sum_divided_by_a_constant": ("import numpy as np\n\n\ndef f(rows):\n    total = np.zeros(3)\n"
+                                          "    for r in rows:\n        total += r\n    return total / 2.0\n"),
+    "a_maximum_of_other_names": "import numpy as np\n\n\ndef f(a, b):\n    for i in range(3):\n        c = np.maximum(a, b)\n    return c\n",
+    "a_zspec_of_values": "def f(kind, i):\n    return ZSpec(kind, i)\n",
+    "from_block": "def f(z):\n    return ZSpec.from_block(z)\n",
+    "a_split_of_a_schema": "def f(schema):\n    return schema.split(':')\n",
+    "parse_range": "def f(opts):\n    return parse_range(opts['z_range_index'])\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(SINGLES_CLEAN))
+def test_the_singles_guard_clears_what_is_not_a_copy(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _singles_reads
+
+    assert _singles_reads(ast.parse(SINGLES_CLEAN[shape])) == []
+
+
+def test_the_singles_guard_exempts_only_the_home_of_the_helpers():
+    import ast
+
+    from tests.test_zstack_shared_helpers import _singles_reads
+
+    home = SINGLES_VIOLATIONS["a_zspec_from_get"] + SINGLES_VIOLATIONS["a_max_loop_over_planes"]
+    assert _singles_reads(ast.parse(home), home=True) == []
+    assert len(_singles_reads(ast.parse(home), home=False)) >= 2

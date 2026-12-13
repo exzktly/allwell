@@ -30,7 +30,7 @@ from collections.abc import Callable
 from core import debug_flags
 from core.safe import swallowed
 from pipeline.tiff_codecs import MissingCodecError, codec_error
-from pipeline.zstack import ZSpec, open_stack, reduce_stack
+from pipeline.zstack import ZSpec, open_stack, reduce_pages, reduce_stack
 from review.data.image_resolver import classify_filename_kind
 
 
@@ -338,7 +338,7 @@ def _read_requested(stack, z: ZRead | None):
             return stack.plane(page(z.plane_index))
         if z.planes is None:
             return reduce_stack(stack, ZSpec(z.kind))
-        return _reduce_planes(stack, z.kind, [page(i) for i in z.planes])
+        return reduce_pages(stack, z.kind, [page(i) for i in z.planes])
     except MissingCodecError:
         # An install problem, not an unmeetable Z read: it reaches open_imgref_as_array's handler, which logs
         # the sentence once and, because a Z read was asked, raises it on so frame_load records the frame in
@@ -367,26 +367,6 @@ def _held_page(held, index: int) -> int:
         raise ValueError(f"Plane {index + 1} is not held by this file (it holds planes "
                          f"{', '.join(str(h + 1) for h in held)}).")
     return list(held).index(index)
-
-
-def _reduce_planes(stack, kind: str, planes) -> np.ndarray:
-    """``max`` or ``mean`` over exactly ``planes`` (any set, in the order given), one plane at a time.
-
-    The arithmetic is :func:`pipeline.zstack.reduce_stack`'s: ``max`` keeps the dtype, ``mean`` accumulates in
-    float64 and returns float32.
-    """
-    import numpy as np
-
-    first, rest = stack.plane(planes[0]), planes[1:]
-    if kind == "max":
-        acc = first.copy()
-        for i in rest:
-            np.maximum(acc, stack.plane(i), out=acc)
-        return acc
-    total = first.astype(np.float64)
-    for i in rest:
-        total += stack.plane(i)
-    return (total / len(planes)).astype(np.float32)
 
 
 # Codecs already reported at ERROR in this process, so a plate of frames logs one line per codec (E0). A test

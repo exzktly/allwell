@@ -19,7 +19,7 @@ BAR_KEY = "_smfish_z_bar"
 PHONE_SHOW_KEY = "_smfish_phone_show"
 
 def build_z_bar(ctx, band, layout, parent: QWidget) -> ZBar:
-    """The bar, in *layout* under the image and its toolbar: hidden until a field shows the dataset holds stacks, with
+    """The bar, in *layout* under the image and its toolbar: hidden until the dataset holds stacks (``dataset_offers_z_bar``), with
     ``,`` and ``.`` stepping it while the keyboard focus is in *parent*, and *Show* in the phone's Controls sheet."""
     return build_bar(ctx, BAR_KEY, parent, layout=layout, band=band, phone_key=PHONE_SHOW_KEY)
 

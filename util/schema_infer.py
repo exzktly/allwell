@@ -284,11 +284,27 @@ def with_tile_partners(sample: list[str], pool: list[str], picks: int = _PARTNER
     return out
 
 
+def sample_names(names: list[str], take: int = _SAMPLE_LIMIT, phase: int = 0, *, partners: bool = True) -> list[str]:
+    """The sample of *names* a schema is inferred from: up to *take* drawn evenly across them (:func:`_spread`), and, when
+    that left some out, each sampled name's one-token siblings (:func:`with_tile_partners`).
+
+    The stride alone is not enough. With the channel token varying fastest (``A01_f001_t01_BF.tif``,
+    ``A01_f001_t01_DAPI.tif``, ...) a stride that is a multiple of the channel count lands on one channel, and a slot with
+    one distinct value is not the channel slot, so no channel is found. The siblings supply the other channels of a tile.
+    Every caller that infers a schema from a long listing takes its sample here, so none can be sampled differently:
+    the folder scans (:func:`sample_stems`), Analyze's run-time detection, and the Z probe's per-channel grouping.
+    *partners* is off for the containers a caller does not pair (:func:`_zip_stems_in` pairs the first few)."""
+    sample = _spread(names, take, phase)
+    if partners and len(sample) < len(names):
+        sample = with_tile_partners(sample, names)
+    return sample
+
+
 def _tif_stems_in(root: Path, limit: int) -> list[str]:
     if not root.is_dir():
         return []
     stems = [f.stem for f in files_in(root) if is_run_input_member(f.name)]
-    return with_tile_partners(_spread(stems, limit), stems)
+    return sample_names(stems, limit)
 
 
 def _zip_stems_in(root: Path, limit: int) -> list[str]:
@@ -311,10 +327,8 @@ def _zip_stems_in(root: Path, limit: int) -> list[str]:
                            if is_run_input_member(m)]
         except (zipfile.BadZipFile, OSError):
             continue
-        picked = _spread(members, min(per_zip, limit - len(stems)), phase)
-        if phase < _PARTNER_CONTAINERS:
-            picked = with_tile_partners(picked, members)
-        stems.extend(picked)
+        stems.extend(sample_names(members, min(per_zip, limit - len(stems)), phase,
+                                  partners=phase < _PARTNER_CONTAINERS))
         if len(stems) >= limit:
             break
     return stems

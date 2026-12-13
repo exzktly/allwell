@@ -42,12 +42,13 @@ log = logging.getLogger(__name__)
 #: plane-linked by definition, so neither appears. An engine's row flips its entry to ``"3d"`` when it builds its 3-D path.
 DEFAULT_VOLUME_METHOD: dict[str, str] = {
     "classical_threshold": "3d",
-    "stardist_seeded_watershed_cell": "linked",
+    "stardist_seeded_watershed_cell": "3d",
 }
 
 #: The segmentation methods that have a true 3-D path; ``--z_volume_method 3d`` is refused for every method not in it. The
-#: classical segmenter's is :func:`pipeline.classical_segment.segment_classical_3d`.
-BUILT_3D: frozenset = frozenset({"classical_threshold"})
+#: classical segmenter's is :func:`pipeline.classical_segment.segment_classical_3d`; the seeded watershed's is one 3-D
+#: watershed of the cytoplasm from linked nuclei (:func:`pipeline.stardist.segment_seeded_volume`).
+BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watershed_cell"})
 
 #: How many times the bytes of a group's input stacks one worker's peak memory is, for each way of segmenting a volume.
 #: A worker holds the float32 copy of every stack, the corrected copies and the label stack at the same moment, which is why
@@ -68,7 +69,20 @@ BUILT_3D: frozenset = frozenset({"classical_threshold"})
 #: ``(11, 1024, 1024)`` volume: 50.0 bytes a voxel for each, so the transform is the whole of the segmenter's peak; a
 #: ``(11, 2048, 2048)`` volume is 2.3 GB). Rounded up to 24, which holds the smallest group a run quantifies; a larger one has
 #: room to spare.
-VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 16.0, "classical_3d": 24.0}
+#:
+#: ``seeded_3d``: the same call with the seeded watershed's 3-D path (StarDist stood in for by a threshold-and-label of each
+#: plane), a nuclear and one fluorescence channel at 256 x 256 (tracemalloc): 21.5 times, against 18.5 for the classical 3-D
+#: watershed on the same group and 10.6 for plane linking on a group of three channels, because the seeded path holds the
+#: per-plane nuclei, their linked copy, the marker volume, the top-hat stack and the mask beside the same
+#: ``distance_transform_edt`` and the watershed's own working arrays (not itemised; the figure is the measurement). Rounded up to 26, which leaves room for the objects a real field adds; its linked path
+#: (2-D watersheds from linked nuclei) measures within plane linking's 16.
+#:
+#: **Provisional, both ``seeded_3d`` (26) and the 16 the seeded watershed's linked path shares with plane linking, which
+#: is the figure for both StarDist engines.** Every one of these was measured with StarDist replaced by an Otsu-style
+#: threshold-and-label of each plane, so none includes StarDist/TensorFlow's own memory: the model's fixed per-worker cost,
+#: and the transient of ``predict_instances`` (a probability map and 32 ray distances, about 132 bytes a pixel of one plane).
+#: Row M14 measures them with the real model and replaces these numbers.
+VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 16.0, "classical_3d": 24.0, "seeded_3d": 26.0}
 
 IMAGES_NOT_WRITTEN = "Whole-volume images are not written yet."
 
@@ -253,7 +267,7 @@ def group_bytes(well_zip, channels: int, z_spec) -> int | None:
 
 
 #: The :data:`VOLUME_PEAK_FACTOR` entry of each engine's ``3d`` method. An engine's row adds its own, measured.
-PEAK_KEY_3D: dict[str, str] = {"classical_threshold": "classical_3d"}
+PEAK_KEY_3D: dict[str, str] = {"classical_threshold": "classical_3d", "stardist_seeded_watershed_cell": "seeded_3d"}
 
 
 def peak_key(plan: VolumePlan, segmentation_method: str) -> str:
@@ -310,17 +324,17 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
 
 
 def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, workers: int, channels: int,
-                       log_: logging.Logger, *, available: int | None = None) -> int:
+                       log_: logging.Logger, *, segmentation_method: str, available: int | None = None) -> int:
     """The number of wells to run at once: *workers* cut to what memory holds for a volume run, unchanged for any other.
 
     Puts *plan* in *shared_kwargs* for the workers and logs any reduction. The memory factor is the plan's method's
-    (:func:`peak_key`, with the engine *shared_kwargs* carries as ``segmentation_method``). Runs once the plate's wells are
-    known, which :func:`resolve_volume_plan` does not wait for."""
+    (:func:`peak_key` of *plan* and *segmentation_method*). Runs once the plate's wells are known, which
+    :func:`resolve_volume_plan` does not wait for."""
     if plan is None:
         return workers
     shared_kwargs["volume_plan"] = plan
     size = group_bytes(well_zips[0][1], channels, shared_kwargs["z_spec"]) if well_zips else None
-    workers, sentence = fit_workers(workers, size, available, peak_key(plan, shared_kwargs["segmentation_method"]))
+    workers, sentence = fit_workers(workers, size, available, peak_key(plan, segmentation_method))
     if sentence:
         log_.info("%s", sentence)
     return workers
@@ -401,6 +415,30 @@ def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str
     return link_planes(planes)
 
 
+SEEDED_ENGINE = "stardist_seeded_watershed_cell"
+
+
+def segment_seeded_group(plan: VolumePlan, nir_corr, fluor_raws, *, fluor_tokens, cytoplasm_token, tophat_radius_fluor,
+                         min_nucleus_area_px) -> tuple[np.ndarray, int | None]:
+    """``(labels, seeds_outside_mask)`` of a seeded-watershed volume: the 3-D watershed of the cytoplasm from linked nuclei
+    under the ``3d`` method, and under ``linked`` the nuclei linked and each plane's cytoplasm grown in 2-D from them
+    (:mod:`pipeline.stardist`). Neither links cytoplasm outlines by overlap, which is where touching cells merge; the
+    cytoplasm channel is the one ``--cytoplasm_token`` names, as in 2-D.
+
+    The second value is how many seeded nuclei grew no cell on any plane (their seed fell outside the cytoplasm mask), a
+    per-nucleus count under both methods, which the field record keeps as ``seeds_outside_mask``."""
+    from pipeline import stardist
+
+    index = stardist.cytoplasm_index(SEEDED_ENGINE, cytoplasm_token, fluor_tokens)
+    radius = tophat_radius_fluor[index]
+    if plan.volume_method == "3d":
+        labels, _, _, _, seeded = stardist.segment_seeded_volume(
+            nir_corr, fluor_raws[index], radius, min_nucleus_area_px, plan.scale)
+    else:
+        labels, _, _, _, seeded = stardist.segment_seeded_linked(nir_corr, fluor_raws[index], radius, min_nucleus_area_px)
+    return labels, stardist.nuclei_without_a_cell(seeded, labels)
+
+
 def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor_tokens, nuclear_token, z_spec,
                          open_image=None, volume_plan: VolumePlan | None = None, schema=None, sep="",
                          segmentation_method, cytoplasm_token="", min_nucleus_area_px=50, tophat_nir, tophat_radius_nir,
@@ -432,14 +470,21 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
         flatfield_mode=flatfield_mode, flatfield_models=flatfield_models, background_method=background_method,
         background_models=background_models, smfish_tokens=smfish_tokens, mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
         schema=schema, sep=sep, phase_token=phase_token)
-    labels = segment_volume(
-        steps.segment, plan, segmentation_method, nir_corr, fluor_raws, fluor_tokens=fluor_tokens,
-        cytoplasm_token=cytoplasm_token, tophat_radius_fluor=tophat_radius_fluor, min_nucleus_area_px=min_nucleus_area_px,
-        cellpose_model=cellpose_model, cellpose_diameter=cellpose_diameter, cellpose_flow_threshold=cellpose_flow_threshold,
-        cellpose_cellprob_threshold=cellpose_cellprob_threshold, cellpose_nuclei_channel=cellpose_nuclei_channel)
+    seeds_outside = None
+    if segmentation_method == SEEDED_ENGINE:
+        labels, seeds_outside = segment_seeded_group(
+            plan, nir_corr, fluor_raws, fluor_tokens=fluor_tokens, cytoplasm_token=cytoplasm_token,
+            tophat_radius_fluor=tophat_radius_fluor, min_nucleus_area_px=min_nucleus_area_px)
+    else:
+        labels = segment_volume(
+            steps.segment, plan, segmentation_method, nir_corr, fluor_raws, fluor_tokens=fluor_tokens,
+            cytoplasm_token=cytoplasm_token, tophat_radius_fluor=tophat_radius_fluor,
+            min_nucleus_area_px=min_nucleus_area_px, cellpose_model=cellpose_model, cellpose_diameter=cellpose_diameter,
+            cellpose_flow_threshold=cellpose_flow_threshold, cellpose_cellprob_threshold=cellpose_cellprob_threshold,
+            cellpose_nuclei_channel=cellpose_nuclei_channel)
     meta = steps.parse(nuclear_path, schema=schema, sep=sep)
     records = quantify_volume(labels, fluor_tophat, fluor_tokens, meta=meta)
     log.info("  volume:      %d objects over %d planes", len(records), len(labels))
     return records, _field_quality.group_record(
         acquisition=acquisition, labels=labels, corrected_image=nir_corr, areas=None, cell_focus=None,
-        fov=meta.get("fov", ""), timepoint=meta.get("timepoint", ""))
+        fov=meta.get("fov", ""), timepoint=meta.get("timepoint", ""), seeds_outside_mask=seeds_outside)

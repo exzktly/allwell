@@ -266,8 +266,9 @@ def test_the_two_d_segmenter_is_byte_identical_to_the_base():
 
 def test_a_3d_plan_for_an_engine_with_no_measured_factor_is_refused():
     three_d = plan_volume(_args(), _record(), depth=11)
-    with pytest.raises(ValueError, match="stardist_seeded_watershed_cell"):
-        peak_key(three_d, "stardist_seeded_watershed_cell")
+    with pytest.raises(ValueError, match="stardist_nuclei"):
+        peak_key(three_d, "stardist_nuclei")
+    assert peak_key(three_d, "stardist_seeded_watershed_cell") == "seeded_3d"
     assert peak_key(plan_volume(_args(z_volume_method="linked"), _record(), depth=11), "stardist_nuclei") == "linked"
 
 

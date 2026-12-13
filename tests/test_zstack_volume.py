@@ -100,19 +100,16 @@ def test_missing_z_step_falls_back_and_records_it(monkeypatch):
 
 
 def test_an_engine_with_no_3d_path_is_planned_as_linked_and_says_nothing():
-    for engine in ("stardist_nuclei", "stardist_seeded_watershed_cell"):
+    for engine in ("stardist_nuclei",):
         plan = plan_volume(_args(segmentation_method=engine), None, depth=11)
         assert (plan.volume_method, plan.fallbacks, plan.smfish_filter_z) == ("linked", (), "per_plane")
-    assert "stardist_nuclei" not in BUILT_3D and "stardist_seeded_watershed_cell" not in BUILT_3D
+    assert "stardist_nuclei" not in BUILT_3D
 
 
 def test_asking_3d_of_an_engine_without_it_is_refused():
     assert _parsed("--z_handling", "volume", "--z_volume_method", "3d") == (
         "--z_volume_method 3d is not available for --segmentation_method stardist_nuclei yet: "
         "its planes are segmented one by one and linked (--z_volume_method linked).")
-    assert _parsed("--z_handling", "volume", "--z_volume_method", "3d", "--segmentation_method",
-                   "stardist_seeded_watershed_cell").startswith("--z_volume_method 3d is not available for "
-                                                                "--segmentation_method stardist_seeded_watershed_cell yet")
     assert _parsed("--z_handling", "volume", "--z_volume_method", "3d", "--segmentation_method",
                    "classical_threshold").z_volume_method == "3d"
     assert _parsed("--z_handling", "volume", "--z_volume_method", "linked").z_volume_method == "linked"
@@ -293,17 +290,35 @@ def test_the_scale_the_record_states_is_in_the_settings_digest_before_the_first_
     assert len(keys) == 2 and all(keys) and keys[0] != keys[1]
 
 
-@pytest.mark.parametrize("record, key", [(None, "linked"), (_record(step=0.4, pixel=0.65, planes=5), "classical_3d")])
-def test_main_logs_the_worker_reduction_sentence(tmp_path, monkeypatch, caplog, record, key):
+_SEEDED_RUN = ("--segmentation_method", "stardist_seeded_watershed_cell", "--cytoplasm_token", "GFP", "--z_handling", "volume",
+               "--no_tophat_nir", "--no_tophat_fluor")
+
+
+@pytest.mark.parametrize("record, key, run, groups", [
+    (None, "linked", _RUN, 3.5),
+    (_record(step=0.4, pixel=0.65, planes=5), "classical_3d", _RUN, 3.5),
+    # 3.99 groups of the seeded factor is 3 wells; the same memory is 4.3 groups of the classical 3-D factor (24), so a
+    # seeded run sized on the classical engine's factor would read "8 to 4" and not "8 to 3".
+    (_record(step=0.4, pixel=0.65, planes=5), "seeded_3d", _SEEDED_RUN, 3.99),
+])
+def test_main_logs_the_worker_reduction_sentence(tmp_path, monkeypatch, caplog, record, key, run, groups):
     """No record: no scale, so the run is planned as plane linking and sized on its factor; with a record it is the 3-D
-    watershed, sized on its own larger one (the same memory would fit three wells of the one and one of the other)."""
+    watershed, sized on its own larger one (the same memory would fit three wells of the one and one of the other). The
+    seeded watershed's run is sized on its own factor again, so the engine named on the command line reaches the sizing
+    (StarDist stood in for by a threshold-and-label of each plane, as the seeded tests do)."""
+    if key == "seeded_3d":
+        from scipy import ndimage as ndi
+        import pipeline.stardist as stardist
+        stand_in = lambda plane: ndi.label(plane > 2000)[0].astype(np.int32)  # noqa: E731
+        monkeypatch.setattr(stardist, "_segment_stardist_nuclei", stand_in)
+        monkeypatch.setattr(pm, "_segment_stardist_nuclei", stand_in)
     plate = _plate(tmp_path, record)
     group = 5 * SIZE * SIZE * 2 * 2          # five planes of 64 x 64 uint16 in each of DAPI and GFP
-    available = int(3.5 * group * VOLUME_PEAK_FACTOR[key] / 0.6)
+    available = int(groups * group * VOLUME_PEAK_FACTOR[key] / 0.6)
     monkeypatch.setattr("pipeline.parallelism._cpu_count", lambda: 16)
     monkeypatch.setattr("pipeline.nanowell_parallel.memory_available", lambda *a, **k: available)
     with caplog.at_level(logging.INFO):
-        assert run_main(monkeypatch, plate, extra=(*_RUN, "--workers", "8")) == 0
+        assert run_main(monkeypatch, plate, extra=(*run, "--workers", "8")) == 0
     assert "Wells in parallel reduced from 8 to 3 to fit memory." in [r.getMessage() for r in caplog.records]
 
 
@@ -321,7 +336,7 @@ def test_the_volume_plan_is_left_alone_for_every_other_handling(tmp_path):
     args = _args(z_handling="max")
     assert resolve_volume_plan(args, tmp_path, logging.getLogger("t")) is None
     assert args.z_volume_method is None
-    assert zstack_volume.fit_volume_workers(None, {}, [], 5, 2, logging.getLogger("t")) == 5
+    assert zstack_volume.fit_volume_workers(None, {}, [], 5, 2, logging.getLogger("t"), segmentation_method="") == 5
 
 
 def test_the_group_size_that_could_not_be_read_is_not_called_unreadable_memory():
@@ -381,7 +396,7 @@ def test_the_sidecar_records_the_resolved_scale_in_the_execution_options(tmp_pat
     plate = _plate(tmp_path, _record(step=0.4, pixel=0.65, planes=5))
     assert _run_real(monkeypatch, plate) == 0
     options = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["execution_options"]
-    assert (options["z_volume_method"], options["z_step_um"], options["pixel_size_um"]) == ("linked", 0.4, 0.65)
+    assert (options["z_volume_method"], options["z_step_um"], options["pixel_size_um"]) == ("3d", 0.4, 0.65)
 
 
 def test_validate_reads_a_volume_well_with_no_archive_as_complete(tmp_path, monkeypatch):
@@ -464,7 +479,7 @@ def _field_of_cells(depth: int, size: int) -> np.ndarray:
     return stack.astype(np.uint16)
 
 
-@pytest.mark.parametrize("method, tokens", [("linked", ["GFP", "RFP", "CY5"]), ("classical_3d", ["GFP"])])
+@pytest.mark.parametrize("method, tokens", [("linked", ["GFP", "RFP", "CY5"]), ("classical_3d", ["GFP"]), ("seeded_3d", ["GFP"]), ("seeded_linked", ["GFP"])])
 def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, tokens):
     """The constants are measurements: the peak Python-side memory of one volume group over the bytes of its input stacks,
     here for 11 planes at 256 x 256 (the 1024 x 1024 figures they were set from are in the constants' comment). The 3-D
@@ -472,6 +487,12 @@ def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, 
     nuclear and one fluorescence channel, where it is the largest share."""
     size, depth = 256, 11
     stack = _field_of_cells(depth, size)
+    seeded = method.startswith("seeded")
+    key = "linked" if method == "seeded_linked" else method      # the seeded watershed's linked path is held to plane linking's factor
+    if seeded:      # no StarDist here: its nuclei are the bright balls, found plane by plane
+        from scipy import ndimage as ndi
+        import pipeline.stardist as stardist
+        monkeypatch.setattr(stardist, "_segment_stardist_nuclei", lambda plane: ndi.label(plane > 2000)[0].astype(np.int32))
     nuc = _write(tmp_path / "exp_DAPI_C01_F001_0h.tif", stack)
     others = [_write(tmp_path / f"exp_{t}_C01_F001_0h.tif", stack) for t in tokens]
     group = depth * size * size * 2 * (1 + len(tokens))
@@ -479,11 +500,12 @@ def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, 
     try:
         pm.process_image_group(
             nuc, others, tokens, tmp_path, "DAPI", True, 50, [True] * len(tokens), [50] * len(tokens),
-            schema=["experiment", "channel", "well", "fov", "timepoint"], sep="_", segmentation_method="classical_threshold",
-            z_spec=ZSpec("volume"), background_method="sliding_disk",
-            volume_plan=VolumePlan("3d" if method == "classical_3d" else "linked", "per_plane", VolumeScale(0.5, 0.65, 0.65)))
+            schema=["experiment", "channel", "well", "fov", "timepoint"], sep="_",
+            segmentation_method="stardist_seeded_watershed_cell" if seeded else "classical_threshold",
+            cytoplasm_token="GFP" if seeded else "", z_spec=ZSpec("volume"), background_method="sliding_disk",
+            volume_plan=VolumePlan("linked" if key == "linked" else "3d", "per_plane", VolumeScale(0.5, 0.65, 0.65)))
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
-    assert peak / group <= VOLUME_PEAK_FACTOR[method], f"one group peaked at {peak / group:.1f} times its input stacks"
-    assert peak / group >= VOLUME_PEAK_FACTOR[method] / 4, "the constant is no longer near the measurement; re-measure it"
+    assert peak / group <= VOLUME_PEAK_FACTOR[key], f"one group peaked at {peak / group:.1f} times its input stacks"
+    assert peak / group >= VOLUME_PEAK_FACTOR[key] / 4, "the constant is no longer near the measurement; re-measure it"

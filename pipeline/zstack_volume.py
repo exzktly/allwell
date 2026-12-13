@@ -239,9 +239,19 @@ def group_bytes(well_zip, channels: int, z_spec) -> int | None:
     return size
 
 
+#: The :data:`VOLUME_PEAK_FACTOR` entry of each engine's ``3d`` method. An engine's row adds its own, measured.
+PEAK_KEY_3D: dict[str, str] = {"classical_threshold": "classical_3d"}
+
+
 def peak_key(plan: VolumePlan, segmentation_method: str) -> str:
-    """The :data:`VOLUME_PEAK_FACTOR` entry a run's plan is held to."""
-    return "classical_3d" if plan.volume_method == "3d" and segmentation_method == "classical_threshold" else "linked"
+    """The :data:`VOLUME_PEAK_FACTOR` entry a run's plan is held to: ``linked`` for plane linking, the engine's own for ``3d``.
+    A ``3d`` plan for an engine with no measured entry is an error, never plane linking's factor: that would size the workers
+    on a memory figure that is not the method's."""
+    if plan.volume_method != "3d":
+        return "linked"
+    if segmentation_method not in PEAK_KEY_3D:
+        raise ValueError(f"No memory factor is measured for a 3d run of {segmentation_method}.")
+    return PEAK_KEY_3D[segmentation_method]
 
 
 def fit_workers(workers: int, bytes_per_group: int | None, available: int | None = None,

@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from pipeline import zstack_volume
+from pipeline import classical_segment
 from pipeline.classical_segment import peak_footprint, segment_classical, segment_classical_3d
 from pipeline.zstack_volume import (
     BUILT_3D, DEFAULT_VOLUME_METHOD, VOLUME_PEAK_FACTOR, VolumeScale, peak_key, plan_volume, segment_volume)
@@ -139,5 +140,107 @@ def test_each_method_has_a_peak_factor_and_the_run_is_held_to_its_own():
     three_d = plan_volume(_args(), _record(), depth=11)
     linked = plan_volume(_args(z_volume_method="linked"), _record(), depth=11)
     assert peak_key(three_d, "classical_threshold") == "classical_3d"
-    assert peak_key(linked, "classical_threshold") == "linked" and peak_key(three_d, "stardist_nuclei") == "linked"
+    assert peak_key(linked, "classical_threshold") == "linked" and peak_key(linked, "stardist_nuclei") == "linked"
     assert zstack_volume.fit_workers(8, 100, 10_000, "classical_3d")[0] != zstack_volume.fit_workers(8, 100, 10_000)[0]
+
+
+def test_a_cylinder_through_every_plane_is_one_cell():
+    # A nucleus taller than the stack has a distance that is flat along Z; one seed per voxel of that plateau cut it into one
+    # cell per plane (peak_local_max, minimum spacing one voxel: 11 cells here).
+    yy, xx = np.indices((64, 64))
+    volume = np.zeros((11, 64, 64), np.float32)
+    volume[:, (yy - 32) ** 2 + (xx - 32) ** 2 <= 100] = 100
+    labels = segment_classical_3d(volume, VolumeScale(0.5, 0.65, 0.65))
+    assert _ids(labels) == {1} and (labels > 0).sum() == (volume > 0).sum()
+    # The same cylinder with its brightness varying 10 % voxel to voxel (the mask is the same; a wrong seed rule that read the
+    # image and not the distance would split it) and with a speckle of dropped voxels on its rim.
+    rng = np.random.default_rng(1)
+    noisy = volume * (1 + 0.1 * rng.random(volume.shape)).astype(np.float32)
+    rim = (volume > 0) & ((yy - 32) ** 2 + (xx - 32) ** 2 >= 90) & (rng.random(volume.shape) < 0.3)
+    noisy[rim] = 0
+    assert _ids(segment_classical_3d(noisy, VolumeScale(0.5, 0.65, 0.65))) == {1}
+
+
+def test_a_box_is_one_cell():
+    volume = np.zeros((15, 60, 60), np.float32)
+    volume[3:12, 20:40, 15:45] = 100                      # 9 x 20 x 30: a flat-topped ridge of distance maxima
+    assert _ids(segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))) == {1}
+
+
+def test_a_nucleus_cut_by_the_first_plane_keeps_its_seed():
+    volume = _balls((20, 40, 40), [(0, 20, 20)], 8, z_um=1)           # half a ball: its centre is on plane 0
+    assert _ids(segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))) == {1}
+
+
+def test_the_segmenter_uses_the_anisotropic_footprint():
+    # A radius-10 ball and a radius-6 ball 14 um apart along Z, planes 2 um apart. The ellipsoidal footprint reaches 2 planes
+    # in Z, so the small ball's distance peak stands alone: two cells. A footprint of the same XY radius that reaches 5 planes
+    # (the isotropic one) contains the large ball's higher peak and removes the small one: one cell.
+    zz, yy, xx = np.indices((40, 48, 48)).astype(float)
+    volume = np.zeros(zz.shape, np.float32)
+    for cz, radius in ((12, 10), (19, 6)):
+        volume[((zz - cz) * 2) ** 2 + (yy - 24) ** 2 + (xx - 24) ** 2 <= radius ** 2] = 100
+    assert len(_ids(segment_classical_3d(volume, VolumeScale(2.0, 1.0, 1.0)))) == 2
+    assert peak_footprint(VolumeScale(2.0, 1.0, 1.0)).shape == (5, 11, 11)
+
+
+def test_an_isotropic_footprint_would_have_removed_that_peak(monkeypatch):
+    """The partner of the test above, so that it cannot pass for the wrong reason: the same volume with the footprint swapped
+    for the isotropic one is one cell."""
+    zz, yy, xx = np.indices((40, 48, 48)).astype(float)
+    volume = np.zeros(zz.shape, np.float32)
+    for cz, radius in ((12, 10), (19, 6)):
+        volume[((zz - cz) * 2) ** 2 + (yy - 24) ** 2 + (xx - 24) ** 2 <= radius ** 2] = 100
+    real = classical_segment.peak_footprint
+    monkeypatch.setattr(classical_segment, "peak_footprint", lambda scale: real(VolumeScale(1.0, 1.0, 1.0)))
+    assert len(_ids(segment_classical_3d(volume, VolumeScale(2.0, 1.0, 1.0)))) == 1
+
+
+def _the_base_segment_classical(image):
+    """``segment_classical`` as it was before the shared tail was extracted (copied from the V1b tree), the oracle."""
+    from scipy import ndimage as ndi
+    from skimage.feature import peak_local_max
+    from skimage.filters import threshold_otsu
+    from skimage.measure import label as _label
+    from skimage.segmentation import watershed
+
+    img = np.asarray(image, dtype=np.float32)
+    try:
+        thresh = threshold_otsu(img)
+    except ValueError:
+        thresh = float(np.mean(img))
+    mask = img > thresh
+    if not np.any(mask):
+        return np.zeros(img.shape, dtype=np.int32)
+    distance = ndi.distance_transform_edt(mask)
+    coords = peak_local_max(distance, min_distance=5, labels=mask)
+    markers = np.zeros(distance.shape, dtype=np.int32)
+    for i, (y, x) in enumerate(coords, start=1):
+        markers[y, x] = i
+    if markers.max() == 0:
+        return _label(mask).astype(np.int32)
+    return np.asarray(watershed(-distance, markers=markers, mask=mask), dtype=np.int32)
+
+
+def test_the_two_d_segmenter_is_byte_identical_to_the_base():
+    rng = np.random.default_rng(3)
+    yy, xx = np.indices((90, 120))
+    image = rng.random((90, 120)).astype(np.float32) * 20
+    for cy, cx, r in ((30, 30, 14), (30, 50, 14), (60, 90, 18), (70, 30, 6)):      # two touching, a large, a small
+        image[(yy - cy) ** 2 + (xx - cx) ** 2 <= r * r] += 100
+    for cy, cx in ((15, 95), (75, 55)):          # a pair of disks 4 px apart (one seed at min_distance 5) and one 5 px apart (two)
+        for shift in (0, 4 if cy == 15 else 5):
+            image[(yy - cy) ** 2 + (xx - cx - shift) ** 2 <= 64] += 100
+    single = np.zeros((40, 40), np.float32)
+    single[10:30, 10:30] = 5                                   # one blob
+    for case in (image, single, np.zeros((20, 20), np.float32), np.full((20, 20), 3, np.float32)):
+        got, want = segment_classical(case), _the_base_segment_classical(case)
+        assert got.dtype == want.dtype == np.int32 and np.array_equal(got, want)
+    assert len(_ids(segment_classical(image))) >= 5, "the fixture splits, so the watershed path is the one compared"
+
+
+def test_a_3d_plan_for_an_engine_with_no_measured_factor_is_refused():
+    three_d = plan_volume(_args(), _record(), depth=11)
+    with pytest.raises(ValueError, match="stardist_seeded_watershed_cell"):
+        peak_key(three_d, "stardist_seeded_watershed_cell")
+    assert peak_key(plan_volume(_args(z_volume_method="linked"), _record(), depth=11), "stardist_nuclei") == "linked"

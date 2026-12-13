@@ -25023,9 +25023,13 @@ per-field checkpoints, resume). The path, in order:
   stack); `scipy.ndimage.distance_transform_edt(mask, sampling=(z_um, y_um, x_um), return_indices=False)`, so the distance is
   in micrometres and a plane step is not read as a pixel; one marker at each maximum of that distance within an ellipsoidal
   footprint of 5 pixels in XY and `max(1, round(5 * x_um / z_um))` planes in Z (the 2-D `min_distance=5` over the same
-  physical reach; the volume's border is not excluded, so a nucleus seen in one end plane still gets a marker); and
-  `watershed(-distance, markers, mask)`. A volume with foreground but no peak is its 3-D connected components. The transform
-  costs 50 bytes a voxel at its peak (measured: 2.3 GB for `(11, 2048, 2048)`, 159 s), the whole of the segmenter's peak.
+  physical reach). A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
+  by 3 x 3 x 3 connectivity), so a nucleus taller than the stack, whose distance is flat along Z, is one cell and not one
+  per plane; the volume's border is not excluded, so a nucleus cut by an end plane keeps its seed. Then
+  `watershed(-distance, markers, mask)`; both segmenters end in `_watershed_from_seeds`, and a volume with foreground but no
+  seed is its 3-D connected components. The transform costs 50 bytes a voxel at its peak (measured: 2.3 GB and 120 s for
+  `(11, 2048, 2048)`), the whole of the segmenter's peak. `peak_key(plan, engine)` names the run's `VOLUME_PEAK_FACTOR`
+  entry and raises for a `3d` plan of an engine with no measured one.
 - **Segment and link, `linked`** (`segment_volume`): each plane is segmented in 2-D by `_segment_image_group` and the plane masks
   are linked by `pipeline/zstack_link.link_planes`: only adjacent measured planes are compared (no gap is bridged), pairs
   below `min_iou` (0.5) are never linked, the rest are taken greedily one to one by descending IoU (ties by the lower id on

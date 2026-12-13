@@ -36,10 +36,11 @@ from review.data.data_loading import held_wells_note
 
 from . import controls, nanowell_focus_view, size_class_view
 from .controller import (
-    get_qc_params, only_size_classes_differ, qc_excluded_count, set_qc_params_with_progress, set_size_classes,
+    get_qc_params, only_size_classes_differ, qc_excluded_count, set_qc_params_with_progress,
+    set_size_classes,
 )
 from .params import QCParams
-from review.domain.qc_params import _pos
+from review.domain.qc_params import _pos, dataset_size_unit
 from core.safe import swallowed
 from ui import theme
 from widgets.capped_label import CappedLabel
@@ -180,6 +181,8 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
     for r, (name, tip, lo, hi) in enumerate(rows, start=1):
         name_lbl = QLabel(name, grid)
         name_lbl.setToolTip(tip)
+        if name == "Area":
+            area_name_lbl = name_lbl        # re-read on every refresh: in a volume dataset the row is the volume
         gl.addWidget(name_lbl, r, 0)
         gl.addWidget(lo if lo is not None else _absent(), r, 1)
         gl.addWidget(hi if hi is not None else _absent(), r, 2)
@@ -342,7 +345,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         "exclude_soft_cells": foc_cb, "focus_min": foc_edit,
         "focus_status": foc_status, "focus_effect": foc_effect,
         "exclude_border_cells": brd_cb, "border_status": brd_status,
-        "focus_row": foc, **nw_widgets, **sc_widgets,
+        "focus_row": foc, "area_row_label": area_name_lbl, **nw_widgets, **sc_widgets,
     })
 
     def _fields_params() -> QCParams:
@@ -362,7 +365,8 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         """
         # From the parameters in force rather than from the constructor's defaults: a field this panel's boxes do
         # not hold must survive an edit of one they do.
-        return get_qc_params(ctx).with_updates(
+        current = get_qc_params(ctx)
+        return current.with_updates(
             enabled=store.flag("enabled"),
             exclude_flagged_fields=store.flag("exclude_flagged_fields"),
             exclude_soft_cells=store.flag("exclude_soft_cells"),
@@ -377,7 +381,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
             min_circularity=store.text("min_circularity"),
             max_circularity=store.text("max_circularity"),
             size_classes=size_class_view.rule_from(sc_widgets),
-        )
+        ).with_size_unit(current, dataset_size_unit(ctx))     # a bound just typed is in the unit this table is in
 
     def _update_status(counts: tuple[int, int] | None = None) -> None:
         """Repaint the flagged count — from *counts* when the apply measured it."""
@@ -400,6 +404,7 @@ def build_qc_gate_controls(ctx, parent: QWidget) -> QWidget:
         _refresh_border_status(ctx, {"border_status": brd_status})
         nanowell_focus_view.refresh(ctx, {"focus_row": foc, **nw_widgets})
         size_class_view.refresh(ctx, sc_widgets, get_qc_params(ctx))
+        _refresh_size_row(ctx, {"area_row_label": area_name_lbl})
 
     def _apply() -> None:
         try:
@@ -592,6 +597,17 @@ def _arm(ctx, which: str, box, can_apply: bool, ok_tip: str, nothing_tip: str) -
     box.setToolTip(ok_tip if can_apply else nothing_tip)
 
 
+def _refresh_size_row(ctx, w) -> None:
+    """Name the size bound's row for what the gate judges on this dataset: ``Area`` (pixels) as ever, or ``Volume (µm³)`` /
+    ``Volume (voxels)`` in a whole-volume dataset (``qc_params.SIZE_COLS``) — the unit on every bound."""
+    label = w.get("area_row_label")
+    if label is None:
+        return
+    unit = dataset_size_unit(ctx)
+    label.setText("Area" if unit == "px" else f"Volume ({unit})")
+    label.setToolTip(controls.AREA_TIP if unit == "px" else controls.VOLUME_TIP.format(unit=unit))
+
+
 def _refresh_field_quality_status(ctx, w) -> None:
     """Re-read the dataset's field-quality block into the panel's sentence.
 
@@ -764,6 +780,7 @@ def qc_gate_refresh_widgets(win) -> None:
     # And the focus row, which is a fact about the dataset in the same way.
     _refresh_focus_status(win._ctx, w)
     _refresh_border_status(win._ctx, w)
+    _refresh_size_row(win._ctx, w)
     nanowell_focus_view.refresh(win._ctx, w)
     if "size_classes_row" in w:
         size_class_view.fill(w, p.size_classes)

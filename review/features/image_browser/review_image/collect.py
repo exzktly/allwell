@@ -670,13 +670,15 @@ def review_build_size_class_map(
     which it is. Only nuclei present in *mask_arr* are reported.
     """
     from review.data.narrow_rows import narrow_rows
-    from review.domain.qc_params import AREA_COLS
+    from review.domain.qc_params import SIZE_COLS, size_unit
     from review.domain.size_classes import UNCLASSIFIED, area_column, classify
 
     if rule is None or not rule.active():
         return None
-    df = narrow_rows(ctx, well, set(AREA_COLS))
+    df = narrow_rows(ctx, well, set(SIZE_COLS))
     col = area_column(df.columns) if df is not None else None
+    if col is not None and rule.unit_text != size_unit(col):
+        return None          # bounds typed in another unit than the table's size column: nothing classified
     rows = _frame_id_values(df, col) if col is not None else None
     if rows is None:
         return None

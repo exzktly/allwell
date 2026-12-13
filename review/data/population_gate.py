@@ -71,11 +71,11 @@ def _rule(ctx):
 
 
 def population_input_columns(ctx, label: str | None = None) -> tuple[str, ...]:
-    """The area columns a class is judged on, while the rule is complete (the class columns are written then, and
-    ``Population_Pass`` too when a class is chosen)."""
-    from review.domain.qc_params import AREA_COLS
+    """The size columns a class is judged on (``qc_params.SIZE_COLS``: the volume in a volume run, else the area), while
+    the rule is complete (the class columns are written then, and ``Population_Pass`` too when a class is chosen)."""
+    from review.domain.qc_params import SIZE_COLS
 
-    return tuple(AREA_COLS) if _rule(ctx) is not None else ()
+    return tuple(SIZE_COLS) if _rule(ctx) is not None else ()
 
 
 def population_mask(df: pd.DataFrame, rule, k: int) -> np.ndarray:

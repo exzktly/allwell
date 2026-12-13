@@ -28,6 +28,15 @@ from review.domain.size_classes import SizeClassRule
 # measurement (``shape_area`` too when shape features are selected); ``solidity``
 # is emitted unconditionally by the pipeline so the gate is editable post-hoc.
 AREA_COLS = ("shape_area", "area_px")
+#: The columns the gate's size bound and the size classes judge, first present wins. Debris is judged on how much of a
+#: cell there is, and in a whole-volume run that is its volume (µm³ when the voxel's size is known, else voxels), so the
+#: two volume columns come first; only a volume run's table has them, so a 2-D table falls through to ``AREA_COLS``
+#: unchanged. ``AREA_COLS`` itself is deliberately NOT widened: the nanowell cell area and the population gate's input
+#: read it, and a footprint stays the footprint there (and ``Area`` in every picker of a volume run).
+SIZE_COLS = ("volume_um3", "volume_vox", *AREA_COLS)
+#: The unit each size column is measured in, as the labels and tooltips of every bound name it.
+SIZE_UNITS = {"volume_um3": "µm³", "volume_vox": "voxels"}
+PIXEL_UNIT = "px"
 SOLIDITY_COL = "shape_solidity"
 # Circularity (4π·area/perimeter², 1.0 = perfect circle) is emitted
 # unconditionally by the pipeline, so this gate is always editable post-hoc.
@@ -36,6 +45,25 @@ CIRCULARITY_COL = "shape_circularity"
 # pipeline). Rejecting on this catches debris StarDist shattered into many small
 # cells — the fragments share one large region the per-cell size gate can't see.
 REGION_AREA_COL = "qc_region_area"
+
+
+def size_column(columns) -> str | None:
+    """The column the size bound and the size classes judge in a table with *columns* (:data:`SIZE_COLS`), or ``None``."""
+    present = set(columns)
+    return next((c for c in SIZE_COLS if c in present), None)
+
+
+def size_unit(column: str | None) -> str:
+    """The unit of a size column: ``µm³`` or ``voxels`` for a volume column, else ``px`` (an area in pixels)."""
+    return SIZE_UNITS.get(column, PIXEL_UNIT)
+
+
+def dataset_size_unit(ctx) -> str:
+    """The unit the size bound and the size classes are judged in on the loaded dataset: ``µm³`` or ``voxels`` when its
+    tables carry a volume column (a whole-volume run), else ``px`` — read from the channel list the load filled, which
+    holds every shape column the tables have (``data_loading.detect_shape_features``)."""
+    channel = getattr(getattr(ctx, "state", None), "channel", None)
+    return size_unit(size_column(getattr(channel, "shape_features", None) or ()))
 
 
 def _first_col(df, names) -> str | None:
@@ -211,6 +239,32 @@ class QCParams:
     #: ``review.data.population_gate``). A choice that names no class of a complete rule restricts nothing
     #: (:meth:`population_rule`), and the Plotting band says so rather than offering it.
     population: int | None = None
+    #: The unit :attr:`min_area` / :attr:`max_area` were typed in (``px``, ``µm³`` or ``voxels``); ``None`` is pixels,
+    #: which is what every bound seeded from a run's ``qc_options`` or saved before volume runs existed was. A bound is
+    #: judged only against a column of its own unit (:meth:`size_bounds_apply`): a pixel count compared with a volume
+    #: would exclude or keep cells by accident, so it waits, shown disabled, until the user types a bound afresh.
+    size_unit: str | None = None
+
+    def with_size_unit(self, current: QCParams, unit: str) -> QCParams:
+        """These parameters with the unit of every size bound that differs from *current*'s stamped as *unit* (the table's
+        size unit) — a bound the user has just typed is in the unit they are looking at — and the others left in the
+        unit they were set in. ``px`` is stored as ``None``, which is what every older save reads as."""
+        stamp = None if unit == PIXEL_UNIT else unit
+        changed = (self.min_area, self.max_area) != (current.min_area, current.max_area)
+        rule = self.size_classes
+        if rule.classes != current.size_classes.classes:
+            rule = replace(rule, unit=stamp)
+        elif rule.unit != current.size_classes.unit:
+            rule = replace(rule, unit=current.size_classes.unit)
+        return replace(self, size_classes=rule, size_unit=stamp if changed else current.size_unit)
+
+    def size_bounds_apply_in(self, unit: str) -> bool:
+        """Whether the size bounds were set in *unit*."""
+        return (self.size_unit or PIXEL_UNIT) == unit
+
+    def size_bounds_apply(self, column: str | None) -> bool:
+        """Whether the size bounds were set in the unit of *column* (the table's size column)."""
+        return self.size_bounds_apply_in(size_unit(column))
 
     # ── (de)serialization ────────────────────────────────────────────────
     def to_dict(self) -> dict[str, Any]:
@@ -230,6 +284,7 @@ class QCParams:
             "max_circularity": self.max_circularity,
             "size_classes": self.size_classes.to_list(),
             "population": self.population,
+            **({"size_unit": self.size_unit} if self.size_unit else {}),
         }
 
     @classmethod
@@ -251,6 +306,7 @@ class QCParams:
             max_circularity=_pos(d.get("max_circularity")),
             size_classes=SizeClassRule.from_list(d.get("size_classes")),
             population=_class_index(d.get("population")),
+            size_unit=d.get("size_unit") if isinstance(d.get("size_unit"), str) and d.get("size_unit") else None,
         )
 
     @classmethod
@@ -371,8 +427,9 @@ def compute_qc_pass(df, params: QCParams):
         return passed
 
     fail = pd.Series(False, index=df.index)
-    area_col = _first_col(df, AREA_COLS)
-    if area_col is not None and (params.min_area is not None or params.max_area is not None):
+    area_col = size_column(df.columns)
+    if (area_col is not None and params.size_bounds_apply(area_col)
+            and (params.min_area is not None or params.max_area is not None)):
         area = pd.to_numeric(df[area_col], errors="coerce")
         if params.min_area is not None:
             fail |= (area < params.min_area).fillna(False)

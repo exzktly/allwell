@@ -1309,8 +1309,7 @@ separately are not offered yet.
 
 **What a whole-volume run (`--z_handling volume`, command line only for now) writes per cell.** One row per 3-D cell. Its
 intensity columns cover every voxel of the cell. The columns that describe shape (`area_px` and every `shape_*` column)
-describe the cell's **footprint**: the pixels any of its planes covers, as seen from above, so a size gate in pixels
-means what it means for a single plane; `shape_centroid_row` and `shape_centroid_col` are the mean row and column of the
+describe the cell's **footprint**: the pixels any of its planes covers, as seen from above; `shape_centroid_row` and `shape_centroid_col` are the mean row and column of the
 cell's voxels. Added to them: `volume_um3` (voxels times the pixel area times the **effective** spacing between the
 measured planes, in µm³; `volume_vox`, the voxel count, instead when the Z step or the pixel size is not known, never
 both); `centroid_z_um` (the voxel-mean Z position on the stack's own planes times the Z step, in µm; `centroid_z_index`,
@@ -1321,6 +1320,17 @@ field; gate on either or both. `qc_region_area` is read on the maximum projectio
 cell has no region. `qc_edge_focus` is measured on each cell's **centre plane** (its mean Z, rounded half up), in two
 dimensions, because the axial blur is several times the lateral one and a width measured across Z would not compare
 between wells.
+
+**Size in a whole-volume dataset: the QC debris gate and the size classes judge volume.** Debris is judged on how much of a
+cell there is, and in a volume run that is its volume, not the footprint it casts: a one-plane fragment of a large flat cell
+and a whole small round cell can have the same footprint. So on Cell Gating the gate's size row reads **Volume (µm³)**
+(**Volume (voxels)** when the Z step or the pixel size is not known), the **Size classes** boxes are headed `min µm³` /
+`max µm³` (or voxels), and the class ranges are printed as the diameter of a sphere of that volume (`≈ 4.6–9.8 µm`; none in
+voxels, which have no scale). The footprint is still a column you can plot, as **Area**. `Volume`, `Z centre` and `Z extent`
+(`volume_um3` or `volume_vox`, `centroid_z_um` or `centroid_z_index`, `z_extent_planes`) appear in every property list
+beside the other shape columns; none is ticked by default in Multivariate. A bound typed in pixels (one seeded from the
+run's own QC settings, or saved before the volume run existed) is not applied to a volume: its box is greyed with the
+sentence `These bounds were set in pixels for a 2-D run.` and it judges nothing. A 2-D dataset is unchanged: area in pixels.
 
 When the card is folded its title carries what it holds (`Max projection · 11 planes`, `One plane · 6 of 11`,
 `Best-focus plane · planes 3 to 9`). **Copy from a run**, a preset and a queued job's **Edit** restore the card from what

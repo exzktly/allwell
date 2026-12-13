@@ -24,11 +24,13 @@ import math
 
 from PySide6.QtWidgets import QGridLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
+from review.domain.qc_params import dataset_size_unit
 from review.domain.size_classes import N_CLASSES, SizeClassRule, clipped_by_gate, diameter_text
 from ui import theme
 from widgets.capped_label import CappedLabel
 from ui import text_roles
 
+from .controls import SIZE_UNIT_REASON, SIZE_UNIT_REASON_OTHER
 from .nanowell_focus_view import is_nanowell_dataset
 
 TOOLTIP = (
@@ -70,11 +72,13 @@ def build_row(parent: QWidget, params, indent: int, text_width: int) -> tuple[QW
     gl.setHorizontalSpacing(theme.Spacing.sm)
     gl.setVerticalSpacing(theme.Spacing.xs)
     gl.setColumnStretch(4, 1)
-    for col, cap in ((0, "label"), (1, "min px"), (2, "max px")):
+    widgets: dict = {"size_classes_row": row, "size_classes_title": title}
+    for col, cap, key in ((0, "label", None), (1, "min px", "size_head_min"), (2, "max px", "size_head_max")):
         head = QLabel(cap, grid)
         head.setProperty("textRole", "help")
         gl.addWidget(head, 0, col)
-    widgets: dict = {"size_classes_row": row, "size_classes_title": title}
+        if key:
+            widgets[key] = head      # re-read on every refresh: the unit is the loaded dataset's (``refresh``)
     rule = params.size_classes if isinstance(params.size_classes, SizeClassRule) else SizeClassRule()
     for k in range(N_CLASSES):
         c = rule.classes[k]
@@ -153,7 +157,8 @@ def pixel_sizes(ctx) -> list[float]:
     return out
 
 
-def status_text(rule: SizeClassRule, params, pixels: list[float], *, nanowell: bool = True) -> tuple[str, bool]:
+def status_text(rule: SizeClassRule, params, pixels: list[float], *, nanowell: bool = True,
+                unit: str = "px") -> tuple[str, bool]:
     """``(sentence, is_problem)`` under the rows. *nanowell*: the dataset counts per nanowell, so the sentence
     names those counts; otherwise it names only what a plain dataset does with the classes — the outlines."""
     if rule.is_blank():
@@ -182,13 +187,19 @@ def status_text(rule: SizeClassRule, params, pixels: list[float], *, nanowell: b
     else:
         said += f" To draw every plot from {a} or {b} alone, pick it under Plotting ▸ Population."
     clipped = clipped_by_gate(rule, params.min_area if params.enabled else None,
-                              params.max_area if params.enabled else None)
+                              params.max_area if params.enabled else None, unit=getattr(params, "size_unit", None) or "px")
     if clipped:
         said += " " + clipped
     if len({round(p, 6) for p in pixels}) > 1:
         said += (f" This run's timepoints were imaged at different pixel sizes ({min(pixels):g}–{max(pixels):g} µm), "
                  "so a pixel range is a different cell size at each.")
     return said, False
+
+
+def _stale_reason(rule: SizeClassRule) -> str:
+    """Why the class bounds are greyed: they were typed in another unit than this dataset's size column, and a rule is
+    never judged on a column of another unit (``size_classes.classify_rows``)."""
+    return SIZE_UNIT_REASON if rule.unit_text == "px" else SIZE_UNIT_REASON_OTHER.format(unit=rule.unit_text)
 
 
 def refresh(ctx, w: dict, params) -> None:
@@ -201,13 +212,26 @@ def refresh(ctx, w: dict, params) -> None:
     rule = params.size_classes
     pixels = pixel_sizes(ctx)
     pixel = pixels[0] if pixels and len({round(p, 6) for p in pixels}) == 1 else None
+    unit = dataset_size_unit(ctx)
+    stale = rule.unit_text != unit and not rule.is_blank()
+    for key, which in (("size_head_min", "min"), ("size_head_max", "max")):
+        head = w.get(key)
+        if head is not None:
+            head.setText(f"{which} {unit}")
     for k in range(N_CLASSES):
         label = w.get(f"size_diameter_{k}")
         if label is not None:
-            label.setText(diameter_text(rule.classes[k], pixel))
+            label.setText("" if stale else diameter_text(rule.classes[k], pixel, unit))
+        for part in ("min", "max"):
+            box = w.get(f"size_{part}_{k}")
+            if box is not None:
+                box.setEnabled(not stale)
+                box.setToolTip(_stale_reason(rule) if stale else TOOLTIP)
     status = w.get("size_classes_status")
     if status is not None:
-        text, problem = status_text(rule, params, pixels, nanowell=nanowell)
+        text, problem = status_text(rule, params, pixels, nanowell=nanowell, unit=unit)
+        if stale:
+            text, problem = f"{_stale_reason(rule)} {text}", True
         status.setText(text)
         text_roles.set_role(status, text_roles.HELP, tone=text_roles.ATTENTION if problem else None)
         status.style().unpolish(status)

@@ -25002,8 +25002,10 @@ orchestrator's own corrector, segmenter and filename parser are passed in, becau
 call is made from inside `process_image_group` so a volume group is reached the way every group is (the well pool, the
 per-field checkpoints, resume). The path, in order:
 
-- **Plan, once, in `main`** (`prepare_volume_run`, called after the well list is known and before the settings key is
-  computed): `plan_volume(args, record, depth=)` resolves the volume method (`--z_volume_method`, else the engine's
+- **Plan, once, in `main`** (`resolve_volume_plan`, called right after the Z options are normalised and before **any**
+  settings key is taken: the incremental refusal, the sidecar and the digest all take the key from the same namespace, and
+  a key taken before the scale is filled in is not the key the second run, which reads the same scale from the record,
+  makes; the depth is the record's or a probe of the first well): `plan_volume(args, record, depth=)` resolves the volume method (`--z_volume_method`, else the engine's
   entry in `DEFAULT_VOLUME_METHOD`; StarDist is `linked` by definition), reads the Z step and the XY pixel size from the
   acquisition record (`util.acquisition_record.dataset_z`, `dataset_pixel_size_um`) unless `--z_step_um` /
   `--pixel_size_um` state them, and works out the **effective spacing** between measured planes with
@@ -25033,7 +25035,15 @@ per-field checkpoints, resume). The path, in order:
   "touches nothing" for a 3-D image) and no `area_px`. The group's field-quality record has the object count and the
   background level but no area median or focus.
 - **No image is written** for a volume group, and the run says so once (`Whole-volume images are not written yet.`); the `z`
-  block's `outputs` is `"none"`, so a volume dataset has measurements and no masks to open.
+  block's `outputs` is `"none"`, so a volume dataset has measurements and no masks to open. A well with no archive is
+  **finished, not degraded**, and every reader that would read the missing `<well>_out.zip` as a loss asks first: the
+  worker logs `no image archive written` instead of `0 image(s)` (`zstack_volume.writes_no_archive`), the whole-well skip
+  (`well_skip.output_exists_for_well(no_archive=)`) accepts the CSV and the seal alone, the auto-threshold pass is skipped
+  with a sentence (both its estimates read the archives), and the completeness record and Validate classify the well
+  `complete` (`pipeline.completeness.health(archive_expected=False)`, from `zstack_record.outputs_none(output_dir)`, which
+  reads the `z` block; the record carries `archive_expected: false` for such a well). Review's triage and Home read that
+  stored health, so they follow. The remote readers that list `<well>_out.zip` on the host to decide what is finished
+  (`remote_finished_wells.list_remote_outputs` and its callers) still require an archive.
 - **Workers are sized by memory** (`pipeline.parallelism.volume_worker_cap`): the bytes of one group's input stacks (read from
   the first well's headers by `group_bytes`) times `VOLUME_PEAK_FACTOR`, measured, against `MEMORY_SHARE` of the memory
   available. A reduction is logged as `Wells in parallel reduced from 8 to 3 to fit memory.`, and memory that cannot be read

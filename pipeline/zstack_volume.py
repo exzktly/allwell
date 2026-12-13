@@ -34,6 +34,8 @@ from typing import NamedTuple
 
 import numpy as np
 
+from pipeline.zstack_record import OUTPUTS_NONE
+
 log = logging.getLogger(__name__)
 
 #: The volume method each engine uses when ``--z_volume_method`` is absent. Cellpose is 3-D by definition and StarDist
@@ -59,8 +61,8 @@ VOLUME_PEAK_FACTOR = 16.0
 
 IMAGES_NOT_WRITTEN = "Whole-volume images are not written yet."
 
-#: What the ``z`` block's ``outputs`` says of a volume run until its masks are written.
-OUTPUTS_NONE = "none"
+#: The well's log line where an archive's would be, for a run that writes none.
+NO_ARCHIVE_WRITTEN = "Well %s: no image archive written (%s)"
 
 NO_Z_STEP = "no Z step"
 NO_PIXEL_SIZE = "no pixel size"
@@ -93,6 +95,16 @@ class VolumePlan:
     smfish_filter_z: str | None
     scale: VolumeScale
     fallbacks: tuple[dict, ...] = ()
+    #: What the run writes of images: ``"none"`` until the masks are (``pipeline.zstack_record.OUTPUTS_NONE``).
+    outputs: str = OUTPUTS_NONE
+
+
+def writes_no_archive(shared_kwargs: dict) -> bool:
+    """Whether the run whose per-well arguments are *shared_kwargs* writes no ``<well>_out.zip`` (a whole-volume run, until
+    its masks are written). Its wells are finished by their measurements and their seal, and the skip, the log and the
+    auto-threshold pass (which reads the archives) each ask this instead of reading the missing archive as a loss."""
+    plan = shared_kwargs.get("volume_plan")
+    return plan is not None and plan.outputs == OUTPUTS_NONE
 
 
 def block_arguments(args, plan: VolumePlan | None, input_dir) -> tuple[dict, dict]:
@@ -106,7 +118,7 @@ def block_arguments(args, plan: VolumePlan | None, input_dir) -> tuple[dict, dic
     if plan is None:
         return opts, {"z_step_um": recorded_z_step(input_dir)}
     opts = {**opts, "z_volume_method": plan.volume_method, "smfish_filter_z": plan.smfish_filter_z,
-            "pixel_size_um": plan.scale.x_um, "outputs": OUTPUTS_NONE}
+            "pixel_size_um": plan.scale.x_um, "outputs": plan.outputs}
     return opts, {"z_step_um": args.z_step_um, "fallbacks": plan.fallbacks}
 
 
@@ -133,9 +145,10 @@ def stated_scale(args, record) -> StatedScale:
     """The Z step and pixel size the run states: ``--z_step_um`` / ``--pixel_size_um`` when given, else the acquisition
     *record*'s. An entered step that differs from the record's by more than :data:`util.acquisition_record.SCALE_TOLERANCE`
     comes with the sentence that says both."""
-    from util.acquisition_record import dataset_pixel_size_um, dataset_z, scales_differ
+    from pipeline.zstack_record import z_step_of
+    from util.acquisition_record import dataset_pixel_size_um, scales_differ
 
-    recorded = dataset_z(record)["z_step_um"]
+    recorded = z_step_of(record)
     entered = getattr(args, "z_step_um", None)
     note = ""
     if entered is not None and scales_differ(entered, recorded):
@@ -233,7 +246,9 @@ def fit_workers(workers: int, bytes_per_group: int | None, available: int | None
     log sentence that says so, or that the memory could not be read (the number is then unchanged)."""
     from pipeline.parallelism import volume_worker_cap
 
-    cap = None if bytes_per_group is None else volume_worker_cap(bytes_per_group, available)
+    if bytes_per_group is None:
+        return workers, "The size of a field group could not be read from its image headers; the number of wells in parallel is unchanged."
+    cap = volume_worker_cap(bytes_per_group, available)
     if cap is None:
         return workers, "Memory could not be read; the number of wells in parallel is unchanged."
     if cap < workers:
@@ -241,38 +256,46 @@ def fit_workers(workers: int, bytes_per_group: int | None, available: int | None
     return workers, ""
 
 
-def prepare_volume_run(args, input_dir, well_zips, shared_kwargs: dict, workers: int, channels: int,
-                       log_: logging.Logger, *, available: int | None = None) -> tuple[VolumePlan | None, int]:
-    """Everything a volume run decides before its first well: ``(plan, workers)``; ``(None, workers)`` for any other handling.
+def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | None:
+    """The run's :class:`VolumePlan`, decided once and early; ``None`` for any other handling.
 
-    Fills ``--z_volume_method``, ``--z_step_um`` and ``--pixel_size_um`` on *args* with the values the run uses, so the
-    settings digest (computed after this) sees the scale; puts the plan in *shared_kwargs* for the workers; logs the entered
-    Z step against the record, each fallback, that no images are written, and any reduction of the number of wells run at
-    once to fit memory.
+    Fills ``--z_volume_method``, ``--z_step_um`` and ``--pixel_size_um`` on *args* with the values the run uses. That has to
+    be before anything takes the run's settings key (the incremental refusal, the sidecar, the digest), or the key is taken
+    over the flags as typed and a second run, which reads the same values from the record, is called a different one. The
+    depth comes from the record's held depth, else from a probe of the first well. Logs the entered Z step against the
+    record, each fallback, and that no images are written.
     """
     if getattr(args, "z_handling", None) != "volume":
-        return None, workers
-    from util.acquisition_record import RECORD_FILENAME, read_record_file
-    from util.aw_safe import swallow
-    from pipeline.zstack_record import plate_depth
+        return None
+    from pipeline.input_layout import find_well_zips
+    from pipeline.zstack_record import plate_depth, read_input_record
 
-    record = None
-    with swallow(f"reading the acquisition record of {input_dir}"):
-        record = read_record_file(Path(input_dir) / RECORD_FILENAME)
+    record = read_input_record(input_dir)
     stated = stated_scale(args, record)
-    plan = plan_volume(args, record, depth=plate_depth(well_zips))
+    plan = plan_volume(args, record, depth=plate_depth(find_well_zips(Path(input_dir))))
     args.z_volume_method, args.z_step_um, args.pixel_size_um = plan.volume_method, stated.z_step_um, stated.pixel_size_um
-    shared_kwargs["volume_plan"] = plan
     for sentence in (stated.entered_note,
                      *(f"{f['option']}: {f['asked']} asked, {f['used']} used ({f['reason']})." for f in plan.fallbacks),
                      IMAGES_NOT_WRITTEN):
         if sentence:
             log_.info("%s", sentence)
+    return plan
+
+
+def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, workers: int, channels: int,
+                       log_: logging.Logger, *, available: int | None = None) -> int:
+    """The number of wells to run at once: *workers* cut to what memory holds for a volume run, unchanged for any other.
+
+    Puts *plan* in *shared_kwargs* for the workers and logs any reduction. Runs once the plate's wells are known, which
+    :func:`resolve_volume_plan` does not wait for."""
+    if plan is None:
+        return workers
+    shared_kwargs["volume_plan"] = plan
     size = group_bytes(well_zips[0][1], channels, shared_kwargs["z_spec"]) if well_zips else None
     workers, sentence = fit_workers(workers, size, available)
     if sentence:
         log_.info("%s", sentence)
-    return plan, workers
+    return workers
 
 
 def load_volume(nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec):

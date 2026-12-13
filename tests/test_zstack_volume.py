@@ -20,11 +20,12 @@ import tifffile
 
 import process_microscopy as pm
 from pipeline import zstack_volume
+from pipeline.completeness import health
 from pipeline.cli_args import build_parser, z_options_from_args
 from pipeline.parallelism import volume_worker_cap
 from pipeline.zstack import ZSpec
 from pipeline.zstack_volume import (
-    BUILT_3D, IMAGES_NOT_WRITTEN, VOLUME_PEAK_FACTOR, VolumeScale, load_volume, plan_volume, prepare_volume_run)
+    BUILT_3D, IMAGES_NOT_WRITTEN, VOLUME_PEAK_FACTOR, VolumeScale, load_volume, plan_volume, resolve_volume_plan)
 from tests._pipeline_plate import run_main
 from util.acquisition_record import new_record, new_timepoint, write_record
 from util.settings_digest import settings_digest
@@ -310,11 +311,91 @@ def test_main_says_when_memory_cannot_be_read_and_keeps_the_workers(tmp_path, mo
     assert not [m for m in messages if m.startswith("Wells in parallel reduced")]
 
 
-def test_prepare_volume_run_leaves_every_other_handling_alone(tmp_path):
-    shared: dict = {}
+def test_the_volume_plan_is_left_alone_for_every_other_handling(tmp_path):
     args = _args(z_handling="max")
-    assert prepare_volume_run(args, tmp_path, [], shared, 5, 2, logging.getLogger("t")) == (None, 5)
-    assert shared == {} and args.z_volume_method is None
+    assert resolve_volume_plan(args, tmp_path, logging.getLogger("t")) is None
+    assert args.z_volume_method is None
+    assert zstack_volume.fit_volume_workers(None, {}, [], 5, 2, logging.getLogger("t")) == 5
+
+
+def test_the_group_size_that_could_not_be_read_is_not_called_unreadable_memory():
+    assert zstack_volume.fit_workers(5, None) == (5, "The size of a field group could not be read from its image headers; "
+                                                  "the number of wells in parallel is unchanged.")
+
+
+# ── a finished volume well is not a degraded one ─────────────────────────────────────────────────────────────────────
+
+
+def _run_real(monkeypatch, plate, *extra, serial_pool=True):
+    """The run as a user's is: the real per-group function with no overlay image added, and the end-of-run steps on."""
+    return run_main(monkeypatch, plate, extra=(*_RUN, *extra), stand_in_overlay=False, real_checks=True,
+                    serial_pool=serial_pool)
+
+
+def _run_check(plate: Path) -> dict:
+    return json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["run_check"]
+
+
+def test_a_volume_run_with_no_archive_reads_as_complete_not_as_a_loss(tmp_path, monkeypatch, caplog):
+    plate = _plate(tmp_path, _record(planes=5))
+    with caplog.at_level(logging.INFO):
+        assert _run_real(monkeypatch, plate) == 0
+    assert not list((plate / "out").glob("*_out.zip")), "the premise: a volume run writes no archive, and no stand-in adds one"
+    check = _run_check(plate)
+    assert check["wells"]["C01"]["health"] == "complete", "no archive is not 'csv_only' when the run writes none"
+    assert (check["totals"]["wells"], check["totals"]["complete"]) == (1, 1)
+    messages = [r.getMessage() for r in caplog.records]
+    assert "Well C01: no image archive written (Whole-volume images are not written yet.)" in messages
+    for false in ("0 image(s)", "No image files found", "could not be estimated", "No wells"):
+        assert not [m for m in messages if false in m], f"a correct run said {false!r}"
+    assert "Auto-threshold skipped: this run writes no image archive to estimate from." in messages
+
+
+def test_a_second_identical_volume_run_skips_every_well(tmp_path, monkeypatch, caplog):
+    plate = _plate(tmp_path, _record(planes=5))
+    assert _run_real(monkeypatch, plate) == 0
+    csv = plate / "out" / "measurements_C01.csv.gz"
+    before = csv.stat().st_mtime_ns
+    with caplog.at_level(logging.INFO):
+        assert _run_real(monkeypatch, plate, serial_pool=False) == 0
+    assert csv.stat().st_mtime_ns == before, "the well was measured again"
+    assert "Zip mode complete. 1 skipped." in [r.getMessage() for r in caplog.records]
+    assert _run_check(plate)["wells"]["C01"]["health"] == "complete"
+
+
+def test_an_unchanged_volume_plate_is_not_refused_by_incremental(tmp_path, monkeypatch):
+    """The key the incremental refusal takes is the one the wells are written under: the scale the record states is in
+    it before either is made, so the second run (same record, same flags) is the same settings."""
+    plate = _plate(tmp_path, _record(step=0.4, pixel=0.65, planes=5))
+    assert _run_real(monkeypatch, plate) == 0
+    assert _run_real(monkeypatch, plate, "--incremental") == 0       # a refusal is SystemExit(2), returned by run_main
+
+
+def test_the_sidecar_records_the_resolved_scale_in_the_execution_options(tmp_path, monkeypatch):
+    plate = _plate(tmp_path, _record(step=0.4, pixel=0.65, planes=5))
+    assert _run_real(monkeypatch, plate) == 0
+    options = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["execution_options"]
+    assert (options["z_volume_method"], options["z_step_um"], options["pixel_size_um"]) == ("linked", 0.4, 0.65)
+
+
+def test_validate_reads_a_volume_well_with_no_archive_as_complete(tmp_path, monkeypatch):
+    from datasets.validate import validate_compute as vc
+
+    plate = _plate(tmp_path, _record(planes=5))
+    assert _run_real(monkeypatch, plate) == 0
+    paths = vc.resolve_dataset(plate, label="dataset")
+    info = vc._read_sidecar(paths)
+    schema = vc.load_schema(info)
+    cands, _prefixes, _findings = vc._classify_csvs(paths)
+    reports, _findings, _members = vc._scan_wells(
+        paths, schema_fields=list(schema.fields), sep=schema.sep, fov_field_present=schema.has_fov, csv_candidates=cands)
+    assert [(r.well, r.has_out_zip, vc.well_health(r)) for r in reports] == [("C01", False, "complete")]
+
+
+def test_health_counts_a_well_without_an_archive_as_complete_only_when_none_is_expected():
+    kw = dict(missing=(), csv_state="ok", has_in_container=True, has_out_zip=False, has_out_folder=False)
+    assert health(**kw) == "csv_only"
+    assert health(**kw, archive_expected=False) == "complete"
 
 
 def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch):

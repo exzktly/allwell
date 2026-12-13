@@ -67,6 +67,7 @@ def _coverage(report: WellReport, failed: tuple[str, ...]) -> WellCoverage:
         has_in_container=report.has_in_container,
         has_out_zip=report.has_out_zip,
         has_out_folder=report.has_out_folder,
+        archive_expected=report.archive_expected,
         failed=failed,
         no_cells=report.no_cells,
     )

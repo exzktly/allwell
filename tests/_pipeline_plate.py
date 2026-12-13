@@ -42,7 +42,7 @@ def serial_well_pool(*, well_zips, output_dir, shared_kwargs_template, nuclear_t
 
 def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bool = True,
           extra: tuple[str, ...] = (), suspended_when=None, serial_pool: bool = True,
-          groups_run: list | None = None) -> int:
+          groups_run: list | None = None, stand_in_overlay: bool = True, real_checks: bool = False) -> int:
     """Run the pipeline over *plate*; with *suspend_after*, a suspend lands once that many groups have run.
 
     *suspended_when*, a callable, replaces that rule: the suspend lands whenever it returns true, which is how a test
@@ -56,6 +56,10 @@ def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bo
 
     *groups_run*, a list, is filled with the name of each group the stub segmenter ran (a group resumed from its
     checkpoint is not run), so a test can say which wells were segmented in this call.
+
+    *stand_in_overlay* false runs the real ``process_image_group`` untouched, with no overlay image added to the well: a run
+    whose real output has no archive then has none, which the stand-in would hide. *real_checks* leaves ``--no_auto_threshold``
+    and ``--no_run_check`` off the command line, so the run does what a user's does after its wells.
 
     Returns the exit code ``main`` ended with (0 when it returned).
     """
@@ -72,7 +76,8 @@ def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bo
         ran.append(Path(nuclear_path).name)
         return out
 
-    monkeypatch.setattr(pm, "process_image_group", _group)
+    if stand_in_overlay:
+        monkeypatch.setattr(pm, "process_image_group", _group)
     # Set either way, so that a second call on one `monkeypatch` is not left with the first call's choice.
     monkeypatch.setattr(pm, "process_well_zips", serial_well_pool if serial_pool else _REAL_POOL)
     monkeypatch.setattr(_suspend, "install_handlers", lambda **k: None)
@@ -83,7 +88,7 @@ def run_main(monkeypatch, plate, *, suspend_after: int | None = None, remote: bo
         "process_microscopy.py", "--input_dir", str(plate / "in"), "--output_dir", str(plate / "out"),
         "--scratch_dir", str(plate / "scratch"), "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
         "--filename_schema", ":".join(SCHEMA), "--workers", "1", "--background", "none",
-        "--flatfield", "none", "--no_auto_threshold", "--no_run_check", *extra])
+        "--flatfield", "none", *(() if real_checks else ("--no_auto_threshold", "--no_run_check")), *extra])
     try:
         pm.main()
     except SystemExit as exc:    # a suspended run may exit non-zero; what it left on disk is the subject

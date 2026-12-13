@@ -29390,11 +29390,15 @@ download link of each.
   of well `A01` with `--z_handling max --track greedy --track_model general_2d`, and scores the links the run wrote
   (`tracks/A01_links.csv.gz`) against the challenge's `01_GT/TRA` with `tests/_ctc_score.py`. The scorer is numpy only
   and imports nothing from `pipeline` or `review` (a test holds that), so the score and the code cannot agree by
-  construction; `tests/test_zstack_ctc_score.py` (fast lane) works each function by hand: `detection_matches` (a truth
-  marker, projected by the centroid over its voxels, matched to the run nucleus that covers it), `link_scores` (link
-  recall over all truth links, reproduced only when both cells are matched and the run links their run labels; link
-  precision over the run's links between matched cells) and `seg_score` (the challenge's SEG, used by the volume
-  test). The test **records** detection recall, link recall and link precision by printing them and asserts only that
+  construction; `tests/test_zstack_ctc_score.py` (fast lane) works each function by hand. `detection_matches` is the
+  challenge's TRA rule (a truth marker, projected to 2-D by the pixels it covers in any plane, belongs to the run object
+  covering more than half of those pixels); `centroid_matches` is the looser centroid rule, reported beside it and always
+  labelled as the looser rule, never as the challenge's. A run object matched by several markers is a merge: it is
+  counted (`n_merged`), no truth link through it is credited to recall, and a run link touching it is in neither
+  recall nor the precision denominator (`n_run_links_touching_merge` says how many). `link_scores` gives link recall
+  over all truth links (reproduced only when both cells are uniquely matched and the run links their run labels) and link
+  precision over the run's links between uniquely matched cells; `seg_score` is the challenge's SEG, used by the volume
+  test. The test **records** both detection recalls, merges, link recall and link precision by printing them and asserts only that
   every timepoint was scored and the counts are non-zero; the score is a measurement, not a pass mark. Tracking runs in its own
   interpreter (`--track_python`), taken from `$ALLWELL_TRACK_PYTHON` (or the test's own when it can import Torch and
   Trackastra) with the weights folder `$ALLWELL_TRACK_WEIGHTS`, and the test skips with the reason when either is absent.

@@ -3,7 +3,8 @@
 ``Fluo-N3DH-CHO/01`` becomes the one field ``f0`` of well ``A01`` (its first timepoints), is run through the real
 ``process_microscopy.py`` with ``--z_handling max --track greedy`` (the Trackastra ``general_2d`` model, the default),
 and the links the run wrote (``tracks/A01_links.csv.gz``) are scored against ``01_GT/TRA`` by ``tests/_ctc_score.py``,
-which knows nothing of the app. **The score is a measurement, not a pass mark**: the test prints detection recall, link
+which knows nothing of the app. Detection follows the challenge's TRA rule (a marker is matched to the run object covering more
+than half of its pixels); the centroid rule's recall is printed beside it, labelled as the looser rule. **The score is a measurement, not a pass mark**: the test prints detection recall, link
 recall and link precision, and asserts only that the scorer ran over every timepoint it was given and found something
 to count. Where a number goes is the tracker's (E6 row and section 4a).
 
@@ -41,6 +42,7 @@ FULL_TIMEPOINTS = 20
 HANDLING = "max"
 MODE = "greedy"
 MODEL = "general_2d"
+SEGMENTATION = "classical_threshold"   # what tests/test_zstack_public_cho._Plate.run segments with
 TRUTH_PREFIX = "Fluo-N3DH-CHO/01_GT/TRA/"
 
 
@@ -101,17 +103,28 @@ def _measure(n: int) -> dict:
     tracks, markers = _truth(n)
     labels = _run_labels(out, n)
     matches = {t: ctc.detection_matches(markers[t], labels[t]) for t in range(n)}
-    truth_cells = sum(len(ctc.marker_centroids(markers[t])) for t in range(n))
+    centroid = {t: ctc.centroid_matches(markers[t], labels[t]) for t in range(n)}
+    truth_cells = sum(len(ctc.marker_pixels(markers[t])) for t in range(n))
     run_links, n_run_cells = _run_links(out)
     scores = ctc.link_scores(tracks, run_links, matches)
     matched = sum(len(m) for m in matches.values())
+    centroid_matched = sum(len(m) for m in centroid.values())
     result = {
-        "timepoints": n, "handling": HANDLING, "mode": MODE, "model": MODEL,
+        "timepoints": n, "segmentation": SEGMENTATION, "handling": HANDLING, "mode": MODE, "model": MODEL,
         "trackastra_version": record["provenance"]["trackastra_version"], "weights_hash": record["provenance"]["weights_hash"],
+        "run_cells": n_run_cells, "run_cells_per_frame_median": float(np.median([len(np.unique(labels[t])) - 1 for t in range(n)])),
         "truth_markers": truth_cells, "markers_matched": matched, "detection_recall": matched / truth_cells,
-        "run_cells": n_run_cells, **scores, "scored_timepoints": sorted(matches),
+        "markers_matched_centroid_rule": centroid_matched, "detection_recall_centroid_rule": centroid_matched / truth_cells,
+        **scores, "scored_timepoints": sorted(matches),
     }
-    print(f"\nE6 CHO 01 tracking, first {n} timepoints: " + ", ".join(f"{k}={v}" for k, v in result.items() if k != "scored_timepoints"))
+    print(f"\nE6 CHO 01 tracking, first {n} timepoints ({SEGMENTATION}, --z_handling {HANDLING}, --track {MODE}, {MODEL}, "
+          f"Trackastra {result['trackastra_version']}; link precision is measured only between uniquely matched cells):")
+    print(f"  detection recall, challenge TRA rule (> half of the marker's pixels): {matched}/{truth_cells} = {result['detection_recall']:.3f}")
+    print(f"  detection recall, centroid rule (looser): {centroid_matched}/{truth_cells} = {result['detection_recall_centroid_rule']:.3f}")
+    print(f"  merged run objects (one object matched by several markers): {scores['n_merged']}; run cells per frame, median: {result['run_cells_per_frame_median']}")
+    print(f"  link recall: {scores['n_reproduced']}/{scores['n_truth_links']} = {scores['recall']:.3f}")
+    print(f"  link precision: {scores['n_run_links_correct']}/{scores['n_run_links_between_matched']}; run links {scores['n_run_links']}, "
+          f"touching a merge {scores['n_run_links_touching_merge']}")
     return result
 
 

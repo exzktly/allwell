@@ -66,6 +66,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a41a27452fabbf89b` | Review P15 (gating save refusal) |
 | `agent-a41f63ee78e5ead46` | Fix R12 after review |
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
+| `agent-a4333e3cb93209ea0` | Review N6 stage-1 half |
 | `agent-a43787c29da778422` | Review I16 (OME companions) |
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
@@ -107,6 +108,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a825faa3ac76dd510` | Review I10b (Z-plane stride and pick) |
 | `agent-a86e02cd754437aef` | Implement R1 (Review decode door) |
 | `agent-a86e915b02cb8a942` | Implement I16 (OME companion reads) |
+| `agent-a87737f6181975022` | Implement E6 (tracking scored on CHO) |
 | `agent-a87ad9e52034f52ad` | Implement P13 then P17 |
 | `agent-a88e381443564eb4b` | Implement H10 (deferred imports) |
 | `agent-a8a7aba25f425ba93` | Implement H9b (TIFF header) |

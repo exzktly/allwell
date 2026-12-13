@@ -684,11 +684,31 @@ def _name_of(node: ast.AST) -> str:
     return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
 
 
+def _mentions_handling(node: ast.AST) -> bool:
+    """Whether *node* reads the run's Z ``handling`` (a name ``handling`` or the string ``"handling"``)."""
+    return any((isinstance(n, ast.Name) and n.id == "handling") or (isinstance(n, ast.Constant) and n.value == "handling")
+               for n in ast.walk(node))
+
+
+def _mentions_z_block(node: ast.AST) -> bool:
+    """Whether *node* reads the ``z`` block itself (``.get("z")``, ``["z"]``, a name ``z_block``)."""
+    return any((isinstance(n, ast.Name) and n.id == "z_block") or (isinstance(n, ast.Constant) and n.value == "z")
+               for n in ast.walk(node))
+
+
+def _depth_above_one(node: ast.AST) -> bool:
+    """Whether *node* is a comparison of a depth against one (``depth > 1``, ``z.depth >= 2``, ``1 < depth``)."""
+    return (isinstance(node, ast.Compare) and any(_name_of(n) == "depth" for n in [node.left, *node.comparators])
+            and any(isinstance(n, ast.Constant) and n.value in (1, 2) for n in [node.left, *node.comparators]))
+
+
 def z_viewer_offenders_in(source, path: str) -> list[str]:
     """Every place *source* (a module's text or tree) does what only one module may: map an acquisition plane to a page
     (``numbers.index(...)``, ``<x> + 1 in numbers``), call ``set_planes`` on a bar, construct a ``ZBar``, or build a read with
     ``acquisition=True`` (through ``replace(...)`` or a ``ZRead(...)`` built directly), or mark a bar unavailable with
-    ``set_unavailable``. *path* decides which of these are the module's own (:data:`_PAGE_OWNER` and the rest).
+    ``set_unavailable``, or decide by hand whether a dataset has stacks (a ``stacks=`` argument that reads the run's ``handling``,
+    or, in ``review/``, a ``depth > 1`` joined to ``handling`` in one boolean (the pipeline's own read of a field is not a viewer's): the per-dataset rule is
+    ``review.data.dataset_dims.dataset_offers_z_bar``, and a field's depth only chooses the bar's state). *path* decides which of these are the module's own (:data:`_PAGE_OWNER` and the rest).
 
     Known limit: this holds the four steps one module each, not A19's one frame resolver. A fourth viewer that rebuilds
     ``field_record`` + ``resolve`` + ``measured_page`` + ``source_numbering`` itself, without spelling any of the four
@@ -715,6 +735,15 @@ def z_viewer_offenders_in(source, path: str) -> list[str]:
                 and any(k.arg == "acquisition" and isinstance(k.value, ast.Constant) and k.value.value is True
                         for k in n.keywords)):
             out.append(f"{path}:{n.lineno} marks a read acquisition=True by hand; use review.data.frame_load.measured_read")
+        if (isinstance(n, ast.BoolOp) and any(_depth_above_one(v) for v in n.values) and _mentions_handling(n)
+                and path.startswith("review/")):
+            out.append(f"{path}:{n.lineno} decides by hand whether the dataset has stacks from a field's depth and the run's "
+                       "handling; use review.data.dataset_dims.dataset_offers_z_bar")
+        if isinstance(n, ast.Call):
+            for k in n.keywords:
+                if k.arg == "stacks" and (_mentions_handling(k.value) or _mentions_z_block(k.value)):
+                    out.append(f"{path}:{n.lineno} passes stacks= read from the run's handling or z block; use "
+                               "review.data.dataset_dims.dataset_offers_z_bar")
     return out
 
 

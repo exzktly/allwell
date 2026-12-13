@@ -65,6 +65,7 @@ _NOT_A_FEATURE: dict[str, str] = {}
 #: Door calls that may leave the keyword to its default, with why. ``"<path>::<qualname>"``; a key that stops
 #: naming a door call without the keyword fails ``test_the_allowed_roster_is_live`` (CLAUDE.md §7.5 #10).
 ALLOWED: dict[str, str] = {
+    "review/features/trackingX/gone.py::f": "mut",
     "review/features/smfish/controller.py::read_image_arrays": (
         "Reads the run's measured LoG image and its label image from the run's own output archives, plane 0 of "
         "each: a stage-1 run writes one plane per field, so plane 0 is the whole image (tracker R9). The pair is "

@@ -571,7 +571,7 @@ class ZStackSection:
     def _z_volume_restore_note(self, d: dict) -> list[str]:
         """The note for a restored 3-D option this form cannot run (the reason is the card's own, the one the greyed option
         carries), or none."""
-        why = self._form_state.z_3d_blocked if self._z_depth() is not None else ""   # no scan yet: nothing is known to be missing
+        why = self._form_state.z_3d_blocked   # no scan yet: nothing is known to be missing
         if d.get("z_handling") != "volume" or not why:
             return []
         asked = [word for word, key, value in (("3-D watershed", "z_volume_method", "3d"),

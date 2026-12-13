@@ -195,6 +195,53 @@ def test_a_member_the_record_does_not_name_is_sized_by_its_header(tmp_path):
     assert well.itemsize == 2
 
 
+def _archive_of(tmp_path: Path, members) -> tuple[Path, dict]:
+    """An archive holding *members* (``(name, array)``, an array of more than two dimensions written as a stack), in
+    that order."""
+    archive = tmp_path / "A01.zip"
+    sizes = {}
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as zf:
+        for name, array in members:
+            buffer = io.BytesIO()
+            if array.ndim > 2:
+                write_stack(buffer, array, z_step_um=None)
+            else:
+                imwrite(buffer, array)
+            zf.writestr(name, buffer.getvalue())
+            sizes[name] = len(buffer.getvalue())
+    return archive, sizes
+
+
+def test_a_well_is_sized_by_its_widest_channel_not_by_its_first_member(tmp_path):
+    """An 8-bit 2-D brightfield first in the archive beside 16-bit fluorescence stacks: the first member's header alone
+    says one byte a pixel; one member of each channel says two."""
+    phase = (_stack(0)[0] // 256).astype(np.uint8)
+    archive, sizes = _archive_of(tmp_path, [("A01_T0_f0_phase.tif", phase), ("A01_T0_f0_gfp.tif", _stack(1))])
+    assert phase.dtype == np.uint8 and _stack(1).dtype == np.uint16
+    alone = tiles.WellTiles(archive, "A01", list(sizes), budget=10 ** 9, network=False)
+    probed = tiles.WellTiles(archive, "A01", list(sizes), budget=10 ** 9, network=False,
+                             probes=["A01_T0_f0_phase.tif", "A01_T0_f0_gfp.tif"])
+    assert (alone.itemsize, probed.itemsize) == (1, 2)
+    assert probed.planes == 1                                   # the page count is still the first member's
+
+
+def test_the_summary_names_the_range_when_stacks_differ_in_depth(tmp_path):
+    """Two stacked channels of 5 and 11 planes beside a 2-D one first in the archive."""
+    deep = np.stack([_stack(1)[0]] * 11)
+    archive, sizes = _archive_of(tmp_path, [("A01_T0_f0_phase.tif", _stack(0)[0]), ("A01_T0_f0_gfp.tif", _stack(1)),
+                                            ("A01_T0_f0_rfp.tif", deep)])
+    planes = {"A01_T0_f0_phase.tif": 1, "A01_T0_f0_gfp.tif": DEPTH, "A01_T0_f0_rfp.tif": 11}
+    well = tiles.WellTiles(archive, "A01", list(sizes), budget=10 ** 9, network=False, planes=planes)
+    assert f"(each a reduction of {DEPTH} to 11 planes)" in well.summary()
+
+
+def test_a_stack_named_by_the_record_is_summarised_when_a_two_d_member_comes_first(tmp_path):
+    archive, sizes = _archive_of(tmp_path, [("A01_T0_f0_phase.tif", _stack(0)[0]), ("A01_T0_f0_gfp.tif", _stack(1))])
+    well = tiles.WellTiles(archive, "A01", list(sizes), budget=10 ** 9, network=False,
+                           planes={"A01_T0_f0_phase.tif": 1, "A01_T0_f0_gfp.tif": DEPTH})
+    assert f"(each a reduction of {DEPTH} planes)" in well.summary()
+
+
 def test_a_first_member_that_is_not_a_tiff_is_warned_about_and_counted_as_single_planes(tmp_path, caplog):
     archive = tmp_path / "A01.zip"
     junk = b"not a tiff at all"

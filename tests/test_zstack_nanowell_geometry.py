@@ -347,6 +347,8 @@ def test_under_plane_each_member_is_opened_exactly_once_through_the_task(plane_r
 def test_the_task_sizes_the_tile_cache_for_two_reads_of_each_phase_member(plane_run):
     (well, given), = plane_run.wells
     assert sorted(Path(n).name for n in given["twice"]) == sorted(n for n, channel in plane_run.members.items() if channel == "PHASE")
+    # One member of each channel is probed for its pixel size, so a well is sized by its widest channel.
+    assert {plane_run.members[Path(n).name] for n in given["probes"]} == set(plane_run.members.values())
     # Each file holds five planes (the record's depth, given for every member): a phase member keeps two reductions.
     assert well.estimate == sum(size // 5 * (2 if plane_run.members[name] == "PHASE" else 1)
                                 for name, size in plane_run.sizes.items())

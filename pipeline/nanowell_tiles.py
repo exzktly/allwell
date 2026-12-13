@@ -77,24 +77,38 @@ def local_temp_dir(environ=None) -> Path | None:
     return None
 
 
-def _member_header(zip_path: Path, names) -> tuple[int, int]:
-    """``(planes, itemsize)`` of the archive's members among *names*, from one member's TIFF header (no pixel is decoded):
-    the first such member in archive order, through :func:`pipeline.zstack.stack_header`, the one header peek. ``(1, 2)``
-    when none can be read as a TIFF (a 2-D tile of the microscopes this reads: ``uint16``), with a warning."""
+def _member_header(zip_path: Path, names, probes: Collection[str] = ()) -> tuple[int, int]:
+    """``(planes, itemsize)`` from TIFF headers (no pixel is decoded), through :func:`pipeline.zstack.stack_header`, the
+    one header peek: the page count of the first member among *names* in archive order, and the widest pixel among that
+    member and the members named in *probes* (one member of each channel: a dataset whose channels differ in pixel type,
+    such as an 8-bit brightfield beside 16-bit fluorescence, is sized by its widest). ``(1, 2)`` when the first member
+    cannot be read as a TIFF (a 2-D tile of the microscopes this reads: ``uint16``), with a warning."""
     wanted = {Path(n).name for n in names}
+    to_probe = {Path(n).name for n in probes} & wanted
+    depth = itemsize = None
     with zipfile.ZipFile(zip_path) as archive:
         for info in archive.infolist():
-            if Path(info.filename).name not in wanted:
+            name = Path(info.filename).name
+            if name not in wanted or (depth is not None and name not in to_probe):
                 continue
+            to_probe.discard(name)
             try:
                 with archive.open(info) as member:
-                    _rows, _columns, dtype, depth = stack_header(member)
-                return depth, int(dtype.itemsize)
+                    _rows, _columns, dtype, member_depth = stack_header(member)
             except (ValueError, OSError, zipfile.BadZipFile, TiffFileError):
-                log.warning("%s: %s could not be read as a stack to size the tile cache; its tiles are counted as "
-                            "single planes", zip_path.name, info.filename, exc_info=True)
-                return 1, 2
-    return 1, 2
+                if depth is None:
+                    log.warning("%s: %s could not be read as a stack to size the tile cache; its tiles are counted as "
+                                "single planes", zip_path.name, info.filename, exc_info=True)
+                    return 1, 2
+                log.warning("%s: %s could not be read to find its pixel size; the tile cache is sized without it",
+                            zip_path.name, info.filename, exc_info=True)
+                continue
+            if depth is None:
+                depth = member_depth
+            itemsize = max(itemsize or 0, int(dtype.itemsize))
+            if not to_probe:
+                break
+    return (1, 2) if depth is None else (depth, itemsize)
 
 
 def _member_depths(names, planes, header_depth: int) -> dict[str, int]:
@@ -134,13 +148,14 @@ class WellTiles:
     *planes* is how many planes the members hold, as the acquisition record states it: a mapping of basename to depth (the
     channels of one dataset may differ), an integer for every member, or ``None`` (one member's header says; a member a
     mapping leaves out takes that too). *twice* is the basenames of the members of which two reads are kept (a phase stack
-    under ``plane``). Both size the estimate (:func:`_kept_bytes`). ``itemsize`` is the bytes a pixel of a member holds,
-    from that header, which the thread limits' memory counts (``nanowell_run.STACK_WORK_BYTES_PER_PX``).
+    under ``plane``). Both size the estimate (:func:`_kept_bytes`). ``itemsize`` is the bytes a pixel holds in
+    the widest of the headers read (*probes*: one member of each channel), which the thread limits' memory counts (``nanowell_run.STACK_WORK_BYTES_PER_PX``).
     """
 
     def __init__(self, zip_path: Path | str, well: str, phase_names, *, budget: int | None = None,
                  local_dir: Path | None = None, workers: int | None = None, network: bool | None = None,
-                 planes: int | Mapping[str, int] | None = None, twice: Collection[str] = ()):
+                 planes: int | Mapping[str, int] | None = None, twice: Collection[str] = (),
+                 probes: Collection[str] = ()):
         from pipeline import nanowell_parallel as par
 
         self.zip_path, self.well = Path(zip_path), well
@@ -153,7 +168,7 @@ class WellTiles:
         self._lock = threading.Lock()
         self.kept = self.reread = self.refused = 0
         self._seen: set = set()
-        header_depth, self.itemsize = _member_header(self.zip_path, phase_names)
+        header_depth, self.itemsize = _member_header(self.zip_path, phase_names, probes)
         self.depths = _member_depths(phase_names, planes, header_depth)
         self.planes = max(self.depths.values(), default=1)         # the deepest member's
         doubled = {Path(n).name for n in twice}

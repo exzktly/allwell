@@ -905,7 +905,9 @@ def process_well_zip(well_label, zip_path, output_dir, shared_kwargs_template, n
                                              for name in (nuclear, *fluors)],
                       planes=_member_depths_from(record, index, wanted, nuclear_token, fluor_tokens),
                       twice=[nuclear for (tp, _fov), (nuclear, _fluors) in index.items()
-                             if tp in wanted and getattr(z_spec, "handling", None) == "plane"])
+                             if tp in wanted and getattr(z_spec, "handling", None) == "plane"],
+                      probes=next(((nuclear, *fluors) for (tp, _fov), (nuclear, fluors) in index.items() if tp in wanted),
+                                  ()))
     # Which plane of each tile every read takes (the geometry the wells are located on, the phase and the fluorescence
     # they are measured on): one place, so locating and measuring cannot disagree (pipeline.nanowell_tiles.TileReads).
     reads = TileReads(tiles, index, z_spec)

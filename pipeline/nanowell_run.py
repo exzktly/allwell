@@ -1902,7 +1902,7 @@ TILE_WORK_BYTES_PER_PX = 48
 #: ``float32`` mean at 24.0 bytes a pixel, is the constant: any handling of either dtype fits under it.
 STACK_WORK_BYTES_PER_PX = 24
 #: Bytes a pixel of the stack's planes when no member's header has been read (the microscopes this reads write ``uint16``);
-#: a run's own figure is its first member's (``pipeline.nanowell_tiles.WellTiles.itemsize``).
+#: a run's own figure is the widest pixel among one member of each channel (``pipeline.nanowell_tiles.WellTiles.itemsize``).
 _STACK_PIXEL_BYTES = 2
 
 

@@ -13936,8 +13936,9 @@ of memory (`_thread_share`: the worker's budget less the tile cache's `CACHE_SHA
 `LOCATE_TILE_COPIES` float32 copies of its tiles, sized from the record's `tile_size_px`, plus `MONTAGE_WORK_BYTES`
 (the montage's float64 arrays at the 4096-pixel cap, measured at 803-850 MiB above the inputs of a 2 x 2 well).
 **A Z stack adds its transient decode to both counts.** Reading a tile of a stack holds the member's bytes (planes x
-pixels x the bytes a pixel of the file holds, `WellTiles.itemsize`, from the member's TIFF header through
-`pipeline.zstack.stack_header`) and the reduction's working set on top of them, `STACK_WORK_BYTES_PER_PX` (24) a pixel.
+pixels x the bytes a pixel of the file holds, `WellTiles.itemsize`: the widest pixel among the TIFF headers of one
+member of each channel, through `pipeline.zstack.stack_header`, so an 8-bit brightfield beside 16-bit fluorescence is
+sized at two bytes) and the reduction's working set on top of them, `STACK_WORK_BYTES_PER_PX` (24) a pixel.
 That working set is per pixel, not per plane, because `load_2d_reduced` decodes one plane at a time. Measured with
 `tracemalloc` over `load_2d_reduced` on an open member (its bytes allocated before tracing) of 2048 x 2048 pixels, numpy
 1.24.4, tifffile 2023.9.26, this project's container, 2026-12-13: for `uint16` the peak was 32 MiB (8.0 bytes a pixel) for

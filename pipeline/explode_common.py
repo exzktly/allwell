@@ -29,6 +29,7 @@ import numpy as np
 import tifffile
 
 from pipeline import zstack
+from pipeline.zstack_record import handling_phrase
 
 # Re-exported: the timepoint naming lives in its own module so that a
 # header scan can import it without pulling numpy into the process, and
@@ -41,6 +42,7 @@ from pipeline.timepoints import (  # noqa: F401
     regularise_hours,
 )
 from util.well_token import canonical_well_label
+from util.z_words import ordinal, plane_list, planes_phrase
 
 
 def publishing_total(images_per_well: int) -> int:
@@ -183,18 +185,6 @@ def resolve_positions(
 
 
 
-def _ordinal_suffix(n: int) -> str:
-    """``st``/``nd``/``rd``/``th`` for *n*.
-
-    The teens are the whole reason this is a function: 11, 12 and 13 take
-    ``th`` despite ending in 1, 2 and 3, and a table keyed on the last digit
-    alone prints "every 21th".
-    """
-    if n % 100 in (11, 12, 13):
-        return "th"
-    return {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-
-
 def stride_note(stride: int, size_t: int, kept_tokens: list[str]) -> str:
     """" (every 3rd of 12: t0, t3, t6, t9)" — or "" when nothing was dropped.
 
@@ -208,8 +198,7 @@ def stride_note(stride: int, size_t: int, kept_tokens: list[str]) -> str:
     shown = ", ".join(kept_tokens[:4])
     if len(kept_tokens) > 4:
         shown += f", ... {kept_tokens[-1]}"
-    ordinal = f"{stride}{_ordinal_suffix(stride)}"
-    return f" (every {ordinal} of {size_t}: {shown})"
+    return f" (every {ordinal(stride)} of {size_t}: {shown})"
 
 
 def timepoint_plan(timepoints, stride: int = 1,
@@ -290,8 +279,7 @@ def kept_timepoints_note(stride: int, size_t: int, n_picked: int,
     if len(kept_tokens) > 4:
         shown += f", ... {kept_tokens[-1]}"
     if stride > 1:
-        ordinal = f"{stride}{_ordinal_suffix(stride)}"
-        return f" (every {ordinal} of {n_picked} picked of {size_t}: {shown})"
+        return f" (every {ordinal(stride)} of {n_picked} picked of {size_t}: {shown})"
     return f" ({n_picked} of {size_t} picked: {shown})"
 
 
@@ -322,7 +310,7 @@ def plane_plan(depth: int, stride: int = 1, subset=(), *, image: "str | list[str
     if wanted:
         bad = [i for i in wanted if i < 0 or i >= depth]
         if bad:
-            numbers = ", ".join(str(i + 1) for i in bad)
+            numbers = plane_list((i + 1 for i in bad), words=False)
             if image is not None:
                 names = [image] if isinstance(image, str) else list(image)
                 many = len(names) > 1
@@ -370,14 +358,12 @@ def kept_planes_note(depth: int, stride: int, n_picked: int, kept: "list[int] | 
     """
     if kept is None or depth <= 1 or len(kept) >= depth:
         return ""
-    numbers = [str(i + 1) for i in kept]
-    shown = ", ".join(numbers) if len(numbers) <= 4 else f"{', '.join(numbers[:3])}, … {numbers[-1]}"
+    shown = plane_list(i + 1 for i in kept)
     picked = 0 < n_picked < depth
     if stride > 1:
-        ordinal = f"{stride}{_ordinal_suffix(stride)}"
         of = f"{n_picked} picked of {depth}" if picked else f"{depth}"
-        return f" (every {ordinal} of {of}: planes {shown})"
-    return f" ({n_picked} of {depth} picked: planes {shown})" if picked else f" (planes {shown})"
+        return f" (every {ordinal(stride)} of {of}: {shown})"
+    return f" ({n_picked} of {depth} picked: {shown})" if picked else f" ({shown})"
 
 
 def expected_members(experiment: str, channels, well: str, fovs: int,
@@ -480,7 +466,7 @@ def _plane_cut_words(stride: int, n_picked: int) -> str:
     if n_picked > 0:
         parts.append(f"{n_picked} picked")
     if stride > 1:
-        parts.append(f"every {stride}{_ordinal_suffix(stride)}")
+        parts.append(f"every {ordinal(stride)}")
     return ", ".join(parts)
 
 
@@ -506,23 +492,23 @@ def z_cost_phrase(z_planes: int, z_import: str | None, *, shallowest: int = 0, k
     """
     if z_planes <= 1:
         return ""
-    planes = (f"{z_planes} Z-planes" if not shallowest or shallowest == z_planes
-              else f"{shallowest} to {z_planes} Z-planes")
+    planes = planes_phrase(z_planes, shallowest)
     cut = kept is not None and 0 < len(kept) < z_planes
     how = _plane_cut_words(stride, n_picked)
     if z_import == "max_projection":
+        word = handling_phrase("max")
         if not cut:
-            return f"{planes}, max projection"
-        return f"{planes}, max projection of {len(kept)} ({how})"
+            return f"{planes}, {word}"
+        return f"{planes}, {word} of {len(kept)} ({how})"
     if not cut:
         tail = f"{planes}, kept \u00b7 about {z_planes}\u00d7 the size"
         return f"{tail} \u00b7 {step_reason}" if step_reason else tail
     if n_picked > 0 and stride > 1:
-        head = f"{planes}, {n_picked} picked, every {stride}{_ordinal_suffix(stride)} kept ({len(kept)})"
+        head = f"{planes}, {n_picked} picked, every {ordinal(stride)} kept ({len(kept)})"
     elif n_picked > 0:
         head = f"{planes}, {n_picked} picked, kept"
     else:
-        head = f"{planes}, every {stride}{_ordinal_suffix(stride)} kept ({len(kept)})"
+        head = f"{planes}, every {ordinal(stride)} kept ({len(kept)})"
     tail = f"{head} \u00b7 about {len(kept)}\u00d7 the size"
     if step_um is not None:
         return f"{tail} \u00b7 planes {_step_text(step_um)} apart"

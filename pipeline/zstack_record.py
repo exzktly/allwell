@@ -23,6 +23,7 @@ from typing import NamedTuple
 
 from util.aw_safe import swallow, swallowed
 from util.json_write import write_json_atomic
+from util.z_words import lower_first, ordinal, planes_range
 
 #: The four options that say which pixels a measurement is made on. Each defaults to ``None``, which the settings
 #: digest skips, so a run that sets none of them keeps every digest recorded before they existed.
@@ -81,10 +82,13 @@ def is_auto_value(value, record) -> bool:
         return False
 
 
-#: The handling's name as a person reads it: the Analyze card's options, the Home receipt's *Measured on* row, and the
-#: sentences of the re-run warning (:func:`handling_changed`). ``None`` is a run that read page 0 of each stack.
+#: The handling's name as a person reads it, for every ``--z_handling`` value: the Analyze card's options and folded
+#: summary, the Image Table's Plane choices, the Home receipt's and Pipeline info's *Measured on* rows, the sentences of
+#: the re-run warning (:func:`handling_changed`), and the dataset tools' sentences (lower-cased where one continues a
+#: sentence). Every surface derives its label from this table, never from a literal of its own. ``None`` is a run that
+#: read page 0 of each stack (:data:`PAGE0_WORDS`).
 HANDLING_WORDS = {"max": "Max projection", "mean": "Mean projection", "best_focus": "Best-focus plane",
-                  "plane": "One plane"}
+                  "plane": "One plane", "volume": "Whole volume (3-D)"}
 PAGE0_WORDS = "Plane 1 (earlier version)"
 
 
@@ -93,6 +97,12 @@ def handling_words(handling) -> str:
     if not handling:
         return PAGE0_WORDS
     return HANDLING_WORDS.get(str(handling), str(handling).replace("_", " "))
+
+
+def handling_phrase(handling) -> str:
+    """:func:`handling_words` with its first letter lower-cased, to continue a sentence (``max projection``,
+    ``best-focus plane``, ``whole volume (3-D)``). Only the first letter moves: ``(3-D)`` stays as written."""
+    return lower_first(handling_words(handling))
 
 
 def _int_or_none(value) -> int | None:
@@ -123,11 +133,6 @@ def z_setting(*, block: dict | None = None, opts: dict | None = None) -> dict:
             "range_index": span if handling else None, "step_every": step if handling else 1}
 
 
-def _ordinal(n: int) -> str:
-    suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
-
-
 def setting_words(setting: dict) -> str:
     """*setting* (:func:`z_setting`) as a person reads it: ``Max projection``, ``plane 2``, ``Max projection of planes 3
     to 9``, ``Mean projection, every 2nd plane``."""
@@ -137,11 +142,68 @@ def setting_words(setting: dict) -> str:
     words = handling_words(handling)
     span = setting.get("range_index")
     if span:
-        words += f" of planes {span[0] + 1} to {span[1] + 1}"
+        words += f" of {planes_range(span[0] + 1, span[1] + 1)}"
     step = setting.get("step_every") or 1
     if step > 1:
-        words += f", every {_ordinal(step)} plane"
+        words += f", every {ordinal(step)} plane"
     return words
+
+
+def measured_on_words(block: dict | None, execution: dict | None = None, *, import_state: dict | None = None,
+                      all_page0: bool = False, narrowed: bool = True) -> str | None:
+    """The one line that says what a run measured on, which Home's run summary and Pipeline info's ``Measured on`` row both show.
+
+    The handling in the Analyze card's words, read from the sidecar's ``z`` *block* and failing that from the run's
+    ``execution_options``: ``One plane (plane 6)`` for a plane run; otherwise (*narrowed*) the planes the range or the
+    stride narrowed it to, ``Max projection · planes 3 to 9, every 2nd`` and ``Mean projection · every 2nd plane``.
+    ``Plane 1 (earlier version)`` for a run that recorded no handling on a stack, or that read page 0 (*all_page0*: every
+    well with results was kept at page 0, whatever the handling its sidecar says; or the block lists ``page0_wells``);
+    ``max projection at import (11 planes)`` for stacks the converter collapsed (*import_state*, the dataset's ``z_import``
+    and ``z_planes`` from its acquisition record); ``None`` when nothing says the dataset held stacks.
+    """
+    from pipeline.zstack import plane_number
+    block = block if isinstance(block, dict) else {}
+    execution = execution if isinstance(execution, dict) else {}
+    if all_page0:
+        return PAGE0_WORDS
+    handling = block.get("handling") or execution.get("z_handling")
+    total = _int_or_none(block.get("planes_total"))
+    if not handling:
+        if block.get("page0_wells"):
+            return PAGE0_WORDS
+        imported = import_state or {}
+        if imported.get("z_import") == "max_projection":
+            depth = imported.get("z_planes")
+            return f"{handling_phrase('max')} at import" + (f" ({int(depth)} planes)" if depth else "")
+        return PAGE0_WORDS if total is not None and total > 1 else None
+
+    def numbers(indices) -> list[int] | None:
+        try:
+            return [plane_number(int(i)) for i in indices]
+        except (TypeError, ValueError):
+            return None
+
+    words = handling_words(handling)
+    plane = block.get("plane_index", execution.get("z_plane_index"))
+    if handling == "plane" and plane is not None:
+        one = numbers([plane])
+        return f"{words} (plane {one[0]})" if one else words
+    if not narrowed:
+        return words
+    span = block.get("range_index")
+    if span is None and execution.get("z_range_index"):
+        try:
+            span = parse_range(execution["z_range_index"])
+        except ValueError:      # not "A:B": the row names no range rather than guess one
+            span = None
+    ends = numbers(span) if span is not None else None
+    tail = ""
+    if ends and len(ends) == 2 and not (ends[0] == 1 and ends[1] == total):
+        tail = f" \u00b7 {planes_range(ends[0], ends[1])}"
+    step = block.get("step_every", execution.get("z_step_every"))
+    if isinstance(step, int) and not isinstance(step, bool) and step > 1:
+        tail += f", every {ordinal(step)}" if tail else f" \u00b7 every {ordinal(step)} plane"
+    return words + tail
 
 
 def setting_differs(stamp, block: dict | None) -> bool:
@@ -451,10 +513,25 @@ def first_member_kept(zip_path) -> tuple[int, ...] | None:
     return kept
 
 
-#: Why a plane, a narrowed range or a stride is refused on a dataset whose timepoints keep different planes (Analyze's
-#: card says it too, ``analyze.z_stack_section``): a number would mean a different plane in each timepoint.
-PLANES_DIFFER = ("The timepoints of this dataset keep different planes, so a plane number, a narrowed range or a stride "
-                 "would mean a different plane in each. Measure on a projection or the best-focus plane, over every plane.")
+def acquired_clause(acquired: int | None) -> str:
+    """`` of the 11 that were acquired`` (`` of those that were acquired`` when the record states no count): how Analyze's
+    notes on a dataset a converter cut say what its planes are of."""
+    return f" of the {acquired} that were acquired" if acquired else " of those that were acquired"
+
+
+def planes_differ_note(acquired: int | None) -> str:
+    """The sentence for a dataset whose timepoints keep different planes (*acquired*: the planes acquired, when the record
+    states one): Analyze's card note, and the first half of the refusal :data:`PLANES_DIFFER`, in the same words."""
+    return (f"The timepoints of this dataset keep different planes{acquired_clause(acquired)}, so a plane number, a narrowed "
+            "range or a stride would mean a different plane in each.")
+
+
+#: What to do on a dataset whose timepoints keep different planes, when a plane, a narrowed range or a stride is asked for.
+PLANES_DIFFER_ACTION = "Measure on a projection or the best-focus plane, over every plane."
+
+#: The pipeline's refusal, which has no count of acquired planes to say. Analyze's problem line says the same note with the
+#: count (``planes_differ_note(state.z_acquired)``) followed by :data:`PLANES_DIFFER_ACTION`, as the card's note does.
+PLANES_DIFFER = f"{planes_differ_note(None)} {PLANES_DIFFER_ACTION}"
 
 
 def recorded_planes_differ(input_dir) -> bool:

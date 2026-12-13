@@ -38,6 +38,7 @@ from typing import Any, Callable, TypeVar
 
 from util.aw_safe import swallowed
 from util.dir_scan import files_in
+from util.z_words import planes_phrase
 from pipeline import scan_cache, scan_pool
 from pipeline.timepoints import elapsed_hour_tokens
 from pipeline.czi_read import (
@@ -241,7 +242,7 @@ class CziSet:
         depths = [lay.size_z for lay in self.layouts] or [layout.size_z]
         if z_import == "max_projection" and max(depths) > 1 and min(depths) != max(depths):
             # Files of different depth joined by projecting: say the range, as the plan's cost sentence does.
-            z_note = f", {min(depths)} to {max(depths)} Z-planes max-projected"
+            z_note = f", {planes_phrase(max(depths), min(depths))} max-projected"
         else:
             z_note = z_description(layout, z_import)
         return (

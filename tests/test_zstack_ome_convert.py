@@ -279,7 +279,7 @@ def test_positions_of_different_depth_convert_and_are_stated(tmp_path):
         for name, data in _members(tmp_path / "out" / f"{well}.zip").items():
             _fov, t, c = _coordinates(name)
             _check_stack(f"{well} {name}", _pages(data), pos * 10 + t, c, depth)
-    assert any("3 to 5 Z-plane(s) kept" in line for line in logged), logged
+    assert any("3 to 5 Z-planes kept" in line for line in logged), logged
 
 
 def test_projection_is_unchanged(tmp_path):

@@ -77,6 +77,7 @@ from pipeline.zstack import running_max
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels, normalize_well_order
 from util.zip_write import atomic_zip
+from util.z_words import plane_list, z_log_note
 
 # How a single-image file's flat T-frame sequence splits into (position, timepoint):
 #   "single"      — every frame is a distinct position; one timepoint.
@@ -1365,7 +1366,7 @@ def check_planes(layout: OmeLayout, stride: int, subset) -> None:
         # A plane no image holds is stated once, for the file; only planes some images lack are named per image.
         beyond = sorted({int(i) for i in (subset or ()) if int(i) >= deepest})
         if beyond:
-            numbers = ", ".join(str(i + 1) for i in beyond)
+            numbers = plane_list((i + 1 for i in beyond), words=False)
             problems.append(f"The Z-planes to convert include {numbers}, which no image in this file holds: "
                             f"the deepest has planes 1 to {deepest}.{tail}")
             subset = [i for i in subset if int(i) < deepest]
@@ -1398,11 +1399,8 @@ def _plane_cut(layout: OmeLayout, stride: int, subset) -> "tuple[list[int] | Non
 
 def _z_note(shallowest: int, deepest: int, keep_planes: bool) -> str:
     """The run log's Z clause: the depth (a range when positions differ) and what was done."""
-    if deepest <= 1:
-        return ""
-    depth_text = f"{deepest}" if shallowest == deepest else f"{shallowest} to {deepest}"
-    note = f", {depth_text} Z-plane(s) {'kept' if keep_planes else 'max-projected'}"
-    if shallowest != deepest:
+    note = z_log_note(deepest, shallowest, keep_planes)
+    if note and shallowest != deepest:
         note += " (positions differ in depth; each is read for its own)"
     return note
 

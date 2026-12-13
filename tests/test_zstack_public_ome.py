@@ -198,12 +198,11 @@ def test_the_record_states_the_z_import_and_step(short):
         assert z["kept"] is None and z["kept_differs"] is False
         record = read_record(short.converted(mode))
         assert sorted(record["timepoints"]) == [f"t{t}" for t in SHORT]
-        # No plane was cut, so the record carries no acquired step and no reason: the reason is set only when a cut makes the
-        # step differ (I5's rule, by I10b's uneven pick).  Tracker row I15 will make a stepless source carry "the source
-        # states no Z step" whether or not planes were cut (its row is in the tracker; the code is not yet merged: the
-        # converters still write None here), and this line then changes to assert that sentence.
+        # The source states no step, so no acquired step is recorded. A kept stack says why its step is missing whether or not
+        # planes were cut (row I15); a projection stores one plane and owes no step, so it records no reason.
+        reason = "the source states no Z step" if mode == "kept" else None
         for name, tp in record["timepoints"].items():
-            assert (tp["z_step_acquired_um"], tp["z_step_reason"]) == (None, None), (mode, name)
+            assert (tp["z_step_acquired_um"], tp["z_step_reason"]) == (None, reason), (mode, name)
 
 
 def test_the_full_form_resolves_its_own_timeout():

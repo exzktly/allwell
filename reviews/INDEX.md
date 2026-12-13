@@ -19,6 +19,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a11bb5873b239b25b` | Implement E2 |
 | `agent-a12298a7e41da47ce` | Review R7b (Scatter popup chip) |
 | `agent-a125baca89dd8e447` | Review P2 (pipeline reduces Z) |
+| `agent-a13095768df98fcf5` | Review V2 (3-D smFISH filter) |
 | `agent-a1316a6bb0b85dd9d` | Review N9 (Nanowells Z bar) |
 | `agent-a1444193ec6aeab74` | Implement I11b (Subset refuses Z cut) |
 | `agent-a14b70517102465d8` | Implement P12 (refuse mixed reruns) |
@@ -38,6 +39,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a233e139df1e187c9` | Review H8 (planar colour pages) |
 | `agent-a254d448f08834055` | Review P16 (loader keeps blocks) |
 | `agent-a26865ab447058492` | Implement T4 |
+| `agent-a2709181257e64d86` | Implement V12 (remote volume runs) |
 | `agent-a275e6a5f077f6f6c` | Implement P14 (remote keeps gating) |
 | `agent-a27dae4e965f82115` | Review I10c (converter Z readouts) |
 | `agent-a2b58e389fdac8f85` | Review H3 (schema guesser) |
@@ -109,6 +111,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a6fc1321d3c5d02cb` | Implement R23 (reference reads) |
 | `agent-a700f6d12bcb177aa` | Implement E1 (public data fetch) |
 | `agent-a75379ab35cf60e27` | Implement N2 (tile cache on stacks) |
+| `agent-a75a203307d7d8b3e` | Implement P18 (memory guard cache) |
 | `agent-a7d9808b4212ca041` | Review V1c (3-D classical watershed) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
 | `agent-a8196492836361c94` | Implement P3 (run Z record) |
@@ -222,6 +225,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae764c9f1082710eb` | Review T1 (stack fixtures) |
 | `agent-aeaf83d27aeab0655` | Implement T5 (test placement) |
 | `agent-aed05849b2458c1f9` | Implement H9a (kept planes) |
+| `agent-aee32757d7dbb2841` | Fix V1d round 3 |
 | `agent-aeeb7bc4bc2398998` | Implement H14 (integration guard repairs) |
 | `agent-aef986c8f80f6c714` | Fix R16 after review |
 | `agent-af013a7ba2a7f172f` | Implement I8 (Datasets tools and Z) |

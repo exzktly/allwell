@@ -118,7 +118,7 @@ def _ctx(data_dir: Path):
         dataset=SimpleNamespace(data_dir=data_dir, acquisition_record=_loaded_record(data_dir)), review_image=None))
 
 
-@pytest.mark.parametrize("name", sorted(CASES))
+@pytest.mark.parametrize("name", sorted(n for n, case in CASES.items() if case[0]))  # a record needs a timepoint
 def test_every_reader_agrees_with_dataset_z(tmp_path, name):
     from datasets.core.dataset_paths import DatasetPaths, dataset_depth
     from pipeline.zstack_record import recorded_plane_kept, recorded_planes_differ
@@ -127,8 +127,6 @@ def test_every_reader_agrees_with_dataset_z(tmp_path, name):
     from services.input_resolution_service import _record_z
 
     timepoints, kept, differs, depth = CASES[name]
-    if not timepoints:
-        pytest.skip("a record with no timepoints cannot be written")
     root = _dataset(tmp_path, timepoints)
     assert recorded_plane_kept(root / "in") == kept
     assert recorded_planes_differ(root / "in") is differs

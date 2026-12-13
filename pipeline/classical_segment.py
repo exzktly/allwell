@@ -80,9 +80,15 @@ def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
     the foreground **in micrometres** (``sampling`` is the scale's ``z_um, y_um, x_um``, so a distance in Z is not read as the
     same number of pixels in XY); one marker for each flat-topped maximum of that distance within :func:`peak_footprint`
     (:func:`_seeds`: a plateau is one seed, so a nucleus taller than the stack is one cell and not one per plane); a watershed
-    of the negated distance from those markers inside the foreground. A volume with foreground but no peak is its connected
-    components. The border is not excluded when seeds are taken, as the 2-D path excludes five pixels: a nucleus cut by the
+    of the negated distance from those markers inside the foreground. There is always a seed when there is foreground (the
+    global distance maximum equals its own window's), so the no-seed fallback of :func:`_watershed_from_seeds` is reached from
+    the 2-D segmenter only. The border is not excluded when seeds are taken, as the 2-D path excludes five pixels: a nucleus cut by the
     first or last plane keeps its seed, and would otherwise get no marker and no label.
+
+    Where it differs from the 2-D segmenter: two touching balls of equal radius whose distance maxima tie exactly are split
+    here, and the 2-D segmenter's ``min_distance=5`` may merge them. Measured on balls of 5 um radius (planes 0.5 um, pixels
+    0.65 um) with centres 2, 3 and 4 um apart (3.1, 4.6 and 6.2 px): two cells in 3-D, one in 2-D at the middle plane; from 5 um
+    (7.7 px) both give two, and cylinders through every plane agree at every spacing tried.
 
     *scale* is a :class:`pipeline.zstack_volume.VolumeScale` with every length known; a run that lacks one is planned as plane
     linking (``plan_volume``) and never reaches here.

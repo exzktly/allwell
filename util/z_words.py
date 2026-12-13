@@ -53,6 +53,13 @@ def z_log_note(deepest: int, shallowest: int, keep_planes: bool, depth_text: str
     return f", {depth} {'kept' if keep_planes else 'max-projected'}"
 
 
+def z_step_not_recorded(reason: str | None) -> str | None:
+    """Pipeline info's ``Z step`` value for a step that is null: ``Not recorded (the source states no Z step)`` when the
+    acquisition record says why, ``None`` (the row's own ``not recorded``) when it does not. The reason is the record's
+    ``z_step_reason`` word for word, so a person reading the row sees what the importer wrote."""
+    return f"Not recorded ({reason})" if reason else None
+
+
 def planes_range(first: int, last: int) -> str:
     """``planes 3 to 9`` for the plane numbers *first* to *last*."""
     return f"planes {first} to {last}"

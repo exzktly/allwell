@@ -41,8 +41,8 @@ from pathlib import Path
 from pipeline.explode_common import expected_members, well_is_complete
 from pipeline.zstack_record import handling_phrase
 from util.acquisition_record import (
-    AcquisitionRecordError, RECORD_FILENAME, dataset_z, new_record, new_timepoint, record_plane_cut, validate_record,
-    write_record_file,
+    AcquisitionRecordError, RECORD_FILENAME, dataset_z, new_record, new_timepoint, record_plane_cut, source_z_step,
+    validate_record, write_record_file,
 )
 from util.well_token import canonical_well_label, well_archives
 
@@ -96,18 +96,18 @@ def build_record(source_name: str, tiles: dict) -> dict:
             size = _agreed(None if s.tile_size_px is None else s.tile_size_px[k] for s in sources)
             meta["pixel_size_um"][axis] = float(px) if px is not None else None
             meta["tile_size_px"][axis] = int(size) if size is not None else None
-        z_step = _agreed(s.z_step_um for s in sources)
+        z_step, unstated = source_z_step([s.z_step_um for s in sources])
         z_planes = _agreed(s.z_planes for s in sources)
         meta["z_step_um"] = float(z_step) if z_step is not None else None
         meta["z_planes"] = int(z_planes) if z_planes is not None else None
         meta["z_import"] = _agreed(s.z_import for s in sources)
         meta["z_step_acquired_um"] = meta["z_step_um"]
-        _record_cut(meta, sources)
+        _record_cut(meta, sources, unstated)
         record["timepoints"][tp] = meta
     return record
 
 
-def _record_cut(meta: dict, sources) -> None:
+def _record_cut(meta: dict, sources, unstated: str | None = None) -> None:
     """The timepoint's plane cut, from what each tile says it kept.
 
     Tiles of one timepoint can have been cut differently when positions differ in depth (one stride over a
@@ -116,10 +116,11 @@ def _record_cut(meta: dict, sources) -> None:
     A tile that kept every plane (``None``) only loses to a real cut.
     """
     cuts = {s.z_plane_indices_kept for s in sources} - {None}
-    if not cuts:
-        return
-    deepest = max(cuts, key=lambda cut: (len(cut), cut))
-    record_plane_cut(meta, list(deepest), z_import=meta["z_import"])
+    deepest = max(cuts, key=lambda cut: (len(cut), cut)) if cuts else None
+    # Called with no cut too: a kept stack whose source states no Z step records why its step is null whether or
+    # not planes were cut (tracker I15), and a record_plane_cut of "every plane" leaves the step as it is.
+    record_plane_cut(meta, None if deepest is None else list(deepest), z_import=meta["z_import"],
+                     unstated=unstated)
 
 
 def publish_record(out_in_dir: Path, source_name: str, plan: dict, *, experiment: str, channels,

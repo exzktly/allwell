@@ -2045,7 +2045,8 @@ allwell/
 │   ├── zstack_quantify.py      ← per-cell intensity statistics over a label image of any dimension,
 │   │                              and `quantify_volume`
 │   ├── classical_segment.py    ← `segment_classical`, the Otsu + watershed segmenter on one plane
-│   ├── smfish_filter.py        ← the smFISH LoG kernel and `apply_smfish_log`, on one plane
+│   ├── smfish_filter.py        ← the smFISH LoG kernel and `apply_smfish_log` on one plane, and the 3-D
+│   │                              `filter_volume` with its σ (`smfish_sigma`)
 │   ├── zstack_record.py        ← what a run records about its Z handling: the four Z keys,
 │   │                              the page-0 key the whole-well skip accepts, the sidecar's
 │   │                              `z` block (standard library only, so the remote client imports it)
@@ -25021,8 +25022,25 @@ per-field checkpoints, resume). The path, in order:
   `pipeline.io.considered_pages` and `largest_saturation` (the same pieces `load_2d_reduced` uses), so a member's own
   plane record and the range and stride are applied exactly as in 2-D. A channel holding other planes than the nuclear one is
   refused naming the member and both depths. The acquisition record keeps the **largest** per-plane saturated fraction.
-- **Correct**: `_correct_image_group` runs once per plane with a 2-D run's arguments and the results are stacked; the smFISH
-  filter runs inside that call, per plane.
+- **Correct** (`correct_volume`): corrections are per plane with 2-D fields. `_correct_image_group` runs once per plane with a
+  2-D run's arguments and the results are stacked. Background (sliding disk, top-hat, mesh, FFT) is the 2-D call on each
+  plane. A **Gaussian flat-field** is estimated once per channel from the mean of the measured planes and handed to every
+  plane through `_correct_image_group`'s `flatfield_override` (token to field; only a volume run sets it), so a cell's profile
+  through Z is not reshaped by a field that changes plane to plane. An **empty-well field** is already one 2-D field per
+  channel and timepoint; its blank frames are reduced under `volume` by the **mean of the measured planes**
+  (`pipeline.io.load_2d_reduced` reads `volume` as `mean`, so P2's blank loader needs no case of its own), recorded as the
+  `z` block's `blank_reduction: "mean"`. The **smFISH filter** does not run inside the per-plane call (`smfish_tokens=()`);
+  `correct_volume` filters each smFISH channel's background-corrected stack itself, as the plan's `smfish_filter_z` says
+  (`--smfish_filter_z`, default `3d`): `per_plane` is `apply_smfish_log` on each plane, byte for byte today's 2-D result, and
+  `3d` is `pipeline.smfish_filter.filter_volume`, `-gaussian_laplace` of the stack with σ = `(σ_z, 1.37, 1.37)`. The lateral
+  σ, `SMFISH_LOG_SIGMA_PX`, is the least-squares fit of a sampled Gaussian LoG to the 5 x 5 kernel (residual 47.7 against the
+  kernel's energy of 140: the kernel is not a Gaussian LoG, so the 3-D filter is the nearest one and its values are on a
+  different scale, which means a spot threshold chosen on one does not transfer to the other). σ_z is that width read in
+  planes (`1.37 * x_um / z_um`, with the effective spacing between measured planes) and never below half a plane, where a
+  Gaussian derivative collapses to a three-point difference; the σ used is the `z` block's `smfish_sigma` (`[z, y, x]`, planes
+  and pixels, `null` for `per_plane`). Without a Z step or a pixel size `3d` is replaced by `per_plane` and the `z` block's
+  `fallbacks` says so; a run with no `--smfish_tokens` has no filter, so `smfish_filter_z` is `null` and nothing is
+  substituted. The flag is keyed in the settings digest and needs `--z_handling volume` and `--smfish_tokens`.
 - **Segment and link** (`segment_volume`): each plane is segmented in 2-D by `_segment_image_group` and the plane masks
   are linked by `pipeline/zstack_link.link_planes`: only adjacent measured planes are compared (no gap is bridged), pairs
   below `min_iou` (0.5) are never linked, the rest are taken greedily one to one by descending IoU (ties by the lower id on

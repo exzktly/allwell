@@ -676,6 +676,10 @@ def build_parser() -> argparse.ArgumentParser:
     zstack.add_argument("--z_volume_method", choices=("3d", "linked"), default=None,
                         help=("With --z_handling volume: segment the whole volume in 3-D (3d), or segment each plane and "
                               "link the plane masks into objects by overlap (linked). Absent: the engine's own default."))
+    zstack.add_argument("--smfish_filter_z", choices=("3d", "per_plane"), default=None,
+                        help=("With --z_handling volume and --smfish_tokens: filter the smFISH channels as one 3-D "
+                              "volume with the Z step (3d), or plane by plane with the 2-D kernel (per_plane). "
+                              "Absent: 3d."))
     zstack.add_argument("--z_step_um", type=float, default=None,
                         help=("With --z_handling volume: the spacing between adjacent planes of the stored images, in "
                               "micrometres. Absent: the acquisition record's."))
@@ -714,7 +718,7 @@ _VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um", "pixel_size_um")
 
 
 def z_options_from_args(args, error) -> None:
-    """Validate the four Z flags and put them in the one spelling the settings digest sees.
+    """Validate the Z flags and put them in the one spelling the settings digest sees.
 
     Validated here, in the self-sufficient entry point, because a remote run arrives as argv. *error* is
     ``parser.error``. A no-op when ``--z_handling`` is absent and none of the other three is given. The range is
@@ -759,6 +763,8 @@ def z_options_from_args(args, error) -> None:
 
 
 def _refuse_volume_flags(args, error) -> None:
+    if args.smfish_filter_z is not None:
+        error("--smfish_filter_z needs --z_handling volume.")
     if any(getattr(args, name, None) is not None for name in _VOLUME_ONLY_FLAGS):
         error("--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume.")
 
@@ -774,6 +780,8 @@ def _check_volume(args, error) -> None:
     if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
         error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "
               "its planes are segmented one by one and linked (--z_volume_method linked).")
+    if args.smfish_filter_z is not None and not args.smfish_tokens:
+        error("--smfish_filter_z needs --smfish_tokens: it chooses how the spot filter runs, and none is asked for.")
     for name in ("z_step_um", "pixel_size_um"):
         value = getattr(args, name)
         if value is not None and not (math.isfinite(value) and value > 0):

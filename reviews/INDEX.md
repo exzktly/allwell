@@ -143,6 +143,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a8e6755785d1dbd9a` | Implement I10b (Z-plane stride and pick) |
 | `agent-a8f098bc3dd873168` | Review I11b (Subset refuses Z cut) |
 | `agent-a900c4910fa3d3fd5` | Fix H9h round 2 |
+| `agent-a90eebfdbd9a16665` | Fix V12b round 2 |
 | `agent-a91580dace2b01c9e` | Review E1 (public data lane) |
 | `agent-a922e9d7a446cf8fa` | Review H4 (auto_threshold) |
 | `agent-a9261d48d083139e5` | Implement S5 (capacity for stacks) |
@@ -228,6 +229,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
 | `agent-ad3c472d5a3df1564` | Review H11 (deepest probe) |
 | `agent-ad4c880b7ab958414` | Implement H9d |
+| `agent-ad583e38dc119b8d4` | Fix V8 round 2 |
 | `agent-ad5f0ec15faaa6368` | Fix V3 round 2 |
 | `agent-ad6204696ad1dea7e` | Review H12 round 2 |
 | `agent-ad68ff23e9bca5773` | Review E0 (LZW TIFF decode) |

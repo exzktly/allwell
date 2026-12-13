@@ -644,18 +644,19 @@ def measured_read(read: ZRead, kept: tuple[int, ...] | None) -> ZRead:
 
 
 def reference_array(ctx, ref, *, well: str, chan_lower: str, fov, tp, blank: bool) -> np.ndarray | None:
-    """One reference frame as the run reduces it, greyscale at native depth, or ``None`` when it cannot be told.
+    """One reference frame as the run reduces it, greyscale at native depth.
 
     The frames a flat-field or a background is estimated from, which Segmentation's flat-field view and the Playground's
     reference fields rebuild: *blank* frames are an empty well's (``pipeline.io.load_2d_reduced(..., blank=True)``), the
-    others are the plate's own frames, which the ``basic`` flat-field samples. The plane is :func:`reference_read`'s; where
-    that has none to name (the member's own sharpest plane), a non-blank frame takes the plane the run recorded for the field
-    (:func:`read_for_field`), and a blank phase frame, which nothing recorded, takes its own sharpest plane here, chosen on
-    the considered planes with the run's own score (``pipeline.zstack.best_focus_index``).
+    others are the plate's own, which the ``basic`` flat-field samples. The plane is :func:`reference_read`'s. Where that
+    names none, the run took the member's **own sharpest plane** (``load_2d_reduced`` is given no ``focus_index`` for these
+    frames), so this chooses it the same way on the channel's own stack, with the run's own score
+    (``pipeline.zstack.best_focus_index``) over the considered planes: a phase channel under a projection, a plate frame under
+    best focus. It is never the plane the run recorded for the field, which was chosen on the segmentation channel. *well*,
+    *fov* and *tp* are kept for the callers' call shape and are not read.
 
-    ``None`` is returned, never page 0, for a frame whose plane the run recorded none for: a flat-field built on a plane the
-    run did not use reads as the run's own. Raises what :func:`reference_read` raises. A dataset with no Z handling, and
-    a member of one page, are decoded as they always were.
+    Raises what :func:`reference_read` raises. A dataset with no Z handling, and a member of one page, are decoded as they
+    always were.
     """
     from review.data.dataset_dims import source_planes
     from review.data.image_repository import ImageRepository
@@ -668,11 +669,7 @@ def reference_array(ctx, ref, *, well: str, chan_lower: str, fov, tp, blank: boo
     phase = chan_lower == phase_channel(info)
     kept = source_planes(ctx)[0] if depth > 1 else None
     read = reference_read(z_block, depth, blank=blank, phase=phase, kept=kept)
-    if read is None and not blank:
-        read = read_for_field(ctx, ZView.MEASURED, well, chan_lower, tp, fov)
-        if read is False:
-            return None
-    elif read is None:
+    if read is None:
         read = _sharpest_read(ref, z_block, depth, kept)
     if read == ZRead("plane", 0):
         read = None
@@ -680,7 +677,7 @@ def reference_array(ctx, ref, *, well: str, chan_lower: str, fov, tp, blank: boo
 
 
 def _sharpest_read(ref, z_block: dict, depth: int, kept) -> ZRead:
-    """The plane of *ref*'s member that is sharpest among the planes the run considered: a phase blank's own, which the
+    """The plane of *ref*'s member that is sharpest among the planes the run considered: the member's own, which the
     run chose as ``load_2d_reduced`` does, by ``best_focus_index`` over the considered planes (ties to the lowest)."""
     import numpy as np
 

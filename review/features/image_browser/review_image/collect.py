@@ -202,11 +202,14 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
     tp_key = normalize_tp(tp) if (mode == "empty_well" and tp is not None) else ""
     blanks = _preview_blank_wells(ctx, well) if mode == "empty_well" else []
     cache = ctx.state.review_image.flatfield_field_cache
-    key = (chan, mode, tp_key, tuple(blanks))
+    # ``basic`` is built from the well on screen's own frames, so the well is part of its key; the empty-well field is built from
+    # the blanks (already in the key), and is the same for every well they serve.
+    key = (chan, mode, tp_key, tuple(blanks), (well or "") if mode == "basic" else "")
     if key in cache:
         return cache[key]
 
     field = None
+    unavailable = ""
     try:
         if mode == "basic":
             ctx.notify.set_status("Computing flat-field (basic) for preview…")
@@ -214,6 +217,7 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
                 ctx, ctx.state.preview.fluor, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES,
                 well=well or "", chan_lower=chan, blank=False)
             field = _ffc.estimate_basic_flatfield(arrs) if arrs else None
+            unavailable = "" if arrs else "none of this well's frames could be read"
         elif mode == "empty_well":
             wells = blanks
             if wells:
@@ -238,10 +242,17 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
                             ctx, refs, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES,
                             well=w, chan_lower=chan, blank=True))
                 field = _ffc.estimate_basic_flatfield(arrs) if arrs else None
-    except Exception:  # a failed preview field falls back to raw
+                unavailable = "" if arrs else "none of the blank's frames could be read"
+    except Exception as exc:  # a failed preview field falls back to raw
         _logger.exception("flat-field preview recompute failed (mode=%s)", mode)
         field = None
+        unavailable = f"{type(exc).__name__}: {exc}"
 
+    if unavailable:
+        # Not cached, and said on the status line: the frame below is the raw one, and a field that could not be built must not
+        # read as a flat-field that corrected nothing (§7: degraded output is never indistinguishable from good).
+        ctx.notify.set_status(f"Flat-field preview unavailable ({unavailable}); showing the frame uncorrected.")
+        return None
     cache[key] = field
     return field
 

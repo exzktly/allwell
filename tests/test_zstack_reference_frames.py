@@ -92,9 +92,9 @@ def _ctx(block, *, phase: bool, plane_index=None, channel="GFP"):
     return types.SimpleNamespace(state=types.SimpleNamespace(dataset=dataset))
 
 
-def _expected_and_ctx(block, *, blank: bool, phase: bool):
-    oracle = _oracle(block, blank=blank, phase=phase)
-    return oracle.image, _ctx(block, phase=phase, plane_index=oracle.plane_index)
+#: What the run recorded for the field, which is chosen on the *segmentation* channel: nothing, or plane 1, which is neither the
+#: sharpest plane of this stack (3) nor its middle (2), so a reader that took the record reads another picture than the run did.
+RECORDS = [None, 1]
 
 
 def test_the_fixture_tells_the_reductions_apart():
@@ -114,10 +114,12 @@ def test_the_fixture_tells_the_reductions_apart():
 
 
 @pytest.mark.parametrize("phase", [False, True], ids=["fluor", "phase"])
+@pytest.mark.parametrize("record", RECORDS, ids=["no_record", "record_plane_1"])
 @pytest.mark.parametrize("blank", [True, False], ids=["blank", "own"])
 @pytest.mark.parametrize("label,block", BLOCKS, ids=[b[0] for b in BLOCKS])
-def test_a_reference_frame_is_the_array_the_run_measures(member, label, block, blank, phase):
-    expected, ctx = _expected_and_ctx(block, blank=blank, phase=phase)
+def test_a_reference_frame_is_the_array_the_run_measures(member, label, block, blank, phase, record):
+    expected = _oracle(block, blank=blank, phase=phase).image
+    ctx = _ctx(block, phase=phase, plane_index=record)
     got = frame_load.reference_array(ctx, member, well="A01", chan_lower="gfp", fov="F001", tp="0", blank=blank)
     assert got is not None
     assert np.array_equal(np.asarray(got, dtype=np.float32), expected), (label, blank, phase)
@@ -129,9 +131,14 @@ def test_a_frame_without_a_handling_is_page_zero_as_before(member):
     assert np.array_equal(np.asarray(got, dtype=np.float32), _stack()[0].astype(np.float32))
 
 
-def test_a_best_focus_plate_frame_with_no_recorded_plane_is_left_out_not_read_at_page_zero(member):
-    ctx = _ctx({"handling": "best_focus", "planes_total": 5}, phase=False)
-    assert frame_load.reference_array(ctx, member, well="A01", chan_lower="gfp", fov="F001", tp="0", blank=False) is None
+def test_a_plate_frame_takes_its_own_sharpest_plane_not_the_recorded_one(member):
+    """The ``basic`` flat-field samples the plate's frames with no ``focus_index``: each takes its own sharpest plane (3),
+    where the run recorded plane 1 for the field on the segmentation channel, and page 0 is another picture again."""
+    block = {"handling": "best_focus", "planes_total": 5}
+    for record in RECORDS:
+        ctx = _ctx(block, phase=False, plane_index=record)
+        got = frame_load.reference_array(ctx, member, well="A01", chan_lower="gfp", fov="F001", tp="0", blank=False)
+        assert np.array_equal(np.asarray(got, dtype=np.float32), _stack()[SHARP].astype(np.float32)), record
 
 
 def test_the_helper_names_the_runs_planes():
@@ -163,14 +170,14 @@ def test_the_playground_reference_fields_use_the_runs_reads(member, monkeypatch)
     block = {"handling": "best_focus", "planes_total": 5}
 
     # Empty-well background and flat-field: the blank's middle plane (2), where page 0 and the sharpest plane (3) are others.
-    ctx = _ctx(block, phase=False, plane_index=SHARP)
+    ctx = _ctx(block, phase=False, plane_index=1)
     ff, bg = worker.build_reference_fields(ctx, "A01", "gfp", flatfield_mode="empty_well", background_method="empty_well")
     blank_frame = _oracle(block, blank=True, phase=False).image
     assert np.array_equal(bg, estimate_background_field([blank_frame]))
     assert not np.array_equal(bg, estimate_background_field([_stack()[0].astype(np.float32)]))
     assert np.array_equal(ff, frame_load_normalized(bg))
 
-    # BaSiC: the plate's own frame, which under best focus takes its own (recorded) plane, 3 -- not the blank's middle plane.
+    # BaSiC: the plate's own frame, which under best focus takes its own sharpest plane, 3 (the run recorded 1) -- not the blank's middle plane.
     ff, bg = worker.build_reference_fields(ctx, "A01", "gfp", flatfield_mode="basic", background_method="none")
     own_frame = _oracle(block, blank=False, phase=False).image
     assert bg is None
@@ -206,3 +213,49 @@ def test_the_flat_field_preview_is_built_on_the_runs_blank(member):
     field = collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="A01")
     assert np.array_equal(field, estimate_basic_flatfield([_oracle(block, blank=True, phase=False).image]))
     assert not np.array_equal(field, estimate_basic_flatfield([_stack()[0].astype(np.float32)]))
+
+
+def _collect_ctx(block, members):
+    ctx = _ctx(block, phase=False)
+    ctx.state.dataset.pipeline_info["qc_options"] = {"flatfield": "basic"}
+    ctx.state.review_image = types.SimpleNamespace(flatfield_field_cache={})
+    ctx.state.preview = types.SimpleNamespace(fluor=members)
+    ctx.statuses = []
+    ctx.notify = types.SimpleNamespace(set_status=ctx.statuses.append)
+    return ctx
+
+
+def test_the_basic_flat_field_is_each_wells_own(member, tmp_path):
+    from review.features.image_browser.review_image import collect
+
+    block = {"handling": "max", "planes_total": 5}
+    other = tmp_path / "B02.zip"
+    stack = _stack()
+    stack[:, :, : W // 2] //= 3            # a second well whose illumination is not the first's
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, stack, photometric="minisblack", metadata={"axes": "ZYX"})
+    with zipfile.ZipFile(other, "w") as zf:
+        zf.writestr("B02_GFP_F001_0.tif", buf.getvalue())
+    second = D.ImgRef(zip_path=other, zip_member="B02_GFP_F001_0.tif")
+    ctx = _collect_ctx(block, {("F001", "0"): member})
+    a = collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="A01")
+    ctx.state.preview.fluor = {("F001", "0"): second}
+    b = collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="B02")
+    wanted_a = estimate_basic_flatfield([_oracle(block, blank=False, phase=False).image])
+    assert np.array_equal(a, wanted_a)
+    assert not np.array_equal(a, b), "the second well was served the first well's field"
+    data = io.BytesIO(buf.getvalue())
+    data.name = "B02_GFP_F001_0.tif"
+    expected_b = load_2d_reduced(data, ZSpec.from_block(block), blank=False).image
+    assert np.array_equal(b, estimate_basic_flatfield([expected_b]))
+
+
+def test_a_flat_field_that_could_not_be_built_says_so_and_is_not_cached(tmp_path):
+    from review.features.image_browser.review_image import collect
+
+    gone = D.ImgRef(zip_path=tmp_path / "missing.zip", zip_member="x.tif")
+    ctx = _collect_ctx({"handling": "max", "planes_total": 5}, {("F001", "0"): gone})
+    assert collect.flatfield_field_for(ctx, "GFP", np.zeros((H, W), np.float32), tp="0", well="A01") is None
+    said = [t for t in ctx.statuses if t.startswith("Flat-field preview unavailable")]
+    assert len(said) == 1, ctx.statuses
+    assert ctx.state.review_image.flatfield_field_cache == {}

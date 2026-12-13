@@ -147,8 +147,9 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     * ``max`` / ``mean`` on a non-phase channel: that reduction over the considered planes;
     * ``best_focus`` on a non-phase blank: the middle considered plane (the upper middle when their number is even, §8 Q46);
     * everything else is the member's **own sharpest plane**, which no read can name without pixels, so ``None``: a phase
-      channel under ``max`` / ``mean`` / ``best_focus`` (§8 Q9), and a non-blank frame under ``best_focus`` (the field's own
-      plane, which the run recorded: ``frame_load.read_for_field`` reads it, ``frame_load.reference_array`` is the caller).
+      channel under ``max`` / ``mean`` / ``best_focus`` (§8 Q9), and a non-blank frame under ``best_focus``. The run chooses
+      that plane on the frame's own stack, not the plane it recorded for the field (that was chosen on the segmentation
+      channel): ``frame_load.reference_array`` chooses it the same way.
 
     Raises ``NotImplementedError`` for a whole-volume run and ``ValueError`` for a request the member cannot meet (a plane
     or a range past its depth), as the run's own reduction does.

@@ -369,15 +369,16 @@ def test_a_format_1_record_or_a_run_with_no_handling_reads_as_no_handling():
     assert trk.z_spec_from_record({"provenance": {"z": trk.z_provenance(None, False)}}) == (None, False)
 
 
-def test_the_parser_takes_the_runs_z_flags_and_not_volume():
+def test_the_parser_takes_the_runs_z_flags_and_volume_but_not_planes():
     args = trk.build_parser().parse_args([
         "--z_handling", "plane", "--z_plane_index", "3", "--z_range_index", "1:4", "--z_step_every", "2",
         "--phase_token", "BF"])
     assert (args.z_handling, args.z_plane_index, args.z_range_index, args.z_step_every, args.phase_token) == (
         "plane", 3, "1:4", 2, "BF")
     assert trk.build_parser().parse_args([]).z_handling is None
+    assert trk.build_parser().parse_args(["--z_handling", "volume"]).z_handling == "volume"
     with pytest.raises(SystemExit):
-        trk.build_parser().parse_args(["--z_handling", "volume"])
+        trk.build_parser().parse_args(["--z_handling", "planes"])
 
 
 def test_the_read_does_not_import_a_stack_reader_at_module_scope():

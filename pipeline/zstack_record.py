@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
-from util.aw_safe import swallow
+from util.aw_safe import swallow, swallowed
 from util.json_write import write_json_atomic
 
 #: The four options that say which pixels a measurement is made on. Each defaults to ``None``, which the settings
@@ -243,16 +243,22 @@ def _is_tiff_name(name: str) -> bool:
 
 
 class FirstMember(NamedTuple):
-    """What :func:`probe_first_member` found: the first image of a well archive or folder, and how many planes it holds.
+    """What :func:`probe_first_member` found: the image that stands for a well archive or folder, and how many planes it
+    holds.
 
-    ``name`` is ``None`` when there is no image to count. ``depth`` is 1 for no image, for an image that holds no stack
-    (a PNG, a 2-D TIFF) and for one that could not be read; ``unreadable`` tells the last from the others, for the
-    caller that must not let a failure pass for a flat image (Analyze's input probe).
+    ``name`` is the image that decided the depth (the deepest of the channels' first images, the first by name among
+    equals), and ``None`` when there is no image to count. ``depth`` is 1 for no image, for images that hold no stack
+    (a PNG, a 2-D TIFF) and for ones that could not be read; ``unreadable`` is set when no image could be read, so a
+    caller that must not let a failure pass for a flat image (Analyze's input probe) can tell the two apart. ``unread``
+    counts the TIFFs among the probed images that could not be read, whether or not another image gave a depth: a
+    channel that failed may have been the deep one, so a depth read beside a failure is a lower bound, and a caller
+    that states the plate's depth states that too.
     """
 
     name: str | None
     depth: int
     unreadable: bool
+    unread: int = 0
 
     @property
     def is_tiff(self) -> bool:
@@ -260,55 +266,107 @@ class FirstMember(NamedTuple):
         return self.name is not None and _is_tiff_name(self.name)
 
 
-def first_run_member(names) -> str | None:
-    """The first of *names* by sorted name that is an image a run reads (:func:`util.image_exts.is_run_input_member`), or
-    ``None``. The one definition of "the first image" of an archive: never the order the archive was written in, so a
-    plate's depth and its recorded planes are one answer wherever they are asked."""
-    from util.image_exts import is_run_input_member
+def _first_image_of_each_channel(names) -> list[str]:
+    """The first image by sorted name of each channel among the first well's *names* (the members a run reads), in that order.
 
-    return next((n for n in sorted(names) if is_run_input_member(n)), None)
+    A name's channel and well are read from the filename schema inferred from a bounded sample of the names
+    (:func:`util.schema_infer.infer_schema` over the stems :func:`util.schema_infer.sample_names` draws, a stride plus tile partners, so a folder of
+    thousands of loose images costs what an archive's few do). The first well is the well of the first name by sorted
+    name; only its names are grouped, so a folder of a whole plate is probed as its first well is. Names the schema cannot
+    place, or no schema with a channel position, leave the one first image of them all, so a plate whose names say
+    nothing about channels is probed as one."""
+    from util.image_exts import is_run_input_member
+    from util.schema import channel_slot
+    from util.schema_infer import infer_schema, sample_names
+
+    images = sorted(n for n in set(names) if is_run_input_member(n))
+    if not images:
+        return []
+    schema = infer_schema(sample_names([Path(n).stem for n in images]))
+    slot = channel_slot(schema.fields) if schema is not None else None
+    if slot is None:
+        return images[:1]
+    well = schema.fields.index("well") if "well" in schema.fields else None
+    rows = [(n, Path(n).stem.split(schema.separator)) for n in images]
+    rows = [(n, parts) for n, parts in rows if len(parts) == len(schema.fields)]
+    if well is not None and rows:
+        rows = [(n, parts) for n, parts in rows if parts[well] == rows[0][1][well]]
+    firsts: dict[str, str] = {}
+    for n, parts in rows:
+        firsts.setdefault(parts[slot], n)
+    return sorted(firsts.values()) or images[:1]
 
 
 def probe_first_member(source) -> FirstMember:
-    """The first image of *source* and its plane count, reading the header only.
+    """The planes a well archive or folder of loose images holds, reading headers only: one image per channel, the deepest.
 
-    *source* is a well archive, or a folder of loose images (searched through its sub-folders). The first image is the
-    first by name (:func:`first_run_member`), so every probe of a plate's depth, run-side or Review-side, names the same
-    member. A member that is not a TIFF holds no stack and is not opened.
+    *source* is a well archive, or a folder of loose images (searched through its sub-folders; only its first well's
+    images are probed). The probed images are the first by sorted name of each channel
+    (:func:`_first_image_of_each_channel`), so a one-plane brightfield image
+    that sorts before five-plane fluorescence stacks does not make the plate read as flat, and every probe of a plate's
+    depth, run-side or Review-side, names the same member. A member that is not a TIFF holds no stack and is not opened.
     """
     import zipfile
 
     from pipeline.zstack import page_count
     from util.image_exts import is_run_input_member
 
-    name, depth, unreadable = None, 1, False
-    with swallow(f"counting the planes of the first image in {source}"):
-        unreadable = True
-        if Path(source).is_dir():
-            files = sorted((p for p in Path(source).rglob("*") if p.is_file() and is_run_input_member(p.name)),
-                           key=lambda p: p.name)
-            name = files[0].name if files else None
-            if files and _is_tiff_name(name):
-                depth = page_count(files[0])
-        else:
-            with zipfile.ZipFile(source) as zf:
-                name = first_run_member(zf.namelist())
-                if name is not None and _is_tiff_name(name):
+    found: tuple[str | None, int] = (None, 1)
+    failed = False
+    unread = 0
+    with swallow(f"counting the planes of the first image of each channel in {source}"):
+        failed = True
+        zf = None
+        try:
+            if Path(source).is_dir():
+                paths: dict[str, Path] = {}
+                for p in sorted(Path(source).rglob("*"), key=lambda q: (q.name, str(q))):
+                    if p.is_file() and is_run_input_member(p.name):
+                        paths.setdefault(p.name, p)
+                names = list(paths)
+
+                def pages(name: str) -> int:
+                    return page_count(paths[name])
+            else:
+                zf = zipfile.ZipFile(source)
+                names = zf.namelist()
+
+                def pages(name: str) -> int:
                     with zf.open(name) as fh:
-                        depth = page_count(fh)
-        unreadable = False
-    return FirstMember(name, depth, unreadable)
+                        return page_count(fh)
+
+            candidates = _first_image_of_each_channel(names)
+            found = (candidates[0] if candidates else None, 1)
+            readable = 0
+            for name in candidates:
+                if not _is_tiff_name(name):
+                    readable += 1
+                    continue
+                try:
+                    depth = pages(name)
+                except Exception:
+                    swallowed(f"counting the planes of {name} in {source}")
+                    unread += 1
+                    continue
+                readable += 1
+                if depth > found[1]:
+                    found = (name, depth)
+            failed = bool(candidates) and not readable
+        finally:
+            if zf is not None:
+                zf.close()
+    return FirstMember(found[0], found[1], failed, unread)
 
 
 def first_member_depth(source) -> int:
-    """How many planes the first image of *source* holds (1 when it holds none, or cannot be read): the one answer to
-    "how deep is this plate", whose failure value is 1. See :func:`probe_first_member` for what "first" means, and for
+    """How many planes the deepest of *source*'s channels holds (1 when it holds none, or cannot be read): the one answer to
+    "how deep is this plate", whose failure value is 1. See :func:`probe_first_member` for which images are probed, and for
     the caller that must tell a failure from a flat image."""
     return probe_first_member(source).depth
 
 
 def plate_depth(well_zips) -> int | None:
-    """The plate's depth: the planes of the first image of its first well (``None`` with no well). One probe, which
+    """The plate's depth: the planes of the deepest channel of its first well (``None`` with no well). One probe, which
     the run's block records as ``planes_total``; a mixed plate's other depths are the field records' ``z_planes``."""
     return first_member_depth(well_zips[0][1]) if well_zips else None
 
@@ -364,7 +422,7 @@ def recorded_plane_kept(input_dir) -> tuple[int, ...] | None:
 
 def plate_kept(well_zips, input_dir) -> tuple[int, ...] | None:
     """The acquisition index of each page of the plate's members, as the first member of the first well states it
-    (``plane_indices`` in the TIFF), else the acquisition record's list (:func:`recorded_plane_kept`), else ``None``.
+    (the one :func:`probe_first_member` names, the deepest channel's first image; ``plane_indices`` in the TIFF), else the acquisition record's list (:func:`recorded_plane_kept`), else ``None``.
 
     The run reads each member by its own list first, so the block is worked out against what the members hold and not
     against a record that may be absent or may name a different cut."""
@@ -376,15 +434,16 @@ def plate_kept(well_zips, input_dir) -> tuple[int, ...] | None:
 
 
 def first_member_kept(zip_path) -> tuple[int, ...] | None:
-    """The plane indices the first image member of *zip_path* records for itself, or ``None`` (none recorded, or unreadable)."""
+    """The plane indices the member of *zip_path* that decided the plate's depth records for itself
+    (:func:`probe_first_member`: the deepest channel's first image), or ``None`` (none recorded, or unreadable)."""
     import zipfile
 
     from pipeline.zstack import read_plane_indices
 
     kept = None
-    with swallow(f"reading the plane indices of the first image in {zip_path}"):
+    with swallow(f"reading the plane indices of the deepest channel's first image in {zip_path}"):
+        name = probe_first_member(zip_path).name
         with zipfile.ZipFile(zip_path) as zf:
-            name = first_run_member(zf.namelist())
             if name is not None:
                 with zf.open(name) as fh:
                     own = read_plane_indices(fh)
@@ -473,8 +532,8 @@ def recorded_depth(info: dict) -> int | None:
     """The largest ``z_planes`` any field record of the sidecar's ``field_quality`` block holds, or ``None``.
 
     Each field record states the depth of the member it measured (``GroupLoader.planes_record``), so this is the
-    plate's deepest stack; a plate whose first image is 2-D and whose other fields are stacks reads its true depth
-    here and not from the first image. A run with no handling states no ``z_planes`` (it measured page 0), so the
+    plate's deepest stack; a plate whose probed channels are 2-D and whose other fields are stacks reads its true depth
+    here and not from the probe of the first well's channels. A run with no handling states no ``z_planes`` (it measured page 0), so the
     run report's ``page0_pages`` of each well it found stacks in is read as well.
     """
     depths = [f.get("z_planes") for rec in ((info.get("field_quality") or {}).get("wells") or {}).values()
@@ -556,9 +615,9 @@ def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: d
 
     ``planes_total`` is the deepest ``z_planes`` among the sidecar's field records (:func:`recorded_depth`; the
     sidecar's field-quality block must already be written), and the *planes_total* argument — the probe of the first
-    image — only when no field record states one.
+    well's deepest channel — only when no field record states one.
 
-    *kept* maps each well the skip kept as a page-0 well to its archive; only a well whose first image holds more
+    *kept* maps each well the skip kept as a page-0 well to its archive; only a well whose probed images (the deepest channel's, :func:`probe_first_member`) hold more
     than one plane is listed (on a single-page input every handling reads the same pixels, so nothing was ignored).
     ``page0_wells`` is the union of the wells the sidecar already lists (``pipeline.run_report`` lists the wells whose
     own record says they read page 0), the *prior_page0* wells this run did not *measure* (a well it was given and

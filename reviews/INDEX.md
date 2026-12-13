@@ -49,7 +49,9 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3631c4f1b0f5c545` | Review R5 (segmentation Z bar) |
 | `agent-a36bbbbb6e12543c4` | Implement R16 (plane numbering) |
 | `agent-a39ba77d422c1f668` | Review T4 (max oracle) |
+| `agent-a39ef292c723238de` | Fix R14 round 2 + R22 |
 | `agent-a3aeeec9f9fff85c8` | Implement R4 (Z view label) |
+| `agent-a3e413e6e613d0d24` | Implement H13 + R19 + R21 |
 | `agent-a3eaba380a05a9436` | Implement N9 (Nanowells Z bar) |
 | `agent-a3ee7af4d8811b4a7` | Review I11c (Subset Z page) |
 | `agent-a3f7ac2cd88b06f9e` | Fix P16 after review |
@@ -65,6 +67,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a4eec06f2bf62bfe4` | Fix R9 after review |
 | `agent-a4f21e9a601f98316` | Review I12a (Concatenate Z) |
 | `agent-a4f666e1b60f1d03d` | Implement R13 (plots say measured on) |
+| `agent-a5157bce536f8cc5f` | Implement H9e (one chip assembly) |
 | `agent-a542c7e7f71d54f17` | Implement S3 (Z slot collisions) |
 | `agent-a57d244f69061152d` | Review I8 (Datasets tools and Z) |
 | `agent-a57fff28152fc2863` | Review R2 (Z view state) |
@@ -106,6 +109,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9577cf454e2659a5` | Implement R10 (Tracking and Z) |
 | `agent-a96669fc0412863e0` | Implement I2 (ND2 keeps planes) |
 | `agent-a9807ad9ec5e67aba` | Review I12a round 2 |
+| `agent-a9899a54450b7ecdf` | Review H9g round 2 |
 | `agent-a9a0e2ec6a3e55d8d` | Implement H2 (page-0 record) |
 | `agent-a9ab40bb2c28eece1` | Implement R15 (Home Z notices) |
 | `agent-a9d0ef9f789391d32` | Implement H9f |
@@ -143,6 +147,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-abf477f4d4cabd774` | Review S6 (best-focus score) |
 | `agent-abfd038a60c9f2d41` | Implement I12b (Merge Plates and Z) |
 | `agent-abfd34b05d1061477` | Review S1 (shared stack reader) |
+| `agent-ac025aea4fb8a25d4` | Review H9f round 2 |
 | `agent-ac0506c8c3a6c967d` | Implement H9h (converter copies) |
 | `agent-ac1723e72b38b141d` | Implement I10c (converter Z readouts) |
 | `agent-ac208910be4af73e4` | Fix H9g round 2 |
@@ -158,6 +163,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aced25b7f6c672458` | Implement N1 (nanowell geometry plane) |
 | `agent-acedb932a318fd95e` | Review N1 (nanowell geometry plane) |
 | `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
+| `agent-ad3c472d5a3df1564` | Review H11 (deepest probe) |
 | `agent-ad4c880b7ab958414` | Implement H9d |
 | `agent-ad68ff23e9bca5773` | Review E0 (LZW TIFF decode) |
 | `agent-ad6ebcf40054bbbef` | Implement R11 |

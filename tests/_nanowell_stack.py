@@ -23,19 +23,33 @@ TEXTURED_PLANE = 4
 TEXTURE_AMPLITUDE = 0.5
 
 
-def phase_stack(image, focus: int, depth: int = 5) -> np.ndarray:
-    """``ZYX`` float32: *image* sharp on plane *focus*, blurred in proportion to the distance from it elsewhere."""
+def phase_stack(image, focus: int, depth: int = 5, drift_px_per_plane=(0.0, 0.0)) -> np.ndarray:
+    """``ZYX`` float32: *image* sharp on plane *focus*, blurred in proportion to the distance from it elsewhere.
+
+    ``drift_px_per_plane`` is the sub-pixel lateral drift between planes, ``(dx, dy)`` pixels per plane away from
+    *focus*: plane *z* is shifted by ``(z - focus) * drift`` after blurring, so the focus plane is the rendered image
+    exactly and every other plane sits where a drifting stage would have put it. The default shifts nothing.
+    """
     def blur(z):
         return BLUR_ABOVE * (z - focus) if z > focus else BLUR_BELOW * (focus - z)
 
-    planes = [np.asarray(image, dtype=np.float32) if z == focus
-              else ndimage.gaussian_filter(np.asarray(image, dtype=np.float32), blur(z)) for z in range(depth)]
-    return np.stack(planes).astype(np.float32)
+    def plane(z):
+        if z == focus:
+            return np.asarray(image, dtype=np.float32)
+        out = ndimage.gaussian_filter(np.asarray(image, dtype=np.float32), blur(z))
+        if any(drift_px_per_plane):
+            out = ndimage.shift(out, ((z - focus) * drift_px_per_plane[1], (z - focus) * drift_px_per_plane[0]),
+                                order=3, mode="nearest")
+        return out
+
+    return np.stack([plane(z) for z in range(depth)]).astype(np.float32)
 
 
-def stack_tiles(rendered, focus: dict, depth: int = 5) -> dict:
-    """``tile id -> ZYX`` phase stack of every rendered tile, each sharp on ``focus[tile id]``."""
-    return {name: phase_stack(image, focus[name], depth) for name, image in rendered.images.items()}
+def stack_tiles(rendered, focus: dict, depth: int = 5, drift_px_per_plane=(0.0, 0.0)) -> dict:
+    """``tile id -> ZYX`` phase stack of every rendered tile, each sharp on ``focus[tile id]`` (drift as in
+    :func:`phase_stack`)."""
+    return {name: phase_stack(image, focus[name], depth, drift_px_per_plane)
+            for name, image in rendered.images.items()}
 
 
 def fluor_stack(shape, depth: int = 5, seed: int = 0) -> np.ndarray:

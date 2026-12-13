@@ -58,16 +58,17 @@ def _name(field: str, t: int, suffix: str = "") -> str:
 class _Plate:
     """The CHO frames of the given timepoints of both sequences, and the runs made on them (cached)."""
 
-    def __init__(self, times: tuple[int, ...], root: Path | None = None) -> None:
+    def __init__(self, times: tuple[int, ...], root: Path | None = None, fields: tuple[str, ...] = FIELDS) -> None:
         self.times = times
+        self.fields = fields
         # ``root`` is where a caller that owns its own folder (the every-page tour's dataset builder) wants the plate.
         self.root = scratch_dir(f"cho-{len(times)}") if root is None else root
         self.root.mkdir(parents=True, exist_ok=True)
-        members = [f"Fluo-N3DH-CHO/{SEQUENCE[f]}/t{t:03d}.tif" for f in FIELDS for t in times]
+        members = [f"Fluo-N3DH-CHO/{SEQUENCE[f]}/t{t:03d}.tif" for f in fields for t in times]
         paths = extract(require("cho"), members, self.root / "source")
         self.source_files: dict[tuple[str, int], Path] = {}
         self.stacks: dict[tuple[str, int], np.ndarray] = {}
-        for (f, t), path in zip(((f, t) for f in FIELDS for t in times), paths):
+        for (f, t), path in zip(((f, t) for f in fields for t in times), paths):
             self.source_files[(f, t)] = path
             self.stacks[(f, t)] = tifffile.imread(path)     # the oracle's input, read by tifffile directly
         self._plates: dict[str, Path] = {}

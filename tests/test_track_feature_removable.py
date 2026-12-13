@@ -426,6 +426,12 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                               "when ``review.features.tracking`` is absent",
     "tests/test_zstack_focus_column.py": "the one test that reads the track inspector skips itself (``importorskip``) when "
                                          "``review.features.tracking`` is absent",
+    "tests/test_zstack_frame_reads_name_a_view.py": "its ``ALLOWED`` roster names ``tracking/_smfish_overlay.py::Overlay.count`` as "
+                                                    "data; ``test_the_allowed_roster_is_live`` lets off an entry whose file is a "
+                                                    "Tracking file absent from disk, and no other",
+    "tests/test_zstack_shared_helpers.py": "the two tests that import ``tracking.z_note_compute`` and "
+                                           "``tracking._remeasure_reads`` skip themselves (``importorskip``) when "
+                                           "``review.features.tracking`` is absent",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
                                           "``analyze.tracking_section`` is absent",
 }

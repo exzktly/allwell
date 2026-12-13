@@ -18,6 +18,7 @@ from collections.abc import Callable
 
 
 from util.fov import sort_key as _fov_sort_key
+from review.domain.acquisition_time import read_acquisition_record
 from review.data.data_loading import parse_timepoint_hours
 from review.data.row_cache import RowCache
 from review.data.well_summary import WellSummary, well_summaries
@@ -55,6 +56,11 @@ class DatasetState:
     all_fovs_cache: list[str] = field(default_factory=list)
 
     pipeline_info: dict = field(default_factory=dict)
+    # The dataset's acquisition record (``in/acquisition.json``) as read once when the dataset was opened
+    # (:meth:`begin_load`), with the reason when there is none. A page reads it from here so that building the page
+    # opens no file; ``None`` for a dataset with no record, or none loaded.
+    acquisition_record: dict | None = None
+    acquisition_record_why: str = ""
     tok_to_label: dict[str, str] = field(default_factory=dict)
     well_labels: dict[str, str] = field(default_factory=dict)
     # Called with a well's label just before that well is read from disk, by
@@ -181,6 +187,7 @@ class DatasetState:
         still holding a reference sees the empty collections.
         """
         self.data_dir = data_dir
+        self.acquisition_record, self.acquisition_record_why = read_acquisition_record(data_dir)
         self.load_generation += 1
         self.persistence_doc = None
         self.well_paths.clear()

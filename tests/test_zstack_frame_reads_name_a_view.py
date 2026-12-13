@@ -363,9 +363,16 @@ def test_the_single_frame_viewers_pass_the_shared_view():
     )
 
 
+def _in_a_build_without_tracking(key: str) -> bool:
+    path = key.split("::")[0]
+    return path.startswith("review/features/tracking/") and not (REPO_ROOT / path).is_file()
+
+
 def test_the_allowed_roster_is_live():
     unnamed = set(_every_unnamed())
-    dead = sorted(k for k in ALLOWED if k not in unnamed)
+    # Only the Tracking feature is deletable (``tests/test_track_feature_removable.py``), so an entry under its folder
+    # whose file is not on disk is a build without the feature; any other missing file is a stale entry and fails.
+    dead = sorted(k for k in ALLOWED if k not in unnamed and not _in_a_build_without_tracking(k))
     assert not dead, (
         "ALLOWED names a function that no longer calls a door without its Z keyword, or a file that is gone (a "
         "stale entry would let a future call in under its name; a deleted site is removed from the roster, never "

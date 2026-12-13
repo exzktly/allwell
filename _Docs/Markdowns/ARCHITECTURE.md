@@ -25082,7 +25082,9 @@ per-field checkpoints, resume). The path, in order:
   fetcher pulls its first well before the host has merged the `z` block, and the pre-flight, resume and re-attach listings run
   before there is a host run, so `services.remote_finished_wells.argv_writes_no_archive` reads `--z_handling volume` through
   `zstack_volume.args_write_no_archive` (the same answer as `writes_no_archive` of the plan) into `_RemoteRun.no_archive` once,
-  where the run is built. With it set, a well's output on the host is its non-empty CSV: `list_remote_outputs(no_archive=)`
+  where the run is built (with `argv_csv_prefix`, the run's `--csv_prefix`, into `_RemoteRun.csv_prefix`). With it set, a well's
+  output on the host is its non-empty `<csv_prefix>_<well>.csv` — the one name the host's own skip looks for, read by
+  `pipeline.run_report.well_of_csv(name, csv_prefix)`, which `wells_with_csvs` shares — and a CSV with no seal is a well left part way: `list_remote_outputs(no_archive=)`
   (reuse's pre-flight and re-attach, recover) lists CSVs where it lists archives, so a sealed volume well is finished;
   `remote_batch_resume.find_leftovers(no_archive=)` and `remote_listing.list_completed_wells(no_archive=)` do the same for batch
   resume and for verification's discovery of wells the host skipped; `Fetcher._fetch_one` pulls no archive, says

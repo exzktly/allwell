@@ -196,6 +196,9 @@ class _RemoteRun:
     #: its argv, which is known before the host has written anything). Every reader that asks for a well's archive then
     #: asks for its CSV alone: the fetch, its retry, the listings of what is finished, and the plate's download dial.
     no_archive: bool = False
+    #: The run's ``--csv_prefix``: the name its wells' CSVs carry, which is all the host's own skip looks for, so it is what a
+    #: run that writes no archive reads as a well's output (``services.remote_finished_wells.argv_csv_prefix``).
+    csv_prefix: str = "measurements"
     #: Wells whose tracking files did not all arrive (the listing failed, or a pull did not land). Their tracking
     #: files stay out of the batched per-well delete and verification fails for them until the end-of-run retry
     #: fetches them (``remote_fetch_tracks``).

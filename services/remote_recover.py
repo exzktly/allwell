@@ -50,7 +50,7 @@ from services.remote_run_id import (
     legacy_argv_digests,
     pipeline_argv_digest,
 )
-from services.remote_finished_wells import argv_writes_no_archive, finished_on_remote, list_remote_outputs
+from services.remote_finished_wells import argv_csv_prefix, argv_writes_no_archive, finished_on_remote, list_remote_outputs
 from services.remote_run_state import LocalInputMode, OutputFilter, _RemoteRun
 from services.remote_scratch import source_fingerprint
 from util.aw_safe import swallowed
@@ -157,13 +157,14 @@ def _recover_from(runner, remote_dir: str, local_output_dir: Path,
         nanowell="--nanowell_format" in pipeline_argv,
         tracked="--track" in pipeline_argv,
         no_archive=argv_writes_no_archive(pipeline_argv),
+        csv_prefix=argv_csv_prefix(pipeline_argv),
     )
     verifier = FetchedOutputVerifier(runner.host, run, runner._cache, stop)
     host = runner.host.ssh_alias
     # Finished means sealed (`pipeline.run_report.finished_wells`): a well the earlier run left part way, or with
     # failed groups, wrote an out.zip too, and pulling it here as finished output made the next staging leave it
     # out of the upload.
-    listing = list_remote_outputs(runner._cache, remote_dir, no_archive=run.no_archive)
+    listing = list_remote_outputs(runner._cache, remote_dir, no_archive=run.no_archive, csv_prefix=run.csv_prefix)
     if listing is None:
         # Unknown, not empty: staging on "nothing there" would upload and recompute wells that may be finished on
         # the host, and an incremental run then empties its own remote output directory (tracker row A1).

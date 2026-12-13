@@ -64,7 +64,7 @@ def _write_zip(p: Path) -> None:
 def _bare_fetcher(dest: Path) -> Fetcher:
     f = object.__new__(Fetcher)
     f.output_filter = OutputFilter.FULL
-    f.run = types.SimpleNamespace(local_output_dir=dest, incremental=False)
+    f.run = types.SimpleNamespace(local_output_dir=dest, incremental=False, no_archive=False)
     f._log = lambda _m: None
     return f
 

@@ -903,8 +903,9 @@ class Fetcher:
         # ``csv_files`` is ``None`` when the listing itself failed: what the remote holds is then unknown, which
         # is never the same answer as "no CSV" (``services.remote_listing``).
         csv_host, csv_files, csv_bytes = self._list_remote_glob(csv_glob_src)
-        combined_bytes = (expected_bytes + csv_bytes
-                          if expected_bytes and csv_bytes else expected_bytes)
+        # A run that writes no archive has no zip half: the CSVs alone are the denominator.
+        combined_bytes = ((csv_bytes or None) if self.run.no_archive else
+                          expected_bytes + csv_bytes if expected_bytes and csv_bytes else expected_bytes)
 
         # Output zip — exists iff the pipeline finished this well, and a run that writes none (a whole-volume run) has
         # nothing to pull: its well is the CSV alone, and says so where the zip's line would be.
@@ -1123,7 +1124,7 @@ class Fetcher:
         dest = self.run.local_output_dir
         dest.mkdir(parents=True, exist_ok=True)
 
-        if getattr(self.run, "no_archive", False):
+        if self.run.no_archive:
             return True          # the run writes no archive: nothing was pulled, so nothing is placed (the CSV came on its own)
 
         if self.output_filter is OutputFilter.CSV_ONLY:
@@ -1971,7 +1972,8 @@ class FetchedOutputVerifier:
 
 
     def _list_remote_completed_wells(self) -> set[str] | None:
-        """The wells with a ``{well}_out.zip`` in the run's remote output dir, or ``None`` when the listing failed.
+        """The wells with output in the run's remote output dir — a ``{well}_out.zip``, or for a run that writes no archive
+        a non-empty ``<csv_prefix>_<well>.csv`` — or ``None`` when the listing failed.
 
         Used by ``_verify_local_manifest`` to discover wells the pipeline skipped (no ``Well X — done.`` marker
         fires when the ``output_exists_for_well`` early-exit kicks in). Goes through ``_ssh_script`` so
@@ -1994,4 +1996,4 @@ class FetchedOutputVerifier:
         completed well" cannot come to mean two things a few lines apart.
         """
         return list_completed_wells(self._cache._ssh_script, remote_dir,
-                                    no_archive=bool(getattr(self._run, "no_archive", False)))
+                                    no_archive=self._run.no_archive, csv_prefix=self._run.csv_prefix)

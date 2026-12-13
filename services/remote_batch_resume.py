@@ -116,7 +116,8 @@ def _roots(own_run_dir: str, own_output_dir: str, earlier: Iterable[dict]) -> li
 
 
 def find_leftovers(cache, *, own_run_dir: str, own_output_dir: str, earlier: Iterable[dict],
-                   log: Callable[[str], None], no_archive: bool = False) -> Leftovers:
+                   log: Callable[[str], None], no_archive: bool = False,
+                   csv_prefix: str = "measurements") -> Leftovers:
     """List the input archives and finished wells under this run's directory and each *earlier* address.
 
     *earlier* is the run journal's matching addresses (dicts with ``remote_input_dir`` / ``remote_output_dir``).
@@ -124,7 +125,7 @@ def find_leftovers(cache, *, own_run_dir: str, own_output_dir: str, earlier: Ite
     here has to match a ``~``-expanded path against an unexpanded one. A failed listing is "nothing found".
 
     With *no_archive* (a run that writes no ``<well>_out.zip``, ``services.remote_finished_wells.argv_writes_no_archive``)
-    a well's output in an output directory is its non-empty CSV, so those are listed beside the archives and read
+    a well's output in an output directory is its non-empty ``<csv_prefix>_<well>.csv``, so those are listed beside the archives and read
     where an archive would be.
     """
     roots = _roots(own_run_dir, own_output_dir, earlier)
@@ -162,7 +163,7 @@ def find_leftovers(cache, *, own_run_dir: str, own_output_dir: str, earlier: Ite
             continue
         sub = parts[0] if len(parts) == 2 else ""
         if root.run_dir and sub == root.out_name:
-            if well := (well_of_csv if no_archive else well_of_out_zip)(name):
+            if well := (well_of_csv(name, csv_prefix) if no_archive else well_of_out_zip(name)):
                 outputs.setdefault(where, (set(), set()))[0].add(well)
             continue
         if no_archive and is_csv_name(name):
@@ -342,7 +343,7 @@ def take_from_remote(proc, zips: list, *, force: bool) -> tuple[list, list[str]]
     except OSError:
         earlier = []
     found = find_leftovers(runner._cache, own_run_dir=remote_run_dir(runner.host, proc._run_id),
-                           own_output_dir=own_output, earlier=earlier, log=proc._log, no_archive=run.no_archive)
+                           own_output_dir=own_output, earlier=earlier, log=proc._log, no_archive=run.no_archive, csv_prefix=run.csv_prefix)
     proc._leftovers = found
     _say_what_the_journal_expected(proc, zips, found)
     if force:

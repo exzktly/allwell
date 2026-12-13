@@ -25079,7 +25079,9 @@ per-field checkpoints, resume). The path, in order:
   `complete` (`pipeline.completeness.health(archive_expected=False)`, from `zstack_record.outputs_none(output_dir)`, which
   reads the `z` block; the record carries `archive_expected: false` for such a well). Review's triage and Home read that
   stored health, so they follow. The remote readers that list `<well>_out.zip` on the host to decide what is finished
-  (`remote_finished_wells.list_remote_outputs` and its callers) still require an archive.
+  (`remote_finished_wells.list_remote_outputs` and its callers) still require an archive, and so does the in-stream fetcher
+  (`remote_fetch.Fetcher._fetch_one` returns before pulling the CSV when `<well>_out.zip` is missing); a later row (V12)
+  makes remote volume runs work before the form offers them.
 - **Workers are sized by memory** (`pipeline.parallelism.volume_worker_cap`): the bytes of one group's input stacks (read from
   the first well's headers by `group_bytes`) times `VOLUME_PEAK_FACTOR`, measured, against `MEMORY_SHARE` of the memory
   available. A reduction is logged as `Wells in parallel reduced from 8 to 3 to fit memory.`, and memory that cannot be read

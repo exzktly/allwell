@@ -27,9 +27,6 @@ import json
 import zipfile
 from pathlib import Path
 
-from PySide6.QtWidgets import QAbstractButton
-
-from tests._screens import pump
 from tests._track_build import in_this_build
 
 #: ``tracked`` exists for the Tracking page alone, so a build without the feature does not render it.
@@ -181,6 +178,8 @@ def _reduced(stack, handling: str | None):
 def press(win, text: str) -> bool:
     """Click the first enabled button whose text contains *text*, wherever it is (a control band hidden behind
     the phone's Controls sheet is still a button)."""
+    from PySide6.QtWidgets import QAbstractButton
+
     for button in win.findChildren(QAbstractButton):
         try:
             if text in button.text() and button.isEnabled():
@@ -194,6 +193,8 @@ def press(win, text: str) -> bool:
 def prepare(win, qapp, kind: str, page: str, wells: set[str]) -> None:
     """Give *page* the choices that make it draw data, if it needs any. *page* is ``"Section/Sub-page"`` or
     ``"Section"`` as the tour names it; *wells* are the dataset's wells."""
+    from tests._screens import pump
+
     ctx = win._review._ctx
     if page == "Plotting/Heat Map":
         press(win, "Auto-populate from selection")

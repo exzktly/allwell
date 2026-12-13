@@ -2,7 +2,8 @@
 
 The tour's Z stops are only as good as the files under them: a stack written without ``photometric="minisblack"``
 is one colour page, and a dataset of those would tour a bar that says ``1 / 1`` or none at all. Each file is read back
-with tifffile (never through the code under test), and the sidecar through the loader Review uses.
+with tifffile (never through the code under test), and the sidecar through the loader Review uses. Qt-free: it imports no Qt (``tests._page_datasets`` takes Qt and
+``tests._screens`` only inside the functions that drive a window), so it runs where PySide6 is absent.
 """
 
 from __future__ import annotations
@@ -15,9 +16,7 @@ import numpy as np
 import pytest
 import tifffile
 
-pytest.importorskip("PySide6")
-
-from tests._page_datasets import DATASETS, STACK_PLANES, STACK_READOUT, build, image_plate  # noqa: E402
+from tests._page_datasets import DATASETS, STACK_PLANES, STACK_READOUT, build, image_plate
 
 CENTRE = (32, 32)         # the centre of the 64 px field, inside the stack fixture's disc
 CORNER = (0, 0)

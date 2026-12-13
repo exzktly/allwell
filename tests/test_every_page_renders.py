@@ -47,22 +47,16 @@ from tests._repo_scan import REPO_ROOT
 from tests._screens import SCREENS, is_phone
 
 
-_ZBAR_PAGES = ("smFISH", "Image Browser/Segmentation", "Image Browser/Playground")
-_ZBAR_SHOW_UNLABELLED = (
-    "the Z bar's Show choice is a spec-rendered combo (``review.core.z_bar_view.SHOW``, label 'Show') that the bar draws bare, "
-    "its current entry its own caption (the tracker's §6.5 draws ``[Show ▾]``); the check asks for the label 'Show' to be "
-    "shown beside it, and none is, at the desk, on all three pages that host the bar (measured: 'no label 'Show' is shown "
-    "with it')")
 _SMFISH_STATUS_LINE = (
-    "smFISH's status line under the image ('Loaded A01, field F001, 0 h. As measured · max of 11 planes', and 'Plane 2 of 11 · "
+    "Row R19: smFISH's status line under the image ('Loaded A01, field F001, 0 h. As measured · max of 11 planes', and 'Plane 2 of 11 · "
     "measured on max projection' after a step) is a one-line label, wider than the phone's page (measured 422 and 502 px in "
     "408 on the upright phone), so its text is clipped and the page's content asks for more room than the screen has "
     "(446 to 527 px of the 432 upright; 506 px of height against the 432 of the sideways phone); it does not wrap")
 _SEGMENTATION_BAR_HEIGHT = (
-    "on a sideways phone (432 px high) Segmentation's page, with the Z bar's two rows (chevrons, then the slider on a row of its "
+    "Row R20: on a sideways phone (432 px high) Segmentation's page, with the Z bar's two rows (chevrons, then the slider on a row of its "
     "own) under the image, needs 479 px of height and the StepScrubber is 109 of its 114 px (measured 'under least')")
 _CELL_BROWSER_Z_NOTE = (
-    "the Cell Browser's note 'Showing 2 / 2 cells' over 'Tiles show the measured image (…)' (the Z note "
+    "Row R21: the Cell Browser's note 'Showing 2 / 2 cells' over 'Tiles show the measured image (…)' (the Z note "
     "``review.domain.z_view`` words) is a wrapping label that is 26 px high where its text needs 78 on the Duo's unfolded screens "
     "(measured 'wrapped text needs 78px, has 26px')")
 
@@ -73,8 +67,6 @@ KNOWN: dict[tuple[str, str, str, str], str] = {
     # The ``stacks`` dataset (R14) is the first to put a Z bar, a Z chip and the Z notes on the pages that host them, and the
     # tour's first measurement of them found what follows. Each is a defect of the surface, not of the tour: they are held
     # here, with what was measured, until the surface is fixed, and an entry whose finding is gone fails the test below.
-    **{("stacks", "desk", page, "spec label"): _ZBAR_SHOW_UNLABELLED
-       for page in (*_ZBAR_PAGES, *(page + PLANE_STOP for page in _ZBAR_PAGES))},
     **{("stacks", "phone-upright", page, check): _SMFISH_STATUS_LINE
        for page in ("smFISH", "smFISH" + SHEET_SUFFIX, "smFISH ▸ Appearance", "smFISH" + PLANE_STOP,
                     "smFISH" + PLANE_STOP + SHEET_SUFFIX)
@@ -119,6 +111,10 @@ def _design_key(page: str, check: str) -> tuple[str, str]:
 
 _NO_NANOWELLS = "the dataset has no nanowell record, so the Nanowells pages show their empty state"
 _NANOWELL_PAGES = ("Distribution", "Array", "Trajectories", "Position", "Extremes", "Identity", "Statistics")
+_NO_NANOWELLS_IN_STACKS = (
+    _NO_NANOWELLS + "; the Nanowells Z bar (row N9) therefore has no '▸ plane 2' stop in this tour: giving the stacks dataset "
+    "a nanowell record means a second plate of rendered tiles per case, which is not cheap, and the bar's own behaviour is "
+    "held by tests/test_zstack_nanowell_bar.py")
 _NO_SMFISH = "the dataset carries no smFISH spot counts ('No smFISH data was generated during the processing pipeline.')"
 _NO_IMAGES = "the dataset folder holds no images, so there is nothing for the Image Browser to generate from"
 _NO_TRACKED_IMAGES = ("the tracked dataset writes only the frames the Tracking viewer reads, and the Image Browser finds nothing "
@@ -140,7 +136,7 @@ EMPTY: dict[tuple[str, str], dict[str, str]] = {
                       **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("images", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
                     **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
-        ("stacks", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES},
+        ("stacks", {**{f"Nanowells/{name}": _NO_NANOWELLS_IN_STACKS for name in _NANOWELL_PAGES},
                     **{page: _NO_TRACKS for page in _TRACKING_PAGES}}),
         ("tracked", {**{f"Nanowells/{name}": _NO_NANOWELLS for name in _NANOWELL_PAGES}, "smFISH": _NO_SMFISH,
                      "Image Browser/Image Table": _NO_TRACKED_IMAGES, "Image Browser/Cell Browser": _NO_TRACKED_IMAGES}),

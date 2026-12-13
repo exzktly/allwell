@@ -2417,6 +2417,8 @@ review/
 │   │                                    viewers sit on; built from widgets/step_scrubber.py; update_chip (the chip's words); build_bar (the one
 │   │                                    construction) and ZBar.sync (the one state it is put in)
 │   ├── sidebar_view.py               ← the rail's main frame: plate, selection footer, hint (§5.4)
+│   ├── z_note.py                     ← the sentence a figure's Details and a saved plot's note carry about the Z handling of the wells it
+│   │                                    draws (`measured_on_line`, `figure_wells`); Qt-free, built by review/domain/z_view.py
 │   ├── saved_selections.py           ← the Saved selections drawer and its add / load / delete (§5.4)
 │   ├── split_view.py                 ← optional side-by-side double-pane view (one-line removable; §5.10)
 │   ├── inspector_service.py          ← the window's one inspector and its two hosts — a column at the
@@ -2549,8 +2551,10 @@ review/
 │   │   │             (one rail entry → Segmentation / Image Table / Cell Browser
 │   │   │              / Playground sub-tabs; descends like the Plotting stack)
 │   │   ├── review_image/ controller.py, renderer.py, state.py, collect.py,
-│   │   │                 box_select.py, callbacks.py
-│   │   │                 (collect.review_build_mfi_map / review_mfi_index →
+│   │   │                 box_select.py, callbacks.py, worker.py
+│   │   │                 (worker.py = the Z step's off-thread plane decode and
+│   │   │                  prefetch, review_image/worker.request_decode;
+│   │   │                  collect.review_build_mfi_map / review_mfi_index →
 │   │   │                  per-cell MFI-on-hover tooltips for Segmentation +
 │   │   │                  Image Table, read through narrow_rows;
 │   │   │                  callbacks.py = what a finished canvas drag does —
@@ -2646,6 +2650,8 @@ review/
 │   │                                 [removable]
 │   ├── spatial/      controller.py, controls.py, collect.py, renderer.py, state.py, tab_view.py
 │   ├── nanowell/     collect.py, series_compute.py, summary_compute.py,
+│   │                 z_bar_compute.py, z_bar_view.py ← the page's Z bar (a display
+│   │                 control on the Array view's raw tiles) and the chip over its image,
 │   │                 beeswarm_compute.py, distribution_compute.py, renderer.py,
 │   │                 controller.py, controls.py, state.py, tab_view.py, view_state_io.py,
 │   │                 cell_scope_compute.py, moving_compute.py, background_compute.py,
@@ -2674,7 +2680,8 @@ review/
 │   │                 are the only modules that read phone layout), and a Qt-free
 │   │                 *_compute.py per concern (traces, lineage, divisions, motility, table, film,
 │   │                 units, time, caption, pick, cell_scope, bundle, roundtrip, link_state, editor,
-│   │                 editor_tools, mask_preview, mask_projection, remeasure)
+│   │                 editor_tools, mask_preview, mask_projection, remeasure, z_note: the
+│   │                 words saying every frame is the image the run measured)
 │   │                      ← the Tracking page: five views of the cells' tracks, the track viewer in
 │   │                        the Detail tab, the in-app track and segmentation editor, and the Motile
 │   │                        Tracker round trip [removable, §6.2m];
@@ -9961,7 +9968,7 @@ archive answers `planes=None` rather than raising. Run-time detection applies th
 chained after an import measures the max projection while one that chose a handling keeps it; a flat plate's opts
 are untouched.
 
-**The Z stack card.** `analyze/z_stack_section.py::ZStackSection` (a mixin of the form, with its specs in `analyze/z_stack_controls.py`)
+**The Z stack card** (the chain it starts is stated in §6.7 *The Z chain, end to end*). `analyze/z_stack_section.py::ZStackSection` (a mixin of the form, with its specs in `analyze/z_stack_controls.py`)
 builds the card between Channels and Segmentation. `_on_z_probe` hands each accepted `ZProbe` to `_on_z_probe_changed`, which
 writes the depth of the plate's stacks (`z_stacks`: `1` for none, `None` until a scan has answered) and whether it was
 projected at conversion (`z_projected`) into the form's state, narrows the *Planes* boxes to that depth and puts a restored
@@ -11529,9 +11536,11 @@ plate scan is one well. `M` is the mosaic tile, and several within one scene are
 the fields of view imaged in that well — kept as separate FOVs and **never
 stitched**, because stitching is a decision about overlap and blending that
 belongs to the acquisition software and a silently stitched image is not the
-image the microscope took. `T`/`C`/`Z` are as usual, with Z collapsed by
-**maximum-intensity projection**, the same reduction `ome_explode` applies, so a
-plate converted from either source is measuring the same thing. Any other axis a
+image the microscope took. `T`/`C`/`Z` are as usual; Z is kept as one
+multi-page member per channel or collapsed by **maximum-intensity projection**,
+as the page's *Z stacks* choice says (`z_import`, below), and the projection is
+the same reduction `ome_explode` applies, so a plate projected at import from
+either source is measuring the same thing. Any other axis a
 file declares with a real extent (`R` rotation, `I` illumination, `H` phase, `V`
 view, `B` legacy block) is **refused** rather than collapsed: the filename schema
 has no field for it, so its planes would all be written to one name with only the
@@ -11609,9 +11618,11 @@ the output filenames depend on — channel count and names, timepoint count,
 pixel format, tile size, **tiles per scene** — and every mismatch is refused naming both files. Two
 files whose channel lists differ would write images whose channel token means
 one thing in one well and another in the next, which is §7's silent
-substitution. **Z is deliberately not on that list**: it is projected away, so
-files whose stacks are different depths produce the same images, and
-`ome_explode` leaves Z out of its own ragged check for the same reason.
+substitution. **Z is on that list only when it is kept**: a projected set
+writes one plane per image whatever the stacks' depths, so files of different
+depths produce the same images and the check leaves Z out; a kept set writes
+every plane, so files that differ in depth are refused (`czi_set._disagreement`).
+`ome_explode` follows the same rule for its own ragged check.
 
 Each member's well comes from its scene metadata first, and failing that from
 its **filename** — but only for a file holding exactly one scene *and* only
@@ -12259,23 +12270,20 @@ now, so the frames the scan reads and the frames a conversion writes cannot
 disagree about what a coordinate means.
 
 **The axes, and what is done with each.** `P` is the stage position. `T`/`C`/`Z`
-are as usual, with Z collapsed by **maximum-intensity projection**, the same
-reduction `ome_explode` and `czi_explode` apply, so a plate converted from any
+are as usual; Z is kept or collapsed by **maximum-intensity projection** as the
+page's *Z stacks* choice says, and the projection is the same reduction
+`ome_explode` and `czi_explode` apply, so a plate projected at import from any
 of the three sources is measuring the same thing.
 
 **Z is gathered across sequences, not out of a frame.** `nd2`'s own
 `AXIS.frame_coords()` is `{S, C, X, Y}` — a channel is part of a frame and Z
-is not — so `read_frame` returns a single Z plane and a projection written as
-"reduce whatever axis leads" is unreachable for any real ND2. It was, and no
-projection happened at all while four surfaces said it did, the run log
-included. `read_projection` now reads one frame per Z index at the resolved
+is not — so `read_frame` returns a single Z plane, and a projection written as
+"reduce whatever axis leads" would be unreachable for any real ND2.
+`read_projection` reads one frame per Z index at the resolved
 coordinate and reduces as each arrives, so peak memory is two planes however
 deep the stack is. The first plane is **copied**: `read_frame` hands back a
 view into the file's memory map, and a plane used after the reader closes
-touches unmapped memory — a segfault with no Python traceback (§12). The bug
-predated the projection and the projection hid it, because `np.maximum`
-allocates and so a stack was accidentally safe while a single plane, the
-common case, was not.
+touches unmapped memory — a segfault with no Python traceback (§12).
 
 That same "whatever leads" reduction was a domain predicate applied outside
 its domain (§7.1): on an RGB frame it maxed over the *sample* axis and turned
@@ -19574,7 +19582,7 @@ Small dependency-light service modules used by `analyze/tab.py`:
 | `remote_batch_staging.py` | Keeping a retry's staged batch directories clean (what it reuses from the remote is `remote_batch_resume.py`). `prune_staged` empties a kept `b<i>` / `bg/` of every entry not in the batch about to be uploaded and logs how many of the batch's wells were already there, falling back to `rm -rf` of the directory on any answer but a clean listing. The reuse is safe because the run directory is keyed on the staged archives' fingerprint; the *Batched mode* paragraph in the `remote_runner.py` row says why. |
 | `remote_batch_resume.py` | What a batched run takes from the remote **before** it uploads or computes anything — a restart never sends what the host already holds. After the local-completion filter, `take_from_remote` lists this run's own directory and every earlier attempt's that the run journal recorded under the same settings, source images and host (`run_journal.stored_remote_addresses`; an earlier attempt matters because every resume is incremental, so its staged archives — and so its run id and directory — differ from the attempt it resumes). A well finished there only when one of those output directories holds its `<well>_out.zip` **and** its completion seal `<out>/.aw_complete/<WELL>.json` (`pipeline.run_report.seal_well_complete`): the archive alone proves nothing, because a well that was suspended part way — by the user, or by the mid-batch watchdog after the app died — or that failed some of its groups writes its CSV and out.zip from the groups it finished and prints `— done.` like a whole one. An unsealed archive is listed as `part_way`, logged by name, and the well is uploaded and run again; in a re-attached output directory the checkpoints its suspended attempt kept carry its finished groups over, and its new output replaces the partial one. An output directory written before seals existed reads the same way, which costs recomputed wells, never stale ones (`tests/test_a_batched_restart_reuses_the_remote.py::test_a_well_the_remote_left_part_way_is_run_again_not_adopted`). A sealed well is, unless the run is forced, not uploaded or run: `adopt_finished` hard-links (or copies) its output files and its seal into this run's output directory — on a nanowell run, its `nanowells/` tables, template and cell masks (`_NANOWELL_FILES`; one an older attempt never wrote is skipped), with the plate's `nanowells/_confluence_reference/` too when the adopted well is the one it was measured from and this directory has none, or every well the attempt computes would find no empty reference — and `announce_adopted` gives the progress count its completion line at once, so the plate shows its state before anything else happens, and `download_adopted` hands it to the Fetcher only once batch 1 is handed to the job (or as the run winds down, when it launched nothing): the scheduler gets its node request and first batch before the earlier attempt's output is drained, which then fills the queue wait and the compute. It downloads and is deleted from the remote like any other well. An archive `stage_leftovers` places logs its own `↑ <well>.zip already on the remote` line, which paints it uploaded. Every other `<well>.zip` under `in/`, a `b<i>/`, `bg/` or an earlier input directory is put into the directory this run uploads it to by `stage_leftovers` — its batch's `b<i>`, or `bg/` for an empty-well blank, which a resume in a new run directory otherwise sent again whole — moved within this run's directory, linked out of an earlier one, which is never emptied — before `_start_driver` clears `in/`, and rsync's quick check then sends only what differs. Before any of that, `reattach_output_dir` (called in `_BatchedRemoteProcess.__init__`) picks the output directory: the newest journal address under the same settings — current or earlier-build argv digest — images and host that the remote still has, unless the run is forced. The pipeline keys a well's part-way checkpoints on its output directory, so only there does a well the earlier attempt left half-finished continue rather than start again; the run is then `reattached`, its own run directory removed at cleanup and the borrowed one left, as on the single-shot path, and the borrowed run directory's archives are moved rather than linked. **The blank's path moves with the run directory, and it is part of the settings digest** (`background_dir` is in `KEYED_ON`), so a resume's digest differed from the attempt it resumed and the pipeline's `prune_superseded_staging` deleted that attempt's checkpoints as another configuration's. `background_aliases` therefore passes `--background_dir_alias=<root>/bg` for every earlier attempt's run directory — from `run_journal.recorded_remote_attempts`, which, unlike `stored_remote_addresses`, keeps apart two attempts that wrote into one output directory, since each kept its blank in its own run directory — and for the re-attached output directory's root. `util.settings_digest.legacy_settings_digests` adds the digest computed with each alias in place of `background_dir`, so the prune keeps those directories, `_staging_dir_for` takes them over and the checkpoints inside are accepted; nothing else is widened. `_blank_argv` gives the pre-run checkpoint report the same arguments. That report (`report_resumable_checkpoints`, for a re-attached run) lists the checkpoint folders in the scratch the journal recorded, else the host's scratch folder, else the re-attached output folder itself, which is the pipeline's `--scratch_fallback_dir` when no scratch folder is set; a Slurm job that took its node's own disk kept them there, out of the login node's sight, and the line says so when it finds none. `tests/test_a_resume_keeps_checkpoints_when_the_blank_moves.py`. The decisions come from the listing, which is the only thing that knows a file is still there; the previous attempt's per-well journal states (`run_journal.previous_well_states`) are read beside it to name, in the log, each well the journal recorded as finished, uploaded or downloaded that is nonetheless being redone, and why. Best-effort throughout: a listing or link that fails costs an upload, never a result. `tests/test_a_batched_restart_reuses_the_remote.py` drives the batch loop against a local directory standing in for the host. |
 | `slurm_batch_script.py` | Turning a JupyterHub profile into an `srun` launcher the way the cluster does: `launcher_from_batch_script` renders the spawner's job template (Jinja-style `{{ var }}` / `{% if var %}` or `{var}`, each `req_<name>` as `<name>`) and keeps the `#SBATCH` resource options only — partition, CPUs, memory, time, GPUs, constraint and their kin — because `--output`, `--export`, `--chdir` and `--ntasks` describe JupyterHub's batch job and would break a step the app runs. `directive_flags` sorts one directive's words into flags and stray words. `single_task` folds a task count into the CPU count: a template that asks for cores the batch way (`#SBATCH -n {nprocs}`) gives a batch job that many CPUs, while `-n` on the app's `srun` would start the pipeline that many times, so the step asks for one task with *tasks × cpus-per-task* CPUs — dropping it left the step one CPU and the pipeline one worker — and *tasks × gpus-per-task* GPUs (`remote_srun_retry.gpus_for_tasks`). A resource option whose whole value is a variable the profile leaves unset is skipped quietly (the profile asks for no such resource); one with more around the variable is reported. A stray word, or a resource line that needs a value the profile does not set, is reported in `ScriptLauncher.dropped`; nothing is appended to a launcher where `srun` would take it for the program. |
-| `zstack_measure.py` | Manage Remotes' **Z-stack measurements…**: `MeasureRun` runs `pipeline/zstack_measure.py` on the selected host in two ssh sessions. The first sends that one file on standard input to `<staging dir>/zstack_measure/`, a folder of its own, so the measurement does not depend on which version last synced code to the host and the script's directory cannot shadow a library it imports (run from `pipeline/`, `import cellpose` finds `pipeline/cellpose.py`). The second launches it as a run is launched: `_compose_remote_cmd` with the host's scheduler command, in the environment a Cellpose run uses (`cellpose_env_selector`), over `ssh -tt`, so closing the window hangs up the scheduler's job. The script imports nothing from this repository (a test holds that) and prints one `[zmeasure] {json}` line per case, a case that raises recorded with its exception because a refusal is a finding; `parse_lines` reads them back, `summarize` makes the window's sentences, `report_json` is the record that is copied or saved. The script is in the upload manifest so that a packaged app has its source to send. What it measures and why is `Z_STACK_TRACKER.md` §4 (M2, M6, M8, M10). Qt-free |
+| `zstack_measure.py` (`services/zstack_measure.py`) | Manage Remotes' **Z-stack measurements…**: `MeasureRun` runs `pipeline/zstack_measure.py` on the selected host in two ssh sessions. The first sends that one file on standard input to `<staging dir>/zstack_measure/`, a folder of its own, so the measurement does not depend on which version last synced code to the host and the script's directory cannot shadow a library it imports (run from `pipeline/`, `import cellpose` finds `pipeline/cellpose.py`). The second launches it as a run is launched: `_compose_remote_cmd` with the host's scheduler command, in the environment a Cellpose run uses (`cellpose_env_selector`), over `ssh -tt`, so closing the window hangs up the scheduler's job. The script imports nothing from this repository (a test holds that) and prints one `[zmeasure] {json}` line per case, a case that raises recorded with its exception because a refusal is a finding; `parse_lines` reads them back, `summarize` makes the window's sentences, `report_json` is the record that is copied or saved. The script is in the upload manifest so that a packaged app has its source to send. What it measures and why is `Z_STACK_TRACKER.md` §4 (M2, M6, M8, M10). Qt-free |
 | `scheduler_probe.py` | The Remotes dialog's scheduler **Test**: `ProbeRun` sends a job through the real launch path — `_compose_remote_cmd` (conda activation, the environment guard, the host's scratch-directory export and its refusal of shell syntax, the `srun` wrapper and its stray-word refusal), `pack_for_login_shell` and the host's `ssh -tt` argv — with a short Python probe in the host's conda environment in place of the pipeline. The probe prints `[probe] key=value` lines (node, the job's CPUs and the node's, `SLURM_JOB_ID` / `SLURM_CPUS_PER_TASK` / `CUDA_VISIBLE_DEVICES`, `nvidia-smi -L`, Torch and CUDA, Cellpose); `parse_probe` and `summarize` turn them into the verdict the dialog shows, using `pipeline.parallelism.slurm_cpu_shortfall` for the CPU rule. It exists because every scheduler defect so far was invisible to tests that drive stand-in schedulers and obvious on the real cluster within a minute. `analyze/scheduler_test_dialog.py` runs it on a worker thread, streams the launch's output, and closing it ends the ssh session, which hands back the allocation. `tests/test_scheduler_probe.py` runs the real command under `sh` against stand-in `srun`, `sinfo` and `conda`. |
 | `remote_srun_retry.py` | The `srun` launch wrapper: **one task on one node, always** — `one_task` writes `--nodes=1 --ntasks=1` last, because `srun` starts the job script once per task and reads `SLURM_NTASKS` / `SLURM_NNODES` from the login shell's environment as it reads the flags (five batch drivers once raced over one run directory, and the losers deleted batch 1's swapped-in input: "could not stage its input"); a `-n` / `--ntasks` in the launcher is folded into `--cpus-per-task` as `slurm_batch_script.single_task` folds a profile's — and a `--gpus-per-task` beside it is multiplied by the same count (`gpus_for_tasks`, which `single_task` uses too), so `-n 4 --gpus-per-task=1` still asks for four GPUs — and `-N` / `--nodes` / `--ntasks-per-node` are dropped. Behind it, every launched job script starts with `remote_commands._FIRST_TASK_ONLY`, which sends any copy but `SLURM_PROCID` 0 away before it touches the run and has the first say how many it was started beside — the backstop for a launcher that is not `srun`. `tests/test_a_launch_runs_one_copy_of_the_job.py` runs both through a stand-in `srun` that starts one copy per task. It also: prefer powered-on nodes via `sinfo` while one is `idle` and `srun --test-only` expects a start within `START_SLACK_S`, give up on them and ask again if still queued after `PENDING_FALLBACK_S`, retry a node that fails to boot with it excluded, with no retry count (`BOOT_RETRY_PAUSE_S` between attempts; when the accumulated boot exclusions make Slurm refuse the request, drop them back to the user's own and ask again; the host's Max queue wait is the only bound, checked before each attempt as well as by the per-attempt watchdog, because attempts that fail instantly never meet a once-a-second watchdog; the wrapper writes its own PID to the pidfile at the top of each attempt and before each pause, so the cancel channel stops the loop between attempts) — **only before the job's own first line, `ALLOCATION_GRANTED`, is in the launch's output**: `Node failure on X` is also what `srun` prints when a node dies under a running job, and retrying that replayed the batch driver from batch 1 or a single run from its top, so after that line it is reported (`node X failed while the run was going on it — not retried`) and the run ends; the job asked for before staging prints that line and then waits on its node for its run (`HANDOVER_WAIT_LINE` until `HANDOVER_TAKEN_LINE`), and a node that fails in between is reported as failing while it waited, with nothing started on it — the app asks for another once the run is ready (`remote_reservation`) — rather than with advice to resume a run that never ran — merge the user's own `--exclude`, and enforce the host's **Max queue wait** (`queue_wait_seconds(host)`, from `queue_wait_timeout_min`; `0` is none): a watchdog beside each attempt, timed from the first request across every attempt, cancels a job still without `ALLOCATION_GRANTED` when the time is up (booting a granted node counts as waiting) and the wrapper exits `QUEUE_WAIT_EXIT` with a line naming the setting and the wait. Non-`srun` launchers are not wrapped and wait as long as their scheduler makes them. `stray_launcher_words`, which finds a word `srun` would run as the program; `redirect_launcher_words` / `redirect_words_message`, which find `-o` / `--output` / `-e` / `--error` / `--pty` — the job's output would go to a file or a terminal of its own and the app, which reads the whole run off `srun`'s stdout, would hear nothing — refused by `wrap_srun_launch` at launch and by the Remotes dialog's `form_error`; and `with_exclusive`, which adds `--exclusive` after `srun` unless the launcher already says `--exclusive[=…]`, `--oversubscribe` or `-s` (inserted into the text, so the user's quoting survives). The *Scheduled compute* paragraph in the `remote_runner.py` row says why. |
 | `JOB_CLOSED_LINE` / `JOB_UNKNOWN_PREFIX` (in `pipeline_runner.py`) | What `PipelineRunner._settle_remote_job` prints, on a host with a `compute_launcher` only, once the remote process that held the run's Slurm job has exited (or the run failed before it had one) — printed locally because the single-run launch `exec`s the pipeline, so nothing inside the job runs after it. It first runs `close_remote_job` (the `scancel` backstop, whose answer is discarded; it says "could not reach the host" for an ssh exit of 255 and "no job left to cancel" otherwise, never that the job finished), then asks the host with `services/remote_liveness.probe` — one bounded ssh that reads the run's pidfile and `.slurm` sidecar and asks `kill -0` and `squeue`, falling back to a job id the stream itself named. `JOB_CLOSED_LINE` ("job closed — the scheduler no longer lists it") only when the scheduler no longer lists the job; otherwise `JOB_UNKNOWN_PREFIX` with what the probe found (the host did not answer; the scheduler still lists it RUNNING). It used to be printed the moment the local ssh returned, including when it returned because the network went — exactly when a single-shot job keeps running and billing. `ProgressTracker` turns the closed line, or the batched driver's `releasing the allocation`, into `("slurm_job", ("closed", {}))` and the unknown one into `("slurm_job", ("unknown", {}))`, which the indicator shows in the warning colour rather than putting it out (`analyze/domain/slurm_job.UNKNOWN`), and the node-specs line `pipeline/slurm_node.py` logs into `("slurm_job", ("specs", {…}))`; the Analyze pane's job indicator (`analyze/slurm_job_view.py`) folds those with the existing `sched` events. `tests/test_the_slurm_job_indicator.py`. |
@@ -24622,7 +24630,7 @@ quietly wrong.
 
 ### 6.6c Displayed against measured: the look-only rules
 
-Anything but the image the run measured is look-only, and each rule lives in one place. The words are Qt-free in
+Anything but the image the run measured is look-only (the path from the Analyze card to the `z` block and back to this page is stated once, in §6.7 *The Z chain, end to end*), and each rule lives in one place. The words are Qt-free in
 `review/domain/z_view.py`: `chip_text(view, z_block=, field_record=, stage=, well=, phase=, numbers=, source_total=, depth=)` (`As measured · max of 11 planes`,
 `Plane 6 of 11 · measured on max projection`, `Raw · plane 6 of 11 · measured on max projection`; `""` for a dataset with no
 Z handling, and `NotImplementedError` for a whole-volume run, as `resolve` raises), `label_token(..., well=, phase=)` (`Z:max`, `Z:mean`, `Z:6/11`,
@@ -25066,6 +25074,31 @@ remote upload manifest because `pipeline/io.py` imports it. It holds the rule ab
   path it is given); the row that writes outputs as stacks wraps it in the atomic writer.
   `tests/test_zstack_reader.py`.
 
+**The Z chain, end to end.** This is the one place the whole path is stated; the sections that touch a link of it
+describe that link and point here. It starts at `analyze.run_spec._collect_run_spec`, whose `opts` come from
+`analyze/form.py::_collect_run_options`, which merges `ZStackSection._z_option_values` (`z_handling`, `z_plane_index`,
+`z_range_index`, `z_step_every`; the card, §6.1 *The Z stack card*). `run_spec.resolve_detection` fills
+`z_handling = "max"` for a job over stacks that carries none. `services/pipeline_service._emit_z_flags` turns the options
+into `--z_*` flags, `pipeline/cli_args.py` parses them, and `process_microscopy.main` validates them
+(`z_options_from_args`) and builds the run's `ZSpec` with `pipeline.zstack_record.run_z_spec`, which adds the planes the
+dataset kept (the acquisition record, written at import by the converters, §6.2a to §6.2c: *Keep all planes* writes each
+channel as one multi-page `ZYX` member, *Max projection only* one plane). The spec reaches every input read of the run:
+`_load_image_group` drives `pipeline.zstack_load.GroupLoader`, which reduces each member through
+`pipeline.io.load_2d_reduced` (best focus chosen once per field and timepoint on the segmentation channel, a phase channel on
+its own plane, saturation measured per plane; below); and the readers that do not pass through `_load_image_group` take the
+same spec through the same function: the blank frames of the background and flat-field builders (`pipeline/empty_well.py`),
+the auto-threshold pass's referenced input frame (`pipeline/auto_threshold.py`), the tracking step's raw frames
+(`pipeline/tracking._read_raw_plane`) and the nanowell locator's tiles (`pipeline/nanowell_tiles.TileReads`). Whole volume
+(`--z_handling volume`) is not built: the CLI refuses it with `Z_VOLUME_NOT_BUILT`. After the run,
+`pipeline.zstack_record.merge_z_block` writes the sidecar's `z` block (`BLOCK_KEYS`) and each field's
+`field_quality` record carries the plane it measured; `pipeline/run_settings_log.py` states the settings in the log before
+the run starts. Review reads that record: `viewer_state.read_pipeline_info` hands the block to the dataset state,
+`review.data.frame_load.read_for_field` resolves a `ZView` (`review/domain/z_view.py`; measured, a plane, a projection)
+against the block and the field's record into a `ZRead`, the decode door decodes that read, and the Z bar
+(`review/core/z_bar_view.py`, built from `widgets/step_scrubber.py`) changes the view on the pages that host it, §6.6c
+stating what is look-only. Datasets cut or converted by the Datasets tools carry the acquisition's own plane numbering
+(`util/acquisition_record.dataset_z`, `datasets/core/z_plane_picker.py` for the Datasets pages' plane choice).
+
 **The load step reduces each stack by the run's Z handling, before correction and segmentation.**
 `pipeline.io.load_2d_reduced(source, z_spec, *, phase, focus_index, blank)` is the one place an input member
 becomes the 2-D frame a run measures. With no handling it is `load_2d_gray_with_ceiling` (plane 0, byte for byte);
@@ -25103,8 +25136,9 @@ Blank (empty-well) frames, which the background and flat-field builders sample (
 reduced by the same spec (`z_spec` and `phase_token` travel with the builders' keywords). A blank has no nuclei to
 be sharp on, so under `best_focus` it takes the **middle** of the considered planes (the upper middle when their
 number is even); a blank's phase channel follows the phase rule. The plate's own frames that the `basic`
-flat-field samples take their own sharpest plane. Tracking and nanowell readers are not reduced here: `--z_handling`
-is refused with `--track` and `--nanowell_format` until their rows land. `tests/test_zstack_reduce_run.py`.
+flat-field samples take their own sharpest plane. The tracking step and the nanowell locator read a
+member under the same spec, through `load_2d_reduced` (`pipeline/tracking._read_raw_plane`, `pipeline/nanowell_tiles.TileReads`), so they
+are not reduced here but by their own callers; whole volume is not built. `tests/test_zstack_reduce_run.py`.
 
 **The scoring is split in two, and the split is the feature.**
 `review/domain/field_quality_scores.py` scores the *acquisition* metrics

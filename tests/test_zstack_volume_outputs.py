@@ -34,7 +34,8 @@ def _disc(cy, cx, radius):
     return (yy - cy) ** 2 + (xx - cx) ** 2 < radius ** 2
 
 
-def _group(tmp_path: Path, depth: int, z_spec: ZSpec, scale=VolumeScale(1.5, 0.65, 0.65), radius=lambda k: 8):
+def _group(tmp_path: Path, depth: int, z_spec: ZSpec, scale=VolumeScale(1.5, 0.65, 0.65), radius=lambda k: 8,
+           records: list | None = None):
     """One cell lit on every plane of a *depth*-plane stack (its disc *radius* of plane ``k`` may vary, so that each stored page
     holds a different mask), run through ``process_image_group``; returns the output dir."""
     nuc = np.zeros((depth, SIZE, SIZE), np.uint16)
@@ -51,9 +52,11 @@ def _group(tmp_path: Path, depth: int, z_spec: ZSpec, scale=VolumeScale(1.5, 0.6
         tifffile.imwrite(str(path), stack, photometric="minisblack")
         paths.append(path)
     plan = VolumePlan("linked", "per_plane", scale)
-    pm.process_image_group(
+    result, _quality = pm.process_image_group(
         paths[0], paths[1:], ["GFP"], out, "DAPI", False, 50, [False], [50], schema=SCHEMA, sep="_",
         segmentation_method="classical_threshold", z_spec=z_spec, volume_plan=plan, background_method="none")
+    if records is not None:
+        records.extend(result)
     return out
 
 
@@ -80,7 +83,8 @@ def test_a_subset_cut_dataset_tags_its_labels_with_the_acquisition_planes_and_re
     acquisition never had here, is refused: a tag of the stored pages [0..4] would answer plane 1 with page 1 and plane 2
     with page 2, each a different plane from the one asked for."""
     kept = [0, 2, 4, 6, 8]
-    out = _group(tmp_path, depth=5, z_spec=ZSpec("volume").with_kept(kept), radius=lambda k: 6 + k)
+    records: list = []
+    out = _group(tmp_path, depth=5, z_spec=ZSpec("volume").with_kept(kept), radius=lambda k: 6 + k, records=records)
     path = out / "exp_DAPI_C01_F001_0h_labels.tif"
     assert read_plane_indices(path) == kept
     archive = tmp_path / "C01_out.zip"
@@ -89,6 +93,11 @@ def test_a_subset_cut_dataset_tags_its_labels_with_the_acquisition_planes_and_re
     stored = read_stack(path)
     areas = [int((page > 0).sum()) for page in stored]
     assert len(set(areas)) == 5, "each stored page holds a different mask, so the page returned says which was read"
+    by_acquisition_plane = sum(a * k for a, k in zip(areas, kept)) / sum(areas)
+    by_stored_page = sum(a * page for page, a in enumerate(areas)) / sum(areas)
+    assert [r["centroid_z_index"] for r in records] == [pytest.approx(by_acquisition_plane)], (
+        f"the CSV's Z index is on the axis of the label stack's plane tag (acquisition planes), not the stored pages' "
+        f"({by_stored_page:.3f})")
     assert np.array_equal(read_label_frame(archive, path.name, plane=2), stored[1])
     assert np.array_equal(read_label_frame(archive, path.name, plane=8), stored[4])
     with pytest.raises(ValueError, match=r"holds the plane\(s\) \[0, 2, 4, 6, 8\]; plane 1 was not measured"):

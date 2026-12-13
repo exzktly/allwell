@@ -1853,7 +1853,7 @@ def playground_nanowell_from_archive(ctx, path: str) -> None:
         info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
         schema = load_schema(info)
         fields, sep = schema.fields, schema.sep
-        z_spec = ZSpec.from_block(info.get("z"))
+        z_spec = ZSpec.from_block(info.get("z")) or nc.DATASET_READ_PAGE_0
 
     def job():
         montage = nc.montage_from_archive(path, fields=fields, sep=sep, z_spec=z_spec)

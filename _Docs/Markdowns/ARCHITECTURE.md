@@ -17170,6 +17170,12 @@ tail of `main()`, with three modes:
 | no control wells | Otsu on a pooled per-cell / background-pixel distribution, per channel (`pipeline.auto_threshold.estimate_thresholds_from_outputs`) |
 | `--pos_control_well` **and** `--neg_control_well` | per channel, the threshold whose separation between those two wells best survives its own 95 % confidence interval (`pipeline.threshold_optimize.estimate_thresholds_from_controls`) |
 
+**The no-control estimate is deterministic.** It samples, per image, up to `cells_per_image_cap` cell means and one
+random outside-cell pixel per cell, so it draws random numbers. Each `*_out.zip` gets its own generator, seeded from
+`rng_seed` (default `DEFAULT_RNG_SEED`, 0) and the archive's file name (`_well_rng`), so the same plate gives the same
+thresholds on every run and in any order the wells are visited, and adding a well does not move the others' samples.
+`tests/test_auto_threshold_is_deterministic.py` holds it, including across the wells' order and a changed seed.
+
 **The control-well objective scores a cut by the separation it can support.**
 A threshold between two control wells is a classifier, and the two controls are
 its labelled examples: cells above it are called ON, so the cut's quality is its

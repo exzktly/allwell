@@ -37,6 +37,13 @@ from util.timepoint import parse_hours as _parse_hours, sort_key as tp_sort_key
 
 DEFAULT_CELLS_PER_IMAGE_CAP = 800
 
+#: Base of the sampling seed. Each archive is sampled with its own generator seeded from this and the archive's
+#: file name (:func:`_well_rng`), so one plate gives the same thresholds on every run, whatever order its wells
+#: are visited in, and adding or removing a well leaves the others' samples as they were. Before the seed was
+#: fixed the generator started from the operating system's entropy, and two runs of one plate whose measurement
+#: CSVs were byte-identical wrote GFP thresholds 964 and 965.
+DEFAULT_RNG_SEED = 0
+
 
 def parse_tp_hours(tp: str) -> float | None:
     """Convert a timepoint string to hours; ``None`` when unparseable.
@@ -478,6 +485,15 @@ def no_threshold_reason(*, has_control_wells: bool, first_refusal: str | None = 
             "the per-well lines above for why.")
 
 
+def _well_rng(seed: int, archive_name: str) -> random.Random:
+    """The sampling generator for one archive: seeded from *seed* and the archive's file name.
+
+    A string seed is hashed by ``random`` itself (SHA-512), not by ``hash()``, so it is the same in every process
+    and under any ``PYTHONHASHSEED``.
+    """
+    return random.Random(f"{seed}:{archive_name}")
+
+
 def estimate_thresholds_from_outputs(
     output_dir: Path,
     *,
@@ -498,6 +514,9 @@ def estimate_thresholds_from_outputs(
     Each channel's corrected (``_tophat``) image is paired with the segmentation
     mask (``_labels``) of the same FOV-group, so the estimate is over per-cell
     means against matched background rather than over raw pixels.
+
+    The sample is deterministic: *rng_seed* (default :data:`DEFAULT_RNG_SEED`) and each archive's name seed that
+    archive's generator, so a plate's thresholds do not change between runs or with the order of its wells.
 
     Pairing means reading ``(fov, timepoint)`` out of member names using the
     run's own *filename_schema* — see :meth:`_SchemaReader.group_key` for what
@@ -528,7 +547,7 @@ def estimate_thresholds_from_outputs(
     reader = _SchemaReader(filename_schema, filename_sep)
     referenced = {str(c).strip().lower() for c in referenced_channels
                   if str(c).strip()} & set(channels)
-    rng = random.Random(rng_seed)
+    seed = DEFAULT_RNG_SEED if rng_seed is None else rng_seed
     per_channel: dict[str, list[float]] = {c: [] for c in channels}
     # Decode-failure accounting per channel (audit E9): a failure is DEBUG-only,
     # so a channel whose tophat images are mostly corrupt would otherwise
@@ -591,7 +610,7 @@ def estimate_thresholds_from_outputs(
                     zf, labels, tophats, channels=channels, picked_tps=picked_tps,
                     per_channel=per_channel, attempted=attempted,
                     decode_failed=decode_failed, cap=cells_per_image_cap,
-                    rng=rng, log=log, input_zf=in_zf, first_refusal=refused, z_spec=z_spec,
+                    rng=_well_rng(seed, zpath.name), log=log, input_zf=in_zf, first_refusal=refused, z_spec=z_spec,
                     input_frames=(_index_input_frames(in_zf, reader, referenced)
                                   if in_zf is not None else None))
         log.info("Auto-threshold: completed well %d/%d (%s)",

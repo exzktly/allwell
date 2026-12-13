@@ -65,7 +65,7 @@ from pathlib import Path
 from review.data import nanowell_images as _nanowell_images
 from review.data.image_resolver import normalize_numeric_token
 from review.domain.channel_roles import phase_channel as _phase_channel
-from review.domain.z_view import NO_FOCUS_RECORD, ZRead, ZView, needs_field_record, resolve
+from review.domain.z_view import NO_FOCUS_RECORD, ZRead, ZView, needs_field_record, reference_read, resolve
 from domain.tp_match import tp_close
 
 logger = logging.getLogger(__name__)
@@ -641,6 +641,57 @@ def measured_read(read: ZRead, kept: tuple[int, ...] | None) -> ZRead:
     acquisition is not page 0 of a cut file. The one place a measured read is made (§10.18 A22): the Review frame and the
     Nanowells tiles both mark theirs here."""
     return replace(read, acquisition=True, kept=kept)
+
+
+def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | None:
+    """One reference frame as the run reduces it, greyscale at native depth.
+
+    The frames a flat-field or a background is estimated from, which Segmentation's flat-field view and the Playground's
+    reference fields rebuild: *blank* frames are an empty well's (``pipeline.io.load_2d_reduced(..., blank=True)``), the
+    others are the plate's own, which the ``basic`` flat-field samples. The plane is :func:`reference_read`'s. Where that
+    names none, the run took the member's **own sharpest plane** (``load_2d_reduced`` is given no ``focus_index`` for these
+    frames), so this chooses it the same way on the channel's own stack, with the run's own score
+    (``pipeline.zstack.best_focus_index``) over the considered planes: a phase channel under a projection, a plate frame under
+    best focus. It is never the plane the run recorded for the field, which was chosen on the segmentation channel. The
+    planes a cut member holds are ``pipeline.zstack.held_planes``: the member's own record, else the dataset's kept planes when their
+    number is the member's depth (the rule the decode door finds its pages by).
+
+    Raises what :func:`reference_read` raises. A dataset with no Z handling, and a member of one page, are decoded as they
+    always were.
+    """
+    from pipeline.zstack import held_planes
+    from review.data.dataset_dims import source_planes
+    from review.data.image_repository import ImageRepository
+
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    z_block = info.get("z") or {"handling": None}
+    if z_block.get("handling") is None:
+        return ImageRepository.array(ref, greyscale=True)
+    depth = ImageRepository.page_count(ref)
+    phase = chan_lower == phase_channel(info)
+    kept = None
+    if depth > 1:
+        kept = held_planes(ImageRepository.plane_indices(ref), source_planes(ctx)[0], depth)
+    read = reference_read(z_block, depth, blank=blank, phase=phase, kept=kept)
+    if read is None:
+        read = _sharpest_read(ref, z_block, depth, kept)
+    if read == ZRead("plane", 0):
+        read = None
+    return ImageRepository.array(ref, greyscale=True, z=read)
+
+
+def _sharpest_read(ref, z_block: dict, depth: int, kept) -> ZRead:
+    """The plane of *ref*'s member that is sharpest among the planes the run considered: the member's own, which the
+    run chose as ``load_2d_reduced`` does, by ``best_focus_index`` over the considered planes (ties to the lowest)."""
+    import numpy as np
+
+    from pipeline.zstack import ZSpec, best_focus_index
+    from review.data.image_repository import ImageRepository
+
+    planes = ZSpec.from_block(z_block).with_kept(kept).planes(depth)
+    reads = [ZRead("plane", i, acquisition=True, kept=kept) for i in planes]
+    stack = np.stack([np.asarray(ImageRepository.array(ref, greyscale=True, z=r)) for r in reads])
+    return reads[best_focus_index(stack, range(len(reads)))]
 
 
 @dataclass(frozen=True)

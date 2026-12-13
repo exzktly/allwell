@@ -65,16 +65,6 @@ _NOT_A_FEATURE: dict[str, str] = {}
 #: Door calls that may leave the keyword to its default, with why. ``"<path>::<qualname>"``; a key that stops
 #: naming a door call without the keyword fails ``test_the_allowed_roster_is_live`` (CLAUDE.md §7.5 #10).
 ALLOWED: dict[str, str] = {
-    "review/features/image_browser/review_image/collect.py::_load_arrays_from_refs": (
-        "Loads the blank-well frames for the Segmentation page's flat-field view with no Z view, so a stack member "
-        "contributes page 0. Which plane the blank-well estimate should use is tracker row R23, which removes this "
-        "entry (R5, Change point 5, assumed blank wells take no Z)."
-    ),
-    "review/features/image_browser/playground/worker.py::build_reference_fields": (
-        "Samples up to ``max_samples`` frames of the well's channel to estimate the flat-field and background and "
-        "decodes each with no ``z``, so a stack member contributes page 0. Which plane the estimate should use is "
-        "tracker row R23, which removes this entry."
-    ),
     "review/features/smfish/controller.py::read_image_arrays": (
         "Reads the run's measured LoG image and its label image from the run's own output archives, plane 0 of "
         "each: a stage-1 run writes one plane per field, so plane 0 is the whole image (tracker R9). The pair is "

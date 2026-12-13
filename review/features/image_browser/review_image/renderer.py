@@ -26,7 +26,7 @@ from review.domain.z_view import (
 # renderer, so these resolve at module scope — no deferred cycle-break needed.
 from review.features.image_browser.review_image.collect import (
     EXCLUSION_LAYERS,
-    flatfield_field_for,
+    flatfield_field_async,
     review_build_exclusion_reasons,
     review_build_include_map,
     review_build_mfi_map,
@@ -398,6 +398,7 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         boundary = cached["boundary"]
     else:
         fluor_raw, why = _decode_frame(ctx, fluor_ref, zf.read)
+        flatfield_pending = False
         mask_raw = None
         if fluor_raw is not None:
             if no_mask:
@@ -414,9 +415,9 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         # no-op when the mode resolves to no field (e.g. flatfield="none").
         if image_source == "flatfield":
             import pipeline.flatfield as _ffc
-            field = flatfield_field_for(
-                ctx, str(state.channel.active_image_channel or ""), fluor_arr,
-                tp=tp, well=well)
+            field, flatfield_pending = flatfield_field_async(
+                ctx, str(state.channel.active_image_channel or ""), fluor_arr, tp, well,
+                lambda: refresh_review_image_ctx(ctx))
             fluor_arr = _np.asarray(_ffc.apply_flatfield(fluor_arr, field), dtype=_np.float32)
         center_int = _np.rint(_np.asarray(mask_raw)).astype(_np.int32, copy=False)
         # What the page outlines, hovers and counts is the mask as the saved corrections leave it, while the
@@ -430,12 +431,13 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
             (center != padded[1:-1, :-2]) |
             (center != padded[1:-1, 2:])
         )
-        state.review_image.frame_cache = {
-            "key": cache_key,
-            "fluor_arr": fluor_arr,
-            "center": center,
-            "boundary": boundary,
-        }
+        if not flatfield_pending:      # the frame drawn while the field builds is not the flat-field's: draw it again when it lands
+            state.review_image.frame_cache = {
+                "key": cache_key,
+                "fluor_arr": fluor_arr,
+                "center": center,
+                "boundary": boundary,
+            }
 
     ic_key = (well, fov, tp, state.review_image.override_version)
     include_by_nid = state.review_image.include_cache.get(ic_key)

@@ -116,6 +116,13 @@ class ReviewImageState:
     # field for the "flatfield" view, so the (possibly multi-image) estimate is
     # computed once per channel. Cleared on dataset load / rescan.
     flatfield_field_cache: dict = field(default_factory=dict)
+    #: The cache keys whose field is being built on a worker, and the bridges of those workers (a garbage-collected bridge never
+    #: delivers). The sentence the flat-field preview last put on the status line, so only that sentence is cleared.
+    flatfield_building: set = field(default_factory=set)
+    flatfield_bridges: list = field(default_factory=list)
+    flatfield_status: str = ""
+    #: Bumped by :meth:`clear_caches` (a dataset load or rescan): a build that started before it lands on nothing.
+    flatfield_generation: int = 0
     binary_mask: bool = False
     show_outline: bool = True
     #: Colour each excluded cell by the layer that removed it.
@@ -157,6 +164,8 @@ class ReviewImageState:
         self.threshold_map_cache.clear()
         self.size_class_cache.clear()
         self.flatfield_field_cache.clear()
+        self.flatfield_building.clear()
+        self.flatfield_generation += 1
         # The Stage the user chose before a plane or projection forced Raw is theirs: a dataset swap resets the Z view to
         # *As measured*, so it comes back with it rather than leaving the new dataset on a Raw nobody chose.
         if self.stage_before_look is not None:

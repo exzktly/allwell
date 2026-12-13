@@ -18680,7 +18680,7 @@ correcting rewrites every `track_id` in a field, and that is done in files of th
 | `<WELL>_record.json` | the step, last | `format_version`, `well`, `timepoints`, `provenance` (mode, model, drift correction, weights hash, Trackastra version, frame interval, nuclear token, and `z`: the Z handling the raw frames were read under, as `{handling, plane_index, range_index, step_every, phase_plane}`, always an object, `handling` null for a run with none), `parameters` (edge margin, `tile_max_cells`, `node_id_base`, drift sign, and the filename schema and separator the archives were read with), `columns` (stored or derived, unit and meaning of each) and `fields`: per field a `status` (`tracked`, `skipped` or `failed`, the last two with a `reason`), its timepoints and gaps, the drift per timepoint, the tiling grid and overlap, counts of cells, unlinked cells and two-parent conflicts, `labels_digest`, `z_planes` (the deepest raw member; null for a field that was not read) and `plane_index_by_timepoint` (`{timepoint: 0-based plane}` for the frames that are one plane of their member, null when every frame is a projection or the input is 2-D). The record's format is 2; a format-1 record has no `z`, `z_planes` or `plane_index_by_timepoint` and still reads in Review (read them with `.get`: no `z` is no handling, no `z_planes` is not recorded, never 1). The step relinks every field of a format-1 record once, because `track_well` reuses a record only of the current format: a format-1 record cannot be told from one an earlier build wrote for a stack read at page 0. The step says so, one line on standard error per well ("its tracks are linked again once, because the tracking record's format changed"). Hand edits (`<WELL>_edits.json`, `<WELL>_mask_corrections.json`) are not affected: they are applied at read time over whatever links the step wrote. A record the launcher wrote for a well it did not track carries a `not_tracked` object (`status`, `reason`) and no fields |
 | `<WELL>_exchange.zip` | the step | A GEFF graph per field and the Cell Tracking Challenge track table (`man_track.txt` rows), with no mask copy, for other tools |
 | `<WELL>_edits.json` | Review only | The user's track corrections (below). The step never reads or writes it, and `track_edited` is derived from it in Review and stored in no file |
-| `<WELL>_mask_corrections.json` | Review only | The user's mask corrections (*Mask corrections*, below): `{"format_version": 1, "ops": [...]}`, in the same envelope as the track corrections. The step never reads or writes it, and `mask_edited` and `MaskEdit_Pass` are derived from it in Review and stored in no file. Its name does not end `_edits.json` on purpose, because `tests/test_tracking_edit_path.py` holds every name of that ending to the track corrections' one write path. `pipeline.track_tables.mask_corrections_path` names it, so the Datasets tools, which stay in every build, never import Review |
+| `<WELL>_mask_corrections.json` | Review only | The user's mask corrections (*Mask corrections*, below): `{"format_version": 1, "ops": [...]}` (`2` once any operation carries a `plane_index`, see *Mask corrections*), in the same envelope as the track corrections. The step never reads or writes it, and `mask_edited` and `MaskEdit_Pass` are derived from it in Review and stored in no file. Its name does not end `_edits.json` on purpose, because `tests/test_tracking_edit_path.py` holds every name of that ending to the track corrections' one write path. `pipeline.track_tables.mask_corrections_path` names it, so the Datasets tools, which stay in every build, never import Review |
 | `pipeline_info.json`, block `tracking` | the pipeline | For the plate: format version, mode, model, drift setting, frame interval. It lets a reader tell a tracked dataset from an untracked one without listing a folder, as the `nanowell` block does. A run that does not track keeps an earlier run's block while any `*_record.json` is still in `tracks/`, and a fetched sidecar gets the local one back (`services/remote_fetch_sidecar.py`) |
 
 Files are compressed CSV as the per-cell table is, JSON through `util.json_write.write_json_atomic`, and every file is written
@@ -18781,6 +18781,28 @@ made on), `source` (`all-well` or `motile-tracker`), `batch` and `written_at`. T
 `apply_mask_edits(mask, ops, frame_checksum)` returns the edited image and a `MaskEditReport` for one field-frame and never mutates
 its input.
 
+- **A whole-volume dataset addresses an edit by plane.** A label stack of a whole-volume run (`z.handling == "volume"`) holds one
+  page per measured plane, each page tagged with the acquisition plane it is (`pipeline.zstack.read_plane_indices`). A pixel
+  operation (`add`, `redraw`, `paint`) on such a frame carries `plane_index`, the 0-based acquisition plane index, never a stored
+  page index; the page is found through the member's own plane list (`review/domain/mask_edits._Frame.page`). A pixel operation on a
+  3-D frame with no plane is refused (`REASON_NO_PLANE`), and one naming a plane the stack does not hold is refused
+  (`REASON_PLANE_NOT_HELD`). `delete` without a plane, and `merge` (which never carries one), act on every plane. A `redraw` or
+  `paint` that would leave its cell in more than one 26-connected piece in 3-D is refused (`split_check`, `split_refusal`).
+  `effective_frame` applies a plane-addressed edit either to the whole stack or, given `plane`, to that plane's slice edited as a
+  one-page volume, using only the operations whose `plane_index` is that plane or absent. The file is written `format_version: 2` only
+  when an operation carries a `plane_index` and `1` otherwise, so a dataset of 2-D images keeps a file an older build reads; a build
+  that knows only format 1 refuses a format 2 file as one a newer All-Well wrote. `mask_signature(ctx, well, plane)` returns the
+  signature paired with the plane, so a plane's cached render is never reused for another.
+- **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
+  labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
+  `footprints`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines`; `cell_plane_span`; `look_only`, true
+  for a projection). `review/features/image_browser/review_image/volume_view.py` holds the Segmentation page's volume decisions
+  (`decode_mask`, `open_on_plane`, `armed_note`, `delete_note`) so `renderer.py` and `controller.py` stay inside their budgets. A
+  volume dataset opens on its middle measured plane (`z_view.volume_default_plane`); *Plane* draws the plane's solid outlines and
+  keeps the tools, a projection draws dashed footprints and greys the tools with `z_view.EDIT_PROJECTION`, and a plane the run did
+  not measure has no outlines and reads `not measured`. Stage is free in every view. The chip ends `measured as a whole volume`.
+  `frame_load.load_mask_array(..., plane=)` reads one plane and returns no mask, with no decode error, for a plane the stack does not
+  hold; with no plane it reads page 0 as before.
 - **A polygon takes the pixels it overlaps.** A pixel belongs to a polygon when its centre is inside it by the even-odd rule
   (`rasterise_polygon`; vertices are full-frame pixel-edge coordinates, `[x, y]`). A cell left with no pixels by another cell's
   polygon is removed and reported in the report's `emptied`, never silently.

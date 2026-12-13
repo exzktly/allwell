@@ -21,8 +21,8 @@ from review.data.data_loading import extract_well_token as _extract_well_token
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.data.volume_mask import is_volume, look_only, shown_plane
 from review.domain.z_view import (
-    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, ZView, is_look_only, is_measured_plane,
-    look_only_reason, measured_read, ragged_text, volume_default_plane,
+    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane,
+    look_only_reason, measured_read, ragged_text,
 )
 # collect.py is the (Qt-free) data half of this feature and never imports the
 # renderer, so these resolve at module scope — no deferred cycle-break needed.
@@ -38,6 +38,7 @@ from review.features.image_browser.review_image.collect import (
     review_norm_fov,
     review_resolve_image_refs,
 )
+from review.features.image_browser.review_image import volume_view
 from review.features.image_browser.review_image.worker import request_decode
 
 _logger = logging.getLogger("review")
@@ -412,12 +413,8 @@ def _refresh_review_image_impl(ctx, _set_combo_values, *, channel_switch_debug: 
         mask_raw = None
         footprint_outline = None
         if fluor_raw is not None:
-            if no_mask or (volume and zf.unmeasured):
-                mask_raw = _np.zeros(_np.shape(fluor_raw)[:2], dtype=_np.int32)
-            elif volume:
-                mask_raw, footprint_outline, why = _decode_volume_mask(ctx, mask_ref, zf)
-            else:
-                mask_raw, why = _decode_frame(ctx, mask_ref, None)
+            mask_raw, footprint_outline, why = volume_view.decode_mask(
+                ctx, mask_ref, zf, fluor_raw, no_mask=no_mask, decode=_decode_frame, why_undecodable=_why_undecodable)
         if fluor_raw is None or mask_raw is None:
             if status is not None:
                 status.setText(f"Could not render review image ({why}).")
@@ -670,29 +667,6 @@ class ZFrame:
     raw_ref: object = None
 
 
-def _decode_volume_mask(ctx, mask_ref, zf: ZFrame) -> tuple:
-    """``(labels, footprint outline or None, why)`` of a whole-volume field's label stack for the shown view: the page of the
-    shown plane (:func:`review.data.volume_mask.plane_slice`), or, under a projection, the maximum of the planes' labels with
-    the outline of every cell's own footprint. ``(None, None, sentence)`` when it cannot be read."""
-    from review.data.dataset_dims import source_planes
-    from review.data.volume_mask import footprints, plane_slice
-    from review.data.zip_members import ZReadError
-
-    kept = source_planes(ctx)[0]
-    if zf.read is not None and zf.read.kind == "plane":
-        try:
-            arr = plane_slice(mask_ref, shown_plane(zf.read), kept)
-        except ZReadError as exc:
-            return None, None, str(exc)
-        if arr is None:
-            return None, None, _why_undecodable(ctx, mask_ref, None)
-        return arr, None, ""
-    found = footprints(mask_ref, kept)
-    if found is None:
-        return None, None, _why_undecodable(ctx, mask_ref, None)
-    return found[0], found[1], ""
-
-
 def _has_stacks(ctx) -> bool:
     """Whether the dataset holds stacks, asked once per dataset (``dataset_dims.dataset_offers_z_bar``, the rule the three
     single-frame viewers share)."""
@@ -730,7 +704,7 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     record, measured_index, numbers, total = frame.record, frame.measured_index, frame.numbers, frame.total
     phase = frame.phase
     if volume and view.kind == "measured":
-        view = _open_volume_on_plane(ctx, z_block, depth, numbers)        # there is no As measured: it opens on a plane (§6.14 rule 1)
+        view = volume_view.open_on_plane(ctx, z_block, depth, numbers)        # there is no As measured: it opens on a plane (§6.14 rule 1)
     read = frame_load.read_for_field(ctx, view, well, chan, tp_raw, fov_raw)
     if volume and view.kind == "plane" and read is not False:
         # A plane of a volume is read by its acquisition index, so the raw member, the corrected stack and the label stack, which
@@ -754,17 +728,6 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
                   and not is_measured_plane(view.plane_index, z_block, field_record=record, well=well,
                                             numbers=numbers))
     return ZFrame(read, depth, measured_index, record, phase, True, placeholder, unmeasured, numbers, total, raw_ref)
-
-
-def _open_volume_on_plane(ctx, z_block: dict, depth: int, numbers: tuple[int, ...] | None) -> ZView:
-    """The plane view a whole-volume dataset opens on (its middle measured plane, a page of the shown member), made the shared
-    view so the bar and the chip say it. Never restored from disk: ``ImageViewState.reset_for_new_dataset`` clears it."""
-    from review.data.dataset_dims import measured_page
-
-    page = measured_page(volume_default_plane(z_block), depth, numbers)
-    view = ZView("plane", page if page is not None else 0)
-    ctx.state.image_view.set_z_view(view)
-    return view
 
 
 def sync_z_bar(ctx, zf: ZFrame) -> None:
@@ -1571,38 +1534,6 @@ def set_review_image_source(ctx, mode: str) -> None:
 
 
 
-def _armed_note(ctx) -> str:
-    """`` Editing plane 6 of 11. A cell here is one object through its planes.`` while a cell tool is armed on a plane of a
-    whole-volume dataset, ``""`` anywhere else (§6.13)."""
-    from review.data.dataset_dims import source_planes
-    from review.domain.z_view import edit_notice
-
-    view = ctx.state.image_view.z_view
-    if not is_volume(ctx) or view.kind != "plane":
-        return ""
-    info = ctx.state.dataset.pipeline_info or {}
-    total = source_planes(ctx)[1] or (info.get("z") or {}).get("planes_total")
-    number = _plane_number_of_page(ctx, view.plane_index)
-    return " " + edit_notice(number, int(total) if total else None)
-
-
-def _plane_number_of_page(ctx, page: int) -> int:
-    """The number a person reads for page *page* of the shown field's raw member: the acquisition's own when the file is a cut."""
-    from review.data.dataset_dims import source_numbering
-    from review.data.image_repository import ImageRepository
-    from review.data.image_resolver import resolve_ref_by_fov_tp
-    from review.core.ui_helpers import norm_timepoint
-
-    shown = _shown_field(ctx)
-    if shown is None:
-        return int(page) + 1
-    _well, fov_raw, tp_raw = shown
-    raw_ref = resolve_ref_by_fov_tp(ctx.state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
-                                    norm_timepoint=lambda t: norm_timepoint(ctx, t))
-    numbers, _total = source_numbering(ctx, ImageRepository.page_count(raw_ref)) if raw_ref is not None else (None, None)
-    return int(numbers[page]) if numbers is not None and 0 <= page < len(numbers) else int(page) + 1
-
-
 def set_review_image_include_mode(ctx, enabled: bool) -> None:
     enabled = bool(enabled)
     ctx.state.review_image.include_edit_mode = enabled
@@ -1620,7 +1551,8 @@ def set_review_image_include_mode(ctx, enabled: bool) -> None:
         btn.setChecked(enabled)
     if enabled:
         ctx.notify.set_status(
-            "Delete mode ON — click a cell to exclude it, or drag a rectangle to bulk-exclude." + _armed_note(ctx)
+            "Delete mode ON — click a cell to exclude it, or drag a rectangle to bulk-exclude."
+            + volume_view.armed_note(ctx, _shown_field(ctx))
         )
     else:
         ctx.notify.set_status("Delete mode OFF.")

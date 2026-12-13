@@ -8992,6 +8992,15 @@ showing another image: the plane the channel does not have, a file that is corru
 installation cannot decode, a field whose input folder is missing (`Planes need the dataset's in/ folder.`), or a field stored as one
 page (the bar is greyed with that reason).
 
+**A dataset measured as a whole volume.** Segmentation opens on the middle plane the run measured, and the Z bar has no *As
+measured* image to return to: a plane is the measured data. **Show: Plane** draws that plane's cells with solid outlines, and
+**Delete cell**, **Crop cells** and **Edit** work on it. A maximum or mean projection draws each cell's footprint dashed and greys
+those controls with `Switch Show to Plane to edit.` A plane the run did not measure has no outlines and reads `not measured (run
+used planes 3 to 9)`. **Stage** can be Raw or Corrected in every view. The chip ends `measured as a whole volume`. Arming Edit
+says which plane you are editing (`Editing plane N of M`), and deleting a cell reports how many planes it spanned. A cell you
+redraw or paint is checked as a whole volume: an edit that would leave it in two separate pieces is refused with the cell named.
+Your corrections remember which plane each drawing was made on, and a dataset of 2-D images keeps the file format it always had.
+
 **A plane the run did not measure.** A run that measured a range or every *n*th plane, or one plane, or a best-focus plane, left
 the other planes of the file unmeasured: they are in the file and you can step to them, but no cell was ever segmented on them.
 Such a plane reads `Plane 1 of 11 · not measured` in the chip (`Raw · plane 1 of 11 · not measured` once Stage is not

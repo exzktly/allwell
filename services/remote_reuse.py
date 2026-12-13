@@ -254,8 +254,8 @@ def _all_brought_home(runner, out: str, *, log: Callable[[str], None]) -> bool:
         return True
     listing = _finished.list_remote_outputs(runner._cache, out)
     local = Path(runner._run.local_output_dir)
-    missing = None if listing is None else sorted(
-        w for w in listing.with_output if not any(local.glob(f"*_{w}.csv*")))
+    here = set(_finished.wells_with_csvs(local, runner._run.csv_prefix))     # the run's CSV, by the one definition (`well_of_csv`)
+    missing = None if listing is None else sorted(w for w in listing.with_output if w not in here)
     if missing is None or missing:
         log(f"[remote] kept an earlier attempt's output {out}: "
             + ("it could not be listed" if missing is None else

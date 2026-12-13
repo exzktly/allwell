@@ -69,7 +69,7 @@ from util.well_token import WELL_LABEL_PATTERN, canonical_well_label as _canonic
 from services import run_journal
 from util.aw_safe import swallow, swallowed
 from services.remote_csv import (
-    compress_remote_csvs, list_remote_csvs, remote_csv_globs, retire_superseded_csvs)
+    compress_remote_csvs, csvs_of_well, list_remote_csvs, remote_csv_globs, retire_superseded_csvs)
 from util.csv_gz import csv_is_whole, glob_csvs as _glob_csvs
 # The shared "retry an OSError with a backoff, then fail with an actionable
 # message" shield. A remote run does as much I/O on the user's own volumes as a
@@ -901,6 +901,7 @@ class Fetcher:
         # ``csv_files`` is ``None`` when the listing itself failed: what the remote holds is then unknown, which
         # is never the same answer as "no CSV" (``services.remote_listing``).
         csv_host, csv_files, csv_bytes = self._list_remote_glob(csv_glob_src)
+        csv_files = csvs_of_well(csv_files, well, self.run.csv_prefix)      # the glob matches any prefix; the run's CSV is one
         combined_bytes = (expected_bytes + csv_bytes
                           if expected_bytes and csv_bytes else expected_bytes)
 
@@ -1482,11 +1483,17 @@ class FetchedOutputVerifier:
     """
 
     def __init__(self, host: RemoteHost, run: _RemoteRun | None, cache,
-                 cancelled: threading.Event) -> None:
+                 cancelled: threading.Event, *, finished_only: frozenset[str] | None = None) -> None:
         self.host = host
         self._run = run
         self._cache = cache
         self._cancelled = cancelled
+        #: When given, the only wells the remote listing may credit as present on the host: the ones a caller has
+        #: already established are **finished** (``remote_finished_wells.finished_on_remote``). The listing below
+        #: answers "has an archive", which a Resume must not read as "finished" — a well left part way has one too
+        #: and would be downloaded as if it were whole (``remote_recover``). ``None`` is a run's own verification,
+        #: where every well with output is one this run produced or skipped.
+        self._finished_only = finished_only
 
     def verify(self, ok: bool, *, log: Callable[[str], None], suspended: bool = False) -> FetchVerification:
         """Pull top-level artefacts, then check every well arrived.
@@ -1807,7 +1814,7 @@ class FetchedOutputVerifier:
         pulled_all = True
         if not csv_ok or stale_csv or shortfall:
             files = list_remote_csvs(self.host, run.remote_output_dir, well, log,
-                                     compress=well not in run.fetched_wells)
+                                     compress=well not in run.fetched_wells, csv_prefix=run.csv_prefix)
             if files is None:
                 log(f"[remote] end-of-run retry: {well}'s CSV(s) could not be listed; the remote copy is kept.\n")
                 return False
@@ -2022,4 +2029,7 @@ class FetchedOutputVerifier:
         re-attaching to it is safe. One implementation, so "what counts as a
         completed well" cannot come to mean two things a few lines apart.
         """
-        return list_completed_wells(self._cache._ssh_script, remote_dir)
+        listed = list_completed_wells(self._cache._ssh_script, remote_dir)
+        if listed is None or self._finished_only is None:
+            return listed
+        return listed & self._finished_only

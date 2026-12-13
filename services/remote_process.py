@@ -35,6 +35,7 @@ from services.remote_config import (
 )
 from util.channel_roles import LABELFREE_METHODS, quantified_channel_tokens
 from util.aw_safe import swallow, swallowed
+from services.remote_finished_wells import csv_prefix_from_argv
 from services.remote_registration import named_registration, send_registration
 from services.remote_run_state import (
     OutputFilter,
@@ -507,7 +508,7 @@ class _BatchedRemoteProcess:
             output_filter=output_filter,
             incremental=zipped.incremental,
             force=_force, force_wells=_forced_wells, nanowell="--nanowell_format" in pipeline_argv,
-            tracked="--track" in pipeline_argv,
+            tracked="--track" in pipeline_argv, csv_prefix=csv_prefix_from_argv(pipeline_argv),
             pre_run_artifacts=_snapshot_local_artifacts(local_output_dir),
             reattached=remote_output != own.out,
         )

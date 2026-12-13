@@ -80,8 +80,21 @@ def remote_csv_globs(remote_output_dir: str, well: str) -> str:
     return f"{remote_output_dir}/*_{well}.csv {remote_output_dir}/*_{well}.csv.gz"
 
 
+def csvs_of_well(files: list[str] | None, well: str, csv_prefix: str) -> list[str] | None:
+    """*files* (a listing of ``remote_csv_globs``, which matches any prefix) kept to the ones that are the run's CSV
+    for *well* — ``<csv_prefix>_<well>.csv[.gz]`` (``remote_finished_wells.well_of_csv``). ``None`` stays ``None``:
+    a listing that failed is unknown, not empty."""
+    from services.remote_finished_wells import well_of_csv
+    from util.well_token import canonical_well_label
+
+    if files is None:
+        return None
+    want = canonical_well_label(well) or well
+    return [f for f in files if well_of_csv(f.rsplit("/", 1)[-1], csv_prefix) == want]
+
+
 def list_remote_csvs(host, remote_output_dir: str, well: str,
-                     log: Callable[[str], None], *, compress: bool) -> list[str] | None:
+                     log: Callable[[str], None], *, compress: bool, csv_prefix: str = "measurements") -> list[str] | None:
     """The end-of-run retry's listing of a well's remote CSVs, compressing the
     plain ones first when *compress* (the well was never transferred). ``None``
     when the listing itself failed — an ssh that exited non-zero or timed out —
@@ -93,4 +106,4 @@ def list_remote_csvs(host, remote_output_dir: str, well: str,
     _alias, files, _bytes = list_remote_glob(
         host, f"{host.ssh_alias}:{remote_csv_globs(remote_output_dir, well)}", timeout=30,
         on_failure=lambda why: log(f"[remote] retry: listing {well} failed: {why}\n"))
-    return files
+    return csvs_of_well(files, well, csv_prefix)

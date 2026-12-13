@@ -491,13 +491,12 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
     if handling is not None and planes_total:
         with swallow("listing the planes the Z handling considers"):     # a plane past the stack: the groups refused it
             indices = [int(i) for i in spec.planes(int(planes_total))]
-    rng = opts.get("z_range_index")
     return {
         "handling": handling,
         "planes_total": None if planes_total is None else int(planes_total),
         "plane_indices": indices,
         "plane_index": opts.get("z_plane_index"),
-        "range_index": [int(p) for p in str(rng).split(":")] if rng else None,
+        "range_index": list(spec.range_index) if spec.range_index else None,
         "step_every": int(opts.get("z_step_every") or 1),
         "z_step_um": None if z_step_um is None else float(z_step_um),
         "volume_method": opts.get("z_volume_method"),

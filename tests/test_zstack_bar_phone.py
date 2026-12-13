@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import types
 
-from PySide6.QtCore import QRect
-from PySide6.QtWidgets import QVBoxLayout, QWidget
+import pytest
+from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from review.core.app_state import AppState
 from review.core.z_bar_view import ZBar
 from tests._touch_sizes import touch_sizes
+from tests._zstack_phone_pages import PHONE, _step, phone_page  # noqa: F401  (phone_page is a fixture)
 from widgets import form_registry
-
-PHONE = QRect(0, 0, 432, 936)
 
 
 def _built(qtbot, qapp):
@@ -71,3 +70,92 @@ def test_back_at_the_desk_the_slider_shares_the_chevrons_row_and_show_returns(qt
     assert sc.slider.geometry().top() < sc.back_button.geometry().bottom(), "one row again"
     assert sc.slider.geometry().left() > sc.forward_button.geometry().right()
     assert sc.slider.maximumWidth() < PHONE.width() * 2 and sc.slider.width() <= sc.slider.maximumWidth()
+
+
+# ── R14: what appears only once a plane is pressed (the pages are built in tests/_zstack_phone_pages.py) ──────────────
+
+def _page_content(window) -> tuple[int, str]:
+    """The width the page's own content asks for, and the widget that asks for most: the widest least width of any visible
+    widget that is not a control band or holds one. The band is the Controls sheet's on a phone, and the minimal shell that
+    builds these pages does not move it (the whole page's fit is the every-page tour's), so counting it would measure the shell."""
+    from widgets.control_band import ControlBand
+
+    def _in_band(w) -> bool:
+        node = w
+        while node is not None:
+            if isinstance(node, ControlBand):
+                return True
+            node = node.parentWidget()
+        return False
+
+    widest = (0, "")
+    for w in window.findChildren(QWidget):
+        if not w.isVisibleTo(window) or _in_band(w) or w.findChildren(ControlBand):
+            continue
+        need = w.minimumSizeHint().width()
+        if need > widest[0]:
+            widest = (need, f"{type(w).__name__} {w.objectName() or w.text() if hasattr(w, 'text') else ''}".strip())
+    return widest
+
+
+def test_after_a_plane_is_pressed_the_page_asks_for_no_more_width_than_the_phone_has(phone_page, qapp, request):
+    from PySide6.QtWidgets import QAbstractScrollArea
+
+    _step(phone_page, qapp)
+    window, bar = phone_page.window, phone_page.bar
+    sideways = [(type(w).__name__, w.horizontalScrollBar().maximum())
+                for w in window.findChildren(QAbstractScrollArea)
+                if w.isVisibleTo(window) and w.horizontalScrollBar().maximum() > 0]
+    assert not sideways, f"{phone_page.name}: scrolls sideways after '.': {sideways}"
+    assert bar.minimumSizeHint().width() <= PHONE.width(), (
+        f"{phone_page.name}: the bar asks for {bar.minimumSizeHint().width()} px of the phone's {PHONE.width()}")
+    if phone_page.name == "smFISH":
+        # Row R19, and the every-page tour's ``KNOWN`` entry for it: the status line is one non-wrapping label wider than the phone.
+        request.applymarker(pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+            "row R19: smFISH's status line does not wrap, so the page's content asks for more width than a 432 px phone has; "
+            "strict, so the test goes red the day the page wraps it and this mark is deleted")))
+    need, widest = _page_content(window)
+    assert need <= PHONE.width(), f"{phone_page.name}: the page's content asks for {need} px of the phone's {PHONE.width()} ({widest})"
+
+
+def test_after_a_plane_is_pressed_the_chip_reads_its_first_sentence_whole(phone_page, qapp, request):
+    if phone_page.name == "smFISH":
+        # Measured by the every-page tour too (``KNOWN`` there, row R19): the status line is one non-wrapping label wider than the phone.
+        request.applymarker(pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
+            "row R19: smFISH's status line does not wrap: 'Loaded A01, field F001, 0 h. Plane 2 of 5 · measured on max projection' is one "
+            "line wider than a 432 px phone; strict, so the test goes red the day the page wraps it and this mark is deleted")))
+    from review.features.image_browser.playground import zbar_view
+    from review.features.image_browser.playground.zbar_view import PlaygroundZ
+    _step(phone_page, qapp)
+    chip = phone_page.chip
+    if phone_page.name == "smFISH":
+        # smFISH says it in its status line under the image; a label wide enough for the sentence and wrapping to the page.
+        _status_line_reads_its_first_sentence(phone_page)
+        return
+    if phone_page.name == "Playground":
+        # The page's refresh ends in ``zbar_view.sync_z`` (``controller.py``), which the stubbed render here does not run:
+        # run it, over the frame the '.' just chose, so the chip is the one the page's own path writes.
+        ctx = phone_page.ctx
+        ctx.state.playground.z_frame = PlaygroundZ(stacks=True, depth=11, view=ctx.state.image_view.z_view, read=None)
+        zbar_view.sync_z(ctx)
+        chip = phone_page.chip
+    assert chip.isVisible(), f"{phone_page.name}: no chip after '.'"
+    text = chip.text()
+    assert text in ("Plane 2 of 11 · measured on max projection", "Raw · plane 2 of 11 · measured on max projection"), text
+    labels = [lb for lb in chip.findChildren(QLabel) if lb.text()]
+    assert len(labels) == 1
+    label = labels[0]
+    first = text.split(" · ")[0] if not text.startswith("Raw") else " · ".join(text.split(" · ")[:2])
+    viewport = chip.parentWidget()
+    room = viewport.width() - label.mapTo(viewport, label.rect().topLeft()).x()
+    assert label.fontMetrics().horizontalAdvance(first) <= room, (
+        f"{phone_page.name}: {first!r} needs {label.fontMetrics().horizontalAdvance(first)} px of the {room} the chip has "
+        f"on a {viewport.width()} px canvas")
+
+
+def _status_line_reads_its_first_sentence(page) -> None:
+    label = page.ctx.widgets.get("_smfish_status_label")
+    text = label.text()
+    assert text.endswith("Plane 2 of 5 · measured on max projection"), text
+    need = label.fontMetrics().horizontalAdvance(text)
+    assert label.wordWrap() or need <= PHONE.width(), f"smFISH: the status line is one line of {need} px on a {PHONE.width()} px phone: {text!r}"

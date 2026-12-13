@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from pipeline import completeness
 from pipeline.zstack_record import (
-    HANDLING_WORDS, Z_SETTING_STAMP_KEY, setting_differs, setting_words, z_setting)
+    HANDLING_WORDS, Z_SETTING_STAMP_KEY, parse_range, setting_differs, setting_words, z_setting)
 from review.core.lazy import lazy
 from core.safe import swallow
 from review.domain.dataset_name import dataset_display_name
@@ -729,8 +729,10 @@ def _measured_on_row(info: dict, execution: dict) -> dict | None:
     narrowed = ""
     span = block.get("range_index")
     if span is None and execution.get("z_range_index"):
-        text = str(execution["z_range_index"]).split(":")
-        span = text if len(text) == 2 else None
+        try:
+            span = parse_range(execution["z_range_index"])
+        except ValueError:      # not "A:B": the row names no range rather than guess one
+            span = None
     numbers = _plane_numbers(span) if span is not None else None
     total = block.get("planes_total")
     if numbers and len(numbers) == 2 and not (numbers[0] == 1 and numbers[1] == total):

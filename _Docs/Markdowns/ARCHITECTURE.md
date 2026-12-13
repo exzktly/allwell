@@ -27422,6 +27422,7 @@ Cross-tab widget sync:
    redraw-triggering action shares one consistent visibility-aware
    policy. The dirty set lives on ``PlotState.fc_dirty_scopes``
    (``app._app_state.plot.fc_dirty_scopes``).
+```
 
 **A control is a reference, not a name.** `PlotState.fc_control` holds a
 `domain/control_ref.ControlRef` — a frozen `(kind, name)` where `kind` is

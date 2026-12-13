@@ -1859,6 +1859,7 @@ allwell/
 │   │                              Planes, Use every nth plane, the planes readout and the phase note; its run
 │   │                              options, run problems and restore. Not a profile feature, so no hook
 │   ├── z_stack_controls.py     ← the card's rows as control specs on the typed state
+│   ├── z_volume_preflight.py   ← Qt-free whole-volume cost lines (memory held, wells in parallel, output size)
 │   ├── qc_section.py           ← the Image correction section (the pixel
 │   │                              corrections) and Measurements & filters
 │   │                              (shape metrics, debris gate, per-cell focus)
@@ -10024,14 +10025,27 @@ writes the depth of the plate's stacks (`z_stacks`: `1` for none, `None` until a
 projected at conversion (`z_projected`) into the form's state, narrows the *Planes* boxes to that depth and puts a restored
 plane beyond the stack on its last plane, saying so. The card is shown while the depth is above 1, or while it holds a
 restored setting an input with no stacks would drop (`z_setting_dropped`, greyed with the reason); until the first scan
-answers it stays as it was. The rows offer the four 2-D handlings (`max`, `mean`, `best_focus`, `plane`) under one caption;
+answers it stays as it was. The rows offer the four 2-D handlings (`max`, `mean`, `best_focus`, `plane`) under *One image per stack* and `volume` (*Whole volume (3-D)*)
+under *Every plane*;
 *Plane* is visible only for *One plane*, *Planes* and *Use every nth plane* for the others, and all are greyed with a reason on an input with no
-stacks. Plane numbers are 1-based on screen and 0-based in the options, converted only by `pipeline.zstack.plane_number` /
+stacks. Under `volume` three rows join: *Z step (µm)* (`z_step_um`, its placeholder the record's step from `ZProbe.z_step_um`),
+*Volume segmentation* (`z_volume_method`, only for `pipeline.zstack_volume.BUILT_3D` engines) and *smFISH filter*
+(`smfish_filter_z`, only with an smFISH channel). Their two choice rows bind the form state's `*_shown` properties
+(`AnalyzeFormState.z_volume_method_shown`, `smfish_filter_z_shown`), which read `linked` / `per_plane` while no Z step is typed or
+recorded (`z_step_known`), so the row, the argv and the run agree and the run's own fallback record is not the only place the
+substitution shows; the 3-D option is greyed with its reason. `_z_option_values` adds `z_volume_method`, `smfish_filter_z` and
+`z_step_um` (only a step the user typed) under `volume` and nothing under any other handling. The cost lines come from
+`analyze/z_volume_preflight.volume_cost_report`, which cuts the worker count with `pipeline.zstack_volume.fit_workers` (the run's
+own `volume_worker_cap` call) over the group size `ZProbe.member_bytes` carries (the header read of `group_bytes`, made by the input
+scan) and sizes the output with `pipeline.capacity.estimate_well_output_bytes`. `_z_validation_error` adds, under `volume`, a Z step
+that is not a positive number, Cellpose with no step (and, with one, `Z_VOLUME_NOT_BUILT`), and the interim refusals
+`Z_VOLUME_WITH_TRACKING` / `Z_VOLUME_WITH_NANOWELL` (`pipeline.cli_args`, shared with the command line and deleted by the rows that
+build those paths). The three flags are in `services/remote_process`'s single-flag list. Plane numbers are 1-based on screen and 0-based in the options, converted only by `pipeline.zstack.plane_number` /
 `plane_index`. `_z_option_values` always carries the four keys `z_handling`, `z_plane_index`, `z_range_index` (`"A:B"`, only when it
 narrows the stack) and `z_step_every` (above 1), all `None` on an input with no stacks and while no scan has answered and the
 card is as a fresh form has it, so those runs' argv and settings digest are unchanged; a setting restored before the scan
 answers (a queued job being edited) is kept. `_z_validation_error` is one of the form's section checks (`analyze/run_problems.py`):
-a plane outside the stack, a reversed range and a stride that is not a whole number (a Z handling beside tracking or nanowell
+a plane outside the stack, a reversed range and a stride that is not a whole number (a projection or one plane beside tracking or nanowell
 mode is not a problem: both read it). `_apply_z_settings` restores from a sidecar's `execution_options`, a preset or a job's opts: a missing key leaves the card
 alone, a present empty one puts it back to a fresh form's. `services/pipeline_service._emit_z_flags` turns the options into
 `--z_handling`, `--z_plane_index`, `--z_range_index` and `--z_step_every`, and nothing without a `z_handling`. Home's *Run parameters*

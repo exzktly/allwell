@@ -215,6 +215,9 @@ class ZProbe:
     #: Archives in which a TIFF channel of the sample could not be read although another gave a reading (or none was
     #: needed): the depth is then a lower bound, and a flat reading may hide a stack.
     partly_unread: int = 0
+    #: The bytes of one whole member (every page, in its own pixel type) of the deepest sampled archive, read from its header:
+    #: what the form's whole-volume cost line sizes a field group from. ``None`` when no member could be read.
+    member_bytes: int | None = None
 
     @property
     def has_stacks(self) -> bool:
@@ -289,6 +292,7 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
         return _NO_PROBE
     depths: list[int] = []
     unreadable = partly = 0
+    deepest: tuple[int, Path] | None = None
     if imported != "max_projection":
         for archive in archives[:max(0, sample_wells)]:
             depth, partly_unread = _archive_depth(archive)
@@ -297,9 +301,17 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
                 unreadable += 1
             elif depth is not None:
                 depths.append(depth)
+                if deepest is None or depth > deepest[0]:
+                    deepest = (depth, archive)
     planes = max(depths) if depths else record_planes
+    member_bytes = None
+    if deepest is not None and deepest[0] > 1:
+        from pipeline.zstack import ZSpec
+        from pipeline.zstack_volume import group_bytes
+
+        member_bytes = group_bytes(deepest[1], 1, ZSpec())      # the run's own header read, every page, one channel
     return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset,
-                  record_planes, partly)
+                  record_planes, partly, member_bytes)
 
 
 def _wells(count: int) -> str:

@@ -1132,7 +1132,7 @@ def test_the_analyze_card_offers_the_runs_own_words():
                             ("plane", "One plane"))
     offered = [(o.value, o.label) for o in zc.MEASURE_ON.options if o.value is not None and not o.separator
                and not getattr(o, "heading", False)]
-    assert offered == list(zc.HANDLINGS)
+    assert offered == [*zc.HANDLINGS, ("volume", "Whole volume (3-D)")]
 
 
 @pytest.fixture

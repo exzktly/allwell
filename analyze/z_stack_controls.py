@@ -24,7 +24,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from analyze.form_controls import row_choice, row_text
-from pipeline.zstack import REDUCTIONS
+from pipeline.zstack import EVERY_PLANE, REDUCTIONS
 from pipeline.zstack_record import HANDLING_WORDS
 from ui import theme
 from ui.controls import spec as k
@@ -33,8 +33,12 @@ from ui.controls.spec import ControlSpec, Option, heading
 #: The values of ``--z_handling`` this card offers, as ``(value, label)``; the first is the default. They are the
 #: reductions (:data:`pipeline.zstack.REDUCTIONS`) and each label is the run's own word for it
 #: (:data:`pipeline.zstack_record.HANDLING_WORDS`), so the card and every sentence about a run name a handling alike.
-#: *Whole volume* and *Each plane separately* are not offered yet.
+#: *Each plane separately* is not offered yet.
 HANDLINGS = tuple((handling, HANDLING_WORDS[handling]) for handling in REDUCTIONS)
+#: The value offered under *Every plane*: the stack is measured whole, as one 3-D object per cell.
+VOLUME_HANDLINGS = tuple((handling, HANDLING_WORDS[handling]) for handling in EVERY_PLANE)
+#: Every value of ``--z_handling`` the card offers, by value.
+OFFERED = dict(HANDLINGS + VOLUME_HANDLINGS)
 DEFAULT_HANDLING = "max"
 
 #: The most planes either bound of the *Planes* range takes; the section narrows it to the stack's depth.
@@ -46,6 +50,13 @@ PROJECTED = "This dataset was projected when it was converted."
 BEST_FOCUS_TIP = ("For each field and timepoint, the sharpest plane of the segmentation channel. Fields and frames "
                   "may sit at different depths.")
 STEP_TIP = "Measure every 2nd, 3rd… plane of the range. Applies to every choice of Measure on."
+VOLUME_TIP = ("Segments and measures each cell as one 3-D object. Cellpose works in 3-D. Other methods segment each "
+              "plane and join the pieces that overlap.")
+Z_STEP_TIP = ("The distance between adjacent planes of the stored images, in micrometres. Blank uses the one the "
+              "acquisition record holds.")
+#: Why a 3-D option is greyed, and the value the row shows instead (``linked`` and ``per_plane``).
+NEEDS_Z_STEP = "Needs the Z step. Enter it in Z step (µm)."
+Z_STEP_BAD = "Z step must be a number of micrometres greater than zero, or blank."
 
 _Z = k.card("Z stack")
 
@@ -68,6 +79,26 @@ def _one_plane(store) -> bool:
 
 def _not_one_plane(store) -> bool:
     return not _one_plane(store)
+
+
+def _whole_volume(store) -> bool:
+    return store.read("analyze.z_handling") == "volume"
+
+
+def _volume_method_applies(store) -> bool:
+    """Whether the engine in use takes a choice of volume method: the classical segmenter and the seeded watershed (Cellpose
+    is always 3-D and StarDist always plane-linked)."""
+    from pipeline.zstack_volume import BUILT_3D
+
+    return store.read("analyze.seg_method") in BUILT_3D
+
+
+def _whole_volume_and_method(store) -> bool:
+    return _whole_volume(store) and _volume_method_applies(store)
+
+
+def _whole_volume_and_smfish(store) -> bool:
+    return _whole_volume(store) and bool(store.read("analyze.has_smfish"))
 
 
 def z_setting_non_default(store) -> bool:
@@ -124,7 +155,9 @@ def _planes_tip(store) -> str:
 MEASURE_ON = row_choice(
     "analyze_z_handling", "Measure on", "analyze.z_handling", _Z,
     (heading("One image per stack"),
-     *(Option(handling, label, tip=BEST_FOCUS_TIP if handling == "best_focus" else "") for handling, label in HANDLINGS)),
+     *(Option(handling, label, tip=BEST_FOCUS_TIP if handling == "best_focus" else "") for handling, label in HANDLINGS),
+     heading("Every plane"),
+     *(Option(handling, label, tip=VOLUME_TIP) for handling, label in VOLUME_HANDLINGS)),
     tooltip="How each stack becomes the one image a field is measured on.", disabled=_no_stacks)
 #: The field is a ceiling, not a fixed width: it takes the room its placeholder needs and yields on a phone.
 PLANE = replace(row_text(
@@ -139,4 +172,31 @@ STEP = replace(row_text(
     "analyze_z_step_every", "Use every nth plane", "analyze.z_step_every", _Z, placeholder="all", tooltip=STEP_TIP,
     visible=_not_one_plane, disabled=_no_stacks), max_width=theme.Metrics.form_column_w)
 
-SPECS: tuple[ControlSpec, ...] = (MEASURE_ON, PLANE, PLANES, STEP)
+
+
+def _step_choice(three_d: str, other: str, three_d_label: str, other_label: str):
+    """The options of a 3-D-or-not row: the 3-D one is greyed, with its reason, while no Z step is to hand."""
+    def options(store) -> list[Option]:
+        known = bool(store.read("analyze.z_step_known"))
+        return [Option(three_d, three_d_label, enabled=known, tip="" if known else NEEDS_Z_STEP),
+                Option(other, other_label)]
+    return options
+
+
+#: Whole volume only. The step is typed in micrometres; its placeholder (set by the card) shows the recorded one.
+Z_STEP = replace(row_text(
+    "analyze_z_step_um", "Z step (µm)", "analyze.z_step_um", _Z, placeholder="from the acquisition record",
+    visible=_whole_volume, disabled=_no_stacks, tooltip=Z_STEP_TIP), max_width=theme.Metrics.form_column_w)
+#: The row binds the value as shown (``z_volume_method_shown``): ``linked`` while no step is to hand.
+VOLUME_METHOD = row_choice(
+    "analyze_z_volume_method", "Volume segmentation", "analyze.z_volume_method_shown", _Z,
+    _step_choice("3d", "linked", "3-D watershed", "Each plane, linked"),
+    tooltip="How the cells are segmented in a whole volume: as one 3-D watershed, or plane by plane with the pieces that "
+            "overlap joined into one cell.", visible=_whole_volume_and_method, disabled=_no_stacks)
+SMFISH_FILTER = row_choice(
+    "analyze_smfish_filter_z", "smFISH filter", "analyze.smfish_filter_z_shown", _Z,
+    _step_choice("3d", "per_plane", "3-D", "Each plane"),
+    tooltip="How the spot filter runs in a whole volume: over the volume with the Z step, or on each plane alone.",
+    visible=_whole_volume_and_smfish, disabled=_no_stacks)
+
+SPECS: tuple[ControlSpec, ...] = (MEASURE_ON, PLANE, PLANES, STEP, Z_STEP, VOLUME_METHOD, SMFISH_FILTER)

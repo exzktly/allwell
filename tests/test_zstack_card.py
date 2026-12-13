@@ -112,7 +112,8 @@ def test_the_card_shows_on_a_stack_input_at_max(tab, qtbot, tmp_path):
     assert not _card(tab).isHidden()
     assert tab._z_handling_combo.currentData() == "max"
     assert [tab._z_handling_combo.itemText(i) for i in range(tab._z_handling_combo.count())] == [
-        "One image per stack", "Max projection", "Mean projection", "Best-focus plane", "One plane"]
+        "One image per stack", "Max projection", "Mean projection", "Best-focus plane", "One plane",
+        "Every plane", "Whole volume (3-D)"]
     assert (tab._z_range_control.low.value(), tab._z_range_control.high.value()) == (1, DEPTH)
     assert tab._z_range_control.high.maximum() == DEPTH
     assert tab._z_plane_edit.placeholderText() == "1 to 11"
@@ -437,7 +438,7 @@ def test_a_plane_index_that_is_not_an_integer_is_said(tab, qtbot, tmp_path):
     assert tab._z_restore_lbl.text() == "The recorded plane ('x') is not a plane index, so no plane is set."
 
 
-@pytest.mark.parametrize("handling, what", [("volume", "whole volume (3-D)"), ("planes", "each plane separately")])
+@pytest.mark.parametrize("handling, what", [("planes", "each plane separately")])
 def test_a_handling_the_card_does_not_offer_is_said(tab, qtbot, tmp_path, handling, what):
     _land(tab, qtbot, tmp_path)
     _choose(tab, "mean")

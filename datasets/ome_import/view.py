@@ -1057,7 +1057,10 @@ class OmeImportPage(ZRowsMixin, ChannelRolesMixin, LogPanelMixin, QWidget):
                     "metadata or the instrument's own, so the well grid cannot be "
                     "read from it — enter the grid and FOVs per well below. "
                     f"Metadata it does carry: {held}. Open Show raw log for a "
-                    "sample of its keys.")
+                    "sample of its keys."
+                    + (" If this is one position imaged over time, set Frame "
+                       "order to Timepoints within position and FOVs per well to 1."
+                       if layout.single_image and layout.n_frames > 1 else ""))
                 self._log_metadata_sample(layout)
                 self._suggest_btn.setVisible(False)
                 self._suggest_row.setVisible(True)

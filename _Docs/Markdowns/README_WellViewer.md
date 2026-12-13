@@ -10606,20 +10606,21 @@ is handed over as a clicked path instead, since the grid fields cannot express
 one.
 
 **A file of one place over time is read as time.** A single-image file with a T axis
-and no stage positions could be a plate scan packed into frames or one position
-imaged repeatedly, and the form's defaults read every frame as a field. When the
-file says which it is, the page no longer leaves you to find out after Convert:
-if all of its stage coordinates name one place, or it has none and its OME
-declares a time lapse (the public `tubhiswt-4D` set is one image of 2 channels, 43
-timepoints and 10 planes, and does), the line under the settings reads *"Read from
-the file: one well with one field and 43 timepoint(s) in time order. The file is
-one image with a T axis and no stage positions, so its T axis is read as time
-rather than as fields"*. On a form you have not answered it is already applied: a
-1×1 grid, **FOVs per well** 1 and **Frame order** *Timepoints within position*,
-giving one well, one field and every timepoint. **Apply again** restores it after
-you have changed those. A file with a T axis that does not say (no coordinates and
-no time-lapse declaration) is still left to you, and a file with several stage
-positions is read as a plate scan as before.
+could be a plate scan packed into frames or one position imaged repeatedly, and the
+form's defaults read every frame as a field. When the file says which it is, the page
+tells you before Convert. It does when every frame carries a stage coordinate and they
+all name one place, or when the file records no coordinates and its OME declares a time
+lapse (the public `tubhiswt-4D` set is one image of 2 channels, 43 timepoints and 10
+planes, and does). The line under the settings then reads *"Read from the file: one
+well with one field and 43 timepoint(s) in time order. The file is one image with a T
+axis and it records no stage coordinates and declares a time lapse, so its T axis is
+read as time rather than as fields."* (for the coordinate case: *"…and all of its 43
+stage coordinates name one place…"*). On a form you have not answered it is already
+applied: a 1×1 grid, **FOVs per well** 1 and **Frame order** *Timepoints within
+position*. **Apply again** restores it after you change those. A file with a T axis
+that says neither stays your call: its note adds that if this is one position imaged
+over time you should set Frame order to *Timepoints within position* and FOVs per well
+to 1. A file with several stage positions is read as a plate scan as before.
 
 The **starting well** usually comes from the file too. Many plate scanners
 report positions in the *plate's* own frame — A01 at the origin — so every well

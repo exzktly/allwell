@@ -348,6 +348,7 @@ def test_a_reversed_range_and_a_bad_stride_are_problems(tab, qtbot, tmp_path):
 
 def test_z_with_tracking_is_not_a_run_problem(tab, qtbot, tmp_path):
     """The tracking step reads a stack as the run reduced it, so Track cells beside a Z handling is a valid run."""
+    pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")
     _land(tab, qtbot, tmp_path)
     add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))

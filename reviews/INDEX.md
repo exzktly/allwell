@@ -186,8 +186,10 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ad68ff23e9bca5773` | Review E0 (LZW TIFF decode) |
 | `agent-ad6ebcf40054bbbef` | Implement R11 |
 | `agent-ad71dfe83f7fa702b` | Implement I13a (Validate Z) |
+| `agent-ad88708cbd8581b93` | Implement G1 (registration geometry) |
 | `agent-ad8cbe85ac623ad5b` | Implement R15b |
 | `agent-ad9062f7895c7e5d5` | Implement H7 (one decode door) |
+| `agent-ad98dbbf9867a5c64` | Implement V1b (plane linking) |
 | `agent-ad999a1041b93e7c9` | Implement R7 (cell crops read planes) |
 | `agent-adb6cb52ad569d9ce` | Review R11 (Nanowells reads Z) |
 | `agent-adcd2cfe58f071474` | Fix H9d round 2 |

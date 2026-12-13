@@ -151,3 +151,4 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [04:35] restart re-armed trig_0121PdWzZ36pd6H6QrmTQfGi @10:05Z
 RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wait. If input is needed and work can't proceed, record it in the tracker as 'needs the user' (§8a question row / row note), proceed on other work (or the recommended default where a default is safe and reversible, marked as provisional), and ask only after 09:00 America/Los_Angeles.
 [04:59] E3 [full] passed 1393s at 2cb83ae7d (recorded). Waiting H13 re-review.
+[05:32] Stage-2 roots started (merge only after stage-1 PR opens): V1b Sonnet ad98dbbf9867a5c64 (zstack/v1b), G1 Sonnet ad88708cbd8581b93 (zstack/g1). Opus: H13 re-review. WIP loop b0v4imzlf.

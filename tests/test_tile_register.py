@@ -680,3 +680,17 @@ def test_a_missing_tile_is_still_none():
     made = _AperiodicTiles({n: i for n, i in flat.items() if n != "F0"}, PX, tiles)
     assert made.get("F0", np.eye(2) * PITCH) is None
     assert made.get("F1", np.eye(2) * PITCH)[0].ndim == 2          # and a 2-D tile is still made
+
+
+def test_register_tiles_refuses_a_stack_from_its_own_entry_check_when_nothing_later_would_read_it():
+    """A stacked image for a tile no pair of the plan touches is read by no later step; only the entry check sees it."""
+    rendered, flat, _, tiles = _stack_scene()
+    images = {**flat, "X9": np.stack([flat["F0"]] * 3)}
+    with pytest.raises(ValueError, match=r"Tile X9 is a 3-D array of shape \(3, "):
+        register_tiles(tiles, images=images, pixel_size_um=PX, pitch_um=PITCH)
+
+
+def test_overlap_constraints_names_the_tile_by_its_own_id_not_by_i_and_j():
+    rendered, _, stacked, tiles = _stack_scene()
+    with pytest.raises(ValueError, match=r"Tile F0 is a 3-D array"):     # correlate_overlap alone would say "Tile i"
+        overlap_constraints(tiles, stacked, PX, PITCH)

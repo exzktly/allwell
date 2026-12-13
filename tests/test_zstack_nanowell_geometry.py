@@ -258,7 +258,11 @@ def test_a_short_stack_fails_the_well_naming_the_member(tmp_path, monkeypatch, s
     assert not (plate / "out" / "nanowells" / f"{WELL}.csv").exists()
 
 
-def test_locating_receives_two_d_geometry_images(tmp_path, monkeypatch, stacks):
+@pytest.mark.parametrize("flags", [("--z_handling", "max"), ("--z_handling", "plane", "--z_plane_index", "4")],
+                         ids=["max", "plane4"])
+def test_locating_receives_two_d_geometry_images(tmp_path, monkeypatch, stacks, flags):
+    """Under One plane the measured phase image is plane 4, not the focus plane, so only that case can tell the image
+    locating is handed from the one measuring reads."""
     phase, fluor, record = stacks
     seen: list = []
     real = nr.locate_timepoint
@@ -268,10 +272,16 @@ def test_locating_receives_two_d_geometry_images(tmp_path, monkeypatch, stacks):
         return real(timepoint, record, well, images, *args, **kwargs)
 
     monkeypatch.setattr(nr, "locate_timepoint", spy)
-    _run(monkeypatch, _plate(tmp_path, record, phase, fluor), "out", "--z_handling", "max")
+    _run(monkeypatch, _plate(tmp_path, record, phase, fluor), "out", *flags)
     assert seen, "the run never located a timepoint"
     for images in seen:
         assert sorted(images) == sorted(FOCUS)
         for tile, image in images.items():
             assert image.ndim == 2, f"{tile} reached locating as a {image.ndim}-D array of shape {image.shape}"
             assert np.array_equal(image, phase[tile][FOCUS[tile]]), f"{tile} is not its focus plane {FOCUS[tile]}"
+
+
+def test_locate_timepoint_names_a_stacked_tile_before_it_reads_the_record(stacks):
+    phase, _, _ = stacks
+    with pytest.raises(ValueError, match=r"Tile F0 is a 3-D array of shape \(5, "):
+        nr.locate_timepoint("T0", {}, "A01", dict(phase), nr.NanowellSettings("100um"))

@@ -163,3 +163,8 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [06:41] V1b REJECT (volume run reads degraded; --incremental refused; tie test) -> v1b_fix2.md QUEUED for ad98dbbf9867a5c64 (Sonnet 4/4). Queue order: V1b fix, N6 fix, E5. Opus: N2 review.
 [06:43] V1d built zstack/v1d 74f20b53d -> Opus review a0013bde17e9c5ffe. V1b fix sent to ad98dbbf9867a5c64. Sonnet: E6, V1c, G1 fix, V1b fix (4). Queue: N6 fix, E5. Opus: N2, V1d.
 [06:48] E6 built cb3dc3dce -> Opus review ac99a070ccc0ebdd7. Fixed fetch guard 3196de6cf. E5 Sonnet a98bd9aa9481f38b9 (zstack/e5). Sonnet: V1c, G1 r2, V1b r2, E5. Opus: N2, V1d, E6. Queue: N6 r2 (n6_fix2.md -> a4d07e45c8b55e7aa) when Sonnet slot frees.
+[06:53] N2 review ACCEPT-small -> n2_fix2.md QUEUED (fresh Sonnet). Merge order: N2 fix first, then N6 r2 rebased onto it (conflict in nanowell_tiles.py). Opus: V1d, E6.
+[06:58] E6 REJECT -> e6_fix2.md QUEUED for a87737f6181975022 (CTC majority rule primary; merges; §8b held). Sonnet queue: N2 fix (fresh), N6 r2 (after N2), E6 fix. Opus: V1d.
+[06:59] V1d REJECT -> v1d_fix2.md QUEUED for ac8a6c2c13bfe290a. Opus: none running. Sonnet queue: N2 fix, N6 r2, E6 fix, V1d fix.
+[07:00] G1 r2 verified+merged 2474b9fea (test b6krcl165). N2 fix Sonnet ace74e6015fc619b1. Sonnet: E5, V1c, V1b r2, N2 r2. Opus: none. Sonnet queue: N6 r2 (after N2 merges), E6 fix (a87737f6181975022), V1d fix (ac8a6c2c13bfe290a), G3, G4.
+[07:00] V1c built 2d8a6197c -> Opus review a7d9808b4212ca041. E6 fix sent to a87737f6181975022. Sonnet: E5, V1b r2, N2 r2, E6 r2. Opus: V1c. Queue: N6 r2 (after N2), V1d fix, G3, G4.

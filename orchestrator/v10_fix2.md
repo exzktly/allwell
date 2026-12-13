@@ -82,3 +82,6 @@ The reason for the reject is fix-list item 7 (restore). It holds only in the ord
 - **Unchanged and already approved under Q102:** `Volume segmentation` (`3-D watershed` / `Each plane, linked`), `smFISH filter` (`3-D` / `Each plane`), the two interim refusals, `Z step must be a number of micrometres greater than zero, or blank.`
 
 Relevant files are under /home/user/allwell/.claude/worktrees/agent-a21f6ad4ccfea7bee: `analyze/z_stack_section.py`, `analyze/z_stack_controls.py`, `analyze/form_state.py`, `analyze/pinfo.py`, `analyze/z_cost.py`, `tests/test_zstack_volume_card.py`, `_Docs/Markdowns/README_WellViewer.md`.
+## User rulings (2026-12-13)
+- Q106: with a Cellpose method the card always says 'Whole volume is not available yet.' and never asks for a Z step or pixel size (finding 4). The uneven-planes case under Cellpose gets the same sentence.
+- Q107: round 2's new words approved as written.

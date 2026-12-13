@@ -145,6 +145,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a87ad9e52034f52ad` | Implement P13 then P17 |
 | `agent-a88e381443564eb4b` | Implement H10 (deferred imports) |
 | `agent-a8a7aba25f425ba93` | Implement H9b (TIFF header) |
+| `agent-a8a96320821c60e47` | Review slow-lane fixes (Opus) |
 | `agent-a8cd4d64f268d2475` | Implement R2 (Z view state) |
 | `agent-a8d816dd3424bee47` | Review I3 (CZI keeps planes) |
 | `agent-a8dfab685fb0f40ff` | Implement P8 (edge best focus flagged) |

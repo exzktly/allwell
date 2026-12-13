@@ -81,6 +81,14 @@ def test_the_effective_step_is_none_when_the_kept_planes_are_not_evenly_spaced()
     assert plan.scale.z_um is None
 
 
+def test_an_unevenly_cut_stack_has_no_z_step_for_the_centroid():
+    # Pages 0, 1, 2 hold acquisition planes 0, 1, 4: page x 0.5 would put the last at 1.0 um when it is at 2.0 um.
+    plan = plan_volume(_args(z_step_um=0.5), _record(step=None, kept=[0, 1, 4], planes=5), depth=3)
+    assert (plan.scale.z_um, plan.z_step_um) == (None, None)
+    even = plan_volume(_args(z_step_um=0.5), _record(step=None, kept=[0, 2, 4], planes=5), depth=3)
+    assert (even.scale.z_um, even.z_step_um) == (0.5, 0.5)
+
+
 def test_the_scale_carries_the_pixel_size_and_the_anisotropy():
     scale = plan_volume(_args(z_step_every=2), _record(step=0.5, pixel=0.25), depth=11).scale
     assert scale == VolumeScale(z_um=1.0, y_um=0.25, x_um=0.25) and scale.anisotropy == 4.0
@@ -243,13 +251,41 @@ def test_volume_group_runs_load_correct_segment_link_quantify_through_process_im
     assert rows["dapi_total_intensity"].tolist() == [500.0 * int(b[0].sum()) * 5, 500.0 * int(a[0].sum()) * 3]
 
 
-def test_volume_rows_carry_no_shape_or_border_columns_yet(tmp_path, monkeypatch):
+def test_the_z_step_and_pixel_size_reach_the_volume_and_the_z_centroid_through_main(tmp_path, monkeypatch):
+    """Every second page of a 5-page stack is measured (pages 0, 2, 4), the stored step is 0.5 um and the pixel 0.65 um: the
+    volume is read at the effective 1.0 um, and the Z centroid on the stored axis at 0.5 um (cell B is centred on page 2, so
+    1.0 um; read at the effective step it would be 2.0 um)."""
+    plate = _plate(tmp_path)
+    flags = (*_RUN, "--z_step_every", "2", "--z_step_um", "0.5", "--pixel_size_um", "0.65")
+    assert run_main(monkeypatch, plate, extra=flags) == 0
+    rows = _measurements(plate)
+    a, b = CELLS["A"][0], CELLS["B"][0]      # B is object 1 (met on plane 0); A shows on page 2 only, B on pages 0, 2 and 4
+    assert rows["nucleus_id"].tolist() == [1, 2]
+    assert rows["volume_um3"].tolist() == pytest.approx([3 * int(b.sum()) * 0.65 * 0.65 * 1.0, int(a.sum()) * 0.65 * 0.65 * 1.0])
+    assert rows["centroid_z_um"].tolist() == [1.0, 1.0]
+
+
+def test_volume_rows_carry_every_always_on_column(tmp_path, monkeypatch):
+    """Through ``process_microscopy.main`` (the caller's sequence), with no record: the voxel count and the Z position in
+    planes stand in for the micrometre columns, and both forms are never present together."""
     plate = _plate(tmp_path)
     assert run_main(monkeypatch, plate, extra=_RUN) == 0
-    columns = set(_measurements(plate).columns)
+    rows = _measurements(plate)
     intensity = {f"{tok}_{kind}_intensity" for tok in ("dapi", "gfp") for kind in ("total", "mean", "max", "min", "std")}
-    assert columns == {"filename", "experiment", "channel", "well", "fov", "timepoint", "timepoint_hours", "nucleus_id",
-                       *intensity}, "intensity columns only: the shape, region, border and focus columns are row V3's"
+    assert set(rows.columns) == {
+        "filename", "experiment", "channel", "well", "fov", "timepoint", "timepoint_hours", "nucleus_id", "area_px", *intensity,
+        "shape_centroid_row", "shape_centroid_col", "shape_circularity", "shape_solidity",
+        "volume_vox", "centroid_z_index", "z_extent_planes", "qc_region_area", "qc_touches_border", "qc_touches_z_end",
+        "qc_edge_focus"}
+    a, b = CELLS["A"], CELLS["B"]
+    # B (object 1) fills planes 0-4, A (object 2) planes 1-3; both discs are fully inside the field.
+    assert rows["volume_vox"].tolist() == [int(b[0].sum()) * 5, int(a[0].sum()) * 3]
+    assert rows["area_px"].tolist() == [int(b[0].sum()), int(a[0].sum())]
+    assert rows["z_extent_planes"].tolist() == [5, 3]
+    assert rows["centroid_z_index"].tolist() == [2.0, 2.0]
+    assert rows["qc_touches_z_end"].tolist() == [1, 0], "B reaches the first and last plane; A does not"
+    assert rows["qc_touches_border"].tolist() == [0, 0]
+    assert rows["qc_region_area"].notna().all()
 
 
 def test_an_entered_z_step_wins_over_the_record_and_is_logged(tmp_path, monkeypatch, caplog):

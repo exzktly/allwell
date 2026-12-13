@@ -166,6 +166,10 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "pipeline/zstack_volume.py",
     "pipeline/zstack_link.py",
     "pipeline/zstack_quantify.py",
+    # Per-cell 3-D geometry (footprints, voxel-mean centroids, centre plane) and the bright-region areas, both imported by
+    # the quantification above and by process_microscopy.
+    "pipeline/zstack_cells.py",
+    "pipeline/region_areas.py",
     # The classical segmenter and the smFISH spot filter, each applied to one plane (process_microscopy and the volume path).
     "pipeline/classical_segment.py",
     "pipeline/smfish_filter.py",

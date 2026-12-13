@@ -1,5 +1,9 @@
 """Per-cell intensity statistics over a label image of any dimension, and the whole-volume rows built on them (Qt-free).
 
+:func:`quantify_volume` adds, beside the intensities, the footprint shape columns, the volume, Z centroid and Z extent, the
+region area, the XY-border and Z-end flags and the centre-plane focus; each rule is stated on it. The per-cell geometry they
+share (footprints, voxel-mean centroids, the centre plane) lives in ``pipeline.zstack_cells``.
+
 The per-channel sum, mean, maximum, minimum and standard deviation that ``process_microscopy._quantify_image_group``
 writes for a 2-D label image are computed here by :func:`cell_intensity_stats` and written into a record by
 :func:`add_intensity_columns`, so the 2-D path and :func:`quantify_volume` share one definition of a cell's intensity:
@@ -11,6 +15,9 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import ndimage as ndi
+
+from pipeline.zstack_cells import (
+    cell_centroids_3d, cell_footprints, footprint_union, measured_centre_plane, stored_page_position, z_extents)
 
 
 def cell_intensity_stats(labels: np.ndarray, ids: np.ndarray, images, tokens):
@@ -50,22 +57,127 @@ def add_intensity_columns(record: dict, i: int, stats) -> None:
         record[f"{prefix}_std_intensity"] = float(stdv[i])
 
 
-def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dict) -> list[dict]:
-    """One record per 3-D cell of *labels* (``ZYX``): *meta* (well, fov, timepoint …), ``nucleus_id`` and each channel's
-    intensity columns, computed over every voxel of the cell (*fluor_stacks* are ``ZYX`` like *labels*).
+def footprint_shapes(footprints, selected_keys) -> dict[int, dict]:
+    """``{cell id: {shape column: value}}`` of each cell's **footprint**: the same properties, columns and meaning as the 2-D
+    pass (``process_microscopy.compute_shape_features``, "as seen from above"), read per cell on its own crop because
+    footprints overlap in projection. ``shape_area`` is therefore the footprint's pixel count, and the centroid is the
+    footprint's, in the crop's own coordinates (the caller replaces it with the voxel mean on the frame)."""
+    import pipeline.shape_features as sfc
+    from skimage.measure import regionprops_table
 
-    **Intensity columns only.** No shape, region, border or focus column is written: ``regionprops_table`` raises
-    ``NotImplementedError`` for ``perimeter``, ``eccentricity`` and ``orientation`` on three axes,
-    ``labels_touching_border`` answers "touches nothing" for a 3-D image, and the edge-focus measure reads a 2-D outline.
-    Those columns are tracker row V3's. A volume row therefore has no ``area_px`` either: its voxel count is V3's
-    ``volume_vox``.
+    keys = sfc.qc_shape_keys(selected_keys)
+    props = ("label",) + tuple(sfc.regionprops_properties(keys))
+    out: dict[int, dict] = {}
+    for nid, (_, _, footprint) in footprints.items():
+        out[nid] = sfc.records_from_table(regionprops_table(footprint.astype(np.uint8), properties=props), keys)[1]
+    return out
+
+
+def region_areas_of_footprints(nir_corr: np.ndarray, labels: np.ndarray, footprints) -> dict[int, float]:
+    """``{cell id: region area in pixels}``: the connected bright region of the **maximum projection** of the corrected
+    nuclear stack (``pipeline.region_areas.region_components``, anchored by the union of the footprints) that holds most of
+    the cell's footprint. A cell with no region is absent, and the caller writes ``None``: a computed-as-zero default would
+    pass the QC gate's "region too large" test as a measurement."""
+    from pipeline.region_areas import dominant_component_areas, region_components
+
+    components, areas = region_components(nir_corr.max(axis=0), footprint_union(labels))
+    ids, comps = [], []
+    for nid, (ys, xs, footprint) in footprints.items():
+        inside = components[ys, xs][footprint]
+        ids.append(np.full(len(inside), nid, dtype=np.int64))
+        comps.append(inside)
+    if not ids:
+        return {}
+    return dominant_component_areas(np.concatenate(ids), np.concatenate(comps), areas)
+
+
+def centre_plane_focus(nir_corr: np.ndarray, labels: np.ndarray, ids: np.ndarray, centre_planes) -> dict[int, float | None]:
+    """``{cell id: edge focus}`` read in 2-D on each cell's **centre plane** (*centre_planes*, a measured plane per entry of
+    *ids*): the corrected nuclear plane and that plane's mask of the cell, by ``pipeline.field_quality.cell_focus_by_label``.
+
+    Not a 3-D edge width: the axial point-spread is several times the lateral one, so a width measured across Z would mix
+    the Z step into a number the plate-wide focus score compares across wells (tracker section 8a, Q56). A cell that has
+    no voxel on its own centre plane (a cell with a gap in Z) is ``None``, not a neighbouring plane's reading."""
+    from pipeline.field_quality import cell_focus_by_label
+
+    out: dict[int, float | None] = {}
+    centre_planes = np.asarray(centre_planes)
+    for z in np.unique(centre_planes):
+        here = ids[centre_planes == z]
+        plane = np.where(np.isin(labels[z], here), labels[z], 0)
+        values = cell_focus_by_label(nir_corr[z], plane)
+        out.update({int(n): values.get(int(n)) for n in here})
+    return out
+
+
+def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dict, nir_corr: np.ndarray,
+                    shape_features=None, measure_focus: bool = True, scale=None, z_step_um: float | None = None,
+                    pages=None) -> list[dict]:
+    """One record per 3-D cell of *labels* (``ZYX``): *meta* (well, fov, timepoint ...), ``nucleus_id``, ``area_px``, each
+    channel's intensity columns, the shape, volume, region, border and focus columns, each by the rule below.
+
+    *nir_corr* is the corrected nuclear stack (``ZYX``); *scale* the run's ``VolumeScale`` (effective Z spacing, Y and X
+    pixel size, each ``None`` when not stated); *z_step_um* the Z step between **stored** pages (the record's); *pages* the
+    stored page of each measured plane (``ZSpec`` pages, default the planes' own positions).
+
+    * intensity: every voxel of the cell, as in 2-D (:func:`cell_intensity_stats`).
+    * ``area_px`` and the ``shape_*`` columns: the cell's **footprint** (the pixels any plane covers), so a 2-D size gate
+      keeps its meaning (:func:`footprint_shapes`); ``shape_centroid_row`` / ``shape_centroid_col`` are the voxel-mean Y and
+      X, not the footprint's centroid.
+    * ``volume_um3`` = voxels x ``y_um`` x ``x_um`` x ``z_um`` (the effective spacing, so a stride is counted), or
+      ``volume_vox`` when any of the three is unknown: never both, never a zero for "unknown".
+    * ``centroid_z_index`` = the voxel-mean Z on the stack's own axis of stored pages (the measured axis interpolated over
+      *pages*); ``centroid_z_um`` = that x *z_step_um* instead when the Z step is known. ``z_extent_planes`` = measured
+      planes the cell occupies.
+    * ``qc_touches_border`` = a voxel on the XY edge of any plane; ``qc_touches_z_end`` = a voxel on the first or last
+      measured plane (the stack cut it, not the field).
+    * ``qc_region_area``: :func:`region_areas_of_footprints`, ``None`` where no region was found.
+    * ``qc_edge_focus`` (only with *measure_focus*): :func:`centre_plane_focus`, ``None`` where it could not be read.
     """
+    import pipeline.shape_features as sfc
+    from pipeline.field_quality_record import FOCUS_COLUMN
+
     ids = np.asarray(np.unique(labels), dtype=np.int32)
     ids = ids[ids != 0]
-    _, stats = cell_intensity_stats(labels, ids, fluor_stacks, fluor_tokens)
+    if len(ids) == 0:
+        return []
+    count, stats = cell_intensity_stats(labels, ids, fluor_stacks, fluor_tokens)
+    footprints = cell_footprints(labels)
+    shape_by_id = footprint_shapes(footprints, shape_features)
+    region_by_id = region_areas_of_footprints(nir_corr, labels, footprints)
+    centroids = cell_centroids_3d(labels, ids)
+    extents = z_extents(labels, ids)
+    centre = np.array([measured_centre_plane(z) for z in centroids[:, 0]])
+    page_position = stored_page_position(centroids[:, 0], np.arange(len(labels)) if pages is None else pages)
+    border_ids, z_end_ids = sfc.labels_touching_border(labels), sfc.labels_touching_z_end(labels)
+    focus_by_id = centre_plane_focus(nir_corr, labels, ids, centre) if measure_focus else {}
+    sized = scale is not None and None not in (scale.z_um, scale.y_um, scale.x_um)
+    by_key = sfc.BY_KEY
+
     records: list[dict] = []
     for i, nid in enumerate(ids):
-        record: dict = {**meta, "nucleus_id": int(nid)}
+        nid = int(nid)
+        _, _, footprint = footprints[nid]
+        record: dict = {**meta, "nucleus_id": nid, "area_px": int(footprint.sum())}
         add_intensity_columns(record, i, stats)
+        shape = shape_by_id[nid]
+        shape[by_key["centroid_row"].column], shape[by_key["centroid_col"].column] = float(centroids[i, 1]), float(centroids[i, 2])
+        record.update(shape)
+        voxels = int(round(float(count[i])))
+        if sized:
+            record[by_key["volume"].column] = voxels * scale.y_um * scale.x_um * scale.z_um
+        else:
+            record[by_key["volume_vox"].column] = voxels
+        if z_step_um is not None:
+            record[by_key["centroid_z"].column] = float(page_position[i]) * z_step_um
+        else:
+            record[by_key["centroid_z_index"].column] = float(page_position[i])
+        record[by_key["z_extent"].column] = int(extents[i])
+        record["qc_region_area"] = region_by_id.get(nid)
+        record[sfc.BORDER_COLUMN] = int(nid in border_ids)
+        record[sfc.Z_END_COLUMN] = int(nid in z_end_ids)
+        if measure_focus:
+            focus = focus_by_id.get(nid)
+            record[FOCUS_COLUMN] = None if focus is None else float(focus)
         records.append(record)
     return records

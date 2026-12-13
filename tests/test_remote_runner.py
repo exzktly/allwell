@@ -1860,6 +1860,8 @@ def test_required_files_list_is_what_we_promised():
         "pipeline/zstack_volume.py",
         "pipeline/zstack_link.py",
         "pipeline/zstack_quantify.py",
+        "pipeline/zstack_cells.py",
+        "pipeline/region_areas.py",
         "pipeline/classical_segment.py",
         "pipeline/smfish_filter.py",
         "pipeline/zstack_record.py",

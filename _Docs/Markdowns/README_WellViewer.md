@@ -1345,6 +1345,21 @@ contrast is not an image anyone reads. Whole volume (`--z_handling volume`) and 
 are not offered: the card has no row for them and the command line refuses them (`Whole volume is not available yet.`, `Each
 plane separately is not available yet.`).
 
+**What a whole-volume run (`--z_handling volume`, command line only for now) writes per cell.** One row per 3-D cell. Its
+intensity columns cover every voxel of the cell. The columns that describe shape (`area_px` and every `shape_*` column)
+describe the cell's **footprint**: the pixels any of its planes covers, as seen from above, so a size gate in pixels
+means what it means for a single plane; `shape_centroid_row` and `shape_centroid_col` are the mean row and column of the
+cell's voxels. Added to them: `volume_um3` (voxels times the pixel area times the **effective** spacing between the
+measured planes, in µm³; `volume_vox`, the voxel count, instead when the Z step or the pixel size is not known, never
+both); `centroid_z_um` (the voxel-mean Z position on the stack's own planes times the Z step, in µm; `centroid_z_index`,
+the same position in planes counted from 0, instead when there is no Z step); and `z_extent_planes` (how many measured
+planes the cell occupies). `qc_touches_border` is 1 when the cell reaches the edge of the image on **any** plane, and
+`qc_touches_z_end` is 1 when it has a voxel on the first or last measured plane, which means the stack cut it and not the
+field; gate on either or both. `qc_region_area` is read on the maximum projection of the nuclear stack and is empty when a
+cell has no region. `qc_edge_focus` is measured on each cell's **centre plane** (its mean Z, rounded half up), in two
+dimensions, because the axial blur is several times the lateral one and a width measured across Z would not compare
+between wells.
+
 When the card is folded its title carries what it holds (`Max projection · 11 planes`, `One plane · 6 of 11`,
 `Best-focus plane · planes 3 to 9`). **Copy from a run**, a preset and a queued job's **Edit** restore the card from what
 they recorded: a plane beyond the stack is put on its last plane and the card says so (`Plane 14 is not in this stack

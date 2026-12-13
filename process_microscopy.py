@@ -104,7 +104,7 @@ from util.zip_append import refuse_if_pending as _refuse_if_appending
 import pipeline.field_quality as _field_quality
 from pipeline.field_quality import FOCUS_COLUMN
 from pipeline.nanowell_parallel import release_cellpose_gpu_cache
-from pipeline.shape_features import BORDER_COLUMN, labels_touching_border
+from pipeline.shape_features import BORDER_COLUMN, labels_touching_border, qc_shape_keys
 import pipeline.stardist as _stardist
 import pipeline.suspend as _suspend
 from pipeline.parallelism import export_gpu_sharers, plan_parallelism
@@ -573,28 +573,7 @@ def compute_shape_features(
     if not props or labels is None or not np.any(labels):
         return {}
     table = regionprops_table(labels, properties=("label",) + tuple(props))
-    label_ids = table["label"]
-    emit_keys = list(sfc.normalize_selection(selected_keys)) + list(sfc.ALWAYS_ON_KEYS)
-
-    out: dict[int, dict[str, float]] = {}
-    for i, lab in enumerate(label_ids):
-        rec: dict[str, float] = {}
-        for key in emit_keys:
-            feat = sfc.BY_KEY.get(key)
-            if feat is None:
-                continue
-            if key == "circularity":
-                area = float(table["area"][i])
-                per = float(table["perimeter"][i])
-                rec[feat.column] = float(4.0 * np.pi * area / (per * per)) if per > 0 else None  # no perimeter: no value, not 0.0
-            elif key == "centroid_row":
-                rec[feat.column] = float(table["centroid-0"][i])
-            elif key == "centroid_col":
-                rec[feat.column] = float(table["centroid-1"][i])
-            else:
-                rec[feat.column] = float(table[feat.regionprop][i])
-        out[int(lab)] = rec
-    return out
+    return sfc.records_from_table(table, selected_keys)
 
 
 # ── Quality control: flat-field correction + debris removal ──────────────────
@@ -608,74 +587,6 @@ from pipeline.flatfield import (
     apply_flatfield, apply_requested_flatfield,
     estimate_gaussian_flatfield,
 )
-
-
-def compute_region_areas(
-    image: np.ndarray,
-    labels: np.ndarray,
-    *,
-    close_radius: int = 2,
-) -> dict[int, float]:
-    """Per-label area (px) of the connected bright *region* each nucleus sits in.
-
-    StarDist mis-segments a bright debris blob into many small star-convex
-    labels, so per-cell size can't reject it (each fragment is small). This
-    reconstructs the image-level region the fragments belong to: the Otsu-bright
-    foreground **unioned with the label mask**, morphologically closed so the
-    densely-packed fragments (or a solid bright blob) re-merge into one connected
-    component. A normal isolated nucleus sits in a small component (≈ its own
-    size); every fragment of a debris blob shares the same *large* component.
-
-    Returns ``{label_id: region_area_px}`` so a post-run "max region area" gate
-    rejects the whole blob at once. Pure numpy / skimage — unit-tested without
-    the app. Returns all-zero (no gating) when the image is unusable.
-    """
-    lab = np.asarray(labels)
-    ids = np.unique(lab)
-    ids = ids[ids != 0]
-    out: dict[int, float] = {int(n): 0.0 for n in ids}
-    if not out:
-        return out
-    img = np.asarray(image, dtype=np.float32)
-    if img.shape != lab.shape or img.size == 0:
-        return out
-
-    from skimage.measure import label as _cc_label
-    fg = (lab > 0)
-    finite = img[np.isfinite(img)]
-    if finite.size and float(finite.max()) > float(finite.min()):
-        try:
-            from skimage.filters import threshold_otsu
-            fg = fg | (img > float(threshold_otsu(finite)))
-        except Exception:
-            swallowed()  # was: pass (silent except)
-    if close_radius and close_radius > 0:
-        try:
-            from scipy.ndimage import binary_closing as _binary_closing
-            from skimage.morphology import disk
-            fg = _binary_closing(fg, structure=disk(int(close_radius)))
-        except Exception:
-            swallowed()  # was: pass (silent except)
-    # closing can erode label pixels near the image border; re-union the labels
-    # so every nucleus always anchors a component at least its own size.
-    fg = np.asarray(fg, dtype=bool) | (lab > 0)
-
-    comp = _cc_label(fg)
-    comp_area = np.bincount(comp.ravel())  # area (px) of each connected component
-    # Dominant component per nucleus label (its pixels lie in one component).
-    sel = lab > 0
-    ncomp = int(comp.max()) + 1
-    keyed = lab[sel].astype(np.int64) * ncomp + comp[sel].astype(np.int64)
-    ukey, ucount = np.unique(keyed, return_counts=True)
-    best_count: dict[int, int] = {}
-    for k, cnt in zip(ukey.tolist(), ucount.tolist()):
-        l, c = divmod(k, ncomp)
-        if c == 0:
-            continue
-        if cnt > best_count.get(l, 0):
-            best_count[l] = cnt
-            out[int(l)] = float(comp_area[c])
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -701,6 +612,7 @@ from pipeline.auto_threshold_pass import (
 )
 from util.aw_safe import swallowed
 from pipeline.classical_segment import segment_classical
+from pipeline.region_areas import compute_region_areas
 from pipeline.zstack_quantify import add_intensity_columns, cell_intensity_stats
 from pipeline.zstack_volume import (
     IMAGES_NOT_WRITTEN, NO_ARCHIVE_WRITTEN, VolumeSteps, block_arguments, fit_volume_workers, process_volume_group,
@@ -1028,10 +940,7 @@ def _quantify_image_group(
     # ``solidity`` is always included (even if unselected) so the post-run QC
     # debris gate (review/features/qc) can be edited without re-segmenting;
     # area is already emitted as the base ``area_px`` column.
-    _qc_shape_keys = list(shape_features or [])
-    if "solidity" not in _qc_shape_keys:
-        _qc_shape_keys.append("solidity")
-    shape_by_id = compute_shape_features(labels, _qc_shape_keys)
+    shape_by_id = compute_shape_features(labels, qc_shape_keys(shape_features))
 
     # Per-cell bright-region area (always emitted) so the post-run QC gate can
     # reject debris that StarDist shattered into many small cells — a size gate

@@ -24,13 +24,12 @@ import math
 
 from PySide6.QtWidgets import QGridLayout, QLabel, QLineEdit, QVBoxLayout, QWidget
 
-from review.domain.qc_params import dataset_size_unit
+from review.domain.qc_params import dataset_size_unit, size_unit_reason
 from review.domain.size_classes import N_CLASSES, SizeClassRule, clipped_by_gate, diameter_text
 from ui import theme
 from widgets.capped_label import CappedLabel
 from ui import text_roles
 
-from .controls import SIZE_UNIT_REASON, SIZE_UNIT_REASON_OTHER
 from .nanowell_focus_view import is_nanowell_dataset
 
 TOOLTIP = (
@@ -160,11 +159,14 @@ def pixel_sizes(ctx) -> list[float]:
 def status_text(rule: SizeClassRule, params, pixels: list[float], *, nanowell: bool = True,
                 unit: str = "px") -> tuple[str, bool]:
     """``(sentence, is_problem)`` under the rows. *nanowell*: the dataset counts per nanowell, so the sentence
-    names those counts; otherwise it names only what a plain dataset does with the classes — the outlines."""
+    names those counts; otherwise it names only what a plain dataset does with the classes — the outlines. *unit*: the
+    loaded dataset's size unit (``qc_params.dataset_size_unit``) — the sentence says "area ranges" for pixels and "size
+    ranges" otherwise, and the debris gate's bounds are weighed against the classes only when both are in that unit."""
+    ranges = "area ranges" if unit == "px" else "size ranges"
     if rule.is_blank():
         if nanowell:
-            return ("Not set: name two classes and their area ranges to count each nanowell's cells by size.", False)
-        return ("Not set: name two classes and their area ranges to outline each kept cell in the Segmentation "
+            return (f"Not set: name two classes and their {ranges} to count each nanowell's cells by size.", False)
+        return (f"Not set: name two classes and their {ranges} to outline each kept cell in the Segmentation "
                 "view by its size.", False)
     problem = rule.problem()
     if problem:
@@ -179,27 +181,24 @@ def status_text(rule: SizeClassRule, params, pixels: list[float], *, nanowell: b
                 f"offer the counts, the ratio and the share, and {outlined}, as do the nanowell crops.")
     else:
         said = f"Each kept cell is classed as {a}, {b} or neither; {outlined}."
-    population = params.population_label() if callable(getattr(params, "population_label", None)) else ""
+    population = params.population_label(unit) if callable(getattr(params, "population_label", None)) else ""
     if population:
         said += (f" Every plot is drawn from {population} only (Plotting ▸ Population); the other class and the cells "
                  "in neither are left out of every number, so the class shares and the ratio, which need both "
                  "classes, are offered under All cells only.")
     else:
         said += f" To draw every plot from {a} or {b} alone, pick it under Plotting ▸ Population."
-    clipped = clipped_by_gate(rule, params.min_area if params.enabled else None,
-                              params.max_area if params.enabled else None, unit=getattr(params, "size_unit", None) or "px")
+    # Both the gate's bounds and the rule must be in this dataset's unit for the one to cut into the other: a pixel
+    # bound is compared with nothing on a volume table (``QCParams.size_bounds_apply``), so it clips nothing either.
+    gated = params.enabled and params.size_bounds_apply_in(unit) and rule.unit_text == unit
+    clipped = clipped_by_gate(rule, params.min_area if gated else None, params.max_area if gated else None, unit=unit)
     if clipped:
         said += " " + clipped
-    if len({round(p, 6) for p in pixels}) > 1:
+    # A pixel (or voxel) count is a different cell size at each pixel size; a volume in µm³ is not.
+    if unit != "µm³" and len({round(p, 6) for p in pixels}) > 1:
         said += (f" This run's timepoints were imaged at different pixel sizes ({min(pixels):g}–{max(pixels):g} µm), "
-                 "so a pixel range is a different cell size at each.")
+                 f"so a {'pixel' if unit == 'px' else 'voxel'} range is a different cell size at each.")
     return said, False
-
-
-def _stale_reason(rule: SizeClassRule) -> str:
-    """Why the class bounds are greyed: they were typed in another unit than this dataset's size column, and a rule is
-    never judged on a column of another unit (``size_classes.classify_rows``)."""
-    return SIZE_UNIT_REASON if rule.unit_text == "px" else SIZE_UNIT_REASON_OTHER.format(unit=rule.unit_text)
 
 
 def refresh(ctx, w: dict, params) -> None:
@@ -225,13 +224,14 @@ def refresh(ctx, w: dict, params) -> None:
         for part in ("min", "max"):
             box = w.get(f"size_{part}_{k}")
             if box is not None:
-                box.setEnabled(not stale)
-                box.setToolTip(_stale_reason(rule) if stale else TOOLTIP)
+                # Editable either way: a stale rule judges nothing until a value is typed (stamped with this table's
+                # unit) or cleared, and the box says why in its tooltip and the sentence below.
+                box.setToolTip(f"{size_unit_reason(rule.unit_text)}\n{TOOLTIP}" if stale else TOOLTIP)
     status = w.get("size_classes_status")
     if status is not None:
         text, problem = status_text(rule, params, pixels, nanowell=nanowell, unit=unit)
         if stale:
-            text, problem = f"{_stale_reason(rule)} {text}", True
+            text, problem = f"{size_unit_reason(rule.unit_text)} {text}", True
         status.setText(text)
         text_roles.set_role(status, text_roles.HELP, tone=text_roles.ATTENTION if problem else None)
         status.style().unpolish(status)

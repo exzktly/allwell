@@ -9114,8 +9114,11 @@ are missing) and `effective_mode` falls back to 2-D, so a Z in µm is never besi
 controller reads `dataset_distances` once per recompute and hands it to every panel. A well whose table
 lacks `centroid_z_um` (an earlier version measured it at page 0) while the mode is 3-D is not "no cells":
 `collect.lacks_z` marks its frame, the panel's error is `distances_compute.NO_Z_POSITIONS` and the Summary
-lists it in `no_z_wells`, which the renderer labels `(no Z)`. The Summary CSV gains `distances` and
-`position_unit` on a volume dataset only. A dataset that is not a volume run has no mode
+lists it in `no_z_wells`, which the renderer labels `(no Z)` with a no-break space inside the mark, so the tick
+fit may break a long label before the mark but never within it; the Lines display names such a well in its legend
+with no line. The Summary CSV gains `distances` and `position_unit` (ASCII `um` or `px`, `mixed` for a payload in
+more than one unit) on a volume dataset only. A figure that states the mode as its title asks for the tight layout
+engine so the title's wrapped height is reserved above the axes. A dataset that is not a volume run has no mode
 (`payload["distances"]` is `None`) and every number is as it was. In 3-D `collect.positions` returns
 `[x, y, z]` in µm (`shape_centroid_col` × pixel size X, `shape_centroid_row` × pixel size Y,
 `centroid_z_um`); the frame payload's `points` stays the `(N, 2)` X and Y the maps draw (now in µm) and

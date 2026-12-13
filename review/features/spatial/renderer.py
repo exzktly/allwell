@@ -616,6 +616,10 @@ def _state_distances(fig, payload) -> None:
     text = payload.get("distances_note")
     if text and fig.axes:
         fig.suptitle(text, color=_tokens(fig.axes[0])[1], fontsize=theme.PlotType.body)
+        # Wrapped onto more lines as the canvas narrows, the line is as tall as its text makes it, and a fixed top
+        # margin was drawn through the axes' title. The tight layout engine measures the suptitle at every draw and
+        # makes room for it, so the figure asks for it (``plot_style`` keeps an engine a figure declares it needs).
+        setattr(fig, "_aw_tight_layout", True)
 
 
 def _summary_metric_label(key: str) -> tuple[str, str]:
@@ -657,12 +661,15 @@ def _render_summary_panel(fig, st, rescale=tr_OFF, *, names=None) -> None:
     # line legend cannot call the same well two different things.
     shown = _shown_wells(wells, names)
     marked = {str(w) for w in payload.get("no_z_wells") or ()}
-    shown = [f"{name} (no Z)" if str(w) in marked else name for w, name in zip(wells, shown)]
+    # The mark's own space is a no-break space: ``review.core.tick_fit`` breaks a long tick label at its spaces, and the
+    # mark must stay on one line ("(no" over "Z)" reads as nothing), so only the space before it can give way.
+    shown = [f"{name} (no\u00a0Z)" if str(w) in marked else name for w, name in zip(wells, shown)]
     if display == sp_state.SUMMARY_DISPLAY_HEATMAP:
         _render_summary_heatmap(fig, matrix, shown, tps, label, units,
                                 rescale)
     else:
-        _render_summary_lines(fig, matrix, shown, tps, ylabel, rescale)
+        _render_summary_lines(fig, matrix, shown, tps, ylabel, rescale,
+                              marked=[str(w) in marked for w in wells])
     _state_distances(fig, payload)
 
 
@@ -710,7 +717,7 @@ def _render_summary_heatmap(fig, matrix, wells, tps, label, units,
 
 
 def _render_summary_lines(fig, matrix, wells, tps, ylabel: str,
-                          rescale=tr_OFF) -> None:
+                          rescale=tr_OFF, *, marked=()) -> None:
     ax = fig.add_subplot(111)
     _style_axes(ax, title="Summary vs timepoint · one line per well",
                 xlabel=time_axis_label("Timepoint (h)", rescale),
@@ -725,6 +732,9 @@ def _render_summary_lines(fig, matrix, wells, tps, ylabel: str,
         # Drop NaN gaps so lines don't dive to zero when a well is missing a tp.
         mask = np.isfinite(y)
         if not mask.any():
+            if i < len(marked) and marked[i]:
+                # A well with cells and no Z position has no line to draw; it is named in the legend, not left out.
+                ax.plot([], [], linestyle="none", label=w)
             continue
         ax.plot(np.asarray(tps)[mask], y[mask],
                 marker="o", markersize=3, lw=1.1,

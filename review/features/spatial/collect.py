@@ -427,12 +427,19 @@ def _summary_row(df, tps, metric_col, ratios, units: set, *, include_gate: bool,
     return out
 
 
+def _position_unit(payload: dict[str, Any]) -> str:
+    """The summary file's ``position_unit`` value: ASCII ``um`` or ``px``, and ``mixed`` for a payload whose positions
+    are in more than one unit (or in one this file has no word for) rather than a unit it did not use."""
+    unit = payload.get("unit") or "px"
+    return {"µm": "um", "um": "um", "px": "px"}.get(unit, "mixed") if isinstance(unit, str) else "mixed"
+
+
 def summary_matrix_to_csv_rows(payload: dict[str, Any]):
     """Flatten a ``collect_summary_matrix`` payload into per-(well,tp) rows.
 
     Each row is a dict keyed by ``well``, ``timepoint_hours``, and every
     :class:`FrameSummary` field name — the shape the CSV writer wants. On a whole-volume dataset two columns more,
-    ``distances`` (``3d`` / ``2d``) and ``position_unit`` (``µm`` / ``px``), since the same dataset gives different numbers
+    ``distances`` (``3d`` / ``2d``) and ``position_unit`` (``um`` / ``px``, ASCII like the ``_um`` column names), since the same dataset gives different numbers
     in each.
     """
     wells = payload.get("wells", [])
@@ -464,6 +471,6 @@ def summary_matrix_to_csv_rows(payload: dict[str, Any]):
                 "packing_density_median": s.packing_density_median,
                 "icc_metric_col": metric_col,
                 "icc": s.icc,
-                **({"distances": payload["distances"], "position_unit": payload.get("unit") or "px"} if volume else {}),
+                **({"distances": payload["distances"], "position_unit": _position_unit(payload)} if volume else {}),
             })
     return rows

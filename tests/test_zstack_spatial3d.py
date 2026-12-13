@@ -321,8 +321,56 @@ def test_a_page_0_well_in_a_3d_dataset_is_named_not_reported_as_empty(qtbot, tmp
     result = ctx.state.feature_slice("spatial").last_result
     assert result["no_z_wells"] == ["A02"] and result["wells"] == ["A01", "A02"]
     assert result["summaries"][1, 0] is None                              # no number for it, and the figure says why
-    labels = [t.get_text().replace("\n", " ") for t in ctx.widgets.get("_sp_canvas").figure.axes[0].get_yticklabels()]
-    assert labels == ["A01", "A02 (no Z)"]
+    labels = [t.get_text() for t in ctx.widgets.get("_sp_canvas").figure.axes[0].get_yticklabels()]
+    assert labels == ["A01", "A02 (no\u00a0Z)"]
+
+
+def _summary_with_a_marked_well(qtbot, tmp_path, *, display, label=None):
+    from review.features.spatial import controller as sp_ctrl
+    from review.features.spatial import state as sp_state
+
+    ctx, window = _page_on(qtbot, tmp_path, page0_wells=("A02",))
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    if label:
+        ctx.state.dataset.well_labels = {"A02": label}                       # a typed Well Labels entry, as users have
+    st = ctx.state.feature_slice("spatial")
+    st.summary_display = display
+    sp_ctrl.sp_set_level(ctx, sp_state.LEVEL_SUMMARY)
+    sp_ctrl.sp_recompute(ctx)
+    assert st.last_result["no_z_wells"] == ["A02"]
+    return ctx, st
+
+
+def test_the_no_z_mark_is_never_split_across_lines_on_a_narrow_canvas(qtbot, tmp_path):
+    # A typed label that tick_fit breaks at its spaces ("Treated well (no Z)" came out as Treated / well (no / Z)).
+    ctx, _st = _summary_with_a_marked_well(qtbot, tmp_path, display="heatmap", label="Treated well")
+    canvas = ctx.widgets.get("_sp_canvas")
+    fig = canvas.figure
+    fig.set_size_inches(512 / fig.dpi, 300 / fig.dpi)
+    canvas.draw()
+    labels = [t.label1.get_text() for t in fig.axes[0].yaxis.get_major_ticks()]      # as drawn: tick_fit may have broken them
+    assert labels == ["A01", "Treated\nwell\n(no\u00a0Z)"]                  # broken between the name and the mark only
+    assert "(no\n" not in "".join(labels) and labels[1].endswith("(no\u00a0Z)")
+    assert "(no" not in labels[0]                                         # the well with Z positions carries no mark
+
+
+def test_a_marked_well_is_named_in_the_lines_legend_not_left_out(qtbot, tmp_path):
+    ctx, _st = _summary_with_a_marked_well(qtbot, tmp_path, display="line")
+    ax = ctx.widgets.get("_sp_canvas").figure.axes[0]
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["A01", "A02 (no\u00a0Z)"]
+    assert len(ax.lines) == 2 and not len(ax.lines[1].get_xdata())          # the mark has a handle and no line
+
+
+def test_the_3d_note_does_not_run_into_the_axes_title_on_a_narrow_canvas(qtbot, tmp_path):
+    ctx, _st = _summary_with_a_marked_well(qtbot, tmp_path, display="heatmap")
+    canvas = ctx.widgets.get("_sp_canvas")
+    fig = canvas.figure
+    fig.set_size_inches(512 / fig.dpi, 250 / fig.dpi)
+    canvas.draw()
+    renderer = canvas.get_renderer()
+    note, title = fig._suptitle.get_window_extent(renderer), fig.axes[0].title.get_window_extent(renderer)
+    assert fig._suptitle.get_text().startswith("3-D distances") and title.width > 0
+    assert not note.overlaps(title), (note, title)
 
 
 def test_the_summary_csv_says_the_distances_on_a_volume_dataset_only(page):
@@ -335,12 +383,14 @@ def test_the_summary_csv_says_the_distances_on_a_volume_dataset_only(page):
     sp_ctrl.sp_set_level(ctx, sp_state.LEVEL_SUMMARY)
     sp_ctrl.sp_recompute(ctx)
     row = summary_matrix_to_csv_rows(st.last_result)[0]
-    assert (row["distances"], row["position_unit"]) == ("3d", "µm") and list(row)[-2:] == ["distances", "position_unit"]
+    assert (row["distances"], row["position_unit"]) == ("3d", "um") and list(row)[-2:] == ["distances", "position_unit"]
     ctx.widgets.get("_sp_distances_seg").setCurrentByData("2d")
     sp_ctrl.sp_recompute(ctx)
     row = summary_matrix_to_csv_rows(st.last_result)[0]
     assert (row["distances"], row["position_unit"]) == ("2d", "px")
     plain = {"wells": ["A01"], "timepoints": [0.0], "metric_col": "", "summaries": st.last_result["summaries"]}
+    mixed = dict(st.last_result, unit="mixed")                                # more than one unit: said, not guessed
+    assert summary_matrix_to_csv_rows(mixed)[0]["position_unit"] == "mixed"
     assert "distances" not in summary_matrix_to_csv_rows(plain)[0]          # a 2-D dataset's file is as it was
     assert list(summary_matrix_to_csv_rows(plain)[0]) == [
         "well", "timepoint_hours", "n_cells", "n_colonies", "n_colonies_with_hull", "nnd_median", "knn5_mean_median",

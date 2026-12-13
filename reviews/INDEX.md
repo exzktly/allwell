@@ -135,6 +135,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9577cf454e2659a5` | Implement R10 (Tracking and Z) |
 | `agent-a95f6e0c028b891eb` | Review H9e (one chip assembly) |
 | `agent-a96669fc0412863e0` | Implement I2 (ND2 keeps planes) |
+| `agent-a9676e44fdb6c13b5` | Fix G3 round 2 |
 | `agent-a9807ad9ec5e67aba` | Review I12a round 2 |
 | `agent-a9899a54450b7ecdf` | Review H9g round 2 |
 | `agent-a98bd9aa9481f38b9` | Implement E5 (every-page tour on CHO) |
@@ -209,6 +210,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ad68ff23e9bca5773` | Review E0 (LZW TIFF decode) |
 | `agent-ad6ebcf40054bbbef` | Implement R11 |
 | `agent-ad71dfe83f7fa702b` | Implement I13a (Validate Z) |
+| `agent-ad8720779ffd9ada3` | Review H14 (integration guard repairs) |
 | `agent-ad88708cbd8581b93` | Implement G1 (registration geometry) |
 | `agent-ad8cbe85ac623ad5b` | Implement R15b |
 | `agent-ad9062f7895c7e5d5` | Implement H7 (one decode door) |

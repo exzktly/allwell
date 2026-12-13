@@ -190,3 +190,4 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [08:26] V1d r3 8e522ecb5 accepted on branch (stage 2).
 [08:27] V3 built c288d76c2 (zstack/v3, on v1b 1aa22d801; stage 2). Notes: Break-it 3 fails KeyError not AssertionError; 2-D path refactor (region_areas.py, records_from_table) not proven byte-identical; V1b peak test ~54s; pages vs planes interp; VolumePlan.z_step_um. Queued for Opus review. Opus queue: H14, V3. Sonnet: E5.
 [08:28] Started Sonnet V12 a2709181257e64d86 (zstack/v12 on v1b, stage 2), P18 a75a203307d7d8b3e (zstack/p18 on integration). Sonnet: E5, V12, P18. Opus: G3, N6, V2. Opus queue: H14, V3.
+[08:34] P18 merged+done. G3 ACCEPT small fixes -> Sonnet a9676e44fdb6c13b5 (g3_fix2.md incl F5 image_table_frames_export 19 red on integration). H14 Opus review ad8720779ffd9ada3. Opus: N6, V2, H14. Sonnet: E5, V12, G3. Opus queue: V3.

@@ -949,15 +949,7 @@ def _segment_image_group(
     cytoplasm_binary_mask: np.ndarray | None = None
     seed_nuclei: np.ndarray | None = None
     if segmentation_method == "stardist_seeded_watershed_cell":
-        if not cytoplasm_token:
-            raise ValueError(
-                "segmentation_method=stardist_seeded_watershed_cell requires --cytoplasm_token."
-            )
-        if cytoplasm_token not in fluor_tokens:
-            raise ValueError(
-                f"Cytoplasm token '{cytoplasm_token}' is missing from fluor token list: {fluor_tokens}"
-            )
-        cyto_idx = fluor_tokens.index(cytoplasm_token)
+        cyto_idx = _stardist.cytoplasm_index(segmentation_method, cytoplasm_token, fluor_tokens)
         labels, nuclear_points, cytoplasm_tophat, cytoplasm_binary_mask, seed_nuclei = (
             _segment_stardist_seeded_watershed_cell(
                 nir_corr=nir_corr,
@@ -2769,7 +2761,8 @@ def main() -> None:
     well_zips = scope_to_only_wells(well_zips, args.only_wells, refuse=parser.error,
                                     log=log, absent_ok=args.only_wells_absent_ok)
     ran_wells = replaced_wells(nanowell, args, [w for w, _p in well_zips])
-    workers = fit_volume_workers(volume_plan, shared_kwargs, well_zips, workers, len(fluor_tokens_for_quant), log)
+    workers = fit_volume_workers(volume_plan, shared_kwargs, well_zips, workers, len(fluor_tokens_for_quant), log,
+                                 segmentation_method=args.segmentation_method)
 
     # Precompute per-channel flat-field models once (basic / empty_well); gaussian is per image, 'none' a no-op, and a
     # nanowell run builds neither model (``empty_well.corrections_built``).

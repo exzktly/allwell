@@ -210,9 +210,12 @@ def test_seeds_outside_the_mask_are_counted_in_the_field_record(tmp_path, monkey
         records, quality = _run(tmp_path, np.zeros_like(cyto), cyto, "3d")
     assert len(records) == 1 and quality["seeds_outside_mask"] == 1
     assert "1 of 2 watershed seed voxel(s) fall outside the cytoplasm mask" in caplog.text
+    caplog.clear()
     _nuclei_per_plane(monkeypatch, nuclei)
-    _, quality = _run(tmp_path, np.zeros_like(cyto), cyto, "linked")
-    assert quality["seeds_outside_mask"] == 2, "linked plants one seed per plane per nucleus: two planes, two dropped"
+    with caplog.at_level(logging.WARNING):
+        _, quality = _run(tmp_path, np.zeros_like(cyto), cyto, "linked")
+    assert quality["seeds_outside_mask"] == 1, "a per-nucleus count: one nucleus grew no cell, on either of its two planes"
+    assert "1 of 2 watershed seed(s) fall outside the cytoplasm mask" in caplog.text, caplog.text
 
 
 def test_the_2d_path_records_seeds_outside_the_mask_and_other_engines_record_none(tmp_path, monkeypatch):
@@ -252,7 +255,7 @@ def _record(step):
 
 
 def test_seeded_default_is_3d_and_falls_back_without_a_z_step():
-    assert BUILT_3D == frozenset({SEEDED_ENGINE})
+    assert SEEDED_ENGINE in BUILT_3D
     plan = plan_volume(_args(), _record(0.5), depth=5)
     assert (plan.volume_method, plan.fallbacks) == ("3d", ())
     plan = plan_volume(_args(), _record(None), depth=5)
@@ -267,3 +270,62 @@ def test_asking_3d_of_the_seeded_watershed_is_accepted_at_the_command_line():
     z_options_from_args(args, pytest.fail)
     assert args.z_volume_method == "3d"
     assert zstack_volume.DEFAULT_VOLUME_METHOD[SEEDED_ENGINE] == "3d"
+
+
+# -- 3d and linked told apart by structure, through the group -----------------------------------------------------------
+
+
+def test_the_group_under_3d_uses_the_stacks_one_threshold_and_under_linked_each_planes_own(tmp_path, monkeypatch):
+    nuclei, cyto = _dim_plane()
+    disc = int(_disc(32, 32, 10).sum())
+    _nuclei_per_plane(monkeypatch, nuclei)
+    records, _ = _run(tmp_path, np.zeros_like(cyto), cyto, "3d")
+    assert [r["gfp_total_intensity"] for r in records] == [1000.0 * disc], "the dim plane has no voxel under one threshold"
+    _nuclei_per_plane(monkeypatch, nuclei)
+    records, _ = _run(tmp_path, np.zeros_like(cyto), cyto, "linked")
+    assert [r["gfp_total_intensity"] for r in records] == [1040.0 * disc], "linked keeps the dim plane's own threshold"
+
+
+# -- the distance is measured in micrometres ----------------------------------------------------------------------------
+
+
+def _slab_fixture():
+    """A fat middle plane and two narrow outer planes, one seed at each end of the middle plane. With the plane step 7.7
+    pixels deep (5 um over 0.65 um) the outer planes are far from the middle one, so the split between the seeds falls at
+    a different place than it does when a plane step is taken to be one pixel."""
+    nuclei = np.zeros((3, 24, 60), np.int32)
+    nuclei[1, 11:14, 11:14] = 1
+    nuclei[1, 11:14, 46:49] = 2
+    cyto = np.zeros((3, 24, 60), np.float32)
+    cyto[1, 6:18, 2:58] = 900
+    cyto[0, 9:15, 2:32] = 900
+    cyto[2, 9:15, 2:32] = 900
+    return nuclei, cyto
+
+
+def test_the_3d_distance_is_sampled_in_micrometres_not_voxels(monkeypatch):
+    nuclei, cyto = _slab_fixture()
+    for scale, left in ((VolumeScale(5.0, 0.65, 0.65), 672), (VolumeScale(0.65, 0.65, 0.65), 825)):
+        _nuclei_per_plane(monkeypatch, nuclei)
+        labels, _, _, mask, _ = sd.segment_seeded_volume(np.zeros_like(cyto), cyto, 40, 5, scale)
+        assert (int((labels == 1).sum()), int((labels == 2).sum())) == (left, int(mask.sum()) - left), scale
+
+
+# -- the 2-D seeded function says what it said ---------------------------------------------------------------------------
+
+
+def test_the_2d_seeded_function_logs_its_two_sentences_unchanged(monkeypatch, caplog):
+    labels = np.zeros((SIZE, SIZE), np.int32)
+    labels[_disc(20, 20, 4)] = 1
+    labels[_disc(48, 48, 4)] = 2
+    labels[2, 2] = 3
+    cyto = np.zeros((SIZE, SIZE), np.float32)
+    cyto[_disc(20, 20, 12)] = 900
+    monkeypatch.setattr(sd, "_segment_stardist_nuclei", lambda _img: labels.copy())
+    sd.set_fov_label("A01_f1_t0")
+    with caplog.at_level(logging.INFO, logger="process_microscopy"):
+        sd._segment_stardist_seeded_watershed_cell(np.zeros_like(cyto), cyto, 30, 5)
+    lines = [r.getMessage() for r in caplog.records]
+    assert "  seg A01_f1_t0: 1 nucleus/nuclei below min_nucleus_area_px=5 were not seeded (2 seed(s) planted)." in lines
+    assert ("  seg A01_f1_t0: 1 of 2 watershed seed(s) fall outside the cytoplasm mask and are dropped — "
+            "those nuclei produce no cell.") in lines

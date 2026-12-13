@@ -718,8 +718,10 @@ _NAMES_THE_FEATURE = re.compile(r"track_(?:store|join|edits|time)|tracking|track
 
 #: The skips a deleted build may show. The section's own tests skip for the missing section; a test that needs a package this
 #: container does not install (torch, geff) skips whatever the build, and so does a page with no spec-built band control.
+#: The F821 cases in ``tests/test_guards_bite.py`` skip with "no ruff binary" wherever ``ruff`` is not on ``PATH`` (the slow
+#: lane's job installs the test stack without it; lint is its own job), which has nothing to do with the build under test.
 #: Anything else, such as a skip that names the feature or a module of it, is a surviving test coping by skipping.
-_EXPECTED_SKIP = re.compile(r"no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page")
+_EXPECTED_SKIP = re.compile(r"no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page|no ruff binary \(CI runs it as its own job\)")
 
 
 def _surviving_tests_in(tree: Path, env: dict) -> dict:

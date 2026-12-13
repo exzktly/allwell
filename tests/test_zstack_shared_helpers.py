@@ -1924,3 +1924,49 @@ def test_a_refused_block_is_logged_once_for_each_dataset(qtbot, tmp_path, caplog
         for ctx in (first, first, second, second):
             assert frame_load.field_chip(ctx, ZView.MEASURED, well="A01", fov="1", tp="0", channel="gfp", depth=5) == ""
     assert len([r for r in caplog.records if r.name == frame_load.logger.name]) == 2
+
+
+# ── a dataset of 2-D images costs its labels and tooltips no image read ──────────────────────────────────────────────────
+def test_the_labels_of_a_dataset_of_two_d_images_count_no_pages(qtbot, tmp_path, monkeypatch):
+    """``cell_z_token`` ran on every burned-in label and every cell tooltip and counted a member's pages first; a zipped 2-D
+    member was re-read for each. The gate is the dataset's (``frame_load.dataset_has_z``), so nothing is opened."""
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_identity_label, cell_z_token
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": None}, timepoints=(UNCUT,))
+    ctx.state.review_image.has_stacks = False
+    calls: list[str] = []
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: calls.append("page_count") or 1))
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: calls.append("scan") or {})
+    ctx.state.image_table.image_cache = {}
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    for _ in range(5):
+        assert cell_z_token(ctx, cell, ZView.MEASURED) == ""
+        cell_identity_label(ctx, cell)
+    assert calls == []
+
+
+def test_the_image_table_asks_for_a_members_pages_with_its_own_cache_channel_and_well(qtbot, tmp_path, monkeypatch):
+    """Only the page count and the match are stubbed; the scan the count rests on is spied, so a ``member_depth`` that ignored
+    the caller's cache (even an empty one), the channel or the well would show."""
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "max", "planes_total": 5, "plane_indices": [0]}, timepoints=(CUT,))
+    shared: dict = {}
+    ctx.state.image_table.image_cache = shared
+    seen: list[tuple] = []
+
+    def scan(_ctx, cache, well, chan_lower, **_kw):
+        seen.append((cache, well, chan_lower))
+        return {"member": object()}
+
+    monkeypatch.setattr(frame_load, "load_well_channel", scan)
+    monkeypatch.setattr(frame_load, "match_image_ref", lambda fluor, *_a: (next(iter(fluor.values())), ""))
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: 5))
+    cell_z_token(ctx, {"chan": "GFP", "well": "A01", "fov": "1", "tp": "24h"}, ZView.MEASURED)
+    assert len(seen) == 1 and seen[0][0] is shared and seen[0][1:] == ("A01", "gfp")

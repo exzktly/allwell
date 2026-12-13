@@ -131,13 +131,10 @@ def measured_chips(ctx, address, channels: list[str]) -> dict[str, str]:
     makes, so a cut file reads the acquisition's planes of the true total. ``""`` for a channel of a dataset of 2-D images, and
     for a ``z`` block the decode door refuses (logged). Reads page counts only, so it is safe off the GUI thread."""
     from review.data import frame_load
-    from review.data.dataset_dims import dataset_has_stacks
     from review.domain.z_view import ZView
 
-    z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z")
-    # ``read_pipeline_info`` always yields a block (``{"handling": None}`` before the Z work), so the gate is the handling and,
-    # without one, whether the dataset's images are stacks: a 2-D dataset does no scan per click.
-    if not (z_block or {}).get("handling") and not (z_block or {}).get("page0_wells") and not dataset_has_stacks(ctx):
+    # A 2-D dataset does no scan per click (``frame_load.dataset_has_z``).
+    if not frame_load.dataset_has_z(ctx):
         return {}
     chips: dict[str, str] = {}
     for channel in channels:

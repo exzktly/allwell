@@ -1637,7 +1637,8 @@ def cell_z_token(ctx, cell, view=None) -> str:
     lower = base_channel(chan).lower()
     # The member's own page count, as Segmentation passes it, so a channel cut differently from the first well's numbers by its own
     # planes; a cell with no member here falls back to the dataset's depth.
-    depth = member_depth(ctx, getattr(ctx.state.image_table, "image_cache", None) or {}, well, lower, fov, tp)
+    cache = getattr(ctx.state.image_table, "image_cache", None)
+    depth = member_depth(ctx, {} if cache is None else cache, well, lower, fov, tp)
     return field_label(ctx, view or pinned_z_view(ctx), well=well, fov=fov, tp=tp, channel=lower, depth=depth)
 
 

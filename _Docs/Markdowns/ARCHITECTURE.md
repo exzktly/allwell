@@ -18685,7 +18685,7 @@ field with none is refused (`no best-focus plane is recorded for field …`), a 
 numbers did, and a whole-volume run is refused. Tracking's own images follow the same rule: `_film_load.load_frames` and
 `editor_view.read_frame` pass `ZView.MEASURED` explicitly (`z_note_compute.TRACKING_Z_VIEW`; no Tracking surface follows the shared Z view),
 and `z_note_compute.measured_z_note` (`frame_load.field_chip` for `MEASURED`, given the acquisition record's numbering of a cut dataset and the
-depth of a stack from before Z handling (`frame_load.dataset_depth`), and empty, logged once, for a block the other viewers draw no chip for) is the tooltip of the
+depth of a stack from before Z handling (`frame_load.dataset_depth`), and empty, logged once per dataset, for a block the other viewers draw no chip for) is the tooltip of the
 editor's frame chip, one line of the inspector's frame summary (`SummaryState.z_note`) and, once per page, a line of the film page's note;
 the chip's own words, and so the toolbar's width, are the 2-D words. A phase nuclear channel (a label-free run) reads its own best-focus plane, as
 `GroupLoader.load` does. The re-measurement corrects the raw frames of `in/<WELL>.zip` with `process_microscopy._correct_image_group`
@@ -24481,11 +24481,11 @@ when there are none; a viewer places the chip.
 **One assembly of a field's words.** `review/data/frame_load.field_chip(ctx, view, well=, fov=, tp=, channel=, depth=, stage=, frame=)`
 is what every chip and note is: it reads the dataset's `z` block, resolves the field (`resolve_frame`: the quality record, whether the
 channel is the phase channel, and the acquisition's numbering of a cut member), takes the member's depth (the caller's page count, or
-`frame_load.dataset_depth`: the block's `planes_total`, and for a dataset from before the `z` block the page count of its first image,
+`frame_load.dataset_depth`: the block's `planes_total`, and for a dataset from before the `z` block the depth of the deepest channel of its first well,
 taken once per dataset) and calls `chip_text` with all of it. A viewer that already resolved its frame (Segmentation's `ZFrame`, the
 Playground's `PlaygroundZ`, smFISH's `ZField`: anything with `record`, `phase`, `numbers`, `total`) passes it as `frame=`. The callers
 are the Segmentation chip and the Playground chip (through `update_chip`), smFISH's status line, the Scatter popup's chips, Tracking's note
-(`measured_z_note`) and, as `field_label`, the Image Table's `Z:` token (`cell_z_token`, which like the Scatter popup passes the member's own page count, `frame_load.member_depth`, so channels cut differently number by their own cut); a block the decode door refuses (a `plane` run with no
+(`measured_z_note`) and, as `field_label`, the Image Table's `Z:` token (`cell_z_token`, which like the Scatter popup passes the member's own page count, `frame_load.member_depth`, so channels cut differently number by their own cut; `member_depth` counts pages only where `frame_load.dataset_has_z` holds, so a dataset of 2-D images costs its labels and tooltips no image read); a block the decode door refuses (a `plane` run with no
 plane, a whole-volume run) gives `""` and one log line per dataset from all of them, never an exception. On a cut dataset they all print the
 acquisition's plane numbers and the true total, or no total where the record does not state the acquired depth (`Plane 7`, never `7 of 3`);
 the Cell Browser's tiles note and the Playground's tuning sentence take the same numbering from `source_planes` / the frame. The Nanowells

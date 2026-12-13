@@ -683,13 +683,27 @@ def resolve_frame(ctx, *, well: str, fov, tp, chan_lower: str, depth: int, phase
     return FrameZ(depth, measured_page(index, depth, numbers), record, phase, numbers, total)
 
 
+def dataset_has_z(ctx) -> bool:
+    """Whether any chip, label or member count of a field is worth making: the run recorded a handling, a well kept from an
+    earlier version is listed, or the dataset's images are stacks (:func:`~review.data.dataset_dims.dataset_offers_z_bar`,
+    asked once per dataset). The one gate of every caller that would otherwise open an image per call (the Scatter popup, the
+    Image Table's labels and tooltips), so a dataset of 2-D images costs them nothing."""
+    from review.data.dataset_dims import dataset_offers_z_bar
+
+    info = getattr(getattr(getattr(ctx, "state", None), "dataset", None), "pipeline_info", None) or {}
+    block = info.get("z") or {}
+    return bool(block.get("handling") or block.get("page0_wells") or dataset_offers_z_bar(ctx))
+
+
 def member_depth(ctx, cache: dict, well: str, chan_lower: str, fov, tp) -> int | None:
     """The page count of the member holding one field of *chan_lower* (no pixels decoded), or ``None`` when the dataset holds
     no such member. What a viewer passes :func:`field_chip` / :func:`field_label` as *depth*, so channels of different depths
     (A3) each number by their own cut, and what the Scatter popup and the Image Table both ask. *cache* is the caller's
-    :func:`load_well_channel` cache."""
+    :func:`load_well_channel` cache. ``None`` without a page count for a dataset of 2-D images (:func:`dataset_has_z`)."""
     from review.data.image_repository import ImageRepository
 
+    if not dataset_has_z(ctx):
+        return None
     fluor = load_well_channel(ctx, cache, well, chan_lower, use_tophat=False)
     ref, _kind = match_image_ref(fluor, fov, tp) if fluor else (None, "")
     return ImageRepository.page_count(ref) if ref is not None else None
@@ -703,7 +717,8 @@ _said: set[tuple] = set()
 
 def dataset_depth(ctx, z_block: dict | None = None) -> int:
     """The planes of a dataset's field member when the caller holds no file to count: the run block's ``planes_total``, and for a
-    dataset from before the ``z`` block (no handling) the count of its first image, taken once per loaded dataset. ``0`` when
+    dataset from before the ``z`` block (no handling) the depth of the deepest channel of its first well
+    (``dataset_dims.plane_options``), taken once per loaded dataset. ``0`` when
     nothing says; an image that cannot be counted counts as one plane, so no note claims a count."""
     global _depth_memo
     from review.data import dataset_dims

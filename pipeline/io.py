@@ -299,6 +299,9 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
       ``best_focus`` (a projection of brightfield is not an image anyone reads), and the named plane under ``plane``.
     * ``focus_index`` is the plane (acquisition index) chosen on the segmentation channel, which every other channel follows under
       ``best_focus``; when none is given the plane is chosen on this stack.
+    * ``volume`` (a whole-volume run) keeps every plane, so a caller of this function, which needs one frame, gets the **mean
+      of the considered planes**: an empty-well field under ``volume`` is one 2-D field per channel and timepoint, applied
+      to every plane (``pipeline.zstack_volume.correct_volume``). Nothing else reads a volume run's stack through here.
     * ``blank=True`` is an empty-well frame: it has no nuclei to be sharp on, so under ``best_focus`` it takes the
       middle of the considered planes (the upper middle when their number is even) instead of a sharpest one.
 
@@ -310,6 +313,8 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
     if handling is None:
         img, ceiling, depth = _load_page0(source)
         return ReducedFrame(img, ceiling, None, None, depth)
+    if handling == "volume":
+        z_spec, handling = replace(z_spec, handling="mean"), "mean"
     label = member_label(source, name)
     with open_stack(source if hasattr(source, "read") or isinstance(source, (bytes, bytearray)) else str(source)) as st:
         if st.kind == "colour":

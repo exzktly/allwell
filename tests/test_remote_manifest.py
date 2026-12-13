@@ -280,3 +280,45 @@ def test_the_tracking_modules_are_sent():
         "pipeline/file_lock.py",
     }
     assert expected <= manifest, sorted(expected - manifest)
+
+
+def test_manifest_covers_every_first_party_module_a_run_imports():
+    """The import closure of ``process_microscopy`` — module-level and function-local imports, followed through every
+    first-party module it reaches, a whole-volume run's ``pipeline/zstack_volume.py`` / ``zstack_cells.py`` /
+    ``zstack_quantify.py`` / ``zstack_link.py`` among them — is wholly in the manifest.
+
+    The two guards above read the repo-root imports of ``process_microscopy`` alone and the ``pipeline/`` and ``util/``
+    directories whole; neither follows an import out of a module that is uploaded into one that is not, and a module in
+    another package (``domain/``, ``core/``) imported only from the volume path would pass both and abort a remote
+    volume run with ``ModuleNotFoundError``."""
+    from services.remote_runner import _REQUIRED_REMOTE_FILES
+
+    def source_of(name: str) -> Path | None:
+        flat = REPO_ROOT / (name.replace(".", "/") + ".py")
+        if flat.is_file():
+            return flat
+        package = REPO_ROOT / name.replace(".", "/") / "__init__.py"
+        return package if package.is_file() else None
+
+    reached: dict[str, Path] = {}
+    todo = ["process_microscopy"]
+    while todo:
+        name = todo.pop()
+        path = source_of(name)
+        if path is None or name in reached:
+            continue
+        reached[name] = path
+        for node in ast.walk(parse_source(path)):
+            if isinstance(node, ast.Import):
+                todo.extend(a.name for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                todo.append(node.module)
+                todo.extend(f"{node.module}.{a.name}" for a in node.names)
+
+    assert any(n.endswith("zstack_volume") for n in reached), "the walk never reached the volume path: it measures nothing"
+    manifest = set(_REQUIRED_REMOTE_FILES)
+    missing = sorted(str(p.relative_to(REPO_ROOT)) for p in reached.values() if str(p.relative_to(REPO_ROOT)) not in manifest)
+    assert not missing, (
+        "module(s) a remote run imports are not in the remote upload manifest "
+        "(services.remote_manifest._REQUIRED_REMOTE_FILES); the host aborts with ModuleNotFoundError:\n  "
+        + "\n  ".join(missing))

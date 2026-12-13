@@ -25040,6 +25040,8 @@ orchestrator's own corrector, segmenter and filename parser are passed in, becau
 call is made from inside `process_image_group` so a volume group is reached the way every group is (the well pool, the
 per-field checkpoints, resume). The path, in order:
 
+A whole-volume run writes `<well>_out.zip` like any other run, so the remote layer has no volume case: the archive and CSV flow through the in-stream fetch, the end-of-run retry, the three listings (`list_remote_outputs`, `list_completed_wells`, `find_leftovers`), the reuse pre-flight and Resume exactly as a 2-D well's do, and nothing in `services/` reads `--z_handling`. A volume well measured by an earlier build of this work, which has a sealed CSV and no archive, is therefore not finished by the rule every well follows, and is recomputed when resumed or re-run, gaining its masks. `tests/test_remote_volume_runs.py` holds this, with each volume well beside a 2-D one; `tests/test_remote_manifest.py::test_manifest_covers_every_first_party_module_a_run_imports` holds that the upload manifest covers the import closure of `process_microscopy.py`, the volume path's modules included.
+
 - **Plan, once, in `main`** (`resolve_volume_plan`, called right after the Z options are normalised and before **any**
   settings key is taken: the incremental refusal, the sidecar and the digest all take the key from the same namespace, and
   a key taken before the scale is filled in is not the key the second run, which reads the same scale from the record,

@@ -2039,7 +2039,8 @@ allwell/
 │   ├── zstack_link.py          ← `link_planes`: 2-D plane masks linked into 3-D objects by overlap
 │   ├── zstack_quantify.py      ← per-cell intensity statistics over a label image of any dimension,
 │   │                              and `quantify_volume`
-│   ├── classical_segment.py    ← `segment_classical`, the Otsu + watershed segmenter on one plane
+│   ├── classical_segment.py    ← `segment_classical` (Otsu + watershed on one plane) and
+│   │                              `segment_classical_3d` (the same on a whole `ZYX` volume, in micrometres)
 │   ├── smfish_filter.py        ← the smFISH LoG kernel and `apply_smfish_log`, on one plane
 │   ├── zstack_record.py        ← what a run records about its Z handling: the four Z keys,
 │   │                              the page-0 key the whole-well skip accepts, the sidecar's
@@ -25009,14 +25010,23 @@ per-field checkpoints, resume). The path, in order:
   anisotropy falls back to `linked` and says so in the plan's `fallbacks` (`reason` `no Z step` or `no pixel size`), which the
   `z` block records. The resolved method and the two scales are written back onto `args` so the settings digest sees
   them; an entered Z step that differs from the record's by more than `SCALE_TOLERANCE` is logged against it. `BUILT_3D` lists
-  the engines that have a true 3-D segmenter, none yet, and `--z_volume_method 3d` is refused for every other engine.
+  the engines that have a true 3-D segmenter, today the classical one (whose default method is therefore `3d`), and
+  `--z_volume_method 3d` is refused for every other engine.
 - **Load** (`load_volume`): every channel's considered planes as one `ZYX` float32 array, read through
   `pipeline.io.considered_pages` and `largest_saturation` (the same pieces `load_2d_reduced` uses), so a member's own
   plane record and the range and stride are applied exactly as in 2-D. A channel holding other planes than the nuclear one is
   refused naming the member and both depths. The acquisition record keeps the **largest** per-plane saturated fraction.
 - **Correct**: `_correct_image_group` runs once per plane with a 2-D run's arguments and the results are stacked; the smFISH
   filter runs inside that call, per plane.
-- **Segment and link** (`segment_volume`): each plane is segmented in 2-D by `_segment_image_group` and the plane masks
+- **Segment, classical engine, `3d`** (`segment_volume` calling `pipeline.classical_segment.segment_classical_3d(volume, scale)`,
+  no per-plane call and no linking): Otsu over the whole corrected volume (one threshold, so a dim plane is judged against the
+  stack); `scipy.ndimage.distance_transform_edt(mask, sampling=(z_um, y_um, x_um), return_indices=False)`, so the distance is
+  in micrometres and a plane step is not read as a pixel; one marker at each maximum of that distance within an ellipsoidal
+  footprint of 5 pixels in XY and `max(1, round(5 * x_um / z_um))` planes in Z (the 2-D `min_distance=5` over the same
+  physical reach; the volume's border is not excluded, so a nucleus seen in one end plane still gets a marker); and
+  `watershed(-distance, markers, mask)`. A volume with foreground but no peak is its 3-D connected components. The transform
+  costs 50 bytes a voxel at its peak (measured: 2.3 GB for `(11, 2048, 2048)`, 159 s), the whole of the segmenter's peak.
+- **Segment and link, `linked`** (`segment_volume`): each plane is segmented in 2-D by `_segment_image_group` and the plane masks
   are linked by `pipeline/zstack_link.link_planes`: only adjacent measured planes are compared (no gap is bridged), pairs
   below `min_iou` (0.5) are never linked, the rest are taken greedily one to one by descending IoU (ties by the lower id on
   the earlier plane, then the lower label), and ids run from 1 by first appearance. Its docstring names the three failure
@@ -25030,7 +25040,7 @@ per-field checkpoints, resume). The path, in order:
 - **No image is written** for a volume group, and the run says so once (`Whole-volume images are not written yet.`); the `z`
   block's `outputs` is `"none"`, so a volume dataset has measurements and no masks to open.
 - **Workers are sized by memory** (`pipeline.parallelism.volume_worker_cap`): the bytes of one group's input stacks (read from
-  the first well's headers by `group_bytes`) times `VOLUME_PEAK_FACTOR`, measured, against `MEMORY_SHARE` of the memory
+  the first well's headers by `group_bytes`) times `VOLUME_PEAK_FACTOR[key]` (`linked` or `classical_3d`, each measured; `peak_key(plan, engine)` names the run's), against `MEMORY_SHARE` of the memory
   available. A reduction is logged as `Wells in parallel reduced from 8 to 3 to fit memory.`, and memory that cannot be read
   leaves the count alone and says so.
 

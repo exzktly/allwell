@@ -147,3 +147,5 @@ RULE (user, 19:35 UTC 12-12): Sonnet cap = 4 at a time. Current 7 finish; start 
 [04:01] R23 r3 review ACCEPT-small (item1 required: stale build across dataset switch) -> r23_fix4.md to a6fc1321d3c5d02cb. NOTE pre-existing: test_playground.py -m '' ctxbar threshold 2 failures (also at cdabec818) - check on integration before PR.
 [04:04] T5 review ACCEPT-small -> t5_fix2.md to aeaf83d27aeab0655.
 [04:12] T5 done. R23 r4 merged 0673a65fa (shared held_planes changes decode door; broad zstack run bqc3u1go6). Running: Opus h13 re-review afb40447fc65446db. Sonnet: none. Next: E5 after H13; then D1, D2; pre-PR lanes.
+[04:32] R23 done 2cb83ae7d. Playground ctxbar_threshold_box 2 full-app failures reproduce on origin/main 810f2f35f (button text '123 ›' vs 'ON threshold: 123 ') -> pre-existing, not ours; mention in PR body. Waiting: H13 re-review afb40447fc65446db.
+[04:35] restart re-armed trig_0121PdWzZ36pd6H6QrmTQfGi @10:05Z

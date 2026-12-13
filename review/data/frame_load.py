@@ -683,10 +683,22 @@ def resolve_frame(ctx, *, well: str, fov, tp, chan_lower: str, depth: int, phase
     return FrameZ(depth, measured_page(index, depth, numbers), record, phase, numbers, total)
 
 
+def member_depth(ctx, cache: dict, well: str, chan_lower: str, fov, tp) -> int | None:
+    """The page count of the member holding one field of *chan_lower* (no pixels decoded), or ``None`` when the dataset holds
+    no such member. What a viewer passes :func:`field_chip` / :func:`field_label` as *depth*, so channels of different depths
+    (A3) each number by their own cut, and what the Scatter popup and the Image Table both ask. *cache* is the caller's
+    :func:`load_well_channel` cache."""
+    from review.data.image_repository import ImageRepository
+
+    fluor = load_well_channel(ctx, cache, well, chan_lower, use_tophat=False)
+    ref, _kind = match_image_ref(fluor, fov, tp) if fluor else (None, "")
+    return ImageRepository.page_count(ref) if ref is not None else None
+
+
 #: ``(the pipeline_info it was counted for, the dataset's folder, its depth)``: a stack dataset from before Z handling has no
 #: block to say how many planes its files hold, so one image is counted, once per loaded dataset and not on every frame step.
 _depth_memo: tuple[object, object, int] | None = None
-_said: set[str] = set()
+_said: set[tuple] = set()
 
 
 def dataset_depth(ctx, z_block: dict | None = None) -> int:
@@ -707,15 +719,18 @@ def dataset_depth(ctx, z_block: dict | None = None) -> int:
         try:
             _depth_memo = (info, folder, len(dataset_dims.plane_options(ctx)) or 1)
         except (OSError, ValueError) as exc:
-            _say_once(f"the images could not be counted: {exc}")
+            _say_once(ctx, f"the images could not be counted: {exc}")
             return 1
     return _depth_memo[2]
 
 
-def _say_once(reason: str) -> None:
-    """Log *reason* once: a block the viewers draw no words for is refused on every frame step, and the log needs it once."""
-    if reason not in _said:
-        _said.add(reason)
+def _say_once(ctx, reason: str) -> None:
+    """Log *reason* once per loaded dataset: a block the viewers draw no words for is refused on every frame step, and the log
+    needs it once, but a second dataset with the same defect is a second thing to say."""
+    dataset = getattr(getattr(ctx, "state", None), "dataset", None)
+    key = (str(getattr(dataset, "data_dir", None)), reason)
+    if key not in _said:
+        _said.add(key)
         logger.warning("Z words not drawn: %s", reason)
 
 
@@ -733,7 +748,7 @@ def _field_words(ctx, view: ZView, make, *, well: str, fov, tp, channel: str, de
             frame = resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=str(channel or "").strip().lower(), depth=depth)
         return make(view, z_block, frame, depth)
     except (ValueError, NotImplementedError) as exc:
-        _say_once(str(exc))
+        _say_once(ctx, str(exc))
         return ""
 
 

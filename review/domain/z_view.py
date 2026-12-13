@@ -468,9 +468,13 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11`` (§6.4 rule 5).
 
     Under *As measured* it is the run's handling (``Z:focus 4/11`` for a best-focus run, the plane that field was
-    measured on); under a plane or a projection it is that view. ``""`` for a dataset with no Z handling, so an unmarked
-    image only ever means no stack. Raises ``NotImplementedError`` for a whole-volume run. *numbers* and *source_total* are
-    the acquisition's numbering of a cut file, as for :func:`chip_text`: the first page of source planes 3 to 9 of 11 is ``Z:3/11``."""
+    measured on); under a plane or a projection it is that view. ``""`` for a dataset with no Z handling that is not a stack,
+    so an unmarked image only ever means no stack. A stack from before the ``z`` block (no handling, *depth* planes in the
+    shown channel, more than one) was measured on its first plane, so it is labelled as a stack: ``Z:1/11`` under *As
+    measured*, ``Z:6/11`` for plane 6, ``Z:max`` for a projection, as :func:`chip_text` reads ``As measured · plane 1 of 11``.
+    Raises ``NotImplementedError`` for a whole-volume run. *numbers* and *source_total* are the acquisition's numbering of a
+    cut file, as for :func:`chip_text`: the first page of source planes 3 to 9 of 11 is ``Z:3/11``, and with no acquired
+    total known the token carries no total (``Z:3``)."""
     handling, total, page0 = _block_facts(z_block, well)
     stacked_legacy = handling is None and not page0 and (depth or 0) > 1
     total = _planes_total(source_total, numbers, total, int(depth) if stacked_legacy else None)

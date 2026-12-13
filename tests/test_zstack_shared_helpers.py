@@ -1808,11 +1808,11 @@ def test_the_chip_of_a_best_focus_field_finds_its_record_by_either_spelling_of_t
     from review.data.frame_load import field_chip
     from review.domain.z_view import ZView
 
-    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "best_focus", "planes_total": 5}, timepoints=(UNCUT,))
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "best_focus", "planes_total": 11}, timepoints=(UNCUT,))
     ctx.state.dataset.pipeline_info["field_quality"] = _FIELD_BLOCK
     for well in ("A01", "A1"):
-        assert field_chip(ctx, ZView.MEASURED, well=well, fov="F002", tp="0h", channel="gfp", depth=5) == \
-            "As measured · best-focus plane 8 of 5"
+        assert field_chip(ctx, ZView.MEASURED, well=well, fov="F002", tp="0h", channel="gfp", depth=11) == \
+            "As measured · best-focus plane 8 of 11"
 
 
 # ── the guard: one assembly of the words ─────────────────────────────────────────────────────────────────────────────────
@@ -1842,3 +1842,56 @@ def test_no_module_outside_the_owners_calls_the_words_of_a_chip_or_a_label_direc
     for path in python_sources():
         found.extend(z_words_offenders_in(parse_source(path), rel(path)))
     assert not found, "\n".join(found)
+
+
+# ── a plane picked on a cut file is named by the acquisition (so the known-depth case separates numbering from none) ─────
+# The fourth page of a file holding acquisition planes 3, 5, 7, 9, 11 is plane 9; read from the file's own numbering it is 4.
+@pytest.mark.parametrize("known", [True, False], ids=["acquired depth known", "acquired depth unknown"])
+def test_a_plane_picked_on_a_cut_file_is_named_by_the_acquisition(qtbot, tmp_path, monkeypatch, known):
+    from review.data import frame_load
+    from review.data.frame_load import field_chip
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    timepoints, depth, page, number, of = ((CUT,), 5, 3, 9, " of 11") if known else (SAME_CUT_DIFFERENT_DEPTH, 3, 1, 5, "")
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "plane", "plane_index": 6, "planes_total": depth}, timepoints=timepoints)
+    view = ZView("plane", page)
+    assert field_chip(ctx, view, well="A01", fov="1", tp="24h", channel="gfp", depth=depth) == \
+        f"Plane {number}{of} · not measured (measured on plane 7)"
+    monkeypatch.setattr(frame_load, "member_depth", lambda *_a, **_k: depth)
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    assert cell_z_token(ctx, cell, view) == f"Z:{number}{of.replace(' of ', '/')}"
+
+
+def test_the_image_table_numbers_a_channel_by_its_own_members_cut(qtbot, tmp_path, monkeypatch):
+    """The run block's ``planes_total`` (5) is the first channel's; this channel's member holds 3 pages (kept 2, 4, 6 of 11). The
+    label asked with the dataset's depth cannot find the cut (``Z:2/5``); asked with the member's own it is acquisition plane
+    5 of 11."""
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    record = ({"z_import": "kept", "z_planes": 11, KEY: [2, 4, 6]},)
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "max", "planes_total": 5, "plane_indices": [2, 4, 6]}, timepoints=record)
+    ref = object()
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: 3))
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {"member": ref})
+    monkeypatch.setattr(frame_load, "match_image_ref", lambda *_a, **_k: (ref, ""))
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    assert cell_z_token(ctx, cell, ZView("plane", 1)) == "Z:5/11"
+
+
+# ── a refused block is said once per dataset, not once per process ───────────────────────────────────────────────────────
+def test_a_refused_block_is_logged_once_for_each_dataset(qtbot, tmp_path, caplog):
+    from review.data import frame_load
+    from review.domain.z_view import ZView
+
+    frame_load._said.clear()
+    bad = {"handling": "plane", "planes_total": 5}                      # a plane run that records no plane
+    first = _frame_ctx(qtbot, tmp_path / "a", bad)
+    second = _frame_ctx(qtbot, tmp_path / "b", bad)
+    with caplog.at_level("WARNING", logger=frame_load.logger.name):
+        for ctx in (first, first, second, second):
+            assert frame_load.field_chip(ctx, ZView.MEASURED, well="A01", fov="1", tp="0", channel="gfp", depth=5) == ""
+    assert len([r for r in caplog.records if r.name == frame_load.logger.name]) == 2

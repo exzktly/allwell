@@ -132,7 +132,6 @@ def measured_chips(ctx, address, channels: list[str]) -> dict[str, str]:
     for a ``z`` block the decode door refuses (logged). Reads page counts only, so it is safe off the GUI thread."""
     from review.data import frame_load
     from review.data.dataset_dims import dataset_has_stacks
-    from review.data.image_repository import ImageRepository
     from review.domain.z_view import ZView
 
     z_block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z")
@@ -143,9 +142,7 @@ def measured_chips(ctx, address, channels: list[str]) -> dict[str, str]:
     chips: dict[str, str] = {}
     for channel in channels:
         lower = str(channel).strip().lower()
-        fluor = frame_load.load_well_channel(ctx, {}, address.well, lower, use_tophat=False)
-        ref, _kind = frame_load.match_image_ref(fluor, address.fov, address.tp) if fluor else (None, "")
-        depth = ImageRepository.page_count(ref) if ref is not None else 0
+        depth = frame_load.member_depth(ctx, {}, address.well, lower, address.fov, address.tp) or 0
         chips[channel] = frame_load.field_chip(ctx, ZView.MEASURED, well=address.well, fov=address.fov, tp=address.tp,
                                                channel=lower, depth=depth)
     return chips

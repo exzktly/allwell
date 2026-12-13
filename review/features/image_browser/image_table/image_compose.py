@@ -1628,12 +1628,17 @@ def cell_z_token(ctx, cell, view=None) -> str:
     ``Z:1/11``), and for a nanowell frame (a picture of the whole well, not of a plane).
     A cell that carries its own ``z_token`` is labelled with that, which is how a view other than the measured one
     reaches the label."""
-    from review.data.frame_load import base_channel, field_label
+    from review.data.frame_load import base_channel, field_label, member_depth
 
-    if is_nanowell_frame(cell.get("chan")):
+    chan = cell.get("chan")
+    if is_nanowell_frame(chan):
         return ""
-    return field_label(ctx, view or pinned_z_view(ctx), well=cell.get("well"), fov=cell.get("fov"), tp=cell.get("tp"),
-                       channel=base_channel(cell.get("chan")))
+    well, fov, tp = cell.get("well"), cell.get("fov"), cell.get("tp")
+    lower = base_channel(chan).lower()
+    # The member's own page count, as Segmentation passes it, so a channel cut differently from the first well's numbers by its own
+    # planes; a cell with no member here falls back to the dataset's depth.
+    depth = member_depth(ctx, getattr(ctx.state.image_table, "image_cache", None) or {}, well, lower, fov, tp)
+    return field_label(ctx, view or pinned_z_view(ctx), well=well, fov=fov, tp=tp, channel=lower, depth=depth)
 
 
 def resolve_chrome_plan(ctx, cells):

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import process_microscopy as pm
 from pipeline.input_layout import find_well_zips
-from pipeline.field_quality_record import FOCUS_PLANE_KEY
+from pipeline.field_quality_record import recorded_focus_plane
 from pipeline.io import load_2d_reduced
 from pipeline.output_images import is_phase_token
 from pipeline.zip_members import ZipMemberReader
@@ -77,9 +77,7 @@ def _recorded_focus_plane(info: dict, well: str, fov: str, timepoint: str) -> in
 
     Read from the run's own ``field_quality`` block through :func:`review.data.frame_load.find_field_record`, the one lookup of
     a field's record (``A1`` finds a record keyed ``A01``, ``1`` finds ``001``)."""
-    record = find_field_record(info.get("field_quality"), well, fov, timepoint) or {}
-    plane = record.get(FOCUS_PLANE_KEY)
-    return plane if isinstance(plane, int) and not isinstance(plane, bool) else None
+    return recorded_focus_plane(find_field_record(info.get("field_quality"), well, fov, timepoint))
 
 
 def _run_z_spec(info: dict, in_dir: Path | None, well: str, fov: str, timepoint: str) -> tuple[ZSpec | None, int | None]:

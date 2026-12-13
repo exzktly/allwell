@@ -1153,7 +1153,9 @@ def pytest_collection_modifyitems(config, items):
             if name in roster:
                 item.add_marker(mark)
     # CI splits its fast lane across jobs: ALLWELL_SHARD=k/N keeps the files tests._lanes.shard_of gives job k.
-    shard = parse_shard(os.environ.get("ALLWELL_SHARD", ""))
+    # Read once and taken out of the environment, so a test that runs pytest in a subprocess (to count what a
+    # lane collects, say) collects its own files whole rather than this job's half of them.
+    shard = parse_shard(os.environ.pop("ALLWELL_SHARD", ""))
     if shard is not None:
         k, n = shard
         kept = [item for item in items if shard_of(Path(str(item.fspath)).name, n) == k]

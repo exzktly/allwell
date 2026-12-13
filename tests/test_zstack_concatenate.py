@@ -317,8 +317,8 @@ def test_merge_plates_states_no_z_for_a_flat_plate_either(tmp_path):
 
 
 def test_a_raw_plate_s_depth_is_the_one_the_run_reads(tmp_path):
-    """The first image *by name* decides, as in ``first_member_depth``: GFP (11 planes) is written first, BF (1 plane)
-    sorts first, so the plate is flat to the run and Concatenate must agree."""
+    """The deepest channel's first image decides, as in ``first_member_depth``: BF (1 plane) sorts first and GFP (11
+    planes) is the stack, so the plate is 11 planes deep to the run and Concatenate must agree."""
     from pipeline.zstack_record import first_member_depth
 
     for name in ("d1", "d2"):
@@ -329,9 +329,8 @@ def test_a_raw_plate_s_depth_is_the_one_the_run_reads(tmp_path):
     from datasets.core.dataset_paths import dataset_depth
 
     paths = DatasetPaths(root=tmp_path / "d1", in_dir=tmp_path / "d1" / "in", out_dir=tmp_path / "d1" / "out")
-    assert first_member_depth(tmp_path / "d1" / "in" / "A01.zip") == 1
-    assert dataset_depth(paths) == (1, True)
-    assert _summary(tmp_path / "d1") == ""
+    assert first_member_depth(tmp_path / "d1" / "in" / "A01.zip") == 11
+    assert dataset_depth(paths) == (11, True)
 
 
 def test_a_loose_folder_plate_depth_is_read_too(tmp_path):

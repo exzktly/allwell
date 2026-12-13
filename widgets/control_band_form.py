@@ -196,6 +196,31 @@ class _Mirror(QObject):
         return False
 
 
+class _HintFit(QObject):
+    """Keeps a sheet caption as tall as its text wraps to at the width it has.
+
+    A caption's text is set by its page after the sheet is built (the Cell Browser's count over its Z note), and the
+    sheet's nested layout does not take the new height: it kept the one line the label had when the form was built, so
+    the lines after the first were cut off. The caption's own minimum height is what the layout cannot ignore, so it
+    follows the label's height for its width on every resize and every paint, which is what a text change causes.
+    """
+
+    def __init__(self, label: QLabel) -> None:
+        super().__init__(label)
+        self._label = label
+        label.installEventFilter(self)
+
+    def release(self) -> None:
+        self._label.removeEventFilter(self)
+
+    def eventFilter(self, obj, ev) -> bool:  # Qt naming
+        if isinstance(ev, QEvent) and ev.type() in (QEvent.Resize, QEvent.Paint, QEvent.Show):
+            need = self._label.heightForWidth(self._label.width()) if self._label.width() > 0 else 0
+            if need > 0 and self._label.minimumHeight() != need:
+                self._label.setMinimumHeight(need)
+        return False
+
+
 class _PressThrough(QObject):
     """Makes a whole row press its button: a press that lands on the row's label or margin, which take no press of
     their own, clicks the button the row is for."""
@@ -298,15 +323,17 @@ class BandForm:
         sec = self._sections["Data"]
         hidden = item.isHidden()
         if isinstance(item, QLabel):        # a hint: a caption, not a row
-            wrap = item.wordWrap()
+            wrap, floor = item.wordWrap(), item.minimumHeight()
             item.setWordWrap(True)
+            fit = _HintFit(item)
             item.setProperty("sheetHint", True)
             self._repolish(item)
             sec["captions"].addWidget(item)
             item.setHidden(hidden)
             sec["hints"].append(item)
-            self._undo.append(lambda i=item, w=wrap: (
-                i.setWordWrap(w), i.setProperty("sheetHint", None), self._repolish(i)))
+            self._undo.append(lambda i=item, w=wrap, f=fit, m=floor: (
+                f.release(), i.setMinimumHeight(m), i.setWordWrap(w), i.setProperty("sheetHint", None),
+                self._repolish(i)))
             self._watch(item)
             return
         fresh = self._rebuild(item) if self._rebuild is not None else None

@@ -9102,12 +9102,20 @@ columns, `tp_fallback=True`, and its first-timepoint rule) all go through
 A dataset whose `pipeline_info.json` `z` block says `handling == "volume"` is offered the
 `Distances` control (`spatial.distances`: `"3d"` default, `"2d"`; session-saved like `level`, an
 unknown saved value reads as 3-D). `distances_compute.dataset_distances(ctx)` is the one reader of whether
-it is offered and usable: 3-D needs the block's `z_step_um` (the step `centroid_z_um` was written
-with) and the XY pixel size, per axis, from the acquisition record
-(`util.acquisition_record.dataset_pixel_size_um`) else the one the run states in its `z` block; without
-either the control is disabled with the sentence naming it (`3-D distances need the Z step, which is
-not recorded.`, `... the pixel size ...`, both when both are missing) and `effective_mode` falls back
-to 2-D, so a Z in µm is never beside an X in pixels. A dataset that is not a volume run has no mode
+it is offered and usable: 3-D needs the block's `z_step_um` and one Z step that describes the planes
+kept (`pipeline.zstack_volume.kept_spacing` of the record's kept planes: unevenly spaced planes disable it
+with `3-D distances need one Z step, and the planes kept are not evenly spaced.`) and the XY pixel size,
+per axis, from the acquisition record (`util.acquisition_record.dataset_pixel_size_um`), else the one the run
+states in its `z` block; a block pixel size that contradicts the record's X
+(`util.acquisition_record.scales_differ`) was entered by the user and the run's volumes used it, so it
+stands for both axes. Without a scale the control is disabled with the sentence naming it (`3-D
+distances need the Z step, which is not recorded.`, `... the pixel size ...`, one combined sentence when both
+are missing) and `effective_mode` falls back to 2-D, so a Z in µm is never beside an X in pixels. The
+controller reads `dataset_distances` once per recompute and hands it to every panel. A well whose table
+lacks `centroid_z_um` (an earlier version measured it at page 0) while the mode is 3-D is not "no cells":
+`collect.lacks_z` marks its frame, the panel's error is `distances_compute.NO_Z_POSITIONS` and the Summary
+lists it in `no_z_wells`, which the renderer labels `(no Z)`. The Summary CSV gains `distances` and
+`position_unit` on a volume dataset only. A dataset that is not a volume run has no mode
 (`payload["distances"]` is `None`) and every number is as it was. In 3-D `collect.positions` returns
 `[x, y, z]` in µm (`shape_centroid_col` × pixel size X, `shape_centroid_row` × pixel size Y,
 `centroid_z_um`); the frame payload's `points` stays the `(N, 2)` X and Y the maps draw (now in µm) and

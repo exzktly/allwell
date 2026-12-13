@@ -7045,10 +7045,16 @@ Spatial, and use the controls row:
   correction is for an area), and the figure's title says so (*3-D distances, µm.
   Ripley, colony area and the radial profile are measured in X and Y.*). **2-D**
   analyses the cells in their field's pixels, as on any other dataset. 3-D needs
-  the Z step and the pixel size; where either is not recorded the choice is greyed
-  and says which, and the page is analysed in 2-D — a Z in µm is never combined
-  with X and Y in pixels. As everywhere on this tab, cells of two fields are never
-  neighbours.
+  the Z step and the pixel size; where either is not recorded, or the planes kept
+  from the stack are not evenly spaced (so no one Z step describes them), the
+  choice is greyed and says which, and the page is analysed in 2-D — a Z in µm is
+  never combined with X and Y in pixels. A pixel size you entered for the run that
+  contradicts the acquisition record's is the one used for both axes (the run's
+  volumes were built with it). A well an earlier version measured on plane 1 has no
+  Z positions: in 3-D its panel says *This well has no Z positions; set Distances
+  to 2-D to analyse it.* and the Summary marks it *(no Z)*. The Summary CSV gains
+  `distances` and `position_unit` columns on a whole-volume dataset. As everywhere
+  on this tab, cells of two fields are never neighbours.
 - **Viz** — the visualisation. The dropdown shows only the visualisations
   that make sense at the current level; hover any option for its meaning.
 - **Metric** — the per-cell CSV column used as the signal in color maps,

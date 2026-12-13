@@ -85,6 +85,14 @@ def positions(df, calibration: Calibration | None = None) -> tuple[list[np.ndarr
              _numbers(CENTROID_Z_UM_COL)], "µm", True)
 
 
+def lacks_z(df, calibration: Calibration | None) -> bool:
+    """Whether a 3-D computation (*calibration* set) has a table that places cells in the plane but holds no
+    ``centroid_z_um``: a well an earlier version measured at page 0. Such a well has cells; it has no Z positions, which
+    is not the same as having no cells."""
+    return (calibration is not None and CENTROID_Z_UM_COL not in df.columns
+            and CENTROID_COL_COL in df.columns and CENTROID_ROW_COL in df.columns)
+
+
 def field_ids(df, per_field: bool) -> np.ndarray | None:
     """Each row's field of view when positions are per-field (see :func:`positions`), else ``None``.
 
@@ -143,7 +151,7 @@ def collect_spatial_frame(
         return empty
     placed = positions(df, calibration)
     if placed is None:
-        return empty
+        return {**empty, "no_z_positions": True} if lacks_z(df, calibration) else empty
     axes, unit, per_field = placed
     empty["unit"] = unit
 
@@ -338,6 +346,7 @@ def collect_summary_matrix(
     tps = sorted({float(t) for t in timepoints if np.isfinite(t)})
     ratios = getattr(ctx.state.channel, "ratio_index", None) or {}
     units: set = set()
+    no_z_wells: list[str] = []
     valid_wells: list[str] = []
     rows: list[list] = []
     for w in wells:
@@ -347,6 +356,8 @@ def collect_summary_matrix(
         if df is None or df.empty:
             continue
         valid_wells.append(w)
+        if lacks_z(df, calibration):
+            no_z_wells.append(w)
         rows.append(_summary_row(df, tps, metric_col, ratios, units, include_gate=include_gate,
                                  colony_method=colony_method, eps_mult=eps_mult,
                                  min_samples=min_samples, calibration=calibration))
@@ -358,7 +369,7 @@ def collect_summary_matrix(
     if not valid_wells or not tps:
         return {
             "wells": valid_wells, "timepoints": tps,
-            "summaries": summaries, "metric_col": metric_col,
+            "summaries": summaries, "metric_col": metric_col, "no_z_wells": no_z_wells,
         }
 
     return {
@@ -366,6 +377,8 @@ def collect_summary_matrix(
         "timepoints": tps,
         "summaries": summaries,
         "metric_col": metric_col,
+        # The wells with cells and no Z positions in a 3-D summary: marked on the figure, not left blank.
+        "no_z_wells": no_z_wells,
         # One unit for the table; wells in two frames (a merged plate) cannot share distances, and say so.
         "unit": next(iter(units)) if len(units) == 1 else ("mixed: µm and px" if units else "px"),
     }
@@ -418,7 +431,9 @@ def summary_matrix_to_csv_rows(payload: dict[str, Any]):
     """Flatten a ``collect_summary_matrix`` payload into per-(well,tp) rows.
 
     Each row is a dict keyed by ``well``, ``timepoint_hours``, and every
-    :class:`FrameSummary` field name — the shape the CSV writer wants.
+    :class:`FrameSummary` field name — the shape the CSV writer wants. On a whole-volume dataset two columns more,
+    ``distances`` (``3d`` / ``2d``) and ``position_unit`` (``µm`` / ``px``), since the same dataset gives different numbers
+    in each.
     """
     wells = payload.get("wells", [])
     tps = payload.get("timepoints", [])
@@ -427,6 +442,9 @@ def summary_matrix_to_csv_rows(payload: dict[str, Any]):
     if summaries is None or not wells or not tps:
         return []
     rows = []
+    # A whole-volume dataset says which distances and which unit its numbers are in (``distances`` is ``None`` for any
+    # other dataset, whose file is exactly what it was).
+    volume = payload.get("distances") is not None
     for i, w in enumerate(wells):
         for j, t in enumerate(tps):
             s = summaries[i, j]
@@ -446,5 +464,6 @@ def summary_matrix_to_csv_rows(payload: dict[str, Any]):
                 "packing_density_median": s.packing_density_median,
                 "icc_metric_col": metric_col,
                 "icc": s.icc,
+                **({"distances": payload["distances"], "position_unit": payload.get("unit") or "px"} if volume else {}),
             })
     return rows

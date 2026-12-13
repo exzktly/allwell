@@ -656,6 +656,8 @@ def _render_summary_panel(fig, st, rescale=tr_OFF, *, names=None) -> None:
     # One name per well for both displays, so the heatmap's y axis and the
     # line legend cannot call the same well two different things.
     shown = _shown_wells(wells, names)
+    marked = {str(w) for w in payload.get("no_z_wells") or ()}
+    shown = [f"{name} (no Z)" if str(w) in marked else name for w, name in zip(wells, shown)]
     if display == sp_state.SUMMARY_DISPLAY_HEATMAP:
         _render_summary_heatmap(fig, matrix, shown, tps, label, units,
                                 rescale)

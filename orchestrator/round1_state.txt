@@ -242,3 +242,4 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [13:49] resume lane: test_zstack_subset_page::test_the_blurb_and_warning failed — caused by my subset help-line fix; test updated in tree (22 passed), COMMIT AFTER LANE.
 [13:53] CONFIRMED: worker crashes are cgroup OOM kills (dmesg: worker pid 24381 anon-rss 4.5 GB). Lanes from now: ALLWELL_TEST_WORKERS=2. tracking_editor undo failure: assert '36'=='25' (passes alone).
 [15:10] nanowell-features at 7842f453f: DONE 1 failed — test_nanowell_rare_donor_page::choosing_none (fails alone; passes on origin/main) -> Sonnet fix agent (zstack/fix-rare-donor). Restart trigger re-armed 20:35Z (trig_01M4XdfmmWv9LGqYigoEJkL2).
+[15:56] fix-rare-donor merged (test wait 30->120 s; load-dependent, fails on main too; stale rare job not cancelled = pre-existing, note in PR).

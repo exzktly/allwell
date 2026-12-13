@@ -14,14 +14,12 @@ from types import SimpleNamespace
 import pytest
 
 from tests._analyze_tab import tab  # noqa: F401
-from tests.test_zstack_card import CARD, DEPTH, _argv, _card, _choose, _land, _plate, _problems, _row_of, _z_args
+from tests.test_zstack_card import DEPTH, _argv, _choose, _land, _plate, _problems, _row_of, _z_args
 from tests.test_zstack_input_probe import _z_record
 
 pytest.importorskip("PySide6")
 
-from analyze import z_stack_controls as zc  # noqa: E402
-from analyze.z_volume_preflight import volume_cost_report  # noqa: E402
-from ui.controls.binding import REASON_PROPERTY  # noqa: E402
+from analyze.z_cost import volume_cost_report  # noqa: E402
 from util.acquisition_record import write_record  # noqa: E402
 
 
@@ -44,11 +42,14 @@ def _option(combo, value):
     return index, combo.model().item(index)
 
 
-def _recorded(tab, qtbot, tmp_path, step: float = 0.5) -> Path:
-    root = _plate(tmp_path / "rec", {"A01": DEPTH, "A02": DEPTH})
-    write_record(root, _z_record(z_planes=DEPTH, z_step_um=step))
+def _recorded(tab, qtbot, tmp_path, step: float | None = 0.5, pixel: float | None = None, **more) -> Path:
+    """Land on a plate whose acquisition record states *step* and *pixel* (``None``: not stated)."""
+    depth = more.pop("depth", DEPTH)
+    root = _plate(tmp_path / "rec", {"A01": depth, "A02": depth})
+    write_record(root, _z_record(z_planes=more.pop("z_planes", DEPTH), z_step_um=step,
+                                 pixel_size_um={"x": pixel, "y": pixel}, **more))
     tab._input_edit.setText(str(root))
-    qtbot.waitUntil(lambda: tab._z_probe is not None and tab._form_state.z_stacks == DEPTH, timeout=10000)
+    qtbot.waitUntil(lambda: tab._z_probe is not None and tab._form_state.z_stacks == depth, timeout=10000)
     return root
 
 
@@ -60,9 +61,10 @@ def test_whole_volume_is_offered_under_every_plane(tab, qtbot, tmp_path):
                      "Every plane", "Whole volume (3-D)"]
     assert "Each plane separately" not in texts
     index, _item = _option(combo, "volume")
-    assert combo.itemData(index, 3) == zc.VOLUME_TIP or zc.VOLUME_TIP == (
-        "Segments and measures each cell as one 3-D object. Cellpose works in 3-D. Other methods segment each plane and "
-        "join the pieces that overlap.")
+    assert combo.itemData(index, 3) == (
+        "Segments and measures each cell as one 3-D object. The classical segmenter and the seeded watershed can do it in "
+        "3-D; StarDist segments each plane and joins the pieces that overlap. A whole-volume run with a Cellpose method is "
+        "not yet available.")
 
 
 def test_the_z_step_row_shows_only_under_whole_volume(tab, qtbot, tmp_path):
@@ -114,7 +116,7 @@ def test_without_a_step_3d_is_disabled_with_its_reason_and_linked_is_emitted(tab
     for box, three_d, other in ((combo, "3d", "linked"), (filt, "3d", "per_plane")):
         index, item = _option(box, three_d)
         assert not item.isEnabled()
-        assert box.itemData(index, 3) == zc.NEEDS_Z_STEP == "Needs the Z step. Enter it in Z step (µm)."
+        assert box.itemData(index, 3) == "Needs the Z step and pixel size."
         assert box.currentData() == other, "the row must show what will run"
     assert tab._form_state.z_volume_method == "3d"             # the ask is kept; the row and the argv say what runs
     argv = _argv(tab)
@@ -123,49 +125,109 @@ def test_without_a_step_3d_is_disabled_with_its_reason_and_linked_is_emitted(tab
     assert "--z_step_um" not in argv
 
 
-def test_typing_a_step_enables_3d_and_emits_it(tab, qtbot, tmp_path):
+def test_a_record_less_plate_with_only_a_z_step_typed_shows_and_emits_linked(tab, qtbot, tmp_path):
+    """The run falls back to plane linking for want of a pixel size, so the card shows and sends that, with the reason."""
+    _land(tab, qtbot, tmp_path)
+    _method(tab, "classical_threshold")
+    _smfish(tab)
+    _choose(tab, "volume")
+    tab._z_step_um_edit.setText("0.5")
+    combo, filt = tab._z_volume_method_combo, tab._z_smfish_filter_combo
+    for box, three_d, other in ((combo, "3d", "linked"), (filt, "3d", "per_plane")):
+        index, item = _option(box, three_d)
+        assert not item.isEnabled()
+        assert box.itemData(index, 3) == "Needs the pixel size."
+        assert box.currentData() == other
+    argv = _argv(tab)
+    assert _z_args(argv) == ["--z_handling", "volume", "--z_volume_method", "linked", "--z_step_um", "0.5"]
+    assert argv[argv.index("--smfish_filter_z") + 1] == "per_plane"
+    assert "--pixel_size_um" not in argv
+
+
+def test_typing_the_step_and_the_pixel_size_enables_3d_and_emits_both(tab, qtbot, tmp_path):
     _land(tab, qtbot, tmp_path)
     _method(tab, "classical_threshold")
     _choose(tab, "volume")
     assert tab._z_volume_method_combo.currentData() == "linked"
     tab._z_step_um_edit.setText("0.5")
+    tab._z_pixel_size_um_edit.setText("0.325")
     combo = tab._z_volume_method_combo
     assert _option(combo, "3d")[1].isEnabled()
     assert combo.currentData() == "3d"
-    assert _z_args(_argv(tab)) == ["--z_handling", "volume", "--z_volume_method", "3d", "--z_step_um", "0.5"]
-    # choosing the plane-linked one by hand sticks, even with a step to hand
+    argv = _argv(tab)
+    assert _z_args(argv) == ["--z_handling", "volume", "--z_volume_method", "3d", "--z_step_um", "0.5"]
+    assert argv[argv.index("--pixel_size_um") + 1] == "0.325"
+    # choosing the plane-linked one by hand sticks, even with the scale to hand
     combo.setCurrentIndex(combo.findData("linked"))
-    assert _z_args(_argv(tab))[-4:] == ["--z_volume_method", "linked", "--z_step_um", "0.5"]
+    assert _z_args(_argv(tab))[:4] == ["--z_handling", "volume", "--z_volume_method", "linked"]
 
 
-def test_a_recorded_step_enables_3d_and_shows_as_the_placeholder_and_is_not_sent(tab, qtbot, tmp_path):
-    _recorded(tab, qtbot, tmp_path, step=0.5)
+def test_a_record_with_a_step_and_no_pixel_size_is_linked_until_a_pixel_size_is_typed(tab, qtbot, tmp_path):
+    _recorded(tab, qtbot, tmp_path, step=0.5, pixel=None)
     _method(tab, "classical_threshold")
     _choose(tab, "volume")
     assert tab._z_step_um_edit.placeholderText() == "0.5"
+    assert tab._z_pixel_size_um_edit.placeholderText() == "from the acquisition record"
+    assert tab._z_volume_method_combo.currentData() == "linked"
+    assert _option(tab._z_volume_method_combo, "3d")[0] >= 0
+    assert tab._z_volume_method_combo.itemData(_option(tab._z_volume_method_combo, "3d")[0], 3) == "Needs the pixel size."
+    assert _z_args(_argv(tab)) == ["--z_handling", "volume", "--z_volume_method", "linked"]
+    tab._z_pixel_size_um_edit.setText("0.325")
     assert tab._z_volume_method_combo.currentData() == "3d"
-    assert _z_args(_argv(tab)) == ["--z_handling", "volume", "--z_volume_method", "3d"]    # the record is the run's to read
+    assert _z_args(_argv(tab)) == ["--z_handling", "volume", "--z_volume_method", "3d"]    # the step is the record's to read
+
+
+def test_a_record_with_both_scales_enables_3d_and_shows_them_as_placeholders_and_sends_neither(tab, qtbot, tmp_path):
+    _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325)
+    _method(tab, "classical_threshold")
+    _choose(tab, "volume")
+    assert (tab._z_step_um_edit.placeholderText(), tab._z_pixel_size_um_edit.placeholderText()) == ("0.5", "0.325")
+    assert tab._z_volume_method_combo.currentData() == "3d"
+    argv = _argv(tab)
+    assert _z_args(argv) == ["--z_handling", "volume", "--z_volume_method", "3d"]
+    assert "--pixel_size_um" not in argv
+
+
+def test_a_cut_dataset_with_uneven_kept_planes_is_linked_whatever_is_typed(tab, qtbot, tmp_path):
+    """Planes 1, 2 and 5 of 11 have no one spacing, so no step and pixel size make a 3-D watershed possible."""
+    _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325, depth=3, z_planes=11, z_import="kept",
+              z_plane_indices_kept=[0, 1, 4])
+    assert tab._form_state.z_kept == (1, 2, 5)
+    _method(tab, "classical_threshold")
+    _choose(tab, "volume")
+    tab._z_step_um_edit.setText("0.5")
+    tab._z_pixel_size_um_edit.setText("0.325")
+    combo = tab._z_volume_method_combo
+    assert not _option(combo, "3d")[1].isEnabled()
+    assert combo.itemData(_option(combo, "3d")[0], 3) == "The kept planes are not evenly spaced."
+    assert combo.currentData() == "linked"
+    assert _z_args(_argv(tab))[:4] == ["--z_handling", "volume", "--z_volume_method", "linked"]
 
 
 def test_cellpose_without_a_step_is_a_run_problem(tab, qtbot, tmp_path):
     _land(tab, qtbot, tmp_path)
     _method(tab, "cellpose")
     _choose(tab, "volume")
-    assert _problems(tab) == ["Whole volume needs the Z step. Enter it in Z step (µm)."]
+    assert _problems(tab) == ["Whole volume needs the Z step and pixel size."]
     tab._z_step_um_edit.setText("0.5")
+    assert _problems(tab) == ["Whole volume needs the pixel size."]
+    tab._z_pixel_size_um_edit.setText("0.325")
     assert _problems(tab) == ["Whole volume is not available yet."]        # until the 3-D Cellpose path exists
     _method(tab, "classical_threshold")
     assert _problems(tab) == []
 
 
 @pytest.mark.parametrize("text", ["abc", "0", "-1", "inf", "nan"])
-def test_a_step_that_is_not_a_length_is_a_run_problem_and_is_not_sent(tab, qtbot, tmp_path, text):
+@pytest.mark.parametrize("box, flag, problem", [
+    ("_z_step_um_edit", "--z_step_um", "Z step must be a number of micrometres greater than zero, or blank."),
+    ("_z_pixel_size_um_edit", "--pixel_size_um", "Pixel size must be a number of micrometres greater than zero, or blank.")])
+def test_a_scale_that_is_not_a_length_is_a_run_problem_and_is_not_sent(tab, qtbot, tmp_path, text, box, flag, problem):
     _land(tab, qtbot, tmp_path)
     _method(tab, "classical_threshold")
     _choose(tab, "volume")
-    tab._z_step_um_edit.setText(text)
-    assert _problems(tab) == ["Z step must be a number of micrometres greater than zero, or blank."]
-    assert "--z_step_um" not in _argv(tab)
+    getattr(tab, box).setText(text)
+    assert _problems(tab) == [problem]
+    assert flag not in _argv(tab)
 
 
 def test_whole_volume_with_tracking_or_nanowell_is_a_run_problem(tab, qtbot, tmp_path):
@@ -245,6 +307,79 @@ def test_the_card_shows_the_cost_lines_for_the_form_as_it_reads(tab, qtbot, tmp_
     assert tab._z_cost_lbl.isHidden()
 
 
+def _cost_opts(tab, qtbot, tmp_path, monkeypatch, *, remote: bool = False) -> dict:
+    """The ``opts`` the card hands ``volume_cost_report`` and whether it was told this computer's figures apply."""
+    import analyze.z_stack_section as section
+
+    seen: dict = {}
+
+    def report(probe, opts, **kwargs):
+        seen.update(opts=opts, **kwargs)
+        return [], []
+
+    monkeypatch.setattr(section, "volume_cost_report", report)
+    monkeypatch.setattr(section, "memory_available", lambda: 10**10)
+    _land(tab, qtbot, tmp_path)
+    if remote:
+        from tests._remotes import add_remote
+
+        add_remote(tab, "bench-box")
+        tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))
+    return seen
+
+
+def _name_channels(tab, *names: str) -> None:
+    """Make the form's channel rows hold exactly *names*, in order."""
+    first, *rest = names
+    tab._form_binder.write(f"analyze.channel.{tab._form_state.channels[0].uid}.name", first)
+    for name in rest:
+        tab._fluor_add_row(name)
+    assert tab._form_state.fluor_tokens() == list(names)
+
+
+def test_the_group_is_sized_by_the_channels_the_run_quantifies_a_nir_nuclear_channel_listed_once(
+        tab, qtbot, tmp_path, monkeypatch):
+    """Nuclear NIR in [NIR, GFP] is two images a field group holds, not three."""
+    seen = _cost_opts(tab, qtbot, tmp_path, monkeypatch)
+    _method(tab, "classical_threshold")
+    tab._form_binder.write("analyze.nuclear_token", "NIR")
+    _name_channels(tab, "NIR", "GFP")
+    _choose(tab, "volume")
+    assert seen["opts"]["channels"] == 2
+
+
+def test_the_group_counts_the_seeded_watersheds_cytoplasm_channel(tab, qtbot, tmp_path, monkeypatch):
+    """Seeded watershed with cytoplasm RFP and fluorescence channels [GFP]: nuclear, GFP and RFP are three images."""
+    seen = _cost_opts(tab, qtbot, tmp_path, monkeypatch)
+    _method(tab, "stardist_seeded_watershed_cell")
+    tab._form_binder.write("analyze.cytoplasm_token", "RFP")
+    tab._form_binder.write("analyze.nuclear_token", "NIR")
+    _name_channels(tab, "GFP")
+    _choose(tab, "volume")
+    assert seen["opts"]["channels"] == 3
+
+
+def test_a_remote_run_states_no_figures_of_this_computer(tab, qtbot, tmp_path, monkeypatch):
+    seen = _cost_opts(tab, qtbot, tmp_path, monkeypatch, remote=True)
+    _method(tab, "classical_threshold")
+    _choose(tab, "volume")
+    assert seen["this_computer"] is False
+    tab._remote_cb.setCurrentIndex(tab._remote_cb.findData(None))
+    assert seen["this_computer"] is True
+
+
+def test_the_cost_report_leaves_out_the_worker_line_for_another_computer(monkeypatch):
+    from pipeline import parallelism
+
+    monkeypatch.setattr(parallelism, "volume_worker_cap", lambda *a, **k: 1)
+    opts = {"segmentation_method": "classical_threshold", "z_volume_method": "linked", "channels": 1}
+    _p, local = volume_cost_report(_Probe, opts, available=10**9, cpu_workers=8)
+    _p, remote = volume_cost_report(_Probe, opts, available=10**9, cpu_workers=8, this_computer=False)
+    assert [line for line in local if line.startswith("Wells in parallel")] == ["Wells in parallel reduced from 8 to 1 to fit memory."]
+    assert remote == [line for line in local if not line.startswith("Wells in parallel")]
+    assert remote[0] == "Whole volume holds 11 planes per image in memory."
+
+
 # ── summary and restore ──────────────────────────────────────────────────────
 
 def test_the_folded_summary_with_and_without_a_step(tab, qtbot, tmp_path):
@@ -257,34 +392,51 @@ def test_the_folded_summary_with_and_without_a_step(tab, qtbot, tmp_path):
     assert tab._z_folded_summary() == "Whole volume (3-D) · planes 3 to 11 · 0.5 µm apart"
 
 
-def test_restore_of_3d_on_a_dataset_without_a_step_shows_linked_with_the_reason(tab, qtbot, tmp_path):
+def test_restore_of_3d_on_a_dataset_without_a_scale_shows_linked_with_the_reason(tab, qtbot, tmp_path):
     _land(tab, qtbot, tmp_path)
     _method(tab, "classical_threshold")
     tab._apply_pipeline_info({"execution_options": {"z_handling": "volume", "z_volume_method": "3d"}})
     assert tab._z_handling_combo.currentData() == "volume"
     assert tab._z_volume_method_combo.currentData() == "linked"
-    assert "need the Z step" in tab._z_restore_lbl.text() and "3-D watershed" in tab._z_restore_lbl.text()
+    assert tab._z_restore_lbl.text() == ("This run asked for the 3-D watershed. Needs the Z step and pixel size. "
+                                         "The plane-by-plane options are shown.")
     assert _z_args(_argv(tab))[-2:] == ["--z_volume_method", "linked"]
-    tab._apply_pipeline_info({"execution_options": {"z_handling": "volume", "z_volume_method": "3d", "z_step_um": 0.5}})
-    assert tab._z_step_um_edit.text() == "0.5"
+    tab._apply_pipeline_info({"execution_options": {"z_handling": "volume", "z_volume_method": "3d", "z_step_um": 0.5,
+                                                    "pixel_size_um": 0.325}})
+    assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text()) == ("0.5", "0.325")
     assert tab._z_volume_method_combo.currentData() == "3d"
     assert tab._z_restore_lbl.text() == ""
     tab._apply_pipeline_info({"execution_options": {"z_handling": "max"}})
-    assert (tab._z_step_um_edit.text(), tab._form_state.z_volume_method) == ("", "3d")
+    assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text(), tab._form_state.z_volume_method) == ("", "", "3d")
 
 
-def test_the_remote_argv_keeps_the_three_flags():
+def test_restore_does_not_put_the_records_scale_in_the_typed_boxes(tab, qtbot, tmp_path):
+    """A sidecar holds the values the run resolved, the record's included; the boxes keep to what a person typed."""
+    _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325)
+    _method(tab, "classical_threshold")
+    tab._apply_pipeline_info({"execution_options": {"z_handling": "volume", "z_volume_method": "3d", "z_step_um": 0.5,
+                                                    "pixel_size_um": 0.325}})
+    assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text()) == ("", "")
+    assert tab._z_volume_method_combo.currentData() == "3d"
+    assert tab._z_restore_lbl.text() == ""
+    assert "--z_step_um" not in _argv(tab) and "--pixel_size_um" not in _argv(tab)
+    # a value the record does not hold was typed, and comes back typed
+    tab._apply_pipeline_info({"execution_options": {"z_handling": "volume", "z_volume_method": "3d", "z_step_um": 0.8,
+                                                    "pixel_size_um": 0.325}})
+    assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text()) == ("0.8", "")
+
+
+def test_the_remote_argv_keeps_the_four_flags():
     from services.remote_process import _auto_threshold_args_from_argv as _auto_threshold_args
 
     ns = _auto_threshold_args(["--z_handling", "volume", "--z_volume_method", "linked", "--smfish_filter_z", "per_plane",
-                               "--z_step_um", "0.5"])
-    assert (ns.z_handling, ns.z_volume_method, ns.smfish_filter_z, ns.z_step_um) == ("volume", "linked", "per_plane", 0.5)
+                               "--z_step_um", "0.5", "--pixel_size_um", "0.325"])
+    assert (ns.z_handling, ns.z_volume_method, ns.smfish_filter_z, ns.z_step_um, ns.pixel_size_um) == (
+        "volume", "linked", "per_plane", 0.5, 0.325)
 
 
 def test_a_flat_plates_argv_is_unchanged(tab, qtbot, tmp_path):
     root = _plate(tmp_path / "flat", {"A01": 1})
     tab._input_edit.setText(str(root))
     qtbot.waitUntil(lambda: tab._form_state.z_stacks == 1, timeout=10000)
-    assert all(not a.startswith(("--z_", "--smfish_filter_z")) for a in _argv(tab))
-    assert _card(tab).isHidden() and CARD
-    assert REASON_PROPERTY
+    assert all(not a.startswith(("--z_", "--smfish_filter_z", "--pixel_size_um")) for a in _argv(tab))

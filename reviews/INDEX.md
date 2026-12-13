@@ -43,6 +43,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
 | `agent-a329e31a6ca1391dc` | Review R9 (smFISH and Z) |
 | `agent-a338bd6c945668087` | Implement R3 (Z bar widget) |
+| `agent-a33efcb2a34cb91f8` | Implement H12 (has-stacks rule) |
 | `agent-a3469c85987d9a6b7` | Review H9g (shared reductions) |
 | `agent-a351b7fe3c151fa7a` | Fix H9b round 2 |
 | `agent-a3631c4f1b0f5c545` | Review R5 (segmentation Z bar) |
@@ -144,6 +145,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-abfd34b05d1061477` | Review S1 (shared stack reader) |
 | `agent-ac0506c8c3a6c967d` | Implement H9h (converter copies) |
 | `agent-ac1723e72b38b141d` | Implement I10c (converter Z readouts) |
+| `agent-ac208910be4af73e4` | Fix H9g round 2 |
 | `agent-ac2e210b99fe46b01` | Implement I6 (converter Z forms) |
 | `agent-ac348f9220af3a4e1` | Implement S6 (best-focus score) |
 | `agent-ac4e21fa1170a9bb7` | Implement S1 (shared stack reader) |
@@ -178,11 +180,13 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-af1b4613614f58a47` | Implement I3b (Subset keeps gap notes) |
 | `agent-af1e97543debc0e14` | Review I5 (record states Z import) |
 | `agent-af206dd24e6f919f7` | Implement R5 (segmentation Z bar) |
+| `agent-af3a1c20a47a420d0` | Implement H11 (deepest probe) |
 | `agent-af3b62163b870d655` | Review H9d (bar sync, page map) |
 | `agent-af6750252223fe3fb` | Review R16 (unmeasured planes) |
 | `agent-af6f7189d211163ff` | Implement P15 (Review reloads after run) |
 | `agent-af8bca3dc978868c6` | Review R3 (Z bar widget) |
 | `agent-afb9e6c305a1fd95c` | Implement P16 (loader keeps field_quality) |
+| `agent-afc2e576bb56988a2` | Fix H9f round 2 |
 | `agent-afc963e513e454b88` | Implement S4 (Z step in the record) |
 | `agent-afcc23862eadc705d` | Review R14 (stacks page tour) |
 | `agent-afd69a1d2036dccd4` | Implement R8 (Playground Z) |

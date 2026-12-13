@@ -168,3 +168,4 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [06:59] V1d REJECT -> v1d_fix2.md QUEUED for ac8a6c2c13bfe290a. Opus: none running. Sonnet queue: N2 fix, N6 r2, E6 fix, V1d fix.
 [07:00] G1 r2 verified+merged 2474b9fea (test b6krcl165). N2 fix Sonnet ace74e6015fc619b1. Sonnet: E5, V1c, V1b r2, N2 r2. Opus: none. Sonnet queue: N6 r2 (after N2 merges), E6 fix (a87737f6181975022), V1d fix (ac8a6c2c13bfe290a), G3, G4.
 [07:00] V1c built 2d8a6197c -> Opus review a7d9808b4212ca041. E6 fix sent to a87737f6181975022. Sonnet: E5, V1b r2, N2 r2, E6 r2. Opus: V1c. Queue: N6 r2 (after N2), V1d fix, G3, G4.
+[07:09] V1c REJECT (flat-top seeds) -> v1c_fix2.md QUEUED for a2f314db325d0e66f; v1d_fix2 item 6 added (seeded_3d key, merge v1c r2 first => V1d fix after V1c fix). Opus: none. Queue: N6 r2 (after N2), V1c fix, G3, G4, V1d fix (after V1c).

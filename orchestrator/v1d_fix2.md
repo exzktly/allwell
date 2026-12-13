@@ -27,3 +27,9 @@ zstack/v1d. ALLWELL_TEST_WORKERS=1; touched files + guard family; ruff. Never gi
    cytoplasm (cytoplasm above/below a nucleus is lost under linked, grown under 3d); define seeds_outside_mask as
    a per-nucleus count.
 No reader of seeds_outside_mask is built here (held for the user as a later row).
+6. (added after V1c's review) V1c makes VOLUME_PEAK_FACTOR a dict keyed by peak_key, and peak_key will RAISE for a
+   `3d` plan with no key. Merge origin/zstack/v1c (once its round 2 is pushed; ask the orchestrator if it is not
+   yet) and add a measured "seeded_3d" key (tracemalloc, whole-group peak over input bytes, smallest realistic
+   group: nucleus + cytoplasm + one fluorescence channel) with the figures in its comment, and peak_key's branch
+   for the seeded engine. Resolve the conflicts in zstack_volume.py, cli_args.py help, ARCHITECTURE by keeping both
+   rows' content.

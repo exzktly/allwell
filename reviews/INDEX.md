@@ -190,6 +190,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ab89f1e00718aa2e2` | Review T6 (legacy datasets) |
 | `agent-aba04fff914fce7c7` | Implement H5 (cellpose warning) |
 | `agent-aba402a4e0bf4d3c6` | Implement I4 (OME keeps planes) |
+| `agent-aba988483b241f16b` | Fix V7 round 3 |
 | `agent-abc1be797c5b45a11` | Review V7 (Spatial in 3-D) |
 | `agent-abc3057500454457e` | Implement H9c |
 | `agent-abc36c7a7cce42933` | Review H9c (first-image depth) |

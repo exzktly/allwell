@@ -408,13 +408,13 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_one_image_reader.py": "its roster ``ALLOWED`` is a table of ``file::function`` sites, read as data; "
                                       "the liveness test skips an entry whose file is not on disk",
     "tests/test_export_menu_acts_on_its_own_card.py": "a list of page files; one that is not on disk is skipped",
-    "tests/test_nothing_is_reachable_by_gesture_alone.py": "``test_gestures_describes_only_real_sites`` lets off an "
-                                                           "entry whose file is a Tracking file absent from disk",
+    "tests/test_nothing_is_reachable_by_gesture_alone.py": "``test_gestures_describes_only_real_sites`` lets off a "
+                                                           "Tracking entry only when ``_track_build.in_this_build()`` is false",
     "tests/test_pixel_constants_only_move_down.py": "a table of file paths and counts, read as data",
-    "tests/test_row_cache_writers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
-                                       "Tracking file that is absent from disk, and no other",
-    "tests/test_row_cache_readers.py": "``test_the_roster_describes_real_sites`` lets off an entry whose file is a "
-                                       "feature file that is absent from disk, and no other",
+    "tests/test_row_cache_writers.py": "``test_the_roster_describes_real_sites`` lets off a Tracking entry only when "
+                                       "``_track_build.in_this_build()`` is false (the whole feature is absent, never one file)",
+    "tests/test_row_cache_readers.py": "``test_the_roster_describes_real_sites`` lets off a Tracking entry only when "
+                                       "``_track_build.in_this_build()`` is false (the whole feature is absent, never one file)",
     "tests/test_no_widget_lives_in_a_menu.py": "its roster is a table of ``(file, function)`` sites, read as data; "
                                                "``test_widget_actions_describes_only_real_sites`` lets off an entry whose "
                                                "file is not on disk",
@@ -426,6 +426,13 @@ TESTS_THAT_NAME_THE_FEATURE = {
                                               "when ``review.features.tracking`` is absent",
     "tests/test_zstack_focus_column.py": "the one test that reads the track inspector skips itself (``importorskip``) when "
                                          "``review.features.tracking`` is absent",
+    "tests/test_zstack_frame_reads_name_a_view.py": "its ``ALLOWED`` roster names ``tracking/_smfish_overlay.py::Overlay.count`` as "
+                                                    "data; ``test_the_allowed_roster_is_live`` drops the Tracking entries when ``_track_build.in_this_build()`` is "
+                                                    "false, and ``test_every_feature_package_is_named_by_the_registry`` lets the registry name ``tracking`` "
+                                                    "then",
+    "tests/test_zstack_shared_helpers.py": "the two tests that import ``tracking.z_note_compute`` and "
+                                           "``tracking._remeasure_reads`` skip themselves (``importorskip``) when "
+                                           "``review.features.tracking`` is absent",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
                                           "``analyze.tracking_section`` is absent",
 }
@@ -724,8 +731,9 @@ _NAMES_THE_FEATURE = re.compile(r"track_(?:store|join|edits|time)|tracking|track
 
 #: The skips a deleted build may show. The section's own tests skip for the missing section; a test that needs a package this
 #: container does not install (torch, geff) skips whatever the build, and so does a page with no spec-built band control.
-#: Anything else, such as a skip that names the feature or a module of it, is a surviving test coping by skipping.
-_EXPECTED_SKIP = re.compile(r"no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page")
+#: A surviving test may also cope by ``importorskip`` with the reason "the Tracking feature is not in this build" (the roster's
+#: entries below say which do); a skip with any other reason, such as one that names a module of the feature, is not allowed.
+_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page")
 
 
 def _surviving_tests_in(tree: Path, env: dict) -> dict:

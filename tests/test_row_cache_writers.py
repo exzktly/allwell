@@ -40,6 +40,7 @@ import ast
 
 import pytest
 
+from tests import _track_build
 from tests._repo_scan import python_sources, rel
 from tests._repo_scan import parse_source
 
@@ -269,7 +270,7 @@ def test_the_roster_describes_real_sites():
                     _repo_has(path)):
                 stale.append(key)
             continue
-        if path.startswith("review/features/tracking/") and not _repo_has(path):
+        if path.startswith("review/features/tracking/") and not _track_build.in_this_build():
             continue                  # the Tracking feature is not in this build (tests/test_track_feature_removable.py)
         if col not in discovered.get(path, set()):
             stale.append(key)

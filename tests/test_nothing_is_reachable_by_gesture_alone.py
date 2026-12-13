@@ -12,6 +12,7 @@ the same thing.
 from __future__ import annotations
 
 from tests import _surface_guards as scan
+from tests import _track_build
 
 #: ``(file, function)`` -> why the site is still there. An entry starting
 #: ``pending Snn`` names the row of the surfaces plan that removes it; one
@@ -74,7 +75,7 @@ def test_no_new_gestures():
 def _in_this_build(file: str) -> bool:
     """False only for a Tracking file that is absent from disk: the feature is not in this build
     (tests/test_track_feature_removable.py), so its roster entry has no site to describe and is let off."""
-    return not file.startswith("review/features/tracking/") or (scan.REPO_ROOT / file).is_file()
+    return not file.startswith("review/features/tracking/") or _track_build.in_this_build()
 
 
 def test_gestures_describes_only_real_sites():

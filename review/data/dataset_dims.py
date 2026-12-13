@@ -179,20 +179,14 @@ def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
     disagree about *which* planes they keep: the files' own numbering is then the original one. When the timepoints agree on the kept
     planes but state different ``z_planes`` (or the one cut timepoint states only a depth per channel), *kept* is returned and
     *total* is ``None``: the plane numbers are known and the acquired count is not, so a caller prints the numbers without a total.
-    The record is read from the dataset folder, one file.
+    The record is the dataset's loaded copy (``DatasetState.acquisition_record``, read once by ``begin_load``): this runs on the
+    GUI thread and opens no file.
     """
-    data_dir = getattr(ctx.state.dataset, "data_dir", None)
-    if data_dir is None:
-        return None, None
-    from review.domain.acquisition_time import read_acquisition_record
-
-    record, _why = read_acquisition_record(data_dir)
-    return planes_of_record(record)
+    return planes_of_record(getattr(ctx.state.dataset, "acquisition_record", None))
 
 
 def planes_of_record(record: dict | None) -> tuple[tuple[int, ...] | None, int | None]:
-    """``(kept, total)`` of an acquisition *record* already in hand, as :func:`source_planes` reads it from the dataset
-    folder: ``(None, None)`` for no record or one that does not describe a cut."""
+    """``(kept, total)`` of an acquisition *record* already in hand, as :func:`source_planes` reads the dataset's loaded copy: ``(None, None)`` for no record or one that does not describe a cut."""
     if record is None:
         return None, None
     from util.acquisition_record import dataset_z

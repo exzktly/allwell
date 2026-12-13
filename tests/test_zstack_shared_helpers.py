@@ -106,8 +106,16 @@ def _dataset(tmp_path: Path, timepoints) -> Path:
     return tmp_path
 
 
+def _loaded_record(data_dir: Path):
+    """The copy of the dataset's acquisition record that ``DatasetState.begin_load`` holds (what ``source_planes`` reads)."""
+    from review.domain.acquisition_time import read_acquisition_record
+
+    return read_acquisition_record(data_dir)[0]
+
+
 def _ctx(data_dir: Path):
-    return SimpleNamespace(state=SimpleNamespace(dataset=SimpleNamespace(data_dir=data_dir), review_image=None))
+    return SimpleNamespace(state=SimpleNamespace(
+        dataset=SimpleNamespace(data_dir=data_dir, acquisition_record=_loaded_record(data_dir)), review_image=None))
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
@@ -420,6 +428,7 @@ def _frame_ctx(qtbot, tmp_path: Path, z_block: dict, *, timepoints=(CUT,)):
 
     ctx, _window = minimal_shell(qtbot)
     ctx.state.dataset.data_dir = _dataset(tmp_path, timepoints)
+    ctx.state.dataset.acquisition_record = _loaded_record(ctx.state.dataset.data_dir)
     ctx.state.dataset.pipeline_info = {"z": z_block}
     ctx.state.review_image.has_stacks = True
     return ctx
@@ -2169,6 +2178,7 @@ def test_the_scatter_popup_chip_of_a_cut_file_names_the_acquisitions_plane(_cut)
 
 
 def test_the_tracking_note_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     from review.features.tracking.z_note_compute import measured_z_note
 
     ctx, expected = _cut
@@ -2270,6 +2280,7 @@ _FIELD_BLOCK = {"wells": {"A01": {"fields": [{"fov": "F001", "timepoint": "0h", 
     ("A1", "F009", "0h", None),
 ])
 def test_one_lookup_finds_a_field_whichever_way_its_well_is_spelled(well, fov, tp, plane):
+    pytest.importorskip("review.features.tracking", reason="the Tracking feature is not in this build")
     from review.data.frame_load import find_field_record
     from review.features.tracking._remeasure_reads import _recorded_focus_plane
 

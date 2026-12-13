@@ -21,6 +21,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
+from review.features.home.collect import acquisition_record
 from ui import theme as _theme
 from ui.text_roles import NOT_RECORDED, UNSET_INK
 
@@ -183,7 +184,6 @@ def build_pipeline_info_subtab(ctx, parent: QWidget) -> None:
         ]
         # The Z rows join Acquisition (§6.3 names them "Pipeline info rows", not a section of their own).
         from review.domain.z_view import pipeline_info_z_rows
-        from review.features.home.collect import acquisition_record
         z_block = info.get("z")
         handling = z_block.get("handling") if isinstance(z_block, dict) else None
         dataset = getattr(ctx.state, "dataset", None)

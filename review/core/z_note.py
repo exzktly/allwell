@@ -40,10 +40,6 @@ def measured_on_line(ctx, wells=None) -> str:
     every well of the dataset."""
     dataset = ctx.state.dataset
     z = (getattr(dataset, "pipeline_info", None) or {}).get("z")
-    data_dir = getattr(dataset, "data_dir", None)
-    acquisition = None
-    if data_dir:
-        from review.domain.acquisition_time import read_acquisition_record
-        acquisition = read_acquisition_record(data_dir)[0]
+    acquisition = getattr(dataset, "acquisition_record", None)
     counted = dict(getattr(dataset, "well_paths", None) or {}) if wells is None else {str(w): None for w in wells}
     return measured_on_sentence(z if isinstance(z, dict) else None, acquisition, wells=counted)

@@ -1,0 +1,98 @@
+"""Per-cell geometry of a ``ZYX`` label image: footprints, voxel-mean centroids, Z extent and the centre plane (Qt-free).
+
+A whole-volume run's cells are 3-D objects, and everything about where one sits and how much of the frame it covers is
+asked of the same few facts, so they are answered here once and imported by the measurement (``pipeline.zstack_quantify``)
+and, in later rows, by Review's tiles and masks and by tracking:
+
+* the **footprint** of a cell is the set of XY pixels any of its planes covers, kept with its bounding slices
+  (:func:`cell_footprints`). Footprints of different cells overlap in projection (two nuclei stacked in Z), so no 2-D label
+  image can hold them all; whatever is measured "as seen from above" is measured per cell, on its own crop.
+* the **centroid** is the mean of the cell's voxel coordinates (:func:`cell_centroids_3d`), not the footprint's centroid:
+  a cell leaning in Z has its mass elsewhere.
+* the **centre plane** is that centroid's Z rounded half up on the *measured* axis (:func:`measured_centre_plane`), and its
+  stored page (:func:`cell_centre_plane`). The plane a tile shows is the plane the cell's focus was measured on because both
+  ask this one rule.
+
+Planes are positions on the **measured** axis (0 .. n-1 of the label stack) unless a function says it takes or returns stored
+pages; ``pages[k]`` is the stored page of measured plane ``k``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import numpy as np
+from scipy import ndimage as ndi
+
+
+def cell_footprints(labels: np.ndarray) -> dict[int, tuple[slice, slice, np.ndarray]]:
+    """``{cell id: (y slice, x slice, footprint)}`` for each label of a ``ZYX`` image: the cell's YX bounding box and the
+    boolean footprint inside it, ``(labels[:, y, x] == id).any(axis=0)``, found with one ``scipy.ndimage.find_objects``.
+
+    Cost, measured on 1,500 cells (discs 20 px across, three planes deep) in an 11 x 2048 x 2048 ``int32`` label stack: 0.44 s
+    for this function; the whole of ``quantify_volume`` over the same stack (footprint shapes, region areas, centre-plane
+    focus, intensities) took 18.5 s, of which the per-cell ``regionprops_table`` and ``edge_focus`` reads are most.
+    ``tests/test_zstack_volume_measure.py`` re-measures the footprint step.
+    """
+    out: dict[int, tuple[slice, slice, np.ndarray]] = {}
+    for i, sl in enumerate(ndi.find_objects(labels), start=1):
+        if sl is None:
+            continue
+        out[i] = (sl[1], sl[2], (labels[sl] == i).any(axis=0))
+    return out
+
+
+def footprint_union(labels: np.ndarray) -> np.ndarray:
+    """The XY pixels any plane of any cell covers, as a boolean ``YX`` image."""
+    return (np.asarray(labels) > 0).any(axis=0)
+
+
+def cell_centroids_3d(labels: np.ndarray, ids: np.ndarray) -> np.ndarray:
+    """``(len(ids), 3)`` float64: each cell's voxel-mean ``(z, y, x)``, row ``i`` for ``ids[i]`` (*ids* sorted, every label
+    of *labels* but 0, as ``np.unique`` gives). ``z`` is on the measured axis."""
+    ids = np.asarray(ids)
+    out = np.full((len(ids), 3), np.nan)
+    if len(ids) == 0:
+        return out
+    z, y, x = np.nonzero(labels)
+    index = np.searchsorted(ids, labels[z, y, x])
+    counts = np.bincount(index, minlength=len(ids))
+    for axis, coordinate in enumerate((z, y, x)):
+        out[:, axis] = np.bincount(index, weights=coordinate, minlength=len(ids)) / np.maximum(counts, 1)
+    return out
+
+
+def z_extents(labels: np.ndarray, ids: np.ndarray) -> np.ndarray:
+    """How many measured planes each of *ids* occupies: planes holding at least one of its voxels, which is not the span
+    between its first and last plane when a cell has a gap."""
+    ids = np.asarray(ids)
+    counts = np.zeros(len(ids), dtype=np.int64)
+    if len(ids) == 0:
+        return counts
+    for plane in labels:
+        present = np.unique(plane)
+        counts[np.searchsorted(ids, present[present != 0])] += 1
+    return counts
+
+
+def measured_centre_plane(z_mean: float) -> int:
+    """The measured plane a cell whose voxel-mean Z is *z_mean* is centred on: the mean rounded half up (1.5 -> 2), because
+    ``round`` would send 0.5 and 2.5 to the even neighbour and the plane would then depend on the cell's parity."""
+    return int(np.floor(z_mean + 0.5))
+
+
+def cell_centre_plane(labels_stack: np.ndarray, label: int, plane_indices: Sequence[int]) -> int:
+    """The stored page of cell *label*'s centre plane: its voxel-mean Z on the measured axis (:func:`measured_centre_plane`)
+    mapped through *plane_indices* (the page of each measured plane). The one rule Review's tiles and the per-cell focus of
+    a volume run share."""
+    z_mean = float(cell_centroids_3d(labels_stack, np.array([label]))[0, 0])
+    if np.isnan(z_mean):
+        raise ValueError(f"Label {label} is not in this stack.")
+    return int(plane_indices[measured_centre_plane(z_mean)])
+
+
+def stored_page_position(z_mean: np.ndarray, pages: Sequence[int]) -> np.ndarray:
+    """Positions on the measured axis mapped onto the stack's own axis of stored pages by linear interpolation over *pages*:
+    with a stride the measured planes 1 and 2 of pages ``[0, 2, 4, 6]`` are pages 2 and 4, and a cell on both is at page 3,
+    not 1.5."""
+    return np.interp(z_mean, np.arange(len(pages)), np.asarray(pages, dtype=np.float64))

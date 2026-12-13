@@ -13,7 +13,8 @@ What a group goes through, in order, and which function does it:
 4. :func:`segment_volume`: each plane segmented in 2-D by the orchestrator's own segmenter, then linked into 3-D objects
    (``pipeline.zstack_link``). A true 3-D segmenter joins the dispatch with its engine's row, by adding the engine to
    :data:`BUILT_3D`.
-5. ``pipeline.zstack_quantify.quantify_volume``: intensity columns over every voxel of each object.
+5. ``pipeline.zstack_quantify.quantify_volume``: each object's intensity over its voxels, its shape on its footprint, its
+   volume, Z centroid and extent, its region area, its border flags and its focus on its centre plane.
 
 The orchestrator's corrector, segmenter and filename parser arrive as arguments (:class:`VolumeSteps`), because
 ``pipeline/`` never imports ``process_microscopy``.
@@ -64,6 +65,10 @@ IMAGES_NOT_WRITTEN = "Whole-volume images are not written yet."
 #: The well's log line where an archive's would be, for a run that writes none.
 NO_ARCHIVE_WRITTEN = "Well %s: no image archive written (%s)"
 
+#: The key of ``load_volume``'s acquisition mapping that holds the stored page of each measured plane. It is not a field
+#: quality metric: ``process_volume_group`` takes it out before the mapping becomes the group's record.
+Z_PAGES = "z_pages"
+
 NO_Z_STEP = "no Z step"
 NO_PIXEL_SIZE = "no pixel size"
 
@@ -95,6 +100,10 @@ class VolumePlan:
     smfish_filter_z: str | None
     scale: VolumeScale
     fallbacks: tuple[dict, ...] = ()
+    #: The Z step between **stored** pages as the run states it (entered, else the record's), ``None`` when not stated: what a
+    #: cell's Z centroid on the stack's own axis of pages is read in (``scale.z_um`` is the *effective* spacing between
+    #: measured planes, which a stride widens).
+    z_step_um: float | None = None
     #: What the run writes of images: ``"none"`` until the masks are (``pipeline.zstack_record.OUTPUTS_NONE``).
     outputs: str = OUTPUTS_NONE
 
@@ -214,7 +223,7 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
         reason = (NO_PIXEL_SIZE if z_um is not None else NO_Z_STEP if stated.z_step_um is None else z_reason)
         fallbacks.append({"option": "volume_method", "asked": "3d", "used": "linked", "reason": reason})
         method = "linked"
-    return VolumePlan(method, "per_plane", scale, tuple(fallbacks))
+    return VolumePlan(method, "per_plane", scale, tuple(fallbacks), stated.z_step_um)
 
 
 def measured_planes(z_spec, depth: int) -> int:
@@ -303,6 +312,8 @@ def load_volume(nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec):
     ``ZYX`` float32 array, the pre-correction acquisition metrics, and each file's integer ceiling (the nuclear frame's
     first, ``None`` for a float input).
 
+    The acquisition mapping also holds, under :data:`Z_PAGES`, the stored page of each measured plane (the nuclear member's).
+
     Every channel must hold the same planes as the nuclear one: a channel of another depth, or one holding other planes, is
     refused with a ``ValueError`` naming the member and both depths, never cropped to fit. ``sat_frac`` is the **largest**
     per-plane saturated fraction of the nuclear channel, because one clipped plane must not be averaged away by its
@@ -322,12 +333,12 @@ def load_volume(nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec):
             _, _, depth, planes, pages = considered_pages(st, z_spec, member_label(source))
             ceiling, sat = largest_saturation(st, pages)
             stack = np.stack([st.plane(i) for i in pages]).astype(np.float32)
-        return Path(str(getattr(source, "name", path))).name, stack, depth, planes, ceiling, sat
+        return Path(str(getattr(source, "name", path))).name, stack, depth, planes, ceiling, sat, pages
 
-    name, nir, depth, planes, nuclear_ceiling, sat = read(nuclear_path)
+    name, nir, depth, planes, nuclear_ceiling, sat, pages = read(nuclear_path)
     stacks, ceilings = [], [nuclear_ceiling]
     for path in fluor_paths:
-        member, stack, member_depth, member_planes, ceiling, _ = read(path)
+        member, stack, member_depth, member_planes, ceiling, _, _ = read(path)
         if member_depth != depth or member_planes != planes:
             raise ValueError(
                 f"{member} holds {member_depth} plane(s) and the nuclear channel ({name}) holds {depth}: a whole-volume "
@@ -336,7 +347,7 @@ def load_volume(nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec):
             raise ValueError(f"Shape mismatch: nuclear {nir.shape} vs {member} {stack.shape}")
         stacks.append(stack)
         ceilings.append(ceiling)
-    acquisition = {"sat_frac": sat, "dyn_range": _field_quality.dynamic_range(nir), "z_planes": depth}
+    acquisition = {"sat_frac": sat, "dyn_range": _field_quality.dynamic_range(nir), "z_planes": depth, Z_PAGES: pages}
     return nir, stacks, acquisition, ceilings
 
 
@@ -375,16 +386,18 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
                          mesh_sigma=3.0, flatfield_mode="none", flatfield_models=None, background_method="sliding_disk",
                          background_models=None, smfish_tokens=None, cellpose_model="cpsam", cellpose_diameter=0.0,
                          cellpose_flow_threshold=0.4, cellpose_cellprob_threshold=0.0, cellpose_nuclei_channel="",
-                         phase_token="", **_not_used) -> tuple[list[dict], dict]:
+                         phase_token="", shape_features=None, measure_focus=True, **_not_used) -> tuple[list[dict], dict]:
     """The volume counterpart of ``process_image_group``: ``(records, quality)`` for one field group, from its stacks.
 
     It is called by ``process_image_group`` itself, with that function's own arguments, so a volume group is reached the
     way every group is (the pool, the checkpoints, the resume). *volume_plan* is the run's plan; a group run without one
     (called directly) takes the engine's default method and no scale. The arguments that only name where images go
     (``output_dir``, ``save_tophat_images``, ``phase_output`` …) are accepted and ignored, because no image is written.
-    The records carry intensity columns only (``quantify_volume``).
+    The records carry the intensity, shape, volume, region, border and focus columns of ``quantify_volume``, which states
+    each rule; *shape_features* and *measure_focus* are the 2-D run's own options.
     """
     from pipeline import field_quality as _field_quality
+    from pipeline.field_quality_record import FOCUS_COLUMN
     from pipeline.zstack_quantify import quantify_volume
 
     plan = volume_plan or plan_volume(SimpleNamespace(segmentation_method=segmentation_method), None)
@@ -405,8 +418,12 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
         cellpose_model=cellpose_model, cellpose_diameter=cellpose_diameter, cellpose_flow_threshold=cellpose_flow_threshold,
         cellpose_cellprob_threshold=cellpose_cellprob_threshold, cellpose_nuclei_channel=cellpose_nuclei_channel)
     meta = steps.parse(nuclear_path, schema=schema, sep=sep)
-    records = quantify_volume(labels, fluor_tophat, fluor_tokens, meta=meta)
+    pages = acquisition.pop(Z_PAGES)
+    records = quantify_volume(labels, fluor_tophat, fluor_tokens, meta=meta, nir_corr=nir_corr,
+                              shape_features=shape_features, measure_focus=measure_focus, scale=plan.scale,
+                              z_step_um=plan.z_step_um, pages=pages)
     log.info("  volume:      %d objects over %d planes", len(records), len(labels))
     return records, _field_quality.group_record(
-        acquisition=acquisition, labels=labels, corrected_image=nir_corr, areas=None, cell_focus=None,
+        acquisition=acquisition, labels=labels, corrected_image=nir_corr, areas=_field_quality.record_areas(records),
+        cell_focus=[r.get(FOCUS_COLUMN) for r in records] if measure_focus else None,
         fov=meta.get("fov", ""), timepoint=meta.get("timepoint", ""))

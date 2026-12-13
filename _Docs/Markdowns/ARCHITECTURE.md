@@ -2044,6 +2044,8 @@ allwell/
 │   ├── zstack_link.py          ← `link_planes`: 2-D plane masks linked into 3-D objects by overlap
 │   ├── zstack_quantify.py      ← per-cell intensity statistics over a label image of any dimension,
 │   │                              and `quantify_volume`
+│   ├── zstack_cells.py         ← per-cell 3-D geometry: footprints, voxel-mean centroids, Z extent, centre plane
+│   ├── region_areas.py         ← the bright connected region each cell sits in (`qc_region_area`), 2-D and projected
 │   ├── classical_segment.py    ← `segment_classical`, the Otsu + watershed segmenter on one plane
 │   ├── smfish_filter.py        ← the smFISH LoG kernel and `apply_smfish_log`, on one plane
 │   ├── zstack_record.py        ← what a run records about its Z handling: the four Z keys,
@@ -25064,12 +25066,27 @@ per-field checkpoints, resume). The path, in order:
   below `min_iou` (0.5) are never linked, the rest are taken greedily one to one by descending IoU (ties by the lower id on
   the earlier plane, then the lower label), and ids run from 1 by first appearance. Its docstring names the three failure
   shapes (a split, a merge, a pole whose small top plane falls under the threshold), which the accuracy evidence measures.
-- **Quantify** (`pipeline/zstack_quantify.quantify_volume`): the sum, mean, maximum, minimum and standard deviation of each
-  channel over every voxel of each object, by the same `cell_intensity_stats` the 2-D quantifier calls. A volume row carries
-  `well`, `fov`, `timepoint`, `nucleus_id` and intensity columns, **no shape, region, border or focus column** (those
-  need 3-D versions: `regionprops_table` cannot compute a perimeter on three axes and `labels_touching_border` answers
-  "touches nothing" for a 3-D image) and no `area_px`. The group's field-quality record has the object count and the
-  background level but no area median or focus.
+- **Quantify** (`pipeline/zstack_quantify.quantify_volume`): one row per object, with these columns and rules.
+  | Column | Rule |
+  |---|---|
+  | `<token>_{total,mean,max,min,std}_intensity` | over every voxel of the object, by the same `cell_intensity_stats` the 2-D quantifier calls |
+  | `area_px`, `shape_*` | the object's **footprint**, the pixels any plane covers (`pipeline/zstack_cells.cell_footprints`, one `find_objects`). Footprints of different objects overlap in projection, so no 2-D label image holds them and each is measured on its own crop (`footprint_shapes`, through `shape_features.records_from_table`, the table-to-record step the 2-D pass shares); `shape_area` is the footprint's pixel count, so a 2-D size gate keeps its meaning |
+  | `shape_centroid_row`, `shape_centroid_col` | the voxel mean of Y and X (`cell_centroids_3d`), not the footprint's centroid: an object leaning in Z has its mass elsewhere |
+  | `volume_um3` or `volume_vox` | voxels x `y_um` x `x_um` x `scale.z_um` (the **effective** spacing, so a stride counts); `volume_vox` instead when any of the three is unknown. Never both, never a zero for "unknown" |
+  | `centroid_z_um` or `centroid_z_index` | the voxel-mean Z on the measured axis, mapped onto the stack's own axis of stored pages by `np.interp` over the pages the run read (`stored_page_position`), then times the Z step between stored pages (`VolumePlan.z_step_um`); the index (0-based page) instead when there is no step |
+  | `z_extent_planes` | the number of measured planes holding a voxel of the object |
+  | `qc_touches_border` | a voxel on the XY edge of any plane (`labels_touching_border` reads the four edge strips of every plane at once) |
+  | `qc_touches_z_end` | a voxel on the first or last **measured** plane: cut by the stack, not the field (`labels_touching_z_end`); kept apart so the XY meaning of `qc_touches_border` does not change |
+  | `qc_region_area` | `pipeline/region_areas`: the Otsu-bright foreground of the **maximum projection** of the corrected nuclear stack, unioned with the union of the footprints, closed, labelled; each object takes the component holding most of its footprint. An object with no region is `None`, never `0.0` |
+  | `qc_edge_focus` | `field_quality.cell_focus_by_label` in 2-D on each object's **centre plane**: the voxel-mean Z on the measured axis, rounded half up (`measured_centre_plane`; `cell_centre_plane` maps it to the stored page, the plane Review's tiles will show). Not a 3-D edge width: the axial point-spread is several times the lateral, so a width across Z mixes the Z step into a number the plate-wide focus score compares between wells. An object with no voxel on its centre plane is `None` |
+
+  The five volume columns are `VOLUME_COLUMNS` of `pipeline/shape_features.py` (catalogue entries of `VOLUME_KEYS`, always on
+  in a volume run, absent from `SELECTABLE_KEYS` so the 2-D selector never offers them). They have no `shape_` prefix, so
+  `is_shape_column` is the prefix test **or** membership in `VOLUME_COLUMNS`, which leaves every other caller's answer
+  unchanged; the tracking inspector uses it too, naming an unprefixed column by its catalogue label. The group's field
+  record carries the object count, the footprint-area median, the background level (every unlabelled voxel of the corrected
+  stack) and the median of the cells' focus. `load_volume` returns the stored page of each measured plane in its acquisition
+  mapping under `Z_PAGES`, which `process_volume_group` takes out before the mapping becomes the field record.
 - **No image is written** for a volume group, and the run says so once (`Whole-volume images are not written yet.`); the `z`
   block's `outputs` is `"none"`, so a volume dataset has measurements and no masks to open. A well with no archive is
   **finished, not degraded**, and every reader that would read the missing `<well>_out.zip` as a loss asks first: the

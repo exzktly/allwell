@@ -23,6 +23,7 @@ Design notes
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 COLUMN_PREFIX = "shape_"
@@ -59,6 +60,12 @@ class ShapeFeature:
 #                 filter on it without depending on a per-run feature selection.
 ALWAYS_ON_KEYS: tuple[str, ...] = ("centroid_row", "centroid_col", "circularity")
 
+#: The keys of the columns only a whole-volume run writes, always on there and never offered in the 2-D selector.
+#: ``volume`` / ``volume_vox`` are alternatives (the volume in µm³ when the voxel's size is known, else its voxel count,
+#: never both and never a zero for "unknown"), as are ``centroid_z`` / ``centroid_z_index`` (the Z position in µm when the
+#: Z step is known, else in planes).
+VOLUME_KEYS: tuple[str, ...] = ("volume", "volume_vox", "centroid_z", "centroid_z_index", "z_extent")
+
 
 _FEATURES: tuple[ShapeFeature, ...] = (
     ShapeFeature("area",              "shape_area",              "Area",              "area",              "area_px"),
@@ -74,6 +81,14 @@ _FEATURES: tuple[ShapeFeature, ...] = (
     # Always-on (centroid maps to two scalar columns).
     ShapeFeature("centroid_row",      "shape_centroid_row",      "Centroid (row)",    "centroid",          "coord"),
     ShapeFeature("centroid_col",      "shape_centroid_col",      "Centroid (col)",    "centroid",          "coord"),
+    # The whole-volume columns (see VOLUME_KEYS): not regionprops properties, so no ``regionprop``; the volume path writes
+    # them from the cells' voxels (``pipeline.zstack_quantify``). They carry no ``shape_`` prefix (the names §10.1 of the
+    # Z-stack tracker rules), which :func:`is_shape_column` therefore answers by membership.
+    ShapeFeature("volume",            "volume_um3",              "Volume (µm³)",      "",                  "volume_um3"),
+    ShapeFeature("volume_vox",        "volume_vox",              "Volume (voxels)",   "",                  "count"),
+    ShapeFeature("centroid_z",        "centroid_z_um",           "Centroid (Z, µm)",  "",                  "coord"),
+    ShapeFeature("centroid_z_index",  "centroid_z_index",        "Centroid (Z, plane)", "",                "coord"),
+    ShapeFeature("z_extent",          "z_extent_planes",         "Z extent (planes)", "",                  "count"),
 )
 
 #: Public, ordered view of the catalog (use instead of the private ``_FEATURES``).
@@ -87,13 +102,19 @@ BY_COLUMN: dict[str, ShapeFeature] = {f.column: f for f in _FEATURES}
 # Keys offered in the Analyze "Shape Metrics" selector (excludes always-on
 # centroids, which are emitted unconditionally).
 SELECTABLE_KEYS: tuple[str, ...] = tuple(
-    f.key for f in _FEATURES if f.key not in ALWAYS_ON_KEYS
+    f.key for f in _FEATURES if f.key not in ALWAYS_ON_KEYS and f.key not in VOLUME_KEYS
 )
+
+#: The whole-volume columns, in catalogue order (they have no ``shape_`` prefix, so :func:`is_shape_column` knows them by
+#: membership here).
+VOLUME_COLUMNS: tuple[str, ...] = tuple(BY_KEY[k].column for k in VOLUME_KEYS)
 
 
 def is_shape_column(col: str) -> bool:
-    """True if *col* is a shape-feature column (``shape_`` prefix)."""
-    return isinstance(col, str) and col.startswith(COLUMN_PREFIX)
+    """True if *col* is a shape-feature column: the ``shape_`` prefix, or one of :data:`VOLUME_COLUMNS`. The widening is
+    additive: every column the prefix test answered for it still answers for, and the others (``qc_*``, class shares) are
+    not in the catalogue."""
+    return isinstance(col, str) and (col.startswith(COLUMN_PREFIX) or col in VOLUME_COLUMNS)
 
 
 def column_for(key: str) -> str | None:
@@ -159,12 +180,55 @@ def regionprops_properties(selected_keys) -> tuple[str, ...]:
     return tuple(ordered)
 
 
+def qc_shape_keys(selected_keys) -> list[str]:
+    """*selected_keys* as a list with ``solidity`` always among them: the post-run QC debris gate reads it, so it is emitted
+    whether or not the user selected it and the gate stays editable without re-segmenting."""
+    keys = list(selected_keys or [])
+    if "solidity" not in keys:
+        keys.append("solidity")
+    return keys
+
+
+def records_from_table(table, selected_keys) -> dict[int, dict]:
+    """``{label_id: {shape column: value}}`` from a ``regionprops_table`` that holds the ``label`` column and
+    :func:`regionprops_properties` of *selected_keys*: the selected features plus the always-on centroids, circularity
+    derived from area and perimeter (``None``, never ``0.0``, where the perimeter is 0). The one place a table row becomes
+    a record, shared by the 2-D pass (``process_microscopy.compute_shape_features``) and the volume pass, which reads each
+    cell's footprint through the same table."""
+    emit_keys = list(normalize_selection(selected_keys)) + list(ALWAYS_ON_KEYS)
+    out: dict[int, dict] = {}
+    for i, lab in enumerate(table["label"]):
+        rec: dict = {}
+        for key in emit_keys:
+            feat = BY_KEY.get(key)
+            if feat is None:
+                continue
+            if key == "circularity":
+                area = float(table["area"][i])
+                per = float(table["perimeter"][i])
+                rec[feat.column] = float(4.0 * math.pi * area / (per * per)) if per > 0 else None  # no perimeter: no value, not 0.0
+            elif key == "centroid_row":
+                rec[feat.column] = float(table["centroid-0"][i])
+            elif key == "centroid_col":
+                rec[feat.column] = float(table["centroid-1"][i])
+            else:
+                rec[feat.column] = float(table[feat.regionprop][i])
+        out[int(lab)] = rec
+    return out
+
+
 #: Per-cell flag: 1 when the cell's mask reaches the image's outermost row or
 #: column, else 0. Emitted unconditionally, like ``qc_region_area``, so the
 #: Review QC gate can drop partial cells post-hoc without re-segmenting. Not a
 #: ``shape_`` column: it is a fact about where the cell sits in the frame, not
 #: about its morphology, and it has no business in the shape-metric dropdowns.
 BORDER_COLUMN = "qc_touches_border"
+
+
+#: Per-cell flag of a whole-volume run: 1 when the cell has a voxel on the first or last **measured** plane. Such a cell is
+#: cut by the stack, not by the field, so it is kept apart from :data:`BORDER_COLUMN` (whose meaning, a cut at the edge of
+#: the image in XY, does not change) and the user can gate on either.
+Z_END_COLUMN = "qc_touches_z_end"
 
 
 def labels_touching_border(labels) -> set[int]:
@@ -176,13 +240,32 @@ def labels_touching_border(labels) -> set[int]:
     shape describe the visible fragment rather than the cell. Only the four
     edge strips are read, so the cost is O(perimeter), not O(image).
 
+    A ``ZYX`` label image is read the same way on **every plane at once**: a cell with a voxel on the outermost row or
+    column of any plane is cut by the field (the four strips of each plane, ``labels[:, 0, :]`` and so on, are
+    concatenated; ``labels.any(axis=0)`` would lose the ids). The stack's own ends are :func:`labels_touching_z_end`.
+
     Returns an empty set for an empty or degenerate (< 1 px on an axis)
-    image. Background (label 0) is never reported.
+    image, or one that is neither 2-D nor 3-D. Background (label 0) is never
+    reported.
     """
     import numpy as np
 
     lab = np.asarray(labels)
-    if lab.ndim != 2 or lab.size == 0:
+    if lab.ndim not in (2, 3) or lab.size == 0:
         return set()
-    edges = np.concatenate((lab[0, :], lab[-1, :], lab[:, 0], lab[:, -1]))
+    if lab.ndim == 3:
+        edges = np.concatenate((lab[:, 0, :].ravel(), lab[:, -1, :].ravel(), lab[:, :, 0].ravel(), lab[:, :, -1].ravel()))
+    else:
+        edges = np.concatenate((lab[0, :], lab[-1, :], lab[:, 0], lab[:, -1]))
     return {int(v) for v in np.unique(edges) if v != 0}
+
+
+def labels_touching_z_end(labels) -> set[int]:
+    """Label ids of a ``ZYX`` label image with a voxel on its first or last plane (:data:`Z_END_COLUMN`); empty for any
+    other shape. A stack of one plane has both ends in the same plane, so every cell in it touches."""
+    import numpy as np
+
+    lab = np.asarray(labels)
+    if lab.ndim != 3 or lab.size == 0:
+        return set()
+    return {int(v) for v in np.unique(np.concatenate((lab[0].ravel(), lab[-1].ravel()))) if v != 0}

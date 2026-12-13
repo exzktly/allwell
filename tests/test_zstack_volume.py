@@ -243,13 +243,27 @@ def test_volume_group_runs_load_correct_segment_link_quantify_through_process_im
     assert rows["dapi_total_intensity"].tolist() == [500.0 * int(b[0].sum()) * 5, 500.0 * int(a[0].sum()) * 3]
 
 
-def test_volume_rows_carry_no_shape_or_border_columns_yet(tmp_path, monkeypatch):
+def test_volume_rows_carry_every_always_on_column(tmp_path, monkeypatch):
+    """Through ``process_microscopy.main`` (the caller's sequence), with no record: the voxel count and the Z position in
+    planes stand in for the micrometre columns, and both forms are never present together."""
     plate = _plate(tmp_path)
     assert run_main(monkeypatch, plate, extra=_RUN) == 0
-    columns = set(_measurements(plate).columns)
+    rows = _measurements(plate)
     intensity = {f"{tok}_{kind}_intensity" for tok in ("dapi", "gfp") for kind in ("total", "mean", "max", "min", "std")}
-    assert columns == {"filename", "experiment", "channel", "well", "fov", "timepoint", "timepoint_hours", "nucleus_id",
-                       *intensity}, "intensity columns only: the shape, region, border and focus columns are row V3's"
+    assert set(rows.columns) == {
+        "filename", "experiment", "channel", "well", "fov", "timepoint", "timepoint_hours", "nucleus_id", "area_px", *intensity,
+        "shape_centroid_row", "shape_centroid_col", "shape_circularity", "shape_solidity",
+        "volume_vox", "centroid_z_index", "z_extent_planes", "qc_region_area", "qc_touches_border", "qc_touches_z_end",
+        "qc_edge_focus"}
+    a, b = CELLS["A"], CELLS["B"]
+    # B (object 1) fills planes 0-4, A (object 2) planes 1-3; both discs are fully inside the field.
+    assert rows["volume_vox"].tolist() == [int(b[0].sum()) * 5, int(a[0].sum()) * 3]
+    assert rows["area_px"].tolist() == [int(b[0].sum()), int(a[0].sum())]
+    assert rows["z_extent_planes"].tolist() == [5, 3]
+    assert rows["centroid_z_index"].tolist() == [2.0, 2.0]
+    assert rows["qc_touches_z_end"].tolist() == [1, 0], "B reaches the first and last plane; A does not"
+    assert rows["qc_touches_border"].tolist() == [0, 0]
+    assert rows["qc_region_area"].notna().all()
 
 
 def test_an_entered_z_step_wins_over_the_record_and_is_logged(tmp_path, monkeypatch, caplog):
@@ -447,7 +461,10 @@ def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch):
     """The constant is a measurement: the peak Python-side memory of one volume group over the bytes of its input stacks,
     here for 11 planes of 4 channels at 256 x 256 (the 1024 x 1024 figure it was set from is in the constant's comment)."""
     size, depth, tokens = 256, 11, ["GFP", "RFP", "CY5"]
-    stack = np.random.default_rng(0).integers(0, 4000, (depth, size, size)).astype(np.uint16)
+    # 8 x 8 blocks of noise: the same dynamic range, but dozens of objects a plane and not a thousand, so that the per-cell
+    # shape and focus reads a volume group now makes do not turn a memory measurement into a ten-minute run under tracemalloc.
+    coarse = np.random.default_rng(0).integers(0, 4000, (depth, size // 8, size // 8))
+    stack = coarse.repeat(8, axis=1).repeat(8, axis=2).astype(np.uint16)
     nuc = _write(tmp_path / "exp_DAPI_C01_F001_0h.tif", stack)
     others = [_write(tmp_path / f"exp_{t}_C01_F001_0h.tif", stack) for t in tokens]
     group = depth * size * size * 2 * (1 + len(tokens))

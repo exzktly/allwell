@@ -4,6 +4,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 
 | Agent | Task |
 |---|---|
+| `agent-a0013bde17e9c5ffe` | Review V1d (3-D seeded watershed) |
 | `agent-a00718550dca1206c` | Implement H8 (planar colour pages) |
 | `agent-a02e4db3ac867bf76` | Implement P5 (Analyze Z stack card) |
 | `agent-a02f952b2051d5e63` | Review P5 (Analyze Z stack card) |
@@ -129,6 +130,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a96669fc0412863e0` | Implement I2 (ND2 keeps planes) |
 | `agent-a9807ad9ec5e67aba` | Review I12a round 2 |
 | `agent-a9899a54450b7ecdf` | Review H9g round 2 |
+| `agent-a98bd9aa9481f38b9` | Implement E5 (every-page tour on CHO) |
 | `agent-a9a0e2ec6a3e55d8d` | Implement H2 (page-0 record) |
 | `agent-a9ab40bb2c28eece1` | Implement R15 (Home Z notices) |
 | `agent-a9cdc040db9821c7b` | Review H11 round 2 |
@@ -182,6 +184,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac6c6007a7ba7ecb2` | Fix I11c after review |
 | `agent-ac7f30cf8bd23ef3e` | Review P6 (remote Z runs) |
 | `agent-ac8a6c2c13bfe290a` | Implement V1d (3-D seeded watershed) |
+| `agent-ac99a070ccc0ebdd7` | Review E6 (tracking scored on CHO) |
 | `agent-acd2b1c7f8282b863` | Review S4 (Z step in record) |
 | `agent-acd6cfee55c50f264` | Implement H1 (decode rule) |
 | `agent-acde7756f4c03e830` | Implement T3 (Z view guard) |

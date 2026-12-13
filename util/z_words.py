@@ -50,7 +50,7 @@ def z_log_note(deepest: int, shallowest: int, keep_planes: bool, depth_text: str
     if deepest <= 1:
         return ""
     depth = depth_text or planes_phrase(deepest, shallowest)
-    return f", {depth} {'kept' if keep_planes else 'max-projected'}"
+    return f", {depth}, {'kept' if keep_planes else 'max-projected'}"
 
 
 def planes_range(first: int, last: int) -> str:

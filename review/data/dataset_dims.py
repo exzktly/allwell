@@ -286,11 +286,11 @@ def dataset_has_stacks(ctx) -> bool:
 
 
 def _first_image_depth(ctx) -> int:
-    """The page count of the dataset's first image, 1 when the dataset has none to count.
+    """The page count of the dataset's deepest channel, 1 when the dataset has none to count.
 
     A dataset with an input archive for its first well is answered as the run answers it
-    (:func:`pipeline.zstack_record.first_member_depth`: the first image of that archive by name), so Review and the run's
-    ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
+    (:func:`pipeline.zstack_record.first_member_depth`: the deepest of one image per channel of that archive), so Review and
+    the run's ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
     loose-file layout) has no run to agree with, and the first image the repository offers for its first well is counted.
     """
     from pathlib import Path

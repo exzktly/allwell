@@ -698,8 +698,8 @@ def dataset_depth(ds: DatasetPaths, *, read_images: bool = True) -> tuple[int | 
         if depth is not None:
             return int(depth), False
     if read_images:
-        # The plate's depth as the run reads it (:func:`pipeline.zstack_record.first_member_depth`): the first image by
-        # name in the first well archive, or in the loose images of ``in/``. ``None`` where there is nothing to read.
+        # The plate's depth as the run reads it (:func:`pipeline.zstack_record.first_member_depth`): the deepest of one image
+        # per channel in the first well archive, or of the first well's loose images in ``in/``. ``None`` where there is nothing to read.
         zips = zip_files_in(ds.in_dir)
         if zips:
             return first_member_depth(zips[0]), True

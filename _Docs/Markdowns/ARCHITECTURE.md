@@ -9907,12 +9907,12 @@ answer returns through a queued `Signal` to `_on_z_probe`, which drops it when t
 it was started for, and otherwise stores the `ZProbe` as `self._z_probe` (read by the Z stack card) and appends
 the text `layout_readout(plan, probe)` builds (`z_probe_sentence` after the plan's message; the GUI composes nothing). An answer held for another folder is forgotten when the wanted folder changes, including when the field is cleared or names a pending job's output. The sentence is: `Z stacks: 11 planes, 0.5 µm apart`, or `Z stacks: max projection at import (11
 planes)` when the acquisition record says the stacks were projected at conversion. The probe reads
-`in/acquisition.json` first (`z_planes`, `z_step_um`, `z_import`, each optional), then opens the first image member
+`in/acquisition.json` first (`z_planes`, `z_step_um`, `z_import`, each optional), then opens one image per channel
 of up to three well archives. A well's depth is the deepest of one image per channel
 (`pipeline.zstack_record.probe_first_member`: the members `util.image_exts.is_run_input_member` accepts, never the order the
 archive was written in, so a `__MACOSX/` sidecar, `.DS_Store` or directory entry never stands for the plate; the channel of
-each is read from the filename schema `util.schema_infer.infer_schema` infers from the names, and the first image by sorted
-name of each channel is opened, the same for a zip and for a folder of loose images). So a one-page brightfield image that
+each is read from the filename schema `util.schema_infer.infer_schema` infers from a bounded sample of the names, and the first image by sorted
+name of each channel of the first well is opened, the same code for a zip and for a folder of loose images, whose first well is the well of its first name, so a folder of a whole plate costs what one well does). So a one-page brightfield image that
 sorts before five-page GFP stacks reads as five planes and the Z stack card shows, and a plate whose channels are all one page
 is still two-dimensional; a plate whose names show no channel position is probed by its one first image. `FirstMember.name` is
 the image that gave that depth, the first by name among equally deep ones, and the run's recorded kept planes
@@ -9920,7 +9920,7 @@ the image that gave that depth, the first by name among equally deep ones, and t
 first image (the Datasets pages' depth, Review's fallback when `pipeline_info` has no `z` block and the dataset has an
 input archive, `first_member_kept`) goes through the same function, and `tests/test_zstack_shared_helpers.py` fails a new
 function that enumerates members and counts pages itself. Its one failure value is depth 1; `FirstMember.unreadable` (set when no probed image could be read) is
-the flag for the caller that must tell a failure from a flat image, which is this probe: an unreadable member is skipped, never counted as one page, and `mixed`
+the flag for the caller that must tell a failure from a flat image, which is this probe (`FirstMember.unread` counts the TIFF channels that failed beside one that read: `ZProbe.partly_unread` then adds `N sample well(s) had an image that could not be read, so the depth may be more` to the readout, because a failed channel may have been the stack, and the page-0 refusal's `input_holds_no_stack` does not call such a plate flat): an unreadable member is skipped, never counted as one page, and `mixed`
 is set when the sampled depths disagree (the readout then says the wells differ in depth). A shortfall is stated, not read as flat: archives whose sampled member could not be read give `Z stacks: could not read a sample image`, and an unreadable `acquisition.json` adds that the Z step could not be read. A folder with no well
 archive answers `planes=None` rather than raising. Run-time detection applies the same probe:
 `run_detect.detect_layout` fills `DetectedLayout.z_planes` (left `None` for a plate projected at import), and

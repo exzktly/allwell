@@ -28,7 +28,7 @@ The view is written to ``ctx.state.image_view`` (one view for the three single-f
 ``shared=False``, when the bar keeps its own and the host hears it through ``viewChosen`` and ``on_view``.
 
 On a phone the bar declares its form through ``widgets.form_registry``: the slider moves to a full-width row under the
-chevrons, the chevrons are held a thumb wide, and the Show choice leaves the bar (a host offers it in its Controls sheet).
+chevrons when the bar is narrower than one row needs (a phone held upright; held sideways it keeps the chevrons' row), the chevrons are held a thumb wide, and the Show choice leaves the bar (a host offers it in its Controls sheet).
 """
 
 from __future__ import annotations
@@ -492,7 +492,7 @@ class ZBar(QWidget):
     # ── phone ───────────────────────────────────────────────────────────────────────────────────────────────
 
     def _apply_phone(self, phone: bool) -> None:
-        """The phone's form: the slider on a full-width row of its own, the chevrons a thumb wide, Show out of the bar."""
+        """The phone's form: the slider on a full-width row of its own while the bar is too narrow for one row, the chevrons a thumb wide, Show out of the bar."""
         self.scrubber.set_stacked(phone)
         self.scrubber.set_slider_max_width(None if phone else theme.Metrics.form_column_w)
         for button in (self.scrubber.back_button, self.scrubber.forward_button):

@@ -22,10 +22,11 @@ def shipped_sheet(qapp):
     from ui import theme
 
     theme.apply_theme(theme.DEFAULT_THEME)
+    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     yield
     theme.apply_theme("blue")
-    qapp.setStyleSheet("")
+    qapp.setStyleSheet(before)
 
 
 def _deepest_nesting(qapp, area_cls) -> tuple[int, tuple[int, int]]:

@@ -272,3 +272,6 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [23:22] V9 fix done (zstack/v9 7e8643d69) -> Opus re-review. V5 r2 REJECT -> v5_fix2.md, Sonnet fix round. Sonnet: V10r4, V5r3.
 [23:22] V10 r4 done (zstack/v10 cfb090a1b) -> Opus re-review aa8ba4c883e1b1856. K1 fix r2 Sonnet a986506972467041b. Running: Sonnet V5r3 (a6f224cc896e7e4c3), K1r2; Opus V9 review (a9e7dbf61be5716dc), V10 review. V11 queued.
 [23:28] #1416 fast lane cancelled at cap (stalled 99%) -> cherry-picked crash fix as fc59ca4b4, pushed; check trig_01EmhB2xtCZNcUvfqExVECZi 23:47. V5 r3 done f87705e69 -> Opus review ab290c38b890875c7. V11 r2 Sonnet started. Running: Sonnet K1r2, V11r2; Opus V9, V10, V5 reviews (3).
+[23:32] V10 r4 REJECT (restore dropped on hand-off: input_dir compare) -> v10_fix4.md, queued for next Sonnet slot.
+[23:35] V11 r2 done (zstack/v11 9366d2a22) -> Opus review queued (Opus at cap). V10 r5 Sonnet started. Sonnet: K1r2, V10r5.
+[23:42] #1416 MERGED (9f1eb3b3a). main merged into zstack/pr-next. V10 r5 done (zstack/v10 818d1e3f4) -> Opus review queued. Queued Opus reviews: V11 (9366d2a22), V10 (818d1e3f4). Sonnet: K1r2 only. pr-next: removable skip-pattern fix uncommitted; checking slow-lane shard 6 failures locally.

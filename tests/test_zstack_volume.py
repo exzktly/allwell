@@ -392,6 +392,51 @@ def test_validate_reads_a_volume_well_with_no_archive_as_complete(tmp_path, monk
     assert [(r.well, r.has_out_zip, vc.well_health(r)) for r in reports] == [("C01", False, "complete")]
 
 
+def _sidecar(folder: Path, outputs) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / pm.PIPELINE_INFO_FILENAME).write_text(json.dumps({"z": {"handling": "volume", "outputs": outputs}}))
+
+
+def test_the_output_folders_own_sidecar_wins_over_the_dataset_roots(tmp_path):
+    """A later 2-D run in ``out`` beside an earlier volume run's sidecar at the dataset root: the folder's own says an
+    archive is written, so a 2-D well whose archive is gone is a loss, not a finished volume well."""
+    from pipeline.zstack_record import outputs_none
+
+    _sidecar(tmp_path, "none")
+    _sidecar(tmp_path / "out", None)
+    assert outputs_none(tmp_path / "out") is False
+    assert outputs_none(tmp_path) is True
+    (tmp_path / "out" / pm.PIPELINE_INFO_FILENAME).unlink()
+    assert outputs_none(tmp_path / "out") is True, "with no sidecar of its own the parent's is used"
+
+
+def _mk(root: Path, name: str) -> Path:
+    (root / name).mkdir()
+    return root / name
+
+
+def _fetched_well(tmp_path: Path, *, z_block: bool):
+    import gzip
+
+    from services.remote_run_state import _RemoteRun
+    from services.remote_runner import LocalInputMode
+
+    (tmp_path / "measurements_C01.csv.gz").write_bytes(gzip.compress(b"well,fov\nC01,1\n"))
+    if z_block:
+        _sidecar(tmp_path, "none")
+    run = _RemoteRun(run_id="r", cache_key="k", remote_input_dir="/r/in", remote_output_dir="/r/out",
+                     remote_pidfile="/r/pid", local_output_dir=tmp_path, local_input_mode=LocalInputMode.ZIP)
+    return run
+
+
+def test_a_fetched_volume_well_with_no_archive_passes_verification_and_one_without_the_z_block_does_not(tmp_path):
+    from services.remote_fetch_verify import well_shortfall
+
+    assert well_shortfall(_fetched_well(_mk(tmp_path, "a"), z_block=True), "C01", replace=False) == []
+    assert well_shortfall(_fetched_well(_mk(tmp_path, "b"), z_block=False), "C01", replace=False) == [
+        "missing C01_out.zip locally"]
+
+
 def test_health_counts_a_well_without_an_archive_as_complete_only_when_none_is_expected():
     kw = dict(missing=(), csv_state="ok", has_in_container=True, has_out_zip=False, has_out_folder=False)
     assert health(**kw) == "csv_only"

@@ -458,7 +458,7 @@ def _wells_of(value) -> list[str]:
 
 def read_input_record(input_dir) -> dict | None:
     """The acquisition record in *input_dir* (the run's ``in`` folder), or ``None`` (none, or an unreadable one, which is
-    said in the log). The one read of it: the readers below take what it returns, so a run reads the file once."""
+    said in the log). The one reader of it: the readers below take what it returns."""
     from util.acquisition_record import RECORD_FILENAME, read_record_file
 
     record = None
@@ -710,10 +710,12 @@ def outputs_none(output_dir) -> bool:
 
     A well of such a run has measurements and no ``<well>_out.zip``, and that is how it is finished: the skip, the
     completeness record, Validate and the fetch check each ask this before reading a missing archive as a loss. The
-    sidecar is read from *output_dir*, else its parent (a dataset's ``out`` folder beside its ``in``)."""
-    base = Path(output_dir)
-    return any(read_z_block(path).get("outputs") == OUTPUTS_NONE
-               for path in (base / "pipeline_info.json", base.parent / "pipeline_info.json") if path.is_file())
+    sidecar is the first that exists of *output_dir*'s own and its parent's (a later run's own sidecar wins over an
+    earlier run's at the dataset root)."""
+    from pipeline.auto_threshold_pass import _sidecar_path       # the tree's rule: the folder's own sidecar, else its parent's
+
+    path = _sidecar_path(Path(output_dir))
+    return path is not None and read_z_block(path).get("outputs") == OUTPUTS_NONE
 
 
 def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: dict | None = None,

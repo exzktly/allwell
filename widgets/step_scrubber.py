@@ -172,7 +172,13 @@ class StepScrubber(QWidget):
         self.forward_button.setEnabled(0 <= index < count - 1)
         self.readout.ensurePolished()
         pin = re.sub(r"\d", "8", widest if widest is not None else text)
-        self.readout.setMinimumWidth(self.readout.fontMetrics().horizontalAdvance(pin))
+        # Fixed, not only a minimum: the label's size hint adds its margins to the text's advance, so a label held
+        # only at a minimum grew by a pixel for some numbers in some fonts (DejaVu Sans) and the slider beside it
+        # moved. The width is the widest text's advance (or this text's, if wider still) plus those margins.
+        metrics, margins = self.readout.fontMetrics(), self.readout.contentsMargins()
+        frame = 2 * (self.readout.frameWidth() + self.readout.margin()) + margins.left() + margins.right()
+        advance = max(metrics.horizontalAdvance(pin), metrics.horizontalAdvance(text))
+        self.readout.setFixedWidth(advance + frame + 1)                   # +1: the advance is rounded down
         self.readout.setText(text)
         self._rearrange_if_crossed(self.width())
 

@@ -31,7 +31,10 @@ from review.features.export.cell_scope_compute import (
     CellScope, plotted_wells, scope_from_ctx,
 )
 from review.data.data_loading import resolved_timepoints
-from review.features.spatial.collect import CENTROID_COL_COL, CENTROID_ROW_COL, position_columns
+from review.features.spatial import distances_compute as sp_dist
+from review.features.spatial.collect import (
+    CENTROID_COL_COL, CENTROID_ROW_COL, CENTROID_Z_UM_COL, position_columns,
+)
 from review.features.spatial.state import LEVEL_SUMMARY
 
 
@@ -82,6 +85,8 @@ def cell_scope(ctx) -> CellScope | None:
         return None
 
     x_col, y_col, unit = _positions(ctx, [w for _g, w in wells], unreadable)
+    found = sp_dist.dataset_distances(ctx)
+    in_3d = sp_dist.effective_mode(found, str(getattr(st, "distances", ""))) == sp_dist.DISTANCES_3D
     if unreadable:
         notes.append(("wells not read when this scope was chosen",
                       f"{', '.join(unreadable)} could not be read, so the position columns and the timepoint were "
@@ -95,9 +100,12 @@ def cell_scope(ctx) -> CellScope | None:
         # table has only the ``timepoint`` label, so without the fallback every one of its rows dropped out.
         tp_fallback=True,
         wells=tuple(wells),
-        required_columns=(x_col, y_col),
+        required_columns=(x_col, y_col) + ((CENTROID_Z_UM_COL,) if in_3d else ()),
         notes=tuple(notes) + ((
             "geometry",
+            (f"positions are {x_col} x {found.calibration.x_um:g} µm / {y_col} x {found.calibration.y_um:g} µm / "
+             f"{CENTROID_Z_UM_COL} (µm), one point in space per cell; distances, neighbours, local density and "
+             f"colonies are computed from those. {sp_dist.PLANAR_SENTENCE}") if in_3d else
             f"positions are {x_col} / {y_col} ({unit}); every "
             "spatial statistic on this tab is computed from those"),),
     )

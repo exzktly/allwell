@@ -204,5 +204,5 @@ def test_positions_in_the_well_frame_are_one_frame():
     from review.features.spatial.collect import field_ids
 
     df = pd.DataFrame({"fov": ["1", "2"], "well_x_um": [0.0, 1.0], "well_y_um": [0.0, 1.0]})
-    assert field_ids(df, "µm") is None
-    assert field_ids(df, "px").tolist() == ["1", "2"]
+    assert field_ids(df, False) is None
+    assert field_ids(df, True).tolist() == ["1", "2"]

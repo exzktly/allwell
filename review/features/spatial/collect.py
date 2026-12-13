@@ -1,6 +1,6 @@
 """Spatial-analysis data collector — pure walker over centroid columns.
 
-Reads ``shape_centroid_col`` / ``shape_centroid_row`` from each well's rows,
+Reads ``shape_centroid_col`` / ``shape_centroid_row`` (and, for 3-D distances, ``centroid_z_um``) from each well's rows,
 through ``data_loading.get_rows`` — one well at a time, since the row cache is
 bounded and a plate need not fit in it — honours the standard inclusion +
 gating masks, and returns a plain dict of parallel arrays. No matplotlib, no
@@ -23,11 +23,12 @@ from typing import Any
 
 import numpy as np
 
-from pipeline.shape_features import is_shape_column
+from pipeline.shape_features import BY_KEY, is_shape_column
 from review.data.data_loading import df_included_mask, get_rows, resolve_value_series, resolved_timepoints
 from review.data.plate_scan import every_well
 from review.domain import spatial_compute as spc
 from review.domain.metric_registry import METRICS
+from review.features.spatial.distances_compute import Calibration
 from domain.tp_match import tp_close_mask
 
 _logger = logging.getLogger(__name__)
@@ -37,6 +38,8 @@ CENTROID_COL_COL = "shape_centroid_col"
 #: A nanowell run's per-cell position in the well frame (tracker I2): one frame for every tile of the well, in µm.
 WELL_X_COL = "well_x_um"
 WELL_Y_COL = "well_y_um"
+#: A whole-volume run's cell Z position in µm (``pipeline.shape_features``'s ``centroid_z``): the third axis of 3-D distances.
+CENTROID_Z_UM_COL = BY_KEY["centroid_z"].column
 
 
 def position_columns(df) -> tuple[str, str, str] | None:
@@ -53,15 +56,44 @@ def position_columns(df) -> tuple[str, str, str] | None:
     return None
 
 
-def field_ids(df, unit: str) -> np.ndarray | None:
-    """Each row's field of view when positions are per-field pixels, else ``None``.
+def positions(df, calibration: Calibration | None = None) -> tuple[list[np.ndarray], str, bool] | None:
+    """``(columns, unit, per_field)`` for the cells' positions as arrays, or ``None`` when the frame has none.
 
-    Pixel centroids are in their own field's frame, so cells of two fields of one well share coordinates without
-    being neighbours; ``spatial_compute`` keeps every neighbour search, Ripley's pair count and colony inside one
-    field when it is handed this. Positions in the well frame (µm) are one frame already, and a table with no
+    *columns* is ``[x, y]`` as :func:`position_columns` names them, each a float array with ``NaN`` where a cell has
+    none. With a *calibration* (3-D distances, :mod:`review.features.spatial.distances_compute`) it is ``[x, y, z]`` in µm:
+    the field's centroid columns times the pixel size along each axis, and ``centroid_z_um``; ``None`` when any of the
+    three columns is missing, so a Z in µm is never put beside an X in pixels.
+
+    *per_field* says whether the positions are in each field's own frame (centroids are, in pixels or in µm: two
+    cells of different fields share coordinates without being neighbours) rather than one frame for the well (the
+    nanowell well frame). It follows the **columns** the positions were read from, not the unit: µm alone does not
+    say which, since a 3-D position is in µm and still per field.
+    """
+    import pandas as pd
+
+    def _numbers(name):
+        return pd.to_numeric(df[name], errors="coerce").to_numpy()
+
+    if calibration is None:
+        found = position_columns(df)
+        if found is None:
+            return None
+        return [_numbers(found[0]), _numbers(found[1])], found[2], found[2] == "px"
+    if not all(c in df.columns for c in (CENTROID_COL_COL, CENTROID_ROW_COL, CENTROID_Z_UM_COL)):
+        return None
+    return ([_numbers(CENTROID_COL_COL) * calibration.x_um, _numbers(CENTROID_ROW_COL) * calibration.y_um,
+             _numbers(CENTROID_Z_UM_COL)], "µm", True)
+
+
+def field_ids(df, per_field: bool) -> np.ndarray | None:
+    """Each row's field of view when positions are per-field (see :func:`positions`), else ``None``.
+
+    Centroids are in their own field's frame, so cells of two fields of one well share coordinates without being
+    neighbours; ``spatial_compute`` keeps every neighbour search, Ripley's pair count and colony inside one
+    field when it is handed this. Positions in the well frame are one frame already, and a table with no
     ``fov`` column is treated as one field.
     """
-    if unit != "px" or "fov" not in df.columns:
+    if not per_field or "fov" not in df.columns:
         return None
     return df["fov"].astype(str).to_numpy()
 
@@ -91,8 +123,13 @@ def collect_spatial_frame(
     timepoint: float | None = None,
     metric_col: str = "",
     include_gate: bool = True,
+    calibration: Calibration | None = None,
 ) -> dict[str, Any]:
-    """Return the per-cell centroid + optional metric for a single well."""
+    """Return the per-cell centroid + optional metric for a single well.
+
+    With a *calibration* (3-D distances) ``points`` is still the ``(N, 2)`` X and Y the maps draw, now in µm, and
+    ``points_xyz`` is the ``(N, 3)`` X, Y, Z in µm the 3-D statistics are computed on; without one there is no
+    ``points_xyz`` and everything is as it was."""
     empty = {
         "points": np.empty((0, 2), dtype=float),
         "metric": None,
@@ -104,13 +141,12 @@ def collect_spatial_frame(
     df = _cached_df(ctx, well_label)
     if df is None or df.empty:
         return empty
-    columns = position_columns(df)
-    if columns is None:
+    placed = positions(df, calibration)
+    if placed is None:
         return empty
-    x_col, y_col, unit = columns
+    axes, unit, per_field = placed
     empty["unit"] = unit
 
-    import pandas as pd
     tp = _hours(df)
     finite_tp = np.isfinite(tp)
     if not finite_tp.any():
@@ -127,9 +163,10 @@ def collect_spatial_frame(
     if not mask.any():
         return {**empty, "timepoint": target}
 
-    col = pd.to_numeric(df[x_col], errors="coerce").to_numpy()
-    row = pd.to_numeric(df[y_col], errors="coerce").to_numpy()
+    col, row = axes[0], axes[1]
     mask &= np.isfinite(row) & np.isfinite(col)
+    if len(axes) == 3:
+        mask &= np.isfinite(axes[2])
     if not mask.any():
         return {**empty, "timepoint": target}
 
@@ -147,13 +184,15 @@ def collect_spatial_frame(
     idx = np.flatnonzero(mask)
     points = np.column_stack([col[idx], row[idx]])
     ident = identity_arrays(df, idx)
-    fields = field_ids(df, unit)
+    fields = field_ids(df, per_field)
     metric_out: np.ndarray | None = None
     if metric_vals is not None:
         metric_out = metric_vals[idx]
 
     return {
         "points": points,
+        # The cells in space, for the statistics that are 3-D (``None`` in 2-D: ``points`` is all there is).
+        "points_xyz": np.column_stack([col[idx], row[idx], axes[2][idx]]) if len(axes) == 3 else None,
         "metric": metric_out,
         "metric_col": metric_col,
         "timepoint": target,
@@ -269,6 +308,7 @@ def collect_summary_matrix(
     eps_mult: float = 3.0,
     min_samples: int = 4,
     include_gate: bool = True,
+    calibration: Calibration | None = None,
 ) -> dict[str, Any]:
     """Walk the (well × timepoint) grid, compute a :class:`FrameSummary` per
     cell, and return a payload the renderer + CSV export both consume.
@@ -280,6 +320,7 @@ def collect_summary_matrix(
             union of ``available_timepoints(ctx)`` and any per-well set).
         metric_col: optional per-cell CSV column driving the ICC summary
             (empty → ICC = NaN in every frame).
+        calibration: 3-D distances' pixel size (see :func:`positions`); ``None`` for the plane.
 
     Returns:
         Dict with:
@@ -308,7 +349,7 @@ def collect_summary_matrix(
         valid_wells.append(w)
         rows.append(_summary_row(df, tps, metric_col, ratios, units, include_gate=include_gate,
                                  colony_method=colony_method, eps_mult=eps_mult,
-                                 min_samples=min_samples))
+                                 min_samples=min_samples, calibration=calibration))
     summaries = np.empty((len(valid_wells), len(tps)), dtype=object)
     summaries[:] = None
     for i, row in enumerate(rows):
@@ -331,21 +372,21 @@ def collect_summary_matrix(
 
 
 def _summary_row(df, tps, metric_col, ratios, units: set, *, include_gate: bool,
-                 colony_method: str, eps_mult: float, min_samples: int) -> list:
+                 colony_method: str, eps_mult: float, min_samples: int,
+                 calibration: Calibration | None = None) -> list:
     """One well's :class:`FrameSummary` per timepoint (``None`` where it has no cells)."""
-    import pandas as pd
     out: list = [None] * len(tps)
-    columns = position_columns(df)
-    if columns is None:
+    placed = positions(df, calibration)
+    if placed is None:
         return out
-    units.add(columns[2])
+    axes, unit, per_field = placed
+    units.add(unit)
     tp_col = _hours(df)
     finite_tp = np.isfinite(tp_col)
     base_mask = df_included_mask(df, include_gate=include_gate).to_numpy(copy=True)
     base_mask &= finite_tp
-    col = pd.to_numeric(df[columns[0]], errors="coerce").to_numpy()
-    row = pd.to_numeric(df[columns[1]], errors="coerce").to_numpy()
-    base_mask &= np.isfinite(row) & np.isfinite(col)
+    for axis in axes:
+        base_mask &= np.isfinite(axis)
     metric_vals: np.ndarray | None = None
     if metric_col:
         try:
@@ -355,14 +396,14 @@ def _summary_row(df, tps, metric_col, ratios, units: set, *, include_gate: bool,
             )
         except Exception:
             metric_vals = None
-    fields = field_ids(df, columns[2])
+    fields = field_ids(df, per_field)
 
     for j, target in enumerate(tps):
         frame_mask = base_mask & tp_close_mask(tp_col, target)
         idx = np.flatnonzero(frame_mask)
         if idx.size == 0:
             continue
-        pts = np.column_stack([col[idx], row[idx]])
+        pts = np.column_stack([axis[idx] for axis in axes])
         m = metric_vals[idx] if metric_vals is not None else None
         out[j] = spc.summarise_frame(
             pts, metric=m,

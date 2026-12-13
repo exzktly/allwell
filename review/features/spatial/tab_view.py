@@ -1,6 +1,6 @@
 """Spatial-analysis tab builder.
 
-Assembles the tab's controls (level, viz, metric, timepoint, colony and summary
+Assembles the tab's controls (level, distances, viz, metric, timepoint, colony and summary
 choices — specs in ``controls.py`` kept on the state by one binder — and
 export/copy/save) and the matplotlib ``PlotCard``. Widget handles go through
 ``ctx.widgets`` (which stamps ``app._sp_*`` so legacy readers resolve). Controller and renderer signatures take the ``ViewerContext``
@@ -62,7 +62,7 @@ def build_spatial_tab(ctx, parent: QWidget) -> None:
     def band_specs(*ids):
         return [specs[i] for i in ids]
 
-    render_band(band, band_specs("level", "viz", "metric", "timepoint"), binder, registry=reg)
+    render_band(band, band_specs("level", "distances", "viz", "metric", "timepoint"), binder, registry=reg)
 
     # On the page's Display page, not the band (the user's decision, #1375): the per-frame levels
     # recompute on every change, so the button matters only at Summary level, and the band keeps the data choices

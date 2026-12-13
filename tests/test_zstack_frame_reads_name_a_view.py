@@ -22,10 +22,17 @@ shows rather than inherit one.
   Every other site may pass any explicit value (``ZView.MEASURED`` for cell tiles, the Image Table's own pinned
   plane).
 
-**What it cannot see.** A keyword reached through ``**kwargs``, a door called through a variable
-(``f = load_frame_array; f(...)``) or a wrapper in another package, and a value that is explicit but wrong (a
-``z_view`` named in the expression and never used) are for review. The shared-view rule looks for the
-identifier ``z_view`` in the keyword's value, not for what the value then means.
+A door name used anywhere but as the function of a call (``functools.partial(load_frame_array, ctx)``, ``f =
+ImageRepository.array``, a callback, ``getattr(repo, "array")``) is flagged too, since the keyword is then never
+visible at a call. A call that reaches its keyword through ``**kwargs`` is flagged as well: the keyword is never
+named at the call.
+
+**What it cannot see.** A wrapper in another package that calls a door for a feature, and a value that is explicit
+but wrong (a ``z_view`` named in the expression and never used). The shared-view rule looks for the identifier
+``z_view`` (or a call to ``shared_view`` / ``dataset_z``) in the keyword's value or in a local it is built from,
+not for what the value then means, and a local bound from the shared view on any branch satisfies it for a door
+call on another branch. A viewer that is handed its view as a parameter is held at the function that reads the
+view instead (:data:`SHARED_VIEW_SOURCES`).
 """
 
 from __future__ import annotations
@@ -34,7 +41,7 @@ import ast
 import re
 
 from tests._repo_scan import REPO_ROOT, parse_source, python_sources, rel
-from tests.test_one_image_reader import _dotted, _own_nodes, _scopes
+from tests.test_one_image_reader import _dotted, _own_nodes
 
 #: Door -> the keyword that names the view. The names are R1's. ``load_well_channel`` is not a door: it returns the
 #: ``(fov, tp) -> ImgRef`` map and decodes nothing, so it has no Z keyword to name (the decode that follows it is
@@ -59,20 +66,14 @@ _NOT_A_FEATURE: dict[str, str] = {}
 #: naming a door call without the keyword fails ``test_the_allowed_roster_is_live`` (CLAUDE.md §7.5 #10).
 ALLOWED: dict[str, str] = {
     "review/features/image_browser/review_image/collect.py::_load_arrays_from_refs": (
-        "Loads the blank-well frames for the Segmentation page's flat-field view. Blank wells are not shown under a "
-        "look-only Z view (the Stage is Raw there), so this read takes no Z view and page 0 is what the design "
-        "means (tracker R5, Change point 5)."
-    ),
-    "review/features/image_browser/review_image/renderer.py::_decode_frame": (
-        "A Segmentation frame whose read is ``None`` (the frame the run measured, or a 2-D dataset) is decoded "
-        "with no ``z``, as every read here was before the Z work; the other branch of the same conditional passes "
-        "the read it was given. The view is chosen before this call, in ``z_frame`` from the shared view."
+        "Loads the blank-well frames for the Segmentation page's flat-field view with no Z view, so a stack member "
+        "contributes page 0. Which plane the blank-well estimate should use is tracker row R23, which removes this "
+        "entry (R5, Change point 5, assumed blank wells take no Z)."
     ),
     "review/features/image_browser/playground/worker.py::build_reference_fields": (
-        "OPEN FINDING, not a decision: samples up to ``max_samples`` frames of the well's channel to estimate the "
-        "flat-field and background, and decodes each with no ``z``, so a stack member contributes page 0. No "
-        "tracker row names this site; it is listed here so the guard passes today and so that deciding which "
-        "plane the estimate should use removes this entry."
+        "Samples up to ``max_samples`` frames of the well's channel to estimate the flat-field and background and "
+        "decodes each with no ``z``, so a stack member contributes page 0. Which plane the estimate should use is "
+        "tracker row R23, which removes this entry."
     ),
     "review/features/smfish/controller.py::read_image_arrays": (
         "Reads the run's measured LoG image and its label image from the run's own output archives, plane 0 of "
@@ -101,6 +102,21 @@ SHARED_VIEW_SITES: dict[str, str] = {
         "The Playground shows the plane the Z bar names: it resolves the field through ``zbar_view.dataset_z``, "
         "which starts from ``ctx.state.image_view.z_view``, and hands that view to the decode door, so the live "
         "correction and segmentation run on the frame the user is looking at."
+    ),
+}
+
+#: Functions that read the shared view where it is chosen, for the viewers that are handed it as a parameter further
+#: down (their door call cannot show ``z_view``). Each key must exist and still mention the shared view
+#: (``test_the_viewers_read_the_shared_view_at_its_source``).
+SHARED_VIEW_SOURCES: dict[str, str] = {
+    "review/features/image_browser/review_image/renderer.py::z_frame": (
+        "Segmentation reads ``state.image_view.z_view`` here and resolves the read its decode door is given from "
+        "it; ``_decode_frame`` and the prefetch receive only that resolved ``z`` and cannot show where it came from."
+    ),
+    "review/features/smfish/tab_view.py::_smfish_z_of_field": (
+        "smFISH reads ``ctx.state.image_view.z_view`` here and hands it down as ``view`` to "
+        "``_smfish_load_input_view``, which passes it to ``read_input_view``; the door call there sees only a "
+        "parameter."
     ),
 }
 
@@ -149,28 +165,72 @@ def _aliases(tree: ast.Module) -> dict[str, str]:
     return out
 
 
+#: Receivers whose ``.array`` is a numpy / pandas constructor, never a decode door.
+_ARRAY_LIBRARIES = ("np", "_np", "numpy", "pd", "pandas")
+
+_ALL_NAMES = frozenset(DOORS) | frozenset(_SHARED_READERS)
+
+
 def _door_of(call: ast.Call, aliases: dict[str, str]) -> str | None:
-    """Which door (or shared reader) *call* is, ``None`` for any other call."""
+    """Which door (or shared reader) *call* is, ``None`` for any other call. ``.array`` on any receiver but a
+    numpy / pandas name is the repository's (it is reached as ``ImageRepository``, ``ctx.state.images`` or a local
+    bound from either), so a receiver cannot be renamed out of the guard."""
     func = call.func
     if isinstance(func, ast.Name):
         name = aliases.get(func.id, func.id)
         return name if (name in DOORS and name != "array") or name in _SHARED_READERS else None
     if isinstance(func, ast.Attribute):
         if func.attr == "array":
-            tail = _dotted(func.value).split(".")[-1]
-            return "array" if tail in _REPOSITORY_RECEIVERS else None
-        if func.attr in DOORS or func.attr in _SHARED_READERS:
+            root = _dotted(func.value).split(".")[0]
+            return None if root in _ARRAY_LIBRARIES else "array"
+        if func.attr in _ALL_NAMES:
             return func.attr
     return None
+
+
+def _all_scopes(tree: ast.Module):
+    """``(qualname, node)`` for the module, every class body and every function, however deeply nested (under
+    ``async with``, ``match`` or a class), which H7's ``_scopes`` does not walk into."""
+    yield "<module>", tree
+
+    def walk(node, prefix: str):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                qual = f"{prefix}{child.name}"
+                yield qual, child
+                yield from walk(child, qual + ".")
+            elif isinstance(child, ast.Lambda):
+                qual = f"{prefix}<lambda>@{child.lineno}"
+                yield qual, child
+                yield from walk(child, prefix)
+            else:
+                yield from walk(child, prefix)
+
+    yield from walk(tree, "")
+
+
+def _module_calls(tree: ast.AST):
+    """The nodes of a module (or class body) outside any function, class or lambda nested in it."""
+    stack = list(ast.iter_child_nodes(tree))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        yield node
+        stack.extend(ast.iter_child_nodes(node))
+
+
+def _nodes_of(qual: str, scope: ast.AST):
+    return _own_nodes(scope) if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) \
+        else _module_calls(scope)
 
 
 def door_calls(tree: ast.Module) -> list[tuple[str, ast.Call, str]]:
     """``(qualname, call, door)`` for every door call in *tree*."""
     aliases = _aliases(tree)
     out: list[tuple[str, ast.Call, str]] = []
-    for qual, scope in _scopes(tree):
-        nodes = _own_nodes(scope) if qual != "<module>" else _module_calls(tree)
-        for node in nodes:
+    for qual, scope in _all_scopes(tree):
+        for node in _nodes_of(qual, scope):
             if isinstance(node, ast.Call):
                 door = _door_of(node, aliases)
                 if door:
@@ -178,14 +238,32 @@ def door_calls(tree: ast.Module) -> list[tuple[str, ast.Call, str]]:
     return out
 
 
-def _module_calls(tree: ast.Module):
-    stack = list(tree.body)
-    while stack:
-        node = stack.pop()
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-            continue
-        yield node
-        stack.extend(ast.iter_child_nodes(node))
+def door_references(tree: ast.Module) -> list[tuple[str, int, str]]:
+    """``(qualname, line, text)`` for each door named somewhere that is not the function of a call:
+    ``functools.partial(load_frame_array, ctx)``, ``f = ImageRepository.array``, a callback, ``getattr(r, "array")``.
+    The keyword is never visible at such a use, so the use is the finding."""
+    aliases = _aliases(tree)
+    names = (_ALL_NAMES - {"array"}) | set(aliases)
+    out: list[tuple[str, int, str]] = []
+    for qual, scope in _all_scopes(tree):
+        nodes = list(_nodes_of(qual, scope))
+        called = {id(n.func) for n in nodes if isinstance(n, ast.Call)}
+        for node in nodes:
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names \
+                    and id(node) not in called:
+                out.append((qual, node.lineno, node.id))
+            elif isinstance(node, ast.Attribute) and id(node) not in called:
+                root = _dotted(node.value).split(".")[0]
+                if node.attr in names and node.attr != "array":
+                    out.append((qual, node.lineno, node.attr))
+                elif node.attr == "array" and root not in _ARRAY_LIBRARIES \
+                        and _dotted(node.value).split(".")[-1] in _REPOSITORY_RECEIVERS:
+                    out.append((qual, node.lineno, "array"))
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
+                if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) \
+                        and node.args[1].value in _ALL_NAMES:
+                    out.append((qual, node.lineno, f"getattr(..., {node.args[1].value!r})"))
+    return out
 
 
 def _keyword(call: ast.Call, door: str) -> ast.keyword | None:
@@ -200,6 +278,7 @@ def unnamed_calls(tree: ast.Module) -> list[tuple[str, int, str]]:
     for qual, call, door in door_calls(tree):
         if door in _SHARED_READERS or _keyword(call, door) is None:
             found.append((qual, call.lineno, door))
+    found += [(qual, line, f"{text} used without a call") for qual, line, text in door_references(tree)]
     return found
 
 
@@ -236,7 +315,7 @@ def _reads_shared_view(value: ast.AST, scope: ast.AST) -> bool:
 def not_the_shared_view(tree: ast.Module, path: str, sites: dict[str, str]) -> list[str]:
     """The ``sites`` door calls in *tree* whose keyword value does not read ``z_view``."""
     bad = []
-    scopes = dict(_scopes(tree))
+    scopes = dict(_all_scopes(tree))
     for qual, call, door in door_calls(tree):
         if f"{path}::{qual}" not in sites or door in _SHARED_READERS:
             continue
@@ -296,10 +375,11 @@ def test_the_single_frame_viewers_pass_the_shared_view():
 
 def test_the_allowed_roster_is_live():
     unnamed = set(_every_unnamed())
-    dead = sorted(k for k in ALLOWED if (REPO_ROOT / k.split("::")[0]).is_file() and k not in unnamed)
+    dead = sorted(k for k in ALLOWED if k not in unnamed)
     assert not dead, (
-        "ALLOWED names a function that no longer calls a door without its Z keyword (a stale entry would let a "
-        "future call in under its name): " + ", ".join(dead)
+        "ALLOWED names a function that no longer calls a door without its Z keyword, or a file that is gone (a "
+        "stale entry would let a future call in under its name; a deleted site is removed from the roster, never "
+        "skipped): " + ", ".join(dead)
     )
 
 
@@ -309,10 +389,40 @@ def test_the_shared_view_roster_is_live():
         for qual, _call, door in door_calls(parse_source(path)):
             if door not in _SHARED_READERS:
                 calling.add(f"{rel(path)}::{qual}")
-    dead = sorted(k for k in SHARED_VIEW_SITES if (REPO_ROOT / k.split("::")[0]).is_file() and k not in calling)
+    dead = sorted(k for k in SHARED_VIEW_SITES if k not in calling)
     assert not dead, "SHARED_VIEW_SITES names a function that no longer calls a door: " + ", ".join(dead)
 
 
 def test_every_reason_is_written_for_its_site():
-    short = sorted(k for roster in (ALLOWED, SHARED_VIEW_SITES) for k, r in roster.items() if len(r.split()) < 8)
+    short = sorted(k for roster in (ALLOWED, SHARED_VIEW_SITES, SHARED_VIEW_SOURCES) for k, r in roster.items() if len(r.split()) < 8)
     assert not short, f"entries with a reason too short to be about the site: {short}"
+
+
+def sources_not_reading_shared_view(tree: ast.Module, path: str, sources: dict[str, str]) -> list[str]:
+    """The ``sources`` keys of *path* whose function is missing from *tree* or does not mention the shared view."""
+    scopes = dict(_all_scopes(tree))
+    bad = []
+    for key in sources:
+        file, _, qual = key.partition("::")
+        if file != path:
+            continue
+        scope = scopes.get(qual)
+        if scope is None or not _mentions_shared_view(scope):
+            bad.append(key)
+    return bad
+
+
+def test_the_viewers_read_the_shared_view_at_its_source():
+    bad = []
+    for key in SHARED_VIEW_SOURCES:
+        file = key.partition("::")[0]
+        path = REPO_ROOT / file
+        if not path.is_file():
+            bad.append(f"{key} (file is gone)")
+            continue
+        bad += [f"{k} (function missing, or no longer reads the shared view)"
+                for k in sources_not_reading_shared_view(parse_source(path), file, SHARED_VIEW_SOURCES)]
+    assert not bad, (
+        "the viewers that are handed their Z view as a parameter are held at the function that reads it from "
+        "ctx.state.image_view.z_view; these no longer do (or are gone, which is an entry to remove): " + "; ".join(bad)
+    )

@@ -7425,10 +7425,15 @@ or listed in `_NOT_A_FEATURE` with a reason. `ALLOWED` names the sites that may 
 by function and each with a written reason (the smFISH readers of the run's own measured output, the
 blank-well frames of the flat-field view, one open finding in the Playground's reference-field estimate), and
 `test_the_allowed_roster_is_live` fails an entry that stops naming such a call. `SHARED_VIEW_SITES` holds the
-Playground's frame read to a value derived from `ctx.state.image_view.z_view`. It cannot see a keyword reached
-through `**kwargs`, a door called through a variable, or a view passed in as a parameter (the smFISH and
-Segmentation readers get theirs from their caller); `tests/test_guards_bite.py` holds each door, each evasion it
-does see and the registry check.
+Playground's frame read to a value derived from `ctx.state.image_view.z_view` (or from a local bound from it or from
+`shared_view` / `dataset_z`), and `SHARED_VIEW_SOURCES` holds Segmentation's `z_frame` and smFISH's
+`_smfish_z_of_field`, which read the shared view and hand it down as a parameter, to still reading it. A door
+named without being called (`functools.partial(load_frame_array, ctx)`, a callback, `getattr(repo, "array")`), a call
+whose keyword arrives through `**kwargs`, and `.array` on any receiver but numpy or pandas are flagged, and a door in
+a class body or under `async with` / `match` is scanned. The roster liveness tests fail on an entry whose file is
+gone. Known limits: a wrapper in another package that calls a door for a feature, a value that is explicit but wrong,
+and the shared-view rule being satisfied for a door call on one branch by a local bound from the shared view on
+another. `tests/test_guards_bite.py` holds each door, each evasion and the registry check.
 
 ### 5.7 Persistence
 

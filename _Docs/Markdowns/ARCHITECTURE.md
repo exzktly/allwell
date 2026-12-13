@@ -25026,8 +25026,8 @@ per-field checkpoints, resume). The path, in order:
   physical reach). A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
   by 3 x 3 x 3 connectivity), so a nucleus taller than the stack, whose distance is flat along Z, is one cell and not one
   per plane; the volume's border is not excluded, so a nucleus cut by an end plane keeps its seed. Then
-  `watershed(-distance, markers, mask)`; both segmenters end in `_watershed_from_seeds`, and a volume with foreground but no
-  seed is its 3-D connected components. The transform costs 50 bytes a voxel at its peak (measured: 2.3 GB and 120 s for
+  `watershed(-distance, markers, mask)`; both segmenters end in `_watershed_from_seeds`, whose no-seed fallback (the mask's connected
+  components) only the 2-D segmenter can reach, since a 3-D volume with foreground always has a seed. The transform costs 50 bytes a voxel at its peak (measured: 2.3 GB and 120 s for
   `(11, 2048, 2048)`), the whole of the segmenter's peak. `peak_key(plan, engine)` names the run's `VOLUME_PEAK_FACTOR`
   entry and raises for a `3d` plan of an engine with no measured one.
 - **Segment and link, `linked`** (`segment_volume`): each plane is segmented in 2-D by `_segment_image_group` and the plane masks

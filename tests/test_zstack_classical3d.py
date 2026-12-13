@@ -12,7 +12,7 @@ from pipeline import zstack_volume
 from pipeline import classical_segment
 from pipeline.classical_segment import peak_footprint, segment_classical, segment_classical_3d
 from pipeline.zstack_volume import (
-    BUILT_3D, DEFAULT_VOLUME_METHOD, VOLUME_PEAK_FACTOR, VolumeScale, peak_key, plan_volume, segment_volume)
+    BUILT_3D, DEFAULT_VOLUME_METHOD, PEAK_KEY_3D, VOLUME_PEAK_FACTOR, VolumeScale, peak_key, plan_volume, segment_volume)
 from tests.test_zstack_volume import _args, _record
 
 
@@ -167,9 +167,30 @@ def test_a_box_is_one_cell():
     assert _ids(segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))) == {1}
 
 
+def test_a_plateau_is_joined_diagonally():
+    # A box 16 px wide and 50 long turned 45 degrees in XY, through 11 planes: its distance ridge is a staircase of voxels
+    # touching only at their corners. 26-connected it is one seed; with face connectivity only (the default structure) 25.
+    yy, xx = np.indices((90, 90)).astype(float)
+    along, across = (xx - 45 + yy - 45) / 2 ** 0.5, (xx - 45 - (yy - 45)) / 2 ** 0.5
+    volume = np.zeros((11, 90, 90), np.float32)
+    volume[:, (np.abs(along) <= 25) & (np.abs(across) <= 8)] = 100
+    scale = VolumeScale(1.0, 1.0, 1.0)
+    mask = volume > 0
+    from scipy import ndimage as ndi
+    distance = ndi.distance_transform_edt(mask, sampling=(1.0, 1.0, 1.0))
+    assert _ids(classical_segment._seeds(distance, mask, scale)) == {1}
+    assert _ids(segment_classical_3d(volume, scale)) == {1}
+
+
 def test_a_nucleus_cut_by_the_first_plane_keeps_its_seed():
-    volume = _balls((20, 40, 40), [(0, 20, 20)], 8, z_um=1)           # half a ball: its centre is on plane 0
-    assert _ids(segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))) == {1}
+    # Half a ball (its centre is on plane 0) beside a whole one. With the border excluded the whole ball alone is seeded and the
+    # watershed, limited to the mask, leaves the half ball unlabelled; with no seed anywhere it would fall back to connected
+    # components and a border rule would pass unseen, which is why the second ball is here.
+    volume = _balls((24, 40, 70), [(0, 20, 15), (12, 20, 52)], 8, z_um=1)
+    labels = segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))
+    assert _ids(labels) == {1, 2}
+    assert labels[0, 20, 15] > 0 and labels[12, 20, 52] > 0 and labels[0, 20, 15] != labels[12, 20, 52]
+    assert (labels[volume > 0] > 0).all(), "every foreground voxel is in some cell"
 
 
 def test_the_segmenter_uses_the_anisotropic_footprint():
@@ -233,7 +254,11 @@ def test_the_two_d_segmenter_is_byte_identical_to_the_base():
             image[(yy - cy) ** 2 + (xx - cx - shift) ** 2 <= 64] += 100
     single = np.zeros((40, 40), np.float32)
     single[10:30, 10:30] = 5                                   # one blob
-    for case in (image, single, np.zeros((20, 20), np.float32), np.full((20, 20), 3, np.float32)):
+    edge = np.zeros((40, 40), np.float32)
+    edge[1:5, 1:5] = 5
+    edge[1:5, 30:34] = 5                           # two blobs within 5 px of the edge: no seed, so connected components
+    assert _ids(_the_base_segment_classical(edge)) == {1, 2}
+    for case in (image, single, edge, np.zeros((20, 20), np.float32), np.full((20, 20), 3, np.float32)):
         got, want = segment_classical(case), _the_base_segment_classical(case)
         assert got.dtype == want.dtype == np.int32 and np.array_equal(got, want)
     assert len(_ids(segment_classical(image))) >= 5, "the fixture splits, so the watershed path is the one compared"
@@ -244,3 +269,8 @@ def test_a_3d_plan_for_an_engine_with_no_measured_factor_is_refused():
     with pytest.raises(ValueError, match="stardist_seeded_watershed_cell"):
         peak_key(three_d, "stardist_seeded_watershed_cell")
     assert peak_key(plan_volume(_args(z_volume_method="linked"), _record(), depth=11), "stardist_nuclei") == "linked"
+
+
+def test_every_engine_with_a_3d_path_has_a_measured_peak_factor():
+    assert set(PEAK_KEY_3D) == set(BUILT_3D)
+    assert all(key in VOLUME_PEAK_FACTOR for key in PEAK_KEY_3D.values())

@@ -266,3 +266,6 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [22:33] V10 r3 REJECT -> v10_fix3.md (z_cost ignores kept planes/raises on cut datasets; restore reapply resets method rows; positive_number vs _positive_or_none; untested no-note guard). Queued Sonnet: V10 r4, K1, V11.
 [22:56] PR #1415 ALL GREEN at 94cd370f4 (7/7). Slow-lane run 49175543582 on slow-lane/zstack-stage1 started. Check-in at ~23:47.
 [23:00] USER: yes, V10 r4 takes a 3rd Sonnet slot. Started ae26b55867ba049c6. Sonnet: V9, V5, V10 r4 (3). Opus: slow-lane review. Queued: K1, V11.
+[23:02] Slow-lane fixes ACCEPTED (Opus) -> opened PR #1416 (claude/slow-lane-fixes-1212 a7ec153ae -> main), subscribed, CI check 23:23. Opus free: 3.
+[23:13] V5 fix done e6e57c19c -> Opus re-review a417baa2890ae6420. NOTE: test_zstack_card::test_z_with_tracking_is_not_a_run_problem fails in track_feature_removable's Tracking-deleted tree on 71fe72126 (on PR #1415) — check slow-lane run 49175543582. Sonnet: V9, V10 r4 (2). Queued: K1, V11.
+[23:19] On zstack/pr-next 4c0e29b1b: merged slow-lane fixes (PR #1416 branch) into #1415 + zstack_card tracking skip. Removable test running locally. Push to PR after slow-lane shards 5/6 report (one round).

@@ -159,3 +159,49 @@ def _status_line_reads_its_first_sentence(page) -> None:
     assert text.endswith("Plane 2 of 5 · measured on max projection"), text
     need = label.fontMetrics().horizontalAdvance(text)
     assert label.wordWrap() or need <= PHONE.width(), f"smFISH: the status line is one line of {need} px on a {PHONE.width()} px phone: {text!r}"
+
+
+# ── R20: held sideways, height is what the page lacks ─────────────────────────────────────────────────────────────────
+
+def _grid_row(scrubber, widget) -> int:
+    """The grid row the scrubber put *widget* in: geometry would not do, Qt squeezes a second row up under the first."""
+    return scrubber._grid.getItemPosition(scrubber._grid.indexOf(widget))[0]
+
+
+def test_held_sideways_the_slider_keeps_the_chevrons_row_and_segmentation_fits_the_phone_s_height(phone_page, qapp):
+    from tests._screens import PHONE_SIDEWAYS
+
+    if phone_page.name != "Segmentation":
+        pytest.skip("the every-page tour found the sideways phone's height short on Segmentation alone; the bar is the same on all three")
+    window, sc = phone_page.window, phone_page.bar.scrubber
+    assert _grid_row(sc, sc.slider) == 1, "upright, the slider has a row of its own"
+    window.resize(PHONE_SIDEWAYS.width(), PHONE_SIDEWAYS.height())
+    qapp.processEvents()
+    window.layout().activate()
+    assert _grid_row(sc, sc.slider) == 0, "sideways, the slider shares the chevrons' row"
+    centre = sc.slider.geometry().center().y()
+    assert sc.back_button.geometry().top() <= centre <= sc.back_button.geometry().bottom(), "and sits in the chevrons' span"
+    assert sc.slider.maximumWidth() > PHONE.width(), "no ceiling on a phone"
+    # The bar asks for one chevron's height, not two rows' (118 of the 432 px measured in the every-page tour, 64 + 46 + the gap).
+    chevron = sc.back_button.height()
+    assert phone_page.bar.minimumSizeHint().height() <= chevron * 3 // 2, (phone_page.bar.minimumSizeHint(), chevron)
+
+
+def test_a_scrubber_just_wide_enough_for_one_row_goes_to_two_when_its_readout_grows(qtbot, qapp):
+    from ui import theme
+    from widgets.step_scrubber import StepScrubber
+
+    qapp.setStyleSheet(theme.qss())
+    sc = StepScrubber()
+    qtbot.addWidget(sc)
+    sc.set_stacked(True)
+    sc.set_position(1, 9, "2 / 9")
+    width = sc.back_button.sizeHint().width() * 2 + sc.readout.minimumWidth() + 3 * sc._grid.horizontalSpacing() + theme.Metrics.form_column_w
+    sc.resize(width + 1, 100)
+    sc.show()
+    qtbot.waitExposed(sc)
+    assert _grid_row(sc, sc.slider) == 0, "wide enough: one row"
+    sc.set_position(1, 1000, "2 / 1000")
+    assert _grid_row(sc, sc.slider) == 1, "the readout grew past what the width holds: two rows"
+    sc.set_position(1, 9, "2 / 9")
+    assert _grid_row(sc, sc.slider) == 0, "and back"

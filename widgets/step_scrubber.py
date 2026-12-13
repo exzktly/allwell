@@ -14,7 +14,10 @@ the slider.
   widget's wheel.
 * **The slider's width is the caller's:** ``set_slider_max_width`` sets a ceiling (never a fixed width, which a phone's
   touch scaling would multiply and could not shrink). ``set_stacked(True)`` puts the slider on its own full-width row under
-  the chevrons and the readout, which is what a phone wants.
+  the chevrons and the readout, which is what a phone held upright wants. Held sideways the bar is wide enough for the
+  slider to keep the chevrons' row at the width the desk gives it (``theme.Metrics.form_column_w``), and a second row
+  there costs the page the height a sideways phone has least of, so a stacked scrubber is one row again once it is
+  wide enough, and two rows below that.
 
 The chevrons are not squared here; squaring to a control height is the caller's choice.
 """
@@ -94,6 +97,7 @@ class StepScrubber(QWidget):
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setHorizontalSpacing(theme.Spacing.sm)
         self._grid.setVerticalSpacing(theme.Spacing.xs)
+        self._two_rows = False
         self._arrange()
 
     # ── layout ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -101,6 +105,7 @@ class StepScrubber(QWidget):
     def _arrange(self) -> None:
         """One row (back, forward, readout, slider) or two (the slider under the others, across the whole width)."""
         grid = self._grid
+        self._two_rows = self._stacked and not self._one_row_fits(self.width())
         for w in (self.back_button, self.forward_button, self.readout, self.slider):
             grid.removeWidget(w)
         for col in range(5):
@@ -108,13 +113,30 @@ class StepScrubber(QWidget):
         grid.addWidget(self.back_button, 0, 0)
         grid.addWidget(self.forward_button, 0, 1)
         grid.addWidget(self.readout, 0, 2)
-        if self._stacked:
+        if self._two_rows:
             grid.addWidget(self.slider, 1, 0, 1, 5)
             grid.setColumnStretch(4, 1)
         else:
             grid.addWidget(self.slider, 0, 3)
             grid.setColumnStretch(3, 1)
         grid.setAlignment(self.readout, Qt.AlignVCenter)
+
+    def _one_row_fits(self, width: int) -> bool:
+        """Whether *width* holds the chevrons, the readout and a slider as wide as the desk's, side by side."""
+        gap = self._grid.horizontalSpacing()
+        used = (self.back_button.sizeHint().width() + self.forward_button.sizeHint().width()
+                + self.readout.minimumWidth() + 3 * gap)
+        return width >= used + theme.Metrics.form_column_w
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        super().resizeEvent(event)
+        self._rearrange_if_crossed(event.size().width())
+
+    def _rearrange_if_crossed(self, width: int) -> None:
+        """Arrange again when *width* is on the other side of what one row needs than the arrangement shows; the height the
+        page asks for follows. Run on a resize and whenever what one row needs changes (the readout's width, the form)."""
+        if self._stacked and self._two_rows == self._one_row_fits(width):
+            self._arrange()
 
     def set_stacked(self, stacked: bool) -> None:
         """``True``: the slider on a row of its own under the chevrons and the readout, as wide as the scrubber."""
@@ -152,6 +174,7 @@ class StepScrubber(QWidget):
         pin = re.sub(r"\d", "8", widest if widest is not None else text)
         self.readout.setMinimumWidth(self.readout.fontMetrics().horizontalAdvance(pin))
         self.readout.setText(text)
+        self._rearrange_if_crossed(self.width())
 
     def set_slider_enabled(self, enabled: bool, reason: str = "") -> None:
         """Grey the slider alone (the chevrons keep their own state); *reason*, when greyed, is its tooltip."""

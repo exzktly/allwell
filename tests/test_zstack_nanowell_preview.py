@@ -141,6 +141,9 @@ def test_preview_names_the_planes(plate, tmp_path):
     (tmp_path / "b").mkdir()
     narrow = _preview(plate, tmp_path / "b", ZSpec("best_focus", None, (1, 3), 1))
     assert narrow.notes[0] == "Located on each tile's sharpest phase plane (planes 2 to 4 of 5)"
+    (tmp_path / "d").mkdir()
+    strided = _preview(plate, tmp_path / "d", ZSpec("best_focus", None, None, 2))
+    assert strided.notes[0] == "Located on each tile's sharpest phase plane (planes 1, 3, 5 of 5)"   # not "1 to 5"
     (tmp_path / "c").mkdir()
     named = _preview(plate, tmp_path / "c", PLANE_4)
     assert named.notes[0] == ("Located on each tile's sharpest phase plane (planes 1 to 5 of 5); "

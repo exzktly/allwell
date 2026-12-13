@@ -264,15 +264,12 @@ def _z_note(z_spec, frames: dict) -> str:
     """What the preview says of the Z handling: the planes it located on (plane *numbers*, as a person reads them) and,
     under ``plane``, the one it counted on."""
     from pipeline.zstack import plane_number
-    from util.z_words import planes_range
+    from util.z_words import plane_list
 
-    considered = []
-    for frame in frames.values():
-        spec = ntl.geometry_spec(z_spec).with_kept(frame.kept)
-        considered += spec.planes(frame.planes_total) if frame.planes_total > 1 else [0]
+    considered = {i for frame in frames.values() for i in ntl.considered_planes(z_spec, frame)}
     total = max((f.planes_total for f in frames.values()), default=1)
-    first, last = (plane_number(min(considered)), plane_number(max(considered))) if considered else (1, 1)
-    note = f"Located on each tile's sharpest phase plane ({planes_range(first, last)} of {total})"
+    numbers = plane_list(plane_number(i) for i in considered) or plane_list([1])
+    note = f"Located on each tile's sharpest phase plane ({numbers} of {total})"
     if z_spec.handling == "plane":
         note += f"; cells counted on plane {plane_number(z_spec.plane_index)}"
     return note

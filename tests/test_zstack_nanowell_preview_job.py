@@ -129,26 +129,85 @@ def test_the_preview_hands_locate_timepoint_only_two_d_images_equal_to_the_geome
         assert np.array_equal(given[tile], sharp)                                # the run's geometry image, plane by plane
 
 
-def _stack_archive(tmp_path) -> Path:
+def _stack_archive(tmp_path) -> tuple[Path, dict]:
+    """A 2 x 2 well of five-plane stacks, each sharp on a plane that is never page 0: ``{tile: its phase stack}``."""
     from tests._nanowell_run_fixture import build_well
 
     rendered, record = build_well(rows=2, cols=2, rotation=9.0, radius_fraction=0.3)
     path = tmp_path / "A01.zip"
     member = tmp_path / "member.tif"
+    stacks = {}
     with zipfile.ZipFile(path, "w") as zf:
         for n, (name, image) in enumerate(rendered.images.items()):
-            write_stack(member, phase_stack(image, 1 + n % 3), z_step_um=None)
+            stacks[name] = phase_stack(image, 1 + n % 3)
+            write_stack(member, stacks[name], z_step_um=None)
             zf.write(member, f"exp_Phase_A01_{name}_T0.tif")
     (tmp_path / "acquisition.json").write_text(json.dumps(record))
-    return path
+    focus = {name: 1 + n % 3 for n, name in enumerate(rendered.images)}
+    return path, {name: np.asarray(stacks[name][focus[name]], dtype=np.float32) for name in stacks}
 
 
-def test_playground_montage_of_a_stack_uses_best_focus_and_says_so(tmp_path):
+def _located_on(monkeypatch, path, **kwargs):
+    """``(montage, the images locate_timepoint was given)`` for ``montage_from_archive(path, **kwargs)``."""
+    from pipeline import nanowell_run as nr
     from review.features.image_browser.playground import nanowell_compute as nc
 
-    montage = nc.montage_from_archive(_stack_archive(tmp_path))
+    given: dict = {}
+    real = nr.locate_timepoint
+
+    def spy(timepoint, record, well, images, *args, **kw):
+        given.update(images)
+        return real(timepoint, record, well, images, *args, **kw)
+
+    monkeypatch.setattr(nr, "locate_timepoint", spy)
+    return nc.montage_from_archive(path, **kwargs), given
+
+
+def test_playground_montage_of_a_stack_uses_best_focus_and_says_so(tmp_path, monkeypatch):
+    from review.features.image_browser.playground import nanowell_compute as nc
+
+    path, sharp = _stack_archive(tmp_path)
+    montage, given = _located_on(monkeypatch, path)
     assert montage.ok, montage.reason
-    assert "is not a single 2-D plane" not in montage.reason
     assert (f"Tiles are stacks: {nc.STACK_CAPTION}." in montage.notes
             and nc.STACK_CAPTION == "located on each tile's sharpest phase plane, as a Z-stack run locates them")
+    assert set(given) == set(sharp)
+    for tile, image in sharp.items():                           # the sharp plane of each tile, never its page 0
+        assert np.array_equal(given[tile], image)
     assert dict(montage.facts)["Tiles"] == "4 (2 × 2 grid)"
+
+
+def test_a_dataset_that_read_page_zero_is_searched_on_page_zero_and_does_not_say_otherwise(tmp_path, monkeypatch):
+    from review.features.image_browser.playground import nanowell_compute as nc
+
+    path, sharp = _stack_archive(tmp_path)
+    montage, given = _located_on(monkeypatch, path, z_spec=nc.DATASET_READ_PAGE_0)
+    assert montage.ok, montage.reason
+    assert not any("sharpest phase plane" in note for note in montage.notes)
+    for tile, image in sharp.items():
+        assert not np.array_equal(given[tile], image)           # page 0 is defocused: another image
+
+
+def test_the_controller_passes_the_datasets_own_handling_or_its_page_zero(tmp_path, monkeypatch):
+    import types
+
+    import review.features.image_browser.playground.controller as pc
+
+    recorded: list = []
+    monkeypatch.setattr(pc._nanowell_compute, "montage_from_archive",
+                        lambda path, **kw: recorded.append(kw["z_spec"]) or types.SimpleNamespace(ok=False, reason=""))
+    monkeypatch.setattr(pc, "_start_nanowell_search", lambda ctx, job, what: job())
+    archive = tmp_path / "A01.zip"
+
+    def ctx(info):
+        dataset = types.SimpleNamespace(in_dir=tmp_path, pipeline_info=info)
+        return types.SimpleNamespace(state=types.SimpleNamespace(dataset=dataset))
+
+    pc.playground_nanowell_from_archive(ctx({"z": {"handling": "plane", "plane_index": 3}}), archive)
+    pc.playground_nanowell_from_archive(ctx({}), archive)                       # a dataset that recorded no handling
+    pc.playground_nanowell_from_archive(types.SimpleNamespace(state=types.SimpleNamespace(
+        dataset=types.SimpleNamespace(in_dir=None, pipeline_info=None))), archive)   # no dataset
+    assert recorded[0] == ZSpec("plane", 3, None, 1)
+    from review.features.image_browser.playground import nanowell_compute as nc
+
+    assert recorded[1] is nc.DATASET_READ_PAGE_0 and recorded[2] is None

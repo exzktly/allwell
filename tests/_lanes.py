@@ -184,7 +184,7 @@ UI_LANE_FILES: dict[str, str] = {
 #: and the CI workflow to running this lane.
 NANOWELL_E2E_FILES = {
     "test_nanowell_run.py": "the (well, timepoint) task body on rendered tiles; 475 s",
-    "test_zstack_nanowell_geometry.py": "a stack run locates each tile on its own sharpest phase plane, whatever it is measured on, on rendered stacks (tracker N1); 55 s",
+    "test_zstack_nanowell_geometry.py": "a stack run locates each tile on its own sharpest phase plane, whatever it is measured on, on rendered stacks (tracker N1), and a run under One plane through the task that watches its opens, its tile cache and its thread sizing (tracker N2); about 80 s",
     "test_zstack_nanowell_preview.py": "Test detection on rendered stacks: locates on the run's geometry images, counts on the named plane, says which planes, refuses a short stack (tracker N6); 135 s",
     "test_nanowell_empty_well_background_run.py": "fluorescence above the empty well's floor, through the real run; 200 s",
     "test_nanowell_confluence_reference_run.py": "confluence read against a named empty well, through the real run",
@@ -227,6 +227,9 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_zstack_nanowell_reads.py": "the Nanowells page's raw-tile readers go through the decode door at the plane each image is of: phase on the plane the wells were located on, fluorescence as measured, and the sentences that say so (tracker R11); builds nanowell data and the page",
     "test_zstack_pipeline_info.py": "Home > Pipeline info's rows naming what a run did to Z, including the Nanowells geometry's image kind and plane (tracker row R12); imports pipeline.nanowell_tiles, so the Z-stack placement guard puts it here",
     "test_zstack_readers_read_one_plane.py": "every reader of a possibly multi-page tif reads plane one, the nanowell tile readers included; imports pipeline.nanowell_tiles, pipeline.nanowell_task and the Nanowells page's crop readers (placed by the Z-stack placement guard)",
+    "test_zstack_nanowell_tiles.py": "the tile cache reads a stack member from the archive once however many reads it serves, keeps each read in its own dtype, and estimates the reductions it keeps, not the planes (tracker N2); no detection",
+    "test_zstack_nanowell_threads.py": "the nanowell thread limits count a stack tile's transient decode and say the planes; a 2-D record is unchanged (tracker N2); arithmetic only",
+    "test_zstack_nanowell_preflight.py": "the nanowell preflight warns, from the record alone, that a Z handling reads every tile whole (tracker N2)",
     "test_zstack_nanowell_reuse_rule.py": "a located result found on another kind of image is refused for reuse, naming both rules (tracker N1)",
     "test_nanowell_test_helpers_stay_cheap.py": "the synthetic-plate painter and tile renderer: exact, and cheap",
     "test_nanowell_observations_service.py": "the plot tools' nanowell observations, from the Nanowells service",
@@ -390,6 +393,7 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
 PUBLIC_DATA_FILES: dict[str, str] = {
     "test_zstack_public_data.py": "The two public archives are the ones the tracker describes (file counts, page counts, shapes, dtype, compression and OME axes, read with tifffile directly), and the fluorescence best-focus score picks the sharpest plane on 19 of 20 CHO frames, with the floor kept and with 5 grey levels removed",
     "test_zstack_public_cho.py": "The CHO stacks as an All-Well dataset (one well, two fields, timepoints t000, t014 and t032 in the short form) built through Zip Loose Folder from multi-page and from per-plane files, run through process_microscopy.py at max, mean, best focus and one plane, each equal to a plate of 2-D images an oracle built from the source pixels with numpy (tracker row E2); the 92-timepoint form is a slow case",
+    "test_zstack_public_tracking.py": "Fluo-N3DH-CHO sequence 01 run at the max projection with --track greedy and the general_2d Trackastra model (in its own interpreter, ALLWELL_TRACK_PYTHON), the run's links scored against the challenge's 01_GT/TRA with tests/_ctc_score.py, which imports nothing from the app; the numbers are printed and recorded, not asserted (tracker row E6); 5 timepoints in the lane, 20 as a slow case; skips without Trackastra and its weights",
     "test_zstack_public_ome_suggestion.py": "Convert OME-TIFF suggests one well, one field per well and time-in-position for the tubhiswt-4D file, whose one image has a T axis of 43 timepoints and declares a time lapse (tracker row I14)",
     "test_zstack_public_ome.py": "The public tubhiswt-4D OME-TIFF set (86 files, one image of 2 channels, 43 timepoints, 10 planes) converted through Convert OME-TIFF once keeping the planes and once projecting them, the kept dataset run at max equal byte for byte to the projected one run with no Z flag (T4's oracle on a file another program wrote), the kept members equal to the source files' own pages in order, and the record stating the Z import and step (tracker row E3); the 43-timepoint form is a slow case",
 }

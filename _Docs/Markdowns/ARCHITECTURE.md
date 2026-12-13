@@ -1005,7 +1005,12 @@ a button whose text reads "Timepoints: 1/3 selected", painted as its value by
 an event filter while its `text()` stays whole for the page to rewrite. A
 self-describing control (a checkbox, a segmented control added without a label)
 spans the row. A standalone label in the scope zone (a hint such as "Plots draw
-one member per selected well.") is a caption at the top of Data. A combo's own
+one member per selected well.") is a caption at the top of Data. A caption wraps and follows its wrapped
+height (`_HintFit`, which measures the text from the font's metrics at the caption's width, never below the page's own
+minimum, and is released when the band is given back), because its page sets the text after the form is built. An item
+taken out of a layout is destroyed (`control_band._take_widget`): a dropped `QWidgetItem` stays registered with its
+widget, Qt invalidates the size cache of only the first item registered for a widget, and the caption's next item would
+keep the height-for-width of its first measure, drawing the rows below over its later lines. A combo's own
 chip stylesheet gives way to the application's for the length of the form, so
 every combo reads alike, and a combo may shrink to six characters and elide
 rather than widen the sheet. Actions is a grid of equal-width cells,
@@ -12943,6 +12948,12 @@ x right, y down.
 **Registration runs on the geometry image.** `nanowell_run.locate_timepoint` and `registration_key` are given the one 2-D
 image per tile that locating reads (§6.2i, *Stacks*): page 0 of a plain image, and for a Z stack each tile's sharpest phase
 plane. The key hashes those pixels, so a placement solved on one kind of image is never taken by a run that locates on another.
+Registration takes one 2-D image per tile and raises otherwise: `tile_register._require_2d(tile_id, image)` raises a
+`ValueError` naming the tile, its dimensionality and its shape, and is called by `register_tiles` (over every image at
+entry), `build_montage`, `overlap_constraints` and `correlate_overlap` (which has no tile ids and names `i` and `j`),
+`_AperiodicTiles.get` and `fused_crop`, and by `nanowell_run.locate_timepoint` and `_rebuilt` before any image is read.
+A tile with no image (its key absent from `images`) stays `None` (an acquisition gap is a status, not an error); a stack reaching registration is a
+programming error, so nothing turns the exception into a status and the well's traceback in `errors/` is the record.
 
 **Placement (`tile_grid`).** `tiles_from_record` reads one (well, timepoint)'s
 tiles and that timepoint's own tile size, pixel size and declared overlap from
@@ -13924,6 +13935,21 @@ are independent until the tile-layout agreement), as many at once as `_locate_th
 of memory (`_thread_share`: the worker's budget less the tile cache's `CACHE_SHARE` of it), a timepoint counted as
 `LOCATE_TILE_COPIES` float32 copies of its tiles, sized from the record's `tile_size_px`, plus `MONTAGE_WORK_BYTES`
 (the montage's float64 arrays at the 4096-pixel cap, measured at 803-850 MiB above the inputs of a 2 x 2 well).
+**A Z stack adds its transient decode to both counts.** Reading a tile of a stack holds the member's bytes (planes x
+pixels x the bytes a pixel of the file holds, `WellTiles.itemsize`: the widest pixel among the TIFF headers of one
+member of each channel, through `pipeline.zstack.stack_header`, so an 8-bit brightfield beside 16-bit fluorescence is
+sized at two bytes) and the reduction's working set on top of them, `STACK_WORK_BYTES_PER_PX` (24) a pixel.
+That working set is per pixel, not per plane, because `load_2d_reduced` decodes one plane at a time. Measured with
+`tracemalloc` over `load_2d_reduced` on an open member (its bytes allocated before tracing) of 2048 x 2048 pixels, numpy
+1.24.4, tifffile 2023.9.26, this project's container, 2026-12-13: for `uint16` the peak was 32 MiB (8.0 bytes a pixel) for
+`plane` and `max`, 72 MiB (18.0) for `best_focus` and a phase channel's own best plane, 88 MiB (22.0) for `mean`, the same at
+11 and at 21 planes; for `float32` 48, 64, 80 and 96 MiB (12.0, 16.0, 20.0, 24.0) in that order. The largest, a `float32`
+mean, is the constant. `_stack_read_bytes(record, timepoint, itemsize)` (`_stack_bytes` is its arithmetic) is added to each
+timepoint's size in `_locate_threads_why` and, through `_Prepared.stack_planes` and `stack_itemsize` (set by `run_well` from
+the record and its `stack_itemsize`, which the task passes from `WellTiles.itemsize`), to each tile thread's working memory in
+`_tile_threads_why`; the planes are the depth the files hold (`util.acquisition_record.timepoint_depth`, so a cut dataset
+counts its kept planes), `0` for a 2-D record, whose numbers and sentences are exactly what they were, and the reason names
+them when the memory limit decided it ("... a timepoint (tiles of 11 planes)").
 **A timepoint's tiles are measured on the threads** (`_finish_timepoint`, `_tile_threads`: as many as fit beside
 this timepoint's and the next one's tiles at `TILE_WORK_BYTES_PER_PX`, measured at 40 bytes a pixel), the segmenter
 behind the worker's one re-entrant lock (`serialised`), so a worker never has two Cellpose calls in flight and the
@@ -13974,8 +14000,20 @@ unmeasurable), within `CACHE_SHARE` (half) of the worker's memory share (`worker
 node, what the process's memory cgroup and each ancestor setting a limit still allow (`cgroup_headroom`, v1 and v2),
 and Slurm's `SLURM_MEM_PER_NODE` or `SLURM_MEM_PER_CPU` allocation (`slurm_allocation`). A tile without room is read
 again. A machine that cannot say how much memory is free (macOS, Windows) keeps nothing and reads every tile as it
-did before the cache existed. A tile comes back as the float32 a fresh read gives, as a fresh copy. The estimate is the uncompressed size of the
-members of the timepoints this run reads, so an incremental run adding one timepoint estimates that one. When the
+did before the cache existed. A tile comes back as the float32 a fresh read gives, as a fresh copy. **A member serving several reads is read from the
+archive once** (`WellTiles.tiles(member, reads)`, of which `tile` is the one-key form): the geometry read and the named-plane
+read of a phase member under `plane` are both taken from one `ZipMemberReader.open`, a read already kept is not run again, and
+a member all of whose reads are kept is not opened. What is kept is each read's 2-D result in the form `kept_form` gives it:
+one stored plane (a named plane, a best-focus plane) and a maximum projection in the member's own dtype, cast back from the
+float32 `load_2d_reduced` returns by `pipeline.zstack.native_dtype`, which casts only where nothing is lost (an integer plane
+up to 24 bits, byte for byte); a mean as float32. The estimate (`_kept_bytes`) is what the cache keeps: the uncompressed
+size of the members of the timepoints this run reads, divided by each member's own page count (the acquisition record's
+`timepoint_depth` for the member's channel, so a cut dataset counts the planes its files hold and a dataset whose channels
+differ in depth sizes each channel by its own; one member's header, `_member_header`, only for a member the record states no
+depth for, and a header that is not a TIFF, which is warned about and counted as single planes), once for every read kept of a member (twice for a
+phase member under `plane`, `WellTiles(..., twice=)`), so a stack's estimate no longer counts planes the cache never holds
+and `_copy_pays` and the summary ("about 0.4 GB of tiles (each a reduction of 11 planes)") speak of the reductions. An
+incremental run adding one timepoint estimates that one. When the
 archive is on a network filesystem (`filesystem_type`, the longest `/proc/mounts` entry containing it, its octal
 escapes decoded, in `NETWORK_FILESYSTEMS`) and copying it reads less than reading in place would (`_copy_pays`: the
 archive's size against the estimate plus the part the cache cannot hold, read twice), it is first copied to the
@@ -14555,7 +14593,10 @@ read from the archives' member names (`_pattern_report`, which also logs how the
 custom format's diameter and pitch, and the tile grid's fields, are checked in `nanowell_option_errors`, and the
 form shows the diameter and pitch rows only for Custom) and **warnings** are logged and the run goes on (an overlap shorter than a nanowell needs, with the
 expected seam-site count from `ownership_report` laid over an ideal lattice at several phases; an upper
-bound, since the array may be smaller than the tiles). **Test detection** opens a non-modal window that
+bound, since the array may be smaller than the tiles; and, with a Z handling set (`opts["z_handling"]`) and a record whose
+deepest timepoint holds more than one plane (`timepoint_depth`), `_stack_warnings`' one sentence that every tile is read whole
+to take its sharpest phase plane and a well reads about that many times the data of a 2-D run, from the record alone: no
+archive member is opened). **Test detection** opens a non-modal window that
 runs `pipeline.nanowell_preview.preview_timepoint` off the GUI thread through `core.worker_bridge.run_off_thread`,
 the bridge Review's Array view reads its full-resolution tiles through — and, from that thread, in a **child process**
 (`services/nanowell_preview_job.run_preview`), never in the app's own. Counting cells loads Cellpose and Torch, and
@@ -14576,7 +14617,7 @@ itself otherwise). `TileReads` calls the same two functions, so the preview and 
 `geometry_planes` (tile to stored plane index, empty with no handling) and `geometry_image` (the rule's name), the first note says which planes
 were used (plane numbers, as a person reads them), and a stack that lacks the plane asked for is the result's `reason` naming the member.
 The Playground's array search (`montage_from_archive`) reads each tile through `geometry_frame` too: with the loaded dataset's own Z block
-(`ZSpec.from_block`) when the archive is the dataset's, otherwise, for an archive whose members are stacks, best focus over every plane, and the
+(`ZSpec.from_block`) when the archive is the dataset's, otherwise, for an archive whose members are stacks, best focus over every plane (which agrees with a Z run over the whole stack; an archive of the loaded dataset is read with that dataset's own handling, page 0 when it recorded none), and the
 montage's notes say the tiles were located on each tile's sharpest phase plane, as a Z-stack run locates them. The window or the whole tab can be closed and
 deleted mid-run, and the result then arriving is dropped (`NanowellPreviewWindow._delivered` checks the window
 still exists) rather than drawn into a deleted widget. The analysis is the same locate-and-measure the run does for
@@ -17895,8 +17936,7 @@ parent process supervises the per-well worker pool:
   when the list is non-empty. The record covers what `load_2d_gray_with_ceiling` reads: a
   well whose groups were all skipped by an incremental run re-reads nothing and notes
   nothing (it keeps its record only through an `--only_wells` run's `prior_block`), and a
-  nanowell run reads through `pipeline/nanowell_task.py::_read_tif` and is not recorded
-  until that reader goes through the shared one. **`run_report` describes one
+  nanowell run reads through `pipeline/nanowell_tiles.py` (`read_native`, `load_2d_reduced`) and is not recorded here. **`run_report` describes one
   invocation, not the dataset** — it is cleared at the start of every run,
   merged back wholesale, and written only by wells the run actually processed,
   so an incremental run that adds a timepoint leaves a block naming the handful
@@ -24877,7 +24917,7 @@ colour image or a stack and its pixels alone do not say which, so a reader that 
 whatever array comes back: a `(3, H, W)` array reached the nanowell detector, a planar-colour page was measured at
 its red plane, and a compressed member with no decoder raised tifffile's bare `ValueError`. The pipeline's readers
 (`load_2d_gray_with_ceiling`, the auto-threshold sampler, the nanowell tile readers `nanowell_tiles.read_native`
-and `nanowell_task._read_tif`, tracking's `_read_raw_plane` and `_read_2d`) and Review's (the nanowell crop,
+and the nanowell preview's `geometry_frame`, tracking's `_read_raw_plane` and `_read_2d`) and Review's (the nanowell crop,
 Array-view and playground tile readers, the smFISH reader, worker and Tracking overlay) read plane 0 through
 `read_plane` / `open_stack`; where a colour image is possible the plane then goes through
 `pipeline.io.first_2d_plane` with the axes `YXS`, so a grey image exported as colour is its grey plane and a
@@ -28467,8 +28507,9 @@ you're in before you type the command.
   is drawn bare, `[Show ▾]`, its current entry its own caption: its `ControlSpec` carries
   `label_hidden` with that reason, so the unlabelled-control check does not ask for a caption, and
   its accessible name stays *Show*. `KNOWN` holds the findings the `stacks` dataset first measured,
-  each naming its tracker row (smFISH's status line R19, Segmentation sideways R20, the Cell
-  Browser's Z note R21).
+  each naming its tracker row. What remains is smFISH on a sideways phone (R19: the page's content asks for
+  453 px of the 432 the screen has, in the page's own stack, with the status line wrapping); the Cell Browser's Z note
+  (R21) and Segmentation sideways (R20) are fixed and hold no entry.
   `tests/test_zstack_page_dataset.py` reads the dataset's files back with tifffile; it imports no Qt.
   `tests/_layout_checks.py` then measures each: text clipped
   by its widget (a word-wrapped label whose widest word is wider than the label too, since a label breaks at spaces, after a
@@ -29384,6 +29425,22 @@ download link of each.
   read from the names when there are any and otherwise chosen by a measurement the test pins (`c1`, the dark-background
   fluorescence channel; `c0` reads as transmitted light), and the record's Z step is `None`; the record gives
   `z_import` `kept` or `max_projection` and 10 planes.
+- **`tests/test_zstack_public_tracking.py`** runs CHO sequence `01` (first 5 timepoints in the lane, first 20 as a `slow` case) as one field
+  of well `A01` with `--z_handling max --track greedy --track_model general_2d`, and scores the links the run wrote
+  (`tracks/A01_links.csv.gz`) against the challenge's `01_GT/TRA` with `tests/_ctc_score.py`. The scorer is numpy only
+  and imports nothing from `pipeline` or `review` (a test holds that), so the score and the code cannot agree by
+  construction; `tests/test_zstack_ctc_score.py` (fast lane) works each function by hand. `detection_matches` is the
+  challenge's TRA rule (a truth marker, projected to 2-D by the pixels it covers in any plane, belongs to the run object
+  covering more than half of those pixels); `centroid_matches` is the looser centroid rule, reported beside it and always
+  labelled as the looser rule, never as the challenge's. A run object matched by several markers is a merge: it is
+  counted (`n_merged`), no truth link through it is credited to recall, and a run link touching it is in neither
+  recall nor the precision denominator (`n_run_links_touching_merge` says how many). `link_scores` gives link recall
+  over all truth links (reproduced only when both cells are uniquely matched and the run links their run labels) and link
+  precision over the run's links between uniquely matched cells; `seg_score` is the challenge's SEG, used by the volume
+  test. The test **records** both detection recalls, merges, link recall and link precision by printing them and asserts only that
+  every timepoint was scored and the counts are non-zero; the score is a measurement, not a pass mark. Tracking runs in its own
+  interpreter (`--track_python`), taken from `$ALLWELL_TRACK_PYTHON` (or the test's own when it can import Torch and
+  Trackastra) with the weights folder `$ALLWELL_TRACK_WEIGHTS`, and the test skips with the reason when either is absent.
 
 ## 11. How-to guides
 

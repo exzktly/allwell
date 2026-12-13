@@ -227,3 +227,5 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [12:24] P20 merged e6ee39f4c, done. Stage 1 implementation complete. Next: pre-PR lanes.
 [12:24] V8 r3 a9c398236 verified by me (diff read; 3 break-its bit) -> ACCEPTED on branch; merge after PR. Tracker note deferred until fast lane ends (don't edit tree mid-lane).
 [12:28] V12b r2 re-review ACCEPT WITH SMALL FIXES; ruling: narrow require_archive (only when fetch is FULL) -> Sonnet r3 (v12b_fix3.md).
+[12:41] fast lane: test_tracking_editor_inspector undo-link failed in lane; passes alone (27 s) -> intermittent, read lane message at end.
+[12:45] fast lane: test_tracking_zstack::test_the_note_reads_a_cut_dataset_against_the_planes_acquired REAL (fails alone: 'plane 7 of 5' vs 'of 11'). Cause: H14 made Review read ctx.state.dataset.acquisition_record; _cut_ctx (tests/test_tracking_zstack.py:354) writes the file only. Fix after lane: rec=_z_record(...); write_record(...,rec); ctx.state.dataset.acquisition_record=rec.

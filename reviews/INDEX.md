@@ -192,6 +192,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-acea101dd92a275c2` | Implement P7 (Playground Z) |
 | `agent-aced25b7f6c672458` | Implement N1 (nanowell geometry plane) |
 | `agent-acedb932a318fd95e` | Review N1 (nanowell geometry plane) |
+| `agent-acee5426f484d6de1` | Implement G3 (registered views per plane) |
 | `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
 | `agent-ad3c472d5a3df1564` | Review H11 (deepest probe) |
 | `agent-ad4c880b7ab958414` | Implement H9d |

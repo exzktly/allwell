@@ -21,9 +21,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar, Literal
 
-#: The field-record key holding the plane a best-focus run chose for the segmentation channel (§10.1).
-#: Moves to ``pipeline/field_quality_record.py`` when row P3 lands; this module then imports it from there.
-FOCUS_PLANE_KEY = "best_focus_plane_index"
+#: The field-record key holding the plane a best-focus run chose for the segmentation channel (§10.1), and the one reading of
+#: it (a boolean is not a plane): both are ``pipeline/field_quality_record.py``'s, re-exported here for the viewers that name them.
+from pipeline.field_quality_record import FOCUS_PLANE_KEY, recorded_focus_plane  # noqa: F401
 #: The field-record key holding the plane a phase channel took under a reduction.
 PHASE_PLANE_KEY = "phase_plane_index"
 
@@ -116,7 +116,7 @@ def resolve(view: ZView, *, z_block: dict, field_record: dict | None, phase: boo
             raise ValueError("The dataset's z block says plane but records no plane_index.")
         return ZRead("plane", int(block["plane_index"]))
     if handling == "best_focus":
-        index = record.get(PHASE_PLANE_KEY if phase else FOCUS_PLANE_KEY)
+        index = record.get(PHASE_PLANE_KEY) if phase else recorded_focus_plane(record)
         return None if index is None else ZRead("plane", int(index))
     if handling in ("max", "mean"):
         if phase:
@@ -238,7 +238,7 @@ def measured_planes(z_block: dict | None, *, field_record: dict | None = None, w
         planes = block.get("plane_indices")
         return frozenset(int(i) for i in planes) if planes else None
     if handling == "best_focus":
-        index = (field_record or {}).get(FOCUS_PLANE_KEY)
+        index = recorded_focus_plane(field_record)
         if index is not None:
             return frozenset({int(index)})
         planes = block.get("plane_indices")
@@ -334,7 +334,7 @@ def _measured_as(handling: str | None, block: dict, record: dict | None, total: 
     if handling in ("max", "mean"):
         return _subset_text(handling, block.get("plane_indices"), total, numbers)
     if handling == "best_focus":
-        index = (record or {}).get(FOCUS_PLANE_KEY)
+        index = recorded_focus_plane(record)
         return "best-focus plane not recorded" if index is None else f"best-focus plane {int(index) + 1}{_of(total)}"
     return f"plane {_plane_index(block) + 1}{_of(total)}"
 
@@ -350,7 +350,7 @@ def _measured_on(handling: str | None, block: dict, record: dict | None, page0: 
     if handling in ("max", "mean"):
         return f"{handling} projection"
     if handling == "best_focus":
-        index = (record or {}).get(FOCUS_PLANE_KEY)
+        index = recorded_focus_plane(record)
         return "best-focus plane" if index is None else f"best-focus plane {int(index) + 1}"
     return f"plane {_plane_index(block) + 1}"
 
@@ -371,7 +371,7 @@ def _where_measured(handling: str | None, block: dict, record: dict | None, numb
     if handling == "plane" and block.get("plane_index") is not None:
         return f" (measured on plane {int(block['plane_index']) + 1})"
     if handling == "best_focus":
-        index = (record or {}).get(FOCUS_PLANE_KEY)
+        index = recorded_focus_plane(record)
         if index is not None:
             return f" (measured on best-focus plane {int(index) + 1})"
     return ""
@@ -496,7 +496,7 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     if handling in ("max", "mean"):
         return f"Z:{handling}"
     if handling == "best_focus":
-        index = (field_record or {}).get(FOCUS_PLANE_KEY)
+        index = recorded_focus_plane(field_record)
         return "Z:focus" if index is None else f"Z:focus {int(index) + 1}{'/' + str(total) if total else ''}"
     return f"Z:{_plane_index(block) + 1}{'/' + str(total) if total else ''}"
 

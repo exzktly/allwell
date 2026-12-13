@@ -491,7 +491,7 @@ def note_end_plane(acquisition: dict, z_spec) -> None:
     Reads ``best_focus_plane_index`` and ``z_planes`` that ``GroupLoader.planes_record`` put in *acquisition*; a group
     with no best-focus plane, or one whose set has a single plane, gets no key (:func:`focus_on_end_plane` says ``None``).
     """
-    index, depth = acquisition.get("best_focus_plane_index"), acquisition.get("z_planes")
+    index, depth = recorded_focus_plane(acquisition), acquisition.get("z_planes")
     edge = focus_on_end_plane(index, z_spec.planes(depth) if index is not None and depth else None)
     if edge is not None:
         acquisition["best_focus_edge"] = edge
@@ -566,6 +566,7 @@ def group_record(*, acquisition: dict, labels, corrected_image, areas,
 from pipeline.field_quality_record import (  # noqa: E402,F401
     FIELD_QUALITY_BLOCK,
     FOCUS_COLUMN,
+    recorded_focus_plane,
     FIELD_QUALITY_DIRNAME,
     clear_field_quality,
     collect_field_quality,

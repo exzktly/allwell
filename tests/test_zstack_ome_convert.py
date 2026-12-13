@@ -15,6 +15,8 @@ import io
 import json
 import re
 import tracemalloc
+import uuid
+import warnings
 import zipfile
 from pathlib import Path
 
@@ -110,6 +112,52 @@ def _check_stack(name: str, pages: list[np.ndarray], frame: int, c: int, depth: 
         assert got == want, (
             f"member {name} plane {z} holds the values of channel {got // 100 % 10} "
             f"({_describe(got)}), expected channel {c} ({_describe(want)})")
+
+
+# ── a multi-file OME set is read without a page coming from a closed file ───────
+
+def _write_companion_set(directory, *, depth=3):
+    """A master file holding timepoint 0 and a companion holding timepoint 1, tied by ``TiffData/UUID``.
+
+    Plane ``z`` of timepoint ``t`` is filled with ``t * 100 + z``. Returns the master's path.
+    """
+    names = ["scan.ome.tif", "scan_2.ome.tif"]
+    ids = [str(uuid.uuid4()) for _ in names]
+    ns = "http://www.openmicroscopy.org/Schemas/OME/2016-06"
+    tiff_data = "".join(
+        f'<TiffData FirstT="{t}" FirstZ="0" FirstC="0" IFD="0" PlaneCount="{depth}">'
+        f'<UUID FileName="{names[t]}">urn:uuid:{ids[t]}</UUID></TiffData>' for t in range(2))
+    master = (f'<?xml version="1.0" encoding="UTF-8"?><OME xmlns="{ns}" UUID="urn:uuid:{ids[0]}">'
+              f'<Image ID="Image:0"><Pixels ID="Pixels:0" DimensionOrder="XYZCT" Type="uint16" '
+              f'SizeX="{SIDE}" SizeY="{SIDE}" SizeZ="{depth}" SizeC="1" SizeT="2">'
+              f'<Channel ID="Channel:0:0" SamplesPerPixel="1" Name="DAPI"/>{tiff_data}</Pixels></Image></OME>')
+    companion = (f'<?xml version="1.0" encoding="UTF-8"?><OME xmlns="{ns}" UUID="urn:uuid:{ids[1]}">'
+                 f'<BinaryOnly MetadataFile="{names[0]}" UUID="urn:uuid:{ids[0]}"/></OME>')
+    for t, xml in enumerate((master, companion)):
+        planes = np.stack([np.full((SIDE, SIDE), t * 100 + z, np.uint16) for z in range(depth)])
+        tifffile.imwrite(str(directory / names[t]), planes, description=xml, metadata=None,
+                         photometric="minisblack")
+    return directory / names[0]
+
+
+@pytest.mark.parametrize("z_import", ["kept", "max_projection"])
+def test_a_companion_file_is_never_read_from_a_closed_handle(tmp_path, z_import):
+    src = _write_companion_set(tmp_path)
+    with warnings.catch_warnings():
+        # tifffile says "reading array from closed file" as a UserWarning for each page of a companion
+        # it had closed after indexing; the bytes are right, the reopen per page is the defect.
+        warnings.filterwarnings("error", message=".*reading array from closed file", category=UserWarning)
+        explode_ome_tiff(src, tmp_path / "out", grid_rows=1, grid_cols=1, experiment="E", z_import=z_import)
+    members = _members(tmp_path / "out" / "A01.zip")
+    assert len(members) == 2
+    for name, data in members.items():
+        t, _tp, _c = _coordinates(name)  # the two source timepoints become the well's two fields
+        pages = _pages(data)
+        if z_import == "kept":
+            assert [int(p[0, 0]) for p in pages] == [t * 100 + z for z in range(3)], name
+        else:
+            assert len(pages) == 1 and int(pages[0][0, 0]) == t * 100 + 2, name
+            assert (pages[0] == t * 100 + 2).all()
 
 
 # ── both paths keep every plane ────────────────────────────────────────────────

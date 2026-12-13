@@ -13,9 +13,10 @@ This is that step for a remote run, asked once, before staging, with the pipelin
   ``.aw_settings/<well>.json``, which the Fetcher brings back — compared by ``well_settings_allow_reuse``, with and
   without ``--no_auto_threshold`` (``settings_key_either_way``: it changes no well's own output, and a batched host, or one
   sent part of a plate, is always given it);
-* **the output** is the well's per-cell CSV, present and not empty. Not ``<well>_out.zip`` as the local check also
-  asks: a fetched well keeps that archive only in a zip-layout, full-output fetch (a folder layout extracts it, a
-  CSV-only fetch never brings it), so requiring it would recompute every such well on every re-run;
+* **the output** is what the pipeline's own skip asks (``pipeline.well_skip.output_exists_for_well``): the well's
+  per-cell CSV **and** its ``<well>_out.zip``, each present and not empty. Every run writes the archive (a volume well's
+  holds its masks as stacks, a nanowell's its montages), so a well kept here with a CSV and no archive — a plate
+  measured before whole-volume runs wrote one — is sent again and gains it;
 * **the well is whole** by its completeness record in the sidecar's ``run_report``, when there is one: a well wound
   down part way, or with failed groups, writes a CSV and a settings record too;
 * **a forced well is never finished**, nor is any well under ``--force``, and an incremental run decides per field
@@ -97,7 +98,7 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
     from pipeline.cli_args import build_parser
     from pipeline.settings_record import well_settings_allow_reuse
     from pipeline.well_skip import _canonical_force_wells
-    from util.csv_gz import existing_csv
+    from pipeline.well_skip import output_exists_for_well
 
     flags = _flags(pipeline_argv)
     try:
@@ -125,8 +126,7 @@ def finished_here(output_dir: Path, pipeline_argv: Sequence[str], wells: Iterabl
         label = canonical_well_label(well) or well
         if label in never or label in out:
             continue
-        csv = existing_csv(Path(output_dir) / f"{prefix}_{label}.csv")
-        if (csv is not None and csv.stat().st_size > 0
+        if (output_exists_for_well(output_dir, label, prefix)
                 and (well_settings_allow_reuse(output_dir, label, key)
                      or (page0_key and well_settings_allow_reuse(output_dir, label, page0_key)))
                 and _whole(records.get(label)) and covered(label)):

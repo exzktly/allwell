@@ -371,6 +371,7 @@ def test_a_raw_plate_s_depth_is_the_one_the_run_reads(tmp_path):
     paths = DatasetPaths(root=tmp_path / "d1", in_dir=tmp_path / "d1" / "in", out_dir=tmp_path / "d1" / "out")
     assert first_member_depth(tmp_path / "d1" / "in" / "A01.zip") == 11
     assert dataset_depth(paths) == (11, True)
+    assert _summary(tmp_path / "d1") == "11 Z-planes, Z step not recorded (read from the images)"
 
 
 def test_a_loose_folder_plate_depth_is_read_too(tmp_path):

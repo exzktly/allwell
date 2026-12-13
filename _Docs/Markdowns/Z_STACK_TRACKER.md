@@ -1536,6 +1536,10 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q92 | H9c review: a plate whose first image by name is a one-plane BF beside five-plane GFP stacks probes as one plane, so Analyze hides the Z stack card. | Plate depth is the deepest image probed: probe one image per channel of the first well and use the deepest. | H11 |
 | Q93 | A13: the Home run summary's Measured-on wording against Pipeline info's. | Home's one-line form for both: 'One plane (plane 6)' and 'Max projection · planes 3 to 9, every 2nd'; Pipeline info drops its separate Planes used row. | H9f |
 | Q94 | R22: the Z bar's Show dropdown has no visible label on a phone (§6.5 draws a bare `[Show ▾]`). | Keep it bare and mark it deliberately label-hidden (`ControlSpec.label_hidden`) with a written reason; its accessible name still says Show. | R22 |
+| Q95 | A15: plane lists are written five ways ('3, 4'; 'planes 3 to 4'; 'planes 3, 4, 5'; 'planes 3–4'; truncation differs). | One rule through the shared `plane_list`: consecutive runs as 'to', gaps as commas ('planes 3 to 5, 7, 9'); a long list is cut after 6 items with '… (11 planes)'. | H9f |
+| Q96 | A14: the plane-1 (earlier version) warning counts every listed well in the Nanowells and tiles notes, but only wells with results in Home's mixed-wells clause. | Count only wells with results everywhere, so the number matches the plate. | H9f |
+| Q97 | A24: Analyze's refusal (`PLANES_DIFFER`) and its Z card note (`planes_differ_note`) word the same state differently. | One sentence: the card note and the refusal use the same words; the refusal adds what to do. | H9f |
+| Q98 | A16 leftovers: Validate's '11 planes', `depth_difference`'s 'dataset 2 has 9.', Analyze's `_UNOFFERED` 'the whole volume'. | Fix all three: '11 Z-planes', 'dataset 2 has 9 Z-planes.', 'Whole volume (3-D)'. | H9f |
 
 ## 9. Later work, not in this tracker
 

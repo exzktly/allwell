@@ -402,6 +402,7 @@ PUBLIC_DATA_FILES: dict[str, str] = {
 #: Remote / HPC tests: ssh, rsync, the remote runner and its batches, Slurm,
 #: the bootstrap and the Remotes dialogs. ``scripts/test.sh --remote``.
 REMOTE_FILES: dict[str, str] = {
+    "test_remote_volume_runs.py": "A remote whole-volume run's archive (stacked masks, overlay), CSV and plane tags travel through the fetch, retry, listings, reuse and Resume as a 2-D well's do (tracker row V12)",
     "test_zstack_incremental_refusal_remote.py": "An incremental remote run, or one the app made incremental by recovery, never adds to a well measured here with other settings (tracker row P12)",
     "test_zstack_stacked_planes_refused_remote.py": "Remote staging refuses an archive of one file per Z-plane before it uploads anything (tracker S3)",
     "test_remote_unsealed_resume.py": "A remote Resume never downloads a well the host left unsealed, and a CSV is the run's only under its own csv_prefix (tracker P20)",

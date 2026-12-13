@@ -1368,6 +1368,10 @@ the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-
 estimated for a whole-volume run, and the log says so, because that estimate reads one plane of each image; Cell Gating's
 *Auto-threshold* button says the same on such a dataset and estimates nothing.
 
+A whole-volume plate measured by an earlier build of this work wrote no image archive for its wells. A remote Resume or
+re-run sends such a well whole and it gains its masks. A local Resume (incremental) that finds the well's CSV keeps it as up
+to date, and *Redo it* recomputes it.
+
 **Size in a whole-volume dataset: the QC debris gate and the size classes judge volume.** Debris is judged on how much of a
 cell there is, and in a volume run that is its volume, not the footprint it casts: a one-plane fragment of a large flat cell
 and a whole small round cell can have the same footprint. So on Cell Gating the gate's size row reads **Volume (µm³)**

@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from review.data.nanowell_images import NanowellFrame, metric_baseline, metric_label, montage_channel
-from review.domain.z_view import ZView
+from review.domain.z_view import ZView, is_look_only
 from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell.background_compute import bare_label
 from review.features.nanowell.collect import NanowellSchemeError, load_nanowell_data
@@ -150,7 +150,7 @@ def table_frame(ctx, well: str, tp, token: str, *, window=None, oversample: int 
 
     *view* is the plane the Image Table is pinned to (``image_compose.pinned_z_view``): a channel's montage is stitched
     from that plane of each raw tile. The phase frame is the run's own saved montage picture and a metric map is geometry,
-    so neither has a plane to choose."""
+    so neither has a plane to choose (the phase frame says so in its note while *view* is not the measured one)."""
     channel, label = montage_channel(token), metric_label(token)
     if channel is None and label is None:
         return None
@@ -167,7 +167,7 @@ def table_frame(ctx, well: str, tp, token: str, *, window=None, oversample: int 
     if geometry is None:
         return NanowellFrame(None, note=why)
     if channel == "":
-        return _phase_frame(data, well, timepoint, geometry)
+        return _phase_frame(data, well, timepoint, geometry, view)
     if channel is not None:
         return channel_frame(data, well, timepoint, channel, geometry, view)
     if window is not None:
@@ -190,11 +190,20 @@ def window_geometry(geometry, window, oversample: int) -> tuple | None:
     return left + x0 * scale, top + y0 * scale, scale / k, (y1 - y0) * k, (x1 - x0) * k
 
 
-def _phase_frame(data, well: str, timepoint: str, geometry) -> NanowellFrame:
+#: What the Image Table's status line says beside a phase montage while the table is pinned to a plane or a projection.
+PHASE_MONTAGE_NOT_PINNED = ("The phase montage is the plane the wells were located on, not the plane the table is pinned to; "
+                            "choose MONTAGE of a fluorescence channel to see the pinned plane.")
+
+
+def _phase_frame(data, well: str, timepoint: str, geometry, view: ZView = ZView.MEASURED) -> NanowellFrame:
+    """The run's saved phase montage. It is the picture of the plane each tile's wells were *located* on, so a table pinned to
+    another plane (*view*, a look-only one) still gets this picture, and the frame's note says so rather than leaving it
+    beside a ``MONTAGE <CH>`` frame read at the pinned plane as if both were."""
     montage, why = read_montage(data, well, timepoint)
     if montage is None:
         return NanowellFrame(None, geometry[2], note=why)
-    return NanowellFrame(montage.image.astype(np.float32), geometry[2])
+    return NanowellFrame(montage.image.astype(np.float32), geometry[2],
+                         note=PHASE_MONTAGE_NOT_PINNED if is_look_only(view) else "")
 
 
 def channel_frame(data, well: str, timepoint: str, channel: str, geometry, view: ZView = ZView.MEASURED) -> NanowellFrame:

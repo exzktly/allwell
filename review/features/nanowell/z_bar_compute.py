@@ -40,10 +40,11 @@ class ZBarPlan:
 
 def tile_depth(st) -> int:
     """How many pages the page's raw tiles hold when the run recorded no Z handling (counted once, with the tile store's
-    source), else 0: a run that recorded a handling says its own ``planes_total``."""
+    source), else 0: a run that recorded a handling says its own ``planes_total``. The count outlives the tile store: once
+    the page has gone back to the run's montage (``NanowellState.release_tiles``) the figures cut at a plane still say it."""
     store = getattr(st, "tile_store", None)
     source = getattr(store, "source", None)
-    return int(getattr(source, "depth", 0) or 0)
+    return int(getattr(source, "depth", 0) or 0) or int(getattr(st, "tile_depth_held", 0) or 0)
 
 
 def has_z(data, pages: int = 0) -> bool:

@@ -879,13 +879,29 @@ def z_sentence(data, channel: str) -> str:
                                wells=getattr(data, "available", None) or getattr(data, "wells", None))
 
 
+#: What a figure cut at a plane the run did not measure says when some of its panels are the run's montage instead.
+MONTAGE_PANEL_NOT_CHOSEN = "Panels from the run's montage are the plane the wells were located on, not the one chosen."
+
+
+def _montage_panel_held(st) -> bool:
+    """Whether any crop held for the figures drawn from crops (the site store, the Distribution window's and the pop-out's
+    channels) is the run's montage: a nanowell no tile owns, or whose owner tile could not be read at the chosen plane."""
+    stores = (st.crops, st.window_crops, st.popout_crops)
+    return any(crop.source == "montage" for store in stores for by_tp in store.values()
+               for crop in (by_tp or {}).values())
+
+
 def crop_z_sentence(st, channel: str) -> str:
     """:func:`z_sentence`, and — when the page holds a plane or projection the run did not measure on — the chip's words
     for it (``z_bar_compute.chip_of_view``), for the figures drawn from crops: the Extremes montage and the Distribution
-    window's pop-out are cut at that plane, and the Z bar that chose it is offered on the Array view only."""
+    window's pop-out are cut at that plane, and the Z bar that chose it is offered on the Array view only. A panel that fell
+    back to the run's montage (:func:`image_compute._cut_well`) is not at that plane, so while one is held the sentence says so
+    (:data:`MONTAGE_PANEL_NOT_CHOSEN`) rather than leaving the chip's plane to read as the whole figure's."""
     said = z_sentence(st.data, channel)
-    chip = zbc.chip_of_view(st, channel) if is_look_only(st.z_view) else ""
-    return " ".join(filter(None, [said, f"{chip}." if chip else ""]))
+    look_only = is_look_only(st.z_view)
+    chip = zbc.chip_of_view(st, channel) if look_only else ""
+    fell_back = MONTAGE_PANEL_NOT_CHOSEN if look_only and _montage_panel_held(st) else ""
+    return " ".join(filter(None, [said, f"{chip}." if chip else "", fell_back]))
 
 
 def page_image_channel(st) -> str:

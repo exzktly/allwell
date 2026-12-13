@@ -180,7 +180,7 @@ def archive_contents(zip_path, *, fields=None, sep: str | None = None) -> dict:
 
 
 #: What the montage says when its tiles are stacks: every handling locates on each tile's sharpest phase plane
-#: (``pipeline.nanowell_tiles.geometry_rule``), so a search made here agrees with any Z-stack run's.
+#: (``pipeline.nanowell_tiles.geometry_rule``), so a search made here agrees with a Z run over the whole stack.
 STACK_CAPTION = "located on each tile's sharpest phase plane, as a Z-stack run locates them"
 
 
@@ -198,11 +198,6 @@ def _plane_of(frame, name: str) -> np.ndarray:
     if image.ndim != 2:
         raise ValueError(f"{Path(name).name} is not a single 2-D plane (shape {image.shape})")
     return image
-
-
-def _read_member(archive, name: str, z_spec=None) -> np.ndarray:
-    """One tile of *archive* as the 2-D image a run locates on (:func:`_member_frame`)."""
-    return _plane_of(_member_frame(archive, name, z_spec), name)
 
 
 #: Passed as ``z_spec`` for a dataset whose own run recorded no Z handling (it read page 0): its tiles are located

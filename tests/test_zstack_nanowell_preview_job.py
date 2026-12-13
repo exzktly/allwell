@@ -6,12 +6,14 @@ is made from a small archive of stacks.
 """
 from __future__ import annotations
 
+import io
 import json
 import zipfile
 from pathlib import Path
 
 import numpy as np
 import pytest
+import tifffile
 from PySide6.QtWidgets import QWidget
 
 from pipeline.zstack import ZSpec, write_stack
@@ -184,8 +186,13 @@ def test_a_dataset_that_read_page_zero_is_searched_on_page_zero_and_does_not_say
     montage, given = _located_on(monkeypatch, path, z_spec=nc.DATASET_READ_PAGE_0)
     assert montage.ok, montage.reason
     assert not any("sharpest phase plane" in note for note in montage.notes)
+    assert set(given) == set(sharp)
+    with zipfile.ZipFile(path) as zf:                           # each tile's page 0 as stored, read independently
+        page_zero = {tile: tifffile.imread(io.BytesIO(zf.read(f"exp_Phase_A01_{tile}_T0.tif")), key=0)
+                     for tile in sharp}
     for tile, image in sharp.items():
-        assert not np.array_equal(given[tile], image)           # page 0 is defocused: another image
+        assert np.array_equal(given[tile], np.asarray(page_zero[tile], dtype=given[tile].dtype))
+        assert not np.array_equal(given[tile], image)           # and page 0 is not the sharp plane
 
 
 def test_the_controller_passes_the_datasets_own_handling_or_its_page_zero(tmp_path, monkeypatch):

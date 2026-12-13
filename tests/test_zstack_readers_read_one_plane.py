@@ -273,11 +273,11 @@ def test_the_playground_reads_a_tile_at_plane_one_and_refuses_colour(tmp_path):
 
     archive = _zip(tmp_path / "A01.zip", {"t.tif": _three_pages(), "c.tif": _planar_colour()})
     with zipfile.ZipFile(archive) as zf:
-        tile = pg._read_member(zf, "t.tif")
+        tile = pg._plane_of(pg._member_frame(zf, "t.tif"), "t.tif")
         _assert_plane_one(tile)
         assert tile.dtype == np.float32
         with pytest.raises(ValueError, match="is a color image"):
-            pg._read_member(zf, "c.tif")
+            pg._member_frame(zf, "c.tif")
 
 
 def _smfish_members(tmp_path):

@@ -1,0 +1,97 @@
+## Summary
+
+This is stage 1 of Z-stack support. Until now, every Z stack that reached the pipeline was projected or, worse, silently measured on its first plane. This branch makes a stack a first-class image: the importers keep every plane, the Analyze form chooses per run what the measurement is made on, and every Review image surface can look through the planes. Whole-volume (3-D) analysis, 3-D tracking and nanowell volumes are stage 2. They are built and reviewed on their own branches and will be merged after this pull request opens; see *What follows* below.
+
+The plan, the decisions made with the user, and one row per item of work, each with its evidence, live in `_Docs/Markdowns/Z_STACK_TRACKER.md`. That document is a remediation tracker in the sense of CLAUDE.md §6.1. It stays until the stage-2 rows close, and the pull request that closes its last row deletes it.
+
+## What a user sees
+
+**Datasets pane**
+- **Convert ND2, CZI and OME-TIFF keep every plane by default.** They can still max-project at import. Beside that choice they offer what they already offer for timepoints: keep every nth Z-plane, and a tick list of the planes to convert. Before Convert, the readout states the depth and the size on disk.
+- An OME-TIFF that is one position with a time axis is now offered *1 FOV per well, timepoints within position* instead of being split into one field per timepoint.
+- **Subset, Concatenate, Merge Plates, Validate and Zip Loose Folder all handle Z-planes.**
+  - Subset cuts planes and keeps their original numbers.
+  - Concatenate and Merge Plates warn when depths, Z steps, or kept-versus-projected differ.
+  - Zip Loose Folder assembles per-plane files into stacks.
+- **A saved recipe keeps the plane stride and drops the plane ticks**, as it already does for timepoints.
+
+**Analyze**
+- **A *Z stack* card appears when the input scan finds stacks.** Its *Measure on* control offers Max projection (the default), Mean projection, Best-focus plane and One plane, plus a plane range and an every-nth-plane stride.
+  - Plane numbers are always the acquisition's own, including on a Subset-cut dataset.
+  - On a dataset whose timepoints kept different planes, choosing a plane, range or stride is refused before the run, with the reason. The pipeline refuses the same with the same sentence, so a command-line run cannot record the wrong plane.
+- **A phase or brightfield channel always takes its own best-focus plane** under the projections.
+- **Best focus is scored as Laplacian-of-Gaussian (σ = 3 px) energy over the plane's variance.** It was chosen after measuring every candidate the comparable applications use against the public CHO stack, synthetic stacks and two public brightfield sets; the numbers are in tracker rows S6 and S6a.
+- **Reuse is keyed on the handling, the plane, the range and the stride.** A well an earlier version measured on page 0 keeps its numbers until it is re-run with *Redo it*, and is labelled "measured on plane 1 (earlier version)" wherever the handling is shown. The run plate marks such a well with the partial "!".
+- **Settings made on the earlier handling's intensities get a pre-flight line and a Home notice when the handling, plane, range or stride changes.** That covers thresholds the user typed and gates the user drew. Automatic thresholds are estimated again, and the focus cut is reset.
+
+**Review**
+- **A Z bar on every single-frame image viewer.** The viewers are Segmentation, smFISH, the Playground, Image Table, Nanowells and its montage views, Tracking and the track editor.
+  - The bar steps through planes or shows a projection.
+  - A chip says whether the image shown is the one that was measured: "As measured · plane 7 of 11", "Plane 6 of 11 · not measured (measured on best-focus plane 4)".
+  - Outlines are drawn only on the measured image.
+- **Every plot page and every exported CSV say what the data was measured on.** Pipeline info and Home's run summary state the handling and the planes used, in one wording.
+- **The per-cell focus column keeps its meaning on a projection.** Its label says what it was measured on, and a focus cut is tied to the handling it was set on.
+
+**Silent behaviours fixed (section H of the tracker)**
+- A multi-page TIF reached the 2-D pipeline and was measured at page 0, with nothing said. That now produces a warning naming the well, the stack depth and the ignored planes. The run plate marks the well partial, and Pipeline info records it.
+- A first page that is planar RGB was measured at its red channel. It is now refused or converted by a stated rule, and the stack writers always write `photometric='minisblack'`.
+- **One function each now decides:**
+  - which pages of a member are read;
+  - how a member's depth is probed;
+  - how a plane number is shown;
+  - how a list of planes is written.
+
+  Before this, these were six, four, three and five separate copies that disagreed in edge cases (tracker H9a–H9h).
+
+**Remote**
+- **Remote runs carry the Z handling end to end.** That covers the upload key, the settings key, the remote resume and the fetch.
+- **Pre-existing defects found on the way and fixed (P20):**
+  - A remote Resume could pull an unsealed well as finished.
+  - Every per-well CSV path assumed the default prefix. It now names the run's own, and a prefix the remote delete guard refuses falls back to the old pattern.
+
+## Documentation
+
+`_Docs/Markdowns/ARCHITECTURE.md` and `_Docs/Markdowns/README_WellViewer.md` are updated throughout. ARCHITECTURE describes the stack container, the Z record, each reader and the guards; the manual covers every control above. CLAUDE.md gains two rules: the usage-limit restart, and pushing unfinished agent work every ten minutes. Its ARCHITECTURE line count is updated.
+
+## Testing
+
+All runs below are local, through `scripts/test.sh`, at `7842f453f` unless stated otherwise. The branch head, `811c4d921`, adds to that only the rare-donor test's longer wait (see *Known issues*); that file's nine sibling files pass at it, 168 tests.
+
+| Run | Result |
+|---|---|
+| **Fast lane, whole** | Every test settled across three runs at `3e7b8f614`, `81f96bd1a` and `7842f453f`; the last two were resumes. Last run: 4,468 passed, 8 skipped. |
+| **Remote lane** | 2,164 passed |
+| **Nanowell end-to-end lane** | 447 passed |
+| **Nanowell features lane** | 2,541 passed, 5 skipped. One test timed out at 30 s; see below. |
+| **Public-data lane** (`ALLWELL_PUBLIC_DATA_REQUIRED=1`) | 31 passed. The slow full E3 case (kept and projected tubhiswt stacks give byte-identical results across all 43 timepoints) passed earlier in 23 minutes. |
+| **Every-page render test** | Every page, on every screen, for six datasets including the public CHO stacks: 169 passed in 80 min |
+| **Guard family, as a set** | Green, together with ruff. |
+
+About the fast lane:
+- The first whole run found nine failures. All came from integrating the rows: stale test setup, the help-line limit, a hand-written timepoint, an inline pixel multiplier, and a style hook with no rule. They are fixed in `1a5df1368` and `7842f453f`.
+- Six other failures in those runs were xdist workers killed by the container's memory limit (`dmesg`: a worker at 4.5–5.9 GB). They pass alone. The lane now runs with two workers on this container.
+
+Each row was implemented in its own branch and reviewed adversarially before merging. Most took two or three review rounds. Every new guard and behaviour has a mutation that was watched failing, recorded in its tracker row.
+
+## Known issues, not introduced here
+
+- **The Playground's context-bar threshold box tests fail on `main` too.**
+- **A stale Rare-responders computation is not cancelled.** On the Nanowells Statistics view, choosing *None* for the donor while the first result is still computing leaves that computation running, so the second result takes about 32 s on this container. This holds on `main` as well. `test_nanowell_rare_donor_page.py::test_choosing_none_on_the_band_draws_no_missing_donor_warning` waited 30 s and now waits 120 s. Cancelling the stale computation is a change of its own.
+- **A slow nanowell geometry test runs close to its timeout.**
+
+## What follows
+
+The stage-2 rows are accepted on their own branches and merge into this branch once this pull request is open, in this order:
+1. V1b, V1c, V1d: plane linking, and the 3-D watersheds.
+2. V2, V3, V4: measurement and outputs of a volume.
+3. V7: 3-D spatial statistics.
+4. V8: volume size gate and size classes.
+5. V12: remote volume runs.
+
+The remaining V, K (3-D tracking), N (nanowell volumes) and G rows are still open in the tracker. Each later merge updates this description.
+
+Label: `minor`. It is a new workflow users must learn. `version.py` is untouched; the version-bump workflow sets it after merge.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_012qFvb5fYpGtEmFmfb11pUm

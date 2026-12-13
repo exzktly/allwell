@@ -243,3 +243,6 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [13:53] CONFIRMED: worker crashes are cgroup OOM kills (dmesg: worker pid 24381 anon-rss 4.5 GB). Lanes from now: ALLWELL_TEST_WORKERS=2. tracking_editor undo failure: assert '36'=='25' (passes alone).
 [15:10] nanowell-features at 7842f453f: DONE 1 failed — test_nanowell_rare_donor_page::choosing_none (fails alone; passes on origin/main) -> Sonnet fix agent (zstack/fix-rare-donor). Restart trigger re-armed 20:35Z (trig_01M4XdfmmWv9LGqYigoEJkL2).
 [15:56] fix-rare-donor merged (test wait 30->120 s; load-dependent, fails on main too; stale rare job not cancelled = pre-existing, note in PR).
+[16:29] PR body drafted at scratchpad/pr_body.md (every-page result to fill in). T2 stage-close roster check: test_one_image_reader (liveness + roster) green in fast lane = done. main merges clean (merge-tree exit 0). No PR template in repo.
+[17:03] every-page 169 passed (80 min) at 7842f453f. PR #1415 opened (label minor), subscribed; CI check-in 17:26Z (trig_0166715rjPH9gvbD622bquUm). Next: merge stage-2 branches locally as one round; push only after the first CI run ends.
+[17:03] stage-2 merge conflicts (ARCHITECTURE, test_remote_runner) -> Opus agent builds zstack/stage2-merge from 811c4d921; integration untouched until it's reviewed and PR #1415's first CI run ends.

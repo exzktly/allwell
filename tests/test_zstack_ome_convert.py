@@ -11,6 +11,7 @@ the other one. The page tests drive the real controller's real page.
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import re
@@ -116,48 +117,98 @@ def _check_stack(name: str, pages: list[np.ndarray], frame: int, c: int, depth: 
 
 # ── a multi-file OME set is read without a page coming from a closed file ───────
 
-def _write_companion_set(directory, *, depth=3):
-    """A master file holding timepoint 0 and a companion holding timepoint 1, tied by ``TiffData/UUID``.
+def _write_companion_set(directory, *, depth=3, n_t=2):
+    """A master file holding timepoint 0 and ``n_t - 1`` companions, tied by ``TiffData/UUID``.
 
-    Plane ``z`` of timepoint ``t`` is filled with ``t * 100 + z``. Returns the master's path.
+    Timepoint ``t`` is its own file, plane ``z`` of it filled with ``t * 100 + z``. Returns the master's path.
     """
-    names = ["scan.ome.tif", "scan_2.ome.tif"]
+    names = ["scan.ome.tif"] + [f"scan_{t + 1}.ome.tif" for t in range(1, n_t)]
     ids = [str(uuid.uuid4()) for _ in names]
     ns = "http://www.openmicroscopy.org/Schemas/OME/2016-06"
     tiff_data = "".join(
         f'<TiffData FirstT="{t}" FirstZ="0" FirstC="0" IFD="0" PlaneCount="{depth}">'
-        f'<UUID FileName="{names[t]}">urn:uuid:{ids[t]}</UUID></TiffData>' for t in range(2))
+        f'<UUID FileName="{names[t]}">urn:uuid:{ids[t]}</UUID></TiffData>' for t in range(n_t))
     master = (f'<?xml version="1.0" encoding="UTF-8"?><OME xmlns="{ns}" UUID="urn:uuid:{ids[0]}">'
               f'<Image ID="Image:0"><Pixels ID="Pixels:0" DimensionOrder="XYZCT" Type="uint16" '
-              f'SizeX="{SIDE}" SizeY="{SIDE}" SizeZ="{depth}" SizeC="1" SizeT="2">'
+              f'SizeX="{SIDE}" SizeY="{SIDE}" SizeZ="{depth}" SizeC="1" SizeT="{n_t}">'
               f'<Channel ID="Channel:0:0" SamplesPerPixel="1" Name="DAPI"/>{tiff_data}</Pixels></Image></OME>')
-    companion = (f'<?xml version="1.0" encoding="UTF-8"?><OME xmlns="{ns}" UUID="urn:uuid:{ids[1]}">'
-                 f'<BinaryOnly MetadataFile="{names[0]}" UUID="urn:uuid:{ids[0]}"/></OME>')
-    for t, xml in enumerate((master, companion)):
+    for t in range(n_t):
+        companion = (f'<?xml version="1.0" encoding="UTF-8"?><OME xmlns="{ns}" UUID="urn:uuid:{ids[t]}">'
+                     f'<BinaryOnly MetadataFile="{names[0]}" UUID="urn:uuid:{ids[0]}"/></OME>')
         planes = np.stack([np.full((SIDE, SIDE), t * 100 + z, np.uint16) for z in range(depth)])
-        tifffile.imwrite(str(directory / names[t]), planes, description=xml, metadata=None,
-                         photometric="minisblack")
+        tifffile.imwrite(str(directory / names[t]), planes, description=master if t == 0 else companion,
+                         metadata=None, photometric="minisblack")
     return directory / names[0]
 
 
-@pytest.mark.parametrize("z_import", ["kept", "max_projection"])
-def test_a_companion_file_is_never_read_from_a_closed_handle(tmp_path, z_import):
-    src = _write_companion_set(tmp_path)
-    with warnings.catch_warnings():
-        # tifffile says "reading array from closed file" as a UserWarning for each page of a companion
-        # it had closed after indexing; the bytes are right, the reopen per page is the defect.
-        warnings.filterwarnings("error", message=".*reading array from closed file", category=UserWarning)
-        explode_ome_tiff(src, tmp_path / "out", grid_rows=1, grid_cols=1, experiment="E", z_import=z_import)
-    members = _members(tmp_path / "out" / "A01.zip")
-    assert len(members) == 2
+def _check_companion_members(archive, z_import, depth, n_t):
+    members = _members(archive)
+    assert len(members) == n_t
     for name, data in members.items():
-        t, _tp, _c = _coordinates(name)  # the two source timepoints become the well's two fields
+        t, _tp, _c = _coordinates(name)  # the source timepoints become the well's fields
         pages = _pages(data)
         if z_import == "kept":
-            assert [int(p[0, 0]) for p in pages] == [t * 100 + z for z in range(3)], name
+            assert [int(p[0, 0]) for p in pages] == [t * 100 + z for z in range(depth)], name
         else:
-            assert len(pages) == 1 and int(pages[0][0, 0]) == t * 100 + 2, name
-            assert (pages[0] == t * 100 + 2).all()
+            assert len(pages) == 1 and (pages[0] == t * 100 + depth - 1).all(), name
+
+
+@pytest.mark.parametrize("z_import", ["kept", "max_projection"])
+def test_a_companion_file_is_opened_once_per_member_and_never_read_closed(tmp_path, monkeypatch, z_import):
+    """Each companion is reopened once for its member, not once per page, and the warning never fires.
+
+    The reopen is measured on ``FileHandle.open`` itself, so hiding tifffile's warning would not pass.
+    """
+    from pipeline import ome_explode
+
+    src = _write_companion_set(tmp_path)
+    opens: list[str] = []
+    per_member: list[list[str]] = []
+    real_open = tifffile.FileHandle.open
+    real_held = ome_explode._files_open
+
+    def spy_open(self):
+        opens.append(str(self._file))
+        return real_open(self)
+
+    @contextlib.contextmanager
+    def spy_held(pages):
+        before = len(opens)
+        try:
+            with real_held(pages):
+                yield
+        finally:
+            per_member.append([o for o in opens[before:] if o.endswith(".ome.tif")])  # not the output buffer
+
+    monkeypatch.setattr(tifffile.FileHandle, "open", spy_open)
+    monkeypatch.setattr(ome_explode, "_files_open", spy_held)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*reading array from closed file", category=UserWarning)
+        explode_ome_tiff(src, tmp_path / "out", grid_rows=1, grid_cols=1, experiment="E", z_import=z_import)
+    _check_companion_members(tmp_path / "out" / "A01.zip", z_import, 3, 2)
+    assert len(per_member) == 2
+    # The companion (3 pages) is reopened once for its member, not once per page; the master stays open.
+    assert sorted(len(o) for o in per_member) == [0, 1], per_member
+
+
+def test_a_set_with_more_companions_than_the_open_file_limit_converts(tmp_path):
+    """Only the files one member reads are held open, so the limit on open files bounds the depth, not the set."""
+    resource = pytest.importorskip("resource")
+    if not Path("/proc/self/fd").is_dir():
+        pytest.skip("counting open files needs /proc")
+    n_t = 40
+    src = _write_companion_set(tmp_path, depth=1, n_t=n_t)
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    in_use = len(list(Path("/proc/self/fd").iterdir()))
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (in_use + 25, hard))
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", message=".*reading array from closed file", category=UserWarning)
+            explode_ome_tiff(src, tmp_path / "out", grid_rows=1, grid_cols=1, experiment="E",
+                             z_import="kept")
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    _check_companion_members(tmp_path / "out" / "A01.zip", "kept", 1, n_t)
 
 
 # ── both paths keep every plane ────────────────────────────────────────────────

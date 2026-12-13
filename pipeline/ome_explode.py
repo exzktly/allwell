@@ -1280,18 +1280,20 @@ def _series_depth(series, axes: str) -> int:
 
 
 @contextmanager
-def _files_open(series):
-    """Hold open every file a series' pages live in, for the reads made inside the block.
+def _files_open(pages):
+    """Hold open the files *pages* live in, for the reads made inside the block.
 
     A multi-file OME set (a master whose ``TiffData``/``UUID`` elements name companion files) is read
     by tifffile opening each companion to index it and closing it again, so a page of a companion read
     afterwards reopens its file, and says so: ``UserWarning: reading array from closed file``, once per
     page. The bytes were right either way; this keeps the handles open for the block, so each file is
     opened once and no page is read from a closed one. Files already open (the master) are left alone.
+    Callers pass the pages of ONE member, never a whole series: a series can span a file per timepoint,
+    and holding them all would exhaust the process's open-file limit.
     """
     with ExitStack() as stack:
         seen: set[int] = set()
-        for page in series.pages:
+        for page in pages:
             parent = getattr(page, "parent", None)
             if parent is None or id(parent) in seen:
                 continue
@@ -1301,6 +1303,12 @@ def _files_open(series):
                 handle.open()
                 stack.callback(handle.close)
         yield
+
+
+def _member_pages(series, axes: str, t: int, c: int, planes=None) -> list:
+    """The pages :func:`_encode_member` reads for member ``(t, c)``: one per kept Z plane."""
+    indices = range(_series_depth(series, axes)) if planes is None else planes
+    return [_series_page(series, axes, {"T": t, "C": c, "Z": z}) for z in indices]
 
 
 def _read_page(series, axes: str, t: int, c: int, z: int) -> np.ndarray:
@@ -1713,27 +1721,26 @@ def explode_ome_tiff(
                         # whole-series ``asarray``.
                         series, axes = ((series0, axes0) if layout.single_image
                                         else (tf.series[pos], str(tf.series[pos].axes).upper()))
-                        with _files_open(series):
-                            for ti, tp_token in tp_plan:
-                                for c in range(layout.size_c):
-                                    if _abort():
-                                        raise OmeExplodeCancelled()
-                                    r0 = time.perf_counter()
-                                    t_read = (_frame_index(pos, ti, n_positions, n_timepoints,
-                                                           frame_order)
-                                              if layout.single_image else ti)
-                                    data = _encode_member(
-                                        series, axes, t_read, c, keep_planes,
-                                        _position_planes(series, axes, z_plane_stride, z_plane_indices))
-                                    read_s += time.perf_counter() - r0
-                                    w0 = time.perf_counter()
-                                    member = (f"{exp_tok}_{layout.channel_names[c]}_"
-                                              f"{label}_f{local_fov}_{tp_token}.tif")
-                                    zf.writestr(member, data)
-                                    write_s += time.perf_counter() - w0
-                                    written += 1
-                                    well_written += 1
-                                    _bump(label, well_written)
+                        for ti, tp_token in tp_plan:
+                            for c in range(layout.size_c):
+                                if _abort():
+                                    raise OmeExplodeCancelled()
+                                r0 = time.perf_counter()
+                                t_read = (_frame_index(pos, ti, n_positions, n_timepoints,
+                                                       frame_order)
+                                          if layout.single_image else ti)
+                                planes = _position_planes(series, axes, z_plane_stride, z_plane_indices)
+                                with _files_open(_member_pages(series, axes, t_read, c, planes)):
+                                    data = _encode_member(series, axes, t_read, c, keep_planes, planes)
+                                read_s += time.perf_counter() - r0
+                                w0 = time.perf_counter()
+                                member = (f"{exp_tok}_{layout.channel_names[c]}_"
+                                          f"{label}_f{local_fov}_{tp_token}.tif")
+                                zf.writestr(member, data)
+                                write_s += time.perf_counter() - w0
+                                written += 1
+                                well_written += 1
+                                _bump(label, well_written)
                 # Only now is the archive on disk under its own name — see
                 # ``publishing_total`` for why the last image is not the end.
                 if well_progress_fn:

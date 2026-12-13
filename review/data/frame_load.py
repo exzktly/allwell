@@ -876,7 +876,7 @@ def _load_nanowell_frame(ctx, cache: dict, well: str, token: str, tp: str,
     if key not in cache or _nanowell_images.is_metric_map(token):
         features = getattr(ctx, "features", None)
         frame = None if features is None else ctx.features.query(
-            "image_table.nanowell_frame", ctx, well, tp, token, view=z_view, default=None)
+            "image_table.nanowell_frame", ctx, well, tp, token, view=ZView.MEASURED, default=None)
         if frame is None and _nanowell_images.montage_channel(token) == "":
             image, why = _nanowell_images.read_montage_array(ctx.state.dataset.data_dir, well, tp)
             frame = _nanowell_images.NanowellFrame(

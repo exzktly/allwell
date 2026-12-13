@@ -85,8 +85,12 @@ def test_adding_a_metric_flows_everywhere(monkeypatch):
             return False
         def clear(self):
             self.items = []
-        def addItem(self, t):
+        def addItem(self, t, data=None):
             self.items.append(t)
+        def currentData(self):
+            return None
+        def findData(self, _d):
+            return -1
         def addItems(self, ts):
             self.items.extend(ts)
         def setEnabled(self, _b):

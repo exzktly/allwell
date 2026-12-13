@@ -137,13 +137,13 @@ POINTS = ControlSpec(
 MODE_SPECS: tuple[ControlSpec, ...] = (OBSERVATIONS, POINTS)
 
 
-#: The active channel's ON cutoff: the spot-count cutoff (ThreshCountOn) while the Property is a count, else the
+#: The active channel's ON cutoff: the spot-count cutoff (ThreshCountOn, or ThreshSpots3DOn for the 3-D spot count) while the Property is a count, else the
 #: intensity cutoff (ThreshFracOn). Caption, range, places and tooltip follow which one it is, so the number on screen is
 #: always the number written.
 ON_CUTOFF = ControlSpec(
     id="plotting_on_cutoff", kind=k.NUMBER, place=k.data("ON threshold"), bind="plot.on_cutoff",
     label=lambda s: csc.on_cutoff_caption(s.on_cutoff_is_count()),
-    tooltip=lambda s: csc.ON_COUNT_TIP if s.on_cutoff_is_count() else csc.ON_INTENSITY_TIP,
+    tooltip=lambda s: csc.quick_edit_cutoff_tip(s.ctx, None),
     minimum=lambda s: -1.0 if s.on_cutoff_is_count() else 0.0, maximum=1e9, step=1.0,
     decimals=lambda s: 0 if s.on_cutoff_is_count() else 1)
 

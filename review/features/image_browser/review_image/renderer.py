@@ -551,7 +551,7 @@ def apply_threshold_look_only(ctx) -> None:
     recomputed as ``refresh_thresh_frac_quick_edit`` writes it (the count tip or the intensity tip, which follow the
     selected Property) rather than restored from a copy taken earlier, so an ordinary refresh under *As measured* leaves
     whatever the quick-edit last wrote."""
-    from review.core.channel_state_controller import ON_COUNT_TIP, ON_INTENSITY_TIP, quick_edit_cutoff_is_count
+    from review.core.channel_state_controller import quick_edit_cutoff_tip
 
     stepper = ctx.widgets.get_or_none("_review_thresh_frac_stepper")
     if stepper is None:
@@ -565,7 +565,7 @@ def apply_threshold_look_only(ctx) -> None:
     elif greyed:
         stepper.setProperty("lookOnlyGreyed", False)
         stepper.setEnabled(True)
-        stepper.setToolTip(ON_COUNT_TIP if quick_edit_cutoff_is_count(ctx) else ON_INTENSITY_TIP)
+        stepper.setToolTip(quick_edit_cutoff_tip(ctx))
 
 
 def apply_look_only(ctx, *, has_label_map: bool = True) -> None:

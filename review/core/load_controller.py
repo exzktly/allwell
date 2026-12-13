@@ -337,6 +337,7 @@ def _reset_gating_state(ctx) -> None:
     cg.fluor_gates.clear()
     cg.thresh_frac_on.clear()
     cg.thresh_count_on.clear()
+    cg.thresh_spots3d_on.clear()
     ctx.runtime.review.included_overrides = {}
     # Through ``feature_slice``, like every other feature slice this function
     # touches: attribute access raises for a build with Heat Map profiled out,

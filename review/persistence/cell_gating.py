@@ -58,6 +58,7 @@ def save_to_pipeline_info(ctx) -> bool:
         # diff each value against the right one.
         seg_channel_token=seg_channel_token_of(ctx),
         thresh_count_on=dict(cg.thresh_count_on),
+        thresh_spots3d_on=dict(cg.thresh_spots3d_on),
         fov_selection=_sorted_or_none(cg.fov_selection),
     )
     save_gating_to_pipeline_info(state.dataset.data_dir, block)
@@ -210,6 +211,7 @@ def restore_gating_block(ctx, block) -> None:
     cg.fluor_gates.clear()
     cg.thresh_frac_on.clear()
     cg.thresh_count_on.clear()
+    cg.thresh_spots3d_on.clear()
     cg.scatter_gates = []
     cg.use_scatter_gates = False
     cg.use_scatter_thresh = False
@@ -284,7 +286,7 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
     ``CellGatingState`` slice *cg*. Pure state mutation — no widgets, no worker.
 
     R6 + Epic-cellgating: the typed slice is the source of truth. Additive for
-    ``fluor_gates`` / ``thresh_frac_on`` / ``thresh_count_on`` (only keys the
+    ``fluor_gates`` / ``thresh_frac_on`` / ``thresh_count_on`` / ``thresh_spots3d_on`` (only keys the
     block carries are written); callers wanting a clean reset clear the dicts
     first.
     """
@@ -322,6 +324,17 @@ def _write_gating_block_to_slice(cg, block: dict) -> bool:
             except (ValueError, TypeError):
                 continue
             cg.thresh_count_on[str(ch)] = fval
+            applied = True
+
+    # The 3-D spot count's own cutoff: absent on a sidecar written before a whole-volume run counted spots in 3-D.
+    thresh_spots3d_on = block.get("thresh_spots3d_on") or {}
+    if isinstance(thresh_spots3d_on, dict):
+        for ch, val in thresh_spots3d_on.items():
+            try:
+                fval = float(val)
+            except (ValueError, TypeError):
+                continue
+            cg.thresh_spots3d_on[str(ch)] = fval
             applied = True
 
     # Restore the scatter-gate inclusion / thresholding config. The gates already

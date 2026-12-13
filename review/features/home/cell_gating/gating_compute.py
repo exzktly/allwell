@@ -182,8 +182,12 @@ def format_inclusion_counts(
     return text
 
 
-def gate_table_headers(kind: str) -> list[tuple[str, str]]:
+def gate_table_headers(kind: str, *, volume: bool = False) -> list[tuple[str, str]]:
     """``(header, tooltip)`` for each cutoff column of the Cell Gating table *kind* (``"include"`` or ``"on"``).
+
+    In a whole-volume dataset (*volume*) the count column is the voxel count, which its header says, and a third column holds
+    the 3-D spot count's own cutoff: the voxels of a cell and the spots they form are tallies of different things, so neither
+    is judged against the other's number.
 
     Column headers name the layer each column feeds and the measurement it is
     made against. The fraction-on table carries two, because an intensity
@@ -200,15 +204,21 @@ def gate_table_headers(kind: str) -> list[tuple[str, str]]:
         return [(f"Include {CUT_SYMBOL}\n(FluorGating, per-cell MFI)",
                  "Cells whose mean fluorescence intensity in this channel is "
                  "at or below the floor are excluded from analysis entirely.")]
-    return [
+    columns = [
         (f"ON {CUT_SYMBOL}\n(ThreshFracOn, per-cell MFI)",
          "Included cells above this cut count as 'on' when the "
          "selected Property is an intensity. It removes no cells."),
-        (f"ON {CUT_SYMBOL}\n(ThreshCountOn, spot count)",
+        (f"ON {CUT_SYMBOL}\n(ThreshCountOn, {'voxel' if volume else 'spot'} count)",
          "Included cells above this count as 'on' when the selected "
          "Property is an smFISH Count. -1 counts every cell, including the "
          "ones carrying no spots."),
     ]
+    if volume:
+        columns.append((
+            f"ON {CUT_SYMBOL}\n(ThreshSpots3DOn, 3-D spot count)",
+            "Included cells above this count as 'on' when the selected Property is smFISH Spots (3-D). It is "
+            "separate from the voxel count's cutoff. -1 counts every cell, including the ones carrying no spots."))
+    return columns
 
 
 # ── Per-well fluorescence gating (GatingWorker core) ─────────────────────────

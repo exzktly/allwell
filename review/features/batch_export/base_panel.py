@@ -807,8 +807,9 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         ``Calculated Val`` entry; a real channel shows the full ``METRIC_ORDER`` set (and, where the row offers them,
         the fraction entries), with ``smFISH Count`` not offered unless the channel is an smFISH one."""
         from review.data.metric_labels import (
-            CALCULATED_VAL_LABEL, METRIC_ORDER, SYNTHETIC_METRIC_LABEL_TO_KEY,
+            CALCULATED_VAL_LABEL, SYNTHETIC_METRIC_LABEL_TO_KEY, listable_metric_labels,
         )
+        from review.data.dataset_dims import dataset_is_volume
         from review.data.metric_labels import METRIC_LABEL_TO_KEY
         from review.domain.metric_registry import channel_supports_metric
         from review.domain.ratio_models import is_ratio_key as _is_ratio_key
@@ -817,7 +818,7 @@ class BatchExportPanel(VariableSelectMixin, QWidget):
         ratio_key = self._ctx.state.channel.label_to_channel_key.get(pick.channel)
         if ratio_key and _is_ratio_key(ratio_key):
             return [(CALCULATED_VAL_LABEL, True)]
-        items = list(METRIC_ORDER)
+        items = listable_metric_labels(volume=dataset_is_volume(self._ctx))
         if pick.include_fraction:
             items += list(SYNTHETIC_METRIC_LABEL_TO_KEY)
         state = self._ctx.state.channel

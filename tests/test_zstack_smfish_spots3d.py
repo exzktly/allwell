@@ -264,7 +264,7 @@ def test_the_spots3d_metric_is_offered_only_where_its_column_exists():
     only_count = _offered(_ctx(smfish=("mcherry", "gfp"), spots3d=("mcherry",)), "gfp")
     assert only_count["smFISH Count"].enabled and not only_count["smFISH Spots (3-D)"].enabled
     two_d = _offered(_ctx(spots3d=(), handling=None), "mcherry")
-    assert two_d["smFISH Count"].enabled and not two_d["smFISH Spots (3-D)"].enabled
+    assert two_d["smFISH Count"].enabled and "smFISH Spots (3-D)" not in two_d, "a 2-D dataset's list does not carry it at all"
 
 
 def test_the_count_label_says_voxels_in_a_volume_dataset():

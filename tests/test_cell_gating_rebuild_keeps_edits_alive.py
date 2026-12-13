@@ -33,7 +33,8 @@ def _ctx(channels, smfish=()):
                 seg_channel_token=NUCLEAR,
             ),
             cell_gating=SimpleNamespace(
-                thresh_frac_on={}, fluor_gates={}, thresh_count_on={}),
+                thresh_frac_on={}, fluor_gates={}, thresh_count_on={}, thresh_spots3d_on={}),
+            dataset=SimpleNamespace(pipeline_info={}),
         ),
     )
 
@@ -63,7 +64,7 @@ def test_a_channel_that_leaves_the_table_takes_no_dead_edit_with_it():
         ctx = _ctx([READOUT, DROPPED, NUCLEAR], smfish=[DROPPED])
         ctx.runtime = SimpleNamespace(cell_gating=SimpleNamespace(
             inner=inner, thresh_inner=thresh_inner,
-            fluor_gate_edits={}, thresh_frac_edits={}, thresh_count_edits={},
+            fluor_gate_edits={}, thresh_frac_edits={}, thresh_count_edits={}, thresh_spots3d_edits={},
         ))
         _cell_gating_build_channel_controls(ctx)
         rt = ctx.runtime.cell_gating

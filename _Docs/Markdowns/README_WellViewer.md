@@ -1364,13 +1364,17 @@ between wells.
 **smFISH counts in a whole-volume dataset.** *Apply global threshold* on the smFISH page counts each 3-D cell over all of its planes
 and writes two columns beside each other, because a spot seen on several planes can be counted two ways. `<channel>_smfish_count`
 is the number of **voxels** above the threshold inside the cell, so a spot that shows on three planes adds three. The Property
-list shows it as *smFISH Count (voxels)*. `<channel>_smfish_spots3d`, listed as *smFISH Spots (3-D)*, groups the above-threshold
+list shows it as *smFISH Count (voxels)* (so do the Property lists of the other pages, Batch Export's among them).
+`<channel>_smfish_spots3d`, listed as *smFISH Spots (3-D)*, groups the above-threshold
 voxels of a cell into connected spots (voxels that touch by a face, an edge or a corner are one spot) and counts each spot once;
 a spot that crosses from one cell into the next is cut at the boundary and counts in each cell. Neither number compares with a 2-D
 run's count, which is of pixels on one image, and a plot of either says so in its *Measured on* line. A cell whose image and
-label stacks differ in size is left blank in both columns and counted in the run's closing message. The smFISH page itself
-still draws one plane, and says so in the title: it shows the spots above the threshold on that plane, and beside them the
-frame's two whole-cell totals as the columns will hold them.
+label stacks differ in size is left blank in both columns and counted in the run's closing message, which names that
+reason apart from a missing or unreadable image. *smFISH Spots (3-D)* appears in a Property list only in a whole-volume
+dataset, and greyed for a channel whose files do not yet carry the column; a 2-D dataset's lists do not show it. The smFISH
+page itself still draws one plane, and says so in the title: it shows the spots above the threshold on that plane, and
+beside them the frame's two whole-cell totals as the columns will hold them (counted once per threshold, so a redraw that
+changes neither does not count again). A frame that cannot be counted says so in the title, with the reason.
 
 **What a whole-volume run writes as images.** The same `<well>_out.zip` as any run. Its `_labels` image and its
 corrected (`_tophat`) images are **stacks**: one page per plane the run measured, each file recording which plane of the
@@ -4217,6 +4221,13 @@ choice applies once, when the menu closes.
   a real measurement and not missing data. Raise it to N to plot "the fraction
   of cells with more than N spots"; the mean, the fraction-on panel and the
   events panel all follow it.
+
+  A **whole-volume** dataset adds a third column, `ON > (ThreshSpots3DOn, 3-D spot count)`, for the channels whose files
+  carry the 3-D spot count (see *smFISH counts in a whole-volume dataset*), and its count column is headed *voxel count*.
+  The voxels of a cell and the spots they form are different tallies, so each count is cut by **its own** number: the
+  voxel count by ThreshCountOn, the 3-D spot count by ThreshSpots3DOn, whichever the other is set to. ThreshSpots3DOn also
+  starts at **-1**. The Plotting band's *ON threshold* box edits the one that belongs to the selected Property, and a
+  2-D dataset shows no such column.
 
 Each question has **its own table** directly under it, with a row per
 fluorescence channel and ratio metric. They are kept apart on purpose: the

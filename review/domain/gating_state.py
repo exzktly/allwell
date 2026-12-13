@@ -12,6 +12,7 @@ Schema written under the ``cell_gating`` key:
         "fluor_gates":      {"gfp": 50.0, "mcherry": 0.0},
         "thresh_frac_on":   {"gfp": 60.0, "mcherry": 50.0},
         "thresh_count_on":  {"w3cy5": 4.0},
+        "thresh_spots3d_on": {"w3cy5": 2.0},
         "use_scatter_gates": true,
         "fov_selection":    ["1", "2", "3"],
         "scatter_gates":    [{"x0": .., "y0": .., "x1": .., "y1": ..,
@@ -24,6 +25,10 @@ Schema written under the ``cell_gating`` key:
 spot tallies). They are different rows because they are answers to questions on
 different scales — "how bright before a cell is ON" against "how many spots
 before a cell is ON" — and a single value cannot serve both.
+
+``thresh_spots3d_on`` is a third, for the connected-spot count a whole-volume run writes beside the voxel count. Both are
+tallies, but of different things (voxels in a cell against the spots they form), so neither is judged against the other's
+cutoff; a sidecar written before that column existed has no such row, and the default applies.
 
 ``fov_selection`` restricts every calculation to the listed fields of view
 (``review.data.fov_selection``); it is written only while a selection is set,
@@ -118,6 +123,13 @@ def default_thresh_count_on(channel: str = "") -> float:
     return DEFAULT_THRESH_COUNT_ON
 
 
+def default_thresh_spots3d_on(channel: str = "") -> float:
+    """The ON cutoff the 3-D spot count (``<channel>_smfish_spots3d``) starts at: below the minimum a tally can take, as
+    :func:`default_thresh_count_on` is and for the same reason (a cell with no spot was measured and is in the ON population).
+    A separate function because it is a separate cutoff, kept in its own row, that happens to start at the same number."""
+    return DEFAULT_THRESH_COUNT_ON
+
+
 # The sidecar lives at the dataset root even when the data dir is its
 # ``out/`` child, so save and load have to agree on the fallback.
 _resolve_pipeline_info_path = resolve_pipeline_info_path
@@ -141,6 +153,7 @@ def build_gating_block(
     seg_channel_token: str = "",
     thresh_count_on: dict[str, float] | None = None,
     fov_selection: list | None = None,
+    thresh_spots3d_on: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Snapshot non-default gating values as a JSON-friendly dict.
 
@@ -163,6 +176,8 @@ def build_gating_block(
     ``thresh_count_on`` carries the same shape for the *count* metrics, and needs
     no such channel knowledge: :func:`default_thresh_count_on` answers the same
     for every channel.
+
+    ``thresh_spots3d_on`` is the same again for the 3-D spot count, in its own row (see the module docstring).
 
     ``fov_selection`` is the FOV labels every calculation is restricted to, or
     ``None`` for every field. ``None`` writes nothing; any list — an empty one
@@ -189,6 +204,13 @@ def build_gating_block(
             tco_out[str(ch)] = float(val)
     if tco_out:
         block["thresh_count_on"] = tco_out
+
+    ts3_out: dict[str, float] = {}
+    for ch, val in (thresh_spots3d_on or {}).items():
+        if not _is_default(val, default_thresh_spots3d_on(ch)):
+            ts3_out[str(ch)] = float(val)
+    if ts3_out:
+        block["thresh_spots3d_on"] = ts3_out
 
     if fov_selection is not None:
         from util.fov import sort_key as fov_sort_key
@@ -354,6 +376,7 @@ def resolve_gate_key(cell_gating, channel: str) -> str:
     known = list(getattr(cell_gating, "thresh_frac_on", None) or ())
     known += list(getattr(cell_gating, "fluor_gates", None) or ())
     known += list(getattr(cell_gating, "thresh_count_on", None) or ())
+    known += list(getattr(cell_gating, "thresh_spots3d_on", None) or ())
     if channel in known:
         return channel
     candidate = f"ratio:{channel}"

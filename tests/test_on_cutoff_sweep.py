@@ -40,6 +40,7 @@ from tests._repo_scan import parse_source
 GUARDED = (
     "get_thresh_frac_on",
     "get_thresh_count_on",
+    "get_thresh_spots3d_on",
     "cell_gating_get_thresh_frac_on",
 )
 
@@ -51,6 +52,10 @@ GUARDED = (
 ALLOWED: frozenset[tuple[str, str]] = frozenset({
     # The resolver itself.
     ("review/core/channel_state_controller.py", "on_cutoff_for_column"),
+    # The resolver's count half: it picks between the two count cutoffs by the metric it was handed, so that a voxel count
+    # and a spot count are never judged against each other's number. It is what ``on_cutoff_for_column`` and the
+    # quick-edit read and write paths go through.
+    ("review/core/channel_state_controller.py", "count_cutoff_for_metric"),
     # The quick-edit display sync reads the value it is about to show. It picks
     # its accessor from ``quick_edit_cutoff_is_count`` — the same predicate the
     # resolver uses — so it cannot disagree with what the write path stores.

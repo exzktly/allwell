@@ -107,6 +107,7 @@ def _capture_gating_block(ctx) -> dict:
         use_scatter_thresh=cg.use_scatter_thresh,
         seg_channel_token=seg_channel_token_of(ctx),
         thresh_count_on=dict(cg.thresh_count_on),
+        thresh_spots3d_on=dict(cg.thresh_spots3d_on),
         fov_selection=_sorted_or_none(cg.fov_selection),
     )
 
@@ -324,5 +325,10 @@ def build_summary(tab: str, params: dict, thresholds: dict) -> str:
         c = tco.get(ch)
         if c is not None:
             lines.append(f"ThreshCountOn[{ch}]: {c:g}")
+    ts3 = thresholds.get("thresh_spots3d_on") or {}
+    if ts3:
+        c3 = ts3.get(ch)
+        if c3 is not None:
+            lines.append(f"ThreshSpots3DOn[{ch}]: {c3:g}")
 
     return "\n".join(lines)

@@ -39,6 +39,16 @@ def test_the_block_holds_every_ruled_key():
     assert block["smfish_sigma"] is None and block["blank_reduction"] is None
 
 
+def test_blank_reduction_is_written_only_by_a_volume_run_that_reads_reference_frames():
+    volume = _opts(z_handling="volume")
+    assert z_block_for_run(volume, planes_total=DEPTH, z_step_um=0.5)["blank_reduction"] is None
+    for extra in ({"flatfield": "empty_well"}, {"flatfield": "basic"}, {"background": "empty_well"}):
+        assert z_block_for_run({**volume, **extra}, planes_total=DEPTH, z_step_um=0.5)["blank_reduction"] == "mean", extra
+    for extra in ({"flatfield": "gaussian", "background": "sliding_disk"}, {"flatfield": "none", "background": "none"}):
+        assert z_block_for_run({**volume, **extra}, planes_total=DEPTH, z_step_um=0.5)["blank_reduction"] is None, extra
+    assert z_block_for_run(_opts(z_handling="max", flatfield="basic"), planes_total=DEPTH, z_step_um=0.5)["blank_reduction"] is None
+
+
 def test_plane_indices_follow_range_and_stride():
     block = z_block_for_run(_opts(z_handling="max", z_range_index="2:8", z_step_every=2), planes_total=DEPTH,
                             z_step_um=0.5)

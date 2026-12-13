@@ -464,3 +464,15 @@ def test_blank_frames_are_reduced_by_the_mean_of_the_measured_planes(tmp_path):
     assert float(every[0, 0]) == pytest.approx((100 + 200 + 300 + 400 + 90000) / 5)
     stride = _blank(folder, ZSpec(handling="volume", step_every=2))["gfp"]
     assert float(stride[0, 0]) == pytest.approx((100 + 300 + 90000) / 3)
+
+
+def test_the_shared_2d_reader_refuses_volume_and_only_the_blank_loader_converts_it(tmp_path):
+    from pipeline.io import load_2d_reduced
+    from tests.test_zstack_reduce_run import _write
+
+    path = _write(tmp_path / "s.tif", np.stack([np.full((SIZE, SIZE), 10.0 * (k + 1), np.float32) for k in range(3)]))
+    with pytest.raises(ValueError, match="no single 2-D frame"):
+        load_2d_reduced(path, ZSpec(handling="volume"))
+    from pipeline.empty_well import _load_image_source
+
+    assert float(_load_image_source(path, ZSpec(handling="volume"))[0, 0]) == pytest.approx(20.0)

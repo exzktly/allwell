@@ -25028,11 +25028,15 @@ per-field checkpoints, resume). The path, in order:
   plane through `_correct_image_group`'s `flatfield_override` (token to field; only a volume run sets it), so a cell's profile
   through Z is not reshaped by a field that changes plane to plane. An **empty-well field** is already one 2-D field per
   channel and timepoint; its blank frames are reduced under `volume` by the **mean of the measured planes**
-  (`pipeline.io.load_2d_reduced` reads `volume` as `mean`, so P2's blank loader needs no case of its own), recorded as the
-  `z` block's `blank_reduction: "mean"`. The **smFISH filter** does not run inside the per-plane call (`smfish_tokens=()`);
+  (`pipeline.empty_well._load_image_source`, which covers blanks and BaSiC plate samples, reads `volume` as `mean`;
+  `pipeline.io.load_2d_reduced` refuses `volume`, since a volume has no single frame), recorded as the `z` block's
+  `blank_reduction: "mean"`, written only by a volume run whose flat-field or background reads such frames. The **smFISH filter** does not run inside the per-plane call (`smfish_tokens=()`);
   `correct_volume` filters each smFISH channel's background-corrected stack itself, as the plan's `smfish_filter_z` says
   (`--smfish_filter_z`, default `3d`): `per_plane` is `apply_smfish_log` on each plane, byte for byte today's 2-D result, and
-  `3d` is `pipeline.smfish_filter.filter_volume`, `-gaussian_laplace` of the stack with σ = `(σ_z, 1.37, 1.37)`. The lateral
+  `3d` is `pipeline.smfish_filter.filter_volume`, `-gaussian_laplace` of the stack with σ = `(σ_z, 1.37, 1.37)`. **A volume
+  run does not yet filter or count smFISH spots**: `process_volume_group` passes no smFISH tokens to `correct_volume` (nothing
+  consumes the filtered stack until row V9, which adds both the filter call and the count), so the `z` block's
+  `smfish_filter_z` and `smfish_sigma` state the user's setting (and a reuse key), not a filter that ran. The lateral
   σ, `SMFISH_LOG_SIGMA_PX`, is the least-squares fit of a sampled Gaussian LoG to the 5 x 5 kernel (residual 47.7 against the
   kernel's energy of 140: the kernel is not a Gaussian LoG, so the 3-D filter is the nearest one and its values are on a
   different scale, which means a spot threshold chosen on one does not transfer to the other). σ_z is that width read in

@@ -371,6 +371,9 @@ def correct_volume(correct: Callable, nir_stack, fluor_stacks, *, plan: VolumePl
     every plane (``flatfield_override``); an empty-well field is one per channel and timepoint already, read from blanks
     reduced by the mean of the measured planes (``pipeline.io.load_2d_reduced``).
 
+    A whole-volume run does not yet call it with smFISH tokens: it does not filter or count smFISH spots until row V9 adds
+    both (``process_volume_group`` passes none), so the capability below is exercised by its tests only.
+
     The smFISH filter is not run inside the per-plane call (``smfish_tokens=()``, or the channel would be filtered twice).
     It runs here on each smFISH channel's background-corrected stack, as *plan* chose: ``3d`` is one
     :func:`pipeline.smfish_filter.filter_volume` over the stack with the plan's scale, ``per_plane`` (and a *plan* that is
@@ -426,6 +429,10 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
     (called directly) takes the engine's default method and no scale. The arguments that only name where images go
     (``output_dir``, ``save_tophat_images``, ``phase_output`` …) are accepted and ignored, because no image is written.
     The records carry intensity columns only (``quantify_volume``).
+
+    A volume run does not yet run the smFISH filter: nothing reads its output until row V9 counts spots, so *smfish_tokens*
+    is accepted and not passed on (``smfish_tokens=()``), and no float32 LoG is computed per group to be discarded.
+    :func:`correct_volume` keeps the capability; V9 passes the tokens through and consumes the fifth result.
     """
     from pipeline import field_quality as _field_quality
     from pipeline.zstack_quantify import quantify_volume
@@ -440,7 +447,7 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
         fluor_tokens=fluor_tokens, tophat_nir=tophat_nir, tophat_radius_nir=tophat_radius_nir, tophat_fluor=tophat_fluor,
         tophat_radius_fluor=tophat_radius_fluor, fft_small_nir=fft_small_nir, fft_small_fluor=fft_small_fluor,
         flatfield_mode=flatfield_mode, flatfield_models=flatfield_models, background_method=background_method,
-        background_models=background_models, smfish_tokens=smfish_tokens, mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
+        background_models=background_models, smfish_tokens=(), mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
         schema=schema, sep=sep, phase_token=phase_token, plan=plan)
     labels = segment_volume(
         steps.segment, plan, segmentation_method, nir_corr, fluor_raws, fluor_tokens=fluor_tokens,

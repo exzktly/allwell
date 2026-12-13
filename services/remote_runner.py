@@ -54,6 +54,7 @@ from services.remote_config import (
 from services.remote_conda import (
     _conda_env_selector, _conda_run_prefix_for, cellpose_env_selector, describe_env, runs_tracking,
 )
+from services.remote_finished_wells import csv_prefix_from_argv
 from services import run_journal
 from util.aw_safe import swallow, swallowed
 from util.settings_digest import registration_identity
@@ -630,7 +631,7 @@ class RemoteRunner:
             output_filter=output_filter,
             incremental=zipped.incremental,
             force=_force, force_wells=_forced_wells, nanowell="--nanowell_format" in pipeline_argv,
-            tracked="--track" in pipeline_argv,
+            tracked="--track" in pipeline_argv, csv_prefix=csv_prefix_from_argv(pipeline_argv),
             pre_run_artifacts=_snapshot_local_artifacts(local_output_dir),
             reattached=reattached,
         )

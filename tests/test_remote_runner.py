@@ -1347,7 +1347,7 @@ def test_fetch_one_keeps_complete_zip_despite_rsync_error(host, tmp_path):
     try:
         with patch.object(Fetcher, "_rsync", return_value=False), \
              patch.object(Fetcher, "_list_remote_glob",       # the well's one CSV is listed, and lands
-                           lambda self, g: ("test-host", ["/r/out/m_A01.csv.gz"], 10)), \
+                           lambda self, g: ("test-host", ["/r/out/measurements_A01.csv.gz"], 10)), \
              patch.object(Fetcher, "_pull_listed", lambda self, h, files, dest: len(files)), \
              patch.object(Fetcher, "_remote_file_size", lambda self, p: None), \
              patch.object(Fetcher, "_materialize", lambda self, w, z: True), \
@@ -1507,7 +1507,7 @@ def test_fetcher_fetch_one_logs_size_and_timing(host, tmp_path, monkeypatch):
     # total up front to span both transfers on one gauge — so the seam here is
     # the listing plus the pull, not the combined ``_rsync_glob``.
     monkeypatch.setattr(Fetcher, "_list_remote_glob",
-                        lambda self, src: ("h", ["/r/out/m_A01.csv"], 512))
+                        lambda self, src: ("h", ["/r/out/measurements_A01.csv"], 512))
     monkeypatch.setattr(Fetcher, "_pull_listed",
                         lambda self, host, files, dest: len(files))
     monkeypatch.setattr(Fetcher, "_materialize", lambda self, w, z: True)
@@ -3082,7 +3082,7 @@ def test_retry_skips_artifacts_already_present(host, tmp_path, monkeypatch):
     """If the CSV and the out-zip are already local, the backstop re-pulls
     nothing — no needless transfer (and no chance to hang)."""
     runner, pulled, _ = _retry_runner(host, tmp_path, monkeypatch)
-    (tmp_path / "data_A01.csv").write_text("x")
+    (tmp_path / "measurements_A01.csv").write_text("x")
     __import__("zipfile").ZipFile(tmp_path / "A01_out.zip", "w").close()  # a whole (empty) zip
     runner._output_verifier()._retry_missing_wells(["missing CSV for A01"], log=lambda _m: None)
     assert pulled == []
@@ -3095,9 +3095,9 @@ def test_retry_csv_miss_does_not_drag_the_zip(host, tmp_path, monkeypatch):
     __import__("zipfile").ZipFile(tmp_path / "A01_out.zip", "w").close()  # a whole (empty) zip  # zip present; CSV absent
     monkeypatch.setattr(
         subprocess, "run",
-        lambda *a, **k: MagicMock(stdout=b"/r/out/data_A01.csv\n", returncode=0))
+        lambda *a, **k: MagicMock(stdout=b"/r/out/measurements_A01.csv\n", returncode=0))
     runner._output_verifier()._retry_missing_wells(["missing CSV for A01"], log=lambda _m: None)
-    assert any("data_A01.csv" in p["argv"] for p in pulled)
+    assert any("measurements_A01.csv" in p["argv"] for p in pulled)
     assert not any("A01_out.zip" in p["argv"] for p in pulled)
 
 
@@ -3107,7 +3107,7 @@ def test_retry_zip_repull_has_no_walltimeout_and_is_stop_aware(host, tmp_path, m
     (so Stop interrupts it) — the fix for the '7/7 fetched, then rsync retry'
     hang."""
     runner, pulled, _ = _retry_runner(host, tmp_path, monkeypatch)
-    (tmp_path / "data_A01.csv").write_text("x")  # CSV present; zip absent
+    (tmp_path / "measurements_A01.csv").write_text("x")  # CSV present; zip absent
     runner._output_verifier()._retry_missing_wells(["missing A01_out.zip locally"], log=lambda _m: None)
     assert len(pulled) == 1
     assert "A01_out.zip" in pulled[0]["argv"]
@@ -3381,7 +3381,7 @@ def test_retry_repulls_out_zip_for_a_full_run(host, tmp_path, monkeypatch):
     monkeypatch.setattr(remote_fetch, "_rsync_ssh_transport", lambda h: [])
     monkeypatch.setattr(remote_fetch, "to_rsync_path", lambda p: str(p))
 
-    (tmp_path / "data_A01.csv").write_text("x")   # CSV present; out-zip absent
+    (tmp_path / "measurements_A01.csv").write_text("x")   # CSV present; out-zip absent
     runner._output_verifier()._retry_missing_wells(["missing A01_out.zip locally"], log=lambda _m: None)
 
     assert any("A01_out.zip" in p for p in pulled), \

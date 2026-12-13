@@ -364,16 +364,29 @@ def _wells_directory(input_dir: Path) -> Path:
     return input_dir / "in" if (input_dir / "in").is_dir() else input_dir
 
 
+def well_of_csv(name: str, csv_prefix: str = "measurements") -> str | None:
+    """The canonical well a per-cell CSV file name (``<csv_prefix>_<well>.csv`` or ``.csv.gz``) belongs to, or ``None``
+    for any other file: another prefix's CSV, a dot-file sidecar, a ``.part`` half, a name that parses to no well.
+
+    **The** definition of "this is the run's CSV for that well", for the listings and for the local checks that read
+    them: a ``*_<well>.csv*`` glob answered it for any prefix at all, so a run with a custom prefix counted (and pulled)
+    another run's files that happened to end in the same well."""
+    head = f"{csv_prefix}_"
+    if not name.startswith(head) or not name.endswith((".csv", ".csv.gz")):
+        return None
+    return canonical_well_label(name[len(head):].removesuffix(".gz").removesuffix(".csv"))
+
+
+def csv_prefix_from_argv(pipeline_argv: Sequence[str]) -> str:
+    """The ``--csv_prefix`` a run's argv names; the pipeline's default when it names none."""
+    from services.remote_run_id import _parse_argv_flags
+
+    return _parse_argv_flags(pipeline_argv, multi=set(), single={"--csv_prefix"}).get("--csv_prefix") or "measurements"
+
+
 def wells_with_csvs(output_dir: Path, csv_prefix: str = "measurements") -> list[str]:
     """Every well with a per-cell CSV (plain or gzipped) in *output_dir*, as canonical labels, sorted."""
-    head = f"{csv_prefix}_"
-    found = set()
-    for path in Path(output_dir).glob(f"{head}*.csv*"):
-        stem = path.name[len(head):].removesuffix(".gz").removesuffix(".csv")
-        label = canonical_well_label(stem)
-        if label is not None and path.name.endswith((".csv", ".csv.gz")):
-            found.add(label)
-    return sorted(found)
+    return sorted({w for path in Path(output_dir).glob(f"{csv_prefix}_*.csv*") if (w := well_of_csv(path.name, csv_prefix))})
 
 
 def drop_finished(zipped, finished: Iterable[str]):

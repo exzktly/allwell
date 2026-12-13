@@ -50,7 +50,7 @@ from services.remote_run_id import (
     legacy_argv_digests,
     pipeline_argv_digest,
 )
-from services.remote_finished_wells import finished_on_remote, list_remote_outputs
+from services.remote_finished_wells import csv_prefix_from_argv, finished_on_remote, list_remote_outputs
 from services.remote_run_state import LocalInputMode, OutputFilter, _RemoteRun
 from services.remote_scratch import source_fingerprint
 from util.aw_safe import swallowed
@@ -155,9 +155,8 @@ def _recover_from(runner, remote_dir: str, local_output_dir: Path,
         output_filter=output_filter,
         pre_run_artifacts=_snapshot_local_artifacts(local_output_dir),
         nanowell="--nanowell_format" in pipeline_argv,
-        tracked="--track" in pipeline_argv,
+        tracked="--track" in pipeline_argv, csv_prefix=csv_prefix_from_argv(pipeline_argv),
     )
-    verifier = FetchedOutputVerifier(runner.host, run, runner._cache, stop)
     host = runner.host.ssh_alias
     # Finished means sealed (`pipeline.run_report.finished_wells`): a well the earlier run left part way, or with
     # failed groups, wrote an out.zip too, and pulling it here as finished output made the next staging leave it
@@ -171,6 +170,9 @@ def _recover_from(runner, remote_dir: str, local_output_dir: Path,
         return Recovery(ok=False, remote_dir=remote_dir,
                         still_missing=("the earlier run's remote directory could not be listed",))
     on_remote = finished_on_remote(listing)
+    # The verifier's own listing answers "has an archive"; it is held to the sealed wells, so a well left part way is
+    # neither checked, pulled, nor re-pulled by its end-of-run retry, and the upload that follows still carries it.
+    verifier = FetchedOutputVerifier(runner.host, run, runner._cache, stop, finished_only=on_remote)
     if listing.part_way:
         log(f"[remote] resume: {host}:{remote_dir} also holds {len(listing.part_way)} well(s) left part way "
             f"({_sample(listing.part_way)}) — not downloaded as finished; they are run again\n")

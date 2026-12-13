@@ -299,6 +299,9 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
       ``best_focus`` (a projection of brightfield is not an image anyone reads), and the named plane under ``plane``.
     * ``focus_index`` is the plane (acquisition index) chosen on the segmentation channel, which every other channel follows under
       ``best_focus``; when none is given the plane is chosen on this stack.
+    * ``volume`` (a whole-volume run) keeps every plane and has no single frame, so it raises :class:`ValueError` here.
+      The one caller that needs a frame under it, an empty-well or BaSiC sample, reads it through
+      ``pipeline.empty_well._load_image_source``, which reads it as ``mean`` (a phase channel's own best-focus plane).
     * ``blank=True`` is an empty-well frame: it has no nuclei to be sharp on, so under ``best_focus`` it takes the
       middle of the considered planes (the upper middle when their number is even) instead of a sharpest one.
 
@@ -310,6 +313,9 @@ def load_2d_reduced(source, z_spec, *, phase: bool = False, focus_index: int | N
     if handling is None:
         img, ceiling, depth = _load_page0(source)
         return ReducedFrame(img, ceiling, None, None, depth)
+    if handling == "volume":
+        raise ValueError("A whole-volume run keeps every plane, so it has no single 2-D frame to load; "
+                         "an empty-well or BaSiC frame is reduced by pipeline.empty_well._load_image_source.")
     label = member_label(source, name)
     with open_stack(source if hasattr(source, "read") or isinstance(source, (bytes, bytearray)) else str(source)) as st:
         if st.kind == "colour":

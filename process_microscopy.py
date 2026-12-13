@@ -812,7 +812,7 @@ def _correct_image_group(
     tophat_nir, tophat_radius_nir, tophat_fluor, tophat_radius_fluor,
     fft_small_nir, fft_small_fluor, flatfield_mode, flatfield_models,
     background_method, background_models, smfish_tokens, mesh_ratio, mesh_sigma,
-    schema, sep, phase_token="",
+    schema, sep, phase_token="", flatfield_override=None,
 ):
     """Flat-field + per-channel background correction (+ smFISH LoG).
 
@@ -828,6 +828,9 @@ def _correct_image_group(
     saves under the usual ``_tophat`` suffix. Background-correcting a
     phase-contrast image is meaningless (and, in label-free mode, feeds Cellpose
     a raw brightfield image, which is what its model expects).
+
+    *flatfield_override* (token -> field) is a field the caller already has, used in place of the one this would estimate
+    or look up for that token. Only a whole-volume run sets it (one field for every plane, ``pipeline.zstack_volume``).
     """
     _ph = str(phase_token or "").strip().lower()
 
@@ -853,6 +856,8 @@ def _correct_image_group(
         parse_filename(nuclear_path, schema=schema, sep=sep).get("timepoint", ""))
 
     def _flatfield_for(token: str, img: np.ndarray):
+        if flatfield_override is not None and token in flatfield_override:
+            return flatfield_override[token]
         if flatfield_mode == "gaussian":
             return estimate_gaussian_flatfield(img)
         return _empty_well_field(flatfield_models, token, _grp_tp)

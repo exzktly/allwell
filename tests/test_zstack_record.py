@@ -21,7 +21,8 @@ from tests.test_zstack_reduce_run import _stack
 
 DEPTH = 11
 RULED_KEYS = {"handling", "planes_total", "plane_indices", "plane_index", "range_index", "step_every", "z_step_um",
-              "pixel_size_um", "volume_method", "smfish_filter_z", "fallbacks", "outputs", "page0_wells"}
+              "pixel_size_um", "volume_method", "smfish_filter_z", "smfish_sigma", "blank_reduction", "fallbacks", "outputs",
+              "page0_wells"}
 
 
 def _opts(**kw) -> dict:
@@ -35,6 +36,17 @@ def test_the_block_holds_every_ruled_key():
     assert block["fallbacks"] == [] and block["page0_wells"] == []
     assert block["volume_method"] is None and block["smfish_filter_z"] is None
     assert block["pixel_size_um"] is None and block["outputs"] is None      # stated by a whole-volume run only
+    assert block["smfish_sigma"] is None and block["blank_reduction"] is None
+
+
+def test_blank_reduction_is_written_only_by_a_volume_run_that_reads_reference_frames():
+    volume = _opts(z_handling="volume")
+    assert z_block_for_run(volume, planes_total=DEPTH, z_step_um=0.5)["blank_reduction"] is None
+    for extra in ({"flatfield": "empty_well"}, {"flatfield": "basic"}, {"background": "empty_well"}):
+        assert z_block_for_run({**volume, **extra}, planes_total=DEPTH, z_step_um=0.5)["blank_reduction"] == "mean", extra
+    for extra in ({"flatfield": "gaussian", "background": "sliding_disk"}, {"flatfield": "none", "background": "none"}):
+        assert z_block_for_run({**volume, **extra}, planes_total=DEPTH, z_step_um=0.5)["blank_reduction"] is None, extra
+    assert z_block_for_run(_opts(z_handling="max", flatfield="basic"), planes_total=DEPTH, z_step_um=0.5)["blank_reduction"] is None
 
 
 def test_plane_indices_follow_range_and_stride():

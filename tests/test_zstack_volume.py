@@ -102,7 +102,7 @@ def test_missing_z_step_falls_back_and_records_it(monkeypatch):
 def test_an_engine_with_no_3d_path_is_planned_as_linked_and_says_nothing():
     for engine in ("stardist_nuclei",):
         plan = plan_volume(_args(segmentation_method=engine), None, depth=11)
-        assert (plan.volume_method, plan.fallbacks, plan.smfish_filter_z) == ("linked", (), "per_plane")
+        assert (plan.volume_method, plan.fallbacks, plan.smfish_filter_z) == ("linked", (), None), "no smFISH channel, no filter"
     assert "stardist_nuclei" not in BUILT_3D
 
 
@@ -261,7 +261,7 @@ def test_an_entered_z_step_wins_over_the_record_and_is_logged(tmp_path, monkeypa
     assert sentences.count(IMAGES_NOT_WRITTEN) == 1
     z = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]
     assert (z["z_step_um"], z["pixel_size_um"], z["volume_method"], z["smfish_filter_z"], z["outputs"]) == (
-        0.5, 0.65, "3d", "per_plane", "none")
+        0.5, 0.65, "3d", None, "none")
 
 
 def test_the_record_scale_is_what_the_run_uses_when_nothing_is_entered_and_nothing_is_said(tmp_path, monkeypatch, caplog):
@@ -509,3 +509,63 @@ def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch, method, 
         tracemalloc.stop()
     assert peak / group <= VOLUME_PEAK_FACTOR[key], f"one group peaked at {peak / group:.1f} times its input stacks"
     assert peak / group >= VOLUME_PEAK_FACTOR[key] / 4, "the constant is no longer near the measurement; re-measure it"
+
+
+# ── corrections are per plane with 2-D fields (tracker row V2) ───────────────────────────────────────────────────────
+
+
+def _correct_gaussian(nuclear: np.ndarray, fluor: np.ndarray):
+    """``correct_volume`` over the orchestrator's real corrector with a Gaussian flat-field and no background step."""
+    from pipeline.zstack_volume import correct_volume
+
+    return correct_volume(
+        pm._correct_image_group, nuclear, [fluor], plan=None, nuclear_path=Path("exp_DAPI_C01_F001_0h.tif"),
+        nuclear_token="DAPI", fluor_tokens=["GFP"], tophat_nir=False, tophat_radius_nir=15, tophat_fluor=[False],
+        tophat_radius_fluor=[15], fft_small_nir=0, fft_small_fluor=None, flatfield_mode="gaussian", flatfield_models=None,
+        background_method="none", background_models=None, smfish_tokens=[], mesh_ratio=3.0, mesh_sigma=3.0, schema=None,
+        sep="_")
+
+
+def test_gaussian_flatfield_is_one_field_for_every_plane():
+    # Plane k's illumination leans a different way (a ramp across X on planes 0 and 2, down Y on plane 1, level on 3 and 4),
+    # so a field estimated from one plane is not the field estimated from another, and a scalar change of brightness would
+    # not tell the two ways apart (the field is normalised to mean 1).
+    ramp = np.linspace(0.5, 1.5, SIZE, dtype=np.float32)
+    shapes = [ramp[None, :], ramp[:, None], ramp[None, :], np.ones((1, 1), np.float32), np.ones((1, 1), np.float32)]
+    stack = np.stack([np.broadcast_to(1000.0 * (k + 1) * s, (SIZE, SIZE)) for k, s in enumerate(shapes)]).astype(np.float32)
+    from pipeline.flatfield import estimate_gaussian_flatfield
+
+    corrected = _correct_gaussian(stack, stack)[1][0]
+    field = estimate_gaussian_flatfield(stack.mean(axis=0))
+    ratios = stack / corrected                       # the divisor each plane was given
+    for k in range(len(stack)):
+        assert np.allclose(ratios[k], field, rtol=1e-5), f"plane {k} was divided by a field of its own"
+    own = [estimate_gaussian_flatfield(plane) for plane in stack]
+    assert not np.allclose(own[0], own[1]) and not np.allclose(own[0], own[3]), "the fixture must make per-plane fields differ"
+
+
+def test_blank_frames_are_reduced_by_the_mean_of_the_measured_planes(tmp_path):
+    from tests.test_zstack_reduce_run import _blank, _blank_input
+
+    # Plane k of the blank holds 100 * (k + 1) everywhere; a bright last plane lies outside the range 1:3.
+    blank = np.stack([np.full((SIZE, SIZE), 100.0 * (k + 1), np.float32) for k in range(5)])
+    blank[4] = 90000.0
+    folder = _blank_input(tmp_path, gfp=blank)
+    got = _blank(folder, ZSpec(handling="volume", range_index=(1, 3)))["gfp"]
+    assert np.array_equal(got, np.full((SIZE, SIZE), 300.0, np.float32)), "the mean of 200, 300 and 400 (planes 2 to 4), not of the bright plane 5"
+    every = _blank(folder, ZSpec(handling="volume"))["gfp"]
+    assert float(every[0, 0]) == pytest.approx((100 + 200 + 300 + 400 + 90000) / 5)
+    stride = _blank(folder, ZSpec(handling="volume", step_every=2))["gfp"]
+    assert float(stride[0, 0]) == pytest.approx((100 + 300 + 90000) / 3)
+
+
+def test_the_shared_2d_reader_refuses_volume_and_only_the_blank_loader_converts_it(tmp_path):
+    from pipeline.io import load_2d_reduced
+    from tests.test_zstack_reduce_run import _write
+
+    path = _write(tmp_path / "s.tif", np.stack([np.full((SIZE, SIZE), 10.0 * (k + 1), np.float32) for k in range(3)]))
+    with pytest.raises(ValueError, match="no single 2-D frame"):
+        load_2d_reduced(path, ZSpec(handling="volume"))
+    from pipeline.empty_well import _load_image_source
+
+    assert float(_load_image_source(path, ZSpec(handling="volume"))[0, 0]) == pytest.approx(20.0)

@@ -2046,7 +2046,8 @@ allwell/
 │   │                              and `quantify_volume`
 │   ├── classical_segment.py    ← `segment_classical` (Otsu + watershed on one plane) and
 │   │                              `segment_classical_3d` (the same on a whole `ZYX` volume, in micrometres)
-│   ├── smfish_filter.py        ← the smFISH LoG kernel and `apply_smfish_log`, on one plane
+│   ├── smfish_filter.py        ← the smFISH LoG kernel and `apply_smfish_log` on one plane, and the 3-D
+│   │                              `filter_volume` with its σ (`smfish_sigma`)
 │   ├── zstack_record.py        ← what a run records about its Z handling: the four Z keys,
 │   │                              the page-0 key the whole-well skip accepts, the sidecar's
 │   │                              `z` block (standard library only, so the remote client imports it)
@@ -25143,8 +25144,29 @@ per-field checkpoints, resume). The path, in order:
   `pipeline.io.considered_pages` and `largest_saturation` (the same pieces `load_2d_reduced` uses), so a member's own
   plane record and the range and stride are applied exactly as in 2-D. A channel holding other planes than the nuclear one is
   refused naming the member and both depths. The acquisition record keeps the **largest** per-plane saturated fraction.
-- **Correct**: `_correct_image_group` runs once per plane with a 2-D run's arguments and the results are stacked; the smFISH
-  filter runs inside that call, per plane.
+- **Correct** (`correct_volume`): corrections are per plane with 2-D fields. `_correct_image_group` runs once per plane with a
+  2-D run's arguments and the results are stacked. Background (sliding disk, top-hat, mesh, FFT) is the 2-D call on each
+  plane. A **Gaussian flat-field** is estimated once per channel from the mean of the measured planes and handed to every
+  plane through `_correct_image_group`'s `flatfield_override` (token to field; only a volume run sets it), so a cell's profile
+  through Z is not reshaped by a field that changes plane to plane. An **empty-well field** is already one 2-D field per
+  channel and timepoint; its blank frames are reduced under `volume` by the **mean of the measured planes**
+  (`pipeline.empty_well._load_image_source`, which covers blanks and BaSiC plate samples, reads `volume` as `mean`;
+  `pipeline.io.load_2d_reduced` refuses `volume`, since a volume has no single frame), recorded as the `z` block's
+  `blank_reduction: "mean"`, written only by a volume run whose flat-field or background reads such frames. The **smFISH filter** does not run inside the per-plane call (`smfish_tokens=()`);
+  `correct_volume` filters each smFISH channel's background-corrected stack itself, as the plan's `smfish_filter_z` says
+  (`--smfish_filter_z`, default `3d`): `per_plane` is `apply_smfish_log` on each plane, byte for byte today's 2-D result, and
+  `3d` is `pipeline.smfish_filter.filter_volume`, `-gaussian_laplace` of the stack with σ = `(σ_z, 1.37, 1.37)`. **A volume
+  run does not yet filter or count smFISH spots**: `process_volume_group` passes no smFISH tokens to `correct_volume` (nothing
+  consumes the filtered stack until row V9, which adds both the filter call and the count), so the `z` block's
+  `smfish_filter_z` and `smfish_sigma` state the user's setting (and a reuse key), not a filter that ran. The lateral
+  σ, `SMFISH_LOG_SIGMA_PX`, is the least-squares fit of a sampled Gaussian LoG to the 5 x 5 kernel (residual 47.7 against the
+  kernel's energy of 140: the kernel is not a Gaussian LoG, so the 3-D filter is the nearest one and its values are on a
+  different scale, which means a spot threshold chosen on one does not transfer to the other). σ_z is that width read in
+  planes (`1.37 * x_um / z_um`, with the effective spacing between measured planes) and never below half a plane, where a
+  Gaussian derivative collapses to a three-point difference; the σ used is the `z` block's `smfish_sigma` (`[z, y, x]`, planes
+  and pixels, `null` for `per_plane`). Without a Z step or a pixel size `3d` is replaced by `per_plane` and the `z` block's
+  `fallbacks` says so; a run with no `--smfish_tokens` has no filter, so `smfish_filter_z` is `null` and nothing is
+  substituted. The flag is keyed in the settings digest and needs `--z_handling volume` and `--smfish_tokens`.
 - **Segment, classical engine, `3d`** (`segment_volume` calling `pipeline.classical_segment.segment_classical_3d(volume, scale)`,
   no per-plane call and no linking): Otsu over the whole corrected volume (one threshold, so a dim plane is judged against the
   stack); `scipy.ndimage.distance_transform_edt(mask, sampling=(z_um, y_um, x_um), return_indices=False)`, so the distance is

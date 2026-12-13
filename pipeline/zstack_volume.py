@@ -9,7 +9,8 @@ What a group goes through, in order, and which function does it:
 1. :func:`plan_volume`, once in ``main`` and never per field: which volume method the run uses, and the scale (the
    effective spacing between measured planes and the XY pixel size) every 3-D distance is read against.
 2. :func:`load_volume`: every channel's considered planes as one ``ZYX`` array, a ragged channel refused by name.
-3. :func:`correct_volume`: the run's 2-D corrections applied plane by plane, by the orchestrator's own corrector.
+3. :func:`correct_volume`: the run's 2-D corrections applied plane by plane, by the orchestrator's own corrector, with one
+   2-D flat-field per channel for every plane and the smFISH filter per plane or in 3-D.
 4. :func:`segment_volume`: each plane segmented in 2-D by the orchestrator's own segmenter, then linked into 3-D objects
    (``pipeline.zstack_link``). A true 3-D segmenter joins the dispatch with its engine's row, by adding the engine to
    :data:`BUILT_3D`.
@@ -34,6 +35,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from pipeline.smfish_filter import apply_smfish_log, filter_volume, smfish_sigma
 from pipeline.zstack_record import OUTPUTS_NONE
 
 log = logging.getLogger(__name__)
@@ -142,7 +144,8 @@ def block_arguments(args, plan: VolumePlan | None, input_dir) -> tuple[dict, dic
     opts = vars(args)
     if plan is None:
         return opts, {"z_step_um": recorded_z_step(input_dir)}
-    opts = {**opts, "z_volume_method": plan.volume_method, "smfish_filter_z": plan.smfish_filter_z,
+    sigma = smfish_sigma(plan.scale) if plan.smfish_filter_z == "3d" else None
+    opts = {**opts, "z_volume_method": plan.volume_method, "smfish_filter_z": plan.smfish_filter_z, "smfish_sigma": sigma,
             "pixel_size_um": plan.scale.x_um, "outputs": plan.outputs}
     return opts, {"z_step_um": args.z_step_um, "fallbacks": plan.fallbacks}
 
@@ -221,7 +224,9 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
     *depth* is the plate's depth in pages (the probe of its first well); the record's own held depth stands in when it is
     not given. The method is ``--z_volume_method`` or else the engine's default. A ``3d`` method (asked for or default) with
     no anisotropy to work from falls back to ``linked`` and says so in ``fallbacks``: the reason is the Z step when it is
-    missing or cannot be one number, else the pixel size.
+    missing or cannot be one number, else the pixel size. The smFISH filter is chosen the same way, ``--smfish_filter_z`` or
+    else ``3d``, falling back to ``per_plane`` with the same reason; a run with no ``--smfish_tokens`` has no spot filter,
+    so ``smfish_filter_z`` is ``None`` and nothing is substituted.
     """
     from util.acquisition_record import dataset_z
 
@@ -234,12 +239,18 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
     scale = VolumeScale(z_um, x_um, x_um)
     method = getattr(args, "z_volume_method", None) or DEFAULT_VOLUME_METHOD.get(
         engine, "3d" if "cellpose" in engine else "linked")
+    reason = NO_PIXEL_SIZE if z_um is not None else NO_Z_STEP if stated.z_step_um is None else z_reason
     fallbacks: list[dict] = []
     if method == "3d" and scale.anisotropy is None:
-        reason = (NO_PIXEL_SIZE if z_um is not None else NO_Z_STEP if stated.z_step_um is None else z_reason)
         fallbacks.append({"option": "volume_method", "asked": "3d", "used": "linked", "reason": reason})
         method = "linked"
-    return VolumePlan(method, "per_plane", scale, tuple(fallbacks))
+    smfish = None
+    if getattr(args, "smfish_tokens", None):
+        smfish = getattr(args, "smfish_filter_z", None) or "3d"
+        if smfish == "3d" and scale.anisotropy is None:
+            fallbacks.append({"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": reason})
+            smfish = "per_plane"
+    return VolumePlan(method, smfish, scale, tuple(fallbacks))
 
 
 def measured_planes(z_spec, depth: int) -> int:
@@ -300,7 +311,7 @@ def fit_workers(workers: int, bytes_per_group: int | None, available: int | None
 def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | None:
     """The run's :class:`VolumePlan`, decided once and early; ``None`` for any other handling.
 
-    Fills ``--z_volume_method``, ``--z_step_um`` and ``--pixel_size_um`` on *args* with the values the run uses. That has to
+    Fills ``--z_volume_method``, ``--smfish_filter_z``, ``--z_step_um`` and ``--pixel_size_um`` on *args* with the values the run uses. That has to
     be before anything takes the run's settings key (the incremental refusal, the sidecar, the digest), or the key is taken
     over the flags as typed and a second run, which reads the same values from the record, is called a different one. The
     depth comes from the record's held depth, else from a probe of the first well. Logs the entered Z step against the
@@ -315,6 +326,7 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     stated = stated_scale(args, record)
     plan = plan_volume(args, record, depth=plate_depth(find_well_zips(Path(input_dir))))
     args.z_volume_method, args.z_step_um, args.pixel_size_um = plan.volume_method, stated.z_step_um, stated.pixel_size_um
+    args.smfish_filter_z = plan.smfish_filter_z
     for sentence in (stated.entered_note,
                      *(f"{f['option']}: {f['asked']} asked, {f['used']} used ({f['reason']})." for f in plan.fallbacks),
                      IMAGES_NOT_WRITTEN):
@@ -382,16 +394,50 @@ def load_volume(nuclear_path, fluor_paths, fluor_tokens, open_image, z_spec):
     return nir, stacks, acquisition, ceilings
 
 
-def correct_volume(correct: Callable, nir_stack, fluor_stacks, **kwargs):
+def _gaussian_fields(nuclear_token, fluor_tokens, nir_stack, fluor_stacks) -> dict:
+    """token -> the one 2-D Gaussian flat-field of that channel: estimated from the mean of its measured planes, so the field a
+    cell is divided by does not change from plane to plane (a per-plane estimate would reshape the cell's profile through Z)."""
+    from pipeline.flatfield import estimate_gaussian_flatfield
+
+    channels = zip((nuclear_token, *fluor_tokens), (nir_stack, *fluor_stacks))
+    return {token: estimate_gaussian_flatfield(stack.mean(axis=0)) for token, stack in channels}
+
+
+def correct_volume(correct: Callable, nir_stack, fluor_stacks, *, plan: VolumePlan | None = None, **kwargs):
     """The run's 2-D corrections applied to each plane: *correct* (the orchestrator's ``_correct_image_group``) is called
     once per plane with the same arguments as a 2-D run, and its five results are stacked. ``(nir_raw, fluor_raws,
     nir_corr, fluor_tophat, fluor_corr)``, each ``ZYX`` (the fluor entries lists of ``ZYX`` stacks, one per channel).
 
-    The smFISH filter runs inside that call, per plane, exactly as in 2-D: the 3-D filter is a later row's choice."""
-    per_plane = [correct(nir_stack[z], [f[z] for f in fluor_stacks], **kwargs) for z in range(len(nir_stack))]
+    Corrections are per plane with 2-D fields. Background (sliding disk, top-hat, mesh, FFT) is the 2-D call on each plane.
+    A Gaussian flat-field is estimated once per channel from the mean of the measured planes and that one field is given to
+    every plane (``flatfield_override``); an empty-well field is one per channel and timepoint already, read from blanks
+    reduced by the mean of the measured planes (``pipeline.io.load_2d_reduced``).
+
+    A whole-volume run does not yet call it with smFISH tokens: it does not filter or count smFISH spots until row V9 adds
+    both (``process_volume_group`` passes none), so the capability below is exercised by its tests only.
+
+    The smFISH filter is not run inside the per-plane call (``smfish_tokens=()``, or the channel would be filtered twice).
+    It runs here on each smFISH channel's background-corrected stack, as *plan* chose: ``3d`` is one
+    :func:`pipeline.smfish_filter.filter_volume` over the stack with the plan's scale, ``per_plane`` (and a *plan* that is
+    absent or states none, which is a direct call) is :func:`pipeline.smfish_filter.apply_smfish_log` on each plane, exactly
+    as in 2-D. The two are on different scales; see ``SMFISH_LOG_SIGMA_PX``."""
+    smfish = set(kwargs.pop("smfish_tokens", None) or ())
+    tokens = kwargs.get("fluor_tokens", ())
+    fields = (_gaussian_fields(kwargs["nuclear_token"], tokens, nir_stack, fluor_stacks)
+              if kwargs.get("flatfield_mode") == "gaussian" else None)
+    per_plane = [correct(nir_stack[z], [f[z] for f in fluor_stacks], smfish_tokens=(), flatfield_override=fields, **kwargs)
+                 for z in range(len(nir_stack))]
     nir_raw, nir_corr = (np.stack([p[i] for p in per_plane]) for i in (0, 2))
-    channels = [[np.stack([p[i][c] for p in per_plane]) for c in range(len(fluor_stacks))] for i in (1, 3, 4)]
-    return nir_raw, channels[0], nir_corr, channels[1], channels[2]
+    channels = [[np.stack([p[i][c] for p in per_plane]) for c in range(len(fluor_stacks))] for i in (1, 3)]
+    tophat = channels[1]
+    fluor_corr = list(tophat)
+    for i, token in enumerate(tokens):
+        if token in smfish:
+            if plan is not None and plan.smfish_filter_z == "3d":
+                fluor_corr[i] = filter_volume(tophat[i], plan.scale)
+            else:
+                fluor_corr[i] = np.stack([apply_smfish_log(plane) for plane in tophat[i]])
+    return nir_raw, channels[0], nir_corr, tophat, fluor_corr
 
 
 def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str, nir_corr, fluor_raws, **kwargs):
@@ -454,6 +500,10 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
     (called directly) takes the engine's default method and no scale. The arguments that only name where images go
     (``output_dir``, ``save_tophat_images``, ``phase_output`` …) are accepted and ignored, because no image is written.
     The records carry intensity columns only (``quantify_volume``).
+
+    A volume run does not yet run the smFISH filter: nothing reads its output until row V9 counts spots, so *smfish_tokens*
+    is accepted and not passed on (``smfish_tokens=()``), and no float32 LoG is computed per group to be discarded.
+    :func:`correct_volume` keeps the capability; V9 passes the tokens through and consumes the fifth result.
     """
     from pipeline import field_quality as _field_quality
     from pipeline.zstack_quantify import quantify_volume
@@ -468,8 +518,8 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
         fluor_tokens=fluor_tokens, tophat_nir=tophat_nir, tophat_radius_nir=tophat_radius_nir, tophat_fluor=tophat_fluor,
         tophat_radius_fluor=tophat_radius_fluor, fft_small_nir=fft_small_nir, fft_small_fluor=fft_small_fluor,
         flatfield_mode=flatfield_mode, flatfield_models=flatfield_models, background_method=background_method,
-        background_models=background_models, smfish_tokens=smfish_tokens, mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
-        schema=schema, sep=sep, phase_token=phase_token)
+        background_models=background_models, smfish_tokens=(), mesh_ratio=mesh_ratio, mesh_sigma=mesh_sigma,
+        schema=schema, sep=sep, phase_token=phase_token, plan=plan)
     seeds_outside = None
     if segmentation_method == SEEDED_ENGINE:
         labels, seeds_outside = segment_seeded_group(

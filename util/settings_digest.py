@@ -160,6 +160,8 @@ KEYED_ON: dict[str, str] = {
     "z_range_index":               "which planes every handling considers",
     "z_step_every":                "which planes of the range every handling considers",
     "z_volume_method":             "plane linking and a 3-D segmentation draw different objects, so every label",
+    "smfish_filter_z":             "a 3-D and a per-plane spot filter give values on different scales, so every smFISH "
+                                   "count",
     "z_step_um":                   "the spacing between planes scales every 3-D distance and every volume",
     "pixel_size_um":               "the XY pixel size scales every 3-D distance and every volume",
     # ── how a filename is read ──────────────────────────────────────────────

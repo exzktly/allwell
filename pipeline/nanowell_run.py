@@ -1592,6 +1592,8 @@ class _Prepared:
     #: How many planes each tile of this timepoint held when it was read (``0`` for a 2-D run), which the tile threads'
     #: memory counts (:func:`_stack_bytes`). Set by :func:`run_well`, which has the record.
     stack_planes: int = 0
+    #: Bytes a pixel of those planes in the files (``run_well`` sets it; 2 is ``_STACK_PIXEL_BYTES``, defined below).
+    stack_itemsize: int = 2
 
 
 def _prepare_timepoint(located: Located, images: dict, settings: NanowellSettings, array_radius_um: float | None, *,
@@ -1888,20 +1890,19 @@ MONTAGE_WORK_BYTES = 1 << 30
 #: segmenter's input, departures, labels — float64 and int64 images of the tile's size): measured with tracemalloc
 #: at 40 bytes a pixel on a 2048-pixel tile at 0.65 um/px, rounded up.
 TILE_WORK_BYTES_PER_PX = 48
-#: How many times the stack's pixel bytes a thread holds while it reads a tile of a Z stack: the member's own bytes
-#: (``pipeline.zip_members.ZipMemberReader.open`` reads a whole member into memory, a stored member being the size of
-#: its planes) and the largest working set of the reduction on top of them. ``load_2d_reduced`` decodes one plane at a
-#: time, so the working set is not a second stack: measured with tracemalloc (``pipeline.io.load_2d_reduced`` over an
-#: 11 x 2048 x 2048 ``uint16`` member of 92,276,636 bytes, numpy 1.24.4, tifffile 2023.9.26, this project's container,
-#: 2026-12-13) it peaked at 32 MiB for ``plane`` and ``max`` (0.36 of the 88 MiB of planes), 72 MiB for
-#: ``best_focus`` and a phase channel's own best plane (0.82), and 88 MiB for ``mean`` (1.00). The member's bytes
-#: (1.0) plus the largest working set (1.0) is 2.0.
-STACK_DECODE_COPIES = 2
-#: The Tenengrad focus workspace per pixel of one plane (``pipeline.zstack.best_focus_index``: the float32 plane and
-#: its gradient images), counted once a tile's reads take the sharpest plane: measured with tracemalloc over
-#: ``best_focus_index`` on that member at 64.1 MiB for a 2048 x 2048 plane, 16.0 bytes a pixel (same measurement).
-FOCUS_WORK_BYTES_PER_PX = 16
-#: Bytes a pixel of the stack's planes: the record states no dtype, and the microscopes this reads write ``uint16``.
+#: What a thread holds while it reads a tile of a Z stack, over a 2-D tile's: the member's own bytes (planes x pixels x
+#: the bytes a pixel of the file holds, ``pipeline.zip_members.ZipMemberReader.open`` reading a whole member into memory)
+#: and the reduction's working set on top of them, which is a cost per *pixel*, not per plane, because
+#: ``pipeline.io.load_2d_reduced`` decodes one plane at a time. Measured with tracemalloc over ``load_2d_reduced`` on an
+#: open member (the member's own bytes allocated before tracing, so only the working set is counted) of 2048 x 2048
+#: pixels, numpy 1.24.4, tifffile 2023.9.26, this project's container, 2026-12-13: for ``uint16`` the peak was 32 MiB
+#: (8.0 bytes a pixel) for ``plane`` and ``max``, 72 MiB (18.0) for ``best_focus`` and a phase channel's own best plane,
+#: and 88 MiB (22.0) for ``mean``, the same at 11 and at 21 planes (so it does not grow with the plane count); for
+#: ``float32`` members 48 MiB (12.0), 64 MiB (16.0), 80 MiB (20.0) and 96 MiB (24.0) in the same order. The largest, a
+#: ``float32`` mean at 24.0 bytes a pixel, is the constant: any handling of either dtype fits under it.
+STACK_WORK_BYTES_PER_PX = 24
+#: Bytes a pixel of the stack's planes when no member's header has been read (the microscopes this reads write ``uint16``);
+#: a run's own figure is its first member's (``pipeline.nanowell_tiles.WellTiles.itemsize``).
 _STACK_PIXEL_BYTES = 2
 
 
@@ -1915,16 +1916,16 @@ def _stack_planes(record: dict, tp) -> int:
     return depth if depth is not None and depth > 1 else 0
 
 
-def _stack_bytes(planes: int, pixels: int) -> int:
-    """What one thread holds while it reads a tile of *planes* planes of *pixels* pixels, over a 2-D read's: the
-    member's bytes and the reduction's working set (``STACK_DECODE_COPIES``) and the focus workspace
-    (``FOCUS_WORK_BYTES_PER_PX``). ``0`` for a 2-D tile, whose numbers are the ones before stacks."""
+def _stack_bytes(planes: int, pixels: int, itemsize: int = _STACK_PIXEL_BYTES) -> int:
+    """What one thread holds while it reads a tile of *planes* planes of *pixels* pixels, *itemsize* bytes each, over a 2-D
+    read's: the member's bytes and the reduction's working set (``STACK_WORK_BYTES_PER_PX`` a pixel). ``0`` for a 2-D
+    tile, whose numbers are the ones before stacks."""
     if planes <= 1:
         return 0
-    return planes * pixels * _STACK_PIXEL_BYTES * STACK_DECODE_COPIES + pixels * FOCUS_WORK_BYTES_PER_PX
+    return planes * pixels * itemsize + pixels * STACK_WORK_BYTES_PER_PX
 
 
-def _stack_read_bytes(record: dict, tp) -> int:
+def _stack_read_bytes(record: dict, tp, itemsize: int = _STACK_PIXEL_BYTES) -> int:
     """:func:`_stack_bytes` for a tile of timepoint *tp*, sized from the record's ``tile_size_px`` and its depth;
     ``0`` when the record states no planes or one plane, or no tile size."""
     planes = _stack_planes(record, tp)
@@ -1933,7 +1934,7 @@ def _stack_read_bytes(record: dict, tp) -> int:
         pixels = int(size["x"]) * int(size["y"])
     except (KeyError, TypeError, ValueError):
         return 0
-    return _stack_bytes(planes, pixels)
+    return _stack_bytes(planes, pixels, itemsize)
 
 
 def _with_planes(text: str, planes: int) -> str:
@@ -1974,11 +1975,13 @@ def _locate_threads(record: dict, well: str, timepoints, threads: int) -> int:
     return _locate_threads_why(record, well, timepoints, threads)[0]
 
 
-def _locate_threads_why(record: dict, well: str, timepoints, threads: int) -> tuple[int, str]:
+def _locate_threads_why(record: dict, well: str, timepoints, threads: int,
+                        itemsize: int = _STACK_PIXEL_BYTES) -> tuple[int, str]:
     """``(how many of *timepoints* to locate at once, what decided it)``: the worker's *threads*, fewer when the largest
     timepoint (``LOCATE_TILE_COPIES`` float32 copies of its tiles, sized from the record's ``tile_size_px``, and
     ``MONTAGE_WORK_BYTES``) would not fit that many times in the threads' share of memory (:func:`_thread_share`).
-    A record without tile sizes, or a machine that does not say how much memory is free, is not limited."""
+    A Z stack's tiles add :func:`_stack_bytes` (*itemsize* bytes a pixel of the files). A record without tile sizes, or a
+    machine that does not say how much memory is free, is not limited."""
     if threads <= 1:
         return 1, "the worker has one thread"
     largest = 0
@@ -1989,7 +1992,7 @@ def _locate_threads_why(record: dict, well: str, timepoints, threads: int) -> tu
             per_tile = int(size["x"]) * int(size["y"]) * 4 * LOCATE_TILE_COPIES
         except (KeyError, TypeError, ValueError):
             continue
-        cost = per_tile * _tile_count(record, well, tp) + MONTAGE_WORK_BYTES + _stack_read_bytes(record, tp)
+        cost = per_tile * _tile_count(record, well, tp) + MONTAGE_WORK_BYTES + _stack_read_bytes(record, tp, itemsize)
         if cost > largest:
             largest, planes = cost, _stack_planes(record, tp)
     share = _thread_share()
@@ -2025,7 +2028,8 @@ def _tile_threads_why(prep: _Prepared) -> tuple[int, str]:
         return threads, f"the worker's {threads} threads"
     held = 2 * sum(np.asarray(img).nbytes for img in prep.images.values())
     planes = int(getattr(prep, "stack_planes", 0) or 0)
-    fits = (share - held) // (pixels * TILE_WORK_BYTES_PER_PX + _stack_bytes(planes, pixels))
+    itemsize = int(getattr(prep, "stack_itemsize", 0) or _STACK_PIXEL_BYTES)
+    fits = (share - held) // (pixels * TILE_WORK_BYTES_PER_PX + _stack_bytes(planes, pixels, itemsize))
     if fits < threads:
         return max(1, fits), _with_planes(f"memory: {share / 2 ** 30:.1f} GB for the worker's threads, "
                                           f"{held / 2 ** 30:.1f} GB of it two timepoints' tiles", planes)
@@ -2891,7 +2895,7 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
              manual_anchors: Mapping = MappingProxyType({}), progress=None, site_progress=None,
              note=None, kept_layouts: dict | None = None, release=None, confluence_reference=None,
              mask_store=None, given_located: Mapping | None = None, keep_located=_keep_nothing,
-             geometry=None) -> WellOutcome:
+             geometry=None, stack_itemsize: int = _STACK_PIXEL_BYTES) -> WellOutcome:
     """Locate every timepoint, agree on one array radius, then measure each against it.
 
     *load_phase* is ``f(timepoint, tile_id) -> image | None``; *channels* maps a fluorescence name to
@@ -2934,6 +2938,8 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
     ``pipeline.nanowell_tiles.GeometrySource``: locating reads ``geometry.load`` (each tile's own geometry image, a Z
     stack's sharpest phase plane) while measuring reads *load_phase*, and ``geometry.stamp`` writes the rule and each
     tile's plane into the located grid block, which is what ``located.npz`` and the grid record keep.
+    *stack_itemsize* is the bytes a pixel of the tiles' files hold (``WellTiles.itemsize``), which the thread limits' memory
+    counts for a Z stack (:func:`_stack_bytes`).
     """
     from pipeline.nanowell_parallel import ahead as nanowell_ahead
     from pipeline.nanowell_parallel import gpu_in_use, ordered_results, thread_budget
@@ -2971,7 +2977,7 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
 
     # Timepoints are located independently of one another, so they run on the worker's threads; each is adopted in
     # time order, which keeps every dict and record this builds as a serial loop builds it (pipeline.nanowell_parallel).
-    at_once, why = _locate_threads_why(record, well, timepoints, threads)
+    at_once, why = _locate_threads_why(record, well, timepoints, threads, stack_itemsize)
     _say(note, f"locating {min(at_once, len(timepoints))} of {len(timepoints)} timepoint(s) at once ({why})")
     located_in_order = ordered_results(located_and_said, timepoints, at_once)
     try:
@@ -3042,6 +3048,7 @@ def run_well(well: str, record: dict, timepoints, load_phase, settings: Nanowell
                                       channels=loaders, earliest_template=earliest_now, roster=roster,
                                       confluence_reference=confluence_reference, mask_store=mask_store)
         prepared.stack_planes = _stack_planes(record, tp)
+        prepared.stack_itemsize = stack_itemsize
         return prepared
 
     # With threads to spare, the next timepoint is prepared (geometry, template, levels: CPU) while this one's tiles

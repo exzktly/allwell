@@ -13935,16 +13935,20 @@ are independent until the tile-layout agreement), as many at once as `_locate_th
 of memory (`_thread_share`: the worker's budget less the tile cache's `CACHE_SHARE` of it), a timepoint counted as
 `LOCATE_TILE_COPIES` float32 copies of its tiles, sized from the record's `tile_size_px`, plus `MONTAGE_WORK_BYTES`
 (the montage's float64 arrays at the 4096-pixel cap, measured at 803-850 MiB above the inputs of a 2 x 2 well).
-**A Z stack adds its transient decode to both counts.** Reading a tile of a stack holds the member's bytes and the
-reduction's working set (`STACK_DECODE_COPIES`, 2 times the planes' pixel bytes, measured with `tracemalloc` over
-`load_2d_reduced` on an 11 x 2048 x 2048 `uint16` member: the working set peaked at 0.36 of the planes' bytes for `plane`
-and `max`, 0.82 for `best_focus` and a phase channel's own best plane, 1.00 for `mean`, plus the member's own bytes) and
-the Tenengrad workspace (`FOCUS_WORK_BYTES_PER_PX`, 16 bytes a pixel of one plane, same measurement). `_stack_read_bytes(record,
-timepoint)` (`_stack_bytes` is its arithmetic) is added to each timepoint's size in `_locate_threads_why` and, through
-`_Prepared.stack_planes` (set by `run_well` from the record), to each tile thread's working memory in `_tile_threads_why`;
-the planes are the depth the files hold (`util.acquisition_record.timepoint_depth`, so a cut dataset counts its kept
-planes), `0` for a 2-D record, whose numbers and sentences are exactly what they were, and the reason names them when the
-memory limit decided it ("... a timepoint (tiles of 11 planes)").
+**A Z stack adds its transient decode to both counts.** Reading a tile of a stack holds the member's bytes (planes x
+pixels x the bytes a pixel of the file holds, `WellTiles.itemsize`, from the member's TIFF header through
+`pipeline.zstack.stack_header`) and the reduction's working set on top of them, `STACK_WORK_BYTES_PER_PX` (24) a pixel.
+That working set is per pixel, not per plane, because `load_2d_reduced` decodes one plane at a time. Measured with
+`tracemalloc` over `load_2d_reduced` on an open member (its bytes allocated before tracing) of 2048 x 2048 pixels, numpy
+1.24.4, tifffile 2023.9.26, this project's container, 2026-12-13: for `uint16` the peak was 32 MiB (8.0 bytes a pixel) for
+`plane` and `max`, 72 MiB (18.0) for `best_focus` and a phase channel's own best plane, 88 MiB (22.0) for `mean`, the same at
+11 and at 21 planes; for `float32` 48, 64, 80 and 96 MiB (12.0, 16.0, 20.0, 24.0) in that order. The largest, a `float32`
+mean, is the constant. `_stack_read_bytes(record, timepoint, itemsize)` (`_stack_bytes` is its arithmetic) is added to each
+timepoint's size in `_locate_threads_why` and, through `_Prepared.stack_planes` and `stack_itemsize` (set by `run_well` from
+the record and its `stack_itemsize`, which the task passes from `WellTiles.itemsize`), to each tile thread's working memory in
+`_tile_threads_why`; the planes are the depth the files hold (`util.acquisition_record.timepoint_depth`, so a cut dataset
+counts its kept planes), `0` for a 2-D record, whose numbers and sentences are exactly what they were, and the reason names
+them when the memory limit decided it ("... a timepoint (tiles of 11 planes)").
 **A timepoint's tiles are measured on the threads** (`_finish_timepoint`, `_tile_threads`: as many as fit beside
 this timepoint's and the next one's tiles at `TILE_WORK_BYTES_PER_PX`, measured at 40 bytes a pixel), the segmenter
 behind the worker's one re-entrant lock (`serialised`), so a worker never has two Cellpose calls in flight and the
@@ -14002,8 +14006,10 @@ a member all of whose reads are kept is not opened. What is kept is each read's 
 one stored plane (a named plane, a best-focus plane) and a maximum projection in the member's own dtype, cast back from the
 float32 `load_2d_reduced` returns by `pipeline.zstack.native_dtype`, which casts only where nothing is lost (an integer plane
 up to 24 bits, byte for byte); a mean as float32. The estimate (`_kept_bytes`) is what the cache keeps: the uncompressed
-size of the members of the timepoints this run reads, divided by their page count (one member's header,
-`_member_planes`, so a cut dataset counts the planes its files hold), once for every read kept of a member (twice for a
+size of the members of the timepoints this run reads, divided by each member's own page count (the acquisition record's
+`timepoint_depth` for the member's channel, so a cut dataset counts the planes its files hold and a dataset whose channels
+differ in depth sizes each channel by its own; one member's header, `_member_header`, only for a member the record states no
+depth for, and a header that is not a TIFF, which is warned about and counted as single planes), once for every read kept of a member (twice for a
 phase member under `plane`, `WellTiles(..., twice=)`), so a stack's estimate no longer counts planes the cache never holds
 and `_copy_pays` and the summary ("about 0.4 GB of tiles (each a reduction of 11 planes)") speak of the reductions. An
 incremental run adding one timepoint estimates that one. When the

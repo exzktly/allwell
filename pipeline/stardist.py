@@ -668,16 +668,7 @@ def _segment_stardist_seeded_watershed_cell(
     stardist_labels = _segment_stardist_nuclei(nir_corr)
     nuclear_points, n_markers, n_small = nucleus_seed_markers(
         stardist_labels, min_nucleus_area_px)
-    if n_markers == 0:
-        log.warning(
-            "  seg %s: no watershed seeds — %d nucleus/nuclei were detected and "
-            "all of them are smaller than min_nucleus_area_px=%d, so this FOV "
-            "will yield 0 cells.", fov, n_small, int(min_nucleus_area_px),
-        )
-    elif n_small:
-        log.info("  seg %s: %d nucleus/nuclei below min_nucleus_area_px=%d "
-                 "were not seeded (%d seed(s) planted).",
-                 fov, n_small, int(min_nucleus_area_px), n_markers)
+    _log_seeds_planted(fov, n_markers, n_small, min_nucleus_area_px)
 
     # Isotropic disk top-hat (not the square apply_tophat): a square footprint
     # here stamps square bias onto the cytoplasm mask → square-edged watershed
@@ -687,13 +678,7 @@ def _segment_stardist_seeded_watershed_cell(
     # A seed outside the mask is dropped by ``watershed(mask=…)`` without a word,
     # so a frame whose cytoplasm stain does not cover its nuclei loses cells one
     # at a time and reports the shortfall nowhere. Count them here.
-    outside = seeds_outside_mask(nuclear_points, cytoplasm_binary_mask)
-    if outside:
-        log.warning(
-            "  seg %s: %d of %d watershed seed(s) fall outside the cytoplasm "
-            "mask and are dropped — those nuclei produce no cell.",
-            fov, outside, n_markers,
-        )
+    _log_seeds_outside(fov, seeds_outside_mask(nuclear_points, cytoplasm_binary_mask), n_markers, "seed(s)")
     distance = ndi.distance_transform_edt(cytoplasm_binary_mask)
     if n_markers == 0:
         labels = np.zeros_like(stardist_labels, dtype=np.int32)
@@ -715,8 +700,8 @@ def _nuclei_by_plane(nir_stack: np.ndarray) -> np.ndarray:
     return link_planes([_segment_stardist_nuclei(plane) for plane in nir_stack])
 
 
-def _log_seeding(fov: str, n_markers: int, n_small: int, min_nucleus_area_px: int, outside: int | None) -> None:
-    """The seeded watershed's two shortfall sentences, as the 2-D path words them (``voxel`` when the seeds are 3-D)."""
+def _log_seeds_planted(fov: str, n_markers: int, n_small: int, min_nucleus_area_px: int) -> None:
+    """The seeded watershed's sentences about the nuclei too small to seed: none seeded at all, or some left out."""
     if n_markers == 0:
         log.warning(
             "  seg %s: no watershed seeds — %d nucleus/nuclei were detected and "
@@ -727,12 +712,43 @@ def _log_seeding(fov: str, n_markers: int, n_small: int, min_nucleus_area_px: in
         log.info("  seg %s: %d nucleus/nuclei below min_nucleus_area_px=%d "
                  "were not seeded (%d seed(s) planted).",
                  fov, n_small, int(min_nucleus_area_px), n_markers)
+
+
+def _log_seeds_outside(fov: str, outside: int | None, n_markers: int, unit: str) -> None:
+    """The sentence for seeds the cytoplasm mask drops. *unit* names what is counted: ``seed(s)`` (the 2-D pixel seeds, and a
+    volume run's nuclei none of whose seeds landed in the mask) or ``seed voxel(s)`` (the 3-D seeds)."""
     if outside:
         log.warning(
-            "  seg %s: %d of %d watershed seed voxel(s) fall outside the cytoplasm "
+            "  seg %s: %d of %d watershed %s fall outside the cytoplasm "
             "mask and are dropped — those nuclei produce no cell.",
-            fov, outside, n_markers,
+            fov, outside, n_markers, unit,
         )
+
+
+def nuclei_without_a_cell(seed_nuclei: np.ndarray, labels: np.ndarray) -> int:
+    """How many seeded nuclei grew no cell on any plane: the field record's ``seeds_outside_mask`` for a volume.
+
+    *seed_nuclei* is the volume's seeded nuclei numbered ``1..k`` (:func:`seed_nucleus_labels`) and *labels* its cells under the
+    same ids, so the answer is ``k`` less the number of ids that appear in *labels*. A nucleus whose seed fell outside the
+    mask on every plane it was planted on is counted once, however many planes that was; one whose seed fell outside on some
+    planes only still grew a cell and is not counted."""
+    seeded = int(seed_nuclei.max()) if seed_nuclei.size else 0
+    return seeded - int(np.unique(labels[labels > 0]).size)
+
+
+def cytoplasm_index(segmentation_method: str, cytoplasm_token: str, fluor_tokens) -> int:
+    """The position of the cytoplasm channel among *fluor_tokens*, refusing a seeded run that names none or a missing one.
+    The one check the 2-D and the whole-volume paths of the seeded watershed share."""
+    if not cytoplasm_token:
+        raise ValueError(f"segmentation_method={segmentation_method} requires --cytoplasm_token.")
+    if cytoplasm_token not in fluor_tokens:
+        raise ValueError(f"Cytoplasm token '{cytoplasm_token}' is missing from fluor token list: {fluor_tokens}")
+    return list(fluor_tokens).index(cytoplasm_token)
+
+
+def _tophat_stack(stack: np.ndarray, radius: int) -> np.ndarray:
+    """The isotropic disk top-hat of each plane of a ``ZYX`` stack (the disk is 2-D, so planes are corrected one by one)."""
+    return np.stack([_isotropic_disk_tophat(plane, radius) for plane in stack])
 
 
 def segment_seeded_volume(
@@ -757,10 +773,10 @@ def segment_seeded_volume(
     fov = _SEG_FOV_LABEL or "?"
     nuclei = _nuclei_by_plane(nir_stack)
     nuclear_points, n_markers, n_small = nucleus_seed_markers(nuclei, min_nucleus_area_px)
-    cytoplasm_tophat = np.stack([_isotropic_disk_tophat(plane, tophat_radius_fluor) for plane in cytoplasm_stack])
+    _log_seeds_planted(fov, n_markers, n_small, min_nucleus_area_px)
+    cytoplasm_tophat = _tophat_stack(cytoplasm_stack, tophat_radius_fluor)
     cytoplasm_binary_mask = cytoplasm_mask(cytoplasm_tophat, fov)
-    outside = seeds_outside_mask(nuclear_points, cytoplasm_binary_mask)
-    _log_seeding(fov, n_markers, n_small, min_nucleus_area_px, outside)
+    _log_seeds_outside(fov, seeds_outside_mask(nuclear_points, cytoplasm_binary_mask), n_markers, "seed voxel(s)")
     if n_markers == 0:
         labels = np.zeros(nuclei.shape, dtype=np.int32)
     else:
@@ -789,7 +805,7 @@ def segment_seeded_linked(
     keep, n_total = _kept_nuclei(nuclei, min_nucleus_area_px)
     seeds = seed_nucleus_labels(nuclei, min_nucleus_area_px)
     identity = np.arange(int(seeds.max()) + 1, dtype=np.int32)
-    tophat = np.stack([_isotropic_disk_tophat(plane, tophat_radius_fluor) for plane in cytoplasm_stack])
+    tophat = _tophat_stack(cytoplasm_stack, tophat_radius_fluor)
     labels = np.zeros(nuclei.shape, dtype=np.int32)
     points = np.zeros(nuclei.shape, dtype=np.int32)
     mask = np.zeros(nuclei.shape, dtype=bool)
@@ -801,5 +817,6 @@ def segment_seeded_linked(
             distance = ndi.distance_transform_edt(mask[z])
             labels[z] = watershed(-distance, markers=points[z], mask=mask[z]).astype(np.int32)
     n_markers = int(keep.size)
-    _log_seeding(fov, n_markers, n_total - n_markers, min_nucleus_area_px, seeds_outside_mask(points, mask))
+    _log_seeds_planted(fov, n_markers, n_total - n_markers, min_nucleus_area_px)
+    _log_seeds_outside(fov, nuclei_without_a_cell(seeds, labels), n_markers, "seed(s)")
     return labels, points, tophat, mask, seeds

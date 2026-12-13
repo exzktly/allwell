@@ -2044,7 +2044,8 @@ allwell/
 │   ├── zstack_link.py          ← `link_planes`: 2-D plane masks linked into 3-D objects by overlap
 │   ├── zstack_quantify.py      ← per-cell intensity statistics over a label image of any dimension,
 │   │                              and `quantify_volume`
-│   ├── classical_segment.py    ← `segment_classical`, the Otsu + watershed segmenter on one plane
+│   ├── classical_segment.py    ← `segment_classical` (Otsu + watershed on one plane) and
+│   │                              `segment_classical_3d` (the same on a whole `ZYX` volume, in micrometres)
 │   ├── smfish_filter.py        ← the smFISH LoG kernel and `apply_smfish_log`, on one plane
 │   ├── zstack_record.py        ← what a run records about its Z handling: the four Z keys,
 │   │                              the page-0 key the whole-well skip accepts, the sidecar's
@@ -25016,7 +25017,8 @@ per-field checkpoints, resume). The path, in order:
   anisotropy falls back to `linked` and says so in the plan's `fallbacks` (`reason` `no Z step` or `no pixel size`), which the
   `z` block records. The resolved method and the two scales are written back onto `args` so the settings digest sees
   them; an entered Z step that differs from the record's by more than `SCALE_TOLERANCE` is logged against it. `BUILT_3D` lists
-  the engines that have a true 3-D segmenter (today the seeded watershed, whose default method is `3d`), and
+  the engines that have a true 3-D segmenter, today the classical one (whose default method is therefore `3d`) and the seeded
+  watershed (default `3d` too), and
   `--z_volume_method 3d` is refused for every other engine.
 - **Load** (`load_volume`): every channel's considered planes as one `ZYX` float32 array, read through
   `pipeline.io.considered_pages` and `largest_saturation` (the same pieces `load_2d_reduced` uses), so a member's own
@@ -25024,7 +25026,19 @@ per-field checkpoints, resume). The path, in order:
   refused naming the member and both depths. The acquisition record keeps the **largest** per-plane saturated fraction.
 - **Correct**: `_correct_image_group` runs once per plane with a 2-D run's arguments and the results are stacked; the smFISH
   filter runs inside that call, per plane.
-- **Segment and link** (`segment_volume`): each plane is segmented in 2-D by `_segment_image_group` and the plane masks
+- **Segment, classical engine, `3d`** (`segment_volume` calling `pipeline.classical_segment.segment_classical_3d(volume, scale)`,
+  no per-plane call and no linking): Otsu over the whole corrected volume (one threshold, so a dim plane is judged against the
+  stack); `scipy.ndimage.distance_transform_edt(mask, sampling=(z_um, y_um, x_um), return_indices=False)`, so the distance is
+  in micrometres and a plane step is not read as a pixel; one marker at each maximum of that distance within an ellipsoidal
+  footprint of 5 pixels in XY and `max(1, round(5 * x_um / z_um))` planes in Z (the 2-D `min_distance=5` over the same
+  physical reach). A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
+  by 3 x 3 x 3 connectivity), so a nucleus taller than the stack, whose distance is flat along Z, is one cell and not one
+  per plane; the volume's border is not excluded, so a nucleus cut by an end plane keeps its seed. Then
+  `watershed(-distance, markers, mask)`; both segmenters end in `_watershed_from_seeds`, and a volume with foreground but no
+  seed is its 3-D connected components. The transform costs 50 bytes a voxel at its peak (measured: 2.3 GB and 120 s for
+  `(11, 2048, 2048)`), the whole of the segmenter's peak. `peak_key(plan, engine)` names the run's `VOLUME_PEAK_FACTOR`
+  entry and raises for a `3d` plan of an engine with no measured one.
+- **Segment and link, `linked`** (`segment_volume`): each plane is segmented in 2-D by `_segment_image_group` and the plane masks
   are linked by `pipeline/zstack_link.link_planes`: only adjacent measured planes are compared (no gap is bridged), pairs
   below `min_iou` (0.5) are never linked, the rest are taken greedily one to one by descending IoU (ties by the lower id on
   the earlier plane, then the lower label), and ids run from 1 by first appearance. Its docstring names the three failure
@@ -25037,11 +25051,15 @@ per-field checkpoints, resume). The path, in order:
   (the disk is 2-D), **one** Otsu threshold is read over the whole top-hat stack, and a single watershed of the distance
   transform (sampled in micrometres with the plan's `z_um`, `y_um`, `x_um`) grows the seeds. Under `linked`
   (`segment_seeded_linked`) only the nuclei are linked and each plane's cytoplasm is thresholded and grown in 2-D from that
-  plane's slice of every linked nucleus, carrying the nucleus's id; what it lacks against `3d` is the one threshold and a
-  distance that crosses planes. `min_nucleus_area_px` keeps its 2-D meaning in a volume: a nucleus is seeded when its
-  **largest single-plane area** reaches it, not its voxel count. A seed that falls outside the cytoplasm mask is dropped by
-  the watershed; the count is logged and is the field record's `seeds_outside_mask` (an integer, `null` for an engine that
-  plants no seeds), in 2-D runs too. With no Z step or pixel size the default `3d` falls back to `linked` and the `z` block says so.
+  plane's slice of every linked nucleus, carrying the nucleus's id. What it lacks against `3d` is the one threshold and a
+  distance that crosses planes, and a plane where a nucleus has no slice gets no cytoplasm for it: cytoplasm above or below
+  the nucleus's last plane is lost under `linked` and grown under `3d`. `min_nucleus_area_px` keeps its 2-D meaning in a
+  volume: a nucleus is seeded when its **largest single-plane area** reaches it, not its voxel count. A seed that falls outside the
+  cytoplasm mask is dropped by the watershed. The field record's `seeds_outside_mask` (an integer, `null` for an engine that
+  plants no seeds) is a **per-nucleus** count in every run: the seeded nuclei that grew no cell, on any plane in a volume run
+  (a nucleus dropped on one plane but grown on another is not counted), and the seeds outside the mask in a 2-D run, where it
+  is the same number. The shortfall is logged with the same count. With no Z step or pixel size the default `3d` falls back to
+  `linked` and the `z` block says so. The workers of a `3d` run are sized on the `seeded_3d` entry of `VOLUME_PEAK_FACTOR`.
 - **Quantify** (`pipeline/zstack_quantify.quantify_volume`): the sum, mean, maximum, minimum and standard deviation of each
   channel over every voxel of each object, by the same `cell_intensity_stats` the 2-D quantifier calls. A volume row carries
   `well`, `fov`, `timepoint`, `nucleus_id` and intensity columns, **no shape, region, border or focus column** (those
@@ -25059,7 +25077,7 @@ per-field checkpoints, resume). The path, in order:
   stored health, so they follow. The remote readers that list `<well>_out.zip` on the host to decide what is finished
   (`remote_finished_wells.list_remote_outputs` and its callers) still require an archive.
 - **Workers are sized by memory** (`pipeline.parallelism.volume_worker_cap`): the bytes of one group's input stacks (read from
-  the first well's headers by `group_bytes`) times `VOLUME_PEAK_FACTOR`, measured, against `MEMORY_SHARE` of the memory
+  the first well's headers by `group_bytes`) times `VOLUME_PEAK_FACTOR[key]` (`linked` or `classical_3d`, each measured; `peak_key(plan, engine)` names the run's), against `MEMORY_SHARE` of the memory
   available. A reduction is logged as `Wells in parallel reduced from 8 to 3 to fit memory.`, and memory that cannot be read
   leaves the count alone and says so.
 

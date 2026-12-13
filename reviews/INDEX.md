@@ -89,6 +89,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a47e7e674619913c0` | Review R10 round 2 |
 | `agent-a49410e2b6dc2f166` | Review H2 (page-0 record) |
 | `agent-a4a7f5f2d62980ff7` | Review H9f (Z words) |
+| `agent-a4c29bdefc2723cac` | Fix fast-lane worker segfault |
 | `agent-a4c36a032fafe91cf` | Review P20 (unsealed remote well) |
 | `agent-a4c6175ccb18e745e` | Review V1b (plane linking) |
 | `agent-a4d07e45c8b55e7aa` | Implement N6 stage-1 half |

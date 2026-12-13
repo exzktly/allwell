@@ -22,7 +22,7 @@ from review.data.mask_source import edit_frame_mask, mask_signature
 from review.data.volume_mask import is_volume, look_only, shown_plane
 from review.domain.z_view import (
     EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, ZView, is_look_only, is_measured_plane,
-    look_only_reason, ragged_text, volume_default_plane,
+    look_only_reason, measured_read, ragged_text, volume_default_plane,
 )
 # collect.py is the (Qt-free) data half of this feature and never imports the
 # renderer, so these resolve at module scope — no deferred cycle-break needed.
@@ -737,8 +737,7 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
         # hold different pages of the same planes, each find it through their own plane list.
         from review.data.dataset_dims import source_planes
 
-        read = ZRead("plane", shown_plane(ZRead("plane", view.plane_index), numbers), acquisition=True,
-                     kept=source_planes(ctx)[0])
+        read = measured_read(ZRead("plane", shown_plane(ZRead("plane", view.plane_index), numbers)), source_planes(ctx)[0])
     placeholder = ""
     if read is False:
         # A best-focus field with no recorded plane: page 0 would be a plane the run did not measure. Only the raw member
@@ -760,9 +759,10 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
 def _open_volume_on_plane(ctx, z_block: dict, depth: int, numbers: tuple[int, ...] | None) -> ZView:
     """The plane view a whole-volume dataset opens on (its middle measured plane, a page of the shown member), made the shared
     view so the bar and the chip say it. Never restored from disk: ``ImageViewState.reset_for_new_dataset`` clears it."""
-    index = volume_default_plane(z_block)
-    page = 0 if index is None else (numbers.index(index + 1) if numbers is not None and index + 1 in numbers else index)
-    view = ZView("plane", max(0, min(int(page), max(depth - 1, 0))))
+    from review.data.dataset_dims import measured_page
+
+    page = measured_page(volume_default_plane(z_block), depth, numbers)
+    view = ZView("plane", page if page is not None else 0)
     ctx.state.image_view.set_z_view(view)
     return view
 

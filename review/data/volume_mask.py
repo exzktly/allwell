@@ -21,7 +21,7 @@ import logging
 import numpy as np
 
 from pipeline.zstack import held_planes, plane_number
-from review.domain.z_view import ZRead, ZView, is_look_only
+from review.domain.z_view import ZRead, ZView, is_look_only, measured_read
 
 __all__ = ["cell_plane_span", "footprints", "is_volume", "look_only", "plane_slice", "shown_plane", "stack_of"]
 
@@ -61,7 +61,7 @@ def plane_slice(ref, plane: int, kept: tuple[int, ...] | None = None) -> np.ndar
     it out), which a caller turns into the ``not measured`` view."""
     from review.data.image_repository import ImageRepository
 
-    return ImageRepository.array(ref, greyscale=True, z=ZRead("plane", int(plane), acquisition=True, kept=kept))
+    return ImageRepository.array(ref, greyscale=True, z=measured_read(ZRead("plane", int(plane)), kept))
 
 
 def stack_of(ref, kept: tuple[int, ...] | None = None) -> tuple[np.ndarray, tuple[int, ...]] | None:

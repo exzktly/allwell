@@ -17,6 +17,21 @@ from pipeline.zstack import write_stack
 H, W = 24, 30
 
 
+
+# The mask-edit modules belong to the Tracking feature (``review.persistence.mask_edits`` is the Tracking editor's file, and
+# the effective mask is applied by it): a build without the feature has no edits to address by plane, so these tests skip.
+def _domain():
+    return pytest.importorskip("review.domain.mask_edits")
+
+
+def _persistence():
+    return pytest.importorskip("review.persistence.mask_edits")
+
+
+def _effective():
+    return pytest.importorskip("review.data.effective_mask")
+
+
 def _disc(row, col, radius=4):
     yy, xx = np.indices((H, W))
     return (yy - row) ** 2 + (xx - col) ** 2 <= radius**2
@@ -126,7 +141,8 @@ def _square(x0, y0, x1, y1):
 
 
 def test_a_pixel_op_lands_on_its_plane_only():
-    from review.domain.mask_edits import apply_mask_edits
+    domain = _domain()
+    apply_mask_edits = domain.apply_mask_edits
 
     stack = _labels()
     out, report = apply_mask_edits(
@@ -141,7 +157,8 @@ def test_a_pixel_op_lands_on_its_plane_only():
 
 
 def test_delete_without_a_plane_clears_every_plane():
-    from review.domain.mask_edits import apply_mask_edits
+    domain = _domain()
+    apply_mask_edits = domain.apply_mask_edits
 
     out, report = apply_mask_edits(_labels(), [_op("delete", label=1)], None)
     assert not (out == 1).any() and (out == 2).sum() == (_labels() == 2).sum()
@@ -149,7 +166,10 @@ def test_delete_without_a_plane_clears_every_plane():
 
 
 def test_a_pixel_op_without_a_plane_on_a_volume_is_refused():
-    from review.domain.mask_edits import REASON_NO_PLANE, REASON_PLANE_NOT_HELD, apply_mask_edits
+    domain = _domain()
+    REASON_NO_PLANE = domain.REASON_NO_PLANE
+    REASON_PLANE_NOT_HELD = domain.REASON_PLANE_NOT_HELD
+    apply_mask_edits = domain.apply_mask_edits
 
     stack = _labels()
     for kind, keys in (("add", {"label": 7, "polygon": _square(0, 0, 4, 4)}),
@@ -163,7 +183,9 @@ def test_a_pixel_op_without_a_plane_on_a_volume_is_refused():
 
 
 def test_split_check_refuses_an_erase_that_cuts_a_cell_in_z():
-    from review.domain.mask_edits import apply_mask_edits, split_check
+    domain = _domain()
+    apply_mask_edits = domain.apply_mask_edits
+    split_check = domain.split_check
     from review.domain.z_view import split_refusal
 
     stack = np.zeros((3, 6, 6), np.int32)
@@ -182,7 +204,9 @@ def test_split_check_refuses_an_erase_that_cuts_a_cell_in_z():
 def test_split_check_is_26_connected_not_6():
     """Two planes whose cell shows only a diagonal neighbour in the next plane are one cell: with 6-connectivity the accepted
     erase below would read as a split."""
-    from review.domain.mask_edits import apply_mask_edits, split_check
+    domain = _domain()
+    apply_mask_edits = domain.apply_mask_edits
+    split_check = domain.split_check
 
     stack = np.zeros((3, 6, 6), np.int32)
     stack[0, 1, 1] = 5          # touches plane 1's pixel only at a corner (a diagonal neighbour)
@@ -198,7 +222,9 @@ def test_split_check_is_26_connected_not_6():
 # ── the file ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _written_version(tmp_path, *ops):
-    from review.persistence.mask_edits import append_ops, mask_edits_path
+    persistence = _persistence()
+    append_ops = persistence.append_ops
+    mask_edits_path = persistence.mask_edits_path
 
     append_ops(tmp_path, "A01", list(ops))
     return json.loads(mask_edits_path(tmp_path, "A01").read_text(encoding="utf-8"))["format_version"]
@@ -208,16 +234,20 @@ def test_format_2_is_written_only_when_an_op_has_a_plane(tmp_path):
     flat = _op("delete", label=3, id="b" * 32)
     assert _written_version(tmp_path, flat) == 1, "a 2-D dataset's file stays readable by an older build"
     assert _written_version(tmp_path, _op("add", label=7, polygon=_square(0, 0, 4, 4), plane_index=3, id="c" * 32)) == 2
-    from review.persistence.mask_edits import remove_ops
+    persistence = _persistence()
+    remove_ops = persistence.remove_ops
 
     remove_ops(tmp_path, "A01", ["c" * 32])
-    from review.persistence.mask_edits import mask_edits_path
+    persistence = _persistence()
+    mask_edits_path = persistence.mask_edits_path
 
     assert json.loads(mask_edits_path(tmp_path, "A01").read_text(encoding="utf-8"))["format_version"] == 1
 
 
 def test_a_version_1_file_reads_as_before(tmp_path):
-    from review.persistence.mask_edits import mask_edits_path, read_mask_edits
+    persistence = _persistence()
+    mask_edits_path = persistence.mask_edits_path
+    read_mask_edits = persistence.read_mask_edits
 
     path = mask_edits_path(tmp_path, "A01")
     path.parent.mkdir(parents=True)
@@ -228,7 +258,7 @@ def test_a_version_1_file_reads_as_before(tmp_path):
 
 def test_an_older_build_refuses_a_version_2_file_it_would_misapply(tmp_path, monkeypatch):
     """What the older build does is its own ``EditsFormatTooNew``: read here with the version it knew (1)."""
-    from review.persistence import mask_edits as persistence
+    persistence = _persistence()
 
     _written_version(tmp_path, _op("add", label=7, polygon=_square(0, 0, 4, 4), plane_index=3, id="e" * 32))
     monkeypatch.setattr(persistence, "MASK_EDITS_FORMAT_VERSION", 1)
@@ -237,7 +267,8 @@ def test_an_older_build_refuses_a_version_2_file_it_would_misapply(tmp_path, mon
 
 
 def test_a_plane_index_is_an_integer_and_a_merge_has_none(tmp_path):
-    from review.persistence.mask_edits import append_ops
+    persistence = _persistence()
+    append_ops = persistence.append_ops
 
     for bad in (-1, 2.5, "3", True):
         with pytest.raises(ValueError, match="plane_index"):
@@ -247,8 +278,9 @@ def test_a_plane_index_is_an_integer_and_a_merge_has_none(tmp_path):
 
 
 def test_the_effective_frame_of_a_plane_applies_the_edits_made_on_it(tmp_path):
-    from review.data.effective_mask import effective_frame
-    from review.persistence.mask_edits import append_ops
+    effective_frame = _effective().effective_frame
+    persistence = _persistence()
+    append_ops = persistence.append_ops
 
     append_ops(tmp_path, "A01", [_op("add", label=7, polygon=_square(0, 0, 4, 4), plane_index=3, id="1" * 32),
                                  _op("add", label=8, polygon=_square(10, 10, 14, 14), plane_index=1, id="2" * 32)])

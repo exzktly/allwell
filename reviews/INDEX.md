@@ -100,6 +100,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a5822953bb9a5a6b5` | Review N2 (tile cache on stacks) |
 | `agent-a593c11a44b75ca44` | Implement R14 |
 | `agent-a59e85503d4b43fc7` | Fix V4 round 2 |
+| `agent-a5a5cd8fa03dfef44` | Fix V7 round 2 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
 | `agent-a61b71402602bebec` | Review S2 (schema z field) |
 | `agent-a63db9f2bd4dd0629` | Review H1 (decode rule) |
@@ -175,6 +176,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |
 | `agent-aac5a3f124be546fd` | Review G3 (registered views per plane) |
+| `agent-aae19fbc4e3f006a6` | Fix D2 round 2 (manual), retry |
 | `agent-aaec7108083a56980` | Review T3 (Z view guard) |
 | `agent-aaf08ad16082daec3` | Review S5 (capacity for stacks) |
 | `agent-aafc119162d31f71f` | Review D1 stage-1 (ARCHITECTURE) |

@@ -1445,6 +1445,74 @@ def test_kept_planes_guard_clears(shape):
     assert not found, f"the guard fired on a legitimate {shape}: {found}"
 
 
+# ── the viewers' Z steps: one owner each ─────────────────────────────────────
+
+Z_VIEWER_VIOLATIONS = {
+    "an acquisition plane mapped to a page inline": (
+        "def f(numbers, measured_index):\n"
+        "    return numbers.index(measured_index + 1)\n"
+    ),
+    "the held test of the inline mapping": (
+        "def f(numbers, measured_index):\n"
+        "    return measured_index + 1 in numbers\n"
+    ),
+    "the inline mapping through an attribute": (
+        "def f(zf):\n"
+        "    return zf.numbers.index(3)\n"
+    ),
+    "a bar's planes set by hand": (
+        "def f(bar, depth):\n"
+        "    bar.set_planes(depth, measured_index=None)\n"
+    ),
+    "a bar constructed by hand": (
+        "def f(ctx, parent):\n"
+        "    return ctx.widgets.register('k', ZBar(ctx, parent))\n"
+    ),
+    "a bar constructed through its module": (
+        "def f(ctx, parent):\n"
+        "    return z_bar_view.ZBar(ctx, parent)\n"
+    ),
+    "a bar marked unavailable by hand": (
+        "def f(bar):\n"
+        "    bar.set_unavailable('no input')\n"
+    ),
+    "a read built acquisition by hand": (
+        "def f(i):\n"
+        "    return ZRead('plane', i, acquisition=True)\n"
+    ),
+    "a read marked acquisition by hand": (
+        "def f(read, kept):\n"
+        "    return replace(read, acquisition=True, kept=kept)\n"
+    ),
+}
+Z_VIEWER_CLEAN = {
+    "a name that is not the numbering": (
+        "def f(pages, i):\n"
+        "    return pages.index(i + 1)\n"
+    ),
+    "a membership test that is not the held test": (
+        "def f(numbers, x):\n"
+        "    return x in numbers\n"
+    ),
+    "the bar's own sync": (
+        "def f(bar, z):\n"
+        "    bar.sync(stacks=True, depth=z.depth)\n"
+    ),
+    "a read replaced without marking it": (
+        "def f(read):\n"
+        "    return replace(read, acquisition=False)\n"
+    ),
+    "a plain read built directly": (
+        "def f(i):\n"
+        "    return ZRead('plane', i)\n"
+    ),
+    "a read marked by the one helper": (
+        "def f(read, kept):\n"
+        "    return measured_read(read, kept)\n"
+    ),
+}
+
+
 # ── a second walk of a dataset's first image to count its planes ─────────────
 
 FIRST_IMAGE_VIOLATIONS = {
@@ -1490,6 +1558,31 @@ FIRST_IMAGE_CLEAN = {
         "    return sorted(zf.namelist())\n"
     ),
 }
+
+
+@pytest.mark.parametrize("shape", sorted(Z_VIEWER_VIOLATIONS))
+def test_z_viewer_guard_catches(shape):
+    from tests.test_zstack_shared_helpers import z_viewer_offenders_in
+    assert z_viewer_offenders_in(Z_VIEWER_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
+
+
+@pytest.mark.parametrize("shape", sorted(Z_VIEWER_CLEAN))
+def test_z_viewer_guard_clears(shape):
+    from tests.test_zstack_shared_helpers import z_viewer_offenders_in
+    found = z_viewer_offenders_in(Z_VIEWER_CLEAN[shape], "probe.py")
+    assert not found, f"the guard fired on a legitimate {shape}: {found}"
+
+
+@pytest.mark.parametrize("owner, source", [
+    ("review/data/dataset_dims.py", "def f(numbers, i):\n    return numbers.index(i + 1)\n"),
+    ("review/core/z_bar_view.py", "def f(bar, ctx):\n    bar.set_planes(1)\n    return ZBar(ctx)\n"),
+    ("review/data/frame_load.py", "def f(read, kept):\n    return replace(read, acquisition=True, kept=kept)\n"),
+    ("review/core/z_bar_view.py", "def f(self):\n    self.set_unavailable('x')\n"),
+    ("review/data/frame_load.py", "def f(i):\n    return ZRead('plane', i, acquisition=True)\n"),
+])
+def test_z_viewer_guard_lets_each_owner_do_its_own_step(owner, source):
+    from tests.test_zstack_shared_helpers import z_viewer_offenders_in
+    assert not z_viewer_offenders_in(source, owner)
 
 
 @pytest.mark.parametrize("shape", sorted(FIRST_IMAGE_VIOLATIONS))

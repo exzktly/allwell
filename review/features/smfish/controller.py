@@ -96,31 +96,25 @@ class ZField:
     measured_index: int | None
     #: The field's quality record (``None`` when the run recorded none), for the chip.
     record: dict | None
+    #: The acquisition's number of each of the input's pages and the acquired stack's plane count, for a cut file
+    #: (``frame_load.FrameZ``); the bar numbers its readout by them.
+    numbers: tuple[int, ...] | None = None
+    total: int | None = None
 
 
 def z_field(ctx, well: str, channel: str, tp: str, fov: str) -> ZField:
     """Resolve the Z handling of one field of the smFISH channel *channel*.
 
     A dataset of 2-D images (no handling recorded, one plane) is ``stacks=False``: no bar and no chip, so the page reads and
-    draws as it always did. Raises ``ValueError`` / ``NotImplementedError`` for a ``z`` block the frame reader refuses."""
+    draws as it always did. The frame is :func:`review.data.frame_load.resolve_frame`, as for every viewer; an smFISH channel
+    is never the phase channel. Raises ``ValueError`` / ``NotImplementedError`` for a ``z`` block the frame reader refuses."""
     from review.data import frame_load
-    from review.domain.z_view import resolve
 
     z_block = (ctx.state.dataset.pipeline_info or {}).get("z") or {"handling": None}
-    handling = z_block.get("handling")
     depth = input_depth(ctx, well, channel, tp, fov)
-    record = frame_load.field_record(ctx, well, fov, tp) if handling else None
-    measured_index = None
-    if handling:
-        read = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=False, well=well)
-        if read is not None and read.kind == "plane":
-            measured_index = read.plane_index           # the acquisition's index; the bar steps the file's pages
-            from review.data.dataset_dims import source_numbering
-
-            numbers = source_numbering(ctx, depth)[0] if depth > 1 else None
-            if numbers is not None and measured_index + 1 in numbers:
-                measured_index = numbers.index(measured_index + 1)
-    return ZField(bool(handling) or depth > 1, depth, measured_index, record)
+    frame = frame_load.resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=channel, depth=depth, phase=False)
+    return ZField(bool(z_block.get("handling")) or depth > 1, depth, frame.measured_index, frame.record, frame.numbers,
+                  frame.total)
 
 
 # Re-exports — the canonical implementations now live in image_identity.

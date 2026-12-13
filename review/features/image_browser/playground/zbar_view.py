@@ -27,9 +27,9 @@ import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QWidget
 
-from review.core.z_bar_view import ONE_PLANE, ZBar, add_phone_show, sync_phone_show, update_chip
+from review.core.z_bar_view import NEEDS_IN_FOLDER, ZBar, add_phone_show, build_bar, sync_phone_show, update_chip
 from review.domain.z_view import (
-    ZRead, ZView, is_look_only, loose_chip_text, loose_tuning_text, resolve, tuning_text,
+    ZRead, ZView, is_look_only, loose_chip_text, loose_tuning_text, tuning_text,
 )
 from review.features.image_browser.review_image.renderer import look_only_dash_mask
 from review.features.image_browser.review_image.worker import request_decode
@@ -98,7 +98,6 @@ def dataset_z(ctx, cache: dict, well: str, chan_upper: str, tp, fov) -> Playgrou
     A dataset of 2-D images gives ``stacks=False``, so it reads and draws as it always did. Raises ``ValueError`` /
     ``NotImplementedError`` for a ``z`` block the decode door refuses (``review.domain.z_view.resolve``)."""
     from review.data import frame_load
-    from review.data.dataset_dims import measured_page, source_numbering
     from review.data.image_repository import ImageRepository
     from review.data.nanowell_images import is_nanowell_frame
 
@@ -110,19 +109,13 @@ def dataset_z(ctx, cache: dict, well: str, chan_upper: str, tp, fov) -> Playgrou
     fluor = frame_load.load_well_channel(ctx, cache, well, chan_lower, use_tophat=False)
     ref, _kind = frame_load.match_image_ref(fluor, fov, tp) if fluor else (None, "")
     depth = ImageRepository.page_count(ref) if ref is not None else 0
-    info = getattr(ctx.state.dataset, "pipeline_info", None) or {}
-    z_block = info.get("z") or {"handling": None}
-    handling = z_block.get("handling")
+    handling = ((getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z") or {}).get("handling")
     read = frame_load.read_for_field(ctx, view, well, chan_lower, tp, fov)
     read = None if read is False else read           # a best-focus field with no record: the frame's own note says so
-    phase = chan_lower == frame_load.phase_channel(info)
-    record = frame_load.field_record(ctx, well, fov, tp) if handling else None
-    measured = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=phase, well=well)
-    measured_index = measured.plane_index if handling and measured is not None and measured.kind == "plane" else None
-    numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
-    measured_index = measured_page(measured_index, depth, numbers)       # the run recorded the acquisition's index; the bar steps pages
+    frame = frame_load.resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=chan_lower, depth=depth)
     return PlaygroundZ(stacks=depth > 1 or (ref is not None and bool(handling)), depth=depth, view=view, read=read,
-                       measured_index=measured_index, record=record, phase=phase, well=well, numbers=numbers, total=total, ref=ref)
+                       measured_index=frame.measured_index, record=frame.record, phase=frame.phase, well=well,
+                       numbers=frame.numbers, total=frame.total, ref=ref)
 
 
 def tuning_line(ctx) -> str:
@@ -167,11 +160,7 @@ class DockScopes:
 def create_bar(ctx, column: QWidget) -> ZBar:
     """The bar, built before the dock so the dock's phone-only *Show* row can drive it: hidden until a frame shows the file holds
     stacks, with ``,`` and ``.`` stepping it while the keyboard focus is in *column* (the canvas and the bar)."""
-    bar = ctx.widgets.register(BAR_KEY, ZBar(ctx, column))
-    bar.setContentsMargins(0, theme.Spacing.xs, 0, 0)
-    bar.hide()
-    bar.install_keys(column)
-    return bar
+    return build_bar(ctx, BAR_KEY, column, margins=(0, theme.Spacing.xs, 0, 0))
 
 
 def add_dock_show(ctx, bar: ZBar, row_factory) -> None:
@@ -251,13 +240,11 @@ def sync_z(ctx) -> None:
         return
     z = ctx.state.playground.z_frame
     stacks = z is not None and z.stacks
-    bar.setVisible(stacks)
     if stacks:
-        if z.depth == 1:
-            bar.set_planes(1)                  # hears a dataset swap's reset of the shared view, which set_unavailable does not
-            bar.set_unavailable(ONE_PLANE)
-        else:
-            bar.set_planes(z.depth, measured_index=z.measured_index, numbers=z.numbers, total=z.total)
+        bar.sync(stacks=True, depth=z.depth, measured_index=z.measured_index, numbers=z.numbers, total=z.total,
+                 no_input_reason=NEEDS_IN_FOLDER)
+    else:
+        bar.setVisible(False)
     _sync_chip(ctx, z if stacks else None)
     phone = ctx.widgets.get_or_none(PHONE_SHOW_KEY)
     _sync_measured_entry(bar, phone, loose=bool(stacks and z.loose))

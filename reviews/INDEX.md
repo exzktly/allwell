@@ -65,6 +65,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a39ef292c723238de` | Fix R14 round 2 + R22 |
 | `agent-a3aeeec9f9fff85c8` | Implement R4 (Z view label) |
 | `agent-a3c804af95abb5801` | Implement G4 (stack registration test) |
+| `agent-a3e0d8317665ea504` | Implement P19 (deterministic thresholds) |
 | `agent-a3e413e6e613d0d24` | Implement H13 + R19 + R21 |
 | `agent-a3eaba380a05a9436` | Implement N9 (Nanowells Z bar) |
 | `agent-a3ee7af4d8811b4a7` | Review I11c (Subset Z page) |
@@ -114,6 +115,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a700f6d12bcb177aa` | Implement E1 (public data fetch) |
 | `agent-a75379ab35cf60e27` | Implement N2 (tile cache on stacks) |
 | `agent-a75a203307d7d8b3e` | Implement P18 (memory guard cache) |
+| `agent-a75aba0144486901f` | Review V12 (remote volume runs) |
 | `agent-a7d9808b4212ca041` | Review V1c (3-D classical watershed) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
 | `agent-a8196492836361c94` | Implement P3 (run Z record) |
@@ -144,6 +146,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a9a0e2ec6a3e55d8d` | Implement H2 (page-0 record) |
 | `agent-a9ab40bb2c28eece1` | Implement R15 (Home Z notices) |
 | `agent-a9b9e9e09e8cd0c0c` | Implement V3 (3-D measurement) |
+| `agent-a9cc8fc1d0dfdbdd9` | Fix H14 round 2 |
 | `agent-a9cdc040db9821c7b` | Review H11 round 2 |
 | `agent-a9d0ef9f789391d32` | Implement H9f |
 | `agent-a9f0dd114de0d2c3c` | Implement I3 (CZI keeps planes) |
@@ -208,6 +211,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
 | `agent-ad3c472d5a3df1564` | Review H11 (deepest probe) |
 | `agent-ad4c880b7ab958414` | Implement H9d |
+| `agent-ad5f0ec15faaa6368` | Fix V3 round 2 |
 | `agent-ad6204696ad1dea7e` | Review H12 round 2 |
 | `agent-ad68ff23e9bca5773` | Review E0 (LZW TIFF decode) |
 | `agent-ad6ebcf40054bbbef` | Implement R11 |

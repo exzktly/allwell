@@ -775,6 +775,9 @@ def test_a_tree_with_the_feature_deleted_runs_the_app_the_form_the_tools_and_eve
         pytest.skip("this build has no Tracking feature to delete")
     tree = tmp_path / "tree"
     shutil.copytree(REPO_ROOT, tree, ignore=_COPY_SKIPS)
+    # .claude is skipped for its agent worktrees, but its session hook is part of the repository and a surviving test
+    # (tests/test_zstack_codecs.py) reads it.
+    shutil.copytree(REPO_ROOT / ".claude" / "hooks", tree / ".claude" / "hooks")
     assert tree != REPO_ROOT and not (tree / ".git").exists()
 
     profile = _profile_file(tree / "profiles" / "without-tracking.toml")

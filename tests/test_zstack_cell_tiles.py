@@ -22,7 +22,14 @@ from review.data.cell_crop import load_cell
 from review.domain.z_view import NO_FOCUS_RECORD, ZView, tiles_note
 from review.features.image_browser.cell_browser import worker
 from review.features.image_browser.cell_browser.collect import CellDescriptor
-from tests.test_tracking_edited_cells_are_stated_on_image_pages import world  # noqa: E402,F401
+try:
+    from tests.test_tracking_edited_cells_are_stated_on_image_pages import world  # noqa: E402,F401
+except ImportError:
+    # The Cell Browser page fixture lives with the Tracking feature's tests, which a build without that feature deletes
+    # (tests/test_track_feature_removable.py runs this file in such a build); the tests that need the page then skip.
+    @pytest.fixture
+    def world():
+        pytest.skip("the Tracking feature is not in this build: the Cell Browser page fixture is one of its tests")
 
 H, W = 40, 50
 DISC = (slice(15, 22), slice(20, 28))

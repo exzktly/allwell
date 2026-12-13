@@ -1005,7 +1005,12 @@ a button whose text reads "Timepoints: 1/3 selected", painted as its value by
 an event filter while its `text()` stays whole for the page to rewrite. A
 self-describing control (a checkbox, a segmented control added without a label)
 spans the row. A standalone label in the scope zone (a hint such as "Plots draw
-one member per selected well.") is a caption at the top of Data. A combo's own
+one member per selected well.") is a caption at the top of Data. A caption wraps and follows its wrapped
+height (`_HintFit`, which measures the text from the font's metrics at the caption's width, never below the page's own
+minimum, and is released when the band is given back), because its page sets the text after the form is built. An item
+taken out of a layout is destroyed (`control_band._take_widget`): a dropped `QWidgetItem` stays registered with its
+widget, Qt invalidates the size cache of only the first item registered for a widget, and the caption's next item would
+keep the height-for-width of its first measure, drawing the rows below over its later lines. A combo's own
 chip stylesheet gives way to the application's for the length of the form, so
 every combo reads alike, and a combo may shrink to six characters and elide
 rather than widen the sheet. Actions is a grid of equal-width cells,
@@ -28508,8 +28513,9 @@ you're in before you type the command.
   is drawn bare, `[Show ▾]`, its current entry its own caption: its `ControlSpec` carries
   `label_hidden` with that reason, so the unlabelled-control check does not ask for a caption, and
   its accessible name stays *Show*. `KNOWN` holds the findings the `stacks` dataset first measured,
-  each naming its tracker row (smFISH's status line R19, Segmentation sideways R20, the Cell
-  Browser's Z note R21).
+  each naming its tracker row. What remains is smFISH on a sideways phone (R19: the page's content asks for
+  453 px of the 432 the screen has, in the page's own stack, with the status line wrapping); the Cell Browser's Z note
+  (R21) and Segmentation sideways (R20) are fixed and hold no entry.
   `tests/test_zstack_page_dataset.py` reads the dataset's files back with tifffile; it imports no Qt.
   `tests/_layout_checks.py` then measures each: text clipped
   by its widget (a word-wrapped label whose widest word is wider than the label too, since a label breaks at spaces, after a

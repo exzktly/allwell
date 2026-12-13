@@ -1308,7 +1308,7 @@ own, drafted before Q14 was answered, and were withdrawn with that design.)
 | G1 | Registration runs on the geometry image of N1; a non-2-D array passed to `register_tiles`, `build_montage`, `correlate_overlap` or `_AperiodicTiles` raises instead of returning nothing | `pipeline/tile_register.py`, `pipeline/nanowell_run.py`, `pipeline/nanowell_located.py` | N1 Round 2 merged 2474b9fea; row files plus the guard family on the merged tree: 139 passed, and the two that timed out under container load (load average about 10) passed run alone (45.8 s and 40.8 s). | done |
 | G2 | Seam and fused images per stack (*Whole volume*) at the registered positions; per plane is deferred with N3 | `pipeline/nanowell_seams.py`, `pipeline/tile_register.py` | G1, N5 | open |
 | G3 | Review's registered views (the full-resolution montage, the owner crops, the overlay) read a chosen plane at the registered positions **Duplication audit (§10.18):** frame resolution and chip through H9d/H9e. | `review/features/nanowell/full_montage_compute.py`, `image_compute.py`, `overlay_compute.py` | G1, R1 | open |
-| G4 | A rendered stack registers to the same positions as its geometry plane run alone, and a stack passed raw is refused loudly | `tests/test_tile_register.py`, `tests/_lanes.py` | G1 | open |
+| G4 | A rendered stack registers to the same positions as its geometry plane run alone, and a stack passed raw is refused loudly | `tests/test_tile_register.py`, `tests/_lanes.py` | G1 Merged after review (accepted): positions from each tile's geometry read equal its focus plane's to 1e-6 µm (0.23 µm from the rendered truth); page 0 and a projection are shown to differ inside the test. `tests/_nanowell_stack.stack_tiles` gained `drift_px_per_plane` (default unchanged, byte-identical). Merged tree: 78 passed (tile registration, the helper-cost guard, placement). | done |
 
 ### L — Each plane separately (deferred)
 
@@ -9917,8 +9917,11 @@ geometry path.
 max projection keeps the overlap correlation working, so the positions may agree to a pixel; the first test asserts
 equality with the per-tile focus planes to 1e-6, which a projection does not meet.
 
-**Break it.** Make `geometry_frame` use `ZSpec("max", ...)`: the first test fails with the largest position
-difference in its message.
+**Break it.** Make the phase read project under `max` (`pipeline/io.py`, drop `phase or` from the best-focus branch of
+`load_2d_reduced`) and `geometry_spec` return `ZSpec("max", ...)`: the first test fails with the largest position
+difference in its message (0.254 µm measured). Making `geometry_spec` alone return `max` changes nothing the app does,
+because a phase read takes its best-focus plane under every projection (N1, §8a Q15); returning `None` (page 0) fails
+the same test on the recorded fallback.
 
 **Run.** `ALLWELL_TEST_WORKERS=1 scripts/test.sh tests/test_tile_register.py`.
 

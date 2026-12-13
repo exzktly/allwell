@@ -1,0 +1,132 @@
+"""Tracking on the public Fluo-N3DH-CHO sequence at the default Z handling, scored against the challenge's tracks (public-data lane, tracker row E6).
+
+``Fluo-N3DH-CHO/01`` becomes the one field ``f0`` of well ``A01`` (its first timepoints), is run through the real
+``process_microscopy.py`` with ``--z_handling max --track greedy`` (the Trackastra ``general_2d`` model, the default),
+and the links the run wrote (``tracks/A01_links.csv.gz``) are scored against ``01_GT/TRA`` by ``tests/_ctc_score.py``,
+which knows nothing of the app. **The score is a measurement, not a pass mark**: the test prints detection recall, link
+recall and link precision, and asserts only that the scorer ran over every timepoint it was given and found something
+to count. Where a number goes is the tracker's (E6 row and section 4a).
+
+Tracking needs Trackastra, Torch and the model's weights, which the segmenting interpreter need not have (the step runs
+in its own interpreter, ``--track_python``, exactly as a remote host's bootstrapped tracking environment is passed to
+a run). This test finds that interpreter in ``$ALLWELL_TRACK_PYTHON``, or else uses its own when that one can import both
+packages, and skips with the reason when neither can; the weights are the ``pipeline.tracking`` weights folder
+(``$ALLWELL_TRACK_WEIGHTS`` or ``~/.allwell-models/trackastra``), populated by ``python -m pipeline.tracking
+--fetch_weights`` under the tracking interpreter.
+"""
+from __future__ import annotations
+
+import gzip
+import importlib.util
+import io
+import json
+import os
+import re
+import sys
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import tifffile
+
+from pipeline import tracking as trk
+from tests import _ctc_score as ctc
+from tests._public_data import require
+from tests.test_zstack_public_cho import _Plate
+
+SHORT_TIMEPOINTS = 5
+FULL_TIMEPOINTS = 20
+HANDLING = "max"
+MODE = "greedy"
+MODEL = "general_2d"
+TRUTH_PREFIX = "Fluo-N3DH-CHO/01_GT/TRA/"
+
+
+def _tracking_python() -> str:
+    """The interpreter the tracking step runs in, or a skip saying what is missing."""
+    named = os.environ.get("ALLWELL_TRACK_PYTHON", "").strip()
+    if named:
+        if not Path(named).is_file():
+            pytest.skip(f"ALLWELL_TRACK_PYTHON={named} is not a file")
+        return named
+    if importlib.util.find_spec("torch") and importlib.util.find_spec("trackastra"):
+        return sys.executable
+    pytest.skip("no tracking interpreter: set ALLWELL_TRACK_PYTHON to one with Torch and Trackastra, "
+                "or run this test under one")
+    raise AssertionError("unreachable")
+
+
+def _require_weights() -> None:
+    try:
+        trk.weights_path(MODEL)
+    except trk.TrackingUnavailable as err:
+        pytest.skip(str(err))
+
+
+def _truth(n: int) -> tuple[dict[int, tuple[int, int, int]], dict[int, np.ndarray]]:
+    """The challenge's tracks table clipped to ``n`` timepoints, and each timepoint's 3-D marker stack."""
+    with zipfile.ZipFile(require("cho")) as archive:
+        table = ctc.parse_man_track(archive.read(TRUTH_PREFIX + "man_track.txt").decode())
+        markers = {t: tifffile.imread(io.BytesIO(archive.read(f"{TRUTH_PREFIX}man_track{t:03d}.tif"))) for t in range(n)}
+    return ctc.clip_tracks(table, n - 1), markers
+
+
+def _run_labels(out: Path, n: int) -> dict[int, np.ndarray]:
+    with zipfile.ZipFile(out / "A01_out.zip") as archive:
+        return {t: tifffile.imread(io.BytesIO(archive.read(f"ctc_nuc_A01_f0_t{t:03d}_labels.tif"))) for t in range(n)}
+
+
+def _run_links(out: Path) -> tuple[set[tuple[tuple[int, int], tuple[int, int]]], int]:
+    """The run's links as ``((t_prev, label_prev), (t, label))`` read from its CSV with pandas, and the cells' count."""
+    with gzip.open(out / "tracks" / "A01_links.csv.gz", "rt") as handle:
+        frame = pd.read_csv(handle)
+    index = lambda text: int(re.fullmatch(r"t(\d+)", str(text)).group(1))   # noqa: E731
+    linked = frame.dropna(subset=["prev_timepoint", "prev_nucleus_id"])
+    links = {((index(p), int(pl)), (index(t), int(label)))
+             for p, pl, t, label in zip(linked["prev_timepoint"], linked["prev_nucleus_id"], linked["timepoint"], linked["nucleus_id"])}
+    return links, len(frame)
+
+
+def _measure(n: int) -> dict:
+    python = _tracking_python()
+    _require_weights()
+    plate = _Plate(tuple(range(n)), ("f0",))
+    out = plate.run(plate.form("multipage"), "--z_handling", HANDLING, "--track", MODE, "--track_model", MODEL,
+                    "--track_python", python)
+    record = json.loads((out / "tracks" / "A01_record.json").read_text())
+    entry = record["fields"]["f0"]
+    assert entry["status"] == "tracked", f"the run did not track: {entry['status']}: {entry['reason']}"
+    tracks, markers = _truth(n)
+    labels = _run_labels(out, n)
+    matches = {t: ctc.detection_matches(markers[t], labels[t]) for t in range(n)}
+    truth_cells = sum(len(ctc.marker_centroids(markers[t])) for t in range(n))
+    run_links, n_run_cells = _run_links(out)
+    scores = ctc.link_scores(tracks, run_links, matches)
+    matched = sum(len(m) for m in matches.values())
+    result = {
+        "timepoints": n, "handling": HANDLING, "mode": MODE, "model": MODEL,
+        "trackastra_version": record["provenance"]["trackastra_version"], "weights_hash": record["provenance"]["weights_hash"],
+        "truth_markers": truth_cells, "markers_matched": matched, "detection_recall": matched / truth_cells,
+        "run_cells": n_run_cells, **scores, "scored_timepoints": sorted(matches),
+    }
+    print(f"\nE6 CHO 01 tracking, first {n} timepoints: " + ", ".join(f"{k}={v}" for k, v in result.items() if k != "scored_timepoints"))
+    return result
+
+
+def _check_ran(result: dict, n: int) -> None:
+    assert result["scored_timepoints"] == list(range(n)), "the scorer did not run over every timepoint it was given"
+    assert result["truth_markers"] > 0 and result["markers_matched"] > 0
+    assert result["n_truth_links"] > 0 and result["n_run_links"] > 0 and result["n_run_links_between_matched"] > 0
+
+
+@pytest.mark.timeout(600)
+def test_short_tracking_run_is_scored():
+    _check_ran(_measure(SHORT_TIMEPOINTS), SHORT_TIMEPOINTS)
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(3600)
+def test_twenty_timepoints_are_scored():
+    _check_ran(_measure(FULL_TIMEPOINTS), FULL_TIMEPOINTS)

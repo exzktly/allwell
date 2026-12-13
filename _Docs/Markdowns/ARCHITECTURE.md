@@ -29374,6 +29374,18 @@ download link of each.
   read from the names when there are any and otherwise chosen by a measurement the test pins (`c1`, the dark-background
   fluorescence channel; `c0` reads as transmitted light), and the record's Z step is `None`; the record gives
   `z_import` `kept` or `max_projection` and 10 planes.
+- **`tests/test_zstack_public_tracking.py`** runs CHO sequence `01` (first 5 timepoints in the lane, first 20 as a `slow` case) as one field
+  of well `A01` with `--z_handling max --track greedy --track_model general_2d`, and scores the links the run wrote
+  (`tracks/A01_links.csv.gz`) against the challenge's `01_GT/TRA` with `tests/_ctc_score.py`. The scorer is numpy only
+  and imports nothing from `pipeline` or `review` (a test holds that), so the score and the code cannot agree by
+  construction; `tests/test_zstack_ctc_score.py` (fast lane) works each function by hand: `detection_matches` (a truth
+  marker, projected by the centroid over its voxels, matched to the run nucleus that covers it), `link_scores` (link
+  recall over all truth links, reproduced only when both cells are matched and the run links their run labels; link
+  precision over the run's links between matched cells) and `seg_score` (the challenge's SEG, used by the volume
+  test). The test **records** detection recall, link recall and link precision by printing them and asserts only that
+  every timepoint was scored and the counts are non-zero; the score is a measurement, not a pass mark. Tracking runs in its own
+  interpreter (`--track_python`), taken from `$ALLWELL_TRACK_PYTHON` (or the test's own when it can import Torch and
+  Trackastra) with the weights folder `$ALLWELL_TRACK_WEIGHTS`, and the test skips with the reason when either is absent.
 
 ## 11. How-to guides
 

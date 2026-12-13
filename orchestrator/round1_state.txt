@@ -269,3 +269,6 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [23:02] Slow-lane fixes ACCEPTED (Opus) -> opened PR #1416 (claude/slow-lane-fixes-1212 a7ec153ae -> main), subscribed, CI check 23:23. Opus free: 3.
 [23:13] V5 fix done e6e57c19c -> Opus re-review a417baa2890ae6420. NOTE: test_zstack_card::test_z_with_tracking_is_not_a_run_problem fails in track_feature_removable's Tracking-deleted tree on 71fe72126 (on PR #1415) — check slow-lane run 49175543582. Sonnet: V9, V10 r4 (2). Queued: K1, V11.
 [23:19] On zstack/pr-next 4c0e29b1b: merged slow-lane fixes (PR #1416 branch) into #1415 + zstack_card tracking skip. Removable test running locally. Push to PR after slow-lane shards 5/6 report (one round).
+[23:22] V9 fix done (zstack/v9 7e8643d69) -> Opus re-review. V5 r2 REJECT -> v5_fix2.md, Sonnet fix round. Sonnet: V10r4, V5r3.
+[23:22] V10 r4 done (zstack/v10 cfb090a1b) -> Opus re-review aa8ba4c883e1b1856. K1 fix r2 Sonnet a986506972467041b. Running: Sonnet V5r3 (a6f224cc896e7e4c3), K1r2; Opus V9 review (a9e7dbf61be5716dc), V10 review. V11 queued.
+[23:28] #1416 fast lane cancelled at cap (stalled 99%) -> cherry-picked crash fix as fc59ca4b4, pushed; check trig_01EmhB2xtCZNcUvfqExVECZi 23:47. V5 r3 done f87705e69 -> Opus review ab290c38b890875c7. V11 r2 Sonnet started. Running: Sonnet K1r2, V11r2; Opus V9, V10, V5 reviews (3).

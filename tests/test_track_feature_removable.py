@@ -394,6 +394,10 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_zstack_volume_outputs.py": "imports the tracking feature's ``label_frames`` inside its one test, through "
                                            "``pytest.importorskip``, which skips that test when the feature is absent",
+    "tests/test_zstack_mask_planes.py": "reaches the mask-edit modules (``review.domain.mask_edits``, ``review.persistence.mask_edits``, "
+                                        "``review.data.effective_mask``) only through ``pytest.importorskip`` in three helpers "
+                                        "the tests that address edits by plane call first, which skip those tests when the feature "
+                                        "is absent; the loader, signature and page tests do not name it",
     "tests/_design_rosters.py": "a table of file paths and counts, read as data; a path with no file is never opened",
     "tests/_track_build.py": "names the page's package only to ask whether it is on disk (``find_spec``), which is how "
                              "a roster drops its Tracking entries",

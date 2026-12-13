@@ -22,9 +22,10 @@ from widgets.menu_marks import is_current
 @pytest.fixture
 def app_sheet(qapp):
     from ui import theme
+    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     yield
-    qapp.setStyleSheet("")
+    qapp.setStyleSheet(before)
 
 
 def test_presets_is_a_menu_button_with_one_arrow(qtbot, app_sheet):

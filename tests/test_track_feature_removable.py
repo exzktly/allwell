@@ -394,6 +394,10 @@ def test_the_tests_the_feature_takes_with_it_are_the_tracking_glob_and_these_sta
 TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_zstack_volume_outputs.py": "imports the tracking feature's ``label_frames`` inside its one test, through "
                                            "``pytest.importorskip``, which skips that test when the feature is absent",
+    "tests/test_zstack_mask_planes.py": "reaches the mask-edit modules (``review.domain.mask_edits``, ``review.persistence.mask_edits``, "
+                                        "``review.data.effective_mask``) only through ``pytest.importorskip`` in three helpers "
+                                        "the tests that address edits by plane call first, which skip those tests when the feature "
+                                        "is absent; the loader, signature and page tests do not name it",
     "tests/_design_rosters.py": "a table of file paths and counts, read as data; a path with no file is never opened",
     "tests/_track_build.py": "names the page's package only to ask whether it is on disk (``find_spec``), which is how "
                              "a roster drops its Tracking entries",
@@ -435,6 +439,8 @@ TESTS_THAT_NAME_THE_FEATURE = {
     "tests/test_zstack_shared_helpers.py": "the two tests that import ``tracking.z_note_compute`` and "
                                            "``tracking._remeasure_reads`` skip themselves (``importorskip``) when "
                                            "``review.features.tracking`` is absent",
+    "tests/test_zstack_card.py": "the one test that ticks Track cells beside a Z handling skips itself (``importorskip``) "
+                                 "when ``analyze.tracking_section`` is absent",
     "tests/test_track_form_removable.py": "the tests that read the real section skip themselves when "
                                           "``analyze.tracking_section`` is absent",
 }
@@ -734,8 +740,12 @@ _NAMES_THE_FEATURE = re.compile(r"track_(?:store|join|edits|time)|tracking|track
 #: The skips a deleted build may show. The section's own tests skip for the missing section; a test that needs a package this
 #: container does not install (torch, geff) skips whatever the build, and so does a page with no spec-built band control.
 #: A surviving test may also cope by ``importorskip`` with the reason "the Tracking feature is not in this build" (the roster's
-#: entries below say which do); a skip with any other reason, such as one that names a module of the feature, is not allowed.
-_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page")
+#: entries below say which do). The F821 cases in ``tests/test_guards_bite.py`` skip with "no ruff binary" wherever ``ruff`` is
+#: not on ``PATH`` (the slow lane's job installs the test stack without it; lint is its own job), which has nothing to do with
+#: the build under test. ``tests/test_zstack_public_tracking.py`` skips with "no tracking interpreter" wherever no interpreter
+#: with Torch and Trackastra is found (``ALLWELL_TRACK_PYTHON``), which is the same missing package in another wording and
+#: holds in every build. Any other skip, such as one that names a module of the feature, is a surviving test coping by skipping.
+_EXPECTED_SKIP = re.compile(r"the Tracking feature is not in this build|no Tracking section|no Tracking feature, so there is no module|could not import '(?:torch|geff)'|no band control of this page|no ruff binary \(CI runs it as its own job\)|no tracking interpreter")
 
 
 def _surviving_tests_in(tree: Path, env: dict) -> dict:

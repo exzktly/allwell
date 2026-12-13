@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import ClassVar, Literal
 
+from pipeline.zstack import middle_plane
 from util.z_words import lower_first as _lower_first
 from util.z_words import plane_list, z_step_not_recorded
 
@@ -39,6 +40,8 @@ def is_volume_block(z_block) -> bool:
 NO_FOCUS_RECORD = "No best-focus plane is recorded for this field."
 #: The tail of the chip on a well kept from an earlier version, which measured it at page 0 of its stack.
 OLD_WELL_TAIL = "measured by an earlier version"
+#: The tail of the chip on a whole-volume run, for a plane and for a projection alike (§6.13, §6.14 rule 2).
+VOLUME_TAIL = "measured as a whole volume"
 
 
 @dataclass(frozen=True)
@@ -192,7 +195,7 @@ def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool
     if not planes:
         raise ValueError("No planes are left to read.")
     if handling == "best_focus":
-        return measured_read(ZRead("plane", planes[len(planes) // 2]), kept)
+        return measured_read(ZRead("plane", middle_plane(planes)), kept)
     return measured_read(ZRead(handling, planes=tuple(planes)), kept)
 
 
@@ -266,13 +269,35 @@ DEFAULT_STAGE = "corrected"
 STAGE_LOOK_ONLY_TIP = "Corrected images exist only as measured."
 #: Why a control that acts on the measured image is greyed while the view is a plane or a projection (§6.4 rule 3).
 EDIT_LOOK_ONLY = "Switch Show to As measured to edit."
+#: Why the cell tools are greyed under a projection of a whole-volume dataset, where *As measured* does not exist (§6.13).
+EDIT_PROJECTION = "Switch Show to Plane to edit."
 BINARY_LOOK_ONLY = "Switch Show to As measured to use the binary mask."
 THRESHOLD_LOOK_ONLY = "Switch Show to As measured to set the threshold."
 
 
-def is_look_only(view: ZView) -> bool:
+#: What the three look-only reasons say in a whole-volume dataset, where *As measured* does not exist: a plane is the thing to
+#: switch to (§6.13).
+_VOLUME_REASONS = {
+    EDIT_LOOK_ONLY: EDIT_PROJECTION,
+    BINARY_LOOK_ONLY: "Switch Show to Plane to use the binary mask.",
+    THRESHOLD_LOOK_ONLY: "Switch Show to Plane to set the threshold.",
+}
+
+
+def look_only_reason(reason: str, *, volume: bool = False) -> str:
+    """*reason*, one of the three look-only sentences, as it reads in this dataset: in a whole-volume dataset a projection is
+    left by switching to a plane, not to *As measured*, which that dataset has none of."""
+    return _VOLUME_REASONS.get(reason, reason) if volume else reason
+
+
+def is_look_only(view: ZView, *, volume: bool = False) -> bool:
     """Whether *view* is something other than the image the run measured: a plane, or a maximum or a mean, which the
-    outlines, the cell values and the editing tools do not belong to (§6.4 rule 3)."""
+    outlines, the cell values and the editing tools do not belong to (§6.4 rule 3).
+
+    In a whole-volume dataset (*volume*) a plane **is** the measured data (§6.14 rule 3: the object's slice, solid
+    outlines, editable) and only a projection is look-only; there is no *As measured* there."""
+    if volume:
+        return view.kind in ("max", "mean")
     return view.kind != "measured"
 
 
@@ -310,7 +335,22 @@ def measured_planes(z_block: dict | None, *, field_record: dict | None = None, w
             return frozenset({int(index)})
         planes = block.get("plane_indices")
         return frozenset(int(i) for i in planes) if planes else None
+    if handling == "volume":
+        planes = block.get("plane_indices")      # the planes the run's range and stride left, every one measured as one object
+        return frozenset(int(i) for i in planes) if planes else None
     return None
+
+
+def volume_default_plane(z_block: dict | None) -> int | None:
+    """The plane a whole-volume dataset opens on (§6.14 rule 1): the middle of the planes the run measured (the upper middle
+    when their number is even, as §8 Q46 chooses a blank's), as an acquisition index; ``None`` when the block lists no
+    planes, in which case the viewer opens on its first. Never restored from disk: a plane means nothing on another dataset."""
+
+    block = z_block or {}
+    planes = [int(i) for i in block.get("plane_indices") or ()]
+    if not planes and block.get("planes_total"):
+        planes = list(range(int(block["planes_total"])))
+    return middle_plane(planes)
 
 
 def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | None = None, well: str | None = None,
@@ -321,7 +361,9 @@ def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | 
     planes = measured_planes(z_block, field_record=field_record, well=well)
     if planes is None:
         return True
-    acquisition = numbers[int(index)] - 1 if numbers is not None and 0 <= int(index) < len(numbers) else int(index)
+    from pipeline.zstack import plane_index
+
+    acquisition = plane_index(numbers[int(index)]) if numbers is not None and 0 <= int(index) < len(numbers) else int(index)
     return acquisition in planes
 
 
@@ -417,7 +459,7 @@ def _measured_on(handling: str | None, block: dict, record: dict | None, page0: 
     if page0 or handling is None:
         return f"plane {_number(0, numbers)}"
     if handling == "volume":
-        _refuse_volume()
+        return "a whole volume"
     if handling in ("max", "mean"):
         return _handling_phrase(handling)
     if handling == "best_focus":
@@ -440,6 +482,8 @@ def _where_measured(handling: str | None, block: dict, record: dict | None, numb
     ``best_focus`` run, which measured one plane and can say which; ``""`` for any other run (a ``max`` or ``mean`` run's cells
     belong to the projection, and a dataset from before the ``z`` block has no handling to name), and for a best-focus field with
     no record, whose plane is not known."""
+    if handling == "volume" and block.get("plane_indices"):
+        return f" (run used {plane_list(int(i) + 1 for i in block['plane_indices'])})"
     if handling == "plane" and block.get("plane_index") is not None:
         return f" (measured on plane {int(block['plane_index']) + 1})"
     if handling == "best_focus":
@@ -472,8 +516,9 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     plane (``phase_plane_index``), which the chip names as ``Plane 4 of 11 \u00b7 phase channel's best-focus plane``; a
     plane or projection the user chose is the same on every channel.
 
-    Raises ``NotImplementedError`` for a whole-volume run, as :func:`resolve` does (its Show has three values), and
-    ``ValueError`` for a block :func:`resolve` refuses (a ``plane`` run with no ``plane_index``).
+    A plane or a projection of a whole-volume run is answered (``Plane 3 of 5 · measured as a whole volume``); only *As measured*
+    raises ``NotImplementedError`` for one, as :func:`resolve` does (a volume has no single measured image), and ``ValueError``
+    for a block :func:`resolve` refuses (a ``plane`` run with no ``plane_index``).
     """
     handling, total, page0 = _block_facts(z_block, well)
     total = _planes_total(source_total, numbers, total, int(depth) if depth and handling is None else None)
@@ -485,6 +530,8 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
         return ""
     if unmeasured:
         text = f"{_shown(view, total, numbers)} \u00b7 {NOT_MEASURED}{_where_measured(handling, block, field_record, numbers)}"
+    elif handling == "volume" and view.kind != "measured":
+        text = f"{_shown(view, total, numbers)} \u00b7 {VOLUME_TAIL}"        # a plane is the measured data; a projection is its look
     elif page0 and not is_look_only(view):
         text = f"Plane {_number(0, numbers)}{_of(total)} \u00b7 {OLD_WELL_TAIL}"       # kept from an earlier version, which read page 0
     elif stacked_legacy and not is_look_only(view):
@@ -622,8 +669,8 @@ def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbe
 
     *numbers* and *source_total* are the acquisition's number of each page of a file a converter cut and the acquired
     stack's plane count, as for :func:`chip_text`, so a plane reads the number the bar's readout reads. Raises
-    ``NotImplementedError`` for a whole-volume run, as :func:`chip_text` does, and ``ValueError`` for a ``plane`` run with no
-    ``plane_index``."""
+    ``NotImplementedError`` for *As measured* of a whole-volume run only, as :func:`chip_text` does, and ``ValueError`` for a
+    ``plane`` run with no ``plane_index``."""
     block = z_block if isinstance(z_block, dict) else {}
     handling, total, _page0 = _block_facts(block, None)
     total = _planes_total(source_total, numbers, total, None)      # a cut file of unknown acquired depth has no total (Q88)
@@ -838,3 +885,31 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
         if any(isinstance(g, dict) and g.get(GEOMETRY_IMAGE_KEY) == GEOMETRY_PHASE_BEST_FOCUS for g in grids):
             rows.append(("Nanowells located on", LOCATED_ON_WORDS))
     return rows
+
+
+# ── the words of editing a whole-volume dataset's cells (§6.13, §6.14 rule 3) ────────────────────────────────────────
+
+def edit_notice(plane: int, planes: int | None) -> str:
+    """What Segmentation says while its cell tools are armed on plane number *plane* (1-based, as a person reads it) of a
+    whole-volume dataset: ``Editing plane 6 of 11. A cell here is one object through its planes.`` *planes* is the acquired
+    stack's plane count, ``None`` when the record states none (the sentence then drops its ``of``)."""
+    return f"Editing plane {int(plane)}{_of(planes)}. A cell here is one object through its planes."
+
+
+def delete_notice(first: int, last: int) -> str:
+    """What deleting a cell of a whole-volume dataset says: ``Delete removes the cell from every plane (4 to 8).`` *first*
+    and *last* are the plane **numbers** of the first and last plane the cell's voxels occupy, read from the label stack."""
+    span = f"{int(first)}" if int(first) == int(last) else f"{int(first)} to {int(last)}"
+    return f"Delete removes the cell from every plane ({span})."
+
+
+def reshaped_notice(cell: int, plane: int) -> str:
+    """What a pixel edit to a whole-volume dataset's cell says once it has landed: ``Cell 41 reshaped on plane 6. Volume and Z
+    extent re-measured.`` (*plane* is a number). The re-measure it promises is the Tracking editor's, once volume and tracking
+    can meet; until then nothing says this sentence."""
+    return f"Cell {int(cell)} reshaped on plane {int(plane)}. Volume and Z extent re-measured."
+
+
+def split_refusal(cell: int) -> str:
+    """Why an erase that would cut a cell in two along Z is refused (``review.domain.mask_edits.split_check``)."""
+    return f"This would split cell {int(cell)} into two objects. Erase it on every plane, or delete it."

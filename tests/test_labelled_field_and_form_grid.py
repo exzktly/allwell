@@ -20,10 +20,11 @@ from widgets.labelled_field import LabelledField
 @pytest.fixture
 def sheet(qapp):
     theme.apply_theme(theme.DEFAULT_THEME)
+    before = qapp.styleSheet()
     qapp.setStyleSheet(theme.qss())
     yield theme
     theme.apply_theme("blue")
-    qapp.setStyleSheet("")
+    qapp.setStyleSheet(before)
 
 
 def _settle():

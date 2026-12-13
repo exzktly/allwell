@@ -54,7 +54,7 @@ def test_effective_step():
     assert effective_z_step(0.5, [0, 2, 4]) == (1.0, None)
     assert effective_z_step(0.3, [0, 3, 6]) == (0.9, None)          # not 0.8999999999999999
     step, reason = effective_z_step(0.5, [0, 1, 4])
-    assert step is None and reason == "the kept planes are not evenly spaced (planes 1, 2, 5)"
+    assert step is None and reason == "the kept planes are not evenly spaced (planes 1 to 2, 5)"
     assert effective_z_step(0.5, [3]) == (None, "one plane kept")
     assert effective_z_step(None, [0, 2]) == (None, "the source states no Z step")
     assert effective_z_step(0.5, None) == (0.5, None)
@@ -63,8 +63,8 @@ def test_effective_step():
 def test_the_note_names_plane_numbers():
     assert kept_planes_note(11, 1, 0, list(range(11))) == ""
     assert kept_planes_note(11, 1, 0, None) == ""
-    assert kept_planes_note(11, 2, 0, [0, 2, 4, 6, 8, 10]) == " (every 2nd of 11: planes 1, 3, 5, … 11)"
-    assert kept_planes_note(11, 1, 4, [1, 2, 3, 4]) == " (4 of 11 picked: planes 2, 3, 4, 5)"
+    assert kept_planes_note(11, 2, 0, [0, 2, 4, 6, 8, 10]) == " (every 2nd of 11: planes 1, 3, 5, 7, 9, 11)"
+    assert kept_planes_note(11, 1, 4, [1, 2, 3, 4]) == " (4 of 11 picked: planes 2 to 5)"
     assert kept_planes_note(11, 2, 4, [1, 3]) == " (every 2nd of 4 picked of 11: planes 2, 4)"
 
 
@@ -234,7 +234,7 @@ def test_nd2_an_uneven_pick_leaves_the_step_undefined_and_says_why(tmp_path, mon
     record = _record_meta(out)
     assert record["z_plane_indices_kept"] == [0, 1, 4]
     assert record["z_step_um"] is None
-    assert record["z_step_reason"] == "the kept planes are not evenly spaced (planes 1, 2, 5)"
+    assert record["z_step_reason"] == "the kept planes are not evenly spaced (planes 1 to 2, 5)"
     assert record["z_step_acquired_um"] == pytest.approx(0.3)
 
 
@@ -254,7 +254,7 @@ def test_nd2_a_projection_is_the_maximum_of_the_planes_kept(tmp_path, monkeypatc
 
 def test_nd2_every_plane_kept_writes_the_bytes_it_always_did(tmp_path, monkeypatch):
     out, _result, log = _nd2_run(tmp_path, monkeypatch, z_plane_stride=1, z_plane_indices=())
-    assert "6 Z-plane(s) kept" in log and "(every" not in log and "(planes" not in log and "picked" not in log
+    assert "6 Z-planes kept" in log and "(every" not in log and "(planes" not in log and "picked" not in log
     pages, meta = _nd2_pages(zipfile.ZipFile(out / "B02.zip").read("E_DAPI_B02_f0_t0.tif"))
     assert len(pages) == 6 and "plane_indices" not in meta
     assert _record_meta(out)["z_plane_indices_kept"] is None
@@ -299,7 +299,7 @@ def test_czi_a_pick_that_empties_a_channel_is_refused(tmp_path):
     from pipeline.czi_set import read_czi_set
 
     src = _czi_two_channel_source(tmp_path, [4, 6])
-    sentence = "GFP holds planes 1 to 4 only; none of the ticked planes (5, 6) are in it."
+    sentence = "GFP holds planes 1 to 4 only; none of the ticked planes (planes 5 to 6) are in it."
     with pytest.raises(CziImportError) as excinfo:
         plan_conversion(read_czi_set(src), ConversionParams(z_plane_indices=(4, 5)))
     assert str(excinfo.value) == sentence

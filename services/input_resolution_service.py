@@ -17,6 +17,7 @@ from util.dir_scan import files_in
 from util.image_exts import is_run_input_member
 from util.well_token import canonical_well_label, is_well_archive, well_archives
 from util.aw_safe import swallowed
+from pipeline.zstack_record import handling_phrase
 from pipeline.input_layout import (
     PLANNER_MAX_FOLDERS,
     NonZipInput,
@@ -316,7 +317,7 @@ def z_probe_sentence(probe: ZProbe | None) -> str:
     n = probe.planes
     said_unreadable = False
     if probe.z_import == "max_projection":
-        text = "Z stacks: max projection at import" + (f" ({n} planes)" if n and n > 1 else "")
+        text = f"Z stacks: {handling_phrase('max')} at import" + (f" ({n} planes)" if n and n > 1 else "")
     elif n and n > 1:
         text = f"Z stacks: {n} planes"
         if probe.z_step_um:

@@ -73,7 +73,7 @@ def test_volume_methods_and_the_other_phrases_read_in_words():
     assert dp.z_measurement_phrase(dp.z_measurement({"z": _z("volume", volume_method="3d")})) == "whole volume (3-D)"
     assert dp.z_measurement_phrase(dp.z_measurement({"z": _z("volume", volume_method="linked")})) == (
         "whole volume (linked planes)")
-    assert dp.z_measurement_phrase(dp.z_measurement({"z": _z("best_focus")})) == "best focus"
+    assert dp.z_measurement_phrase(dp.z_measurement({"z": _z("best_focus")})) == "best-focus plane"
     message = _refusal({"z": _z("volume", volume_method="3d")}, {"z": _z("volume", volume_method="linked")})
     assert "Dataset 1 on whole volume (3-D), Dataset 2 on whole volume (linked planes)" in message
 
@@ -116,7 +116,7 @@ def test_a_plate_with_some_page_zero_wells_joins_only_the_same_handling_and_left
 
 def test_the_mixed_phrase_names_every_well():
     info = {"z": _z("best_focus", page0=["A01", "B02"])}
-    assert dp.z_measurement_description(info) == ("best focus, with 2 wells (A01, B02) "
+    assert dp.z_measurement_description(info) == ("best-focus plane, with 2 wells (A01, B02) "
                                                   "still measured on the first plane of each stack")
 
 
@@ -163,12 +163,12 @@ def test_validate_states_the_z_record(tmp_path):
     found = _validated(tmp_path, record_tiles=TileSource((1.0, 2.0), (0.5, 0.5), (4, 4), 0.5, 11, "kept"),
                        z=_z("max", total=11))
     assert [(f.severity, f.message) for f in found] == [
-        ("info", "Z: 11 planes kept at import, 0.5 µm apart; measured on max projection of planes 1 to 11.")]
+        ("info", "Z: 11 Z-planes kept at import, 0.5 µm apart; measured on max projection of planes 1 to 11.")]
 
 
 def test_validate_names_the_planes_by_number_and_the_handling(tmp_path):
     found = _validated(tmp_path, z=_z("best_focus", indices=[2, 4, 6, 8], total=11))
-    assert [f.message for f in found] == ["Z: measured on best focus of planes 3, 5, 7, 9."]
+    assert [f.message for f in found] == ["Z: measured on best-focus plane of planes 3, 5, 7, 9."]
 
 
 def test_validate_says_nothing_about_a_plate_with_no_z_record(tmp_path):
@@ -180,7 +180,7 @@ def test_validate_states_a_projection_at_import_and_page_zero_wells(tmp_path):
     found = _validated(tmp_path, record_tiles=TileSource((1.0, 2.0), (0.5, 0.5), (4, 4), None, 3, "max_projection"),
                        z=_z(None, page0=["A01"], total=3))
     assert [f.message for f in found] == [
-        "Z: 3 planes projected at import; measured on the first plane of each stack (earlier version)."]
+        "Z: 3 Z-planes projected at import; measured on the first plane of each stack (earlier version)."]
 
 
 def test_validate_states_the_depth_of_each_channel_when_they_differ(tmp_path):
@@ -191,7 +191,7 @@ def test_validate_states_the_depth_of_each_channel_when_they_differ(tmp_path):
     write_record(tmp_path, record)
     found = [f for f in vc.build_report(tmp_path).findings if f.code == "z_record"]
     assert [f.message for f in found] == [
-        "Z: 11 planes kept at import (GFP 11 planes, BF 1 plane), 0.5 µm apart; measured on max projection of planes 1 to 11."]
+        "Z: 11 Z-planes kept at import (GFP 11 Z-planes, BF 1 Z-plane), 0.5 µm apart; measured on max projection of planes 1 to 11."]
 
 
 def test_validate_names_the_page_zero_wells_of_a_mixed_plate(tmp_path):

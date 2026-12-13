@@ -30,7 +30,7 @@ from collections.abc import Callable
 from core import debug_flags
 from core.safe import swallowed
 from pipeline.tiff_codecs import MissingCodecError, codec_error
-from pipeline.zstack import ZSpec, open_stack, reduce_pages, reduce_stack
+from pipeline.zstack import ZSpec, open_stack, plane_words, reduce_pages, reduce_stack
 from review.data.image_resolver import classify_filename_kind
 
 
@@ -364,8 +364,8 @@ def _page_finder(stack, z: ZRead):
 
 def _held_page(held, index: int) -> int:
     if index not in held:
-        raise ValueError(f"Plane {index + 1} is not held by this file (it holds planes "
-                         f"{', '.join(str(h + 1) for h in held)}).")
+        raise ValueError(f"Plane {index + 1} is not held by this file (it holds "
+                         f"{plane_words(held)}).")
     return list(held).index(index)
 
 

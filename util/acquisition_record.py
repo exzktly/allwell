@@ -20,6 +20,7 @@ from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema, validate_schema
 from util.well_token import canonical_well_label, well_archives
+from util.z_words import plane_list, planes_phrase
 
 FORMAT_VERSION = 1
 RECORD_FILENAME = "acquisition.json"
@@ -162,8 +163,7 @@ def effective_z_step(acquired_um, kept) -> "tuple[float | None, str | None]":
         return None, "one plane kept"
     gaps = {b - a for a, b in zip(indices, indices[1:])}
     if len(gaps) != 1:
-        planes = ", ".join(str(i + 1) for i in indices)
-        return None, f"the kept planes are not evenly spaced (planes {planes})"
+        return None, f"the kept planes are not evenly spaced ({plane_list(i + 1 for i in indices)})"
     # Rounded, so that 0.3 µm kept every 3rd plane reads 0.9 and not 0.8999999999999999 in the JSON.
     return round(float(acquired_um) * gaps.pop(), 9), None
 
@@ -582,8 +582,8 @@ def filter_record_to_planes(record, kept) -> dict:
             continue
         if not now:
             raise AcquisitionRecordError(
-                f"The Z-planes kept ({', '.join(str(i + 1) for i in sorted(wanted))}) leave timepoint {token!r} "
-                "no plane: it holds planes " + ", ".join(str(i + 1) for i in held) + ".")
+                f"The Z-planes kept ({plane_list(i + 1 for i in wanted)}) leave timepoint {token!r} "
+                f"no plane: it holds {plane_list(i + 1 for i in held)}.")
         acquired = metadata.get("z_step_acquired_um")
         if acquired is None and metadata.get("z_plane_indices_kept") is None:
             # An uncut record states one spacing, the source's own, and has nothing yet in the acquired key.
@@ -611,17 +611,12 @@ _Z_STEP_KEYS = frozenset({"z_step_um", "z_step_acquired_um"})
 _Z_RECORD_KEYS = frozenset({"z_planes", "z_planes_by_channel", "z_import", "z_plane_indices_kept", "z_step_reason"})
 
 
-def planes_phrase(count: int) -> str:
-    """``11 Z-planes``, ``1 Z-plane``: the one wording for a depth, shared by every tool that states one."""
-    return f"{count} Z-plane" + ("" if count == 1 else "s")
-
-
 def depth_difference(depth1, depth2) -> str | None:
     """The sentence for two datasets that hold different numbers of Z-planes, in dataset terms; ``None`` when they
     agree or either does not state a depth (unknown is never a difference, and ``None`` is never printed)."""
     if depth1 is None or depth2 is None or depth1 == depth2:
         return None
-    return f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {depth2}."
+    return f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {planes_phrase(depth2)}."
 
 
 def z_record_differences(first, second, *, depths=None, step_at=None) -> list[str]:

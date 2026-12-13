@@ -55,6 +55,7 @@ from pipeline.converter_record import discard_record
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels
 from util.zip_write import atomic_zip
+from util.z_words import z_log_note
 
 #: Where the well each image belongs to is decided. ``"file"`` reads it from
 #: each stage position's own name, ``"grid"`` ignores those names and lays the
@@ -247,8 +248,8 @@ def explode_nd2(
     # The planes this run keeps, planned before anything is written (a plane the stack does not hold raises
     # here). ``None`` is every plane: the members are then written exactly as before the plane plan existed.
     z_kept = planes_kept(layout.size_z, z_plane_stride, z_plane_indices)
-    z_note = (f", {layout.size_z} Z-plane(s) {'kept' if keep_planes else 'max-projected'}"
-              f"{kept_planes_note(layout.size_z, z_plane_stride, len(z_plane_indices), z_kept)}"
+    z_note = (z_log_note(layout.size_z, layout.size_z, keep_planes)
+              + kept_planes_note(layout.size_z, z_plane_stride, len(z_plane_indices), z_kept)
               if layout.size_z > 1 else "")
     fovs = well_map.fovs_per_well
     n_wells = well_map.n_wells

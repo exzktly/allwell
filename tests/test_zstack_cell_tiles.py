@@ -87,7 +87,7 @@ def test_the_cell_browser_reads_the_measured_plane(ctx):
     ({"handling": "plane", "plane_index": 5, "planes_total": 11},
      "Tiles show the measured image (plane 6 of 11)."),
     ({"handling": "max", "planes_total": 11, "plane_indices": [2, 3, 4, 5, 6, 7, 8]},
-     "Tiles show the measured image (max of planes 3\u20139 of 11)."),
+     "Tiles show the measured image (max of planes 3 to 9 of 11)."),
     ({"handling": "max", "planes_total": 11, "plane_indices": [4]},
      "Tiles show the measured image (max of plane 5 of 11)."),
     ({"handling": "max"}, "Tiles show the measured image."),         # a block with no count: never a bare "(max)"
@@ -103,7 +103,13 @@ def test_the_cell_browser_reads_the_measured_plane(ctx):
      "Tiles show the measured image (each field's best-focus plane); 1 well on plane 1 (earlier version)."),
 ])
 def test_tiles_note(block, expected):
-    assert tiles_note(block) == expected
+    assert tiles_note(block, wells=["A01", "A02", "B02"]) == expected
+
+
+def test_the_plane_1_count_is_the_wells_with_results_not_every_name_the_block_lists():
+    block = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11)), "page0_wells": ["A01", "B02", "Z99"]}
+    assert tiles_note(block, wells=["A01", "B02", "C03"]).endswith("; 2 wells on plane 1 (earlier version).")
+    assert tiles_note(block, wells=["C03"]) == "Tiles show the measured image (max of 11 planes)."
 
 
 def test_a_best_focus_field_with_no_record_is_named_not_called_a_missing_image(ctx):

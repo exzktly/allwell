@@ -24,18 +24,17 @@ from __future__ import annotations
 from dataclasses import replace
 
 from analyze.form_controls import row_choice, row_text
+from pipeline.zstack import REDUCTIONS
+from pipeline.zstack_record import HANDLING_WORDS
 from ui import theme
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option, heading
 
-#: The values of ``--z_handling`` this card offers, as ``(value, label)``; the first is the default. *Whole volume* and
-#: *Each plane separately* are not offered yet.
-HANDLINGS = (
-    ("max", "Max projection"),
-    ("mean", "Mean projection"),
-    ("best_focus", "Best-focus plane"),
-    ("plane", "One plane"),
-)
+#: The values of ``--z_handling`` this card offers, as ``(value, label)``; the first is the default. They are the
+#: reductions (:data:`pipeline.zstack.REDUCTIONS`) and each label is the run's own word for it
+#: (:data:`pipeline.zstack_record.HANDLING_WORDS`), so the card and every sentence about a run name a handling alike.
+#: *Whole volume* and *Each plane separately* are not offered yet.
+HANDLINGS = tuple((handling, HANDLING_WORDS[handling]) for handling in REDUCTIONS)
 DEFAULT_HANDLING = "max"
 
 #: The most planes either bound of the *Planes* range takes; the section narrows it to the stack's depth.
@@ -96,9 +95,9 @@ def z_words(store) -> str:
     kept = store.read("analyze.z_kept")
     if not kept:
         return f"1 to {_depth(store)}"
-    from pipeline.zstack import numbers_text
+    from util.z_words import plane_list
 
-    text = numbers_text([n - 1 for n in kept])
+    text = plane_list(kept, words=False)
     acquired = store.read("analyze.z_acquired")
     return f"{text} of {acquired}" if acquired else text
 
@@ -125,8 +124,7 @@ def _planes_tip(store) -> str:
 MEASURE_ON = row_choice(
     "analyze_z_handling", "Measure on", "analyze.z_handling", _Z,
     (heading("One image per stack"),
-     Option("max", "Max projection"), Option("mean", "Mean projection"),
-     Option("best_focus", "Best-focus plane", tip=BEST_FOCUS_TIP), Option("plane", "One plane")),
+     *(Option(handling, label, tip=BEST_FOCUS_TIP if handling == "best_focus" else "") for handling, label in HANDLINGS)),
     tooltip="How each stack becomes the one image a field is measured on.", disabled=_no_stacks)
 #: The field is a ceiling, not a fixed width: it takes the room its placeholder needs and yields on a phone.
 PLANE = replace(row_text(

@@ -28340,7 +28340,7 @@ you're in before you type the command.
   upright yielded a tab or a page, unless `SHEETS_WITH_NOTHING_BEHIND` names it
   with its reason (Statistics and Saved Plots: one tab, no row that opens a
   page). A finding those stops make fails the test unless `KNOWN` holds it with
-  its written reason (it holds none) — all of this after
+  its written reason (`KNOWN` holds only the Z-stack findings named below) — all of this after
   `_page_datasets.prepare` has given each page the choices that make it draw data
   (a heat map's cells, the Statistics groups, Multivariate's features, a saved
   plot, an Image Table). `stacks` is the `images` plate with every `in/` member an
@@ -28350,9 +28350,20 @@ you're in before you type the command.
   on each page that hosts a Z bar (Segmentation, Playground, smFISH), waits for the bar to
   read `2 / 11`, and measures the page as `"<page> ▸ plane 2"` (the chip's long sentence,
   Stage held to Raw, dashed outlines, the disabled edit tools) — and, on a phone, with its
-  Controls sheet open over it, where *Show* is — and puts the page back as measured
-  (`_page_tour._plane_two`, `press_period`, which `tests/test_zstack_bar_phone.py` shares).
-  `tests/test_zstack_page_dataset.py` reads the dataset's files back with tifffile.
+  Controls sheet open over it, where *Show* is, on Segmentation and smFISH; Playground has no
+  Controls-sheet stop at plane 2, because it has no control band to open one from (its phone
+  *Show* lives in a dock) — and puts the page back as measured
+  (`_page_tour._plane_two`, `press_period`, which `tests/_zstack_phone_pages.py` shares between
+  `tests/test_zstack_bar_phone.py`, the UI-lane geometry, and `tests/test_zstack_plane_drag.py`,
+  the behaviour of a vertical drag). The Nanowells page has a Z bar too, but the `stacks` dataset
+  carries no nanowell record, so its pages are on `EMPTY` with that reason and the tour has no
+  Nanowells plane-2 stop (`tests/test_zstack_nanowell_bar.py` holds that bar). The Z bar's *Show*
+  is drawn bare, `[Show ▾]`, its current entry its own caption: its `ControlSpec` carries
+  `label_hidden` with that reason, so the unlabelled-control check does not ask for a caption, and
+  its accessible name stays *Show*. `KNOWN` holds the findings the `stacks` dataset first measured,
+  each naming its tracker row (smFISH's status line R19, Segmentation sideways R20, the Cell
+  Browser's Z note R21).
+  `tests/test_zstack_page_dataset.py` reads the dataset's files back with tifffile; it imports no Qt.
   `tests/_layout_checks.py` then measures each: text clipped
   by its widget (a word-wrapped label whose widest word is wider than the label too, since a label breaks at spaces, after a
   hyphen or a slash, and at a zero-width space, and nowhere else), scroll content wider than its viewport with no bar, a control cut

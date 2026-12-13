@@ -340,3 +340,31 @@ def test_unavailable_says_why(qtbot):
         assert ctx.state.image_view.z_view == ZView.MEASURED
     bar.set_planes(11)
     assert bar.isEnabled() and bar.show_combo.toolTip() == "" and bar.scrubber.back_button.toolTip().startswith("Previous plane")
+
+
+# ── R22 (user ruling Q94): the bar's Show is drawn bare, and says so ───────────────────────────────────────────────────
+
+
+def _bar_page(qtbot) -> _Page:
+    bar = ZBar(_ctx())
+    bar.set_planes(11)
+    page = _Page(qtbot, bar)
+    page.show()
+    qtbot.waitExposed(page)
+    return page
+
+
+def test_the_unlabelled_control_check_accepts_the_bare_show_and_still_flags_another(qtbot, monkeypatch):
+    import dataclasses
+
+    from tests import _layout_checks as lc
+
+    assert z_bar_view.SHOW.label_hidden, "the bar's Show is drawn bare, so its spec must carry the written reason"
+    page = _bar_page(qtbot)
+    assert page.findChild(QWidget, "ZBar").show_combo.accessibleName() == "Show"
+    assert lc.spec_labels_clipped(page) == []
+    # The same combo without the reason is what the every-page tour found (``no label 'Show' is shown with it``): the check
+    # still flags an unlabelled control, so it is the reason, not a blind check, that makes the bare one pass.
+    monkeypatch.setattr(z_bar_view, "SHOW", dataclasses.replace(z_bar_view.SHOW, label_hidden=""))
+    found = lc.spec_labels_clipped(_bar_page(qtbot))
+    assert [(f.check, f.detail) for f in found] == [("spec label", "no label 'Show' is shown with it")], found

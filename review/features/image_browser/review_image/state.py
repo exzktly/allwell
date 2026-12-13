@@ -162,7 +162,7 @@ class ReviewImageState:
         if self.stage_before_look is not None:
             self.image_source = self.stage_before_look
         self.stage_before_look = None
-        self.has_stacks = None
+        pass  # MUTANT
         self.source_planes = None
         self.z_warm.clear()
 

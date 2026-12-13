@@ -7111,6 +7111,30 @@ Spatial, and use the controls row:
     packing density, per-colony metric spread).
   - **Intra-colony** — each cell's position relative to its colony
     (distance to centroid, distance to hull edge, boundary flag).
+- **Distances** — **2-D** or **3-D**, shown only on a dataset measured as a
+  whole volume (Analyze's *Whole volume (3-D)*). In **3-D** (the default) each
+  cell is a point in space in µm: its X and Y are the centroid's pixels times the
+  pixel size along each axis, its Z is the cell's Z position (`centroid_z_um`).
+  Nearest-neighbour and k-NN distances, colony detection and the local density
+  then use all three axes, and the local density is **cells per µm³** (a cell's
+  fifth-nearest neighbour at distance *d* gives 5 divided by the volume of a sphere
+  of radius *d*, 4/3 · π · *d*³; in 2-D it is cells per area, 5 / (π · *d*²)).
+  **Ripley's L(r) − r, colony hull area and packing density, distance to the hull
+  edge and the radial profile stay in X and Y** whatever you choose: they are
+  statistics of a plane (a hull of points in space is a volume, and Ripley's edge
+  correction is for an area), and the figure's title says so (*3-D distances, µm.
+  Ripley, colony area and the radial profile are measured in X and Y.*). **2-D**
+  analyses the cells in their field's pixels, as on any other dataset. 3-D needs
+  the Z step and the pixel size; where either is not recorded, or the planes kept
+  from the stack are not evenly spaced (so no one Z step describes them), the
+  choice is greyed and says which, and the page is analysed in 2-D — a Z in µm is
+  never combined with X and Y in pixels. A pixel size you entered for the run that
+  contradicts the acquisition record's is the one used for both axes (the run's
+  volumes were built with it). A well an earlier version measured on plane 1 has no
+  Z positions: in 3-D its panel says *This well has no Z positions; set Distances
+  to 2-D to analyse it.* and the Summary marks it *(no Z)*. The Summary CSV gains
+  `distances` and `position_unit` columns on a whole-volume dataset. As everywhere
+  on this tab, cells of two fields are never neighbours.
 - **Viz** — the visualisation. The dropdown shows only the visualisations
   that make sense at the current level; hover any option for its meaning.
 - **Metric** — the per-cell CSV column used as the signal in color maps,

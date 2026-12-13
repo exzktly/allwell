@@ -20,6 +20,7 @@ import logging
 
 from core.safe import swallowed
 from review.domain import spatial_compute as spc
+from review.features.spatial import distances_compute as sp_dist
 from review.features.spatial import state as sp_state
 from review.features.spatial.collect import (
     available_timepoints, collect_spatial_frame, collect_summary_matrix,
@@ -147,6 +148,16 @@ def sp_set_level(ctx, level: str) -> None:
         st.viz = viable[0]
     refresh_controls(ctx)
     sp_recompute(ctx)
+
+
+def sp_set_distances(ctx, mode: str) -> None:
+    """2-D ↔ 3-D distances (a whole-volume dataset's cells in their plane in pixels, or in space in µm). Stored as
+    chosen even where 3-D is unavailable; what computes is :func:`distances_compute.effective_mode`."""
+    st = _state(ctx)
+    if st is None or mode not in sp_dist.DISTANCES:
+        return
+    st.distances = mode
+    _autocompute(ctx)
 
 
 def sp_set_viz(ctx, viz: str) -> None:
@@ -322,8 +333,9 @@ def sp_recompute(ctx) -> None:
     st.active_well = shown[0]
     frames = []
     total_cells = 0
+    found = sp_dist.dataset_distances(ctx)       # the dataset's, read once for every panel
     for well in shown:
-        payload = _compute_frame_payload(ctx, st, well)
+        payload = _compute_frame_payload(ctx, st, well, found)
         total_cells += int(payload.get("n_cells", 0) or 0)
         frames.append(payload)
     st.frames = frames
@@ -332,18 +344,22 @@ def sp_recompute(ctx) -> None:
     _sync_empty_state(ctx)
 
 
-def _compute_frame_payload(ctx, st, well: str) -> dict:
+def _compute_frame_payload(ctx, st, well: str, found: sp_dist.DatasetDistances) -> dict:
     """Collect + compute a single well's per-frame payload for the current
     level / viz. A ``"error"`` key marks a panel that can't be drawn (no cells,
     or a compute failure) so the renderer can message just that facet without
-    blanking the whole grid."""
+    blanking the whole grid. *found* is what the dataset allows of ``Distances``, read once by the caller."""
+    mode = sp_dist.effective_mode(found, st.distances)
     frame = collect_spatial_frame(
         ctx, well,
         timepoint=st.timepoint,
         metric_col=st.metric_col,
         include_gate=True,
+        calibration=sp_dist.calibration_in_force(found, st.distances),
     )
     pts = frame["points"]
+    # The points the statistics run on: the cells' X, Y, Z in µm in 3-D, else the ``(N, 2)`` the map draws.
+    calc = frame["points_xyz"] if frame.get("points_xyz") is not None else pts
     fields = frame.get("fields")
     n_cells = int(pts.shape[0])
     payload = {
@@ -354,18 +370,23 @@ def _compute_frame_payload(ctx, st, well: str) -> dict:
         "metric_col": st.metric_col,
         "n_cells": n_cells,
         "unit": frame.get("unit") or "px",
+        # The mode in force (``None`` on a dataset that is not a volume run) and the sentence the figure states.
+        "distances": mode,
+        "distances_note": sp_dist.note(mode),
         **{key: frame.get(key) for key in ("fov", "tp_token", "nucleus_id")},
     }
     if n_cells == 0:
-        payload["error"] = "No cells at the selected timepoint."
+        # A well with cells and no Z position is not a well with no cells.
+        payload["error"] = (sp_dist.NO_Z_POSITIONS if frame.get("no_z_positions")
+                            else "No cells at the selected timepoint.")
         return payload
 
     metrics = st.enabled_metrics
     try:
         if metrics.get("nnd", True):
-            payload["nnd"] = spc.nearest_neighbour_distance(pts, fields)
+            payload["nnd"] = spc.nearest_neighbour_distance(calc, fields)
         if st.viz == sp_state.VIZ_RIPLEY and n_cells >= _MIN_CELLS_FOR_STATS:
-            payload["ripley"] = spc.ripley_l(pts, fields=fields)
+            payload["ripley"] = spc.ripley_l(calc, fields=fields)
 
         need_colonies = (st.level in (sp_state.LEVEL_COLONY, sp_state.LEVEL_INTRA)
                          or st.viz in (sp_state.VIZ_COLONY_SIZE,
@@ -374,7 +395,7 @@ def _compute_frame_payload(ctx, st, well: str) -> dict:
                                        sp_state.VIZ_BOUNDARY_INTERIOR))
         if need_colonies:
             colonies = spc.detect_colonies(
-                pts, method=st.colony_method,
+                calc, method=st.colony_method,
                 eps_mult=st.colony_eps_mult,
                 min_samples=st.colony_min_samples,
                 fields=fields,
@@ -383,9 +404,9 @@ def _compute_frame_payload(ctx, st, well: str) -> dict:
             payload["colony_eps"] = colonies.eps
             payload["colony_n"] = colonies.n_colonies
             if colonies.n_colonies:
-                payload["colony_stats"] = spc.colony_stats(pts, colonies.labels)
+                payload["colony_stats"] = spc.colony_stats(calc, colonies.labels)
                 geom = spc.intra_colony_geometry(
-                    pts, colonies.labels, boundary_pct=st.boundary_pct)
+                    calc, colonies.labels, boundary_pct=st.boundary_pct)
                 payload["intra_geom"] = geom
                 if st.viz == sp_state.VIZ_RADIAL_PROFILE and frame.get("metric") is not None:
                     payload["radial_profile"] = spc.radial_profile(
@@ -435,6 +456,8 @@ def _recompute_summary(ctx, st) -> None:
         render_spatial(ctx)
         _sync_empty_state(ctx)
         return
+    found = sp_dist.dataset_distances(ctx)
+    mode = sp_dist.effective_mode(found, st.distances)
     try:
         matrix = collect_summary_matrix(
             ctx, wells, tps,
@@ -442,6 +465,7 @@ def _recompute_summary(ctx, st) -> None:
             colony_method=st.colony_method,
             eps_mult=st.colony_eps_mult,
             min_samples=st.colony_min_samples,
+            calibration=sp_dist.calibration_in_force(found, st.distances),
         )
     except Exception as exc:  # pragma: no cover - defensive
         _logger.exception("Summary compute failed")
@@ -452,6 +476,8 @@ def _recompute_summary(ctx, st) -> None:
     st.last_result = {
         "kind": "summary_matrix",
         **matrix,
+        "distances": mode,
+        "distances_note": sp_dist.note(mode),
         "summary_metric_key": st.summary_metric_key,
         "summary_display": st.summary_display,
     }

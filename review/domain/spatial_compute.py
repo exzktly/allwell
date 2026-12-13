@@ -6,10 +6,22 @@ and matplotlib-free so the pure-Python pytest suite exercises it with no GUI
 
 Scope
 -----
-Cells are 2-D points in pixel space (``shape_centroid_col``,
-``shape_centroid_row`` — always emitted by the pipeline). Everything here
-consumes an ``(N, 2)`` float array of centroids and returns plain numpy
-arrays or the small dataclasses declared below. Colony detection is
+Cells are points: ``(N, 2)`` in a plane (pixels, or µm in a well frame), or
+``(N, 3)`` in micrometres in space — X, Y and Z, which a whole-volume run's
+cells have (``shape_centroid_col`` / ``shape_centroid_row`` scaled by the pixel
+size and ``centroid_z_um``). Everything here consumes such an array of centroids
+and returns plain numpy arrays or the small dataclasses declared below.
+
+The dimension rule (tracker V7): the neighbour metrics (:func:`nearest_neighbour_distance`,
+:func:`knn_mean_distance`), :func:`local_density` and colony detection are
+defined in any dimension and use every column they are given; local density
+changes its formula and its unit with the dimension. What is planar in its
+definition — Ripley's L, colony hull areas and packing density, distance to the
+hull edge, intra-colony geometry and the radial profile — is **always measured
+in X and Y**: handed ``(N, 3)`` points each drops the Z column itself
+(:func:`_planar`), with its reason written at the function, so a caller cannot
+mix a plane's statistic with a volume's points. All the points of one call share
+one unit; the caller scales pixels to µm before a 3-D call, never inside it. Colony detection is
 parameter-driven (method + ``eps`` + ``min_samples``) so the same points can
 be re-labelled cheaply on the Review side without touching the pipeline CSV.
 
@@ -33,11 +45,17 @@ import numpy as np
 
 
 def _as_points(points) -> np.ndarray:
-    """Coerce *points* to an ``(N, 2)`` finite float array."""
+    """Coerce *points* to an ``(N, 2)`` or ``(N, 3)`` float array (a plane's centroids, or X, Y, Z in one unit)."""
     arr = np.asarray(points, dtype=float)
-    if arr.ndim != 2 or arr.shape[1] != 2:
-        raise ValueError("spatial_compute expects an (N, 2) array of centroids")
+    if arr.ndim != 2 or arr.shape[1] not in (2, 3):
+        raise ValueError("spatial_compute expects an (N, 2) or (N, 3) array of centroids")
     return arr
+
+
+def _planar(points) -> np.ndarray:
+    """The X and Y columns of *points*: what a statistic that is planar by definition is computed on. A 2-D array
+    comes back as it is."""
+    return _as_points(points)[:, :2]
 
 
 def field_groups(n: int, fields) -> list[np.ndarray]:
@@ -120,9 +138,17 @@ def knn_mean_distance(points: np.ndarray, k: int = 5, fields=None) -> np.ndarray
 
 
 def local_density(points: np.ndarray, k: int = 5, fields=None) -> np.ndarray:
-    """Local cell density estimate — ``k / (π · d_k²)`` — in cells per pixel².
+    """Local cell density estimate from the distance ``d_k`` to the k-th nearest neighbour.
 
-    ``d_k`` is the distance to the k-th nearest neighbour. Matches the
+    For ``(N, 2)`` points ``k / (π · d_k²)``, in cells per unit area (cells per
+    pixel², or per µm² in a well frame). For ``(N, 3)`` points ``k / (4/3 · π · d_k³)``,
+    in cells per unit volume (cells per µm³ when the columns are in µm).
+
+    Derivation: the k nearest other cells all lie within the ball (disc in a
+    plane) of radius ``d_k`` about the cell, so ``k`` cells per that ball's
+    measure estimates the density. A disc of radius ``d`` measures ``π d²``; a
+    sphere measures ``4/3 · π d³``. The same convention in both, so a 2-D and a 3-D
+    answer differ only by the dimension, never by the estimator. Matches the
     intuitive Ripley scaling and is robust to isolated outliers. ``NaN`` when
     N ≤ k. With *fields* the neighbours are the cell's own field's, so the
     density is the field's and not that of several fields laid over each other.
@@ -140,7 +166,10 @@ def local_density(points: np.ndarray, k: int = 5, fields=None) -> np.ndarray:
     dists, _ = tree.query(pts, k=k + 1)
     dk = dists[:, k]
     with np.errstate(divide="ignore", invalid="ignore"):
-        density = k / (np.pi * dk * dk)
+        if pts.shape[1] == 3:
+            density = k / ((4.0 / 3.0) * np.pi * dk * dk * dk)
+        else:
+            density = k / (np.pi * dk * dk)
     density[~np.isfinite(density)] = np.nan
     out[:] = density
     return out
@@ -197,8 +226,14 @@ def ripley_l(
     fields, of the cell-count-weighted median field's, so a sparse field of two
     or three cells close together (a window a few pixels across) cannot shrink
     the radii read for the whole well to that size.
+
+    Always in X and Y, whatever the points' dimension: the estimator is for a
+    plane (an area window and ``K(r) = area · pairs / N²``), and a volume would
+    need a volume window and a slab edge correction for a stack a few planes
+    deep — new statistics, not a port. ``(N, 3)`` points are read as their X and
+    Y columns.
     """
-    pts = _as_points(points)
+    pts = _planar(points)
     n = pts.shape[0]
     blocks = [pts[idx] for idx in field_groups(n, fields)]
     blocks = [b for b in blocks if b.shape[0] >= 2]
@@ -453,8 +488,12 @@ def _cov_shape(points: np.ndarray) -> tuple[float, float]:
 
 
 def colony_stats(points: np.ndarray, labels: np.ndarray) -> ColonyStats:
-    """Aggregate per-colony statistics from centroids + colony assignment."""
-    pts = _as_points(points)
+    """Aggregate per-colony statistics from centroids + colony assignment.
+
+    Hull area, packing density, eccentricity and orientation are planar: a convex hull of 3-D points measures a
+    volume, and these are named and reported as areas. Computed on the X and Y columns of ``(N, 3)`` points
+    (the colony's membership may come from a 3-D detection; its footprint is its projection)."""
+    pts = _planar(points)
     labels = np.asarray(labels, dtype=int)
     ids = np.array(sorted({int(v) for v in labels if int(v) >= 0}), dtype=int)
     if ids.size == 0:
@@ -558,8 +597,11 @@ def intra_colony_geometry(
     Boundary cells are the bottom ``boundary_pct``% of ``d_edge`` inside each
     colony (per-colony percentile, so an edge is edge regardless of colony
     size).
+
+    Planar by definition (distance to a hull edge, a radius normalised to the colony's outermost cell in the
+    plane): computed on the X and Y columns of ``(N, 3)`` points, for the reason :func:`colony_stats` gives.
     """
-    pts = _as_points(points)
+    pts = _planar(points)
     labels = np.asarray(labels, dtype=int)
     n = pts.shape[0]
     d_cent = np.full(n, np.nan, dtype=float)
@@ -695,7 +737,9 @@ def radial_profile(
 ) -> RadialProfile:
     """Bin *metric* by *r_over_R* and return per-bin mean ± SEM.
 
-    Bins span ``[0, 1]`` inclusive; NaN cells are dropped.
+    Bins span ``[0, 1]`` inclusive; NaN cells are dropped. *r_over_R* is
+    :func:`intra_colony_geometry`'s, which is planar, so this profile is a profile
+    in X and Y whatever the dimension of the points the colonies were found in.
     """
     r = np.asarray(r_over_R, dtype=float)
     m = np.asarray(metric, dtype=float)
@@ -781,9 +825,11 @@ def summarise_frame(
     Runs the same colony detection the tab uses at Colony / Intra-colony
     level, so the Summary-panel matrix agrees with what the user sees when
     they scrub through the well/timepoint pickers. *fields* names each cell's
-    field of view when the positions are per-field pixels (see
+    field of view when the positions are per-field (see
     :func:`field_groups`); every neighbour statistic and the colony detection
-    then stay inside a field.
+    then stay inside a field. With ``(N, 3)`` points the neighbour statistics,
+    the local density (per volume) and the colony detection are 3-D; the colony
+    hull area and packing density are measured in X and Y (:func:`colony_stats`).
     """
     pts = _as_points(points) if points is not None and len(points) else np.empty((0, 2))
     n_cells = int(pts.shape[0])
@@ -842,7 +888,8 @@ def summarise_frame(
 
 
 #: Ordered display list of the Summary-panel's selectable summary metrics.
-#: Keys match ``FrameSummary`` field names; values are ``(label, units)``.
+#: Keys match ``FrameSummary`` field names; values are ``(label, units)``. Lengths are written in ``px``, which a
+#: caller replaces with the positions' own unit; a unit that changes with the points' dimension is :func:`summary_units`'s.
 SUMMARY_METRICS: tuple[tuple[str, str, str], ...] = (
     ("n_cells",                 "Cell count",              ""),
     ("n_colonies",              "Colony count",            ""),
@@ -855,6 +902,16 @@ SUMMARY_METRICS: tuple[tuple[str, str, str], ...] = (
     ("packing_density_median",  "Median packing density",   "cells/px²"),
     ("icc",                     "ICC (metric)",             ""),
 )
+
+
+#: The units that are not the catalogue's when the points are ``(N, 3)``: the local density is per volume. Hull area
+#: and packing density stay per area in 3-D (they are measured in X and Y), so they are not here.
+_UNITS_IN_3D = {"local_density_median": "cells/px³"}
+
+
+def summary_units(key: str, units: str, dims: int = 2) -> str:
+    """The catalogue's *units* for summary field *key*, as they read for points of *dims* columns (2 or 3)."""
+    return _UNITS_IN_3D.get(key, units) if dims == 3 else units
 
 
 __all__ = [
@@ -879,4 +936,5 @@ __all__ = [
     "radial_profile",
     "variance_decomposition",
     "summarise_frame",
+    "summary_units",
 ]

@@ -46,6 +46,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a2db4d380db9b098c` | Review H6 (remote channel slot) |
 | `agent-a2df21ac5b521a203` | Implement P1 (Z run flags) |
 | `agent-a2e8fce89bfcc395b` | Review I4 (OME keeps planes) |
+| `agent-a2eb1216ffad9c524` | Review D2 stage-1 (manual) |
 | `agent-a2f0ccd99b985767e` | Review R8 (Playground Z) |
 | `agent-a2f314db325d0e66f` | Implement V1c (3-D classical watershed) |
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
@@ -210,6 +211,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aced25b7f6c672458` | Implement N1 (nanowell geometry plane) |
 | `agent-acedb932a318fd95e` | Review N1 (nanowell geometry plane) |
 | `agent-acee5426f484d6de1` | Implement G3 (registered views per plane) |
+| `agent-acf4c623d1769a375` | Implement D1 stage-1 (ARCHITECTURE) |
 | `agent-ad1cdff0cb97948ef` | Review E5 (every-page tour on CHO) |
 | `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
 | `agent-ad3c472d5a3df1564` | Review H11 (deepest probe) |
@@ -227,6 +229,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ad999a1041b93e7c9` | Implement R7 (cell crops read planes) |
 | `agent-ada7be3addfad56a1` | Implement D2 stage-1 (manual) |
 | `agent-adb6cb52ad569d9ce` | Review R11 (Nanowells reads Z) |
+| `agent-adbab4110a3c7a2c9` | Review V4 (volume outputs as stacks) |
 | `agent-adcd2cfe58f071474` | Fix H9d round 2 |
 | `agent-add7a55be2dc2731e` | Review H9a (kept planes) |
 | `agent-adecf0d05e1610386` | Implement V2 (3-D corrections, smFISH filter) |

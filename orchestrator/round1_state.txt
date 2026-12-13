@@ -206,3 +206,4 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [10:03] V12 r2 f3134b0ed -> Opus re-review a278042b961e23478 (incl. unsealed-volume end-of-run retry check, 2-D oracle for csv_prefix). Opus: V12. Sonnet: V4, V8, V7.
 [10:05] G3 done (238 passed). E5 merged 0bdb756fe; run bwul6xza3.
 [10:05] D2 stage-1 pass -> Sonnet ada7be3addfad56a1 (zstack/d2). D1 waits for a Sonnet slot. Sonnet: V4, V8, V7, D2 (cap). Opus: V12.
+[10:10] V4 built 5ef6497a2 (volume runs WRITE archives now; conflicts with V12) -> Opus review adbab4110a3c7a2c9; told V12 reviewer to assess reconciliation. D1 stage-1 -> Sonnet acf4c623d1769a375 (zstack/d1). Opus: V12, V4. Sonnet: V8, V7, D2, D1.

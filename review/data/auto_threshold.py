@@ -40,7 +40,6 @@ to the drawer is free — callers don't have to pass a logger in.
 from __future__ import annotations
 
 import logging
-import random
 from pathlib import Path
 from collections.abc import Callable, Iterable
 
@@ -48,6 +47,7 @@ import numpy as np
 
 from pipeline.auto_threshold import (
     DEFAULT_CELLS_PER_IMAGE_CAP,
+    _well_rng,
     pick_endpoint_timepoints as _pick_endpoint_timepoints,
     sample_cell_and_bg as _sample_cell_and_bg,
 )
@@ -316,7 +316,6 @@ def compute_auto_thresholds(
         _threshold_otsu = threshold_otsu
 
     pipeline_info = _read_pipeline_info(out_dir)
-    rng = random.Random(rng_seed)
     per_channel: dict[str, list[float]] = {ch: [] for ch in channels}
     # Count decode attempts vs failures per channel (audit E9). ``_open_image_at``
     # swallows a decode error to DEBUG and returns None, so a channel whose
@@ -372,6 +371,9 @@ def compute_auto_thresholds(
             continue
         _emit(f"Auto-threshold: {label_of(target)} → timepoints "
               f"{', '.join(pick_tps)}")
+        # One generator per well, named as the pipeline's pass names its archive's, so a run's samples do not change
+        # between presses of the button or with the order of the wells.
+        rng = _well_rng(rng_seed, f"{_well_of(target)}_out.zip")
 
         for ch in channels:
             mask_refs, fluor_refs = per_channel_refs.get(ch, ({}, {}))

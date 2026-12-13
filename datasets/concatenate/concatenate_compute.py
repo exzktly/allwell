@@ -39,7 +39,7 @@ from pathlib import Path
 
 from util.aw_safe import swallow
 from pipeline.sidecar import without_per_run_blocks
-from util.acquisition_record import AcquisitionRecordError, read_record, z_record_differences
+from util.acquisition_record import AcquisitionRecordError, read_record, scales_differ, z_record_differences
 from util.csv_gz import open_csv_text
 from util.timepoint import parse_hours, sort_key
 from domain.image_identity import PipelineSchema, load_schema
@@ -507,10 +507,6 @@ def recorded_gap_hours(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict,
     return round(hours * 60) / 60, ""
 
 
-#: Two pixel sizes this far apart (relative) are different magnifications.
-_SCALE_TOLERANCE = 0.01
-
-
 def _join_entries(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -> tuple[dict | None, dict | None]:
     """The acquisition records' entries at the join: dataset 1's last timepoint and dataset 2's first.
 
@@ -543,7 +539,7 @@ def scale_warning(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict
     first, second = (((e.get("pixel_size_um") or {}).get("x"), (e.get("pixel_size_um") or {}).get("y"))
                      for e in entries)
     for axis, a, b in (("x", first[0], second[0]), ("y", first[1], second[1])):
-        if a is not None and b is not None and abs(a - b) > _SCALE_TOLERANCE * max(a, b):
+        if scales_differ(a, b):
             return (f"The two datasets were imaged at different pixel sizes "
                     f"({axis}: {a:g} and {b:g} µm per pixel). Their positions are "
                     "kept as recorded, but intensities taken at different "
@@ -566,7 +562,7 @@ def z_warnings(ds1: DatasetPaths, ds2: DatasetPaths, info1: dict, info2: dict) -
     entries = _join_entries(ds1, ds2, info1, info2)
     first, second = (float(e["z_step_um"]) if e and e.get("z_step_um") else None for e in entries)
     sentences: list[str] = []
-    if first is not None and second is not None and abs(first - second) > _SCALE_TOLERANCE * max(first, second):
+    if scales_differ(first, second):
         sentences.append(f"Z step differs: {first:g} µm in dataset 1, {second:g} µm in dataset 2.")
 
     def record(ds: DatasetPaths) -> dict | None:

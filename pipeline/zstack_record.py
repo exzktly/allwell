@@ -32,7 +32,7 @@ Z_KEYS = ("z_handling", "z_plane_index", "z_range_index", "z_step_every")
 #: The keys of the sidecar's ``z`` block, exactly: a run writes every one, so a reader never has to ask whether a
 #: key is absent because it was unset or because the block predates it.
 BLOCK_KEYS = ("handling", "planes_total", "plane_indices", "plane_index", "range_index", "step_every", "z_step_um",
-              "volume_method", "smfish_filter_z", "fallbacks", "page0_wells")
+              "pixel_size_um", "volume_method", "smfish_filter_z", "fallbacks", "outputs", "page0_wells")
 
 
 def parse_range(text) -> tuple[int, int]:
@@ -456,30 +456,44 @@ def _wells_of(value) -> list[str]:
     return [str(w) for w in value] if isinstance(value, (list, tuple, set, frozenset)) else []
 
 
-def recorded_z_step(input_dir) -> float | None:
-    """The Z step in micrometres the acquisition record in *input_dir* (the run's ``in`` folder) states, or ``None``
-    (no record, an unreadable one, or timepoints that disagree: ``util.acquisition_record.dataset_z`` answers ``None``
-    for those)."""
-    from util.acquisition_record import RECORD_FILENAME, dataset_z, read_record_file
+def read_input_record(input_dir) -> dict | None:
+    """The acquisition record in *input_dir* (the run's ``in`` folder), or ``None`` (none, or an unreadable one, which is
+    said in the log). The one reader of it: the readers below take what it returns."""
+    from util.acquisition_record import RECORD_FILENAME, read_record_file
 
-    step = None
-    with swallow(f"reading the Z step from the acquisition record of {input_dir}"):
+    record = None
+    with swallow(f"reading the acquisition record of {input_dir}"):
         record = read_record_file(Path(input_dir) / RECORD_FILENAME)
-        step = dataset_z(record)["z_step_um"] if record else None
+    return record or None
+
+
+def z_step_of(record) -> float | None:
+    """The Z step in micrometres *record* states, or ``None`` (no record, or timepoints that disagree:
+    ``util.acquisition_record.dataset_z`` answers ``None`` for those). A value that is not a number is ``None`` too."""
+    from util.acquisition_record import dataset_z
+
+    step = dataset_z(record)["z_step_um"] if record else None
     return float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) else None
 
 
-def recorded_plane_kept(input_dir) -> tuple[int, ...] | None:
-    """The acquisition indices the acquisition record in *input_dir* says every member's pages hold, or ``None`` (every
-    plane kept, no record, an unreadable one, or timepoints that cut the stack differently: ``dataset_z`` answers
-    ``None`` for those, and a member's own recorded indices then decide)."""
-    from util.acquisition_record import RECORD_FILENAME, dataset_z, read_record_file
+def kept_of(record) -> tuple[int, ...] | None:
+    """The acquisition indices *record* says every member's pages hold, or ``None`` (every plane kept, no record, or
+    timepoints that cut the stack differently: ``dataset_z`` answers ``None`` for those, and a member's own recorded
+    indices then decide)."""
+    from util.acquisition_record import dataset_z
 
-    kept = None
-    with swallow(f"reading the kept planes from the acquisition record of {input_dir}"):
-        record = read_record_file(Path(input_dir) / RECORD_FILENAME)
-        kept = dataset_z(record)["kept"] if record else None
-    return kept
+    return dataset_z(record)["kept"] if record else None
+
+
+def recorded_z_step(input_dir) -> float | None:
+    """The Z step in micrometres the acquisition record in *input_dir* states (:func:`z_step_of` of its record)."""
+    return z_step_of(read_input_record(input_dir))
+
+
+def recorded_plane_kept(input_dir) -> tuple[int, ...] | None:
+    """The acquisition indices the acquisition record in *input_dir* says every member's pages hold (:func:`kept_of` of
+    its record)."""
+    return kept_of(read_input_record(input_dir))
 
 
 def plate_kept(well_zips, input_dir) -> tuple[int, ...] | None:
@@ -571,8 +585,8 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
     (``--z_plane_index 4``) records ``plane_index`` 4 and ``plane_indices`` ``[4]``, never the page 2 that holds it. Review
     finds the page through the member's own ``plane_indices`` or the acquisition record's ``z_plane_indices_kept``. With no
     handling ``plane_indices`` is ``[0]`` on an uncut stack and the first kept plane on a cut one (the page a run of that
-    kind reads), and ``[]`` when the depth is unknown. ``volume_method`` and ``smfish_filter_z`` stay ``None`` until the
-    whole-volume rows write them. ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the
+    kind reads), and ``[]`` when the depth is unknown. ``volume_method``, ``smfish_filter_z``, ``pixel_size_um`` and ``outputs`` are ``None`` except in a whole-volume run, which
+    states them (``outputs`` is ``"none"`` while no image of a volume is written). ``pipeline.zstack`` is imported here, so the module stays importable without numpy (the
     remote client imports it).
     """
     from pipeline.zstack import ZSpec
@@ -591,9 +605,11 @@ def z_block_for_run(opts: dict, *, planes_total: int | None, z_step_um: float | 
         "range_index": list(spec.range_index) if spec.range_index else None,
         "step_every": int(opts.get("z_step_every") or 1),
         "z_step_um": None if z_step_um is None else float(z_step_um),
+        "pixel_size_um": opts.get("pixel_size_um"),
         "volume_method": opts.get("z_volume_method"),
         "smfish_filter_z": opts.get("smfish_filter_z"),
         "fallbacks": [dict(f) for f in fallbacks],
+        "outputs": opts.get("outputs"),
         "page0_wells": [],
     }
 
@@ -683,6 +699,23 @@ def merge_threshold_estimates(cell_gating: dict, estimates: dict[str, tuple[floa
         merged[AUTO_THRESHOLD_KEY] = auto
         merged["thresh_frac_on"] = tfo
     return merged, written, replaced, recorded
+
+
+#: What the ``z`` block's ``outputs`` says when a run wrote no image archive: a whole-volume run's images are not written yet.
+OUTPUTS_NONE = "none"
+
+
+def outputs_none(output_dir) -> bool:
+    """Whether the run that wrote *output_dir* wrote no image archive, as its ``z`` block says (``outputs == "none"``).
+
+    A well of such a run has measurements and no ``<well>_out.zip``, and that is how it is finished: the skip, the
+    completeness record, Validate and the fetch check each ask this before reading a missing archive as a loss. The
+    sidecar is the first that exists of *output_dir*'s own and its parent's (a later run's own sidecar wins over an
+    earlier run's at the dataset root)."""
+    from pipeline.auto_threshold_pass import _sidecar_path       # the tree's rule: the folder's own sidecar, else its parent's
+
+    path = _sidecar_path(Path(output_dir))
+    return path is not None and read_z_block(path).get("outputs") == OUTPUTS_NONE
 
 
 def merge_z_block(info_path, opts: dict, *, prior_page0=(), measured=(), kept: dict | None = None,

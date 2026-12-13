@@ -673,6 +673,15 @@ def build_parser() -> argparse.ArgumentParser:
                         help="The planes every handling considers, first to last inclusive, counted from 0 (2:8).")
     zstack.add_argument("--z_step_every", type=int, default=None,
                         help="Consider every nth plane of the range, starting at its first.")
+    zstack.add_argument("--z_volume_method", choices=("3d", "linked"), default=None,
+                        help=("With --z_handling volume: segment the whole volume in 3-D (3d), or segment each plane and "
+                              "link the plane masks into objects by overlap (linked). Absent: the engine's own default."))
+    zstack.add_argument("--z_step_um", type=float, default=None,
+                        help=("With --z_handling volume: the spacing between adjacent planes of the stored images, in "
+                              "micrometres. Absent: the acquisition record's."))
+    zstack.add_argument("--pixel_size_um", type=float, default=None,
+                        help=("With --z_handling volume: the XY pixel size in micrometres. Absent: the acquisition "
+                              "record's."))
 
     tracking = p.add_argument_group(
         "Tracking", "Link each well's cells across timepoints once the well is measured. Remote runs only: the "
@@ -696,8 +705,12 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-#: The sentence for ``--z_handling volume`` until the volume path exists (a V row deletes it).
+#: The sentence for ``--z_handling volume`` where the volume path does not exist yet: Cellpose in 3-D, a nanowell run and
+#: a tracked run (a V, K or N row deletes the case it covers).
 Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
+
+#: The flags only a whole-volume run reads.
+_VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um", "pixel_size_um")
 
 
 def z_options_from_args(args, error) -> None:
@@ -714,11 +727,14 @@ def z_options_from_args(args, error) -> None:
             error("--z_plane_index needs --z_handling plane.")
         if args.z_range_index is not None or args.z_step_every is not None:
             error("--z_range_index and --z_step_every need --z_handling: they narrow which planes it considers.")
+        _refuse_volume_flags(args, error)
         return
     if handling == "planes":
         error("Each plane separately is not available yet.")
     if handling == "volume":
-        error(Z_VOLUME_NOT_BUILT)
+        _check_volume(args, error)
+    else:
+        _refuse_volume_flags(args, error)
     if handling == "plane" and args.z_plane_index is None:
         error("--z_handling plane needs --z_plane_index: the plane to measure on, counted from 0.")
     if handling != "plane" and args.z_plane_index is not None:
@@ -740,6 +756,28 @@ def z_options_from_args(args, error) -> None:
             error("--z_step_every must be 1 or more.")
         if args.z_step_every == 1:
             args.z_step_every = None
+
+
+def _refuse_volume_flags(args, error) -> None:
+    if any(getattr(args, name, None) is not None for name in _VOLUME_ONLY_FLAGS):
+        error("--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume.")
+
+
+def _check_volume(args, error) -> None:
+    """The refusals of ``--z_handling volume``: a combination with no volume path yet, a method the engine lacks, a scale
+    that is not a length."""
+    from pipeline.zstack_volume import BUILT_3D
+    from util.settings_digest import CELLPOSE_METHODS
+
+    if args.segmentation_method in CELLPOSE_METHODS or args.nanowell_format is not None or args.track is not None:
+        error(Z_VOLUME_NOT_BUILT)
+    if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
+        error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "
+              "its planes are segmented one by one and linked (--z_volume_method linked).")
+    for name in ("z_step_um", "pixel_size_um"):
+        value = getattr(args, name)
+        if value is not None and not (math.isfinite(value) and value > 0):
+            error(f"--{name} must be a number of micrometres greater than zero.")
 
 
 def tracking_options_from_args(args, error) -> dict | None:

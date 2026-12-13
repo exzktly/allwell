@@ -1,0 +1,463 @@
+"""The shared whole-volume path: plan, load, correct, segment, link, quantify (tracker row V1b).
+
+The caller-sequence test runs ``process_microscopy.main`` over a plate whose cells are three and five planes deep, with the
+classical segmenter (no model to load), so the groups reach ``process_image_group`` the way a run's do.
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import tracemalloc
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+import tifffile
+
+import process_microscopy as pm
+from pipeline import zstack_volume
+from pipeline.completeness import health
+from pipeline.cli_args import build_parser, z_options_from_args
+from pipeline.parallelism import volume_worker_cap
+from pipeline.zstack import ZSpec
+from pipeline.zstack_volume import (
+    BUILT_3D, IMAGES_NOT_WRITTEN, VOLUME_PEAK_FACTOR, VolumeScale, load_volume, plan_volume, resolve_volume_plan)
+from tests._pipeline_plate import run_main
+from util.acquisition_record import new_record, new_timepoint, write_record
+from util.settings_digest import settings_digest
+
+SIZE = 64
+
+
+def _record(step: float | None = 0.5, pixel: float | None = 0.65, planes: int = 11, kept=None) -> dict:
+    record = new_record()
+    tp = new_timepoint()
+    tp.update(z_step_um=step, z_planes=planes, z_import="kept", z_plane_indices_kept=kept,
+              pixel_size_um={"x": pixel, "y": pixel})
+    record["timepoints"]["0h"] = tp
+    record["tiles"].append({"well": "C01", "field": "F001", "timepoint": "0h", "mosaic_xy_px": None, "stage_xy_um": None,
+                            "source_file": None})
+    return record
+
+
+def _args(**kw) -> SimpleNamespace:
+    base = dict(segmentation_method="classical_threshold", z_handling="volume", z_plane_index=None, z_range_index=None,
+                z_step_every=None, z_volume_method=None, z_step_um=None, pixel_size_um=None)
+    return SimpleNamespace(**{**base, **kw})
+
+
+def _parsed(*flags):
+    refusals: list[str] = []
+
+    def refuse(message):
+        refusals.append(message)
+        raise ValueError(message)
+
+    args = build_parser().parse_args(["--input_dir", "a", "--output_dir", "b", *flags])
+    try:
+        z_options_from_args(args, refuse)
+    except ValueError:
+        return refusals[0]
+    return args
+
+
+# ── the plan ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_effective_z_step_multiplies_the_run_stride():
+    plan = plan_volume(_args(z_step_every=2), _record(step=0.5), depth=11)
+    assert plan.scale.z_um == 1.0
+    assert plan_volume(_args(), _record(step=0.5), depth=11).scale.z_um == 0.5
+    assert plan_volume(_args(z_step_every=3, z_range_index="2:8"), _record(step=0.5), depth=11).scale.z_um == 1.5
+
+
+def test_the_effective_step_is_none_when_the_kept_planes_are_not_evenly_spaced():
+    # A converter kept planes 0, 1 and 4: no one spacing describes the file, whatever step is entered.
+    plan = plan_volume(_args(z_step_um=0.5, z_volume_method="3d"), _record(step=None, kept=[0, 1, 4], planes=5), depth=3)
+    assert plan.scale.z_um is None
+
+
+def test_the_scale_carries_the_pixel_size_and_the_anisotropy():
+    scale = plan_volume(_args(z_step_every=2), _record(step=0.5, pixel=0.25), depth=11).scale
+    assert scale == VolumeScale(z_um=1.0, y_um=0.25, x_um=0.25) and scale.anisotropy == 4.0
+    assert VolumeScale(1.0, None, None).anisotropy is None and VolumeScale(None, 0.5, 0.5).anisotropy is None
+
+
+def test_missing_z_step_falls_back_and_records_it(monkeypatch):
+    monkeypatch.setattr(zstack_volume, "BUILT_3D", frozenset({"classical_threshold"}))
+    plan = plan_volume(_args(z_volume_method="3d"), _record(step=None), depth=11)
+    assert plan.volume_method == "linked"
+    assert plan.fallbacks == ({"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no Z step"},)
+    plan = plan_volume(_args(z_volume_method="3d"), _record(pixel=None), depth=11)
+    assert plan.fallbacks == ({"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no pixel size"},)
+    plan = plan_volume(_args(z_volume_method="3d"), _record(), depth=11)
+    assert (plan.volume_method, plan.fallbacks) == ("3d", ()), "a run with both scales keeps the 3-D method it asked for"
+    assert plan_volume(_args(z_volume_method="3d", z_step_um=0.4, pixel_size_um=0.5), None, depth=11).volume_method == "3d"
+
+
+def test_an_engine_with_no_3d_path_is_planned_as_linked_and_says_nothing():
+    for engine in ("stardist_nuclei", "classical_threshold", "stardist_seeded_watershed_cell"):
+        plan = plan_volume(_args(segmentation_method=engine), None, depth=11)
+        assert (plan.volume_method, plan.fallbacks, plan.smfish_filter_z) == ("linked", (), "per_plane")
+    assert not BUILT_3D
+
+
+def test_asking_3d_of_an_engine_without_it_is_refused():
+    assert _parsed("--z_handling", "volume", "--z_volume_method", "3d") == (
+        "--z_volume_method 3d is not available for --segmentation_method stardist_nuclei yet: "
+        "its planes are segmented one by one and linked (--z_volume_method linked).")
+    assert _parsed("--z_handling", "volume", "--z_volume_method", "3d", "--segmentation_method",
+                   "classical_threshold").startswith("--z_volume_method 3d is not available for --segmentation_method "
+                                                     "classical_threshold yet")
+    assert _parsed("--z_handling", "volume", "--z_volume_method", "linked").z_volume_method == "linked"
+
+
+def test_the_volume_flags_need_a_volume_run_and_a_length():
+    for flag, value in (("--z_volume_method", "linked"), ("--z_step_um", "0.5"), ("--pixel_size_um", "0.5")):
+        want = "--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume."
+        assert _parsed(flag, value) == want
+        assert _parsed("--z_handling", "max", flag, value) == want
+    assert _parsed("--z_handling", "volume", "--z_step_um", "0") == "--z_step_um must be a number of micrometres greater than zero."
+    assert _parsed("--z_handling", "volume", "--pixel_size_um", "-1").startswith("--pixel_size_um must be")
+    args = _parsed("--z_handling", "volume", "--z_step_um", "0.4", "--pixel_size_um", "0.65")
+    assert (args.z_step_um, args.pixel_size_um) == (0.4, 0.65)
+
+
+def test_two_d_digest_is_unchanged_by_the_new_keys():
+    base = {"segmentation_method": "stardist_nuclei", "nuclear_token": "DAPI", "z_handling": "max"}
+    unset = {**base, "z_volume_method": None, "z_step_um": None, "pixel_size_um": None}
+    assert settings_digest(unset) == settings_digest(base)
+    volume = {**base, "z_handling": "volume"}
+    assert settings_digest({**volume, "z_volume_method": "linked"}) != settings_digest(volume)
+    assert settings_digest({**volume, "z_step_um": 0.5}) != settings_digest({**volume, "z_step_um": 0.6})
+    assert settings_digest({**volume, "pixel_size_um": 0.5}) != settings_digest({**volume, "pixel_size_um": 0.6})
+
+
+# ── loading ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+def _write(path: Path, stack: np.ndarray) -> Path:
+    tifffile.imwrite(str(path), stack, photometric="minisblack")
+    return path
+
+
+def test_load_volume_keeps_the_planes_the_spec_considers_and_reads_the_largest_saturation(tmp_path):
+    stack = np.stack([np.full((20, 20), 100 * (k + 1), dtype=np.uint16) for k in range(6)])
+    stack[3, :10, :10] = 65535                       # a quarter of plane 3 is clipped; the others are not
+    nuc = _write(tmp_path / "exp_DAPI_C01_F001_0h.tif", stack)
+    gfp = _write(tmp_path / "exp_GFP_C01_F001_0h.tif", stack // 2)
+    nir, fluor, acquisition, ceilings = load_volume(nuc, [gfp], ["GFP"], None, ZSpec("volume", range_index=(1, 5), step_every=2))
+    assert nir.shape == fluor[0].shape == (3, 20, 20) and nir.dtype == np.float32
+    assert [float(p[15, 15]) for p in nir] == [200.0, 400.0, 600.0], "the planes are 1, 3 and 5 of the range 1:5 every 2nd"
+    assert float(fluor[0][1, 15, 15]) == 200.0
+    assert acquisition["sat_frac"] == 0.25, "the largest per-plane fraction, not their mean (0.25 / 3)"
+    assert acquisition["z_planes"] == 6 and ceilings == [65535.0, 65535.0]
+
+
+def test_ragged_channel_stack_is_refused_naming_the_member(tmp_path):
+    nuc = _write(tmp_path / "exp_DAPI_C01_F001_0h.tif", np.zeros((5, 16, 16), np.uint16))
+    gfp = _write(tmp_path / "exp_GFP_C01_F001_0h.tif", np.zeros((3, 16, 16), np.uint16))
+    with pytest.raises(ValueError) as refused:
+        load_volume(nuc, [gfp], ["GFP"], None, ZSpec("volume"))
+    assert str(refused.value) == ("exp_GFP_C01_F001_0h.tif holds 3 plane(s) and the nuclear channel "
+                                  "(exp_DAPI_C01_F001_0h.tif) holds 5: a whole-volume run needs every channel to hold "
+                                  "the same planes.")
+
+
+# ── workers sized by memory ──────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_volume_worker_cap_divides_available_memory(monkeypatch):
+    monkeypatch.setattr(zstack_volume, "VOLUME_PEAK_FACTOR", 4.0)
+    assert volume_worker_cap(100, available=10_000) == 15          # 10,000 x 0.6 share / (100 x 4) = 15
+    assert volume_worker_cap(100, available=1_000) == 1            # one well always runs
+    assert volume_worker_cap(100, available=2_000) == 3            # 1,200 / 400
+    monkeypatch.setattr("pipeline.nanowell_parallel.memory_available", lambda: None)
+    assert volume_worker_cap(100) is None
+
+
+# ── the run, through process_image_group ─────────────────────────────────────────────────────────────────────────────
+
+
+def _disc(cy, cx, radius):
+    yy, xx = np.mgrid[:SIZE, :SIZE]
+    return (yy - cy) ** 2 + (xx - cx) ** 2 < radius ** 2
+
+
+#: Cell A (a 3-deep nucleus) sits on planes 1-3 and cell B (5-deep) on planes 0-4. Plane k of GFP holds ``1000 * (k + 1)``
+#: inside a cell, so a total taken from one plane, or from a projection, is a different number from the sum.
+CELLS = {"A": (_disc(16, 16, 6), (1, 2, 3)), "B": (_disc(46, 46, 7), (0, 1, 2, 3, 4))}
+
+
+def _cell_stacks() -> tuple[np.ndarray, np.ndarray]:
+    nuc = np.zeros((5, SIZE, SIZE), np.uint16)
+    gfp = np.zeros((5, SIZE, SIZE), np.uint16)
+    for mask, planes in CELLS.values():
+        for k in planes:
+            nuc[k][mask] = 500
+            gfp[k][mask] = 1000 * (k + 1)
+    return nuc, gfp
+
+
+def _plate(tmp_path: Path, record: dict | None = None) -> Path:
+    plate = tmp_path / "plate"
+    (plate / "in").mkdir(parents=True)
+    nuc, gfp = _cell_stacks()
+    with zipfile.ZipFile(plate / "in" / "C01.zip", "w") as zf:
+        for token, stack in (("DAPI", nuc), ("GFP", gfp)):
+            buf = io.BytesIO()
+            tifffile.imwrite(buf, stack, photometric="minisblack")
+            zf.writestr(f"exp_{token}_C01_F001_0h.tif", buf.getvalue())
+    if record is not None:
+        write_record(plate, record)       # the record lives in the dataset's own `in` folder
+    return plate
+
+
+_RUN = ("--segmentation_method", "classical_threshold", "--z_handling", "volume", "--no_tophat_nir", "--no_tophat_fluor")
+
+
+def _measurements(plate: Path) -> pd.DataFrame:
+    path = plate / "out" / "measurements_C01.csv.gz"
+    errors = sorted((plate / "out" / "errors").glob("*.txt")) if (plate / "out" / "errors").is_dir() else []
+    assert path.exists(), f"the volume well wrote no measurements; its field errors: {[e.read_text()[-200:] for e in errors]}"
+    return pd.read_csv(path).sort_values("nucleus_id").reset_index(drop=True)
+
+
+def test_volume_group_runs_load_correct_segment_link_quantify_through_process_image_group(tmp_path, monkeypatch):
+    plate = _plate(tmp_path)
+    assert run_main(monkeypatch, plate, extra=_RUN) == 0
+    rows = _measurements(plate)
+    assert len(rows) == 2, "one row per 3-D cell, not one per plane of each"
+    a, b = CELLS["A"], CELLS["B"]
+    want = {"A": sum(1000 * (k + 1) * int(a[0].sum()) for k in a[1]), "B": sum(1000 * (k + 1) * int(b[0].sum()) for k in b[1])}
+    # B appears on plane 0, so it is met first and is object 1; A first appears on plane 1 and is object 2.
+    assert rows["nucleus_id"].tolist() == [1, 2]
+    assert rows["gfp_total_intensity"].tolist() == [float(want["B"]), float(want["A"])]
+    assert rows["gfp_max_intensity"].tolist() == [5000.0, 4000.0]
+    assert rows["gfp_min_intensity"].tolist() == [1000.0, 2000.0]
+    assert rows["gfp_mean_intensity"].tolist() == [want["B"] / (int(b[0].sum()) * 5), want["A"] / (int(a[0].sum()) * 3)]
+    assert rows["dapi_total_intensity"].tolist() == [500.0 * int(b[0].sum()) * 5, 500.0 * int(a[0].sum()) * 3]
+
+
+def test_volume_rows_carry_no_shape_or_border_columns_yet(tmp_path, monkeypatch):
+    plate = _plate(tmp_path)
+    assert run_main(monkeypatch, plate, extra=_RUN) == 0
+    columns = set(_measurements(plate).columns)
+    intensity = {f"{tok}_{kind}_intensity" for tok in ("dapi", "gfp") for kind in ("total", "mean", "max", "min", "std")}
+    assert columns == {"filename", "experiment", "channel", "well", "fov", "timepoint", "timepoint_hours", "nucleus_id",
+                       *intensity}, "intensity columns only: the shape, region, border and focus columns are row V3's"
+
+
+def test_an_entered_z_step_wins_over_the_record_and_is_logged(tmp_path, monkeypatch, caplog):
+    plate = _plate(tmp_path, _record(step=0.4, pixel=0.65, planes=5))
+    with caplog.at_level(logging.INFO):
+        assert run_main(monkeypatch, plate, extra=(*_RUN, "--z_step_um", "0.5")) == 0
+    sentences = [r.getMessage() for r in caplog.records]
+    assert "Z step 0.5 µm entered; the acquisition record says 0.4 µm." in sentences
+    assert sentences.count(IMAGES_NOT_WRITTEN) == 1
+    z = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]
+    assert (z["z_step_um"], z["pixel_size_um"], z["volume_method"], z["smfish_filter_z"], z["outputs"]) == (
+        0.5, 0.65, "linked", "per_plane", "none")
+
+
+def test_the_record_scale_is_what_the_run_uses_when_nothing_is_entered_and_nothing_is_said(tmp_path, monkeypatch, caplog):
+    plate = _plate(tmp_path, _record(step=0.4, pixel=0.65, planes=5))
+    with caplog.at_level(logging.INFO):
+        assert run_main(monkeypatch, plate, extra=_RUN) == 0
+    assert not [r for r in caplog.records if "entered" in r.getMessage()]
+    z = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]
+    assert (z["z_step_um"], z["pixel_size_um"]) == (0.4, 0.65)
+
+
+def test_the_scale_the_record_states_is_in_the_settings_digest_before_the_first_well(tmp_path, monkeypatch):
+    """Two plates alike except for the Z step their records state, and no flag typed: the key each well is computed under
+    differs, so the scale was read from the record before the digest was made (a key made first would be one key)."""
+    keys, real = [], pm.process_well_zip_task
+
+    def spy(*args, **kwargs):
+        keys.append(args[11])                      # settings_key, the twelfth positional argument
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(pm, "process_well_zip_task", spy)
+    for step in (0.4, 0.5):
+        run = tmp_path / str(step)
+        run.mkdir()
+        assert run_main(monkeypatch, _plate(run, _record(step=step, pixel=0.65, planes=5)), extra=_RUN) == 0
+    assert len(keys) == 2 and all(keys) and keys[0] != keys[1]
+
+
+def test_main_logs_the_worker_reduction_sentence(tmp_path, monkeypatch, caplog):
+    plate = _plate(tmp_path)
+    group = 5 * SIZE * SIZE * 2 * 2          # five planes of 64 x 64 uint16 in each of DAPI and GFP
+    available = int(3.5 * group * VOLUME_PEAK_FACTOR / 0.6)
+    monkeypatch.setattr("pipeline.parallelism._cpu_count", lambda: 16)
+    monkeypatch.setattr("pipeline.nanowell_parallel.memory_available", lambda *a, **k: available)
+    with caplog.at_level(logging.INFO):
+        assert run_main(monkeypatch, plate, extra=(*_RUN, "--workers", "8")) == 0
+    assert "Wells in parallel reduced from 8 to 3 to fit memory." in [r.getMessage() for r in caplog.records]
+
+
+def test_main_says_when_memory_cannot_be_read_and_keeps_the_workers(tmp_path, monkeypatch, caplog):
+    plate = _plate(tmp_path)
+    monkeypatch.setattr("pipeline.nanowell_parallel.memory_available", lambda *a, **k: None)
+    with caplog.at_level(logging.INFO):
+        assert run_main(monkeypatch, plate, extra=_RUN) == 0
+    messages = [r.getMessage() for r in caplog.records]
+    assert "Memory could not be read; the number of wells in parallel is unchanged." in messages
+    assert not [m for m in messages if m.startswith("Wells in parallel reduced")]
+
+
+def test_the_volume_plan_is_left_alone_for_every_other_handling(tmp_path):
+    args = _args(z_handling="max")
+    assert resolve_volume_plan(args, tmp_path, logging.getLogger("t")) is None
+    assert args.z_volume_method is None
+    assert zstack_volume.fit_volume_workers(None, {}, [], 5, 2, logging.getLogger("t")) == 5
+
+
+def test_the_group_size_that_could_not_be_read_is_not_called_unreadable_memory():
+    assert zstack_volume.fit_workers(5, None) == (5, "The size of a field group could not be read from its image headers; "
+                                                  "the number of wells in parallel is unchanged.")
+
+
+# ── a finished volume well is not a degraded one ─────────────────────────────────────────────────────────────────────
+
+
+def _run_real(monkeypatch, plate, *extra, serial_pool=True):
+    """The run as a user's is: the real per-group function with no overlay image added, and the end-of-run steps on."""
+    return run_main(monkeypatch, plate, extra=(*_RUN, *extra), stand_in_overlay=False, real_checks=True,
+                    serial_pool=serial_pool)
+
+
+def _run_check(plate: Path) -> dict:
+    return json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["run_check"]
+
+
+def test_a_volume_run_with_no_archive_reads_as_complete_not_as_a_loss(tmp_path, monkeypatch, caplog):
+    plate = _plate(tmp_path, _record(planes=5))
+    with caplog.at_level(logging.INFO):
+        assert _run_real(monkeypatch, plate) == 0
+    assert not list((plate / "out").glob("*_out.zip")), "the premise: a volume run writes no archive, and no stand-in adds one"
+    check = _run_check(plate)
+    assert check["wells"]["C01"]["health"] == "complete", "no archive is not 'csv_only' when the run writes none"
+    assert (check["totals"]["wells"], check["totals"]["complete"]) == (1, 1)
+    messages = [r.getMessage() for r in caplog.records]
+    assert "Well C01: no image archive written (Whole-volume images are not written yet.)" in messages
+    for false in ("0 image(s)", "No image files found", "could not be estimated", "No wells"):
+        assert not [m for m in messages if false in m], f"a correct run said {false!r}"
+    assert "Auto-threshold skipped: this run writes no image archive to estimate from." in messages
+
+
+def test_a_second_identical_volume_run_skips_every_well(tmp_path, monkeypatch, caplog):
+    plate = _plate(tmp_path, _record(planes=5))
+    assert _run_real(monkeypatch, plate) == 0
+    csv = plate / "out" / "measurements_C01.csv.gz"
+    before = csv.stat().st_mtime_ns
+    with caplog.at_level(logging.INFO):
+        assert _run_real(monkeypatch, plate, serial_pool=False) == 0
+    assert csv.stat().st_mtime_ns == before, "the well was measured again"
+    assert "Zip mode complete. 1 skipped." in [r.getMessage() for r in caplog.records]
+    assert _run_check(plate)["wells"]["C01"]["health"] == "complete"
+
+
+def test_an_unchanged_volume_plate_is_not_refused_by_incremental(tmp_path, monkeypatch):
+    """The key the incremental refusal takes is the one the wells are written under: the scale the record states is in
+    it before either is made, so the second run (same record, same flags) is the same settings."""
+    plate = _plate(tmp_path, _record(step=0.4, pixel=0.65, planes=5))
+    assert _run_real(monkeypatch, plate) == 0
+    assert _run_real(monkeypatch, plate, "--incremental") == 0       # a refusal is SystemExit(2), returned by run_main
+
+
+def test_the_sidecar_records_the_resolved_scale_in_the_execution_options(tmp_path, monkeypatch):
+    plate = _plate(tmp_path, _record(step=0.4, pixel=0.65, planes=5))
+    assert _run_real(monkeypatch, plate) == 0
+    options = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["execution_options"]
+    assert (options["z_volume_method"], options["z_step_um"], options["pixel_size_um"]) == ("linked", 0.4, 0.65)
+
+
+def test_validate_reads_a_volume_well_with_no_archive_as_complete(tmp_path, monkeypatch):
+    from datasets.validate import validate_compute as vc
+
+    plate = _plate(tmp_path, _record(planes=5))
+    assert _run_real(monkeypatch, plate) == 0
+    paths = vc.resolve_dataset(plate, label="dataset")
+    info = vc._read_sidecar(paths)
+    schema = vc.load_schema(info)
+    cands, _prefixes, _findings = vc._classify_csvs(paths)
+    reports, _findings, _members = vc._scan_wells(
+        paths, schema_fields=list(schema.fields), sep=schema.sep, fov_field_present=schema.has_fov, csv_candidates=cands)
+    assert [(r.well, r.has_out_zip, vc.well_health(r)) for r in reports] == [("C01", False, "complete")]
+
+
+def _sidecar(folder: Path, outputs) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / pm.PIPELINE_INFO_FILENAME).write_text(json.dumps({"z": {"handling": "volume", "outputs": outputs}}))
+
+
+def test_the_output_folders_own_sidecar_wins_over_the_dataset_roots(tmp_path):
+    """A later 2-D run in ``out`` beside an earlier volume run's sidecar at the dataset root: the folder's own says an
+    archive is written, so a 2-D well whose archive is gone is a loss, not a finished volume well."""
+    from pipeline.zstack_record import outputs_none
+
+    _sidecar(tmp_path, "none")
+    _sidecar(tmp_path / "out", None)
+    assert outputs_none(tmp_path / "out") is False
+    assert outputs_none(tmp_path) is True
+    (tmp_path / "out" / pm.PIPELINE_INFO_FILENAME).unlink()
+    assert outputs_none(tmp_path / "out") is True, "with no sidecar of its own the parent's is used"
+
+
+def _mk(root: Path, name: str) -> Path:
+    (root / name).mkdir()
+    return root / name
+
+
+def _fetched_well(tmp_path: Path, *, z_block: bool):
+    import gzip
+
+    from services.remote_run_state import _RemoteRun
+    from services.remote_runner import LocalInputMode
+
+    (tmp_path / "measurements_C01.csv.gz").write_bytes(gzip.compress(b"well,fov\nC01,1\n"))
+    if z_block:
+        _sidecar(tmp_path, "none")
+    run = _RemoteRun(run_id="r", cache_key="k", remote_input_dir="/r/in", remote_output_dir="/r/out",
+                     remote_pidfile="/r/pid", local_output_dir=tmp_path, local_input_mode=LocalInputMode.ZIP)
+    return run
+
+
+def test_a_fetched_volume_well_with_no_archive_passes_verification_and_one_without_the_z_block_does_not(tmp_path):
+    from services.remote_fetch_verify import well_shortfall
+
+    assert well_shortfall(_fetched_well(_mk(tmp_path, "a"), z_block=True), "C01", replace=False) == []
+    assert well_shortfall(_fetched_well(_mk(tmp_path, "b"), z_block=False), "C01", replace=False) == [
+        "missing C01_out.zip locally"]
+
+
+def test_health_counts_a_well_without_an_archive_as_complete_only_when_none_is_expected():
+    kw = dict(missing=(), csv_state="ok", has_in_container=True, has_out_zip=False, has_out_folder=False)
+    assert health(**kw) == "csv_only"
+    assert health(**kw, archive_expected=False) == "complete"
+
+
+def test_the_peak_factor_covers_a_measured_group(tmp_path, monkeypatch):
+    """The constant is a measurement: the peak Python-side memory of one volume group over the bytes of its input stacks,
+    here for 11 planes of 4 channels at 256 x 256 (the 1024 x 1024 figure it was set from is in the constant's comment)."""
+    size, depth, tokens = 256, 11, ["GFP", "RFP", "CY5"]
+    stack = np.random.default_rng(0).integers(0, 4000, (depth, size, size)).astype(np.uint16)
+    nuc = _write(tmp_path / "exp_DAPI_C01_F001_0h.tif", stack)
+    others = [_write(tmp_path / f"exp_{t}_C01_F001_0h.tif", stack) for t in tokens]
+    group = depth * size * size * 2 * (1 + len(tokens))
+    tracemalloc.start()
+    try:
+        pm.process_image_group(
+            nuc, others, tokens, tmp_path, "DAPI", True, 50, [True] * 3, [50] * 3, schema=["experiment", "channel", "well", "fov", "timepoint"],
+            sep="_", segmentation_method="classical_threshold", z_spec=ZSpec("volume"), background_method="sliding_disk")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak / group <= VOLUME_PEAK_FACTOR, f"one group peaked at {peak / group:.1f} times its input stacks"
+    assert peak / group >= VOLUME_PEAK_FACTOR / 4, "the constant is no longer near the measurement; re-measure it"

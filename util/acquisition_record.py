@@ -315,6 +315,32 @@ def dataset_z(record) -> dict:
     return out
 
 
+#: Two calibrations (a pixel size, a Z step) this far apart, relative to the larger, are different: different
+#: magnifications, or a step typed that the record does not state.
+SCALE_TOLERANCE = 0.01
+
+
+def scales_differ(a, b) -> bool:
+    """Whether two stated calibrations *a* and *b* differ by more than :data:`SCALE_TOLERANCE` of the larger. ``False`` when
+    either is ``None``: a value nobody stated differs from nothing. The one comparison Concatenate's join warnings and a
+    whole-volume run's entered Z step share."""
+    return a is not None and b is not None and abs(a - b) > SCALE_TOLERANCE * max(a, b)
+
+
+def dataset_pixel_size_um(record) -> dict:
+    """The dataset-level XY pixel size in micrometres, ``{"x": ..., "y": ...}``: for each axis the value every timepoint states,
+    or ``None`` where none does, where a timepoint states none, or where they disagree. The one reader of the record's
+    calibration for a run (the whole-volume path's anisotropy, tracker row V1b) and for the readers that follow it, so that
+    "the pixel size of this dataset" has one meaning. A record with no timepoints reads as ``None`` on both axes."""
+    timepoints = [m for m in ((record or {}).get("timepoints") or {}).values() if isinstance(m, dict)]
+    out: dict = {}
+    for axis in ("x", "y"):
+        values = {json.dumps((m.get("pixel_size_um") or {}).get(axis)) for m in timepoints}
+        value = (timepoints[0].get("pixel_size_um") or {}).get(axis) if len(values) == 1 else None
+        out[axis] = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+    return out
+
+
 def _timepoints(payload, issues):
     timepoints = payload.get("timepoints")
     if not isinstance(timepoints, dict):

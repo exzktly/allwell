@@ -118,14 +118,14 @@ def test_role_phase_catalog():
 def test_segment_classical_splits_objects():
     pytest.importorskip("scipy")
     pytest.importorskip("skimage")
-    from process_microscopy import _segment_classical
+    from pipeline.classical_segment import segment_classical
     img = np.zeros((80, 80), np.float32)
     yy, xx = np.ogrid[:80, :80]
     img[(yy - 25) ** 2 + (xx - 25) ** 2 <= 100] = 200.0
     img[(yy - 55) ** 2 + (xx - 55) ** 2 <= 100] = 200.0
-    labels = _segment_classical(img)
+    labels = segment_classical(img)
     assert len(set(np.unique(labels)) - {0}) == 2
-    assert _segment_classical(np.zeros((10, 10), np.float32)).max() == 0
+    assert segment_classical(np.zeros((10, 10), np.float32)).max() == 0
 
 
 def test_segment_cellpose_guarded():

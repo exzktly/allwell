@@ -29,7 +29,7 @@ import process_microscopy as pm
 from pipeline.cli_args import build_parser
 from pipeline.zstack import ZSpec, best_focus_index, reduce_stack
 from review.core.dataset_state import DatasetState
-from review.data import effective_mask
+from review.data import dataset_dims, effective_mask, frame_load
 from review.data import image_discovery as D
 from review.features.tracking import _film_load, _remeasure_reads as reads
 from review.features.tracking import z_note_compute
@@ -369,18 +369,18 @@ def test_the_note_reads_a_cut_dataset_against_the_planes_acquired(tmp_path):
 
 @pytest.mark.parametrize("block", [{"handling": "volume", "planes_total": 5}, {"handling": "plane", "planes_total": 5}])
 def test_the_note_is_empty_and_logged_once_for_a_block_that_draws_no_frame(block, caplog):
-    z_note_compute._logged.clear()
+    frame_load._said.clear()
     ctx = _ctx({"z": block})
-    with caplog.at_level("WARNING", logger=z_note_compute.log.name):
+    with caplog.at_level("WARNING", logger=frame_load.logger.name):
         assert z_note_compute.measured_z_note(ctx, "A01", "1", "0", "GFP") == ""
         assert z_note_compute.measured_z_note(ctx, "A01", "1", "1", "GFP") == ""
-    assert len([r for r in caplog.records if r.name == z_note_compute.log.name]) == 1
+    assert len([r for r in caplog.records if r.name == frame_load.logger.name]) == 1
 
 
 def test_a_stack_dataset_from_before_z_handling_reads_plane_one_of_n(tmp_path, monkeypatch):
     from tests.test_zstack_decode_door import _plate
 
-    monkeypatch.setattr(z_note_compute, "_depth_memo", None)
+    monkeypatch.setattr(frame_load, "_depth_memo", None)
     ctx = _plate(tmp_path, 5)
     assert "z" not in ctx.state.dataset.pipeline_info
     assert z_note_compute.measured_z_note(ctx, "A01", "F001", "0h", "GFP") == "As measured · plane 1 of 5"
@@ -390,6 +390,6 @@ def test_a_dropped_share_does_not_break_the_note_of_a_dataset_with_no_z_block(mo
     def down(ctx):
         raise OSError("the share dropped")
 
-    monkeypatch.setattr(z_note_compute, "_depth_memo", None)
-    monkeypatch.setattr(z_note_compute.dataset_dims, "plane_options", down)
+    monkeypatch.setattr(frame_load, "_depth_memo", None)
+    monkeypatch.setattr(dataset_dims, "plane_options", down)
     assert z_note_compute.measured_z_note(_ctx({}), "A01", "1", "0", "GFP") == ""

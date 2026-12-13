@@ -116,6 +116,13 @@ class ImageRepository:
 
         return imgref_page_count(ref)
 
+    @staticmethod
+    def plane_indices(ref: ImgRef | None) -> list[int] | None:
+        """The acquisition planes *ref*'s member records for its own pages, or ``None`` (no pixel decoded)."""
+        from review.data.image_discovery import imgref_plane_indices
+
+        return imgref_plane_indices(ref)
+
     # ── lifecycle ─────────────────────────────────────────────────────────
 
     @staticmethod

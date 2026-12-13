@@ -5,7 +5,7 @@ tuple of acquisition indices, or ``None``), ``kept_differs`` (some timepoint is 
 dataset) and ``kept_depth`` (the depth the files hold); every reader of the key goes through them, and no module
 outside ``util/acquisition_record.py`` indexes the raw key of a ``dataset_z`` result (the guard below).
 
-Later H9 rows add their helpers' tests to this file, one section per row (H9b's follows H9a's).
+Later H9 rows add their helpers' tests to this file, one section per row (H9b's follows H9a's, H9f's follows H9b's).
 """
 from __future__ import annotations
 
@@ -376,32 +376,32 @@ def _unknown_record(request):
     return _record(*UNKNOWN_TOTAL_RECORDS[request.param])
 
 
-def test_pipeline_info_planes_used_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_record):
-    from review.domain.z_view import pipeline_info_z_rows
+def test_the_plot_note_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_record):
+    from review.domain.z_view import measured_on_sentence
 
-    assert dict(pipeline_info_z_rows(_ALL_THREE, _unknown_record))["Planes used"] == "3, 5, 7"
-    known = dict(pipeline_info_z_rows({"handling": "max", "planes_total": 5, "plane_indices": [2, 4]}, _record(CUT)))
-    assert known["Planes used"] == "3, 5 of 11"
+    assert measured_on_sentence(_ALL_THREE, _unknown_record).endswith("(planes 3, 5, 7)")
+    known = measured_on_sentence({"handling": "max", "planes_total": 5, "plane_indices": [2, 4]}, _record(CUT))
+    assert known.endswith("(planes 3, 5 of 11)")
 
 
 def test_the_tiles_note_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_total):
     from review.domain.z_view import tiles_note
 
     kept, total = (2, 4, 6), _unknown_total[1]          # ``source_planes`` of the record, which the fixture asserts
-    assert tiles_note(_ONE_PLANE, kept, total) == "Tiles show the measured image (plane 5)."
-    assert tiles_note(_TWO_OF_THREE, kept, total) == "Tiles show the measured image (max of 2 planes)."
+    assert tiles_note(_ONE_PLANE, kept, total, wells=[]) == "Tiles show the measured image (plane 5)."
+    assert tiles_note(_TWO_OF_THREE, kept, total, wells=[]) == "Tiles show the measured image (max of 2 planes)."
     one_of_five = {"handling": "plane", "plane_index": 4, "planes_total": 5}
-    assert tiles_note(one_of_five, (2, 4, 6, 8, 10), 11) == "Tiles show the measured image (plane 5 of 11)."
+    assert tiles_note(one_of_five, (2, 4, 6, 8, 10), 11, wells=[]) == "Tiles show the measured image (plane 5 of 11)."
 
 
 def test_the_nanowell_sentence_prints_no_total_when_the_acquired_depth_is_unknown(_unknown_record):
     from review.domain.z_view import nanowell_z_sentence
 
     head = "Wells located on each tile's best-focus phase plane; GFP measured on "
-    assert nanowell_z_sentence(_ONE_PLANE, "GFP", _unknown_record) == head + "plane 5."
-    assert nanowell_z_sentence(_TWO_OF_THREE, "GFP", _unknown_record) == head + "max projection (planes 3, 5)."
-    assert nanowell_z_sentence(_ALL_THREE, "GFP", _unknown_record) == head + "max projection (planes 3, 5, 7)."
-    cut = nanowell_z_sentence({"handling": "plane", "plane_index": 4, "planes_total": 5}, "GFP", _record(CUT))
+    assert nanowell_z_sentence(_ONE_PLANE, "GFP", _unknown_record, wells=[]) == head + "plane 5."
+    assert nanowell_z_sentence(_TWO_OF_THREE, "GFP", _unknown_record, wells=[]) == head + "max projection (planes 3, 5)."
+    assert nanowell_z_sentence(_ALL_THREE, "GFP", _unknown_record, wells=[]) == head + "max projection (planes 3, 5, 7)."
+    cut = nanowell_z_sentence({"handling": "plane", "plane_index": 4, "planes_total": 5}, "GFP", _record(CUT), wells=[])
     assert cut == head + "plane 5 of 11."
 
 
@@ -677,18 +677,38 @@ def test_the_frame_load_and_the_nanowell_tiles_mark_their_measured_reads_the_sam
 # Playground. The exemptions are whole modules because each owner is one module.
 _PAGE_OWNER = "review/data/dataset_dims.py"
 _BAR_OWNER = "review/core/z_bar_view.py"
-_READ_OWNER = "review/data/frame_load.py"
+_READ_OWNER = "review/domain/z_view.py"  # measured_read lives beside ZRead; frame_load re-exports it
 
 
 def _name_of(node: ast.AST) -> str:
     return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
 
 
+def _mentions_handling(node: ast.AST) -> bool:
+    """Whether *node* reads the run's Z ``handling`` (a name ``handling`` or the string ``"handling"``)."""
+    return any((isinstance(n, ast.Name) and n.id == "handling") or (isinstance(n, ast.Constant) and n.value == "handling")
+               for n in ast.walk(node))
+
+
+def _mentions_z_block(node: ast.AST) -> bool:
+    """Whether *node* reads the ``z`` block itself (``.get("z")``, ``["z"]``, a name ``z_block``)."""
+    return any((isinstance(n, ast.Name) and n.id == "z_block") or (isinstance(n, ast.Constant) and n.value == "z")
+               for n in ast.walk(node))
+
+
+def _depth_above_one(node: ast.AST) -> bool:
+    """Whether *node* is a comparison of a depth against one (``depth > 1``, ``z.depth >= 2``, ``1 < depth``)."""
+    return (isinstance(node, ast.Compare) and any(_name_of(n) == "depth" for n in [node.left, *node.comparators])
+            and any(isinstance(n, ast.Constant) and n.value in (1, 2) for n in [node.left, *node.comparators]))
+
+
 def z_viewer_offenders_in(source, path: str) -> list[str]:
     """Every place *source* (a module's text or tree) does what only one module may: map an acquisition plane to a page
     (``numbers.index(...)``, ``<x> + 1 in numbers``), call ``set_planes`` on a bar, construct a ``ZBar``, or build a read with
     ``acquisition=True`` (through ``replace(...)`` or a ``ZRead(...)`` built directly), or mark a bar unavailable with
-    ``set_unavailable``. *path* decides which of these are the module's own (:data:`_PAGE_OWNER` and the rest).
+    ``set_unavailable``, or decide by hand whether a dataset has stacks (a ``stacks=`` argument that reads the run's ``handling``,
+    or, in ``review/``, a ``depth > 1`` joined to ``handling`` in one boolean (the pipeline's own read of a field is not a viewer's): the per-dataset rule is
+    ``review.data.dataset_dims.dataset_offers_z_bar``, and a field's depth only chooses the bar's state). *path* decides which of these are the module's own (:data:`_PAGE_OWNER` and the rest).
 
     Known limit: this holds the four steps one module each, not A19's one frame resolver. A fourth viewer that rebuilds
     ``field_record`` + ``resolve`` + ``measured_page`` + ``source_numbering`` itself, without spelling any of the four
@@ -714,7 +734,16 @@ def z_viewer_offenders_in(source, path: str) -> list[str]:
         if (isinstance(n, ast.Call) and _name_of(n.func) in ("replace", "ZRead") and path != _READ_OWNER
                 and any(k.arg == "acquisition" and isinstance(k.value, ast.Constant) and k.value.value is True
                         for k in n.keywords)):
-            out.append(f"{path}:{n.lineno} marks a read acquisition=True by hand; use review.data.frame_load.measured_read")
+            out.append(f"{path}:{n.lineno} marks a read acquisition=True by hand; use review.domain.z_view.measured_read (re-exported by review.data.frame_load)")
+        if (isinstance(n, ast.BoolOp) and any(_depth_above_one(v) for v in n.values) and _mentions_handling(n)
+                and path.startswith("review/")):
+            out.append(f"{path}:{n.lineno} decides by hand whether the dataset has stacks from a field's depth and the run's "
+                       "handling; use review.data.dataset_dims.dataset_offers_z_bar")
+        if isinstance(n, ast.Call):
+            for k in n.keywords:
+                if k.arg == "stacks" and (_mentions_handling(k.value) or _mentions_z_block(k.value)):
+                    out.append(f"{path}:{n.lineno} passes stacks= read from the run's handling or z block; use "
+                               "review.data.dataset_dims.dataset_offers_z_bar")
     return out
 
 
@@ -999,6 +1028,451 @@ def test_the_header_guard_sees_each_spelling():
     )
     got = [(scope, what) for scope, _line, what in _header_reads(ast.parse(src))]
     assert got == [("a", "imagelength"), ("a", "pages[0]"), ("b", "imagewidth"), ("c", "pages .shape"), ("c", "pages[0]")]
+
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# H9f: one set of Z words (audit A12 to A17 and A24)
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+from util.z_words import depth_range, lower_first, ordinal, plane_list, planes_phrase, planes_range  # noqa: E402
+
+
+@pytest.mark.parametrize("n, expected", [
+    (1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (10, "10th"), (11, "11th"), (12, "12th"), (13, "13th"), (14, "14th"),
+    (20, "20th"), (21, "21st"), (22, "22nd"), (23, "23rd"), (101, "101st"), (111, "111th"), (112, "112th"), (113, "113th"),
+])
+def test_ordinal_takes_th_in_the_teens_and_only_there(n, expected):
+    assert ordinal(n) == expected
+
+
+@pytest.mark.parametrize("count, shallowest, expected", [
+    (11, None, "11 Z-planes"), (1, None, "1 Z-plane"), (5, 5, "5 Z-planes"), (5, 3, "3 to 5 Z-planes"),
+    (5, 0, "5 Z-planes"),
+])
+def test_planes_phrase_is_the_one_count(count, shallowest, expected):
+    assert planes_phrase(count, shallowest) == expected
+
+
+def test_depth_range_and_planes_range_and_lower_first():
+    assert depth_range(5, 3) == "3 to 5" and depth_range(5) == "5" and depth_range(5, 5) == "5"
+    assert planes_range(3, 9) == "planes 3 to 9"
+    assert lower_first("Whole volume (3-D)") == "whole volume (3-D)"          # only the first letter moves
+    assert lower_first("") == ""
+
+
+@pytest.mark.parametrize("numbers, expected", [
+    ([4], "plane 4"), ([3, 4], "planes 3 to 4"), ([3, 4, 5], "planes 3 to 5"), ([3, 5, 7], "planes 3, 5, 7"),
+    ([7, 3, 5], "planes 3, 5, 7"),                       # the words do not depend on the order given
+    ([3, 4, 5, 7, 9], "planes 3 to 5, 7, 9"),            # Q95: runs as 'to', gaps as commas
+    ([1, 2, 5, 6, 7, 10], "planes 1 to 2, 5 to 7, 10"),
+    (list(range(1, 12)), "planes 1 to 11"),             # one run is never cut, however long
+    ([1, 3, 5, 7, 9, 11], "planes 1, 3, 5, 7, 9, 11"),   # six items: whole
+    ([1, 3, 5, 7, 9, 11, 13], "planes 1, 3, 5, 7, 9, 11, \u2026 (7 planes)"),   # seven: cut after six, with the count
+])
+def test_plane_list_words_a_run_as_a_range_and_the_rest_as_a_list(numbers, expected):
+    assert plane_list(numbers) == expected
+
+
+def test_plane_list_without_its_noun_is_the_same_list():
+    assert plane_list([3, 4, 5, 7], words=False) == "3 to 5, 7"
+    assert plane_list([4], words=False) == "4"
+    assert plane_list(range(1, 16, 2), words=False) == "1, 3, 5, 7, 9, 11, \u2026 (8 planes)"
+
+
+def test_plane_list_dedupes_and_says_nothing_for_no_planes():
+    assert plane_list([3, 3, 4]) == "planes 3 to 4"
+    assert plane_list([5, 5]) == "plane 5"
+    assert plane_list([]) == "" == plane_list([], words=False)
+
+
+def test_every_plane_list_site_words_a_run_the_same_way():
+    """Q95: the converters' note, Analyze's readout and kept note, the cut Subset sentence and the zip reader's refusal all
+    read the one rule."""
+    from analyze.z_stack_section import kept_note, planes_readout
+    from pipeline.explode_common import kept_planes_note
+    from pipeline.zstack import plane_words
+    from review.domain.z_view import _subset_text
+
+    assert plane_words([2, 3, 4, 6, 8]) == "planes 3 to 5, 7, 9"
+    assert kept_planes_note(11, 1, 5, [2, 3, 4, 6, 8]) == " (5 of 11 picked: planes 3 to 5, 7, 9)"
+    assert kept_note((3, 4, 5, 7, 9), 11) == "This dataset keeps planes 3 to 5, 7, 9 of the 11 that were acquired. Plane numbers here are the acquisition's."
+    assert _subset_text("max", [2, 3, 4, 5], 11) == "max of planes 3 to 6 of 11"
+    assert planes_readout(15, 1, 15, 2) == "8 of 15 planes: 1, 3, 5, 7, 9, 11, \u2026 (8 planes)"
+
+
+def test_plane_words_numbers_indices_and_agrees_with_plane_list():
+    from pipeline.zstack import plane_words
+
+    assert plane_words([3]) == "plane 4" and plane_words([2, 3, 4]) == "planes 3 to 5"
+    assert plane_words([2, 4, 6]) == "planes 3, 5, 7"
+
+
+# -- A12: every handling has one name, and every surface that names one reads it --------------------------------------
+def test_every_handling_the_cli_takes_has_words():
+    from pipeline.zstack import EVERY_PLANE, REDUCTIONS
+    from pipeline.zstack_record import HANDLING_WORDS, handling_phrase, handling_words
+
+    assert set(HANDLING_WORDS) == set(REDUCTIONS) | set(EVERY_PLANE)
+    assert HANDLING_WORDS == {"max": "Max projection", "mean": "Mean projection", "best_focus": "Best-focus plane",
+                              "plane": "One plane", "volume": "Whole volume (3-D)"}
+    assert handling_words("volume") == "Whole volume (3-D)" and handling_phrase("volume") == "whole volume (3-D)"
+    assert handling_phrase("best_focus") == "best-focus plane"
+
+
+def test_the_analyze_card_offers_the_runs_own_words():
+    from analyze import z_stack_controls as zc
+
+    assert zc.HANDLINGS == (("max", "Max projection"), ("mean", "Mean projection"), ("best_focus", "Best-focus plane"),
+                            ("plane", "One plane"))
+    offered = [(o.value, o.label) for o in zc.MEASURE_ON.options if o.value is not None and not o.separator
+               and not getattr(o, "heading", False)]
+    assert offered == list(zc.HANDLINGS)
+
+
+@pytest.fixture
+def _renamed(monkeypatch):
+    """Every handling's name changed to one that no literal in the tree spells, so a surface that kept its own copy shows."""
+    from pipeline import zstack_record
+
+    words = {"max": "Brightest", "mean": "Average", "best_focus": "Sharpest", "plane": "Single", "volume": "Solid"}
+    monkeypatch.setattr(zstack_record, "HANDLING_WORDS", words)
+    return words
+
+
+def test_the_sentences_of_a_run_follow_the_one_table(_renamed):
+    from pipeline.zstack_record import handling_phrase, setting_words, z_setting
+
+    assert handling_phrase("best_focus") == "sharpest"
+    assert setting_words(z_setting(opts={"z_handling": "max"})) == "Brightest"
+    assert setting_words(z_setting(opts={"z_handling": "volume"})) == "Solid"
+
+
+def test_the_dataset_tools_and_the_chip_follow_the_one_table(_renamed):
+    from datasets.core import dataset_paths as dp
+    from datasets.subset.subset_compute import analysed_plane_refusal
+    from review.domain.z_view import ZView, chip_text, rest_handling_words
+
+    block = {"handling": "best_focus", "planes_total": 11, "plane_indices": [2, 4, 6, 8], "range_index": [2, 8],
+             "step_every": 2, "page0_wells": []}
+    assert dp.z_measurement_phrase(("best_focus",)) == "sharpest" and dp.z_measurement_phrase(("max",)) == "brightest"
+    assert dp.z_measurement_phrase(("volume", "3d")) == "solid"
+    assert "the sharpest of planes 3 to 9, every 2nd" in analysed_plane_refusal({"z": block})
+    assert "a brightest of planes 3 to 9" in analysed_plane_refusal({"z": {**block, "handling": "max"}})
+    assert rest_handling_words({**block, "handling": "max"}) == "brightest of planes 3 to 9, every 2nd plane"
+    record = {"best_focus_plane_index": 3}
+    assert chip_text(ZView("max"), z_block=block, field_record=record) == "Max of 11 planes · measured on sharpest 4"
+    assert chip_text(ZView("plane", 5), z_block=block, field_record=record) == (
+        "Plane 6 of 11 · not measured (measured on sharpest 4)")
+    assert chip_text(ZView("max"), z_block={**block, "handling": "mean"}, field_record=None) == (
+        "Max of 11 planes · measured on average")
+
+
+def test_the_image_table_offers_the_runs_words_for_a_projection(_renamed, monkeypatch):
+    from review.data import dataset_dims
+    from review.features.image_browser.image_table import builder_view
+
+    monkeypatch.setattr(dataset_dims, "plane_options", lambda ctx: [])       # the planes below the projections: none
+    assert [label for label, _token in builder_view._plane_choices(object())] == ["As measured", "Brightest", "Average"]
+
+
+def test_the_wording_of_a_volume_run_has_no_second_literal(tmp_path):
+    from review.domain.z_view import pipeline_info_z_rows
+
+    rows = dict(pipeline_info_z_rows({"handling": "volume", "planes_total": 11, "page0_wells": []}, None))
+    assert rows["Measured on"] == "Whole volume (3-D)"
+    from review.domain.z_view import rest_handling_words
+
+    assert rest_handling_words({"handling": "volume"}) == "whole volume (3-D)"      # `.lower()` made it "(3-d)"
+
+
+# -- A13/A17: the receipt's words come from the same table and the same ordinal ----------------------------------------
+@pytest.mark.parametrize("block, expected", [
+    ({"handling": "volume", "planes_total": 11}, "Whole volume (3-D)"),
+    ({"handling": "max", "planes_total": 11, "range_index": [2, 8], "step_every": 2},
+     "Max projection · planes 3 to 9, every 2nd"),
+    ({"handling": "mean", "planes_total": 30, "step_every": 22}, "Mean projection · every 22nd plane"),
+    ({"handling": None, "planes_total": 11}, "Plane 1 (earlier version)"),
+])
+def test_the_home_receipt_words_a_run_from_the_shared_helpers(block, expected):
+    from review.features.home.collect import _measured_on_row
+
+    assert _measured_on_row({"z": block}, {})["value"] == expected
+
+
+# -- A14: the page-0 clause is worded once -----------------------------------------------------------------------------
+def test_the_page0_clause_is_one_wording_for_every_surface():
+    from review.domain.z_view import mixed_clause, nanowell_z_sentence, page0_clause, tiles_note
+
+    assert page0_clause(1) == "1 well on plane 1 (earlier version)"
+    assert page0_clause(12) == "12 wells on plane 1 (earlier version)"
+    block = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11)), "page0_wells": ["A01", "B02"]}
+    assert tiles_note(block, wells=["A01", "B02"]).endswith("; 2 wells on plane 1 (earlier version).")
+    assert nanowell_z_sentence(block, "", wells=["A01", "B02"]).endswith("; 2 wells on plane 1 (earlier version).")
+    assert mixed_clause(block, ["A01", "B02", "C03"]) == "2 wells on plane 1 (earlier version)"
+    one = {**block, "page0_wells": ["A01"]}
+    assert tiles_note(one, wells=["A01"]).endswith("; 1 well on plane 1 (earlier version).")
+    assert mixed_clause(one, ["A01", "C03"]) == "1 well on plane 1 (earlier version)"
+
+
+def test_the_named_page0_wells_are_one_clause_for_subset_and_the_dataset_tools():
+    from datasets.core.dataset_paths import PAGE0_WELLS_NAMED, page0_wells_clause, z_measurement_description
+    from datasets.subset.subset_compute import analysed_plane_refusal
+
+    wells = [f"A{n:02d}" for n in range(1, 11)]
+    clause = page0_wells_clause(wells)
+    assert PAGE0_WELLS_NAMED == 8
+    assert clause == ("with 10 wells (A01, A02, A03, A04, A05, A06, A07, A08 and 2 more) "
+                      "still measured on the first plane of each stack")
+    assert page0_wells_clause(["B02"]) == "with 1 well (B02) still measured on the first plane of each stack"
+    block = {"handling": "max", "planes_total": 11, "range_index": [0, 10], "page0_wells": wells}
+    assert z_measurement_description({"z": block}).endswith(f", {clause}")
+    assert f", {clause}. Planes cannot be removed" in analysed_plane_refusal({"z": block})
+
+
+def test_every_surface_of_the_page0_clause_calls_the_one_function(monkeypatch):
+    from review.domain import z_view
+
+    monkeypatch.setattr(z_view, "page0_clause", lambda n: f"<{n} old>")
+    block = {"handling": "max", "planes_total": 11, "plane_indices": list(range(11)), "page0_wells": ["A01", "B02"]}
+    assert z_view.tiles_note(block, wells=["A01", "B02"]).endswith("; <2 old>.")
+    assert z_view.nanowell_z_sentence(block, "", wells=["A01", "B02"]).endswith("; <2 old>.")
+    assert z_view.mixed_clause(block, ["A01", "B02", "C03"]) == "<2 old>"
+
+
+def test_every_surface_of_the_named_page0_wells_calls_the_one_function(monkeypatch):
+    from datasets.core import dataset_paths
+    from datasets.subset.subset_compute import analysed_plane_refusal
+
+    monkeypatch.setattr(dataset_paths, "PAGE0_WELLS_NAMED", 2)
+    wells = ["A01", "A02", "A03", "A04"]
+    block = {"handling": "max", "planes_total": 11, "range_index": [0, 10], "page0_wells": wells}
+    assert "with 4 wells (A01, A02 and 2 more) still measured" in dataset_paths.z_measurement_description({"z": block})
+    assert "with 4 wells (A01, A02 and 2 more) still measured" in analysed_plane_refusal({"z": block})
+
+
+# -- A16: one count, in every converter's log ------------------------------------------------------------------------
+def test_a_depth_in_a_converter_log_is_a_count_and_not_a_literal_s():
+    from pipeline.czi_read import CziLayout, z_description
+
+    layout = CziLayout(size_z=11)
+    assert z_description(layout, "kept") == ", 11 Z-planes kept"
+    assert z_description(layout, "max_projection") == ", 11 Z-planes max-projected"
+
+
+def test_every_converter_words_its_z_clause_through_z_log_note():
+    from pipeline.czi_read import CziLayout, z_description
+    from util.z_words import z_log_note
+
+    assert z_log_note(11, 11, True) == ", 11 Z-planes kept"
+    assert z_log_note(5, 3, False) == ", 3 to 5 Z-planes max-projected"
+    assert z_log_note(1, 1, True) == ""
+    assert z_log_note(11, 11, True, "GFP 11 Z-planes, BF 1") == ", GFP 11 Z-planes, BF 1 kept"
+    layout = CziLayout(size_z=11, z_planes_by_channel={0: 11, 1: 1}, channel_names=["GFP", "BF"])
+    assert z_description(layout, "kept") == z_log_note(11, 11, True, "GFP 11 Z-planes, BF 1")
+
+
+def test_a_converters_depth_clause_is_the_shared_phrase():
+    from pipeline.ome_explode import _z_note
+
+    assert _z_note(11, 11, True) == ", 11 Z-planes kept"
+    assert _z_note(3, 5, False) == ", 3 to 5 Z-planes max-projected (positions differ in depth; each is read for its own)"
+
+
+def test_validate_and_the_import_readouts_count_depth_the_same_way():
+    from datasets.ome_import.ome_import_compute import z_planes_phrase
+
+    class Layout:
+        def __init__(self, depths):
+            self._d = depths
+
+        def z_depths(self):
+            return self._d
+
+    assert z_planes_phrase(Layout((5, 5))) == "5 Z-planes" and z_planes_phrase(Layout((3, 5))) == "3 to 5 Z-planes"
+    assert z_planes_phrase(Layout((1, 1))) == ""
+
+
+# -- A24: the card's note and the pipeline's refusal for timepoints that keep different planes live together -----------
+def test_the_two_sentences_for_timepoints_that_keep_different_planes_are_the_one_pair():
+    from pipeline.zstack_record import PLANES_DIFFER, planes_differ_note
+
+    note = ("The timepoints of this dataset keep different planes of the 11 that were acquired, so a plane number, a narrowed "
+            "range or a stride would mean a different plane in each.")
+    assert planes_differ_note(11) == note
+    assert planes_differ_note(None) == note.replace("the 11 that were", "those that were")
+    # the refusal is the card's note and what to do, in the same words
+    assert PLANES_DIFFER == planes_differ_note(None) + " Measure on a projection or the best-focus plane, over every plane."
+
+
+# -- the guard: the Z words are written in one place ------------------------------------------------------------------
+#: The module that words a handling, and the places that carry one of its labels as a literal anyway, each with why.
+HANDLING_LABELS = frozenset({"Max projection", "Mean projection", "Best-focus plane", "One plane", "Whole volume (3-D)"})
+#: The handling words as they read in the middle of a sentence (``handling_phrase`` lower-cases the first letter).
+LOWER_HANDLING_WORDS = ("best focus", "max projection", "mean projection")
+WORDS_HOME = {"pipeline/zstack_record.py", "util/z_words.py"}
+WORD_EXEMPT: dict[str, str] = {
+    "pipeline/run_report.py::page0_sentence": (
+        "A per-well run-log marker. Its template, 'Z-planes' written out, is a roster entry of "
+        "tests/test_every_well_marker_reaches_the_plate.py and the pattern services/pipeline_runner.py reads the run plate's row "
+        "from, both of which read the template from this source line; the depth there is always above 1, so it never needs "
+        "the singular."
+    ),
+    "analyze/z_stack_section.py::ZStackSection._build_z_stack_section": (
+        "The Z card's help text, which names the choices in running prose ('its max or mean projection, its sharpest plane') "
+        "so a person can tell what the card is for; the choices themselves are the card's options, built from HANDLING_WORDS."
+    ),
+    "pipeline/cli_args.py::build_parser": (
+        "The --z_handling option's help text lists the choices in prose for a person at a terminal, beside each one's "
+        "command-line value; it is documentation of the flag and not a handling label shown anywhere else."
+    ),
+    "pipeline/zstack.py::best_focus_index": (
+        "An internal error message ('No planes to choose a best focus from'): 'a best focus' is the noun for the sharpest "
+        "plane in a programmer's message, not the handling's label."
+    ),
+    "pipeline/zstack_measure.py::run_m6": (
+        "A measurement experiment's own case title ('on the max projection (T, Y, X)') in the Z-stack measurement harness, "
+        "naming the input given to a model, which is not a run's handling label."
+    ),
+    "pipeline/zstack_measure.py::run_m10": (
+        "A measurement experiment's own case title ('the mean projection of each crop (2-D)') in the Z-stack measurement "
+        "harness, naming the input given to a model, which is not a run's handling label."
+    ),
+    "review/core/z_bar_view.py::<module>": (
+        "The Z bar's Show choices ('As measured', 'One plane', 'Max projection', 'Mean projection') are the bar's own "
+        "controls, which tracker row H9d owns and rewrites with the bar's sync; they are not a run's handling words."
+    ),
+}
+
+
+def _scoped_nodes(tree: ast.AST):
+    """``(scope, node)`` for every node, *scope* being the dotted name of its enclosing function or class (``<module>``)."""
+    stack: list[tuple[str, ast.AST]] = [("<module>", tree)]
+    while stack:
+        scope, node = stack.pop()
+        for child in ast.iter_child_nodes(node):
+            inner = scope
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                inner = child.name if scope == "<module>" else f"{scope}.{child.name}"
+            yield scope, child
+            stack.append((inner, child))
+
+
+def _docstring_ids(tree: ast.AST) -> set[int]:
+    """``id()`` of each string node that is a module, class or function docstring, which describes the words and is not one."""
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            first = node.body[0] if node.body else None
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+                out.add(id(first.value))
+    return out
+
+
+def _is_plane_number_text(node: ast.AST) -> bool:
+    """``str(i + 1)`` or ``str(plane_number(i))``: a plane's number made from its 0-based index to be joined into a list."""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "str" and len(node.args) == 1):
+        return False
+    arg = node.args[0]
+    if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Add) and isinstance(arg.right, ast.Constant) and arg.right.value == 1:
+        return True
+    return isinstance(arg, ast.Call) and getattr(arg.func, "id", getattr(arg.func, "attr", "")) == "plane_number"
+
+
+def _is_z_plane_text(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str) and "Z-plane" in node.value
+
+
+def _word_violations(tree: ast.AST, *, handling_labels: bool = True) -> list[tuple[str, int, str]]:
+    """``(scope, line, what)`` of each hand-written Z word: an ordinal suffix table, a literal ``Z-plane(s)``, a count built
+    by hand in front of ``Z-plane`` (an f-string, ``str(n) + " Z-planes"``, ``"%d Z-planes" % n`` or ``.format``), a
+    ``Z-plane``/``Z-planes`` chosen by a condition, and (when *handling_labels*) a handling's label as a whole string or
+    its lower-case mid-sentence spelling (``best focus``, ``max projection``, ``mean projection``) in any string that is
+    not a docstring."""
+    found = []
+    docstrings = _docstring_ids(tree)
+    for scope, node in _scoped_nodes(tree):
+        if handling_labels and isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in docstrings:
+            for word in LOWER_HANDLING_WORDS:
+                if word in node.value:
+                    found.append((scope, node.lineno, f"the lower-case handling word {word!r}"))
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod) and _is_z_plane_text(node.left):
+            found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))
+        if (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add)
+                and any(_is_z_plane_text(side) and side.value.startswith(" Z-plane") for side in (node.left, node.right))
+                and not all(isinstance(side, ast.Constant) for side in (node.left, node.right))):
+            found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "join"
+                and isinstance(node.func.value, ast.Constant) and node.func.value.value == ", " and len(node.args) == 1
+                and isinstance(node.args[0], (ast.GeneratorExp, ast.ListComp)) and _is_plane_number_text(node.args[0].elt)):
+            found.append((scope, node.lineno, "a plane list joined by hand"))
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format"
+                and _is_z_plane_text(node.func.value)):
+            found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))
+        if isinstance(node, ast.Dict):
+            keys = [k.value for k in node.keys if isinstance(k, ast.Constant)]
+            values = [v.value for v in node.values if isinstance(v, ast.Constant)]
+            if {1, 2, 3} <= set(keys) and {"st", "nd", "rd"} <= set(values):
+                found.append((scope, node.lineno, "an ordinal suffix table"))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if "Z-plane(s)" in node.value:
+                found.append((scope, node.lineno, "a literal 'Z-plane(s)'"))
+            if handling_labels and node.value in HANDLING_LABELS:
+                found.append((scope, node.lineno, f"the handling label {node.value!r}"))
+        if isinstance(node, ast.JoinedStr):
+            for first, second in zip(node.values, node.values[1:]):
+                if (isinstance(first, ast.FormattedValue) and isinstance(second, ast.Constant)
+                        and isinstance(second.value, str) and second.value.startswith(" Z-plane")):
+                    found.append((scope, node.lineno, "a count built in front of 'Z-plane'"))
+        if isinstance(node, ast.IfExp):
+            if any(isinstance(branch, ast.Constant) and branch.value in ("Z-plane", "Z-planes")
+                   for branch in (node.body, node.orelse)):
+                found.append((scope, node.lineno, "'Z-plane' or 'Z-planes' chosen by a condition"))
+    return found
+
+
+def _word_offenders() -> list[str]:
+    out = []
+    for path in python_sources():
+        if rel(path) in WORDS_HOME:
+            continue
+        for scope, line, what in _word_violations(parse_source(path)):
+            if f"{rel(path)}::{scope}" not in WORD_EXEMPT:
+                out.append(f"{rel(path)}:{line} {scope} has {what}")
+    return out
+
+
+def test_the_z_words_are_written_in_one_place():
+    offenders = _word_offenders()
+    assert not offenders, (
+        f"{len(offenders)} hand-written Z word(s): " + "; ".join(offenders)
+        + ". Call util.z_words (ordinal, planes_phrase, plane_list, planes_range) and "
+        "pipeline.zstack_record.handling_words / handling_phrase (audit A12, A15, A16, A17)."
+    )
+
+
+def test_the_word_exemptions_are_live():
+    seen = {f"{rel(p)}::{scope}" for p in python_sources() if rel(p) not in WORDS_HOME
+            for scope, _line, _what in _word_violations(parse_source(p))}
+    dead = sorted(set(WORD_EXEMPT) - seen)
+    assert not dead, f"exemption(s) naming no hand-written Z word: {dead}"
+    assert all(len(reason) > 20 for reason in WORD_EXEMPT.values())
+
+
+def test_the_word_guard_sees_each_spelling():
+    src = (
+        "def a(n):\n    return {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')\n"
+        "def b(d):\n    return f'{d} Z-plane(s)'\n"
+        "def c(d):\n    return f'{d} Z-planes'\n"
+        "def d(n):\n    return 'Z-plane' if n == 1 else 'Z-planes'\n"
+        "def e():\n    return 'Best-focus plane'\n"
+        "def f(n):\n    return f'{n} planes'\n"
+    )
+    got = [(scope, what) for scope, _line, what in _word_violations(ast.parse(src))]
+    assert sorted(got) == sorted([
+        ("a", "an ordinal suffix table"), ("b", "a literal 'Z-plane(s)'"), ("b", "a count built in front of 'Z-plane'"),
+        ("c", "a count built in front of 'Z-plane'"), ("d", "'Z-plane' or 'Z-planes' chosen by a condition"),
+        ("e", "the handling label 'Best-focus plane'"),
+    ])
+
 
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -1616,3 +2090,347 @@ def test_every_exemption_of_the_first_image_walk_still_describes_one():
         found.update(first_image_walks(parse_source(path), rel(path)))
     stale = sorted(set(FIRST_IMAGE_WALK_EXEMPT) - found)
     assert not stale, f"exemptions that no longer match a walk (delete them): {stale}"
+
+
+# ══ H9e: one chip and note assembly (audit A18) and one field-record lookup (A23) ═══════════════════════════════════════
+# Every chip, label and note of a field is ``frame_load.field_chip`` / ``field_label``. A file a converter cut holds acquisition
+# planes 3, 5, 7, 9, 11 of 11; the run measured acquisition plane 7. Each caller reads ``As measured · plane 7 of 11`` (the
+# acquisition's number of the acquisition's total) and never ``plane 4 of 5`` (the page of the file). When the acquired depth is
+# not known (the record's timepoints state different depths) the number is printed with no total, never ``7 of 3`` (Q88).
+_H9E_KNOWN = ((CUT,), 5, "As measured · plane 7 of 11")
+_H9E_UNKNOWN = (SAME_CUT_DIFFERENT_DEPTH, 3, "As measured · plane 7")
+
+
+@pytest.fixture(params=[_H9E_KNOWN, _H9E_UNKNOWN], ids=["acquired depth known", "acquired depth unknown"])
+def _cut(request, qtbot, tmp_path, monkeypatch):
+    """``(ctx, chip words)``: a ctx on a cut dataset whose run measured acquisition plane 7, the shown member holding
+    ``depth`` pages (its lookup stubbed; everything between the member and the words is the real code)."""
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+
+    timepoints, depth, expected = request.param
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "plane", "plane_index": 6, "planes_total": depth}, timepoints=timepoints)
+    ref = object()
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: depth))
+    monkeypatch.setattr("review.data.image_resolver.resolve_ref_by_fov_tp", lambda *_a, **_k: ref)
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {"member": ref})
+    monkeypatch.setattr(frame_load, "match_image_ref", lambda *_a, **_k: (ref, ""))
+    monkeypatch.setattr("review.features.smfish.controller.input_depth", lambda *_a, **_k: depth)
+    ctx.state.channel.active_image_channel = "gfp"
+    ctx.state.preview.fluor = {}
+    return ctx, expected
+
+
+def test_field_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.data.frame_load import field_chip
+    from review.domain.z_view import ZView
+
+    ctx, expected = _cut
+    depth = ctx.state.dataset.pipeline_info["z"]["planes_total"]
+    assert field_chip(ctx, ZView.MEASURED, well="A01", fov="1", tp="24h", channel="GFP", depth=depth) == expected
+
+
+def test_the_segmentation_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.image_browser.review_image import renderer
+    from widgets.status_chip import StatusChip
+
+    ctx, expected = _cut
+    chip = ctx.widgets.register("_review_image_z_chip", StatusChip(""))
+    renderer.update_z_chip(ctx, renderer.z_frame(ctx, well="A01", fov_raw="1", tp_raw="24h"), well="A01", fov_raw="1",
+                           tp_raw="24h")
+    assert chip.text() == expected
+
+
+def test_the_smfish_status_line_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.smfish import controller
+    from review.features.smfish.tab_view import _smfish_loaded_text
+
+    ctx, expected = _cut
+    z = controller.z_field(ctx, "A01", "mcherry", "24h", "1")
+    assert _smfish_loaded_text(ctx, "A01", "1", "24h", ctx.state.image_view.z_view, z).endswith(" " + expected)
+
+
+def test_the_playground_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.image_browser.playground import zbar_view
+    from widgets.status_chip import StatusChip
+
+    ctx, expected = _cut
+    chip = ctx.widgets.register(zbar_view.CHIP_KEY, StatusChip(""))
+    zbar_view._sync_chip(ctx, zbar_view.dataset_z(ctx, {}, "A01", "GFP", "24h", "1"))
+    assert chip.text() == expected
+
+
+def test_the_scatter_popup_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.scatter.cell_viewer_view import measured_chips
+
+    ctx, expected = _cut
+    address = SimpleNamespace(well="A01", fov="1", tp="24h")
+    assert measured_chips(ctx, address, ["GFP"]) == {"GFP": expected}
+
+
+def test_the_tracking_note_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.tracking.z_note_compute import measured_z_note
+
+    ctx, expected = _cut
+    assert measured_z_note(ctx, "A01", "1", "24h", "GFP") == expected
+
+
+def test_the_image_table_label_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    ctx, expected = _cut
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    assert cell_z_token(ctx, cell, ZView.MEASURED) == "Z:" + expected.rsplit("plane ", 1)[1].replace(" of ", "/")
+
+
+def test_the_cell_browser_tiles_note_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.features.image_browser.cell_browser.controller import _tiles_note_line
+
+    ctx, expected = _cut
+    assert _tiles_note_line(ctx) == f"\nTiles show the measured image ({expected.removeprefix('As measured · ')})."
+
+
+def test_the_nanowells_chip_of_a_cut_file_names_the_acquisitions_plane(_cut):
+    from review.data.dataset_dims import source_planes
+    from review.domain.z_view import ZView, nanowell_chip_text
+    from review.features.nanowell.z_bar_compute import plan
+
+    ctx, expected = _cut
+    block = ctx.state.dataset.pipeline_info["z"]
+    kept, total = source_planes(ctx)
+    shown = plan(SimpleNamespace(z_block=block, z_kept=kept, z_record=None), block["planes_total"])
+    chip = nanowell_chip_text(ZView.MEASURED, block, "GFP", numbers=shown.numbers, source_total=total, depth=shown.depth)
+    assert chip.endswith("(" + expected.removeprefix("As measured · ") + ")")
+
+
+def test_a_whole_volume_run_draws_no_chip_instead_of_raising(_cut):
+    """``chip_text`` raises ``NotImplementedError`` for a volume run; ``update_chip`` and the Scatter popup caught only
+    ``ValueError``, so both would have raised the day a volume run was written."""
+    from review.features.image_browser.review_image import renderer
+    from review.features.scatter.cell_viewer_view import measured_chips
+    from widgets.status_chip import StatusChip
+
+    ctx, _expected = _cut
+    ctx.state.dataset.pipeline_info["z"] = {"handling": "volume", "planes_total": 5}
+    chip = ctx.widgets.register("_review_image_z_chip", StatusChip("stale"))
+    renderer.update_z_chip(ctx, SimpleNamespace(record=None, phase=False, numbers=None, total=None, depth=5),
+                           well="A01", fov_raw="1", tp_raw="24h")
+    assert chip.text() == ""
+    assert measured_chips(ctx, SimpleNamespace(well="A01", fov="1", tp="24h"), ["GFP"]) == {"GFP": ""}
+
+
+@pytest.fixture
+def _legacy_stack(qtbot, tmp_path, monkeypatch):
+    """A dataset from before the ``z`` block whose first image holds 11 planes."""
+    from review.data import dataset_dims, frame_load
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": None}, timepoints=(UNCUT,))
+    monkeypatch.setattr(frame_load, "_depth_memo", None)
+    monkeypatch.setattr(dataset_dims, "plane_options", lambda _ctx: [(str(n), n - 1) for n in range(1, 12)])
+    return ctx
+
+
+def test_the_image_table_labels_a_stack_from_before_the_z_block_as_the_segmentation_chip_words_it(_legacy_stack):
+    """Segmentation says ``As measured · plane 1 of 11`` for it; ``cell_z_token`` returned ``""`` on the grounds that an
+    unmarked image means no stack, so the Image Table showed no Z token where Segmentation showed one."""
+    from review.data.frame_load import field_chip
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    ctx = _legacy_stack
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    assert field_chip(ctx, ZView.MEASURED, well="A01", fov="1", tp="24h", channel="gfp") == "As measured · plane 1 of 11"
+    assert cell_z_token(ctx, cell, ZView.MEASURED) == "Z:1/11"
+    assert cell_z_token(ctx, cell, ZView("plane", 5)) == "Z:6/11"
+    assert cell_z_token(ctx, cell, ZView("max")) == "Z:max"
+
+
+def test_the_image_table_labels_nothing_for_a_dataset_of_two_d_images(qtbot, tmp_path, monkeypatch):
+    from review.data import dataset_dims, frame_load
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": None}, timepoints=(UNCUT,))
+    monkeypatch.setattr(frame_load, "_depth_memo", None)
+    monkeypatch.setattr(dataset_dims, "plane_options", lambda _ctx: [])
+    assert cell_z_token(ctx, {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}, ZView.MEASURED) == ""
+
+
+# ── one lookup of a field's record (A23) ─────────────────────────────────────────────────────────────────────────────────
+_FIELD_BLOCK = {"wells": {"A01": {"fields": [{"fov": "F001", "timepoint": "0h", "best_focus_plane_index": 3},
+                                            {"fov": "F002", "timepoint": "0h", "best_focus_plane_index": 7}]}}}
+
+
+@pytest.mark.parametrize("well, fov, tp, plane", [
+    ("A01", "F001", "0h", 3),
+    ("A1", "F001", "0h", 3),                  # the run keyed A01; a caller that says A1 is the same well
+    ("a01", "F002", "0h", 7),
+    ("A02", "F001", "0h", None),
+    ("A1", "F009", "0h", None),
+])
+def test_one_lookup_finds_a_field_whichever_way_its_well_is_spelled(well, fov, tp, plane):
+    from review.data.frame_load import find_field_record
+    from review.features.tracking._remeasure_reads import _recorded_focus_plane
+
+    record = find_field_record(_FIELD_BLOCK, well, fov, tp)
+    assert (record or {}).get("best_focus_plane_index") == plane
+    assert _recorded_focus_plane({"field_quality": _FIELD_BLOCK}, well, fov, tp) == plane
+
+
+def test_the_chip_of_a_best_focus_field_finds_its_record_by_either_spelling_of_the_well(qtbot, tmp_path):
+    from review.data.frame_load import field_chip
+    from review.domain.z_view import ZView
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "best_focus", "planes_total": 11}, timepoints=(UNCUT,))
+    ctx.state.dataset.pipeline_info["field_quality"] = _FIELD_BLOCK
+    for well in ("A01", "A1"):
+        assert field_chip(ctx, ZView.MEASURED, well=well, fov="F002", tp="0h", channel="gfp", depth=11) == \
+            "As measured · best-focus plane 8 of 11"
+
+
+# ── the guard: one assembly of the words ─────────────────────────────────────────────────────────────────────────────────
+# ``chip_text`` and ``label_token`` take the numbering of a cut file, the field's record, the phase flag and the depth from
+# their caller, and a caller that forgot one printed ``plane 7 of 5``. ``frame_load.field_chip`` / ``field_label`` resolve
+# all of it, so no module but the words' own (``z_view``) and the assembly's owner calls either.
+_WORDS = ("chip_text", "label_token")
+_WORDS_OWNERS = ("review/domain/z_view.py", "review/data/frame_load.py")
+
+
+def z_words_offenders_in(source, path: str) -> list[str]:
+    """Every call, in a module that is not :data:`_WORDS_OWNERS`, of ``chip_text`` / ``label_token``, however spelled (a name, an
+    attribute of a module, or an alias of either through ``from ... import chip_text as ...``)."""
+    if path in _WORDS_OWNERS:
+        return []
+    tree = source if isinstance(source, ast.Module) else ast.parse(source, path)
+    names = set(_WORDS)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom):
+            names.update(a.asname for a in n.names if a.asname and a.name in _WORDS)
+    return [f"{path}:{n.lineno} calls {_name_of(n.func)}() directly; use review.data.frame_load.field_chip / field_label"
+            for n in ast.walk(tree) if isinstance(n, ast.Call) and _name_of(n.func) in names]
+
+
+def test_no_module_outside_the_owners_calls_the_words_of_a_chip_or_a_label_directly():
+    found: list[str] = []
+    for path in python_sources():
+        found.extend(z_words_offenders_in(parse_source(path), rel(path)))
+    assert not found, "\n".join(found)
+
+
+# ── a plane picked on a cut file is named by the acquisition (so the known-depth case separates numbering from none) ─────
+# The fourth page of a file holding acquisition planes 3, 5, 7, 9, 11 is plane 9; read from the file's own numbering it is 4.
+@pytest.mark.parametrize("known", [True, False], ids=["acquired depth known", "acquired depth unknown"])
+def test_a_plane_picked_on_a_cut_file_is_named_by_the_acquisition(qtbot, tmp_path, monkeypatch, known):
+    from review.data import frame_load
+    from review.data.frame_load import field_chip
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    timepoints, depth, page, number, of = ((CUT,), 5, 3, 9, " of 11") if known else (SAME_CUT_DIFFERENT_DEPTH, 3, 1, 5, "")
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "plane", "plane_index": 6, "planes_total": depth}, timepoints=timepoints)
+    view = ZView("plane", page)
+    assert field_chip(ctx, view, well="A01", fov="1", tp="24h", channel="gfp", depth=depth) == \
+        f"Plane {number}{of} · not measured (measured on plane 7)"
+    monkeypatch.setattr(frame_load, "member_depth", lambda *_a, **_k: depth)
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    assert cell_z_token(ctx, cell, view) == f"Z:{number}{of.replace(' of ', '/')}"
+
+
+def test_the_image_table_numbers_a_channel_by_its_own_members_cut(qtbot, tmp_path, monkeypatch):
+    """The run block's ``planes_total`` (5) is the first channel's; this channel's member holds 3 pages (kept 2, 4, 6 of 11). The
+    label asked with the dataset's depth cannot find the cut (``Z:2/5``); asked with the member's own it is acquisition plane
+    5 of 11."""
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    record = ({"z_import": "kept", "z_planes": 11, KEY: [2, 4, 6]},)
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "max", "planes_total": 5, "plane_indices": [2, 4, 6]}, timepoints=record)
+    ref = object()
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: 3))
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: {"member": ref})
+    monkeypatch.setattr(frame_load, "match_image_ref", lambda *_a, **_k: (ref, ""))
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    assert cell_z_token(ctx, cell, ZView("plane", 1)) == "Z:5/11"
+
+
+# ── a refused block is said once per dataset, not once per process ───────────────────────────────────────────────────────
+def test_a_refused_block_is_logged_once_for_each_dataset(qtbot, tmp_path, caplog):
+    from review.data import frame_load
+    from review.domain.z_view import ZView
+
+    frame_load._said.clear()
+    bad = {"handling": "plane", "planes_total": 5}                      # a plane run that records no plane
+    first = _frame_ctx(qtbot, tmp_path / "a", bad)
+    second = _frame_ctx(qtbot, tmp_path / "b", bad)
+    with caplog.at_level("WARNING", logger=frame_load.logger.name):
+        for ctx in (first, first, second, second):
+            assert frame_load.field_chip(ctx, ZView.MEASURED, well="A01", fov="1", tp="0", channel="gfp", depth=5) == ""
+    assert len([r for r in caplog.records if r.name == frame_load.logger.name]) == 2
+
+
+# ── a dataset of 2-D images costs its labels and tooltips no image read ──────────────────────────────────────────────────
+def test_the_labels_of_a_dataset_of_two_d_images_count_no_pages(qtbot, tmp_path, monkeypatch):
+    """``cell_z_token`` ran on every burned-in label and every cell tooltip and counted a member's pages first; a zipped 2-D
+    member was re-read for each. The gate is the dataset's (``frame_load.dataset_has_z``), so nothing is opened."""
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_identity_label, cell_z_token
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": None}, timepoints=(UNCUT,))
+    ctx.state.review_image.has_stacks = False
+    calls: list[str] = []
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: calls.append("page_count") or 1))
+    monkeypatch.setattr(frame_load, "load_well_channel", lambda *_a, **_k: calls.append("scan") or {})
+    ctx.state.image_table.image_cache = {}
+    cell = {"chan": "gfp", "well": "A01", "fov": "1", "tp": "24h"}
+    for _ in range(5):
+        assert cell_z_token(ctx, cell, ZView.MEASURED) == ""
+        cell_identity_label(ctx, cell)
+    assert calls == []
+
+
+def test_the_image_table_asks_for_a_members_pages_with_its_own_cache_channel_and_well(qtbot, tmp_path, monkeypatch):
+    """Only the page count and the match are stubbed; the scan the count rests on is spied, so a ``member_depth`` that ignored
+    the caller's cache (even an empty one), the channel or the well would show."""
+    from review.data import frame_load
+    from review.data.image_repository import ImageRepository
+    from review.domain.z_view import ZView
+    from review.features.image_browser.image_table.image_compose import cell_z_token
+
+    ctx = _frame_ctx(qtbot, tmp_path, {"handling": "max", "planes_total": 5, "plane_indices": [0]}, timepoints=(CUT,))
+    shared: dict = {}
+    ctx.state.image_table.image_cache = shared
+    seen: list[tuple] = []
+
+    def scan(_ctx, cache, well, chan_lower, **_kw):
+        seen.append((cache, well, chan_lower))
+        return {"member": object()}
+
+    monkeypatch.setattr(frame_load, "load_well_channel", scan)
+    monkeypatch.setattr(frame_load, "match_image_ref", lambda fluor, *_a: (next(iter(fluor.values())), ""))
+    monkeypatch.setattr(ImageRepository, "page_count", staticmethod(lambda _ref: 5))
+    cell_z_token(ctx, {"chan": "GFP", "well": "A01", "fov": "1", "tp": "24h"}, ZView.MEASURED)
+    assert len(seen) == 1 and seen[0][0] is shared and seen[0][1:] == ("A01", "gfp")
+
+
+# ── one reading of the recorded focus plane ──────────────────────────────────────────────────────────────────────────────
+def test_a_boolean_focus_plane_is_no_plane_to_any_reader():
+    """``True`` is an ``int``: ``int(True) + 1`` read as plane 2 in the chip, the label and the frame's resolver, each of which
+    had its own ``int(index)``. Every reader is ``recorded_focus_plane`` now, so a record holding a boolean holds no plane."""
+    from pipeline.field_quality import note_end_plane
+    from pipeline.field_quality_record import FOCUS_PLANE_KEY
+    from pipeline.zstack import ZSpec
+    from review.domain.z_view import ZView, chip_text, label_token, resolve
+
+    record = {FOCUS_PLANE_KEY: True, "z_planes": 5}
+    block = {"handling": "best_focus", "planes_total": 5}
+    assert chip_text(ZView.MEASURED, z_block=block, field_record=record) == "As measured · best-focus plane not recorded"
+    assert label_token(ZView.MEASURED, z_block=block, field_record=record) == "Z:focus"
+    assert resolve(ZView.MEASURED, z_block=block, field_record=record, phase=False, well="A01") is None
+    acquisition = dict(record)
+    note_end_plane(acquisition, ZSpec("best_focus"))
+    assert "best_focus_edge" not in acquisition

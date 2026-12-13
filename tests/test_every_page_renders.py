@@ -51,16 +51,7 @@ _SMFISH_STATUS_LINE = (
     "Row R19: smFISH's status line under the image ('Loaded A01, field F001, 0 h. As measured · max of 11 planes', and 'Plane 2 of 11 · "
     "measured on max projection' after a step) is a one-line label, wider than the phone's page (measured 422 and 502 px in "
     "408 on the upright phone), so its text is clipped and the page's content asks for more room than the screen has "
-    "(446 to 527 px of the 432 upright; 506 px of height against the 432 of the sideways phone); it does not wrap")
-_SEGMENTATION_BAR_HEIGHT = (
-    "Row R20: on a sideways phone (432 px high) Segmentation's page, with the Z bar's two rows (chevrons, then the slider on a row of its "
-    "own) under the image, needs 479 px of height and the StepScrubber is 109 of its 114 px (measured 'under least')")
-
-_CELL_BROWSER_Z_NOTE_SHEET = (
-    "Row R21: with the Z note wrapped to its 78 px (``widgets.control_band_form._HintFit``), the Controls sheet's section is laid "
-    "out at 303 px where its content needs 330 on the unfolded Duo held sideways (measured '433×303 px of the 383×330 its "
-    "content needs'): the sheet's column keeps the height it computed before the caption grew, and re-measuring the layouts "
-    "above the caption from the filter did not move it. The text is no longer cut; the section is 27 px short")
+    "(446 to 527 px of the 432 upright; 453 px of height against the 432 of the sideways phone); it does not wrap")
 
 #: ``(dataset, screen, page, check)`` -> why that finding is allowed. A reason says what is true of the
 #: page, not that someone will get to it; an entry whose finding is gone fails
@@ -71,11 +62,6 @@ KNOWN: dict[tuple[str, str, str, str], str] = {
     # here, with what was measured, until the surface is fixed, and an entry whose finding is gone fails the test below.
     **{("stacks", "phone-sideways", page, "under least"): _SMFISH_STATUS_LINE
        for page in ("smFISH", "smFISH" + SHEET_SUFFIX, "smFISH" + PLANE_STOP, "smFISH" + PLANE_STOP + SHEET_SUFFIX)},
-    **{("stacks", "phone-sideways", page, "under least"): _SEGMENTATION_BAR_HEIGHT
-       for page in ("Image Browser/Segmentation", "Image Browser/Segmentation" + SHEET_SUFFIX,
-                    "Image Browser/Segmentation" + PLANE_STOP, "Image Browser/Segmentation" + PLANE_STOP + SHEET_SUFFIX)},
-    **{("stacks", "phone-duo-sideways", page, "under least"): _CELL_BROWSER_Z_NOTE_SHEET
-       for page in ("Image Browser/Cell Browser", "Image Browser/Cell Browser" + SHEET_SUFFIX)},
 }
 
 _T = "Tracking/"

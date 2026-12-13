@@ -40,7 +40,8 @@ from ui import theme
 from review.features.smfish import controls
 from review.features.smfish.controls import selected as _selected
 from review.data.image_resolver import resolve_ref_by_fov_tp
-from review.domain.z_view import chip_text, is_look_only, ragged_text
+from review.data.frame_load import field_chip
+from review.domain.z_view import is_look_only, ragged_text
 from review.features.smfish import zbar_view
 from review.core.z_bar_view import shift_held
 from review.features.smfish.controller import (
@@ -799,13 +800,7 @@ def _smfish_loaded_text(ctx, well: str, fov_raw: str, tp_raw: str, view, z) -> s
     text = f"Loaded {well}, field {fov_raw}, {timepoint_label(tp_raw)}."
     if z is None or not z.stacks:
         return text
-    z_block = (ctx.state.dataset.pipeline_info or {}).get("z")
-    try:
-        chip = chip_text(view, z_block=z_block, field_record=z.record, stage=None, well=well,
-                         numbers=z.numbers, source_total=z.total, depth=z.depth)
-    except (ValueError, NotImplementedError) as exc:
-        logger.warning("smFISH: Z chip not drawn: %s", exc)
-        chip = ""
+    chip = field_chip(ctx, view, well=well, fov=fov_raw, tp=tp_raw, depth=z.depth, frame=z)
     return f"{text} {chip}" if chip else text
 
 

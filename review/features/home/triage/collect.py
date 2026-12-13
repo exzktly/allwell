@@ -409,10 +409,10 @@ def _focus_edge_detail(rec: dict, z: dict, kept: tuple[int, ...] | None = None, 
     a dataset a converter cut, *kept* (the acquisition index of each page) rebuilds the set, and the numbers read "of
     *acquired*", the planes acquired.
     """
-    from pipeline.field_quality_record import FOCUS_PLANE_KEY
+    from pipeline.field_quality_record import recorded_focus_plane
     from pipeline.zstack import ZSpec, plane_number
 
-    index, depth, rng = rec.get(FOCUS_PLANE_KEY), rec.get("z_planes"), z.get("range_index")
+    index, depth, rng = recorded_focus_plane(rec), rec.get("z_planes"), z.get("range_index")
     try:
         considered = (ZSpec.from_block(z) or ZSpec()).with_kept(kept).planes(depth)
     except (TypeError, ValueError, IndexError):

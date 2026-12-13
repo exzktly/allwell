@@ -42,14 +42,14 @@ def test_a_z_step_difference_is_a_calibration_conflict(tmp_path):
 def test_a_depth_difference_merges_and_warns(tmp_path):
     ds1, ds2, dest = _pair(tmp_path, {"z_planes": 11, "z_step_um": 0.5}, {"z_planes": 9, "z_step_um": 0.5})
     plan = mpc.build_plate_merge_plan(ds1, ds2, dest)
-    assert plan.z_warning == "Dataset 1 has 11 Z-planes and dataset 2 has 9."
+    assert plan.z_warning == "Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes."
     log = []
     mp_apply.execute_plan(plan, log=log.append)
     merged = json.loads((dest / "in" / "acquisition.json").read_text())
     assert merged["timepoints"]["0h"]["z_planes"] is None
     assert merged["timepoints"]["0h"]["z_step_um"] == 0.5
     assert [r["timepoints"]["0h"]["z_planes"] for r in merged["source_records"]] == [11, 9]
-    assert "Note: Dataset 1 has 11 Z-planes and dataset 2 has 9." in log
+    assert "Note: Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes." in log
 
 
 KEPT_FIRST = ("Dataset 1's stacks were kept and dataset 2's were max-projected at import, so dataset "
@@ -84,7 +84,7 @@ def test_a_cut_dataset_against_an_uncut_one_warns_and_claims_no_depth(tmp_path):
     cut = {"z_planes": 11, "z_plane_indices_kept": [0, 1, 2, 3, 4], "z_import": "kept"}
     ds1, ds2, dest = _pair(tmp_path, cut, {"z_planes": 11, "z_import": "kept"})
     plan = mpc.build_plate_merge_plan(ds1, ds2, dest)
-    assert plan.z_warning == "Dataset 1 has 5 Z-planes and dataset 2 has 11."
+    assert plan.z_warning == "Dataset 1 has 5 Z-planes and dataset 2 has 11 Z-planes."
     mp_apply.execute_plan(plan)
     meta = json.loads((dest / "in" / "acquisition.json").read_text())["timepoints"]["0h"]
     # Neither 11 planes nor a kept list is claimed for wells holding 5 and wells holding 11.
@@ -108,7 +108,7 @@ def test_an_unknown_z_step_merges_with_a_known_one_and_says_so(tmp_path):
 def test_a_flat_plate_merges_with_a_stack_and_warns_only_about_depth(tmp_path):
     ds1, ds2, dest = _pair(tmp_path, {"z_planes": 1, "z_step_um": None}, {"z_planes": 11, "z_step_um": 0.5})
     plan = mpc.build_plate_merge_plan(ds1, ds2, dest)
-    assert plan.z_warning == "Dataset 1 has 1 Z-plane and dataset 2 has 11."
+    assert plan.z_warning == "Dataset 1 has 1 Z-plane and dataset 2 has 11 Z-planes."
 
 
 def test_identical_z_records_merge_silently(tmp_path):
@@ -158,7 +158,7 @@ def test_the_page_states_each_source(qapp, tmp_path):
     page._on_input_changed()
     assert page._z_lines.text() == ("Dataset 1: 11 Z-planes, 0.5 µm apart, measured on max projection\n"
                                     "Dataset 2: 9 Z-planes, 0.5 µm apart")
-    assert page._z_warning.text() == "Dataset 1 has 11 Z-planes and dataset 2 has 9."
+    assert page._z_warning.text() == "Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes."
     assert not page._z_lines.isHidden()
     assert not page._z_warning.isHidden()
     # An invalid dataset field hides both again.
@@ -166,3 +166,36 @@ def test_the_page_states_each_source(qapp, tmp_path):
     page._on_input_changed()
     assert page._z_lines.isHidden() and page._z_warning.isHidden()
     ctrl.shutdown()
+
+
+def _merged_timepoint(first, second):
+    from util.acquisition_record import merge_plate_records, validate_record
+
+    merged = merge_plate_records(_record("A01", **first), _record("C05", **second), {})
+    assert validate_record(merged).ok
+    return merged["timepoints"]["0h"]
+
+
+_KEPT = {"z_planes": 6, "z_import": "kept", "z_plane_indices_kept": None}
+
+
+def test_a_stepless_plate_merged_with_a_stepped_one_says_the_plates_disagree():
+    meta = _merged_timepoint({**_KEPT, "z_step_um": None, "z_step_acquired_um": None,
+                              "z_step_reason": "the source states no Z step"},
+                             {**_KEPT, "z_step_um": 0.3, "z_step_acquired_um": 0.3})
+    assert meta["z_step_um"] is None
+    assert meta["z_step_reason"] == "the merged plates do not state one Z step"
+
+
+def test_an_old_uncut_stepless_plate_merged_with_a_new_one_says_the_source_states_no_step():
+    meta = _merged_timepoint({**_KEPT, "z_step_um": None, "z_step_acquired_um": None, "z_step_reason": None},
+                             {**_KEPT, "z_step_um": None, "z_step_acquired_um": None,
+                              "z_step_reason": "the source states no Z step"})
+    assert meta["z_step_um"] is None and meta["z_step_reason"] == "the source states no Z step"
+
+
+def test_merging_projected_or_flat_plates_invents_no_reason():
+    projected = {"z_planes": 6, "z_import": "max_projection", "z_step_um": None, "z_step_acquired_um": None}
+    assert _merged_timepoint(projected, dict(projected))["z_step_reason"] is None
+    flat = {"z_planes": 1, "z_step_um": None}
+    assert _merged_timepoint(flat, dict(flat))["z_step_reason"] is None

@@ -13,7 +13,7 @@ import pytest
 import tifffile
 
 import process_microscopy as pm
-from pipeline.field_quality_record import FOCUS_PLANE_KEY, focus_planes
+from pipeline.field_quality_record import FOCUS_PLANE_KEY, recorded_focus_plane
 from pipeline.zstack_record import BLOCK_KEYS, recorded_z_step, z_block_for_run
 from review.domain.viewer_state import read_pipeline_info
 from tests._pipeline_plate import run_main, stubbed_segmenter  # noqa: F401 (fixture)
@@ -103,7 +103,7 @@ def test_the_chosen_plane_is_in_each_field_record(tmp_path, monkeypatch, stubbed
     block = info["field_quality"]
     fields = {f["fov"]: f for f in block["wells"]["C01"]["fields"]}
     assert (fields["F001"][FOCUS_PLANE_KEY], fields["F002"][FOCUS_PLANE_KEY]) == (3, 1)
-    assert focus_planes(block) == {("C01", "F001", "0h"): 3, ("C01", "F002", "0h"): 1}
+    assert [recorded_focus_plane(fields[f]) for f in ("F001", "F002")] == [3, 1]
     assert info["z"]["handling"] == "best_focus" and info["z"]["planes_total"] == DEPTH
     assert info["z"]["plane_indices"] == list(range(DEPTH))
     assert set(info["z"]) == RULED_KEYS
@@ -144,12 +144,12 @@ def test_the_step_reader_returns_the_recorded_number(tmp_path, step):
     assert recorded_z_step(tmp_path / "plate" / "in" / "nowhere") is None
 
 
-def test_the_focus_reader_lists_only_fields_that_hold_a_plane():
-    block = {"wells": {"A01": {"fields": [{"fov": "F1", "timepoint": "0h", FOCUS_PLANE_KEY: 4},
-                                          {"fov": "F2", "timepoint": "0h"},
-                                          {"fov": "F3", "timepoint": "0h", FOCUS_PLANE_KEY: True}]}}}
-    assert focus_planes(block) == {("A01", "F1", "0h"): 4}
-    assert focus_planes(None) == {}
+def test_the_focus_reader_answers_only_for_a_record_that_holds_a_plane():
+    assert recorded_focus_plane({"fov": "F1", FOCUS_PLANE_KEY: 4}) == 4
+    assert recorded_focus_plane({"fov": "F1", FOCUS_PLANE_KEY: 0}) == 0
+    assert recorded_focus_plane({"fov": "F2"}) is None
+    assert recorded_focus_plane({"fov": "F3", FOCUS_PLANE_KEY: True}) is None
+    assert recorded_focus_plane(None) is None
 
 
 def test_the_sidecar_block_is_not_a_user_side_block():

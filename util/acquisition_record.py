@@ -20,6 +20,7 @@ from util.image_exts import is_run_input_member
 from util.json_write import write_json_atomic
 from util.schema import DEFAULT_SCHEMA, DEFAULT_SEP, parse_schema, validate_schema
 from util.well_token import canonical_well_label, well_archives
+from util.z_words import plane_list, planes_phrase
 
 FORMAT_VERSION = 1
 RECORD_FILENAME = "acquisition.json"
@@ -142,7 +143,39 @@ def _z_issues(metadata) -> list[str]:
     return issues
 
 
-def effective_z_step(acquired_um, kept) -> "tuple[float | None, str | None]":
+#: Why a record's Z step is null when no cut made it so: every tile or file of the source states none.
+NO_Z_STEP = "the source states no Z step"
+
+#: The reason a merged record gives for a null step when the two plates did not state one step between them.
+MERGED_Z_STEP_REASON = "the merged plates do not state one Z step"
+
+
+def _different_z_steps(noun: str) -> str:
+    return f"the {noun} do not all state the same Z step"
+
+
+def source_z_step(steps, noun: str = "tiles") -> "tuple[float | None, str | None]":
+    """``(step, reason)`` for the source's own Z spacing, from what each of its *noun* (tiles, files) states.
+
+    *steps* is the step each tile or file states, ``None`` for one that states none. The one agreed value is the step
+    (``reason`` ``None``); ``None`` when every one states none (:data:`NO_Z_STEP`); and ``None`` when they do not
+    all state the same (``"the tiles do not all state the same Z step"``), which is not the same thing to fix as a source
+    that says nothing. The one rule for ``pipeline.converter_record`` and ``pipeline.czi_acquisition``, whose records
+    pass the reason to :func:`record_plane_cut` as *unstated*.
+    """
+    values = set(steps)
+    if len(values) == 1:
+        value = next(iter(values))
+        return (value, None) if value is not None else (None, NO_Z_STEP)
+    return None, _different_z_steps(noun)
+
+
+def _is_unstated_reason(reason) -> bool:
+    return reason == NO_Z_STEP or (isinstance(reason, str) and reason.startswith("the ")
+                                   and reason.endswith(" do not all state the same Z step"))
+
+
+def effective_z_step(acquired_um, kept, *, unstated: str | None = None) -> "tuple[float | None, str | None]":
     """``(step, reason)``: the spacing between adjacent **stored** planes once only *kept* are stored.
 
     *acquired_um* is the source's own spacing between adjacent planes (``None`` when it states none) and *kept*
@@ -150,11 +183,13 @@ def effective_z_step(acquired_um, kept) -> "tuple[float | None, str | None]":
     step is ``acquired x d`` when the kept indices are evenly spaced by ``d`` planes. Otherwise it is ``None``
     and the reason says why, so a reader can tell "the source never said" from "the kept planes have no one
     spacing": a pick of planes 1, 2 and 5 is spaced 1 and then 3, and either number would be wrong for part of
-    the stack. A single kept plane has no spacing at all. The one rule for the converters' record
-    (``pipeline.converter_record``, ``pipeline.czi_acquisition``) and for a later cut of a converted dataset.
+    the stack. A single kept plane has no spacing at all. A source that states no step has the reason *unstated*
+    (default :data:`NO_Z_STEP`; a source whose tiles disagree passes :func:`source_z_step`'s) whether or not any
+    plane was cut. The one rule for the converters' record (``pipeline.converter_record``,
+    ``pipeline.czi_acquisition``) and for a later cut of a converted dataset.
     """
     if acquired_um is None:
-        return None, "the source states no Z step"
+        return None, unstated or NO_Z_STEP
     indices = None if kept is None else [int(i) for i in kept]
     if indices is None:
         return acquired_um, None
@@ -162,25 +197,30 @@ def effective_z_step(acquired_um, kept) -> "tuple[float | None, str | None]":
         return None, "one plane kept"
     gaps = {b - a for a, b in zip(indices, indices[1:])}
     if len(gaps) != 1:
-        planes = ", ".join(str(i + 1) for i in indices)
-        return None, f"the kept planes are not evenly spaced (planes {planes})"
+        return None, f"the kept planes are not evenly spaced ({plane_list(i + 1 for i in indices)})"
     # Rounded, so that 0.3 µm kept every 3rd plane reads 0.9 and not 0.8999999999999999 in the JSON.
     return round(float(acquired_um) * gaps.pop(), 9), None
 
 
-def record_plane_cut(metadata: dict, kept, *, z_import) -> None:
+def record_plane_cut(metadata: dict, kept, *, z_import, unstated: str | None = None) -> None:
     """Write a timepoint's plane cut into *metadata*: the kept indices, and for a kept stack the effective step.
 
     *metadata* already holds ``z_step_um`` as the source's own spacing and ``z_step_acquired_um`` beside it.
     *kept* is the original indices that were kept, ``None`` when every plane was. A cut that projects (*z_import*
     ``"max_projection"``) records which planes were projected and leaves the step alone: the image stored is one
     plane, and the spacing it was projected over is still the source's. A cut that keeps the planes replaces
-    ``z_step_um`` with the effective step, or with ``None`` and a ``z_step_reason`` when there is none.
+    ``z_step_um`` with the effective step, or with ``None`` and a ``z_step_reason`` when there is none. A stack
+    kept whole (*kept* ``None``) goes through the same rule, so a source that states no Z step records the same
+    reason whether or not planes were cut: the record says why the step is null, never only that it is.
+    *unstated* is the reason a source with no step gives (:func:`source_z_step`); left out, a reason the record
+    already holds for that (a cut of an earlier record) is kept, else :data:`NO_Z_STEP`.
     """
     metadata["z_plane_indices_kept"] = None if kept is None else [int(i) for i in kept]
-    if kept is None or z_import != "kept":
+    if z_import != "kept":
         return
-    step, reason = effective_z_step(metadata.get("z_step_acquired_um"), kept)
+    if unstated is None and _is_unstated_reason(metadata.get("z_step_reason")):
+        unstated = metadata["z_step_reason"]
+    step, reason = effective_z_step(metadata.get("z_step_acquired_um"), kept, unstated=unstated)
     metadata["z_step_um"] = step
     metadata["z_step_reason"] = reason
 
@@ -219,6 +259,16 @@ def timepoint_depth(metadata, channel: str | None = None) -> int | None:
         return None
     kept = normalised_kept(metadata.get("z_plane_indices_kept"))
     return len(held_planes(kept, depth)) if kept and depth > 1 else depth
+
+
+def dataset_z_step_reason(record) -> str | None:
+    """Why the record's Z step is null, as every timepoint states it; ``None`` when none does or two disagree.
+
+    Apart from :func:`dataset_z` (whose result is compared whole by its callers) and read only where a null step is
+    worded, since a reason beside a number is invalid (:func:`_z_issues`)."""
+    timepoints = [m for m in ((record or {}).get("timepoints") or {}).values() if isinstance(m, dict)]
+    reasons = {m.get("z_step_reason") for m in timepoints}
+    return next(iter(reasons)) if len(reasons) == 1 and None not in reasons else None
 
 
 def dataset_z(record) -> dict:
@@ -582,8 +632,8 @@ def filter_record_to_planes(record, kept) -> dict:
             continue
         if not now:
             raise AcquisitionRecordError(
-                f"The Z-planes kept ({', '.join(str(i + 1) for i in sorted(wanted))}) leave timepoint {token!r} "
-                "no plane: it holds planes " + ", ".join(str(i + 1) for i in held) + ".")
+                f"The Z-planes kept ({plane_list(i + 1 for i in wanted)}) leave timepoint {token!r} "
+                f"no plane: it holds {plane_list(i + 1 for i in held)}.")
         acquired = metadata.get("z_step_acquired_um")
         if acquired is None and metadata.get("z_plane_indices_kept") is None:
             # An uncut record states one spacing, the source's own, and has nothing yet in the acquired key.
@@ -611,17 +661,12 @@ _Z_STEP_KEYS = frozenset({"z_step_um", "z_step_acquired_um"})
 _Z_RECORD_KEYS = frozenset({"z_planes", "z_planes_by_channel", "z_import", "z_plane_indices_kept", "z_step_reason"})
 
 
-def planes_phrase(count: int) -> str:
-    """``11 Z-planes``, ``1 Z-plane``: the one wording for a depth, shared by every tool that states one."""
-    return f"{count} Z-plane" + ("" if count == 1 else "s")
-
-
 def depth_difference(depth1, depth2) -> str | None:
     """The sentence for two datasets that hold different numbers of Z-planes, in dataset terms; ``None`` when they
     agree or either does not state a depth (unknown is never a difference, and ``None`` is never printed)."""
     if depth1 is None or depth2 is None or depth1 == depth2:
         return None
-    return f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {depth2}."
+    return f"Dataset 1 has {planes_phrase(depth1)} and dataset 2 has {planes_phrase(depth2)}."
 
 
 def z_record_differences(first, second, *, depths=None, step_at=None) -> list[str]:
@@ -710,9 +755,15 @@ def merge_plate_records(first, second, well_map) -> dict | None:
                 merged["source_timepoint_index"] = None
                 held = [_held_depth(normalised_kept(m.get("z_plane_indices_kept")), m.get("z_planes"))
                         for m in (merged, metadata)]
+                kept_both = merged.get("z_import") == metadata.get("z_import") == "kept"
+                stated = any(m.get(key) is not None for m in (merged, metadata) for key in _Z_STEP_KEYS)
                 for key in _Z_RECORD_KEYS | _Z_STEP_KEYS:
                     if merged.get(key) != metadata.get(key):
                         merged[key] = None
+                if kept_both and merged.get("z_step_um") is None and merged.get("z_step_reason") is None:
+                    # Two kept plates that state their step differently (or one not at all) leave a null step the
+                    # two reasons no longer explain; say so rather than leave it indistinguishable from "not computed".
+                    merged["z_step_reason"] = MERGED_Z_STEP_REASON if stated else NO_Z_STEP
                 if held[0] != held[1]:
                     # The wells hold different numbers of planes (one cut, say): the acquired depth would state
                     # the deeper plate's for wells holding fewer, so it is unknown here too.

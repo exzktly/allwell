@@ -1346,10 +1346,10 @@ info counts the whole dataset; the other three count only the wells that plot dr
 
 **Where a plot says what it was measured on.** For a dataset measured from Z-stacks, the Plotting band shows one line under its
 controls on every plot page, for example `Measured on: max projection (11 planes)`, `Measured on: best-focus plane of each field (11
-planes)` or `Measured on: plane 6 of 11`, the same handling Home's Pipeline info lists under *Measured on*. The note saved with a plot
+planes)` or `Measured on: plane 6 of 11`, the same handling Home's Pipeline info lists under *Measured on* (the plot's line counts the planes itself, so it does not repeat the range Pipeline info's row names). The note saved with a plot
 (Saved Plots, and Batch Export's records) carries the same line, so a plot you restore later still says what it was measured on when you
 saved it, and so does the `#` header of an exported per-cell CSV (`# Measured on: …`). A run over part of the stack names its planes, for example
-`planes 3, 4, 5 of 11`. Nothing is written on the figure itself, so an exported image is unchanged. A dataset without stacks shows no line.
+`planes 3 to 5 of 11` (consecutive planes read as a run, gaps as commas: `planes 3 to 5, 7, 9`, and a list of more than six runs and planes ends `… (11 planes)`). Nothing is written on the figure itself, so an exported image is unchanged. A dataset without stacks shows no line.
 
 These rules hold for a run on a remote computer too: when its results are fetched, your thresholds, drawn gates and the
 earlier setting are kept, and only automatic values measured on another setting are replaced by the host's estimates.
@@ -4550,17 +4550,20 @@ nobody recorded.
 
 - **Z planes**: how many planes each image of the run held. For a dataset whose stacks were collapsed when it was
   converted, the number of planes it was acquired with.
-- **Measured on**: what the run measured. *Max projection*, *Mean projection* or *Best-focus plane* (each field's
-  own sharpest plane); *Plane 6* for a run given one plane (the number you read, counting from 1); *Whole volume
-  (3-D)*. *Plane 1 (earlier version)* is a run made before there was a choice, which measured plane 1 of each stack and
+- **Measured on**: what the run measured, in the same one line Home's *Run parameters* card shows. *Max projection*,
+  *Mean projection* or *Best-focus plane* (each field's own sharpest plane), followed by the planes it was narrowed to
+  when the run used a range or every nth plane (*Max projection · planes 3 to 9, every 2nd*); *One plane (plane 6)* for a
+  run given one plane (the number you read, counting from 1); *Whole volume (3-D)*. *Plane 1 (earlier version)* is a run made before there was a choice, which measured plane 1 of each stack and
   ignored the rest (also what a folder reads when every well in it was kept that way, whatever the rest of its record
   says); the run log says so, one warning per well (for example *Well C01: 2 images hold 3 Z-planes each;
   this run measured plane 1 of each and ignored the rest.*). *max projection at import (11 planes)* is a dataset
   whose stacks were collapsed when it was converted, so the run saw one plane per image.
-- **Planes used**: the planes the run considered, as plane numbers: *3, 5, 7, 9 of 11* for a range with every second
-  plane, *all 11* for every plane. Numbers are the acquisition's, never counted again from 1 after a stride.
 - **Z step**: the distance between planes, such as *0.5 µm*, as the run recorded it; a run that recorded none reads
-  *not recorded*.
+  *not recorded*, followed by the reason when the dataset's acquisition record gives one: *Not recorded (the source
+  states no Z step)* for a source that never stated a spacing, *Not recorded (the tiles do not all state the same Z
+  step)* when its tiles disagreed, *Not recorded (the merged plates do not state one Z step)* for plates merged with
+  different steps, or a pick of planes that are not evenly spaced. A dataset whose stacks were max-projected at import
+  states no reason, since one plane is stored and no spacing is owed, and reads plain *not recorded*.
 - **Nanowells located on**: *each tile's best-focus phase plane*, shown only for a nanowell run that located its
   wells that way. A folder located before the rule was recorded shows no such row.
 
@@ -8829,7 +8832,7 @@ says so in a chip over the corner of the image (`As measured · max of 11 planes
 `Raw · plane 3 of 5 · measured on max projection` once Stage is not Corrected). On a phone, **Show** (As measured, a plane, Max
 projection, Mean projection) is in the Controls sheet; at the desk it is the bar's own list. The phone's Show is greyed with
 the bar's reason where the bar is, and a dataset with no stacks shows no bar, no chip and no Show, and its image is
-unchanged.
+unchanged. The smFISH page and the Playground follow the same rule: the bar is there for every field of a dataset that holds stacks and for none of a dataset of 2-D images, and a field with one plane (or no input image) shows it greyed with the reason instead of hiding it, so the bar does not come and go as you move between fields. (A dataset from before Z handling was recorded whose first image has a single page counts as 2-D, so those two pages show no bar for it.)
 
 Anything other than As measured is a look at the raw input, not what was measured, so Segmentation says so everywhere:
 outlines are drawn dashed, the binary render is off, the ON threshold stepper is greyed, **Delete cell**, **Crop cells** and
@@ -9412,7 +9415,7 @@ exact correction and segmentation code).
   image…** has no run to say which plane was measured, so it is opened as its
   **max projection**, and the status line names it ("`name.tif`: max projection
   of 11 planes"). A single-page file is read exactly as before.
-- **The Z bar** — on a stack, a bar under the image (**Show**, ‹ ›, a slider; keys
+- **The Z bar** — on a dataset of stacks, a bar under the image (**Show**, ‹ ›, a slider; keys
   `,` and `.`, Shift + wheel over the image) chooses what the Playground works on:
   *As measured* (the default), one plane, or the max or mean projection. The
   Playground's live correction (**Correct up to**) and live segmentation
@@ -9425,7 +9428,8 @@ exact correction and segmentation code).
   the run measured. A loose stack has no run: its **As measured** entry is greyed
   ("A loose file has no run; it opens as its max projection."), and its chip reads
   "Max of 11 planes · loose file, not measured". On a phone, **Show** is in the
-  controls panel.
+  controls panel. A field with one plane, or with no input image, shows the bar
+  greyed with the reason rather than hiding it.
 - **Correct up to** — the first control in the Correction section, and the one
   that decides what everything below it does: **Raw** shows the unprocessed
   frame and runs no correction at all, **Flat-field only** applies the
@@ -10349,6 +10353,11 @@ Turns a single packed OME-TIFF (one file holding every well, channel, Z-plane an
 timepoint of a plate scan) into an ordinary dataset folder of per-well images —
 the layout Analyze processes. Do this first, then open the result in Analyze.
 
+A multi-file OME-TIFF set (such as `tubhiswt_C0_TP0.ome.tif` to `tubhiswt_C1_TP42.ome.tif`, whose files
+point at each other) is converted by picking **one** of its files, with every file beside it: All-Well reads the whole set
+through that one file as a single packed image. Such an image's time axis is a frame sequence, so set **FOVs per well**
+and **Frame order** (step 3) or its timepoints become fields.
+
 1. **OME-TIFF source** — pick the `.ome.tif` file. All-Well reads its metadata
    immediately and suggests a **Destination folder** (`<name>_dataset` beside the
    file); change it if you like. The converted wells go into an `in/` folder
@@ -10586,7 +10595,7 @@ spelled in a way All-Well does not match yet.
 
 The message reads — *"This file records no stage
 coordinates, so the well grid cannot be read from it"* — and you enter the grid
-and FOVs per well yourself. If what you enter doesn't fit, the refusal now names
+and FOVs/well yourself. If what you enter doesn't fit, the refusal now names
 the splits the file's frame count *can* take (`14 position(s) × 7 timepoint(s)`,
 and so on): a frame count has only so many divisors, and seeing them is usually
 enough to recognise your own experiment.
@@ -10604,6 +10613,23 @@ timepoints — read from which coordinates repeat, and how), the **channel names
 and roles**, and the **timepoint labels**. A scan that isn't a plain serpentine
 is handed over as a clicked path instead, since the grid fields cannot express
 one.
+
+**A file of one place over time is read as time.** A single-image file with a T axis
+could be a plate scan packed into frames or one position imaged repeatedly, and the
+form's defaults read every frame as a field. When the file says which it is, the page
+tells you before Convert. It does when every frame carries a stage coordinate and they
+all name one place, or when the file records no coordinates and its OME declares a time
+lapse (the public `tubhiswt-4D` set is one image of 2 channels, 43 timepoints and 10
+planes, and does). The line under the settings then reads *"Read from the file: one
+well with one field and 43 timepoint(s) in time order. The file is one image with a T
+axis and it records no stage coordinates and declares a time lapse, so its T axis is
+read as time rather than as fields."* (for the coordinate case: *"…and all of its 43
+stage coordinates name one place…"*). On a form you have not answered it is already
+applied: a 1×1 grid, **FOVs/well** 1 and **Frame order** *Timepoints within
+position*. **Apply again** restores it after you change those. A file with a T axis
+that says neither stays your call: its note adds that if this is one position imaged
+over time you should set Frame order to *Timepoints within position* and FOVs/well
+to 1. A file with several stage positions is read as a plate scan as before.
 
 The **starting well** usually comes from the file too. Many plate scanners
 report positions in the *plate's* own frame — A01 at the origin — so every well
@@ -11439,7 +11465,7 @@ What it does to the data:
   The Z step is held to the same 1 % (dataset 1's last timepoint against dataset 2's first); depth is compared
   exactly, with no tolerance:
   datasets of different numbers of Z-planes are joined, and the page and the log say so (*Dataset 1 has 11 Z-planes and
-  dataset 2 has 9.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). Two more warnings are the ones Merge
+  dataset 2 has 9 Z-planes.*; *Z step differs: 0.5 µm in dataset 1, 1 µm in dataset 2.*). Two more warnings are the ones Merge
   Plates gives (the first in the same words, the second said as a fact about the join): stacks kept in one dataset and max-projected at import in the other (*Dataset 1's
   stacks were kept and dataset 2's were max-projected at import, so dataset 2's wells will be measured on projections
   whatever Analyze is asked.*), and a Z step recorded for one dataset only (*The Z step (0.5 µm) is recorded at the join for
@@ -11991,7 +12017,7 @@ different plane ranges are not refused.
 
 The Z step is part of the calibration: two plates whose records state two different spacings between planes are refused, saying
 so. A spacing recorded for only one of them is not a conflict; the merged record states none, and the page says so. Plates of a different number of Z-planes, or one whose stacks were kept and one whose were max-projected at import, are
-joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9.*): above the status panel it
+joined, and the page says so before you merge (*Dataset 1 has 11 Z-planes and dataset 2 has 9 Z-planes.*): above the status panel it
 states each dataset's planes, spacing and (for an analysed dataset) what it was measured on. A plate converted before Z was
 recorded merges with one converted after. If both plates have wells still measured on the first plane of each stack, the
 merged plate lists the wells of both, dataset 2's at their new positions. The merged plate's saved Z settings leave blank any of the planes' range, stride, depth or step that the two

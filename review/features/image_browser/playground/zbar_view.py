@@ -33,13 +33,14 @@ from review.domain.z_view import (
 )
 from review.features.image_browser.review_image.renderer import look_only_dash_mask
 from review.features.image_browser.review_image.worker import request_decode
+from pipeline.zstack_record import handling_phrase
 from ui import theme
 
 BAR_KEY = "_playground_z_bar"
 CHIP_KEY = "_playground_z_chip"
 PHONE_SHOW_KEY = "_playground_phone_show"
 
-LOOSE_REASON = "A loose file has no run; it opens as its max projection."
+LOOSE_REASON = f"A loose file has no run; it opens as its {handling_phrase('max')}."
 
 
 @dataclass(frozen=True)
@@ -95,9 +96,12 @@ def dataset_z(ctx, cache: dict, well: str, chan_upper: str, tp, fov) -> Playgrou
     """Resolve the Z handling of a dataset frame: the read the decode door is given for the shared view, the depth the bar steps
     through, the plane the run measured, and the numbering of a cut file.
 
-    A dataset of 2-D images gives ``stacks=False``, so it reads and draws as it always did. Raises ``ValueError`` /
+    A dataset of 2-D images gives ``stacks=False`` (``dataset_dims.dataset_offers_z_bar``, the per-dataset rule the three
+    single-frame viewers share), so it reads and draws as it always did; a dataset of stacks gives ``stacks=True`` whatever the
+    shown field's depth is, and the bar is greyed for a one-plane field or a missing member. Raises ``ValueError`` /
     ``NotImplementedError`` for a ``z`` block the decode door refuses (``review.domain.z_view.resolve``)."""
     from review.data import frame_load
+    from review.data.dataset_dims import dataset_offers_z_bar
     from review.data.image_repository import ImageRepository
     from review.data.nanowell_images import is_nanowell_frame
 
@@ -109,11 +113,10 @@ def dataset_z(ctx, cache: dict, well: str, chan_upper: str, tp, fov) -> Playgrou
     fluor = frame_load.load_well_channel(ctx, cache, well, chan_lower, use_tophat=False)
     ref, _kind = frame_load.match_image_ref(fluor, fov, tp) if fluor else (None, "")
     depth = ImageRepository.page_count(ref) if ref is not None else 0
-    handling = ((getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("z") or {}).get("handling")
     read = frame_load.read_for_field(ctx, view, well, chan_lower, tp, fov)
     read = None if read is False else read           # a best-focus field with no record: the frame's own note says so
     frame = frame_load.resolve_frame(ctx, well=well, fov=fov, tp=tp, chan_lower=chan_lower, depth=depth)
-    return PlaygroundZ(stacks=depth > 1 or (ref is not None and bool(handling)), depth=depth, view=view, read=read,
+    return PlaygroundZ(stacks=dataset_offers_z_bar(ctx), depth=depth, view=view, read=read,
                        measured_index=frame.measured_index, record=frame.record, phase=frame.phase, well=well,
                        numbers=frame.numbers, total=frame.total, ref=ref)
 
@@ -158,7 +161,7 @@ class DockScopes:
 
 
 def create_bar(ctx, column: QWidget) -> ZBar:
-    """The bar, built before the dock so the dock's phone-only *Show* row can drive it: hidden until a frame shows the file holds
+    """The bar, built before the dock so the dock's phone-only *Show* row can drive it: hidden until the dataset holds
     stacks, with ``,`` and ``.`` stepping it while the keyboard focus is in *column* (the canvas and the bar)."""
     return build_bar(ctx, BAR_KEY, column, margins=(0, theme.Spacing.xs, 0, 0))
 
@@ -261,7 +264,7 @@ def _sync_chip(ctx, z: PlaygroundZ | None) -> None:
         chip.setText(loose_chip_text(z.view, z.depth))
         chip.show()
     else:
-        update_chip(chip, ctx, z.record, well=z.well, phase=z.phase, numbers=z.numbers, source_total=z.total, depth=z.depth)
+        update_chip(chip, ctx, z, well=z.well)
     place_chip(ctx)
 
 

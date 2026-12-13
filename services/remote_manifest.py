@@ -56,6 +56,8 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "util/bounded_run.py",
     # Versioned acquisition metadata is stdlib-only and shared by input readers.
     "util/acquisition_record.py",
+    # The words of a plane count, a plane list and a stride, which the converters' run logs and the record's sentences share.
+    "util/z_words.py",
     # Nanowell addressing and geometry are Qt-free; the manifest mirrors
     # these packages even while their only callers are synthetic tests.
     "util/nanowell_address.py",

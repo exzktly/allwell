@@ -117,8 +117,8 @@ def _cut_planes(plan: SubsetPlan) -> MemberRewrite | None:
                     return data
                 if not positions:
                     raise SubsetError(
-                        f"{name} in {Path(container).name} holds {zstack_planes(held)}, and none of them is among "
-                        f"the Z-planes to keep ({zstack_planes(sorted(wanted))}), so the cut would leave it no "
+                        f"{name} in {Path(container).name} holds {zstack.plane_words(held)}, and none of them is among "
+                        f"the Z-planes to keep ({zstack.plane_words(sorted(wanted))}), so the cut would leave it no "
                         "image. Nothing was changed in this well.")
                 kept = np.stack([st.plane(pos) for pos in positions])
                 if acquired is not None:
@@ -132,12 +132,6 @@ def _cut_planes(plan: SubsetPlan) -> MemberRewrite | None:
         return out.getvalue()
 
     return rewrite
-
-
-def zstack_planes(indices) -> str:
-    """Original plane indices as the plane numbers a person reads, for a sentence."""
-    numbers = [zstack.plane_number(i) for i in indices]
-    return ("plane " if len(numbers) == 1 else "planes ") + ", ".join(map(str, numbers))
 
 
 def _sweep_staging(in_dir: Path) -> None:

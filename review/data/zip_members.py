@@ -30,7 +30,7 @@ from collections.abc import Callable
 from core import debug_flags
 from core.safe import swallowed
 from pipeline.tiff_codecs import MissingCodecError, codec_error
-from pipeline.zstack import ZSpec, open_stack, reduce_pages, reduce_stack
+from pipeline.zstack import ZSpec, held_planes, open_stack, plane_words, reduce_pages, reduce_stack
 from review.data.image_resolver import classify_filename_kind
 
 
@@ -354,9 +354,7 @@ def _page_finder(stack, z: ZRead):
     ``plane_indices`` and failing that the dataset's kept list when it fits the member."""
     if not z.acquisition:
         return lambda i: i
-    held = stack.plane_indices
-    if held is None and z.kept is not None and len(z.kept) == stack.depth:
-        held = list(z.kept)
+    held = held_planes(stack.plane_indices, z.kept, stack.depth)
     if held is None:
         return lambda i: i
     return lambda i: _held_page(held, i)
@@ -364,8 +362,8 @@ def _page_finder(stack, z: ZRead):
 
 def _held_page(held, index: int) -> int:
     if index not in held:
-        raise ValueError(f"Plane {index + 1} is not held by this file (it holds planes "
-                         f"{', '.join(str(h + 1) for h in held)}).")
+        raise ValueError(f"Plane {index + 1} is not held by this file (it holds "
+                         f"{plane_words(held)}).")
     return list(held).index(index)
 
 

@@ -47,9 +47,22 @@ is a behaviour test even when it builds a Qt form: it must run in CI and does
 not belong there. Each UI entry gives the reason it is a layout test.
 
 No file is in two rosters, and no guard (a test that reads the whole source
-tree) is in any: guards run on every push.
+tree) is in any: guards run on every push. ``tests/test_zstack_tests_are_placed.py``
+holds the Z-stack work's test files to the lane their imports put them in (the
+remote test hosts, the nanowell modules, the public-data helper) and asks that
+each of its guards has a case in ``tests/test_guards_bite.py``.
 """
 from __future__ import annotations
+
+import re
+
+#: A test that builds a real ``ReviewApp``: ``slow``, in no fast lane, and in no roster that lists it as a fast file.
+FULL_APP_FIXTURES = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app)\b")
+#: A guard: its text names the helpers that walk the whole source tree, so any change can break it and it runs on every push.
+WHOLE_TREE_GUARD = re.compile(r"\b(python_sources|parsed_sources|root_modules)\b")
+#: What a roster has no use for: a full-app file or a whole-tree guard.
+FULL_APP_OR_WHOLE_TREE = re.compile(r"\b(viewer_app|loaded_app|loaded_app_shape|image_table_app"
+                                 r"|python_sources|parsed_sources|root_modules)\b")
 
 #: Test files run by the local fast lane and left out of CI (``scripts/test.sh --no-ui``).
 UI_LANE_FILES: dict[str, str] = {
@@ -210,6 +223,8 @@ NANOWELL_E2E_FILES = {
 NANOWELL_FEATURE_FILES: dict[str, str] = {
     "test_zstack_nanowell_bar.py": "the Nanowells page's Z bar and its chip: shown with the raw tiles of a Z dataset only, a step reads each tile again at that plane, the view is the page's own and never saved, the hover values say they are the run's (tracker N9); builds nanowell data and the page",
     "test_zstack_nanowell_reads.py": "the Nanowells page's raw-tile readers go through the decode door at the plane each image is of: phase on the plane the wells were located on, fluorescence as measured, and the sentences that say so (tracker R11); builds nanowell data and the page",
+    "test_zstack_pipeline_info.py": "Home > Pipeline info's rows naming what a run did to Z, including the Nanowells geometry's image kind and plane (tracker row R12); imports pipeline.nanowell_tiles, so the Z-stack placement guard puts it here",
+    "test_zstack_readers_read_one_plane.py": "every reader of a possibly multi-page tif reads plane one, the nanowell tile readers included; imports pipeline.nanowell_tiles, pipeline.nanowell_task and the Nanowells page's crop readers (placed by the Z-stack placement guard)",
     "test_zstack_nanowell_reuse_rule.py": "a located result found on another kind of image is refused for reuse, naming both rules (tracker N1)",
     "test_nanowell_test_helpers_stay_cheap.py": "the synthetic-plate painter and tile renderer: exact, and cheap",
     "test_nanowell_observations_service.py": "the plot tools' nanowell observations, from the Nanowells service",
@@ -373,6 +388,8 @@ NANOWELL_FEATURE_FILES: dict[str, str] = {
 PUBLIC_DATA_FILES: dict[str, str] = {
     "test_zstack_public_data.py": "The two public archives are the ones the tracker describes (file counts, page counts, shapes, dtype, compression and OME axes, read with tifffile directly), and the fluorescence best-focus score picks the sharpest plane on 19 of 20 CHO frames, with the floor kept and with 5 grey levels removed",
     "test_zstack_public_cho.py": "The CHO stacks as an All-Well dataset (one well, two fields, timepoints t000, t014 and t032 in the short form) built through Zip Loose Folder from multi-page and from per-plane files, run through process_microscopy.py at max, mean, best focus and one plane, each equal to a plate of 2-D images an oracle built from the source pixels with numpy (tracker row E2); the 92-timepoint form is a slow case",
+    "test_zstack_public_ome_suggestion.py": "Convert OME-TIFF suggests one well, one field per well and time-in-position for the tubhiswt-4D file, whose one image has a T axis of 43 timepoints and declares a time lapse (tracker row I14)",
+    "test_zstack_public_ome.py": "The public tubhiswt-4D OME-TIFF set (86 files, one image of 2 channels, 43 timepoints, 10 planes) converted through Convert OME-TIFF once keeping the planes and once projecting them, the kept dataset run at max equal byte for byte to the projected one run with no Z flag (T4's oracle on a file another program wrote), the kept members equal to the source files' own pages in order, and the record stating the Z import and step (tracker row E3); the 43-timepoint form is a slow case",
 }
 
 #: Remote / HPC tests: ssh, rsync, the remote runner and its batches, Slurm,

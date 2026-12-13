@@ -288,7 +288,7 @@ def test_write_stack_accepts_a_buffer():
 def test_a_plane_outside_the_asked_range_is_refused():
     st = _stack(11)
     spec = ZSpec("plane", plane_index=0, range_index=(2, 5))
-    with pytest.raises(ValueError, match=r"^Plane 1 is not among the planes asked for \(plane numbers 3, 4, 5, 6\)\.$"):
+    with pytest.raises(ValueError, match=r"^Plane 1 is not among the planes asked for \(planes 3 to 6\)\.$"):
         spec.planes(11)
     with pytest.raises(ValueError, match="not among the planes asked for"):
         zstack.reduce_stack(st, spec)
@@ -301,7 +301,7 @@ def test_a_plane_outside_the_asked_range_is_refused():
 def test_a_focus_plane_outside_the_asked_range_is_refused():
     st = _stack(11)
     spec = ZSpec("best_focus", range_index=(2, 5))
-    with pytest.raises(ValueError, match=r"^Plane 10 is not among the planes asked for \(plane numbers 3, 4, 5, 6\)\.$"):
+    with pytest.raises(ValueError, match=r"^Plane 10 is not among the planes asked for \(planes 3 to 6\)\.$"):
         zstack.reduce_stack(st, spec, focus_index=9)
     assert np.array_equal(zstack.reduce_stack(st, spec, focus_index=3), st[3])
 

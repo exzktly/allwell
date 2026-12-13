@@ -40,7 +40,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
@@ -77,6 +77,7 @@ from pipeline.zstack import running_max
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels, normalize_well_order
 from util.zip_write import atomic_zip
+from util.z_words import plane_list, z_log_note
 
 # How a single-image file's flat T-frame sequence splits into (position, timepoint):
 #   "single"      — every frame is a distinct position; one timepoint.
@@ -203,6 +204,9 @@ class OmeLayout:
     # the two channels a user has to go and rename; nothing decides anything
     # from these.
     raw_channel_names: list[str] = field(default_factory=list)
+    #: The ``Type`` the file's ``<Experiment>`` declares (OME's own terms: ``"TimeLapse"``, ``"ZStack"``, ...), ``[]`` when it
+    #: has none. The one statement a file with no stage coordinates makes about what its ``T`` axis is.
+    experiment_types: list[str] = field(default_factory=list)
 
     def _colliding_tokens(self) -> tuple[str, str, list[str]] | None:
         """The first token collision the exploded filenames would carry.
@@ -1085,6 +1089,17 @@ def _position_names(ome_xml: str | None) -> list[str]:
     return names
 
 
+def _experiment_types(ome_xml: str | None) -> list[str]:
+    """The ``Type`` of every ``<Experiment>`` the OME-XML declares, in document order (``[]`` when none or unparseable)."""
+    if not ome_xml:
+        return []
+    try:
+        root = ET.fromstring(ome_xml)
+    except ET.ParseError:
+        return []
+    return [str(el.get("Type") or "") for el in root.iter() if _localname(el.tag) == "Experiment"]
+
+
 def _referenced_filenames(ome_xml: str | None) -> list[str]:
     """The companion filenames the OME-XML's ``UUID`` elements point at.
 
@@ -1207,6 +1222,7 @@ def read_ome_layout(ome_path: Path | str) -> OmeLayout:
         metadata_blocks=blocks,
         metadata_key_sample=key_sample,
         raw_channel_names=raw_channel_names,
+        experiment_types=_experiment_types(ome_xml),
         z_step_um=_agreed_z_step(ome_xml),
     )
 
@@ -1276,6 +1292,38 @@ def _series_depth(series, axes: str) -> int:
     """How many Z-planes *series* holds (1 when it has no Z axis)."""
     axes = axes.upper()
     return int(series.shape[axes.index("Z")]) if "Z" in axes else 1
+
+
+@contextmanager
+def _files_open(pages):
+    """Hold open the files *pages* live in, for the reads made inside the block.
+
+    A multi-file OME set (a master whose ``TiffData``/``UUID`` elements name companion files) is read
+    by tifffile opening each companion to index it and closing it again, so a page of a companion read
+    afterwards reopens its file, and says so: ``UserWarning: reading array from closed file``, once per
+    page. The bytes were right either way; this keeps the handles open for the block, so each file is
+    opened once and no page is read from a closed one. Files already open (the master) are left alone.
+    Callers pass the pages of ONE member, never a whole series: a series can span a file per timepoint,
+    and holding them all would exhaust the process's open-file limit.
+    """
+    with ExitStack() as stack:
+        seen: set[int] = set()
+        for page in pages:
+            parent = getattr(page, "parent", None)
+            if parent is None or id(parent) in seen:
+                continue
+            seen.add(id(parent))
+            handle = parent.filehandle
+            if handle.closed:
+                handle.open()
+                stack.callback(handle.close)
+        yield
+
+
+def _member_pages(series, axes: str, t: int, c: int, planes=None) -> list:
+    """The pages :func:`_encode_member` reads for member ``(t, c)``: one per kept Z plane."""
+    indices = range(_series_depth(series, axes)) if planes is None else planes
+    return [_series_page(series, axes, {"T": t, "C": c, "Z": z}) for z in indices]
 
 
 def _read_page(series, axes: str, t: int, c: int, z: int) -> np.ndarray:
@@ -1350,7 +1398,7 @@ def check_planes(layout: OmeLayout, stride: int, subset) -> None:
         # A plane no image holds is stated once, for the file; only planes some images lack are named per image.
         beyond = sorted({int(i) for i in (subset or ()) if int(i) >= deepest})
         if beyond:
-            numbers = ", ".join(str(i + 1) for i in beyond)
+            numbers = plane_list((i + 1 for i in beyond), words=False)
             problems.append(f"The Z-planes to convert include {numbers}, which no image in this file holds: "
                             f"the deepest has planes 1 to {deepest}.{tail}")
             subset = [i for i in subset if int(i) < deepest]
@@ -1383,11 +1431,8 @@ def _plane_cut(layout: OmeLayout, stride: int, subset) -> "tuple[list[int] | Non
 
 def _z_note(shallowest: int, deepest: int, keep_planes: bool) -> str:
     """The run log's Z clause: the depth (a range when positions differ) and what was done."""
-    if deepest <= 1:
-        return ""
-    depth_text = f"{deepest}" if shallowest == deepest else f"{shallowest} to {deepest}"
-    note = f", {depth_text} Z-plane(s) {'kept' if keep_planes else 'max-projected'}"
-    if shallowest != deepest:
+    note = z_log_note(deepest, shallowest, keep_planes)
+    if note and shallowest != deepest:
         note += " (positions differ in depth; each is read for its own)"
     return note
 
@@ -1699,9 +1744,9 @@ def explode_ome_tiff(
                                 t_read = (_frame_index(pos, ti, n_positions, n_timepoints,
                                                        frame_order)
                                           if layout.single_image else ti)
-                                data = _encode_member(
-                                    series, axes, t_read, c, keep_planes,
-                                    _position_planes(series, axes, z_plane_stride, z_plane_indices))
+                                planes = _position_planes(series, axes, z_plane_stride, z_plane_indices)
+                                with _files_open(_member_pages(series, axes, t_read, c, planes)):
+                                    data = _encode_member(series, axes, t_read, c, keep_planes, planes)
                                 read_s += time.perf_counter() - r0
                                 w0 = time.perf_counter()
                                 member = (f"{exp_tok}_{layout.channel_names[c]}_"

@@ -18,7 +18,8 @@ import pandas as pd
 import pytest
 import tifffile
 
-from review.domain.z_view import ZView, nanowell_z_sentence
+from review.domain.z_view import ZView
+from review.domain.z_view import nanowell_z_sentence as _nanowell_z_sentence
 from review.features.nanowell import full_montage_compute as fmc
 from review.features.nanowell import image_compute as ic
 
@@ -163,6 +164,10 @@ def test_the_sentence_is_the_plot_lines_and_pipeline_infos_words():
     assert nanowell_z_sentence({"handling": None}, "GFP") == "" == nanowell_z_sentence(None, "GFP")
 
 
+def nanowell_z_sentence(block, channel, acquisition=None):
+    return _nanowell_z_sentence(block, channel, acquisition, wells=["A01", "B01"])
+
+
 def test_wells_an_earlier_version_kept_at_page_zero_are_said():
     located = "Wells located on each tile's best-focus phase plane"
     block = {"handling": "max", "planes_total": 11, "page0_wells": ["A01", "B01"]}
@@ -292,7 +297,7 @@ def test_the_status_and_details_name_the_handling(montage_page, qtbot):
     _full(qtbot, ctx)
     assert any(line.endswith(f"from the raw tiles in A01.zip. {sentence}") for line in _footer(ctx))
     nwc.set_view(ctx, "distribution")
-    drawn = f"{sentence[:-1]}; GFP measured on max projection (planes 1, 2, 3 of 5)."       # the Distribution measures GFP
+    drawn = f"{sentence[:-1]}; GFP measured on max projection (planes 1 to 3 of 5)."       # the Distribution measures GFP
     details = _texts(ctx, "nw-footer")
     assert [line for line in details if line != drawn] == details_2d and drawn in details
 
@@ -337,3 +342,18 @@ def test_the_full_resolution_layer_reads_each_tiles_located_plane(montage_page, 
     for tile, value in VALUES.items():
         levels = held[tile]
         assert np.unique(levels[max(levels)]).tolist() == [float(value + 100 * located[tile])], tile
+
+
+def test_the_controllers_sentence_counts_every_well_of_the_plate_not_the_selection():
+    """Q96: the number matches the plate. The page may be reading one well (``data.wells``), and the sentence still counts the
+    wells of the plate that have a table (``data.available``) and are listed on page 0."""
+    import pandas as pd
+
+    from review.features.nanowell.collect import NanowellData
+    from review.features.nanowell.controller import z_sentence
+
+    block = {"handling": "max", "planes_total": 11, "page0_wells": ["A01", "B01", "H12"]}
+    data = NanowellData(sites=pd.DataFrame({"well": ["A01"], "timepoint": ["0h"]}), z_block=block,
+                        available=["A01", "B01", "C01"])
+    assert data.wells == ["A01"]
+    assert z_sentence(data, "").endswith("; 2 wells on plane 1 (earlier version).")

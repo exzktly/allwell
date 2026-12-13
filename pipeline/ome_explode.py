@@ -73,6 +73,7 @@ from pipeline.explode_common import (
 )
 from pipeline.converter_record import discard_record
 from pipeline.io import first_2d_plane
+from pipeline.zstack import running_max
 from util.filename_token import safe_token
 from util.plate_grid import block_well_labels, normalize_well_order
 from util.zip_write import atomic_zip
@@ -1304,10 +1305,9 @@ def _series_stack(series, axes: str, t: int, c: int, planes=None) -> np.ndarray:
 def _series_plane(series, axes: str, t: int, c: int, planes=None) -> np.ndarray:
     """The ``(Y, X)`` maximum over Z at *t*, *c* (over *planes* when given), holding one plane and the running maximum."""
     indices = list(range(_series_depth(series, axes)) if planes is None else planes)
-    plane = _read_page(series, axes, t, c, indices[0])
-    for z in indices[1:]:
-        np.maximum(plane, _read_page(series, axes, t, c, z), out=plane)
-    return plane
+    if not indices:
+        raise IndexError("a maximum over Z needs at least one plane")
+    return running_max(_read_page(series, axes, t, c, z) for z in indices)
 
 
 def _position_planes(series, axes: str, stride: int, subset) -> "list[int] | None":

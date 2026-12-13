@@ -524,10 +524,7 @@ def _z_record_and_kept(data_dir) -> tuple[dict | None, tuple | None]:
     none.
     """
     record, _why = read_acquisition_record(data_dir)
-    kept = dataset_z(record).get("z_plane_indices_kept") if record else None
-    if isinstance(kept, list) and kept:
-        return record, tuple(int(i) for i in kept)
-    return record, None
+    return record, (dataset_z(record)["kept"] if record else None)
 
 
 def _assemble(data_dir: Path, folder: Path, sidecar: dict, parts: list, available: list) -> NanowellData:

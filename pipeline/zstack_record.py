@@ -19,6 +19,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from util.aw_safe import swallow
 from util.json_write import write_json_atomic
@@ -237,34 +238,73 @@ def read_z_block(info_path) -> dict:
     return dict(block) if isinstance(block, dict) else {"handling": None}
 
 
-def first_member_depth(source) -> int:
-    """How many planes the first image of *source* holds (1 when it holds none, or cannot be read). Reads the header only.
+def _is_tiff_name(name: str) -> bool:
+    return name.lower().endswith((".tif", ".tiff"))  # aw-image-exts-ok: only a TIFF can hold several planes; this counts planes
 
-    *source* is a well archive, or a folder of loose images (searched through its sub-folders). The first image is
-    the first by name, never by the order an archive was written in, so a plate's depth is one answer wherever it
-    is asked.
+
+class FirstMember(NamedTuple):
+    """What :func:`probe_first_member` found: the first image of a well archive or folder, and how many planes it holds.
+
+    ``name`` is ``None`` when there is no image to count. ``depth`` is 1 for no image, for an image that holds no stack
+    (a PNG, a 2-D TIFF) and for one that could not be read; ``unreadable`` tells the last from the others, for the
+    caller that must not let a failure pass for a flat image (Analyze's input probe).
+    """
+
+    name: str | None
+    depth: int
+    unreadable: bool
+
+    @property
+    def is_tiff(self) -> bool:
+        """Whether the image is a TIFF, the only kind that can hold several planes."""
+        return self.name is not None and _is_tiff_name(self.name)
+
+
+def first_run_member(names) -> str | None:
+    """The first of *names* by sorted name that is an image a run reads (:func:`util.image_exts.is_run_input_member`), or
+    ``None``. The one definition of "the first image" of an archive: never the order the archive was written in, so a
+    plate's depth and its recorded planes are one answer wherever they are asked."""
+    from util.image_exts import is_run_input_member
+
+    return next((n for n in sorted(names) if is_run_input_member(n)), None)
+
+
+def probe_first_member(source) -> FirstMember:
+    """The first image of *source* and its plane count, reading the header only.
+
+    *source* is a well archive, or a folder of loose images (searched through its sub-folders). The first image is the
+    first by name (:func:`first_run_member`), so every probe of a plate's depth, run-side or Review-side, names the same
+    member. A member that is not a TIFF holds no stack and is not opened.
     """
     import zipfile
-    from pathlib import Path
 
     from pipeline.zstack import page_count
     from util.image_exts import is_run_input_member
 
-    depth = 1
+    name, depth, unreadable = None, 1, False
     with swallow(f"counting the planes of the first image in {source}"):
+        unreadable = True
         if Path(source).is_dir():
             files = sorted((p for p in Path(source).rglob("*") if p.is_file() and is_run_input_member(p.name)),
                            key=lambda p: p.name)
-            if files:
+            name = files[0].name if files else None
+            if files and _is_tiff_name(name):
                 depth = page_count(files[0])
-            return depth
-        with zipfile.ZipFile(source) as zf:
-            for name in sorted(zf.namelist()):
-                if is_run_input_member(name):
+        else:
+            with zipfile.ZipFile(source) as zf:
+                name = first_run_member(zf.namelist())
+                if name is not None and _is_tiff_name(name):
                     with zf.open(name) as fh:
                         depth = page_count(fh)
-                    break
-    return depth
+        unreadable = False
+    return FirstMember(name, depth, unreadable)
+
+
+def first_member_depth(source) -> int:
+    """How many planes the first image of *source* holds (1 when it holds none, or cannot be read): the one answer to
+    "how deep is this plate", whose failure value is 1. See :func:`probe_first_member` for what "first" means, and for
+    the caller that must tell a failure from a flat image."""
+    return probe_first_member(source).depth
 
 
 def plate_depth(well_zips) -> int | None:
@@ -318,10 +358,8 @@ def recorded_plane_kept(input_dir) -> tuple[int, ...] | None:
     kept = None
     with swallow(f"reading the kept planes from the acquisition record of {input_dir}"):
         record = read_record_file(Path(input_dir) / RECORD_FILENAME)
-        kept = dataset_z(record)["z_plane_indices_kept"] if record else None
-    if not isinstance(kept, list) or not kept or not all(type(i) is int and i >= 0 for i in kept):
-        return None
-    return tuple(kept)
+        kept = dataset_z(record)["kept"] if record else None
+    return kept
 
 
 def plate_kept(well_zips, input_dir) -> tuple[int, ...] | None:
@@ -342,17 +380,15 @@ def first_member_kept(zip_path) -> tuple[int, ...] | None:
     import zipfile
 
     from pipeline.zstack import read_plane_indices
-    from util.image_exts import is_run_input_member
 
     kept = None
     with swallow(f"reading the plane indices of the first image in {zip_path}"):
         with zipfile.ZipFile(zip_path) as zf:
-            for name in sorted(zf.namelist()):
-                if is_run_input_member(name):
-                    with zf.open(name) as fh:
-                        own = read_plane_indices(fh)
-                    kept = None if own is None else tuple(own)
-                    break
+            name = first_run_member(zf.namelist())
+            if name is not None:
+                with zf.open(name) as fh:
+                    own = read_plane_indices(fh)
+                kept = None if own is None else tuple(own)
     return kept
 
 
@@ -370,10 +406,7 @@ def recorded_planes_differ(input_dir) -> bool:
     differ = False
     with swallow(f"reading the kept planes from the acquisition record of {input_dir}"):
         record = read_record_file(Path(input_dir) / RECORD_FILENAME)
-        if record:
-            cut = any(isinstance(m, dict) and m.get("z_plane_indices_kept")
-                      for m in (record.get("timepoints") or {}).values())
-            differ = cut and not dataset_z(record)["z_plane_indices_kept"]
+        differ = bool(record) and dataset_z(record)["kept_differs"]
     return differ
 
 

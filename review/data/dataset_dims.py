@@ -176,23 +176,33 @@ def source_planes(ctx) -> tuple[tuple[int, ...] | None, int | None]:
     *kept* is the 0-based acquisition indices the files hold, in file order (``z_plane_indices_kept``, which a Subset cut or a
     stride at conversion writes), and *total* the acquired stack's plane count (``z_planes``). Both are ``None`` for a dataset
     whose files hold every plane the acquisition had (no cut), whose record is absent or unreadable, or whose timepoints
-    disagree: the files' own numbering is then the original one. The record is read from the dataset folder, one file.
+    disagree about *which* planes they keep: the files' own numbering is then the original one. When the timepoints agree on the kept
+    planes but state different ``z_planes`` (or the one cut timepoint states only a depth per channel), *kept* is returned and
+    *total* is ``None``: the plane numbers are known and the acquired count is not, so a caller prints the numbers without a total.
+    The record is read from the dataset folder, one file.
     """
     data_dir = getattr(ctx.state.dataset, "data_dir", None)
     if data_dir is None:
         return None, None
     from review.domain.acquisition_time import read_acquisition_record
-    from util.acquisition_record import dataset_z
 
     record, _why = read_acquisition_record(data_dir)
+    return planes_of_record(record)
+
+
+def planes_of_record(record: dict | None) -> tuple[tuple[int, ...] | None, int | None]:
+    """``(kept, total)`` of an acquisition *record* already in hand, as :func:`source_planes` reads it from the dataset
+    folder: ``(None, None)`` for no record or one that does not describe a cut."""
     if record is None:
         return None, None
+    from util.acquisition_record import dataset_z
+
     z = dataset_z(record)
-    kept = z.get("z_plane_indices_kept")
-    total = z.get("z_planes")
-    if not isinstance(kept, list) or not kept or not isinstance(total, int) or isinstance(total, bool) or total < 1:
+    kept = z["kept"]
+    if kept is None:
         return None, None
-    return tuple(int(i) for i in kept), total
+    total = z["z_planes"]
+    return kept, (total if isinstance(total, int) and not isinstance(total, bool) and total >= 1 else None)
 
 
 def original_numbers(kept: tuple[int, ...] | None, depth: int) -> tuple[int, ...] | None:
@@ -276,11 +286,28 @@ def dataset_has_stacks(ctx) -> bool:
 
 
 def _first_image_depth(ctx) -> int:
-    """The page count of the first image the first well offers, 1 when the dataset has none to count."""
+    """The page count of the dataset's first image, 1 when the dataset has none to count.
+
+    A dataset with an input archive for its first well is answered as the run answers it
+    (:func:`pipeline.zstack_record.first_member_depth`: the first image of that archive by name), so Review and the run's
+    ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
+    loose-file layout) has no run to agree with, and the first image the repository offers for its first well is counted.
+    """
+    from pathlib import Path
+
+    from pipeline.zstack_record import first_member_depth
+    from review.data.data_loading import extract_well_token
+    from review.data.image_discovery import find_plain_well_zips_in_dir
     from review.data.image_repository import ImageRepository
 
+    in_dir = getattr(ctx.state.dataset, "in_dir", None)
+    wells = well_options(ctx)
+    if in_dir and Path(in_dir).is_dir() and wells:
+        archives = find_plain_well_zips_in_dir(Path(in_dir), extract_well_token(wells[0]) or wells[0])
+        if archives:
+            return first_member_depth(archives[0])
     repo = ImageRepository(ctx)
-    for well in well_options(ctx):
+    for well in wells:
         for chan in channel_options(ctx):
             if chan == NUC_SEG_TOKEN or base_channel(chan) != chan or is_nanowell_frame(chan):
                 continue

@@ -20,8 +20,7 @@ from core import debug_flags as _debug_flags
 from review.data.data_loading import extract_well_token as _extract_well_token
 from review.data.mask_source import edit_frame_mask, mask_signature
 from review.domain.z_view import (
-    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, ZView, is_look_only, is_measured_plane, ragged_text,
-    resolve,
+    EDIT_LOOK_ONLY, NO_FOCUS_RECORD, STAGE_NAMES, THRESHOLD_LOOK_ONLY, ZRead, is_look_only, is_measured_plane, ragged_text,
 )
 # collect.py is the (Qt-free) data half of this feature and never imports the
 # renderer, so these resolve at module scope — no deferred cycle-break needed.
@@ -680,20 +679,13 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
     info = state.dataset.pipeline_info or {}
     z_block = info.get("z") or {"handling": None}
     chan = str(state.channel.active_image_channel or "").strip().lower()
-    phase = chan == frame_load.phase_channel(info)
     # The planes are the raw member's, whatever Stage is chosen: the saved corrected image is one measured plane.
     raw_ref = resolve_ref_by_fov_tp(state.preview.fluor, fov_raw=fov_raw, tp_raw=tp_raw,
                                     norm_timepoint=lambda t: norm_timepoint(ctx, t))
     depth = ImageRepository.page_count(raw_ref) if raw_ref is not None else 0
-    handling = z_block.get("handling")
-    record = frame_load.field_record(ctx, well, fov_raw, tp_raw) if handling else None
-    measured = resolve(ZView.MEASURED, z_block=z_block, field_record=record, phase=phase, well=well)
-    measured_index = measured.plane_index if handling and measured is not None and measured.kind == "plane" else None
-    from review.data.dataset_dims import source_numbering
-
-    numbers, total = source_numbering(ctx, depth) if depth > 1 else (None, None)
-    if measured_index is not None and numbers is not None and measured_index + 1 in numbers:
-        measured_index = numbers.index(measured_index + 1)      # the run recorded the acquisition's index; the bar steps pages
+    frame = frame_load.resolve_frame(ctx, well=well, fov=fov_raw, tp=tp_raw, chan_lower=chan, depth=depth)
+    record, measured_index, numbers, total = frame.record, frame.measured_index, frame.numbers, frame.total
+    phase = frame.phase
     read = frame_load.read_for_field(ctx, view, well, chan, tp_raw, fov_raw)
     placeholder = ""
     if read is False:
@@ -716,19 +708,13 @@ def z_frame(ctx, *, well: str, fov_raw: str, tp_raw: str, fluor_ref=None) -> ZFr
 def sync_z_bar(ctx, zf: ZFrame) -> None:
     """Put the Z bar in the state the shown field allows: gone for a dataset of 2-D images, disabled with the reason where the
     field has one plane or the dataset's ``in/`` folder is not there, and otherwise holding the field's depth."""
-    from review.core.z_bar_view import NEEDS_IN_FOLDER, ONE_PLANE
+    from review.core.z_bar_view import NEEDS_IN_FOLDER
 
     bar = ctx.widgets.get_or_none("_review_image_z_bar")
     if bar is None:
         return
-    bar.setVisible(zf.stacks)
-    if zf.stacks:
-        if zf.depth == 0:
-            bar.set_unavailable(NEEDS_IN_FOLDER)
-        elif zf.depth == 1:
-            bar.set_unavailable(ONE_PLANE)
-        else:
-            bar.set_planes(zf.depth, measured_index=zf.measured_index, numbers=zf.numbers, total=zf.total)
+    bar.sync(stacks=zf.stacks, depth=zf.depth, measured_index=zf.measured_index, numbers=zf.numbers, total=zf.total,
+             no_input_reason=NEEDS_IN_FOLDER)
     sync_phone_show(ctx)
 
 

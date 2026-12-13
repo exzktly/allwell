@@ -27,7 +27,7 @@ from pathlib import Path
 
 from pipeline.zstack import plane_number
 from pipeline.zstack_record import first_member_depth
-from util.acquisition_record import dataset_z, kept_depth, planes_phrase, read_record
+from util.acquisition_record import dataset_z, planes_phrase, read_record
 from util.aw_safe import swallow
 from util.csv_gz import csv_stem, glob_csvs
 from util.dir_scan import zip_files_in
@@ -694,7 +694,7 @@ def dataset_depth(ds: DatasetPaths, *, read_images: bool = True) -> tuple[int | 
     """
     with swallow(f"read {ds.root}'s acquisition record for its depth"):
         z = dataset_z(read_record(ds.root))
-        depth = kept_depth(z)
+        depth = z["kept_depth"]
         if depth is not None:
             return int(depth), False
     if read_images:

@@ -68,7 +68,7 @@ from pipeline.completeness import (
 from pipeline.incremental_keys import fov_keys_from_member_names
 from pipeline import zstack
 from pipeline.zstack import plane_number
-from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, validate_against_archives
+from util.acquisition_record import AcquisitionRecordError, dataset_z, read_record, timepoint_depth, validate_against_archives
 from util.timepoint import parse_hours, sort_key as tp_sort_key
 from util.aw_safe import swallow
 from util.image_exts import is_run_input_member
@@ -472,19 +472,7 @@ def _expected_depth(record, channel: str, timepoint: str) -> int | None:
         return 1
     if z_import != "kept":
         return None
-    depth = None
-    by_channel = meta.get("z_planes_by_channel")
-    if isinstance(by_channel, dict) and by_channel:
-        lowered = {str(name).strip().lower(): n for name, n in by_channel.items()}
-        depth = lowered.get(channel.strip().lower())
-    if depth is None:
-        depth = meta.get("z_planes")
-    if type(depth) is not int or depth < 1:
-        return None
-    kept = meta.get("z_plane_indices_kept")
-    if isinstance(kept, list) and depth > 1:
-        return len([i for i in kept if type(i) is int and i < depth])
-    return depth
+    return timepoint_depth(meta, channel)
 
 
 def _fov_text(token: str) -> str:

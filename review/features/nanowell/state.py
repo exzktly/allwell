@@ -15,6 +15,7 @@ from review.features.nanowell.moving_compute import clamp_window
 from review.features.nanowell.distribution_style_compute import (AUTO, BINS_DEFAULT, SMOOTH_DEFAULT, clamp_bins,
                                                                  clamp_smooth, style_or_default)
 from review.domain.nanowell_rim_focus import RimFocusRule
+from review.domain.z_view import ZView
 from review.features.nanowell.series_compute import is_baseline
 from review.features.nanowell.statistics_compute import TEST_KEYS as STATS_TESTS
 
@@ -391,6 +392,10 @@ class NanowellState:
     tile_key: object = None                 # the (well, timepoint) the store holds
     tile_store: object = None               # full_montage_compute.TileStore, or None with ``tile_why`` saying why
     tile_why: str = ""
+    #: Which plane of each raw tile the full-resolution layer draws (the page's Z bar). The page's own, as it holds its own
+    #: timepoint, never the Z view the three single-frame viewers share. For the session: ``to_config`` and
+    #: ``view_state_io`` do not write it, and a new dataset puts it back to *As measured* (:meth:`reset_data`).
+    z_view: ZView = ZView.MEASURED
     tile_pending: set = field(default_factory=set)       # (tile, level) reads on their way
     tile_bridges: list = field(default_factory=list)
     # The Identity view: each well's identity sidecar as read (``None``: none current), the Blink frames resampled for
@@ -455,6 +460,7 @@ class NanowellState:
         self.identity_sidecars, self.identity_frames, self.identity_drawn = {}, {}, None
         self.identity_zoom, self.identity_zoom_for, self.identity_press = {}, None, None
         self.stats_cache = None
+        self.z_view = ZView.MEASURED                     # a plane index means nothing on another plate
         self.release_tiles()
 
     def rim_focus_rule(self) -> RimFocusRule:

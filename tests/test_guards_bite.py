@@ -1375,6 +1375,229 @@ def test_safe_helper_guard_clears(shape):
     assert not found, f"the guard fired on a legitimate {shape}: {found}"
 
 
+# ── the raw kept list of a dataset_z result ──────────────────────────────────
+
+KEPT_VIOLATIONS = {
+    "subscript of a bound result": (
+        "from util.acquisition_record import dataset_z\n"
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    return z['z_plane_indices_kept']\n"
+    ),
+    "get on a bound result": (
+        "def f(record):\n"
+        "    z = dataset_z(record) if record else {}\n"
+        "    return z.get('z_plane_indices_kept')\n"
+    ),
+    "subscript of the call": (
+        "def f(record):\n"
+        "    return dataset_z(record)['z_plane_indices_kept']\n"
+    ),
+    "get on a module-qualified call": (
+        "def f(record):\n"
+        "    return acquisition_record.dataset_z(record).get('z_plane_indices_kept')\n"
+    ),
+    "a bound result read inside a function nested in the binder": (
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    def g():\n"
+        "        return z['z_plane_indices_kept']\n"
+        "    return g\n"
+    ),
+}
+KEPT_CLEAN = {
+    "the normalised key": (
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    return z['kept']\n"
+    ),
+    "the raw key of a timepoint": (
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    return [m.get('z_plane_indices_kept') for m in record['timepoints'].values()]\n"
+    ),
+    "the raw key of a dict that is not a dataset_z result": (
+        "def f(meta):\n"
+        "    return meta['z_plane_indices_kept']\n"
+    ),
+    # The name ``z`` is a dataset_z result in ``f`` only: another function's ``z`` is its own dict.
+    "the same name bound to another dict in another function": (
+        "def f(record):\n"
+        "    z = dataset_z(record)\n"
+        "    return z['kept']\n"
+        "def g(meta):\n"
+        "    z = dict(meta)\n"
+        "    return z['z_plane_indices_kept']\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(KEPT_VIOLATIONS))
+def test_kept_planes_guard_catches(shape):
+    from tests.test_zstack_shared_helpers import offenders_in
+    assert offenders_in(KEPT_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
+
+
+@pytest.mark.parametrize("shape", sorted(KEPT_CLEAN))
+def test_kept_planes_guard_clears(shape):
+    from tests.test_zstack_shared_helpers import offenders_in
+    found = offenders_in(KEPT_CLEAN[shape], "probe.py")
+    assert not found, f"the guard fired on a legitimate {shape}: {found}"
+
+
+# ── the viewers' Z steps: one owner each ─────────────────────────────────────
+
+Z_VIEWER_VIOLATIONS = {
+    "an acquisition plane mapped to a page inline": (
+        "def f(numbers, measured_index):\n"
+        "    return numbers.index(measured_index + 1)\n"
+    ),
+    "the held test of the inline mapping": (
+        "def f(numbers, measured_index):\n"
+        "    return measured_index + 1 in numbers\n"
+    ),
+    "the inline mapping through an attribute": (
+        "def f(zf):\n"
+        "    return zf.numbers.index(3)\n"
+    ),
+    "a bar's planes set by hand": (
+        "def f(bar, depth):\n"
+        "    bar.set_planes(depth, measured_index=None)\n"
+    ),
+    "a bar constructed by hand": (
+        "def f(ctx, parent):\n"
+        "    return ctx.widgets.register('k', ZBar(ctx, parent))\n"
+    ),
+    "a bar constructed through its module": (
+        "def f(ctx, parent):\n"
+        "    return z_bar_view.ZBar(ctx, parent)\n"
+    ),
+    "a bar marked unavailable by hand": (
+        "def f(bar):\n"
+        "    bar.set_unavailable('no input')\n"
+    ),
+    "a read built acquisition by hand": (
+        "def f(i):\n"
+        "    return ZRead('plane', i, acquisition=True)\n"
+    ),
+    "a read marked acquisition by hand": (
+        "def f(read, kept):\n"
+        "    return replace(read, acquisition=True, kept=kept)\n"
+    ),
+}
+Z_VIEWER_CLEAN = {
+    "a name that is not the numbering": (
+        "def f(pages, i):\n"
+        "    return pages.index(i + 1)\n"
+    ),
+    "a membership test that is not the held test": (
+        "def f(numbers, x):\n"
+        "    return x in numbers\n"
+    ),
+    "the bar's own sync": (
+        "def f(bar, z):\n"
+        "    bar.sync(stacks=True, depth=z.depth)\n"
+    ),
+    "a read replaced without marking it": (
+        "def f(read):\n"
+        "    return replace(read, acquisition=False)\n"
+    ),
+    "a plain read built directly": (
+        "def f(i):\n"
+        "    return ZRead('plane', i)\n"
+    ),
+    "a read marked by the one helper": (
+        "def f(read, kept):\n"
+        "    return measured_read(read, kept)\n"
+    ),
+}
+
+
+# ── a second walk of a dataset's first image to count its planes ─────────────
+
+FIRST_IMAGE_VIOLATIONS = {
+    "an archive walked by name, pages counted": (
+        "def depth(archive):\n"
+        "    with zipfile.ZipFile(archive) as zf:\n"
+        "        for name in zf.namelist():\n"
+        "            with zf.open(name) as fh:\n"
+        "                return page_count(fh)\n"
+    ),
+    "an archive walked by infolist, qualified call": (
+        "def depth(archive):\n"
+        "    member = next(i for i in zf.infolist() if is_run_input_member(i.filename))\n"
+        "    return zstack.page_count(zf.open(member))\n"
+    ),
+    "a folder globbed, pages counted": (
+        "def depth(folder):\n"
+        "    return page_count(next(Path(folder).rglob('*.tif')))\n"
+    ),
+    "the review repository's refs, counted": (
+        "def depth(repo, well):\n"
+        "    for ref in repo.images_for_well(well, 'gfp')[0].values():\n"
+        "        return ImageRepository.page_count(ref)\n"
+    ),
+    "a walk inside a nested function": (
+        "def outer():\n"
+        "    def depth(zf):\n"
+        "        return imgref_page_count(zf.namelist()[0])\n"
+        "    return depth\n"
+    ),
+}
+FIRST_IMAGE_CLEAN = {
+    "the shared probe": (
+        "def depth(archive):\n"
+        "    return first_member_depth(archive)\n"
+    ),
+    "a page count of a file in hand": (
+        "def depth(path):\n"
+        "    return page_count(path)\n"
+    ),
+    "a listing that counts nothing": (
+        "def names(zf):\n"
+        "    return sorted(zf.namelist())\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(Z_VIEWER_VIOLATIONS))
+def test_z_viewer_guard_catches(shape):
+    from tests.test_zstack_shared_helpers import z_viewer_offenders_in
+    assert z_viewer_offenders_in(Z_VIEWER_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
+
+
+@pytest.mark.parametrize("shape", sorted(Z_VIEWER_CLEAN))
+def test_z_viewer_guard_clears(shape):
+    from tests.test_zstack_shared_helpers import z_viewer_offenders_in
+    found = z_viewer_offenders_in(Z_VIEWER_CLEAN[shape], "probe.py")
+    assert not found, f"the guard fired on a legitimate {shape}: {found}"
+
+
+@pytest.mark.parametrize("owner, source", [
+    ("review/data/dataset_dims.py", "def f(numbers, i):\n    return numbers.index(i + 1)\n"),
+    ("review/core/z_bar_view.py", "def f(bar, ctx):\n    bar.set_planes(1)\n    return ZBar(ctx)\n"),
+    ("review/data/frame_load.py", "def f(read, kept):\n    return replace(read, acquisition=True, kept=kept)\n"),
+    ("review/core/z_bar_view.py", "def f(self):\n    self.set_unavailable('x')\n"),
+    ("review/data/frame_load.py", "def f(i):\n    return ZRead('plane', i, acquisition=True)\n"),
+])
+def test_z_viewer_guard_lets_each_owner_do_its_own_step(owner, source):
+    from tests.test_zstack_shared_helpers import z_viewer_offenders_in
+    assert not z_viewer_offenders_in(source, owner)
+
+
+@pytest.mark.parametrize("shape", sorted(FIRST_IMAGE_VIOLATIONS))
+def test_first_image_walk_guard_catches(shape):
+    from tests.test_zstack_shared_helpers import first_image_walks
+    assert first_image_walks(FIRST_IMAGE_VIOLATIONS[shape], "probe.py"), f"the {shape} spelling walked past the guard"
+
+
+@pytest.mark.parametrize("shape", sorted(FIRST_IMAGE_CLEAN))
+def test_first_image_walk_guard_clears(shape):
+    from tests.test_zstack_shared_helpers import first_image_walks
+    found = first_image_walks(FIRST_IMAGE_CLEAN[shape], "probe.py")
+    assert not found, f"the guard fired on a legitimate {shape}: {found}"
+
+
 # ── a disabled feature's state slice ─────────────────────────────────────────
 #
 # `AppState.__getattr__` raises for a removable feature's slice when that
@@ -7492,3 +7715,53 @@ def test_the_one_image_reader_roster_liveness_catches_a_stale_entry(monkeypatch,
     monkeypatch.setattr(guard, "parse_source", lambda p: parse_text("def other(x):\n    return x\n", "m.py"))
     with pytest.raises(AssertionError, match=r"pipeline/zstack\.py::gone"):
         guard.test_the_allowed_roster_is_live()
+
+
+def test_kept_planes_guard_names_the_function_that_holds_the_read():
+    from tests.test_zstack_shared_helpers import offenders_in
+    source = ("def outer(record):\n"
+              "    z = dataset_z(record)\n"
+              "    def inner():\n"
+              "        return z['z_plane_indices_kept']\n"
+              "    return inner\n")
+    found = offenders_in(source, "probe.py")
+    assert len(found) == 1 and found[0].startswith("probe.py:4 ") and " in inner;" in found[0], found
+
+
+# -- the header guard (tests/test_zstack_shared_helpers.py, tracker H9b): a TIFF page's or series' shape read by hand --
+
+HEADER_READ_VIOLATIONS = {
+    "series_zero_shape": "def f(tif):\n    return tif.series[0].shape\n",
+    "iterated_page_shape": "def f(tif):\n    for page in tif.pages:\n        return page.shape\n",
+    "indexed_page_shape": "def f(tif):\n    return tif.pages[2].shape\n",
+    "series_name_then_shape": "def f(tif):\n    s = tif.series[0]\n    return s.shape\n",
+    "listed_series_item_shape": "def f(tif):\n    series = list(tif.series)\n    return series[0].shape\n",
+    "page_zero_size": "def f(tif):\n    return tif.pages[0].imagelength\n",
+}
+
+
+@pytest.mark.parametrize("shape", sorted(HEADER_READ_VIOLATIONS))
+def test_the_header_guard_catches_a_hand_read_shape(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _header_reads
+
+    assert _header_reads(ast.parse(HEADER_READ_VIOLATIONS[shape])), f"the {shape} read went uncaught"
+
+
+HEADER_READ_CLEAN = {
+    "the_shared_header": "from pipeline.zstack import stack_header\n\n\ndef f(b):\n    return stack_header(b)[:2]\n",
+    "an_array_shape": "def f(a):\n    return a.shape\n",
+    "an_unrelated_loop_variable": "def f(items):\n    for item in items:\n        return item.shape\n",
+    "a_name_bound_in_another_function": ("def a(tif):\n    s = tif.series[0]\n    return s.axes\n\n\n"
+                                         "def b(s):\n    return s.shape\n"),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(HEADER_READ_CLEAN))
+def test_the_header_guard_clears_what_is_not_a_hand_read_shape(shape):
+    import ast
+
+    from tests.test_zstack_shared_helpers import _header_reads
+
+    assert _header_reads(ast.parse(HEADER_READ_CLEAN[shape])) == []

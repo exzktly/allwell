@@ -7913,6 +7913,17 @@ short press (a few pixels) is still a click and selects one nanowell; a longer d
     plot line and Pipeline info; a dataset cut to some of its planes says, for example, *7 of 11 planes*.) The phase image and its
     crops are the plane each tile's wells were located on; a fluorescence channel is shown as the run measured it.
     If a run did not record the plane a tile was located on, that tile is left out and named, never shown at another plane.
+    **Z bar.** With **Full resolution** on a Z-stack dataset, a bar under the figure lets you look through the stack:
+    **Show** (*As measured*, *One plane*, *Max projection*, *Mean projection*), the ‹ › buttons, and a slider
+    (keys `,` and `.` step, Shift + wheel over the figure steps; the plain wheel still zooms). *As measured* is
+    what the run measured; stepping or dragging shows one plane, numbered as the acquisition numbered it. On a phone,
+    **Show** is in the Controls sheet. The bar is the page's own: it does not move the plane another page shows, and it
+    is not saved with the page. A chip over the figure says what the wells were located on beside what you are looking
+    at (*Located on phase, best-focus plane · showing GFP, plane 6 of 11*). Only the picture changes: the wells
+    stay where they were registered, **no count, value or table changes with the bar**, and while you are looking at a
+    plane or a projection a nanowell's hover value begins *measured:* to say it is the run's. The bar is absent on
+    the run montage, on the other views and on a dataset with no Z handling, and is greyed with *This field has one plane.*
+    when the tiles hold one plane. The crops (Extremes, the window) and the Image Table frame stay as measured.
   - **Positions** — *Measured*: each nanowell where the run found it, over the image. *Lattice*: each
     nanowell in its place on an ideal lattice of the well's pitch, so it keeps its place as you move the
     slider, even if the plate went back on the stage rotated. The image, the tiles and the anchor have no
@@ -8848,7 +8859,7 @@ recorded was measured on its first plane: its chip is always shown, reading `As 
 Plane lists use the numbers the acquisition gave its planes. A dataset converted with a plane cut holds only some of the
 acquired planes (source planes 3 to 9 of 11, say): the readout of its first plane is `3 / 11` and its list starts at `3`, not
 `1 / 7`, because the numbers come from the acquisition record's kept planes and the total from its plane count; the chip and the
-image label (`Z:3/11`) use the same numbers. Where a plane
+image label (`Z:3/11`) use the same numbers, on the smFISH page's bar and the Playground's as on this one. A bar opens on the page the run measured; where the run measured a plane the file does not hold (a dataset cut after the run) it opens on the first page. Where a plane
 list names the planes of a run that measured only some of them (every 2nd plane, a range), each plane the run left out carries
 `(not measured)` after its number.
 
@@ -10679,7 +10690,8 @@ state is left unknown rather than guessed (an ND2 that was never calibrated
 records no pixel size). For a stacked source the record also says whether the
 Z-stacks were kept or max-projected at import, and how many planes each stack
 had, so a folder of projections is never mistaken for one the microscope took in
-one plane. The log says how many tiles got a stage position. A
+one plane. A plate converted by an older version carries no such record: it cannot say it
+was projected, and opens as a plate taken in one plane, with its numbers unchanged. The log says how many tiles got a stage position. A
 destination that already holds well archives from a different conversion (or
 from another file converted with the same settings) gets no record, and the log
 says which archive is in the way. Every Analyze run checks the record against the

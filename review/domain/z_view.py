@@ -171,8 +171,8 @@ def tiles_note(z_block: dict | None, kept=None, acquired: int | None = None) -> 
     if handling not in ("max", "mean", "best_focus", "plane"):
         return ""
     total = block.get("planes_total")
-    if kept and total and len(kept) == int(total) and acquired:
-        total = acquired
+    if total:
+        total = _total_against(int(total), kept, acquired)
     if handling in ("max", "mean"):
         if not block.get("plane_indices") and not total:
             text = "Tiles show the measured image"          # no count recorded: say no more than is known
@@ -182,8 +182,9 @@ def tiles_note(z_block: dict | None, kept=None, acquired: int | None = None) -> 
         text = "Tiles show the measured image (each field's best-focus plane)"
     else:
         index = block.get("plane_index")
-        text = ("Tiles show the measured image" if index is None or not total
-                else f"Tiles show the measured image (plane {int(index) + 1} of {int(total)})")
+        held = block.get("planes_total")
+        text = ("Tiles show the measured image" if index is None or not held
+                else f"Tiles show the measured image (plane {int(index) + 1}{f' of {int(total)}' if total else ''})")
     if page0:
         text += f"; {page0} {'well' if page0 == 1 else 'wells'} on plane 1 (earlier version)"
     return text + "."
@@ -257,6 +258,16 @@ def is_measured_plane(index: int, z_block: dict | None, *, field_record: dict | 
     return acquisition in planes
 
 
+def _refuse_volume() -> None:
+    """The one refusal for a whole-volume run, whose Show has three values (the V rows of the Z-stack tracker)."""
+    raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+
+
+def _lower_first(text: str) -> str:
+    """*text* with its first letter lower-cased, to continue a sentence (``Plane 6 of 11`` -> ``plane 6 of 11``)."""
+    return text[:1].lower() + text[1:]
+
+
 def _number(index, numbers: tuple[int, ...] | None = None) -> int:
     """The number a person reads for 0-based page *index*: the acquisition's own for a file holding only some of the
     acquired planes (*numbers*, ``ZFrame.numbers``), else the file's own from 1."""
@@ -272,6 +283,30 @@ def _block_facts(block: dict | None, well: str | None) -> tuple[str | None, int 
     total = block.get("planes_total")
     page0 = bool(well is not None and well in (block.get("page0_wells") or []))
     return block.get("handling"), (int(total) if total else None), page0
+
+
+def _planes_total(source_total: int | None, numbers: tuple[int, ...] | None, held_total: int | None, depth: int | None) -> int | None:
+    """The plane count a chip, a tuning sentence or a label may print after a plane number.
+
+    The acquired stack's count (*source_total*) when the record states one. When the file's pages are numbered from the
+    acquisition (*numbers*) but no acquired count is known (``dataset_dims.source_planes``: timepoints that agree on the kept
+    planes and state different depths), ``None``: the run block's count or the page count is the planes *held*, and a plane
+    number printed over it (``Plane 7 of 3``) is a false total. Without *numbers* the file's own numbering stands, and the
+    run block's count, then the page count, is the total."""
+    if source_total:
+        return source_total
+    if numbers is not None:
+        return None
+    return held_total or depth
+
+
+def _total_against(held: int | None, kept, acquired: int | None) -> int | None:
+    """The plane count a sentence about a file of *held* planes counts against: *held* when the file is the whole stack, the
+    *acquired* count when the file is a cut (*kept*, the acquisition's index of each page, has one per held plane), and
+    ``None`` for a cut whose acquired count is unknown (:func:`_planes_total`'s rule, for the surfaces that are not given
+    page numbers)."""
+    cut = bool(kept) and held is not None and len(kept) == held
+    return _planes_total(acquired, tuple(kept) if cut else None, held, None)
 
 
 def _of(total: int | None) -> str:
@@ -295,7 +330,7 @@ def _measured_as(handling: str | None, block: dict, record: dict | None, total: 
     """What the run measured, as the tail of ``As measured · …``: ``max of 11 planes``, ``best-focus plane 4 of 11``,
     ``plane 6 of 11`` (a ``plane`` run). A well kept from an earlier version never reaches here: :func:`chip_text` words it itself."""
     if handling == "volume":
-        raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+        _refuse_volume()
     if handling in ("max", "mean"):
         return _subset_text(handling, block.get("plane_indices"), total, numbers)
     if handling == "best_focus":
@@ -311,7 +346,7 @@ def _measured_on(handling: str | None, block: dict, record: dict | None, page0: 
     if page0 or handling is None:
         return f"plane {_number(0, numbers)}"
     if handling == "volume":
-        raise NotImplementedError("Review does not yet say what a whole-volume run measured (the V rows of the Z-stack tracker).")
+        _refuse_volume()
     if handling in ("max", "mean"):
         return f"{handling} projection"
     if handling == "best_focus":
@@ -369,7 +404,7 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     ``ValueError`` for a block :func:`resolve` refuses (a ``plane`` run with no ``plane_index``).
     """
     handling, total, page0 = _block_facts(z_block, well)
-    total = source_total or total or (int(depth) if depth and handling is None else None)
+    total = _planes_total(source_total, numbers, total, int(depth) if depth and handling is None else None)
     block = z_block or {}
     unmeasured = (view.kind == "plane" and not is_measured_plane(view.plane_index, block, field_record=field_record, well=well,
                                                                 numbers=numbers))
@@ -391,7 +426,7 @@ def chip_text(view: ZView, *, z_block: dict | None, field_record: dict | None, s
     else:
         text = f"As measured \u00b7 {_measured_as(handling, block, field_record, total, page0, numbers)}"
     if stage:
-        text = f"{stage} \u00b7 {text[0].lower()}{text[1:]}"
+        text = f"{stage} \u00b7 {_lower_first(text)}"
     return text
 
 
@@ -406,9 +441,9 @@ def tuning_text(view: ZView, *, z_block: dict | None, field_record: dict | None,
     handling, total, page0 = _block_facts(z_block, well)
     if handling is None and not page0 and (depth or 0) <= 1:
         return ""
-    total = source_total or total or (int(depth) if depth and handling is None else None)
+    total = _planes_total(source_total, numbers, total, int(depth) if depth and handling is None else None)
     shown = _shown(view, total, numbers)
-    return f"Tuning on {shown[0].lower()}{shown[1:]}; the run measured on {_measured_on(handling, z_block or {}, field_record, page0, numbers)}."
+    return f"Tuning on {_lower_first(shown)}; the run measured on {_measured_on(handling, z_block or {}, field_record, page0, numbers)}."
 
 
 def loose_chip_text(view: ZView, depth: int) -> str:
@@ -424,7 +459,7 @@ def loose_tuning_text(view: ZView, depth: int) -> str:
     if view.kind in ("measured", "max"):
         return ""
     shown = _shown(view, depth)
-    return f"Tuning on {shown[0].lower()}{shown[1:]}; a loose file has no run."
+    return f"Tuning on {_lower_first(shown)}; a loose file has no run."
 
 
 def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
@@ -436,7 +471,7 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     image only ever means no stack. Raises ``NotImplementedError`` for a whole-volume run. *numbers* and *source_total* are
     the acquisition's numbering of a cut file, as for :func:`chip_text`: the first page of source planes 3 to 9 of 11 is ``Z:3/11``."""
     handling, total, page0 = _block_facts(z_block, well)
-    total = source_total or total
+    total = _planes_total(source_total, numbers, total, None)
     if handling is None and not page0:
         return ""
     block = z_block or {}
@@ -486,6 +521,50 @@ def nanowell_z_sentence(z_block: dict | None, channel: str, acquisition: dict | 
     if page0:
         text += f"; {page0} {'well' if page0 == 1 else 'wells'} on plane 1 (earlier version)"
     return text + "."
+
+
+#: The chip's first half on the Nanowells page: what the wells were located on, whatever the page shows.
+NANOWELL_LOCATED_CHIP = "Located on phase, best-focus plane"
+
+
+def nanowell_chip_text(view: ZView, z_block: dict | None, channel: str, *, numbers: tuple[int, ...] | None = None,
+                       source_total: int | None = None, depth: int | None = None) -> str:
+    """The chip over the Nanowells page's full-resolution image: what the wells were located on, and what the page shows.
+
+    ``Located on phase, best-focus plane · showing GFP, plane 6 of 11`` for a plane the user chose, and
+    ``Located on phase, best-focus plane · showing GFP, max of 11 planes`` for a projection;
+    ``Located on phase, best-focus plane · showing GFP as measured (max of 11 planes)`` under *As measured*, where the words
+    in brackets are what the run measured the channel on (:func:`_measured_as`'s, except a best-focus run's ``each tile's
+    best-focus plane``). The phase image is ``phase``, and as measured it is the plane each tile was located on
+    (``as measured (best-focus plane)``).
+
+    A dataset with no Z handling is a stack only when its tiles are (*depth* pages): it was measured on its first plane, so
+    the chip is :func:`chip_text`'s (``As measured · plane 1 of 11``), with no ``Located on`` words, which would be untrue
+    of it. With none of those it is ``""``, so a 2-D dataset has no chip.
+
+    *numbers* and *source_total* are the acquisition's number of each page of a file a converter cut and the acquired
+    stack's plane count, as for :func:`chip_text`, so a plane reads the number the bar's readout reads. Raises
+    ``NotImplementedError`` for a whole-volume run, as :func:`chip_text` does, and ``ValueError`` for a ``plane`` run with no
+    ``plane_index``."""
+    block = z_block if isinstance(z_block, dict) else {}
+    handling, total, _page0 = _block_facts(block, None)
+    total = source_total or total
+    if handling is None:
+        if (depth or 0) <= 1:
+            return ""
+        return chip_text(view, z_block=block, field_record=None, numbers=numbers, source_total=source_total, depth=depth)
+    if handling == "volume":
+        _refuse_volume()
+    shown_channel = channel or "phase"
+    if view.kind != "measured":
+        showing = f"{shown_channel}, {_lower_first(_shown(view, total, numbers))}"
+    elif not channel:
+        showing = f"{shown_channel} as measured (best-focus plane)"
+    elif handling == "best_focus":
+        showing = f"{shown_channel} as measured (each tile's best-focus plane)"
+    else:
+        showing = f"{shown_channel} as measured ({_measured_as(handling, block, None, total, False, numbers)})"
+    return f"{NANOWELL_LOCATED_CHIP} \u00b7 showing {showing}"
 
 
 def mixed_wells(z_block: dict | None, wells_with_results) -> tuple[str, ...]:
@@ -540,6 +619,9 @@ def measured_on_sentence(z_block: dict | None, acquisition: dict | None, wells=N
     total = rows.get("Z planes")
     if isinstance(total, str):          # a cut dataset's "7 of 11": the planes acquired are what the sentence counts against
         total = int(total.rsplit(" ", 1)[-1])
+    elif total:
+        from util.acquisition_record import dataset_z
+        total = _total_against(int(total), dataset_z(acquisition)["kept"], None)     # a cut of unknown acquired depth: no total
     used = rows.get("Planes used")
     if handling == "plane" and total and "(" not in words:
         words = f"{words} of {int(total)}"
@@ -582,18 +664,18 @@ def _planes_used(block: dict, handling: str | None, all_page0: bool = False, kep
     total = block.get("planes_total")
     total = int(total) if total else None
     cut = bool(kept) and total is not None and len(kept) == total and bool(acquired)
+    of = _total_against(total, kept, acquired)         # the acquired count of a cut, None when it is not known
     if all_page0:
-        return f"1 of {total}" if total else "1"
+        return f"1 of {of}" if of else "1"
     indices = block.get("plane_indices")
     if handling is None or not indices:
         return None
     planes = sorted(int(i) for i in indices)
     if cut and planes == sorted(int(i) for i in kept):
-        return f"all {total} of {acquired}"
+        return f"all {total} of {of}" if of else f"all {total}"
     if not cut and total is not None and planes == list(range(total)):
         return f"all {total}"
     shown = ", ".join(str(plane_number(i)) for i in planes)
-    of = acquired if cut else total
     return f"{shown} of {of}" if of else shown
 
 
@@ -659,7 +741,7 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
         planes = None
     all_page0 = _all_page0(block, wells)
     step = block.get("z_step_um")
-    kept = imported.get("z_plane_indices_kept")
+    kept = imported["kept"]
     cut = bool(kept) and planes is not None and len(kept) == planes and bool(imported.get("z_planes"))
     measured_on = _measured_on_row(block, handling, imported, all_page0)
     clause = mixed_clause(block, wells)
@@ -668,7 +750,7 @@ def pipeline_info_z_rows(z_block: dict | None, acquisition: dict | None, grids=N
     rows: list[tuple[str, object]] = [
         ("Z planes", f"{planes} of {int(imported['z_planes'])}" if cut else planes),
         ("Measured on", measured_on),
-        ("Planes used", _planes_used(block, handling, all_page0, imported.get("z_plane_indices_kept"),
+        ("Planes used", _planes_used(block, handling, all_page0, imported["kept"],
                                      imported.get("z_planes"))),
         ("Z step", None if step is None else f"{float(step):g} µm"),
     ]

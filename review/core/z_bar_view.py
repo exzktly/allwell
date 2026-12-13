@@ -38,8 +38,8 @@ import weakref
 from collections.abc import Callable
 
 import shiboken6
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QPoint, QPointF, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QShortcut, QWheelEvent
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from pipeline.zstack import plane_number
@@ -49,7 +49,7 @@ from ui.controls import spec as control_spec
 from ui.controls.binding import Binder, MappingStore
 from ui.controls.build import build_control
 from widgets import form_registry, touch_glyph
-from widgets.step_scrubber import StepScrubber, WheelStepper
+from widgets.step_scrubber import WHEEL_NOTCH, StepScrubber, WheelStepper
 
 _logger = logging.getLogger("review")
 
@@ -94,8 +94,11 @@ def update_chip(chip, ctx, field_record: dict | None, *, stage: str | None = Non
     chip.setVisible(bool(text))
 
 
-def add_phone_show(ctx, band, bar: "ZBar", *, key: str):
+def add_phone_show(ctx, band, bar: "ZBar", *, key: str, shared: bool = True):
     """The Show choice in a page's Controls sheet, for a phone, where the bar has no room for it (§6.7).
+
+    *shared* is the bar's own (``ZBar(shared=False)`` keeps its own view): the item then follows that bar's choices
+    (``viewChosen``) and not the view the single-frame viewers share.
 
     The band has no item that is shown on a phone only, so the choice is a scope control whose form is declared here: hidden
     at the desk, where the bar holds Show, and shown when the shell asks for the phone's form. It drives the bar's own Show
@@ -134,9 +137,58 @@ def add_phone_show(ctx, band, bar: "ZBar", *, key: str):
 
     ctx.widgets.register(key, item)
     form_registry.register(item, apply)
-    follow(ctx.state.image_view.z_view)
-    ctx.state.image_view.add_z_view_listener(follow)
+    if shared:
+        follow(ctx.state.image_view.z_view)
+        ctx.state.image_view.add_z_view_listener(follow)
+    else:
+        follow(bar.view())
+        bar.viewChosen.connect(follow)
     return item
+
+
+def build_bar(ctx, key: str, parent: QWidget, *, page: QWidget | None = None, layout=None, band=None,
+              phone_key: str | None = None, shared: bool = True, on_view: Callable[[ZView], None] | None = None,
+              margins: tuple[int, int, int, int] | None = None) -> "ZBar":
+    """The Z bar every viewer builds, registered under *key* and hidden until a field shows the dataset holds stacks:
+    ``,`` and ``.`` step it while the keyboard focus is in *page* (default *parent*), it is added to *layout* when one is
+    given (a host that places it later, as the Playground does, adds it itself), and *Show* is offered in the phone's
+    Controls sheet through *band* under *phone_key* when both are given (:func:`add_phone_show`). *margins* is the bar's
+    content margins (default: the page inset at each side, the secondary gap above). The one construction (§10.18 A21);
+    Shift + wheel over the image is :meth:`ZBar.scrub_from_wheel` (a Qt wheel event) or :func:`scrub_from_scroll` (a
+    matplotlib one)."""
+    bar = ctx.widgets.register(key, ZBar(ctx, parent, shared=shared, on_view=on_view))
+    bar.setContentsMargins(*(margins if margins is not None
+                             else (theme.Metrics.page_inset, theme.Spacing.xs, theme.Metrics.page_inset, 0)))
+    bar.hide()
+    bar.install_keys(page if page is not None else parent)
+    if layout is not None:
+        layout.addWidget(bar)
+    if band is not None and phone_key is not None:
+        add_phone_show(ctx, band, bar, key=phone_key, shared=shared)
+    return bar
+
+
+def shift_held(event) -> bool:
+    """Whether a matplotlib scroll *event* was made with Shift held (``event.key``, else the Qt event behind it)."""
+    if str(getattr(event, "key", None) or "").lower() == "shift":
+        return True
+    gui = getattr(event, "guiEvent", None)
+    return bool(gui is not None and hasattr(gui, "modifiers") and gui.modifiers() & Qt.ShiftModifier)
+
+
+def scrub_from_scroll(bar: "ZBar", event) -> bool:
+    """Shift + wheel over a matplotlib figure: one plane a notch through *bar* (which clamps at the ends and ignores the wheel
+    while it is unavailable). The wheel event the bar reads is the Qt one behind *event* when there is one, otherwise one made
+    from the matplotlib step, and only when Shift is held. ``True`` when the bar took the event. The one scrub every
+    matplotlib page shares (§10.18 A21)."""
+    gui = getattr(event, "guiEvent", None)
+    if not (gui is not None and hasattr(gui, "angleDelta") and hasattr(gui, "modifiers")):
+        if not shift_held(event):
+            return False
+        up = getattr(event, "button", "") == "up" or float(getattr(event, "step", 0) or 0) > 0
+        gui = QWheelEvent(QPointF(0, 0), QPointF(0, 0), QPoint(0, 0), QPoint(0, WHEEL_NOTCH if up else -WHEEL_NOTCH),
+                          Qt.NoButton, Qt.ShiftModifier, Qt.NoScrollPhase, False)
+    return bar.scrub_from_wheel(gui)
 
 
 def sync_phone_show(item, bar) -> None:
@@ -245,6 +297,26 @@ class ZBar(QWidget):
             self._pos = measured_index if measured_index is not None else 0
         self._field = field
         self._refresh()
+
+    def sync(self, *, stacks: bool, depth: int, measured_index: int | None = None, numbers: tuple[int, ...] | None = None,
+             total: int | None = None, no_input_reason: str = NEEDS_IN_FOLDER) -> None:
+        """Put the bar in the state the shown field allows: gone for a dataset of 2-D images (*stacks* false), disabled with
+        *no_input_reason* where the field's input is not there (*depth* 0), disabled with :data:`ONE_PLANE` for a field of one
+        plane, and otherwise holding *depth* planes, numbered by *numbers* and *total* (a cut file), opened at the page
+        *measured_index*. The one sync every viewer's bar goes through (§10.18 A20).
+
+        A one-plane field is told ``set_planes(1)`` first, so the bar hears a dataset swap's reset of the shared view
+        (``set_unavailable`` does not look at it)."""
+        self.setVisible(bool(stacks))
+        if not stacks:
+            return
+        if depth == 0:
+            self.set_unavailable(no_input_reason)
+        elif depth == 1:
+            self.set_planes(1)
+            self.set_unavailable(ONE_PLANE)
+        else:
+            self.set_planes(depth, measured_index=measured_index, numbers=numbers, total=total)
 
     def set_unavailable(self, reason: str) -> None:
         """Disable the bar and put *reason* in the tooltip of each of its parts (the bar stays in place, §6.5)."""
@@ -372,10 +444,12 @@ class ZBar(QWidget):
     def _refresh(self) -> None:
         count = self._count
         position = self._shown_position() if count else -1
-        shown_total = self._total or count
+        # A cut file whose acquired count is unknown reads the plane number alone: ``count`` is the planes held, not a total.
+        shown_total = self._total or (None if self._numbers is not None else count)
         number = self._numbers[position] if self._numbers is not None and count else plane_number(position) if count else 0
-        text = f"{number} / {shown_total}" if count else ""
-        self.scrubber.set_position(position, count, text, widest=f"{shown_total} / {shown_total}")
+        text = (f"{number} / {shown_total}" if shown_total else f"{number}") if count else ""
+        widest = f"{shown_total} / {shown_total}" if shown_total else str(max(self._numbers or (count,)))
+        self.scrubber.set_position(position, count, text, widest=widest)
         on_plane = self._view.kind == "plane"
         label = self.show_combo.currentText()
         self.scrubber.set_slider_enabled(on_plane, SLIDER_GREYED_TIP.format(show=label))

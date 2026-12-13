@@ -42,6 +42,7 @@ from review.features.smfish.controls import selected as _selected
 from review.data.image_resolver import resolve_ref_by_fov_tp
 from review.domain.z_view import chip_text, is_look_only, ragged_text
 from review.features.smfish import zbar_view
+from review.core.z_bar_view import shift_held
 from review.features.smfish.controller import (
     SmfishImgRef as _ImgRef,  # noqa: F401 - re-exported for callers
     make_classifier,
@@ -787,7 +788,7 @@ def _smfish_z_of_field(ctx, well: str, tp_raw: str, fov_raw: str):
         zbar_view.sync_z_bar(ctx, stacks=False, depth=0, measured_index=None, no_input_reason=NEEDS_IN_FOLDER)
         return view, None
     zbar_view.sync_z_bar(ctx, stacks=z.stacks, depth=z.depth, measured_index=z.measured_index,
-                         no_input_reason=NEEDS_IN_FOLDER)
+                         no_input_reason=NEEDS_IN_FOLDER, numbers=z.numbers, total=z.total)
     return view, z
 
 
@@ -799,7 +800,8 @@ def _smfish_loaded_text(ctx, well: str, fov_raw: str, tp_raw: str, view, z) -> s
         return text
     z_block = (ctx.state.dataset.pipeline_info or {}).get("z")
     try:
-        chip = chip_text(view, z_block=z_block, field_record=z.record, stage=None, well=well)
+        chip = chip_text(view, z_block=z_block, field_record=z.record, stage=None, well=well,
+                         numbers=z.numbers, source_total=z.total, depth=z.depth)
     except (ValueError, NotImplementedError) as exc:
         logger.warning("smFISH: Z chip not drawn: %s", exc)
         chip = ""
@@ -985,7 +987,7 @@ def _smfish_on_img_hover(ctx, event) -> None:
 
 
 def _smfish_on_img_scroll(ctx, event) -> None:
-    if zbar_view.shift_held(event):
+    if shift_held(event):
         zbar_view.scrub_from_scroll(ctx, event)     # Shift + wheel steps a plane a notch; the plain wheel zooms
         return
     if event.inaxes != ctx.runtime.smfish.ax_img or event.xdata is None or event.ydata is None:

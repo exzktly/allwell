@@ -10,7 +10,6 @@ pipeline refuses on (``pipeline.input_layout.non_zip_input``).
 from __future__ import annotations
 
 import sys
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -242,39 +241,28 @@ def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bo
     # Per timepoint in the record, so the dataset-level reading is the one that agrees across them.
     z = dataset_z(record)
     planes, step, imported = z["z_planes"], z["z_step_um"], z["z_import"]
-    kept = z["z_plane_indices_kept"]
-    kept = tuple(int(i) for i in kept) if isinstance(kept, list) and kept else None
-    subset = kept is not None or any(
-        isinstance(m, dict) and m.get("z_plane_indices_kept")
-        for m in ((record or {}).get("timepoints") or {}).values())
+    kept = z["kept"]
+    subset = kept is not None or z["kept_differs"]
     return (planes if isinstance(planes, int) and not isinstance(planes, bool) and planes >= 1 else None,
             float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0 else None,
             imported if imported in ("kept", "max_projection") else None, False, kept, subset)
 
 
 def _archive_depth(archive: Path) -> int | None:
-    """The page count of *archive*'s first TIFF image member; ``None`` when it has no TIFF member, ``0`` when it
-    could not be read (never a page count, so a failure is told from a flat image).
+    """The page count of *archive*'s first image member, as the run counts it (:func:`pipeline.zstack_record.probe_first_member`:
+    the first by name, never by the order the archive was written in); ``None`` when that image is not a TIFF or the
+    archive has none, ``0`` when it could not be read (never a page count, so a failure is told from a flat image).
 
-    The member is chosen by :func:`util.image_exts.is_run_input_member`, the run's own question, so a
-    ``__MACOSX/`` sidecar, ``.DS_Store`` or directory entry never stands for the plate. Pages are counted
-    without decoding pixels (``pipeline.zstack.page_count``), which still reads most of a deflated member.
+    The member is chosen by the run's own question, so a ``__MACOSX/`` sidecar, ``.DS_Store`` or directory entry never
+    stands for the plate. Pages are counted without decoding pixels (``pipeline.zstack.page_count``), which still reads
+    most of a deflated member.
     """
-    from pipeline.zstack import page_count
+    from pipeline.zstack_record import probe_first_member
 
-    try:
-        with zipfile.ZipFile(archive) as zf:
-            member = next((i for i in zf.infolist()
-                           if is_run_input_member(i.filename)
-                           # aw-image-exts-ok: only a TIFF can hold several planes; this counts planes, it does not group input
-                           and i.filename.lower().endswith((".tif", ".tiff"))), None)
-            if member is None:
-                return None
-            with zf.open(member) as handle:
-                return page_count(handle)
-    except Exception:
-        swallowed(f"counting the planes of the first member of {archive.name}")
-        return 0
+    first = probe_first_member(archive)
+    if first.unreadable:
+        return 0                          # probe_first_member has already logged why
+    return first.depth if first.is_tiff else None
 
 
 def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:

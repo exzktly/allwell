@@ -14,6 +14,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a0c2c9e49c2f4647d` | Implement I11a (Subset cuts planes) |
 | `agent-a0deb6cc938214b5c` | Review R7 (cell tiles read measured) |
 | `agent-a0ec0b76a02cfbcea` | Review R23 (reference reads) |
+| `agent-a0f0a0dcf8246de6b` | Review G4 (stack registration test) |
 | `agent-a0f94dc6adc51c941` | Review H9b (header helpers) |
 | `agent-a11bb5873b239b25b` | Implement E2 |
 | `agent-a12298a7e41da47ce` | Review R7b (Scatter popup chip) |

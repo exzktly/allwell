@@ -242,6 +242,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-af1e97543debc0e14` | Review I5 (record states Z import) |
 | `agent-af206dd24e6f919f7` | Implement R5 (segmentation Z bar) |
 | `agent-af3a1c20a47a420d0` | Implement H11 (deepest probe) |
+| `agent-af3afe72aca9ac2b0` | Fix G3 round 3 |
 | `agent-af3b62163b870d655` | Review H9d (bar sync, page map) |
 | `agent-af4820f41ce7bf7e1` | Review H12 (has-stacks rule) |
 | `agent-af6750252223fe3fb` | Review R16 (unmeasured planes) |

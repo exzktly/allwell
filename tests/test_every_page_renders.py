@@ -51,7 +51,7 @@ _SMFISH_STATUS_LINE = (
     "Row R19: smFISH's status line under the image ('Loaded A01, field F001, 0 h. As measured · max of 11 planes', and 'Plane 2 of 11 · "
     "measured on max projection' after a step) is a one-line label, wider than the phone's page (measured 422 and 502 px in "
     "408 on the upright phone), so its text is clipped and the page's content asks for more room than the screen has "
-    "(446 to 527 px of the 432 upright; 506 px of height against the 432 of the sideways phone); it does not wrap")
+    "(446 to 527 px of the 432 upright; 453 px of height against the 432 of the sideways phone); it does not wrap")
 _CELL_BROWSER_Z_NOTE = (
     "Row R21: the Cell Browser's note 'Showing 2 / 2 cells' over 'Tiles show the measured image (…)' (the Z note "
     "``review.domain.z_view`` words) is a wrapping label that is 26 px high where its text needs 78 on the Duo's unfolded screens "

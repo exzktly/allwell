@@ -130,8 +130,13 @@ class StepScrubber(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 — Qt naming
         super().resizeEvent(event)
-        if self._stacked and self._two_rows == self._one_row_fits(event.size().width()):
-            self._arrange()                    # the width crossed what one row needs; the height the page asks for follows
+        self._rearrange_if_crossed(event.size().width())
+
+    def _rearrange_if_crossed(self, width: int) -> None:
+        """Arrange again when *width* is on the other side of what one row needs than the arrangement shows; the height the
+        page asks for follows. Run on a resize and whenever what one row needs changes (the readout's width, the form)."""
+        if self._stacked and self._two_rows == self._one_row_fits(width):
+            self._arrange()
 
     def set_stacked(self, stacked: bool) -> None:
         """``True``: the slider on a row of its own under the chevrons and the readout, as wide as the scrubber."""

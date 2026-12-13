@@ -1547,6 +1547,16 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q99 | E3: tubhiswt's OME has no channel names. Which channel does the end-to-end test segment nuclei on? | Names when present; with none, the measured pick (the fluorescent-looking channel, lower background median: `c1`), pinned by a test. No app change | E3 |
 | Q100 | Convert OME-TIFF turns a single-position file's timepoints into fields at its defaults. Handle it? | New stage-1 row I14: suggest 1 FOV per well and time-in-position when the OME is one position with a T axis | I14 |
 
+## 8b. Questions held for the user
+
+The user asked that work not stop overnight to wait on a question. A decision that needs the user, met outside the
+user's daytime (before 9 am Pacific), is written here with the row it blocks and the answer the work proceeds on meanwhile;
+it is asked after 9 am, and its answer then moves to §8a. Where no safe provisional answer exists, the row it blocks waits
+and other rows go on. A row whose work rests on a provisional answer is not `done` until the answer is confirmed.
+
+| Held | Row | Question | Proceeding meanwhile on |
+|---|---|---|---|
+
 ## 9. Later work, not in this tracker
 
 - **A cut dataset with no acquisition record.** Review numbers planes from the acquisition record only, so where the members record `plane_indices` but no record exists, the Z bar's measured position and the "(not measured)" marks stay in page numbers while the image shown is right. It could fall back to the members' own `plane_indices`. Found by the P13+P17 review; every converter writes the record.

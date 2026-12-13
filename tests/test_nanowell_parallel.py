@@ -160,7 +160,7 @@ def test_a_segmenter_wrapped_twice_does_not_wait_on_itself():
     assert twice(5) == 5
 
 
-def _cgroup(tmp_path, v2: bool, leaf: dict, parent: dict):
+def _cgroup(tmp_path, v2: bool, leaf: dict, parent: dict, inactive_file=None):
     proc = tmp_path / "cgroup"
     root = tmp_path / "fs"
     if v2:
@@ -175,6 +175,9 @@ def _cgroup(tmp_path, v2: bool, leaf: dict, parent: dict):
         folder.mkdir(parents=True, exist_ok=True)
         for name, value in zip(names, values):
             (folder / name).write_text(f"{value}\n")
+    if inactive_file is not None:                                     # memory.stat of the leaf only
+        key = "inactive_file" if v2 else "total_inactive_file"
+        (base / "job_7" / "step_0" / "memory.stat").write_text(f"cache 99\nactive_file 5\n{key} {inactive_file}\n")
     return str(proc), str(root)
 
 
@@ -186,6 +189,35 @@ def test_the_job_s_cgroup_limit_caps_the_memory_available(tmp_path, v2):
     meminfo = tmp_path / "meminfo"
     meminfo.write_text("MemAvailable: 400000000 kB\n")                # the node's 381 GiB, which a job cannot have
     assert par.memory_available(str(meminfo), proc_cgroup=proc, cgroup_root=root, environ={}) == 1 << 30
+
+
+@pytest.mark.parametrize("v2", [True, False])
+def test_page_cache_the_kernel_can_reclaim_counts_as_free(tmp_path, v2):
+    # 8 GiB limit, 7.5 GiB counted used, 6 GiB of that inactive file cache: 0.5 GiB + 6 GiB can still be had.
+    proc, root = _cgroup(tmp_path, v2, leaf=(8 << 30, 15 << 29), parent=("max", 0), inactive_file=6 << 30)
+    assert par.cgroup_headroom(proc, root) == (1 << 29) + (6 << 30)
+
+
+@pytest.mark.parametrize("v2", [True, False])
+def test_the_93_mb_field_is_not_skipped_for_page_cache(tmp_path, v2):
+    # The report: a 93 MB field skipped as over a 40 MB limit, with the node at 11.9 GB free. A cgroup of 200 MB
+    # counting 150 MB used, 140 MB of it inactive file cache: 190 MB can be had, a worker's 60% is 114 MB. Read raw
+    # it was 50 MB free and a 30 MB budget, under both the 40 MB and the field.
+    mb = 1 << 20
+    proc, root = _cgroup(tmp_path, v2, leaf=(200 * mb, 150 * mb), parent=("max", 0), inactive_file=140 * mb)
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemAvailable: 11900000 kB\n")
+    available = par.memory_available(str(meminfo), proc_cgroup=proc, cgroup_root=root, environ={})
+    assert available == 190 * mb
+    assert par.worker_memory_budget(available, 1) == int(190 * mb * par.MEMORY_SHARE) >= 93 * mb
+
+
+@pytest.mark.parametrize("v2", [True, False])
+def test_a_missing_memory_stat_falls_back_to_the_raw_usage_and_says_so(tmp_path, v2, caplog):
+    proc, root = _cgroup(tmp_path, v2, leaf=(8 << 30, 2 << 30), parent=("max", 0))
+    with caplog.at_level("WARNING", logger=par.__name__):
+        assert par.cgroup_headroom(proc, root) == 6 << 30
+    assert "no readable memory.stat" in caplog.text
 
 
 def test_an_unlimited_cgroup_sets_no_cap(tmp_path):

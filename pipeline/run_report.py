@@ -393,8 +393,7 @@ def seal_well_complete(output_dir: Path | str, well_label: str, *, rewritten: bo
 # reads. A well whose groups were all skipped by an incremental run re-reads
 # nothing and notes nothing (it keeps its previous record only on an
 # ``--only_wells`` run, through ``prior_block``). A nanowell run reads through
-# ``pipeline.nanowell_task._read_tif`` and is not recorded until that reader
-# goes through the shared one.
+# ``pipeline.nanowell_tiles.read_native`` and is not recorded by this module.
 
 _PAGE0_LOCK = threading.Lock()
 #: member name -> page count, for this well. A member is read more than once in a group (the nuclear image is

@@ -34,7 +34,7 @@ from pipeline import nanowell_run as nr
 from pipeline.nanowell_parallel import release_cellpose_gpu_cache
 from pipeline.run_report import withdraw_seal
 from pipeline.zstack import ZSpec
-from pipeline.nanowell_tiles import TileReads, WellTiles, geometry_rule, read_native
+from pipeline.nanowell_tiles import TileReads, WellTiles, geometry_rule
 from util.csv_gz import existing_csv
 from util.timepoint import parse_hours
 
@@ -321,12 +321,6 @@ def timepoint_order(record: dict, well: str) -> list[str]:
         return (0, hours, tp) if hours is not None else (1, 0.0, tp)
 
     return sorted(found, key=key)
-
-
-def _read_tif(path):
-    """A tile as float32, from a path or from an open binary file (a member read out of the well's archive in
-    place, :class:`pipeline.zip_members.ZipMemberReader`)."""
-    return np.asarray(read_native(path), dtype=np.float32)
 
 
 def _placing_record(record: dict | None, well: str, pattern: dict | None) -> dict | None:

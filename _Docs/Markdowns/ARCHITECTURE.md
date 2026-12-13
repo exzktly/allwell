@@ -13997,7 +13997,9 @@ tile), from its first read until `run_well` releases its timepoint (`release=`, 
 unmeasurable), within `CACHE_SHARE` (half) of the worker's memory share (`worker_memory_budget`: `MEMORY_SHARE` of
 `memory_available` over `ALLWELL_POOL_WORKERS`, which `parallelism.export_gpu_sharers` sets before the pool spawns).
 `memory_available` is the least of `/proc/meminfo`'s `MemAvailable`, which inside a job or container shows the whole
-node, what the process's memory cgroup and each ancestor setting a limit still allow (`cgroup_headroom`, v1 and v2),
+node, what the process's memory cgroup and each ancestor setting a limit still allow (`cgroup_headroom`, v1 and v2; usage is
+the working set, the counter less `inactive_file` / `total_inactive_file` from `memory.stat`, because the counter holds
+page cache the kernel reclaims, and the raw counter, with a one-time warning, where `memory.stat` is unreadable),
 and Slurm's `SLURM_MEM_PER_NODE` or `SLURM_MEM_PER_CPU` allocation (`slurm_allocation`). A tile without room is read
 again. A machine that cannot say how much memory is free (macOS, Windows) keeps nothing and reads every tile as it
 did before the cache existed. A tile comes back as the float32 a fresh read gives, as a fresh copy. **A member serving several reads is read from the
@@ -14608,7 +14610,17 @@ result is run once more with a segmenter that refuses to load (`CellposeUnavaila
 applies and its note names the exit status); since that is the only difference between the two runs, a second
 death is reported as a crash in registration or detection (`PreviewCrashed`), not Cellpose. The window's tests
 replace `run_preview`; the child itself is driven, a real native crash included, by `test_nanowell_preview.py`.
-The window or the whole tab can be closed and
+**On a Z stack** the job also carries the form's Z values (`"z"`: `handling`, `plane_index`, `range_index`, `step_every`, JSON-plain, built by
+`services.nanowell_preview_job.z_job` from the tab's `_z_option_values()`; a job without the key is no handling, so an older job file runs),
+`compute` turns them into a `ZSpec` (`z_spec_of`), and `preview_timepoint(…, z_spec=)` reads each phase member once through the run's own two reads,
+`pipeline.nanowell_tiles.geometry_frame` (the image the wells are located on: every handling locates on the tile's sharpest phase plane among the
+planes considered) and `measure_phase_frame` (the image it measures and cuts its crops from: the named plane under `plane`, the geometry frame
+itself otherwise). `TileReads` calls the same two functions, so the preview and a run share them rather than copying them. `PreviewResult` gains
+`geometry_planes` (tile to stored plane index, empty with no handling) and `geometry_image` (the rule's name), the first note says which planes
+were used (plane numbers, as a person reads them), and a stack that lacks the plane asked for is the result's `reason` naming the member.
+The Playground's array search (`montage_from_archive`) reads each tile through `geometry_frame` too: with the loaded dataset's own Z block
+(`ZSpec.from_block`) when the archive is the dataset's, otherwise, for an archive whose members are stacks, best focus over every plane (which agrees with a Z run over the whole stack; an archive of the loaded dataset is read with that dataset's own handling, page 0 when it recorded none), and the
+montage's notes say the tiles were located on each tile's sharpest phase plane, as a Z-stack run locates them. The window or the whole tab can be closed and
 deleted mid-run, and the result then arriving is dropped (`NanowellPreviewWindow._delivered` checks the window
 still exists) rather than drawn into a deleted widget. The analysis is the same locate-and-measure the run does for
 one (well, timepoint), returning the montage, every site with its address, state and fused flag, the origin
@@ -17926,8 +17938,7 @@ parent process supervises the per-well worker pool:
   when the list is non-empty. The record covers what `load_2d_gray_with_ceiling` reads: a
   well whose groups were all skipped by an incremental run re-reads nothing and notes
   nothing (it keeps its record only through an `--only_wells` run's `prior_block`), and a
-  nanowell run reads through `pipeline/nanowell_task.py::_read_tif` and is not recorded
-  until that reader goes through the shared one. **`run_report` describes one
+  nanowell run reads through `pipeline/nanowell_tiles.py` (`read_native`, `load_2d_reduced`) and is not recorded here. **`run_report` describes one
   invocation, not the dataset** — it is cleared at the start of every run,
   merged back wholesale, and written only by wells the run actually processed,
   so an incremental run that adds a timepoint leaves a block naming the handful
@@ -24908,7 +24919,7 @@ colour image or a stack and its pixels alone do not say which, so a reader that 
 whatever array comes back: a `(3, H, W)` array reached the nanowell detector, a planar-colour page was measured at
 its red plane, and a compressed member with no decoder raised tifffile's bare `ValueError`. The pipeline's readers
 (`load_2d_gray_with_ceiling`, the auto-threshold sampler, the nanowell tile readers `nanowell_tiles.read_native`
-and `nanowell_task._read_tif`, tracking's `_read_raw_plane` and `_read_2d`) and Review's (the nanowell crop,
+and the nanowell preview's `geometry_frame`, tracking's `_read_raw_plane` and `_read_2d`) and Review's (the nanowell crop,
 Array-view and playground tile readers, the smFISH reader, worker and Tracking overlay) read plane 0 through
 `read_plane` / `open_stack`; where a colour image is possible the plane then goes through
 `pipeline.io.first_2d_plane` with the axes `YXS`, so a grey image exported as colour is its grey plane and a

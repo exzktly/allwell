@@ -113,23 +113,6 @@ def test_read_native_refuses_a_planar_colour_tile_and_reads_a_grey_one_as_its_pl
     assert np.unique(grey).tolist() == [40]
 
 
-def test_nanowell_read_tif_reads_plane_one_as_float32(tmp_path):
-    from pipeline.nanowell_task import _read_tif
-
-    path = tmp_path / "tile.tif"
-    path.write_bytes(_three_pages())
-    for source in (path, str(path)):
-        tile = _read_tif(source)
-        _assert_plane_one(tile)
-        assert tile.dtype == np.float32
-    with open(path, "rb") as handle:
-        _assert_plane_one(_read_tif(handle))
-    colour = tmp_path / "colour.tif"
-    colour.write_bytes(_planar_colour())
-    with pytest.raises(ColourImageError):
-        _read_tif(colour)
-
-
 def test_a_scan_pattern_reads_a_planar_tile_s_size_from_its_page_not_its_colour_planes(tmp_path):
     from pipeline.nanowell_task import _pattern_record
 
@@ -290,11 +273,11 @@ def test_the_playground_reads_a_tile_at_plane_one_and_refuses_colour(tmp_path):
 
     archive = _zip(tmp_path / "A01.zip", {"t.tif": _three_pages(), "c.tif": _planar_colour()})
     with zipfile.ZipFile(archive) as zf:
-        tile = pg._read_member(zf, "t.tif")
+        tile = pg._plane_of(pg._member_frame(zf, "t.tif"), "t.tif")
         _assert_plane_one(tile)
         assert tile.dtype == np.float32
         with pytest.raises(ValueError, match="is a color image"):
-            pg._read_member(zf, "c.tif")
+            pg._member_frame(zf, "c.tif")
 
 
 def _smfish_members(tmp_path):

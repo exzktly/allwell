@@ -185,6 +185,7 @@ UI_LANE_FILES: dict[str, str] = {
 NANOWELL_E2E_FILES = {
     "test_nanowell_run.py": "the (well, timepoint) task body on rendered tiles; 475 s",
     "test_zstack_nanowell_geometry.py": "a stack run locates each tile on its own sharpest phase plane, whatever it is measured on, on rendered stacks (tracker N1), and a run under One plane through the task that watches its opens, its tile cache and its thread sizing (tracker N2); about 80 s",
+    "test_zstack_nanowell_preview.py": "Test detection on rendered stacks: locates on the run's geometry images, counts on the named plane, says which planes, refuses a short stack (tracker N6); 135 s",
     "test_nanowell_empty_well_background_run.py": "fluorescence above the empty well's floor, through the real run; 200 s",
     "test_nanowell_confluence_reference_run.py": "confluence read against a named empty well, through the real run",
     "test_nanowell_threads_change_nothing.py": "a rendered well serial against threaded, and through the task",
@@ -221,6 +222,7 @@ NANOWELL_E2E_FILES = {
 #: above. ``scripts/test.sh --nanowell-features``. The description is each file's
 #: own docstring; membership is by subject, so no further reason is owed.
 NANOWELL_FEATURE_FILES: dict[str, str] = {
+    "test_zstack_nanowell_preview_job.py": "Test detection's job carries the form's Z values, compute hands them on, the preview locates on 2-D geometry images, and the Playground's montage reads a stack (tracker N6); builds the Test detection window and renders a small well",
     "test_zstack_nanowell_bar.py": "the Nanowells page's Z bar and its chip: shown with the raw tiles of a Z dataset only, a step reads each tile again at that plane, the view is the page's own and never saved, the hover values say they are the run's (tracker N9); builds nanowell data and the page",
     "test_zstack_nanowell_reads.py": "the Nanowells page's raw-tile readers go through the decode door at the plane each image is of: phase on the plane the wells were located on, fluorescence as measured, and the sentences that say so (tracker R11); builds nanowell data and the page",
     "test_zstack_pipeline_info.py": "Home > Pipeline info's rows naming what a run did to Z, including the Nanowells geometry's image kind and plane (tracker row R12); imports pipeline.nanowell_tiles, so the Z-stack placement guard puts it here",

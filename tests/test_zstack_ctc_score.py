@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from tests import _ctc_score as ctc
+from tests._repo_scan import parse_source
 
 # Two truth cells a (label 1) and b (label 2) live for frames 0..2. A 2-D image with a 4 x 4 square for each.
 def _image(a_at: tuple[int, int] | None, b_at: tuple[int, int] | None, labels=(1, 2)) -> np.ndarray:
@@ -246,7 +247,7 @@ def test_seg_score_refuses_an_empty_truth():
 
 def test_the_scorer_imports_nothing_from_the_app():
     """The scorer must be independent of what it scores (tracker K11's warning): numpy and the standard library."""
-    tree = ast.parse((Path(ctc.__file__)).read_text())
+    tree = parse_source(Path(ctc.__file__))
     imported = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):

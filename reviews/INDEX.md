@@ -207,6 +207,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac025aea4fb8a25d4` | Review H9f round 2 |
 | `agent-ac0506c8c3a6c967d` | Implement H9h (converter copies) |
 | `agent-ac1723e72b38b141d` | Implement I10c (converter Z readouts) |
+| `agent-ac1bab3a7592a17a0` | Fix V8 round 3 |
 | `agent-ac208910be4af73e4` | Fix H9g round 2 |
 | `agent-ac2e210b99fe46b01` | Implement I6 (converter Z forms) |
 | `agent-ac348f9220af3a4e1` | Implement S6 (best-focus score) |

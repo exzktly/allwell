@@ -121,6 +121,8 @@ class ReviewImageState:
     flatfield_building: set = field(default_factory=set)
     flatfield_bridges: list = field(default_factory=list)
     flatfield_status: str = ""
+    #: Bumped by :meth:`clear_caches` (a dataset load or rescan): a build that started before it lands on nothing.
+    flatfield_generation: int = 0
     binary_mask: bool = False
     show_outline: bool = True
     #: Colour each excluded cell by the layer that removed it.
@@ -162,6 +164,8 @@ class ReviewImageState:
         self.threshold_map_cache.clear()
         self.size_class_cache.clear()
         self.flatfield_field_cache.clear()
+        self.flatfield_building.clear()
+        self.flatfield_generation += 1
         # The Stage the user chose before a plane or projection forced Raw is theirs: a dataset swap resets the Z view to
         # *As measured*, so it comes back with it rather than leaving the new dataset on a Raw nobody chose.
         if self.stage_before_look is not None:

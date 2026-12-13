@@ -653,11 +653,13 @@ def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | N
     frames), so this chooses it the same way on the channel's own stack, with the run's own score
     (``pipeline.zstack.best_focus_index``) over the considered planes: a phase channel under a projection, a plate frame under
     best focus. It is never the plane the run recorded for the field, which was chosen on the segmentation channel. The
-    planes a cut member holds are the member's own record (``plane_indices``), else the dataset's kept planes.
+    planes a cut member holds are ``pipeline.zstack.held_planes``: the member's own record, else the dataset's kept planes when their
+    number is the member's depth (the rule the decode door finds its pages by).
 
     Raises what :func:`reference_read` raises. A dataset with no Z handling, and a member of one page, are decoded as they
     always were.
     """
+    from pipeline.zstack import held_planes
     from review.data.dataset_dims import source_planes
     from review.data.image_repository import ImageRepository
 
@@ -669,8 +671,7 @@ def reference_array(ctx, ref, *, chan_lower: str, blank: bool) -> np.ndarray | N
     phase = chan_lower == phase_channel(info)
     kept = None
     if depth > 1:
-        own = ImageRepository.plane_indices(ref)
-        kept = tuple(own) if own is not None and len(own) == depth else source_planes(ctx)[0]
+        kept = held_planes(ImageRepository.plane_indices(ref), source_planes(ctx)[0], depth)
     read = reference_read(z_block, depth, blank=blank, phase=phase, kept=kept)
     if read is None:
         read = _sharpest_read(ref, z_block, depth, kept)

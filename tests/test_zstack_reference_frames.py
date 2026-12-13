@@ -374,3 +374,98 @@ def test_a_cut_member_is_planned_on_its_own_recorded_planes(tmp_path):
     ctx = _ctx({"handling": "best_focus", "planes_total": 9}, phase=False)
     got = frame_load.reference_array(ctx, ref, chan_lower="gfp", blank=True)    # middle of the three held planes: plane 4
     assert np.array_equal(np.asarray(got, dtype=np.float32), stack[1].astype(np.float32))
+
+
+def _second_member(tmp_path):
+    stack = _stack()
+    stack[:, :, : W // 2] //= 3
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, stack, photometric="minisblack", metadata={"axes": "ZYX"})
+    zp = tmp_path / "B02.zip"
+    with zipfile.ZipFile(zp, "w") as zf:
+        zf.writestr("B02_GFP_F001_0.tif", buf.getvalue())
+    return D.ImgRef(zip_path=zp, zip_member="B02_GFP_F001_0.tif"), buf.getvalue()
+
+
+def test_a_build_in_flight_across_a_dataset_load_lands_on_nothing(member, tmp_path, qtbot, monkeypatch):
+    import threading
+
+    from review.features.image_browser.review_image import collect
+
+    release = threading.Event()
+    real = collect._estimate_flatfield
+    calls = []
+
+    def estimate(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            assert release.wait(10), "the test never released the first build"
+        return real(*a, **k)
+
+    monkeypatch.setattr(collect, "_estimate_flatfield", estimate)
+    block = {"handling": "max", "planes_total": 5}
+    ctx = _collect_ctx(block, {("F001", "0"): member})
+    arr = np.zeros((H, W), np.float32)
+    ready = []
+    assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append("old")) == (None, True)
+    # A dataset load: the caches are cleared, and the new dataset's well has the same name and other pixels.
+    ctx.state.review_image.clear_caches()
+    other, other_bytes = _second_member(tmp_path)
+    ctx.state.preview.fluor = {("F001", "0"): other}
+    assert collect.flatfield_field_async(ctx, "GFP", arr, "0", "A01", lambda: ready.append("new")) == (None, True)
+    qtbot.waitUntil(lambda: ready == ["new"], timeout=10000)
+    release.set()
+    qtbot.wait(300)             # the old build lands now, and must be dropped
+    data = io.BytesIO(other_bytes)
+    data.name = "B02_GFP_F001_0.tif"
+    wanted = estimate_basic_flatfield([load_2d_reduced(data, ZSpec.from_block(block), blank=False).image])
+    (entry,) = ctx.state.review_image.flatfield_field_cache.values()
+    assert np.array_equal(entry[0], wanted), "the previous dataset's field was cached under the new dataset's key"
+    assert ready == ["new"] and ctx.state.review_image.flatfield_building == set()
+    assert ctx.statuses[-1] == ""            # nothing said by the old build either
+
+
+def test_clearing_the_flat_field_message_leaves_another_features_message(member, tmp_path):
+    from review.features.image_browser.review_image import collect
+
+    block = {"handling": "max", "planes_total": 5}
+    ctx = _collect_ctx(block, {("F001", "0"): _gone(tmp_path)})
+    label = types.SimpleNamespace(shown="", text=lambda: label.shown)
+    ctx.window = types.SimpleNamespace(_status_lbl=label)
+    ctx.notify = types.SimpleNamespace(set_status=lambda text: (setattr(label, "shown", text), ctx.statuses.append(text)))
+    good = {("F001", "0"): member}
+    bad = {("F001", "0"): _gone(tmp_path)}
+    arr = np.zeros((H, W), np.float32)
+    ctx.state.preview.fluor = good
+    assert collect.flatfield_field_for(ctx, "GFP", arr, tp="0", well="B02") is not None
+    ctx.state.preview.fluor = bad
+    collect.flatfield_field_for(ctx, "GFP", arr, tp="0", well="A01")
+    assert label.shown.startswith("Flat-field preview unavailable")
+    label.shown = "Image Table: generated 8 of 12 cells"          # another feature wrote since
+    assert collect.flatfield_field_for(ctx, "GFP", arr, tp="0", well="B02") is not None      # a hit on the good entry
+    assert label.shown == "Image Table: generated 8 of 12 cells"
+
+
+def test_one_rule_says_which_planes_a_member_holds():
+    from pipeline.zstack import held_planes
+
+    assert held_planes([2, 4, 6], (0, 1, 2, 3, 4), 3) == (2, 4, 6)        # the member's own record always wins
+    assert held_planes(None, (2, 4, 6), 3) == (2, 4, 6)
+    assert held_planes(None, (0, 1, 2, 3, 4), 3) is None                  # a kept list that does not fit the member is not guessed at
+    assert held_planes(None, None, 3) is None
+
+
+def test_a_member_whose_record_does_not_fit_is_refused_by_both_readers(tmp_path):
+    stack = _stack()[:3]
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, stack, photometric="minisblack", metadata={"axes": "ZYX", "plane_indices": [2, 4]})
+    zp = tmp_path / "D04.zip"
+    with zipfile.ZipFile(zp, "w") as zf:
+        zf.writestr("D04_GFP_F001_0.tif", buf.getvalue())
+    ref = D.ImgRef(zip_path=zp, zip_member="D04_GFP_F001_0.tif")
+    ctx = _ctx({"handling": "max", "planes_total": 9}, phase=False)
+    with pytest.raises(ValueError, match="plane indices"):
+        frame_load.reference_array(ctx, ref, chan_lower="gfp", blank=True)
+    D.invalidate_decode_cache()
+    with pytest.raises(Exception, match="plane indices"):                 # the decode door refuses it in the same words
+        D.open_imgref_as_array(ref, greyscale=True, z=ZRead("plane", 4, acquisition=True))

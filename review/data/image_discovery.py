@@ -392,7 +392,7 @@ def imgref_page_count(ref: ImgRef | None) -> int:
 
 def imgref_plane_indices(ref: ImgRef | None) -> list[int] | None:
     """The acquisition planes *ref*'s member says its pages hold (``pipeline.zstack.read_plane_indices``), or ``None`` when it
-    records none, is not a TIFF, or cannot be read: the member's own word, which a dataset-wide kept list must not override
+    records none, is not a TIFF, or cannot be opened (a record that does not fit the member raises ``ValueError``, as the decode door does): the member's own word, which a dataset-wide kept list must not override
     (timepoints of one dataset may keep different planes)."""
     if ref is None or not _is_tiff_name(ref):
         return None
@@ -404,7 +404,7 @@ def imgref_plane_indices(ref: ImgRef | None) -> list[int] | None:
         read = _member_reader(ref, _source_mtime_ns(ref), cache=True)
         data = read(ref.zip_path, ref.zip_member) if ref.zip_path and ref.zip_member else None
         return read_plane_indices(data) if data else None
-    except (ValueError, OSError) as exc:
+    except OSError as exc:
         _logger.warning("Could not read the planes of %s: %s", ref.name, exc)
         return None
 

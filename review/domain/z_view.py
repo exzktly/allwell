@@ -129,6 +129,51 @@ def resolve(view: ZView, *, z_block: dict, field_record: dict | None, phase: boo
     raise ValueError(f"Unknown Z handling {handling!r} in the dataset's z block.")
 
 
+def reference_read(z_block: dict | None, depth: int, *, blank: bool, phase: bool,
+                   kept: tuple[int, ...] | None = None) -> ZRead | None:
+    """The read of one *reference* frame (a blank well's frame, or a plate frame a flat-field is estimated from), made the way
+    ``pipeline.io.load_2d_reduced`` reduces it for the run, for a member of *depth* pages.
+
+    *blank* is an empty-well frame, which has no nuclei to be sharp on (``load_2d_reduced(..., blank=True)``); *phase* is the
+    phase or brightfield channel's. *kept* is the dataset's kept planes (``dataset_dims.source_planes``), the acquisition's
+    index of each page of a cut member. The planes considered are the run's own ``ZSpec(...).planes(depth)``, never a second
+    reading of the block, so the two cannot come to disagree. What the run does, and so what this returns:
+
+    * no handling, or a member of one page: page 0;
+    * ``plane``: the named plane, for every channel;
+    * ``max`` / ``mean`` on a non-phase channel: that reduction over the considered planes;
+    * ``best_focus`` on a non-phase blank: the middle considered plane (the upper middle when their number is even, §8 Q46);
+    * everything else is the member's **own sharpest plane**, which no read can name without pixels, so ``None``: a phase
+      channel under ``max`` / ``mean`` / ``best_focus`` (§8 Q9), and a non-blank frame under ``best_focus`` (the field's own
+      plane, which the run recorded: ``frame_load.read_for_field`` reads it, ``frame_load.reference_array`` is the caller).
+
+    Raises ``NotImplementedError`` for a whole-volume run and ``ValueError`` for a request the member cannot meet (a plane
+    or a range past its depth), as the run's own reduction does.
+    """
+    from pipeline.zstack import ZSpec
+
+    block = z_block or {}
+    handling = block.get("handling")
+    if handling is None or depth <= 1:
+        return ZRead("plane", 0)
+    if handling == "volume":
+        raise NotImplementedError("Review does not yet show a whole-volume run's frame (the V rows of the Z-stack tracker).")
+    if handling == "plane":
+        if block.get("plane_index") is None:
+            raise ValueError("The dataset's z block says plane but records no plane_index.")
+        return ZRead("plane", int(block["plane_index"]), acquisition=True, kept=kept)
+    if handling not in ("max", "mean", "best_focus"):
+        raise ValueError(f"Unknown Z handling {handling!r} in the dataset's z block.")
+    if phase or (handling == "best_focus" and not blank):
+        return None
+    planes = ZSpec.from_block(block).with_kept(kept).planes(depth)
+    if not planes:
+        raise ValueError("No planes are left to read.")
+    if handling == "best_focus":
+        return ZRead("plane", planes[len(planes) // 2], acquisition=True, kept=kept)
+    return ZRead(handling, planes=tuple(planes), acquisition=True, kept=kept)
+
+
 def ragged_text(number: int, channel: str, depth: int) -> str:
     """The placeholder a viewer draws in place of a frame when the shown channel has no plane *number* (1-based, the
     number a person reads): ``(no plane 9 · GFP has 7)``. Channels of one dataset may hold different numbers of planes."""

@@ -101,21 +101,24 @@ def _flatfield_qc(ctx, key: str, default: str = "") -> str:
     return str(qc.get(key, default) or default).strip()
 
 
-def _load_arrays_from_refs(refs, *, limit: int, tp=None):
-    """Decode up to *limit* arrays from a ``(fov,tp)->ImgRef`` map.
+def _load_arrays_from_refs(ctx, refs, *, limit: int, well: str, chan_lower: str, blank: bool, tp=None):
+    """Decode up to *limit* arrays from a ``(fov,tp)->ImgRef`` map, each read as the run reads it.
+
+    *blank* says the frames are an empty well's (a blank takes the middle plane under best focus) rather than the plate's
+    own, which the ``basic`` flat-field samples; *well* is the well the refs belong to. A stack is reduced as the run reduced
+    it (``frame_load.reference_array``), never read at page 0. A frame whose plane the run recorded none for is left out.
 
     When *tp* is given, only frames whose timepoint normalizes to the same key
     are decoded (per-timepoint empty-well field); otherwise all frames pool."""
     from domain.image_identity import normalize_tp
-    from review.data.image_repository import ImageRepository
+    from review.data.frame_load import reference_array
     want = normalize_tp(tp) if tp is not None else None
     out = []
     for k, ref in list((refs or {}).items()):
-        if want is not None:
-            ref_tp = k[1] if isinstance(k, tuple) and len(k) > 1 else k
-            if normalize_tp(ref_tp) != want:
-                continue
-        arr = ImageRepository.array(ref, greyscale=True)
+        ref_fov, ref_tp = (k[0], k[1]) if isinstance(k, tuple) and len(k) > 1 else (k, k)
+        if want is not None and normalize_tp(ref_tp) != want:
+            continue
+        arr = reference_array(ctx, ref, well=well, chan_lower=chan_lower, fov=ref_fov, tp=ref_tp, blank=blank)
         if arr is not None:
             out.append(_np.asarray(arr, dtype=_np.float32))
         if len(out) >= limit:
@@ -208,7 +211,8 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
         if mode == "basic":
             ctx.notify.set_status("Computing flat-field (basic) for preview…")
             arrs = _load_arrays_from_refs(
-                ctx.state.preview.fluor, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES)
+                ctx, ctx.state.preview.fluor, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES,
+                well=well or "", chan_lower=chan, blank=False)
             field = _ffc.estimate_basic_flatfield(arrs) if arrs else None
         elif mode == "empty_well":
             wells = blanks
@@ -219,18 +223,20 @@ def flatfield_field_for(ctx, channel: str, fluor_arr, tp=None,
                     fluor, _ov, _mk, _th = ctx.state.images.images_for_well(
                         w, channel)
                     if fluor:
-                        refs_by_well.append(fluor)
+                        refs_by_well.append((w, fluor))
                 # Prefer frames at the displayed timepoint; pool across wells.
                 arrs = []
                 if tp is not None:
-                    for refs in refs_by_well:
+                    for w, refs in refs_by_well:
                         arrs.extend(_load_arrays_from_refs(
-                            refs, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES, tp=tp))
+                            ctx, refs, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES, tp=tp,
+                            well=w, chan_lower=chan, blank=True))
                 if not arrs:
                     # Global pooled-median fallback (timepoint absent / no tp).
-                    for refs in refs_by_well:
+                    for w, refs in refs_by_well:
                         arrs.extend(_load_arrays_from_refs(
-                            refs, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES))
+                            ctx, refs, limit=_FLATFIELD_PREVIEW_MAX_SAMPLES,
+                            well=w, chan_lower=chan, blank=True))
                 field = _ffc.estimate_basic_flatfield(arrs) if arrs else None
     except Exception:  # a failed preview field falls back to raw
         _logger.exception("flat-field preview recompute failed (mode=%s)", mode)

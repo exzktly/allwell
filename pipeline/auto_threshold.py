@@ -485,12 +485,13 @@ def no_threshold_reason(*, has_control_wells: bool, first_refusal: str | None = 
             "the per-well lines above for why.")
 
 
-def _well_rng(seed: int, archive_name: str) -> random.Random:
-    """The sampling generator for one archive: seeded from *seed* and the archive's file name.
+def _well_rng(seed: int | None, archive_name: str) -> random.Random:
+    """The sampling generator for one archive: seeded from *seed* (``None`` means :data:`DEFAULT_RNG_SEED`) and the archive's file name.
 
     A string seed is hashed by ``random`` itself (SHA-512), not by ``hash()``, so it is the same in every process
     and under any ``PYTHONHASHSEED``.
     """
+    seed = DEFAULT_RNG_SEED if seed is None else seed
     return random.Random(f"{seed}:{archive_name}")
 
 
@@ -547,7 +548,6 @@ def estimate_thresholds_from_outputs(
     reader = _SchemaReader(filename_schema, filename_sep)
     referenced = {str(c).strip().lower() for c in referenced_channels
                   if str(c).strip()} & set(channels)
-    seed = DEFAULT_RNG_SEED if rng_seed is None else rng_seed
     per_channel: dict[str, list[float]] = {c: [] for c in channels}
     # Decode-failure accounting per channel (audit E9): a failure is DEBUG-only,
     # so a channel whose tophat images are mostly corrupt would otherwise
@@ -610,7 +610,7 @@ def estimate_thresholds_from_outputs(
                     zf, labels, tophats, channels=channels, picked_tps=picked_tps,
                     per_channel=per_channel, attempted=attempted,
                     decode_failed=decode_failed, cap=cells_per_image_cap,
-                    rng=_well_rng(seed, zpath.name), log=log, input_zf=in_zf, first_refusal=refused, z_spec=z_spec,
+                    rng=_well_rng(rng_seed, zpath.name), log=log, input_zf=in_zf, first_refusal=refused, z_spec=z_spec,
                     input_frames=(_index_input_frames(in_zf, reader, referenced)
                                   if in_zf is not None else None))
         log.info("Auto-threshold: completed well %d/%d (%s)",

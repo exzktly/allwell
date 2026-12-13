@@ -17174,6 +17174,7 @@ tail of `main()`, with three modes:
 random outside-cell pixel per cell, so it draws random numbers. Each `*_out.zip` gets its own generator, seeded from
 `rng_seed` (default `DEFAULT_RNG_SEED`, 0) and the archive's file name (`_well_rng`), so the same plate gives the same
 thresholds on every run and in any order the wells are visited, and adding a well does not move the others' samples.
+Cell Gating's Auto-threshold button (`review.data.auto_threshold.compute_auto_thresholds`) takes its per-well generator from the same `_well_rng`, so it too gives the same number on every press. It does not reproduce the pass's number on the same wells: it draws channel by channel rather than image by image, reads masks through the track editor's edits, and discovers images by its own layout search.
 `tests/test_auto_threshold_is_deterministic.py` holds it, including across the wells' order and a changed seed.
 
 **The control-well objective scores a cut by the separation it can support.**

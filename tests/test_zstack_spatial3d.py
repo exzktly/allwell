@@ -31,7 +31,7 @@ def _px_row(point_um) -> tuple[float, float, float]:
 
 
 def write_volume_dataset(root, cells, *, z_step: float | None = 2.0, record_pixel=(X_UM, Y_UM), block_pixel=X_UM,
-                         handling: str = "volume"):
+                         handling: str = "volume", kept=None, page0_wells=()):
     """The mini dataset with well A01 holding *cells* (``(fov, col, row, z_um)``, one timepoint) and a sidecar whose
     ``z`` block says *handling*. With no *z_step* the Z column is the plane index, as a run with no step writes it."""
     from tests.fixtures.mini_dataset import build_mini_dataset
@@ -48,13 +48,17 @@ def write_volume_dataset(root, cells, *, z_step: float | None = 2.0, record_pixe
     rows["centroid_z_um" if z_step is not None else "centroid_z_index"] = [float(c[3]) for c in cells]
     rows.to_csv(path / "mini_A01.csv", index=False)
     info = json.loads((path / "pipeline_info.json").read_text())
-    block = {"handling": handling, "planes_total": 5, "z_step_um": z_step, "pixel_size_um": block_pixel}
+    block = {"handling": handling, "planes_total": 5, "z_step_um": z_step, "pixel_size_um": block_pixel,
+             "page0_wells": list(page0_wells)}
     info["z"] = block
     (path / "pipeline_info.json").write_text(json.dumps(info))
     if record_pixel is not None:
         record = new_record()
         stamp = new_timepoint()
         stamp["pixel_size_um"] = {"x": record_pixel[0], "y": record_pixel[1]}
+        if kept is not None:
+            stamp["z_planes"] = 5
+            stamp["z_plane_indices_kept"] = list(kept)
         record["timepoints"] = {"0h": stamp}
         record["source_files"] = ["source.czi"]
         record["tiles"] = [dict(well="A01", field="1", timepoint="0h", mosaic_xy_px=[2, 3], stage_xy_um=None,
@@ -280,8 +284,99 @@ def test_distances_shows_only_on_a_volume_dataset_and_is_disabled_without_a_step
     assert not seg.isEnabled() and seg.toolTip().endswith("3-D distances need the pixel size, which is not recorded.")
 
     neither, window = _page_on(qtbot, tmp_path / "n", z_step=None, record_pixel=None, block_pixel=None)
-    assert neither.widgets.get("_sp_distances_seg").toolTip().endswith(
-        "3-D distances need the Z step, which is not recorded. 3-D distances need the pixel size, which is not recorded.")
+    assert neither.widgets.get("_sp_distances_seg").toolTip().endswith(       # one sentence, not the two joined
+        "3-D distances need the Z step and the pixel size, which are not recorded.")
+
+
+def test_an_unevenly_cut_volume_is_disabled_with_its_reason_and_computes_in_2d(qtbot, tmp_path):
+    ctx, window = _page_on(qtbot, tmp_path, kept=[0, 1, 4])                  # spaced 1 and then 3 planes
+    seg = ctx.widgets.get("_sp_distances_seg")
+    assert seg.isVisibleTo(window) and not seg.isEnabled()
+    assert seg.toolTip().endswith("3-D distances need one Z step, and the planes kept are not evenly spaced.")
+    payload = _payload(ctx)
+    assert payload["distances"] == "2d" and payload["unit"] == "px" and "error" not in payload
+    assert payload["nnd"][0] == pytest.approx(4.0)
+    even, _w = _page_on(qtbot, tmp_path / "even", kept=[0, 2, 4])             # one step of two planes: fine
+    assert even.widgets.get("_sp_distances_seg").isEnabled()
+
+
+def test_a_page_0_well_in_a_3d_dataset_is_named_not_reported_as_empty(qtbot, tmp_path):
+    from review.features.spatial import controller as sp_ctrl
+    from review.features.spatial import distances_compute as sp_dist
+    from review.features.spatial import state as sp_state
+
+    ctx, _window = _page_on(qtbot, tmp_path, page0_wells=("A02",))
+    ctx.state.selection.selected_wells = {"A01", "A02"}
+    sp_ctrl.sp_recompute(ctx)
+    frames = {f["well"]: f for f in ctx.state.feature_slice("spatial").frames}
+    assert frames["A01"]["nnd"][0] == pytest.approx(5.0) and "error" not in frames["A01"]       # the others compute in 3-D
+    assert frames["A02"]["error"] == "This well has no Z positions; set Distances to 2-D to analyse it."
+    assert frames["A02"]["error"] == sp_dist.NO_Z_POSITIONS
+    ctx.widgets.get("_sp_distances_seg").setCurrentByData(sp_dist.DISTANCES_2D)          # in 2-D it is analysed
+    two = {f["well"]: f for f in ctx.state.feature_slice("spatial").frames}
+    assert "error" not in two["A02"] and two["A02"]["n_cells"] > 0
+    ctx.widgets.get("_sp_distances_seg").setCurrentByData(sp_dist.DISTANCES_3D)
+    sp_ctrl.sp_set_level(ctx, sp_state.LEVEL_SUMMARY)
+    sp_ctrl.sp_recompute(ctx)
+    result = ctx.state.feature_slice("spatial").last_result
+    assert result["no_z_wells"] == ["A02"] and result["wells"] == ["A01", "A02"]
+    assert result["summaries"][1, 0] is None                              # no number for it, and the figure says why
+    labels = [t.get_text().replace("\n", " ") for t in ctx.widgets.get("_sp_canvas").figure.axes[0].get_yticklabels()]
+    assert labels == ["A01", "A02 (no Z)"]
+
+
+def test_the_summary_csv_says_the_distances_on_a_volume_dataset_only(page):
+    from review.features.spatial import controller as sp_ctrl
+    from review.features.spatial import state as sp_state
+    from review.features.spatial.collect import summary_matrix_to_csv_rows
+
+    ctx, _window = page
+    st = ctx.state.feature_slice("spatial")
+    sp_ctrl.sp_set_level(ctx, sp_state.LEVEL_SUMMARY)
+    sp_ctrl.sp_recompute(ctx)
+    row = summary_matrix_to_csv_rows(st.last_result)[0]
+    assert (row["distances"], row["position_unit"]) == ("3d", "µm") and list(row)[-2:] == ["distances", "position_unit"]
+    ctx.widgets.get("_sp_distances_seg").setCurrentByData("2d")
+    sp_ctrl.sp_recompute(ctx)
+    row = summary_matrix_to_csv_rows(st.last_result)[0]
+    assert (row["distances"], row["position_unit"]) == ("2d", "px")
+    plain = {"wells": ["A01"], "timepoints": [0.0], "metric_col": "", "summaries": st.last_result["summaries"]}
+    assert "distances" not in summary_matrix_to_csv_rows(plain)[0]          # a 2-D dataset's file is as it was
+    assert list(summary_matrix_to_csv_rows(plain)[0]) == [
+        "well", "timepoint_hours", "n_cells", "n_colonies", "n_colonies_with_hull", "nnd_median", "knn5_mean_median",
+        "local_density_median", "colony_size_mean", "hull_area_median", "packing_density_median", "icc_metric_col", "icc"]
+
+
+def test_an_entered_pixel_size_that_contradicts_the_record_stands_for_both_axes(qtbot, tmp_path):
+    from review.features.spatial.distances_compute import dataset_distances
+
+    ctx, _window = _page_on(qtbot, tmp_path, block_pixel=0.8)       # the record says 0.5 x 0.25
+    cal = dataset_distances(ctx).calibration
+    assert (cal.x_um, cal.y_um) == (0.8, 0.8)
+    payload = _payload(ctx)                                          # B 3.2 µm along X, C 16 µm along Y, 10 up in Z
+    assert payload["nnd"][0] == pytest.approx(np.sqrt(3.2**2 + 10.0**2))      # the record's own axes would give 5.0
+    same, _w = _page_on(qtbot, tmp_path / "same", block_pixel=0.5004)   # within tolerance: the record's two axes
+    cal = dataset_distances(same).calibration
+    assert (cal.x_um, cal.y_um) == (X_UM, Y_UM)
+
+
+def test_the_dataset_is_read_once_per_recompute_and_again_after_a_reload(page, monkeypatch):
+    from review.features.spatial import controller as sp_ctrl
+    from review.features.spatial import distances_compute as sp_dist
+
+    ctx, _window = page
+    ctx.state.selection.selected_wells = {"A01", "A02", "B01"}
+    reads = []
+    real = sp_dist.dataset_distances
+    monkeypatch.setattr(sp_dist, "dataset_distances", lambda c: reads.append(1) or real(c))
+    sp_ctrl.sp_recompute(ctx)
+    assert len(ctx.state.feature_slice("spatial").frames) == 3 and len(reads) == 1       # not one per well
+    store = ctx.widgets.get("_sp_binder").store
+    assert store.distances.offered
+    ctx.state.dataset.pipeline_info["z"]["handling"] = "max"        # the dataset changed under the page
+    assert store.distances.offered                                   # held until the page reloads it...
+    store.reload(timepoints=False)
+    assert not store.distances.offered                               # ...and then it is read afresh
 
 
 def test_the_run_s_pixel_size_stands_in_for_a_record_that_states_none(qtbot, tmp_path):

@@ -183,13 +183,14 @@ def test_the_summary_panel_reads_each_field_on_its_own(ctx):
 
 def test_the_tab_s_frame_payload_reads_each_field_on_its_own(ctx):
     from review.features.spatial import state as sp_state
+    from review.features.spatial import distances_compute as sp_dist
     from review.features.spatial.controller import _compute_frame_payload
 
     st = ctx.state.feature_slice("spatial")
     st.timepoint = 0.0
     st.level = sp_state.LEVEL_COLONY
     st.viz = sp_state.VIZ_COLONY_SIZE
-    payload = _compute_frame_payload(ctx, st, "A01")
+    payload = _compute_frame_payload(ctx, st, "A01", sp_dist.dataset_distances(ctx))
     assert "error" not in payload
     assert payload["nnd"].tolist() == [10.0] * 72
     assert payload["colony_eps"] == pytest.approx(st.colony_eps_mult * 10.0)
@@ -206,3 +207,17 @@ def test_positions_in_the_well_frame_are_one_frame():
     df = pd.DataFrame({"fov": ["1", "2"], "well_x_um": [0.0, 1.0], "well_y_um": [0.0, 1.0]})
     assert field_ids(df, False) is None
     assert field_ids(df, True).tolist() == ["1", "2"]
+
+
+def test_positions_say_whether_they_are_per_field():
+    """The flag ``field_ids`` is keyed on comes from ``positions``: the nanowell well frame is one frame for the well, the
+    segmentation's centroids are each field's own. A ``positions`` that said ``True`` for both would keep a well's tiles
+    from finding each other."""
+    import pandas as pd
+
+    from review.features.spatial.collect import positions
+
+    well = pd.DataFrame({"fov": ["1", "2"], "well_x_um": [0.0, 1.0], "well_y_um": [0.0, 1.0]})
+    centroids = pd.DataFrame({"fov": ["1", "2"], "shape_centroid_col": [0.0, 1.0], "shape_centroid_row": [0.0, 1.0]})
+    assert positions(well)[2] is False and positions(well)[1] == "µm"
+    assert positions(centroids)[2] is True and positions(centroids)[1] == "px"

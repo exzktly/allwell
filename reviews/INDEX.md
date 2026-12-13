@@ -268,6 +268,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-af3afe72aca9ac2b0` | Fix G3 round 3 |
 | `agent-af3b62163b870d655` | Review H9d (bar sync, page map) |
 | `agent-af4820f41ce7bf7e1` | Review H12 (has-stacks rule) |
+| `agent-af5ea325540b9bfc2` | Fix P20 round 3 |
 | `agent-af6750252223fe3fb` | Review R16 (unmeasured planes) |
 | `agent-af6f7189d211163ff` | Implement P15 (Review reloads after run) |
 | `agent-af8bca3dc978868c6` | Review R3 (Z bar widget) |

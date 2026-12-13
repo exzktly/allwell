@@ -220,3 +220,6 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [11:39] V7 accepted f0777ce49. D1 merged f86ff9b05 (done stage-1 pass). Stage-1 open: P20 only (+W1). Every-page lane started bf57w57je at 9291cd04b, monitor bviwx5aw4, check-in trig_0118GFZE2vSjqNej4TBZvsSa 13:40Z. Opus: V8. Sonnet: P20fix, V12b.
 [11:43] V12b built a41b548ef (on v4; tests only + manifest closure test) -> Opus review a796b6d0e47eee986. Opus: V8, V12b. Sonnet: P20fix.
 [11:50] Fixed 3 integration failures 9b8480a35 (zbar item wrapper, size-class outline stub z, cut-record loaded copy). Stopped every-page run (straddled edit); rerun after P20 merges. V8 ACCEPT-SMALL -> v8_fix.md Sonnet ad583e38dc119b8d4. P20 r2 da8b3eb00 -> Opus re-review a9c89e846f32e3d59. Opus: V12b, P20r2. Sonnet: V8fix.
+[12:06] V8 r2 built 8658d4d3e -> Opus re-review started. N10 SIZE_COLS note added.
+[12:12] P20 r2 re-review: ACCEPT WITH SMALL FIXES (6 items) -> Sonnet r3 started (p20_fix3.md). Running: Opus V8 re-review; Sonnet V12b r2, P20 r3.
+[12:14] V12b r2 built 981d19ab6 -> Opus re-review started (weighing CSV-only fetch consequence of finished_here requiring out.zip). Running: Opus V8, V12b reviews; Sonnet P20 r3.

@@ -51,6 +51,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
 | `agent-a3131e5d47de341fe` | Review R20 (sideways fit) |
 | `agent-a32645aa0b549ea56` | Review I15 (Z-step reason) |
+| `agent-a326f6dbab7bc83e7` | Review V3 (3-D measurement) |
 | `agent-a329e31a6ca1391dc` | Review R9 (smFISH and Z) |
 | `agent-a338bd6c945668087` | Implement R3 (Z bar widget) |
 | `agent-a33efcb2a34cb91f8` | Implement H12 (has-stacks rule) |
@@ -59,6 +60,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a35d344d76e5d0c5e` | Implement I14 (OME layout) |
 | `agent-a3631c4f1b0f5c545` | Review R5 (segmentation Z bar) |
 | `agent-a36bbbbb6e12543c4` | Implement R16 (plane numbering) |
+| `agent-a36ddb589c9f08bb0` | Fix V2 round 2 |
 | `agent-a39ba77d422c1f668` | Review T4 (max oracle) |
 | `agent-a39ef292c723238de` | Fix R14 round 2 + R22 |
 | `agent-a3aeeec9f9fff85c8` | Implement R4 (Z view label) |

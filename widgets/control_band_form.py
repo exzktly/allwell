@@ -230,20 +230,9 @@ class _HintFit(QObject):
             need = max(self._floor, self._wrapped_height())
             if label.minimumHeight() != need:
                 label.setMinimumHeight(need)
-                self._remeasure_above()
         finally:
             self._busy = False
         return False
-
-    def _remeasure_above(self) -> None:
-        """The layouts above the caption keep the minimum height they computed with the old one: tell each to measure
-        again, so a caption that no longer needs its height gives the room back."""
-        node = self._label.parentWidget()
-        while node is not None and not node.isWindow():
-            if node.layout() is not None:
-                node.layout().invalidate()
-            node.updateGeometry()               # a scroll area holding the form fits its content to this
-            node = node.parentWidget()
 
     def _wrapped_height(self) -> int:
         """The height the label's text takes wrapped to its width, with the label's margins and frame."""

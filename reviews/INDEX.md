@@ -136,6 +136,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a98bd9aa9481f38b9` | Implement E5 (every-page tour on CHO) |
 | `agent-a9a0e2ec6a3e55d8d` | Implement H2 (page-0 record) |
 | `agent-a9ab40bb2c28eece1` | Implement R15 (Home Z notices) |
+| `agent-a9b9e9e09e8cd0c0c` | Implement V3 (3-D measurement) |
 | `agent-a9cdc040db9821c7b` | Review H11 round 2 |
 | `agent-a9d0ef9f789391d32` | Implement H9f |
 | `agent-a9f0dd114de0d2c3c` | Implement I3 (CZI keeps planes) |
@@ -196,6 +197,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aced25b7f6c672458` | Implement N1 (nanowell geometry plane) |
 | `agent-acedb932a318fd95e` | Review N1 (nanowell geometry plane) |
 | `agent-acee5426f484d6de1` | Implement G3 (registered views per plane) |
+| `agent-ad1cdff0cb97948ef` | Review E5 (every-page tour on CHO) |
 | `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
 | `agent-ad3c472d5a3df1564` | Review H11 (deepest probe) |
 | `agent-ad4c880b7ab958414` | Implement H9d |
@@ -211,6 +213,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-adb6cb52ad569d9ce` | Review R11 (Nanowells reads Z) |
 | `agent-adcd2cfe58f071474` | Fix H9d round 2 |
 | `agent-add7a55be2dc2731e` | Review H9a (kept planes) |
+| `agent-adecf0d05e1610386` | Implement V2 (3-D corrections, smFISH filter) |
 | `agent-ae06e4142275041d8` | Review P8 (edge best focus) |
 | `agent-ae35e1fd629be4ce1` | Review P3 (run Z record) |
 | `agent-ae6904b45247cfdf7` | Review R1 (Review decode door) |
@@ -218,6 +221,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae764c9f1082710eb` | Review T1 (stack fixtures) |
 | `agent-aeaf83d27aeab0655` | Implement T5 (test placement) |
 | `agent-aed05849b2458c1f9` | Implement H9a (kept planes) |
+| `agent-aeeb7bc4bc2398998` | Implement H14 (integration guard repairs) |
 | `agent-aef986c8f80f6c714` | Fix R16 after review |
 | `agent-af013a7ba2a7f172f` | Implement I8 (Datasets tools and Z) |
 | `agent-af066c5c4ad36841e` | Implement P17 (Analyze original numbers) |

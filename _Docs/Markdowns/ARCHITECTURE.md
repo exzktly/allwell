@@ -12948,6 +12948,12 @@ x right, y down.
 **Registration runs on the geometry image.** `nanowell_run.locate_timepoint` and `registration_key` are given the one 2-D
 image per tile that locating reads (§6.2i, *Stacks*): page 0 of a plain image, and for a Z stack each tile's sharpest phase
 plane. The key hashes those pixels, so a placement solved on one kind of image is never taken by a run that locates on another.
+Registration takes one 2-D image per tile and raises otherwise: `tile_register._require_2d(tile_id, image)` raises a
+`ValueError` naming the tile, its dimensionality and its shape, and is called by `register_tiles` (over every image at
+entry), `build_montage`, `overlap_constraints` and `correlate_overlap` (which has no tile ids and names `i` and `j`),
+`_AperiodicTiles.get` and `fused_crop`, and by `nanowell_run.locate_timepoint` and `_rebuilt` before any image is read.
+A tile with no image (its key absent from `images`) stays `None` (an acquisition gap is a status, not an error); a stack reaching registration is a
+programming error, so nothing turns the exception into a status and the well's traceback in `errors/` is the record.
 
 **Placement (`tile_grid`).** `tiles_from_record` reads one (well, timepoint)'s
 tiles and that timepoint's own tile size, pixel size and declared overlap from

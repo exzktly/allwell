@@ -201,6 +201,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ab60733af2faa99bb` | Review: Z-stack duplication audit |
 | `agent-ab6bf35a52b88fa9c` | Implement H6 (remote channel slot) |
 | `agent-ab89f1e00718aa2e2` | Review T6 (legacy datasets) |
+| `agent-ab9d99398f5983aef` | Review Z-stack row V5 (Opus) |
 | `agent-aba04fff914fce7c7` | Implement H5 (cellpose warning) |
 | `agent-aba402a4e0bf4d3c6` | Implement I4 (OME keeps planes) |
 | `agent-aba988483b241f16b` | Fix V7 round 3 |

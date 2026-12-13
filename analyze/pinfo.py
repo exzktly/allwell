@@ -22,6 +22,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from core.safe import swallowed
+from analyze.domain.fields import positive_number
 from analyze.storage_options import restore_storage_options
 from services.remote_batch_step import upload_ahead_mode
 
@@ -35,11 +36,7 @@ def _positive_or_none(value) -> object | None:
     write that failed) and the wrong one in a form, where an empty box and a
     typed zero are different statements.
     """
-    try:
-        f = float(value)
-    except (TypeError, ValueError):
-        return None
-    return value if f > 0 else None
+    return value if positive_number(value) is not None else None
 
 
 def recorded_elsewhere(d: dict, source: Path | None) -> bool:

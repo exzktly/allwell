@@ -119,7 +119,7 @@ class ZStackSection:
         #: What a restore had to change, in words, and the settings it was said of: shown while they still read so.
         self._z_notes: list[str] = []
         #: The last restore, kept until the scan of the input it came with answers (``_z_reapply_restore``).
-        self._z_restored: tuple | None = None
+        self._z_restored: tuple | None = None     # (settings, Z settings as left, notes said, input)
         self._z_notes_of: tuple | None = None
         #: Whether the dataset's record says only some of the acquired planes were kept (what the note under the card says).
         self._z_kept = False
@@ -162,6 +162,7 @@ class ZStackSection:
         """Take the input scan's answer: the depth the card offers, the range and plane it holds, the card's visibility."""
         state = self._form_state
         before_bounds = self._z_bounds() if state.z_stacks is not None else None
+        settings_before = self._z_settings_now()      # the scan's own clamping of a range or plane is not the person's change
         depth = int(probe.planes) if probe.has_stacks else 1
         subset = depth > 1 and probe.planes_subset
         kept = (tuple(plane_number(i) for i in probe.planes_kept)
@@ -194,7 +195,7 @@ class ZStackSection:
         self._form_binder.write_many(writes)
         if notes:
             self._z_say(notes)
-        self._z_reapply_restore()
+        self._z_reapply_restore(settings_before)
         self._form_binder.refresh()
 
     def _z_restore_awaits_scan(self, scan_follows: bool) -> None:
@@ -202,16 +203,19 @@ class ZStackSection:
         is set): if not, the restore was compared against the right record and stands."""
         if not scan_follows or self._z_probe is not None:
             self._z_restored = None
+        elif self._z_restored is not None:
+            self._z_restored = (*self._z_restored[:3], self._form_state.input_dir)
 
-    def _z_reapply_restore(self) -> None:
+    def _z_reapply_restore(self, settings_before: tuple) -> None:
         """When the scan of a restored input answers, put the restored scale back against that input's record and say again
-        what the restore could not keep. A box the person has touched since is left alone."""
+        what the restore could not keep. It stands only while the whole of the Z settings is as the restore left them
+        (*settings_before*, taken before the scan's own clamping) and the input is the folder the restore set: a setting the
+        person changed since, or a folder they chose instead, is theirs."""
         restored, self._z_restored = self._z_restored, None
         if restored is None:
             return
-        d, step_box, pixel_box, said = restored
-        state = self._form_state
-        if (state.z_step_um, state.pixel_size_um) != (step_box, pixel_box):
+        d, left, said, folder = restored
+        if settings_before != left or self._form_state.input_dir != folder:
             return
         self._z_volume_restored(d)
         kept = [n for n in self._z_notes if n not in said]
@@ -532,7 +536,7 @@ class ZStackSection:
         self._z_say(notes)
         # The input the settings came with is set after them, so the scan that decides what the record says has not answered
         # yet: what was just compared against the previous input's record is compared again when it does.
-        self._z_restored = (d, writes["analyze.z_step_um"], writes["analyze.pixel_size_um"], restore_note)
+        self._z_restored = (d, self._z_settings_now(), restore_note, None)
         self._form_binder.refresh()
 
     def _z_volume_restored(self, d: dict) -> dict[str, object]:

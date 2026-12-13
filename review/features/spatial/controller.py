@@ -335,7 +335,7 @@ def sp_recompute(ctx) -> None:
     total_cells = 0
     found = sp_dist.dataset_distances(ctx)       # the dataset's, read once for every panel
     for well in shown:
-        payload = _compute_frame_payload(ctx, st, well, found)
+        payload = _compute_frame_payload(ctx, st, well, sp_dist.dataset_distances(ctx))
         total_cells += int(payload.get("n_cells", 0) or 0)
         frames.append(payload)
     st.frames = frames

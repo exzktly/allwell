@@ -506,7 +506,7 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
     # "GFP" — the render is applied downstream (cell_display_rgb); here we just
     # resolve the base channel.
     if _nanowell_images.is_nanowell_frame(chan_upper):
-        return _load_nanowell_frame(ctx, cache, well, chan_upper, tp, scan_misses)
+        return _load_nanowell_frame(ctx, cache, well, chan_upper, tp, scan_misses, z_view)
     chan_lower = base_channel(chan_upper).strip().lower()
     is_overlay = chan_lower == NUC_SEG_TOKEN.lower()
     if z_view.kind != "measured":
@@ -853,12 +853,14 @@ def field_label(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str 
     return _field_words(ctx, view, make, well=well, fov=fov, tp=tp, channel=channel, depth=depth, frame=frame)
 
 
-def _frame_key(well: str, token: str, tp) -> tuple:
-    return (well, str(token).strip().lower(), "nanowell-frame", str(tp))
+def _frame_key(well: str, token: str, tp, view: ZView = ZView.MEASURED) -> tuple:
+    """The cache key of one nanowell frame. The plane is part of it: a channel's montage is stitched from one plane of each
+    raw tile, and the Image Table keeps its frames across Generates, so a frame read at another plane must not answer."""
+    return (well, str(token).strip().lower(), "nanowell-frame", str(tp), view)
 
 
 def _load_nanowell_frame(ctx, cache: dict, well: str, token: str, tp: str,
-                         scan_misses: set | None) -> np.ndarray | None:
+                         scan_misses: set | None, z_view: ZView = ZView.MEASURED) -> np.ndarray | None:
     """A nanowell frame's values (``nanowell_images``), memoised in the caller's *cache* with the frame itself, so
     :func:`nanowell_frame_of` can say its scale and what it leaves out; a miss is logged once.
 
@@ -870,11 +872,11 @@ def _load_nanowell_frame(ctx, cache: dict, well: str, token: str, tp: str,
     could see; the feature memoises the rows it is painted from on all of them, so asking again is cheap."""
     import numpy as np
 
-    key = _frame_key(well, token, tp)
+    key = _frame_key(well, token, tp, z_view)
     if key not in cache or _nanowell_images.is_metric_map(token):
         features = getattr(ctx, "features", None)
         frame = None if features is None else ctx.features.query(
-            "image_table.nanowell_frame", ctx, well, tp, token, default=None)
+            "image_table.nanowell_frame", ctx, well, tp, token, view=z_view, default=None)
         if frame is None and _nanowell_images.montage_channel(token) == "":
             image, why = _nanowell_images.read_montage_array(ctx.state.dataset.data_dir, well, tp)
             frame = _nanowell_images.NanowellFrame(
@@ -890,10 +892,11 @@ def _load_nanowell_frame(ctx, cache: dict, well: str, token: str, tp: str,
     return cache[key]
 
 
-def nanowell_frame_of(cache: dict, well: str, token: str, tp) -> _nanowell_images.NanowellFrame | None:
-    """The :class:`~review.data.nanowell_images.NanowellFrame` :func:`load_frame_array` loaded for this cell, or
+def nanowell_frame_of(cache: dict, well: str, token: str, tp,
+                      z_view: ZView = ZView.MEASURED) -> _nanowell_images.NanowellFrame | None:
+    """The :class:`~review.data.nanowell_images.NanowellFrame` :func:`load_frame_array` loaded for this cell at *z_view*, or
     ``None`` when it has not loaded one (not a nanowell frame, or not loaded yet)."""
-    return cache.get(("nanowell-frame-of",) + _frame_key(well, token, tp))
+    return cache.get(("nanowell-frame-of",) + _frame_key(well, token, tp, z_view))
 
 
 def load_mask_array(ctx, cache, well, tp, fov, decode_errors: set | None = None) -> np.ndarray | None:

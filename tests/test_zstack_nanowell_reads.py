@@ -246,6 +246,109 @@ def test_the_image_table_montage_frame_reads_the_chosen_plane(tmp_path):
     assert frame.values[SIDE // 2, SIDE // 2] == 90.0 and frame.values[SIDE // 2, 100] == 91.0
 
 
+@pytest.mark.parametrize("planes", [(1, 3), (0, 4)])
+def test_a_chosen_plane_keeps_the_registered_positions(tmp_path, planes):
+    """G3: the full-resolution montage region at two planes. The tiles sit where the grid block put them (F0 at 0 um, F1 at
+    40 um, 32 um wide, so a gap between them), whatever plane is read: the covered mask is identical, and each tile's value
+    is that plane's. (1, 3) are the planes the two tiles were located on; (0, 4) are neither, so a reader that kept the
+    located plane, or moved a tile with the plane, differs from both."""
+    data = _data(tmp_path)
+    source, why = fmc.montage_source(data, "A01", "t0")
+    assert source is not None, why
+    region, cols, rows = (0.0, 0.0, 72.0, 32.0), 144, 64         # 0.5 um a pixel: F0 is columns 0-63, F1 is 80-143
+    seen = {}
+    for plane in planes:
+        store = fmc.TileStore(source, ZView("plane", plane), data=data)
+        store.load(["F0", "F1"])
+        values, out = store.values(region, cols, rows)
+        seen[plane] = (values, out.covered)
+    first, second = planes
+    expected = np.zeros((rows, cols), dtype=bool)
+    expected[:, :64] = True
+    expected[:, 80:] = True
+    for plane in planes:
+        assert np.array_equal(seen[plane][1], expected)
+        values = seen[plane][0]
+        assert np.unique(values[:, :64]).tolist() == [float(PHASE_PLANES["F0"][plane])]
+        assert np.unique(values[:, 80:]).tolist() == [float(PHASE_PLANES["F1"][plane])]
+        assert np.isnan(values[:, 64:80]).all()
+
+
+def test_crops_follow_the_page_view(tmp_path):
+    """G3: ``crops_for_sites`` at plane 3 gives plane 3's value for both tiles, whatever plane each was located on (F0 on
+    plane 1, F1 on plane 3) — and, unasked, still each tile's own located plane."""
+    data = _data(tmp_path)
+    sites = [("A01", 0, 0), ("A01", 1, 0)]
+    chosen = ic.crops_for_sites(data, _metrics(), sites, view=ZView("plane", 3))
+    assert _crop_values(chosen, ("A01", 0, 0)) == [400]          # F0: plane 3, not its located plane 1 (200)
+    assert _crop_values(chosen, ("A01", 1, 0)) == [4000]
+    each = ic.site_crops(data, _metrics(), ("A01", 0, 0), view=ZView("plane", 4))
+    assert np.unique(each["t0"].image).tolist() == [500]         # the one-site form follows it too
+    kept = ic.crops_for_sites(data, _metrics(), sites)
+    assert _crop_values(kept, ("A01", 0, 0)) == [200] and _crop_values(kept, ("A01", 1, 0)) == [4000]
+    projected = ic.crops_for_sites(data, _metrics(), [("A01", 0, 0)], channel="GFP", view=ZView("max"))
+    assert _crop_values(projected, ("A01", 0, 0)) == [90]        # the max over all five, not the run's 0-2 (50)
+
+
+def test_the_image_table_montage_follows_a_pinned_plane(tmp_path):
+    from review.features.nanowell import table_frame_compute as tfc
+
+    data = _data(tmp_path)                                       # measured: max over planes 0-2 (50 and 51)
+    data.image_channels = ["GFP"]
+    geometry = (0.0, 0.0, PX, SIDE, 2 * SIDE + 16)
+    for view, left, right in ((ZView.MEASURED, 50.0, 51.0), (ZView("plane", 3), 90.0, 91.0), (ZView("plane", 0), 10.0, 11.0)):
+        frame = tfc.channel_frame(data, "A01", "t0", "GFP", geometry, view)
+        assert frame.values is not None, frame.note
+        assert frame.values[SIDE // 2, SIDE // 2] == left and frame.values[SIDE // 2, 100] == right, view
+        assert np.isnan(frame.values[SIDE // 2, SIDE + 4])       # the gap between the tiles is the same at every plane
+
+
+def test_the_image_tables_frame_loader_hands_the_pinned_view_to_the_feature_and_keeps_one_frame_per_view(monkeypatch):
+    """The Image Table keeps its frames across Generates, so a frame read at one plane must not answer for another, and the
+    pinned plane (``image_compose.pinned_z_view``, from the snapshot Generate took) is what reaches the feature."""
+    from review.data import dataset_dims
+    from review.data.frame_load import nanowell_frame_of
+    from review.data.nanowell_images import NanowellFrame, montage_token
+    from review.features.image_browser.image_table import image_compose as compose
+
+    asked = []
+
+    class Features:
+        def query(self, key, ctx, well, tp, token, *, view, default=None):
+            asked.append(view)
+            return NanowellFrame(np.full((2, 2), float(view.plane_index if view.plane_index is not None else -1), np.float32))
+
+    table = SimpleNamespace(drawn_plane="plane:3", fixed_vals={"plane": "plane:3"}, scan_misses=set(), raw_fallbacks=set(),
+                            partial_scans=set())
+    ctx = SimpleNamespace(features=Features(), state=SimpleNamespace(image_table=table))
+    monkeypatch.setattr(dataset_dims, "dataset_has_stacks", lambda _ctx: True)
+    for name in ("_raw_fallbacks", "_scan_misses", "_partial_scans"):
+        monkeypatch.setattr(compose, name, lambda _ctx: set())
+    token, cache = montage_token("GFP"), {}
+    assert compose._load_array(ctx, cache, "A01", token, "t0", "")[0, 0] == 3.0
+    table.drawn_plane = "plane:1"                                # the next Generate, at another plane, in the same cache
+    assert compose._load_array(ctx, cache, "A01", token, "t0", "")[0, 0] == 1.0
+    assert asked == [ZView("plane", 3), ZView("plane", 1)]
+    assert nanowell_frame_of(cache, "A01", token, "t0", ZView("plane", 3)).values[0, 0] == 3.0
+    assert nanowell_frame_of(cache, "A01", token, "t0", ZView("plane", 1)).values[0, 0] == 1.0
+    assert nanowell_frame_of(cache, "A01", token, "t0") is None  # nothing was read as measured
+
+
+def test_the_crop_figures_say_the_plane_they_are_cut_at(tmp_path):
+    """The Z bar is offered on the Array view only, but the Extremes montage and the Distribution window's pop-out are cut at
+    the page's plane too: their note carries the chip's words, and a measured page's note is the run's sentence alone."""
+    from review.features.nanowell import controller as nwc
+    from review.features.nanowell.state import NanowellState
+
+    data = _data(tmp_path, z_block={"handling": "max", "planes_total": 5, "plane_indices": [0, 1, 2]})
+    st = NanowellState(data=data)                                # the real state
+    run_says = nwc.z_sentence(data, "")
+    assert run_says and nwc.crop_z_sentence(st, "", {}) == run_says
+    st.z_view = ZView("plane", 3)
+    said = nwc.crop_z_sentence(st, "", {})
+    assert said == f"{run_says} Located on phase, best-focus plane \u00b7 showing phase, plane 4 of 5."
+
+
 def test_the_loaded_dataset_carries_its_z_block_and_says_it(tmp_path):
     import json
 
@@ -357,3 +460,42 @@ def test_the_controllers_sentence_counts_every_well_of_the_plate_not_the_selecti
                         available=["A01", "B01", "C01"])
     assert data.wells == ["A01"]
     assert z_sentence(data, "").endswith("; 2 wells on plane 1 (earlier version).")
+
+
+def test_a_new_plane_empties_every_crop_store(montage_page):
+    """Through the real page: the crop stores hold crops of one plane, so the Z bar's step empties them (the page's, the
+    Distribution window's and the pop-out's extra channels') and what the reads are of is the plane held now."""
+    from review.features.nanowell import controller as nwc
+    from review.features.nanowell.image_compute import Crop
+
+    ctx, _in_dir = montage_page
+    st = ctx.state.feature_slice("nanowell")
+    site = ("A01", 0, 0)
+    st.crops[site] = {"": Crop(None, "", "cut at the old plane")}
+    st.window_crops.add({site: {"": Crop(None, "", "cut at the old plane")}}, ["t0"])
+    st.popout_crops[(site, "GFP")] = {"": Crop(None, "", "cut at the old plane")}
+    st.fetching.add(("crops", site, ("", ZView.MEASURED)))
+    nwc.set_z_view(ctx, ZView("plane", 1))
+    assert not st.crops and not st.window_crops and not st.popout_crops and not st.fetching
+    assert nwc._crop_identity(st, "crops") == ("", ZView("plane", 1))
+    assert nwc._crop_identity(st, "popout_crops") == (None, ZView("plane", 1))
+    assert nwc._crop_identity(st, "montages") is None
+
+
+def test_a_crop_read_that_finishes_after_the_plane_moved_is_dropped(montage_page, monkeypatch):
+    """A read started at the old plane and delivered after the step must not put its crops in the stores of the new one."""
+    from core import worker_bridge
+    from review.features.nanowell import controller as nwc
+
+    ctx, _in_dir = montage_page
+    st = ctx.state.feature_slice("nanowell")
+    site, landed, jobs = ("A01", 0, 0), [], []
+    monkeypatch.setattr(worker_bridge, "run_off_thread", lambda job, on_done, on_failed: jobs.append(on_done) or object())
+    nwc._fetch(ctx, "crops", site, lambda: None, failed=lambda message: message, deliver=landed.append)
+    assert len(jobs) == 1
+    nwc.set_z_view(ctx, ZView("plane", 1))
+    jobs[0]({site: {}})                                          # the old read arrives
+    assert landed == []
+    nwc._fetch(ctx, "crops", site, lambda: None, failed=lambda message: message, deliver=landed.append)
+    jobs[1]({site: {}})                                          # a read begun at the new plane arrives
+    assert landed == [{site: {}}]

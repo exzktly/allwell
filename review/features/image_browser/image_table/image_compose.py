@@ -126,7 +126,7 @@ def _load_array(ctx, cache: dict, well: str, chan_upper: str, tp: str, fov: str,
                            partial_scans=_partial_scans(ctx),
                            z_view=pinned_z_view(ctx))
     if is_nanowell_frame(chan_upper):
-        frame = nanowell_frame_of(cache, well, chan_upper, tp)
+        frame = nanowell_frame_of(cache, well, chan_upper, tp, pinned_z_view(ctx))
         if frame is not None and (frame.note or frame.missing):
             _note_nanowell_frame(ctx, well, chan_upper, tp, frame.note,
                                  missing=frame.missing, total=frame.total)
@@ -1041,7 +1041,7 @@ def _nanowell_frame_rgb(ctx, cache, cell, r: int, crop_tool, arr) -> np.ndarray 
     undefined nanowells drawn as such. It has no segmentation, so the row's boundary and binary renders do not
     apply (a binary render would otherwise report a missing mask on every cell)."""
     chan = cell["chan"]
-    frame = nanowell_frame_of(cache, cell["well"], chan, cell["tp"])
+    frame = nanowell_frame_of(cache, cell["well"], chan, cell["tp"], pinned_z_view(ctx))
     undefined = None if frame is None else frame.undefined
     finer = _finer_metric_map(ctx, cell, crop_tool, arr)
     _set_display_scale(ctx, cell, 1 if finer is None else finer[1])
@@ -1625,7 +1625,10 @@ def cell_z_token(ctx, cell, view=None) -> str:
     (*view*; by default the table's pinned plane, :func:`pinned_z_view`), worded by
     :func:`review.data.frame_load.field_label`, as the Segmentation chip is by ``field_chip``. ``""`` for a dataset with no Z
     handling that is not a stack, so an unmarked image only ever means no stack (a stack from before the ``z`` block reads
-    ``Z:1/11``), and for a nanowell frame (a picture of the whole well, not of a plane).
+    ``Z:1/11``), and for a nanowell frame, which is a picture of a whole well and so has no field to number: ``MONTAGE <CH>`` is
+    stitched from the table's pinned plane of each raw tile (:func:`pinned_z_view`) without a token of its own, and the phase
+    ``MONTAGE`` is the run's saved picture, of the plane the wells were located on, whatever the table is pinned to (its frame
+    note says so while the table is pinned to another plane).
     A cell that carries its own ``z_token`` is labelled with that, which is how a view other than the measured one
     reaches the label."""
     from review.data.frame_load import base_channel, field_label, member_depth
@@ -1746,7 +1749,8 @@ def _nanowell_frame_bar_px(ctx, cell) -> int:
     short. A frame whose scale is unknown carries no bar, and says so."""
     st = ctx.state.image_table
     length = float(getattr(st, "scale_bar_um", 0.0) or 0.0)
-    frame = nanowell_frame_of(getattr(st, "image_cache", None) or {}, cell.get("well"), cell.get("chan"), cell.get("tp"))
+    frame = nanowell_frame_of(getattr(st, "image_cache", None) or {}, cell.get("well"), cell.get("chan"), cell.get("tp"),
+                              pinned_z_view(ctx))
     scale = getattr(frame, "um_per_px", None)
     if not scale or scale <= 0 or length <= 0:
         if frame is not None and frame.values is not None:

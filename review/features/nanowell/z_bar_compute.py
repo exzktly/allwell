@@ -40,10 +40,11 @@ class ZBarPlan:
 
 def tile_depth(st) -> int:
     """How many pages the page's raw tiles hold when the run recorded no Z handling (counted once, with the tile store's
-    source), else 0: a run that recorded a handling says its own ``planes_total``."""
+    source), else 0: a run that recorded a handling says its own ``planes_total``. The count outlives the tile store: once
+    the page has gone back to the run's montage (``NanowellState.release_tiles``) the figures cut at a plane still say it."""
     store = getattr(st, "tile_store", None)
     source = getattr(store, "source", None)
-    return int(getattr(source, "depth", 0) or 0)
+    return int(getattr(source, "depth", 0) or 0) or int(getattr(st, "tile_depth_held", 0) or 0)
 
 
 def has_z(data, pages: int = 0) -> bool:
@@ -95,7 +96,14 @@ def looking(st) -> bool:
 def chip(st, channel: str) -> str:
     """The chip's words for the page's state, ``""`` when the bar is not offered or the block cannot be worded (said in the
     log; the picture itself fails in words on the figure)."""
-    if not offered(st):
+    return chip_of_view(st, channel) if offered(st) else ""
+
+
+def chip_of_view(st, channel: str) -> str:
+    """The chip's words for the plane the page holds (``st.z_view``) whether or not the Array view is drawing its tiles: the
+    Extremes crops and the Distribution window's crops are cut at that plane too, and say so beside the figure. ``""`` for a
+    dataset with no Z the page can show, or a block that cannot be worded (said in the log)."""
+    if st.data is None or not has_z(st.data, tile_depth(st)):
         return ""
     shown = plan(st.data, tile_depth(st))
     try:

@@ -396,6 +396,10 @@ class NanowellState:
     #: timepoint, never the Z view the three single-frame viewers share. For the session: ``to_config`` and
     #: ``view_state_io`` do not write it, and a new dataset puts it back to *As measured* (:meth:`reset_data`).
     z_view: ZView = ZView.MEASURED
+    #: How many pages the raw tiles of a run with no recorded Z handling held, kept when :meth:`release_tiles` lets the tile
+    #: store go, so the chip of the figures cut at a plane (``z_bar_compute.chip_of_view``) still knows the dataset is a stack
+    #: after the page has gone back to the run's montage. ``0`` until a tile store has been built for the dataset.
+    tile_depth_held: int = 0
     tile_pending: set = field(default_factory=set)       # (tile, level) reads on their way
     tile_bridges: list = field(default_factory=list)
     # The Identity view: each well's identity sidecar as read (``None``: none current), the Blink frames resampled for
@@ -436,9 +440,11 @@ class NanowellState:
     qc_error: str = ""                       # why the last read of the plate's records failed, said on the figure
 
     def release_tiles(self) -> None:
-        """Stop the reads of the tiles held so far and let their pixels go: another well, timepoint or dataset."""
+        """Stop the reads of the tiles held so far and let their pixels go: another well, timepoint or dataset. The
+        dataset's page count is kept (:attr:`tile_depth_held`): it is the dataset's, not the tile store's."""
         if self.tile_store is not None:
             self.tile_store.cancelled = True
+            self.tile_depth_held = int(getattr(getattr(self.tile_store, "source", None), "depth", 0) or 0) or self.tile_depth_held
         self.tile_key, self.tile_store, self.tile_why = None, None, ""
         self.tile_pending, self.tile_bridges = set(), []
 
@@ -461,7 +467,8 @@ class NanowellState:
         self.identity_zoom, self.identity_zoom_for, self.identity_press = {}, None, None
         self.stats_cache = None
         self.z_view = ZView.MEASURED                     # a plane index means nothing on another plate
-        self.release_tiles()
+        self.release_tiles()                             # first: it writes the old store's depth back
+        self.tile_depth_held = 0                         # a new dataset's depth is its own
 
     def rim_focus_rule(self) -> RimFocusRule:
         """The rim focus rule the metrics are computed with (:attr:`focus_rule`, or the default before a sync)."""

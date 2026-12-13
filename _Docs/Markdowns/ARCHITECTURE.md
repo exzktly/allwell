@@ -15684,8 +15684,32 @@ picture. No count, metric, table or observation on the page depends on it (those
 a projection the figure's footer says so in the chip's words, and a nanowell's hover value (the readout chip and the card)
 is led by `measured: ` (`array_hover_compute.MEASURED_PREFIX`, `render_array(look_only=)`). The nanowell rings keep
 their registered positions and their state styles: those styles already spend solid, dashed and dotted on meaning
-(*fused*, *clipped*, *absent*), so a look is not drawn by dashing them. The Extremes and window crops and the Image
-Table's `MONTAGE <CH>` frame still read the measured plane; they follow the page's view in a later change.
+(*fused*, *clipped*, *absent*), so a look is not drawn by dashing them.
+
+**The registered views read any plane at the positions found on the geometry plane.** Every position the page draws — each
+tile's `left_um` / `top_um` in the grid block, each nanowell's well-frame position, the overlay's points and rims
+(`overlay_compute`, which reads positions and no image) — was found once, by the run, on the plane `geometry_plane_index`
+names. A stack is acquired without lateral motion between its planes (the premise the whole Z-stack work rests on), so those
+positions hold for every plane, and Review never registers again: choosing a plane changes which pixels are read at each
+position and nothing about where they go. The crops follow the page's view: `image_compute.crops_for_sites` /
+`site_crops(..., view=)` pass it to `_cut_well` and `_owner_tile`, which read the owner tile through `tile_read`, and the
+callers (`controller` for Extremes, the site detail and the pop-out's extra channels; `_window_controller._want_crops`)
+pass `st.z_view`. The crop stores hold crops of one plane, so `set_z_view` empties them (`controller._drop_crops`) and a
+read begun at another plane or channel is dropped on arrival (`_crop_identity`, in the read's tag with the channel). The
+Z bar is offered on the Array view only, so the Extremes and window figures carry the plane in their note
+(`controller.crop_z_sentence`: the run's sentence, then `z_bar_compute.chip_of_view`'s words while the view is a plane or a
+projection). The Image Table's `MONTAGE <CH>` frame is stitched from the table's pinned plane
+(`image_compose.pinned_z_view` → `frame_load.load_frame_array(z_view=)` → the `image_table.nanowell_frame` service's `view`
+→ `table_frame_compute.channel_frame(..., view)` → `TileStore(source, view, data=…)`), and the plane is part of the frame's
+memo key (`frame_load._frame_key`), because the table keeps its frames across Generates. The phase `MONTAGE` frame is the
+run's saved montage picture, of the plane the wells were located on, and a metric map is geometry, so neither has a plane to
+choose; while the table is pinned to a plane or projection the phase frame's note says it is not the pinned plane, and the note
+reaches the status line like any nanowell frame's. A crop whose owner tile cannot be read at the chosen plane falls back to the
+run's montage with the reason in its note, as it always did; that panel is the plane the wells were located on, not the chosen
+one, so while the page holds a plane or projection the run did not measure on and any crop held is such a montage panel,
+`controller.crop_z_sentence` adds a clause saying so after the chip's words (the Extremes montage's and the Distribution window's
+figure notes). The page's raw-tile page count is kept on `NanowellState.tile_depth_held` when `release_tiles` lets the tile store
+go, so a run from before the `z` block still names its plane in those notes after the Image layer returns to the run montage.
 
 **The Distribution window** (`window_compute`, `_window_controller`, `_window_render`, `window_view`) selects
 nanowells by where their values fall on the Distribution figure and shows them in the pop-out. `window_compute` is

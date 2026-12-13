@@ -1794,7 +1794,7 @@ class FetchedOutputVerifier:
             log(f"[remote] end-of-run retry: {well} cannot be repaired here ({shortfall}); the remote copy is "
                 f"kept.\n")
             return False
-        local_csvs = local_csvs_of_well(run.local_output_dir, well, run.csv_prefix)
+        local_csvs = sorted(run.local_output_dir.glob(f"*_{well}.csv*"))
         csv_ok = bool(local_csvs) and all(p.stat().st_size > 0 and csv_is_whole(p) for p in local_csvs)
         stale_csv = replace and not run.incremental and not any(_artifact_changed(run, p) for p in local_csvs)
         pulled_all = True

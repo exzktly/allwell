@@ -740,7 +740,7 @@ def sync_z_bar(ctx, zf: ZFrame) -> None:
         return
     bar.sync(stacks=zf.stacks, depth=zf.depth, measured_index=zf.measured_index, numbers=zf.numbers, total=zf.total,
              no_input_reason=NEEDS_IN_FOLDER)
-    sync_measured_entry(bar, ctx.widgets.get_or_none("_review_image_phone_show"),
+    sync_measured_entry(bar, None,
                         reason=volume_view.NO_MEASURED_IMAGE if is_volume(ctx) else "", hidden=True)
     sync_phone_show(ctx)
 

@@ -8163,3 +8163,81 @@ def test_the_repeated_doc_heading_guard_fires_on_a_document_appended_to_itself_a
     doc = "# T\n\n## Layout\ntext\n\n```\nan unclosed fence\n\n## Change history\nrows\n"
     assert repeated_level2_headings(doc) == {}
     assert repeated_level2_headings(doc + doc) == {"## Layout": 2, "## Change history": 2}
+
+
+# ── the Z-stack work's test files sit in the lane their imports put them in ──
+# (tests/test_zstack_tests_are_placed.py: each rule decides from what a file imports or calls, never from a list.)
+
+def _zstack_placement():
+    return importlib.import_module("tests.test_zstack_tests_are_placed")
+
+
+def test_the_placement_guard_fires_on_a_zstack_test_that_imports_a_remote_host_and_clears_one_in_a_roster(tmp_path):
+    guard = _zstack_placement()
+    for index, body in enumerate(("from tests._fake_remote import FakeRemote\n",
+                                  "import tests._standin_remote\n",
+                                  "from tests import _hold_cluster\n")):
+        bad = _write(tmp_path, f"test_zstack_remote_{index}.py", body)
+        assert guard.misplaced_remote([bad], {}, {}, {}) == [bad.name], body
+    bad = _write(tmp_path, "test_zstack_remote_x.py", "from tests._fake_remote import FakeRemote\n")
+    assert guard.misplaced_remote([bad], {bad.name: "r"}, {}, {}) == []
+    assert guard.misplaced_remote([bad], {}, {bad.name: "r"}, {}) == []
+    assert guard.misplaced_remote([bad], {}, {}, {bad.name: "r"}) == []
+    clean = _write(tmp_path, "test_zstack_plain.py", "from tests._fake_remote_notes import x\nimport os\n")
+    assert guard.misplaced_remote([clean], {}, {}, {}) == [clean.name], "a prefix of a host's name is still that host"
+    clean = _write(tmp_path, "test_zstack_plain2.py", "import os\nfrom pipeline import zstack\n")
+    assert guard.misplaced_remote([clean], {}, {}, {}) == []
+
+
+def test_the_placement_guard_fires_on_a_nanowell_test_named_zstack_in_no_roster_and_clears_the_rest(tmp_path):
+    guard = _zstack_placement()
+    for index, body in enumerate(("from tests._nanowell_synth import paint\n",
+                                  "from pipeline.nanowell_tiles import read_native\n",
+                                  "def test_x():\n    from review.features.nanowell import image_compute\n")):
+        bad = _write(tmp_path, f"test_zstack_n_{index}.py", body)
+        assert guard.misplaced_nanowell([bad], {}, {}) == [bad.name], body
+    bad = _write(tmp_path, "test_zstack_n.py", "from pipeline.nanowell_tiles import read_native\n")
+    assert guard.misplaced_nanowell([bad], {bad.name: "r"}, {}) == []
+    assert guard.misplaced_nanowell([bad], {}, {bad.name: "r"}) == []
+    app = _write(tmp_path, "test_zstack_app.py",
+                 "from pipeline.nanowell_tiles import read_native\ndef test_x(loaded_app):\n    pass\n")
+    assert guard.misplaced_nanowell([app], {}, {}) == [], "a full-app file is slow, in no fast lane"
+    other = _write(tmp_path, "test_zstack_other.py", "from pipeline import zstack\nimport nanowell_notes\n")
+    assert guard.misplaced_nanowell([other], {}, {}) == []
+
+
+def test_the_placement_guard_fires_on_a_public_data_test_outside_its_roster_and_on_a_roster_file_that_never_asks(tmp_path):
+    guard = _zstack_placement()
+    asks = _write(tmp_path, "test_zstack_asks.py",
+                  "from tests._public_data import require\ndef test_x():\n    require('cho')\n")
+    aliased = _write(tmp_path, "test_zstack_aliased.py",
+                     "from tests import _public_data\ndef test_x():\n    _public_data.require('cho')\n")
+    never = _write(tmp_path, "test_zstack_never.py",
+                   "from tests._public_data import REQUIRED_VAR\ndef test_x():\n    assert REQUIRED_VAR\n")
+    named_only = _write(tmp_path, "test_zstack_named.py", "def require(name):\n    return name\nrequire('cho')\n")
+    files = [asks, aliased, never, named_only]
+    problems = guard.public_data_mismatches(files, {})
+    assert [p.split(" ")[0] for p in problems] == ["test_zstack_asks.py", "test_zstack_aliased.py"]
+    assert guard.public_data_mismatches(files, {asks.name: "r", aliased.name: "r"}) == []
+    problems = guard.public_data_mismatches(files, {asks.name: "r", aliased.name: "r", never.name: "r"})
+    assert len(problems) == 1 and problems[0].startswith("test_zstack_never.py is in PUBLIC_DATA_FILES")
+
+
+def test_the_placement_guard_fires_on_a_whole_tree_guard_with_no_bite_case_and_clears_one_that_has_it(tmp_path):
+    guard = _zstack_placement()
+    walks = _write(tmp_path, "test_zstack_walks.py",
+                   "from tests._repo_scan import parsed_sources\ndef test_x():\n    parsed_sources()\n")
+    one_file = _write(tmp_path, "test_zstack_one_file.py",
+                      "from tests._repo_scan import parse_source\ndef test_x():\n    parse_source('pipeline/zstack.py')\n")
+    assert guard.guards_without_a_bite_case([walks, one_file], "tests.test_zstack_other") == [walks.name]
+    assert guard.guards_without_a_bite_case([walks, one_file], "x tests.test_zstack_walks y") == []
+    # a name that merely starts the same does not count as the guard's own
+    assert guard.guards_without_a_bite_case([walks], "tests.test_zstack_walks_more") == [walks.name]
+
+
+def test_the_placement_guard_names_the_set_it_reads_by_glob_and_includes_itself(tmp_path):
+    guard = _zstack_placement()
+    for name in ("test_zstack_a.py", "test_one_image_reader.py", "test_other.py"):
+        _write(tmp_path, name, "")
+    assert [p.name for p in guard.zstack_test_files(tmp_path)] == ["test_one_image_reader.py", "test_zstack_a.py"]
+    assert Path(guard.__file__).name in [p.name for p in guard.zstack_test_files()]

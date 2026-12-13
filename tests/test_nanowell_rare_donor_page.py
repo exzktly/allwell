@@ -133,6 +133,9 @@ def test_the_donor_combo_is_hidden_while_the_plate_has_no_variable(page, qtbot):
 def test_choosing_none_on_the_band_draws_no_missing_donor_warning(page, qtbot):
     _open_rare(qtbot, page)
     _choose(page, "_nw_rare_donor_cb", dn.OFF)
+    # Two rare-responder computations are alive here: the one the page started on opening, which is not cancelled when
+    # the donor choice changes the key, and the one for "None". On one CPU each takes ~16 s (measured identically on
+    # origin/main and the integration branch), so both finishing is ~32 s, past the 30 s the other waits allow.
     qtbot.waitUntil(lambda: len([t for i in range(4) for t in _texts(page, f"nw-rare-comparison-head:{i}")]) == 4,
-                    timeout=30000)
+                    timeout=120000)
     assert "No donor given" not in _prose(_texts(page, "nw-rare-line"))

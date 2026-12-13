@@ -119,7 +119,7 @@ class ZStackSection:
         #: What a restore had to change, in words, and the settings it was said of: shown while they still read so.
         self._z_notes: list[str] = []
         #: The last restore, kept until the scan of the input it came with answers (``_z_reapply_restore``).
-        self._z_restored: tuple | None = None     # (settings, Z settings as left, notes said, input)
+        self._z_restored: tuple | None = None     # (settings, Z settings as left, notes said)
         self._z_notes_of: tuple | None = None
         #: Whether the dataset's record says only some of the acquired planes were kept (what the note under the card says).
         self._z_kept = False
@@ -203,19 +203,22 @@ class ZStackSection:
         is set): if not, the restore was compared against the right record and stands."""
         if not scan_follows or self._z_probe is not None:
             self._z_restored = None
-        elif self._z_restored is not None:
-            self._z_restored = (*self._z_restored[:3], self._form_state.input_dir)
+
+    def forget_z_restore(self) -> None:
+        """End a pending restore: the person chose a folder, so the scan that answers is theirs and not the restore's."""
+        self._z_restored = None
 
     def _z_reapply_restore(self, settings_before: tuple) -> None:
         """When the scan of a restored input answers, put the restored scale back against that input's record and say again
         what the restore could not keep. It stands only while the whole of the Z settings is as the restore left them
-        (*settings_before*, taken before the scan's own clamping) and the input is the folder the restore set: a setting the
-        person changed since, or a folder they chose instead, is theirs."""
+        (*settings_before*, taken before the scan's own clamping): a setting the person changed since is theirs. The input
+        path is not compared, because the hand-off that follows a restore sets its own spelling of the folder (the dataset
+        folder, not the recorded one); a folder the person chooses instead ends the restore in :meth:`forget_z_restore`."""
         restored, self._z_restored = self._z_restored, None
         if restored is None:
             return
-        d, left, said, folder = restored
-        if settings_before != left or self._form_state.input_dir != folder:
+        d, left, said = restored
+        if settings_before != left:
             return
         self._z_volume_restored(d)
         kept = [n for n in self._z_notes if n not in said]
@@ -536,7 +539,7 @@ class ZStackSection:
         self._z_say(notes)
         # The input the settings came with is set after them, so the scan that decides what the record says has not answered
         # yet: what was just compared against the previous input's record is compared again when it does.
-        self._z_restored = (d, self._z_settings_now(), restore_note, None)
+        self._z_restored = (d, self._z_settings_now(), restore_note)
         self._form_binder.refresh()
 
     def _z_volume_restored(self, d: dict) -> dict[str, object]:

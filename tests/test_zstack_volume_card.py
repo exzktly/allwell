@@ -564,29 +564,79 @@ def test_a_method_changed_while_the_restores_scan_is_pending_is_not_put_back(tab
     assert tab._form_state.z_volume_method == "linked"
 
 
-def test_a_restore_that_never_scanned_does_not_reach_a_folder_chosen_instead(tab, qtbot, tmp_path):
-    """P2: the restored input is not on this computer, so no scan answers; the person then sets the rows and picks another
-    folder. That folder's scan is not the restore's."""
+def _browse(tab, monkeypatch, folder) -> None:
+    """The person picks *folder* with Browse (the input field is read-only, so this is the one way they choose one)."""
+    from PySide6.QtWidgets import QFileDialog
+
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: str(folder)))
+    tab._browse_input()
+
+
+def test_a_restore_that_never_scanned_does_not_reach_a_folder_chosen_instead(tab, qtbot, tmp_path, monkeypatch):
+    """P2: the restored input is not on this computer, so no scan answers; the person then sets the rows and browses to
+    another folder. That folder's scan is not the restore's."""
     root = _bare_and_recorded(tmp_path)
     _method(tab, "classical_threshold")
     tab._apply_pipeline_info({"execution_options": {"input_dir": str(tmp_path / "not_here"), **_RESTORE_3D}})
     assert tab._z_probe is None
     tab._form_binder.write("analyze.z_volume_method", "linked")
     tab._form_binder.write("analyze.smfish_filter_z", "per_plane")
-    tab._input_edit.setText(str(root))
+    _browse(tab, monkeypatch, root)
     qtbot.waitUntil(lambda: tab._z_probe is not None and tab._form_state.z_stacks is not None, timeout=10000)
     assert (tab._form_state.z_volume_method, tab._form_state.smfish_filter_z) == ("linked", "per_plane")
 
 
-def test_a_restore_is_dropped_when_another_folder_is_chosen_even_with_no_setting_touched(tab, qtbot, tmp_path):
-    """P2 with the rows left alone: only the folder differs from the one the restore set, and that alone ends the restore."""
+def test_a_restore_is_dropped_when_another_folder_is_browsed_even_with_no_setting_touched(tab, qtbot, tmp_path, monkeypatch):
+    """P2 with the rows left alone: the person browses to a folder instead of the restore's, and that alone ends the restore."""
     bare = _plate(tmp_path / "bare", {"A01": DEPTH, "A02": DEPTH})        # the 3-D watershed is blocked here
     _method(tab, "classical_threshold")
     tab._apply_pipeline_info({"execution_options": {"input_dir": str(tmp_path / "not_here"), **_RESTORE_3D}})
     assert tab._z_probe is None
-    tab._input_edit.setText(str(bare))
+    _browse(tab, monkeypatch, bare)
     qtbot.waitUntil(lambda: tab._z_probe is not None and tab._form_state.z_stacks is not None, timeout=10000)
     assert tab._z_restore_lbl.text() == ""
+
+
+def _handoff(tab, dataset, **execution_options) -> None:
+    """Review's hand-off as the app runs it: the sidecar first (its recorded ``input_dir`` may be another computer's), the
+    dataset folder written into the input field after."""
+    from allwell import AllWellApp
+    from tests.test_only_wells_handoff import _shell_with
+
+    AllWellApp._open_dataset_in_analyze(_shell_with(tab), dataset, {"execution_options": execution_options})
+
+
+def _await_scan(tab, qtbot) -> None:
+    qtbot.waitUntil(lambda: tab._z_probe is not None and tab._form_state.z_stacks is not None, timeout=10000)
+
+
+def test_a_handoff_whose_recorded_folder_is_another_computers_still_keeps_the_scale_out_of_the_boxes(tab, qtbot, tmp_path):
+    root = _bare_and_recorded(tmp_path)
+    _method(tab, "classical_threshold")
+    _handoff(tab, root, input_dir="/nowhere/else/in", z_handling="volume", z_volume_method="3d", z_step_um=0.5,
+             pixel_size_um=0.325)
+    _await_scan(tab, qtbot)
+    assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text()) == ("", "")
+    assert tab._z_volume_method_combo.currentData() == "3d"
+    assert "--z_step_um" not in _argv(tab) and "--pixel_size_um" not in _argv(tab)
+
+
+def test_a_handoff_that_spells_the_recorded_folder_with_a_trailing_slash_keeps_the_scale_out_of_the_boxes(tab, qtbot, tmp_path):
+    root = _bare_and_recorded(tmp_path)
+    _method(tab, "classical_threshold")
+    _handoff(tab, Path(str(root) + "/"), input_dir=str(root), z_handling="volume", z_volume_method="3d", z_step_um=0.5,
+             pixel_size_um=0.325)
+    _await_scan(tab, qtbot)
+    assert (tab._z_step_um_edit.text(), tab._z_pixel_size_um_edit.text()) == ("", "")
+
+
+def test_a_handoff_to_a_dataset_without_a_scale_says_what_it_could_not_keep(tab, qtbot, tmp_path):
+    bare = _plate(tmp_path / "bare", {"A01": DEPTH, "A02": DEPTH})
+    _method(tab, "classical_threshold")
+    _handoff(tab, bare, input_dir=str(bare / "in"), **_RESTORE_3D)
+    _await_scan(tab, qtbot)
+    assert tab._z_restore_lbl.text() == ("This run asked for the 3-D watershed and the 3-D smFISH filter. "
+                                         "Needs the Z step and pixel size. The plane-by-plane options are shown.")
 
 
 def test_a_restore_names_no_missing_scale_before_the_scan_has_looked(tab, qtbot, tmp_path):

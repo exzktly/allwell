@@ -197,3 +197,8 @@ RULE (user, 04:40 UTC 12-13 = 20:40 PT): overnight, do NOT ask questions and wai
 [09:32] 5-hour limit hit ~09:2x, reset 09:30. All 6 agents stopped; WIP snapshot pushed 09:31; all resumed via SendMessage 09:32: Opus V12 a75aba0144486901f, G3 r2 ab1ef2b25cc540ad8; Sonnet E5 a45df49a118e5f7b2, H14 a9cc8fc1d0dfdbdd9, V3 ad5f0ec15faaa6368, P19 a3e0d8317665ea504. WIP loop bib3i7rg0. Restart trigger trig_0121PdWzZ36pd6H6QrmTQfGi -> 15:05Z, prompt refreshed.
 [09:33] H14 r2 b132e6831 (incl deferred import hoist 67->66, source_planes loaded copy) -> Opus re-review a6f1f686948256250. Opus: V12, G3, H14. Sonnet: E5, V3, P19.
 [09:37] G3 r2 ACCEPT small fixes -> Sonnet af3afe72aca9ac2b0 (g3_fix3.md). P19 (fc0e5e0b3) merged dc8f194c3 by me; merged-tree run bbhj9i4he (auto_threshold tests + guards). Opus: V12, H14. Sonnet: E5, V3, G3.
+[09:44] E5 r2 b67ab74d7 (cho 28/28 in 2142s, Image Table real grid) -> Opus re-review a7e898366f5dfa12c. Opus: V12, H14, E5. Sonnet: V3, G3.
+[09:44] V12 ACCEPT small fixes (28 remote tests red: stubs lack no_archive; 5 surviving mutations) -> Sonnet aa676440ff97ee119 (v12_fix2.md). Opus: H14, E5. Sonnet: V3, G3, V12.
+[09:49] P19 done 616ceb9e5 (+ remote manifest mirror z_words fix). H14 r2 ACCEPT small -> merged; stray skip fixed by me; merged-tree run bg472g0ja. Opus: E5. Sonnet: V3, G3, V12.
+[09:53] G3 r3 1890df4b9 done (I verify+merge after bg472g0ja finishes, to avoid a run straddling a merge). Opus: E5. Sonnet: V3, V12.
+[09:54] V3 r2 4593a44bc accepted on branch (stage 2). Tracker edit pending commit (after bg472g0ja).

@@ -163,6 +163,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa587264daf51ead3` | Review H9h (converter copies) |
 | `agent-aa5bb9b236184c08a` | Review P4 (input scan detects stacks) |
 | `agent-aa6609159f1c0d5ab` | Implement I12a (Concatenate Z) |
+| `agent-aa676440ff97ee119` | Fix V12 round 2 |
 | `agent-aa7a7f7ac87853d14` | Review I3a (resume keeps shortfall) |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |

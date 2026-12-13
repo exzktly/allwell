@@ -338,9 +338,10 @@ def test_the_crop_figures_say_the_plane_they_are_cut_at(tmp_path):
     """The Z bar is offered on the Array view only, but the Extremes montage and the Distribution window's pop-out are cut at
     the page's plane too: their note carries the chip's words, and a measured page's note is the run's sentence alone."""
     from review.features.nanowell import controller as nwc
+    from review.features.nanowell.state import NanowellState
 
     data = _data(tmp_path, z_block={"handling": "max", "planes_total": 5, "plane_indices": [0, 1, 2]})
-    st = SimpleNamespace(data=data, z_view=ZView.MEASURED, tile_store=None)
+    st = NanowellState(data=data)                                # the real state: crop_z_sentence reads its crop stores too
     run_says = nwc.z_sentence(data, "")
     assert run_says and nwc.crop_z_sentence(st, "") == run_says
     st.z_view = ZView("plane", 3)

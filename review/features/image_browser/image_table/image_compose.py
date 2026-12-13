@@ -1625,7 +1625,10 @@ def cell_z_token(ctx, cell, view=None) -> str:
     (*view*; by default the table's pinned plane, :func:`pinned_z_view`), worded by
     :func:`review.data.frame_load.field_label`, as the Segmentation chip is by ``field_chip``. ``""`` for a dataset with no Z
     handling that is not a stack, so an unmarked image only ever means no stack (a stack from before the ``z`` block reads
-    ``Z:1/11``), and for a nanowell frame (a picture of the whole well, not of a plane).
+    ``Z:1/11``), and for a nanowell frame, which is a picture of a whole well and so has no field to number: ``MONTAGE <CH>`` is
+    stitched from the table's pinned plane of each raw tile (:func:`pinned_z_view`) without a token of its own, and the phase
+    ``MONTAGE`` is the run's saved picture, of the plane the wells were located on, whatever the table is pinned to (its frame
+    note says so while the table is pinned to another plane).
     A cell that carries its own ``z_token`` is labelled with that, which is how a view other than the measured one
     reaches the label."""
     from review.data.frame_load import base_channel, field_label, member_depth

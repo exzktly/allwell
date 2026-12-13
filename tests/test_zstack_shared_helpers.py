@@ -1078,6 +1078,12 @@ def test_plane_list_without_its_noun_is_the_same_list():
     assert plane_list(range(1, 16, 2), words=False) == "1, 3, 5, 7, 9, 11, \u2026 (8 planes)"
 
 
+def test_plane_list_dedupes_and_says_nothing_for_no_planes():
+    assert plane_list([3, 3, 4]) == "planes 3 to 4"
+    assert plane_list([5, 5]) == "plane 5"
+    assert plane_list([]) == "" == plane_list([], words=False)
+
+
 def test_every_plane_list_site_words_a_run_the_same_way():
     """Q95: the converters' note, Analyze's readout and kept note, the cut Subset sentence and the zip reader's refusal all
     read the one rule."""

@@ -364,7 +364,7 @@ def _page_finder(stack, z: ZRead):
 
 def _held_page(held, index: int) -> int:
     if index not in held:
-        raise ValueError(f"Plane {index + 1} is not held by this file (it holds planes "
+        raise ValueError(f"Plane {index + 1} is not held by this file (it holds "
                          f"{plane_words(held)}).")
     return list(held).index(index)
 

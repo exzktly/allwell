@@ -22,12 +22,12 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import z_stack_controls as zc
 from pipeline.zstack import plane_index, plane_number
-from pipeline.zstack_record import HANDLING_WORDS, PLANES_DIFFER, acquired_clause, planes_differ_note
+from pipeline.zstack_record import PLANES_DIFFER_ACTION, acquired_clause, handling_phrase, planes_differ_note
 from util.z_words import plane_list, planes_range
 
 TITLE = "Z stack"
 PHASE_NOTE = "The phase channel uses its own best-focus plane."
-_UNOFFERED = {"volume": HANDLING_WORDS["volume"], "planes": "each plane separately"}
+_UNOFFERED = {"volume": handling_phrase("volume"), "planes": "each plane separately"}
 #: The handlings whose phase channel is measured on its own best-focus plane (§8 Q9); *One plane* applies to it too.
 _PHASE_NOTED = ("max", "mean", "best_focus")
 
@@ -344,7 +344,7 @@ class ZStackSection:
         if state.z_handling == "plane":
             number = _whole_number(state.z_plane)
             if state.z_kept_unknown:
-                problems.append(PLANES_DIFFER)
+                problems.append(f"{planes_differ_note(state.z_acquired)} {PLANES_DIFFER_ACTION}")
             elif not state.z_plane.strip():
                 problems.append(f"Plane needs a plane number ({top}).")
             elif number is None or number < 1 or (depth is not None and number > self._z_bounds(depth)[1]):
@@ -355,7 +355,7 @@ class ZStackSection:
             held = state.z_range
             stride_set = (_whole_number(state.z_step_every) or 1) > 1
             if state.z_kept_unknown and ((held is not None and not self._z_is_whole(held, depth)) or stride_set):
-                problems.append(PLANES_DIFFER)
+                problems.append(f"{planes_differ_note(state.z_acquired)} {PLANES_DIFFER_ACTION}")
             elif held is not None and held[0] > held[1]:
                 problems.append(f"Planes run from a first plane to a later one, not {held[0]} to {held[1]}.")
             elif depth is not None and held is not None and not self._z_in_bounds(held, depth):

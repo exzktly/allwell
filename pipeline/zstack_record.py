@@ -526,9 +526,12 @@ def planes_differ_note(acquired: int | None) -> str:
             "range or a stride would mean a different plane in each.")
 
 
-#: Why a plane, a narrowed range or a stride is refused on a dataset whose timepoints keep different planes (the pipeline's
-#: refusal and Analyze's problem line): the card's note under the same state (:func:`planes_differ_note`) and what to do.
-PLANES_DIFFER = f"{planes_differ_note(None)} Measure on a projection or the best-focus plane, over every plane."
+#: What to do on a dataset whose timepoints keep different planes, when a plane, a narrowed range or a stride is asked for.
+PLANES_DIFFER_ACTION = "Measure on a projection or the best-focus plane, over every plane."
+
+#: The pipeline's refusal, which has no count of acquired planes to say. Analyze's problem line says the same note with the
+#: count (``planes_differ_note(state.z_acquired)``) followed by :data:`PLANES_DIFFER_ACTION`, as the card's note does.
+PLANES_DIFFER = f"{planes_differ_note(None)} {PLANES_DIFFER_ACTION}"
 
 
 def recorded_planes_differ(input_dir) -> bool:

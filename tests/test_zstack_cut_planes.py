@@ -296,7 +296,7 @@ def test_review_finds_the_page_of_a_recorded_acquisition_plane():
             assert float(_read_requested(stack, ZRead("plane", 4))[0, 0]) == 7000.0    # a page the user picked stays a page
             mean = _read_requested(stack, ZRead("mean", planes=(3, 5, 7), acquisition=True, kept=tuple(KEPT)))
             assert float(mean[0, 0]) == 6000.0
-            with pytest.raises(ZReadError, match="Plane 1 is not held by this file"):
+            with pytest.raises(ZReadError, match=r"^Plane 1 is not held by this file \(it holds planes 3 to 9\)\."):
                 _read_requested(stack, ZRead("plane", 0, acquisition=True, kept=tuple(KEPT)))
 
 

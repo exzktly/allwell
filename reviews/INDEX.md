@@ -75,6 +75,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3f7ac2cd88b06f9e` | Fix P16 after review |
 | `agent-a4032d3d554101431` | Review E2 (public CHO e2e) |
 | `agent-a4084bac4f75c54b6` | Implement P4 (input scan detects stacks) |
+| `agent-a4114f730ca4c5c92` | Implement Z-stack row V11 |
 | `agent-a41a27452fabbf89b` | Review P15 (gating save refusal) |
 | `agent-a41f63ee78e5ead46` | Fix R12 after review |
 | `agent-a41fd2cbea82d0d87` | Review I2 (ND2 keeps planes) |
@@ -96,6 +97,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a515fd283f28ad00d` | Review T5 (test placement) |
 | `agent-a542c7e7f71d54f17` | Implement S3 (Z slot collisions) |
 | `agent-a55c5419574c73e9c` | Review E3 (tubhiswt e2e) |
+| `agent-a57696e653968e377` | Implement Z-stack row V10 |
 | `agent-a57d244f69061152d` | Review I8 (Datasets tools and Z) |
 | `agent-a57fff28152fc2863` | Review R2 (Z view state) |
 | `agent-a5822953bb9a5a6b5` | Review N2 (tile cache on stacks) |
@@ -200,9 +202,11 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-abc3057500454457e` | Implement H9c |
 | `agent-abc36c7a7cce42933` | Review H9c (first-image depth) |
 | `agent-abd329065473adff2` | Review H5 (cellpose warning) |
+| `agent-abdad9f9c22794c7c` | Implement Z-stack row K1 |
 | `agent-abe64c6a791022e65` | Implement I10a (Z-plane picker) |
 | `agent-abedaa882ca09c020` | Implement I3a (resume keeps shortfall) |
 | `agent-abef8476387251595` | Fix P15 after review |
+| `agent-abeff53ebdb431d2c` | Implement Z-stack row V9 |
 | `agent-abf477f4d4cabd774` | Review S6 (best-focus score) |
 | `agent-abfd038a60c9f2d41` | Implement I12b (Merge Plates and Z) |
 | `agent-abfd34b05d1061477` | Review S1 (shared stack reader) |

@@ -1,6 +1,6 @@
 ## Summary
 
-This is stage 1 of Z-stack support. Until now, every Z stack that reached the pipeline was projected or, worse, silently measured on its first plane. This branch makes a stack a first-class image: the importers keep every plane, the Analyze form chooses per run what the measurement is made on, and every Review image surface can look through the planes. Whole-volume (3-D) analysis, 3-D tracking and nanowell volumes are stage 2. They are built and reviewed on their own branches and will be merged after this pull request opens; see *What follows* below.
+This is stage 1 of Z-stack support. Until now, every Z stack that reached the pipeline was projected or, worse, silently measured on its first plane. This branch makes a stack a first-class image: the importers keep every plane, the Analyze form chooses per run what the measurement is made on, and every Review image surface can look through the planes. It also carries the first part of stage 2: a run can now measure a stack as a whole volume (3-D), with plane linking, 3-D watersheds, volume measurements and outputs, 3-D spatial statistics, a volume size gate, and remote volume runs. 3-D tracking and nanowell volumes are still refused with a reason; see *Stage 2 in this branch* and *What follows* below.
 
 The plan, the decisions made with the user, and one row per item of work, each with its evidence, live in `_Docs/Markdowns/Z_STACK_TRACKER.md`. That document is a remediation tracker in the sense of CLAUDE.md §6.1. It stays until the stage-2 rows close, and the pull request that closes its last row deletes it.
 
@@ -73,22 +73,36 @@ About the fast lane:
 
 Each row was implemented in its own branch and reviewed adversarially before merging. Most took two or three review rounds. Every new guard and behaviour has a mutation that was watched failing, recorded in its tracker row.
 
+## Known issue: the fast-lane CI job
+
+On this branch the fast-lane job ran out of time twice (run 49137948418). Two separate things contributed:
+- The runner took 6 min 47 s and then 9 min 52 s to install Qt's system libraries, against 49 s on `main`.
+- One of the two xdist workers crashed in the second attempt (`[gw1] node down: Not properly terminated`). Locally the same lane, run with CI's fonts and without the UI tests, passes every test; its only errors came from a worker the container killed for exceeding its memory limit at 6.1 GB. A worker's memory grows steadily over the lane on `main` as well, and this branch adds about 2,000 tests to it. Which new files add most of that growth is being measured.
+
 ## Known issues, not introduced here
 
 - **The Playground's context-bar threshold box tests fail on `main` too.**
 - **A stale Rare-responders computation is not cancelled.** On the Nanowells Statistics view, choosing *None* for the donor while the first result is still computing leaves that computation running, so the second result takes about 32 s on this container. This holds on `main` as well. `test_nanowell_rare_donor_page.py::test_choosing_none_on_the_band_draws_no_missing_donor_warning` waited 30 s and now waits 120 s. Cancelling the stale computation is a change of its own.
 - **A slow nanowell geometry test runs close to its timeout.**
 
-## What follows
+## Stage 2 in this branch
 
-The stage-2 rows are accepted on their own branches and merge into this branch once this pull request is open, in this order:
-1. V1b, V1c, V1d: plane linking, and the 3-D watersheds.
-2. V2, V3, V4: measurement and outputs of a volume.
-3. V7: 3-D spatial statistics.
-4. V8: volume size gate and size classes.
+Nine stage-2 rows, each built and adversarially reviewed on its own branch, were merged in this order (merge commits `789834ff5` to `97a12c9f7`):
+1. V1b, V1c, V1d: plane linking, and the 3-D watersheds (classical and seeded), with the 3-D option falling back to plane linking, and saying so, when the Z step or pixel size is unknown.
+2. V2, V3, V4: correction and smFISH filtering of a volume, per-cell volume measurements, and the volume's outputs.
+3. V7: 3-D spatial statistics (distances, neighbours, density and colonies in µm; Ripley's L, hulls and the radial profile stay planar and say so).
+4. V8: the debris gate's size bound and the size classes judge volume.
 5. V12: remote volume runs.
 
-The remaining V, K (3-D tracking), N (nanowell volumes) and G rows are still open in the tracker. Each later merge updates this description.
+Conflicts with stage-1 work were resolved by hand in `ARCHITECTURE.md`, `pipeline/zstack_volume.py`, `pipeline/cli_args.py` and the volume tests. Two semantic points from the merge are worth a reviewer's eye:
+- A volume run no longer writes an `_smfish` image: after V2 the volume path does not filter smFISH, so writing V4's fifth correction result under that name would have stored the unfiltered top-hat as if it were filtered.
+- The peak-memory factor for plane linking is 20 (V3's measurement), kept in the per-method table from V1c. The test's lower bound on it is a quarter of the factor rather than V3's two-thirds; the ceiling, which is what protects a run from running out of memory, is unchanged.
+
+Four fix commits followed the merges (`123b9d92c`, `a96d5d2f8`, `ca43f18f8`, `80331b0b4`): stage-1 sentences that still said a whole-volume run is not built, two tests that assumed the classical segmenter defaults to linking, two fast-lane guards that did not yet know the new seams and controls, and an import that broke the build without the Tracking feature. `8b6c6d102` makes two Z-stack test files survive that build as well (a page fixture imported from a Tracking test, and the session hook the removal test's copy left out).
+
+## What follows
+
+The remaining V rows, the K rows (3-D tracking), the N rows (nanowell volumes) and G2 are still open in `_Docs/Markdowns/Z_STACK_TRACKER.md`. Until they land, a whole-volume run with Cellpose, nanowell mode or tracking is refused with the reason.
 
 Label: `minor`. It is a new workflow users must learn. `version.py` is untouched; the version-bump workflow sets it after merge.
 

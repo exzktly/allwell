@@ -1552,6 +1552,8 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q98 | A16 leftovers: Validate's '11 planes', `depth_difference`'s 'dataset 2 has 9.', Analyze's `_UNOFFERED` 'the whole volume'. | Fix all three: '11 Z-planes', 'dataset 2 has 9 Z-planes.', 'Whole volume (3-D)'. | H9f |
 | Q99 | E3: tubhiswt's OME has no channel names. Which channel does the end-to-end test segment nuclei on? | Names when present; with none, the measured pick (the fluorescent-looking channel, lower background median: `c1`), pinned by a test. No app change | E3 |
 | Q100 | Convert OME-TIFF turns a single-position file's timepoints into fields at its defaults. Handle it? | New stage-1 row I14: suggest 1 FOV per well and time-in-position when the OME is one position with a T axis | I14 |
+| Q101 | V10 review: a 3-D watershed needs the Z step and the XY pixel size; a dataset recording neither let the card show *3-D watershed* once a step was typed while the run fell back to plane linking. What does the card do? | A *Pixel size (µm)* row beside *Z step (µm)*, filled from the record when known; the 3-D options open once both are known (and the kept planes have one spacing), greyed until then with the reason. The card asks the run's own rule (`plan_volume` / `stated_scale`), never a copy of it | V10 |
+| Q102 | V10's words on the Analyze Z stack card | Approved as written: *Volume segmentation* (3-D watershed / Each plane, linked), *smFISH filter* (3-D / Each plane), "Whole volume is not yet available with tracking." / "… in nanowell mode.", "Z step must be a number of micrometres greater than zero, or blank.", "Each field group's output takes about X." | V10 |
 
 ## 8b. Questions held for the user
 

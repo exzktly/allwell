@@ -4559,7 +4559,11 @@ nobody recorded.
   this run measured plane 1 of each and ignored the rest.*). *max projection at import (11 planes)* is a dataset
   whose stacks were collapsed when it was converted, so the run saw one plane per image.
 - **Z step**: the distance between planes, such as *0.5 µm*, as the run recorded it; a run that recorded none reads
-  *not recorded*.
+  *not recorded*, followed by the reason when the dataset's acquisition record gives one: *Not recorded (the source
+  states no Z step)* for a source that never stated a spacing, *Not recorded (the tiles do not all state the same Z
+  step)* when its tiles disagreed, *Not recorded (the merged plates do not state one Z step)* for plates merged with
+  different steps, or a pick of planes that are not evenly spaced. A dataset whose stacks were max-projected at import
+  states no reason, since one plane is stored and no spacing is owed, and reads plain *not recorded*.
 - **Nanowells located on**: *each tile's best-focus phase plane*, shown only for a nanowell run that located its
   wells that way. A folder located before the rule was recorded shows no such row.
 

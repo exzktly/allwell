@@ -92,3 +92,64 @@ def test_czi_uncut_and_strided_stepless_conversions_agree(tmp_path):
     assert uncut["z_step_um"] is None and strided["z_step_um"] is None
     assert uncut["z_step_reason"] == NO_STEP
     assert strided["z_step_reason"] == NO_STEP
+
+
+# ── tiles that disagree about the step are not "the source states none" ─────
+DISAGREE = "the tiles do not all state the same Z step"
+
+
+def _two_tiles(kept, steps=(0.3, 0.5)):
+    tiles = {("A01", f"f{i}", "0h"): TileSource(None, (0.65, 0.65), (8, 8), step, 6, "kept", kept)
+             for i, step in enumerate(steps)}
+    record = build_record("s", tiles)
+    assert validate_record(record).ok
+    return record["timepoints"]["0h"]
+
+
+@pytest.mark.parametrize("kept", [None, (0, 2, 4)], ids=["uncut", "strided"])
+@pytest.mark.parametrize("steps", [(0.3, 0.5), (0.3, None)], ids=["two steps", "one step and one none"])
+def test_tiles_that_disagree_about_the_step_say_so_cut_or_not(kept, steps):
+    meta = _two_tiles(kept, steps)
+    assert meta["z_step_um"] is None and meta["z_step_acquired_um"] is None
+    assert meta["z_step_reason"] == DISAGREE
+
+
+def test_czi_files_that_disagree_about_the_step_say_files(tmp_path):
+    from pipeline import czi_acquisition
+    from util.acquisition_record import source_z_step
+
+    assert czi_acquisition.source_z_step is source_z_step, "the CZI builder words the step through the shared helper"
+    assert source_z_step([0.3, 0.5], "files") == (None, "the files do not all state the same Z step")
+    assert source_z_step([0.3, 0.3]) == (0.3, None)
+    assert source_z_step([None, None]) == (None, NO_STEP)
+
+
+# ── where the reason is shown ───────────────────────────────────────────────
+def _row(record, block=None):
+    from review.domain.z_view import pipeline_info_z_rows
+
+    return dict(pipeline_info_z_rows(block, record))["Z step"]
+
+
+def test_pipeline_info_names_why_the_step_is_not_recorded():
+    record = build_record("s", {("A01", "f0", "0h"): TileSource(None, (0.65, 0.65), (8, 8), None, 6, "kept", None)})
+    assert _row(record) == "Not recorded (the source states no Z step)"
+
+
+def test_pipeline_info_says_plain_not_recorded_for_a_projection_and_shows_a_number_unchanged():
+    projected = build_record("s", {("A01", "f0", "0h"): TileSource(None, (0.65, 0.65), (8, 8), None, 6,
+                                                                     "max_projection", None)})
+    assert _row(projected) is None
+    stepped = build_record("s", {("A01", "f0", "0h"): TileSource(None, (0.65, 0.65), (8, 8), 0.3, 6, "kept", None)})
+    assert _row(stepped) is None, "the run's own step is the row's source; the record's step is not borrowed"
+
+
+def test_pipeline_info_row_of_a_merged_record():
+    from util.acquisition_record import merge_plate_records
+
+    def plate(well, step):
+        tile = TileSource(None, (0.65, 0.65), (8, 8), step, 6, "kept", None)
+        return build_record(f"{well}.czi", {(well, "f0", "0h"): tile})
+
+    merged = merge_plate_records(plate("A01", None), plate("C05", 0.3), {})
+    assert _row(merged) == "Not recorded (the merged plates do not state one Z step)"

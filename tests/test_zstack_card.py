@@ -15,7 +15,7 @@ import pytest
 
 from tests._analyze_tab import tab  # noqa: F401
 from tests._remotes import add_remote
-from tests.test_zstack_input_probe import _plate, _z_record
+from tests.test_zstack_input_probe import _bf_beside_stacks, _plate, _z_record
 
 pytest.importorskip("PySide6")
 
@@ -89,6 +89,22 @@ def test_the_card_is_hidden_on_a_flat_input(tab, qtbot, tmp_path):
     assert _card(tab).isHidden()
     assert tab._z_option_values() == {"z_handling": None, "z_plane_index": None, "z_range_index": None,
                                       "z_step_every": None}
+
+
+def test_the_card_shows_for_a_one_page_bf_first_by_name_beside_five_page_gfp(tab, qtbot, tmp_path):
+    """The path the user takes: the input field is set, the scan probes one image per channel, the form decides the card."""
+    tab._input_edit.setText(str(_bf_beside_stacks(tmp_path / "bf", 5)))
+    qtbot.waitUntil(lambda: tab._form_state.z_stacks is not None, timeout=10000)
+    assert tab._form_state.z_stacks == 5
+    assert not _card(tab).isHidden()
+    assert (tab._z_range_control.low.value(), tab._z_range_control.high.value()) == (1, 5)
+
+
+def test_the_card_stays_hidden_when_every_channel_is_one_page(tab, qtbot, tmp_path):
+    tab._input_edit.setText(str(_bf_beside_stacks(tmp_path / "flat", 1)))
+    qtbot.waitUntil(lambda: tab._form_state.z_stacks is not None, timeout=10000)
+    assert tab._form_state.z_stacks == 1
+    assert _card(tab).isHidden()
 
 
 def test_the_card_shows_on_a_stack_input_at_max(tab, qtbot, tmp_path):

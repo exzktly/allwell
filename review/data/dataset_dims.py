@@ -249,7 +249,7 @@ def plane_options(ctx) -> list[tuple[str, int]]:
     """The planes of the dataset's stacks as ``(label, plane index)``, the label being the plane *number*.
 
     The depth is the run's recorded ``z.planes_total`` when ``pipeline_info`` has a ``z`` block, else the page
-    count of the first image the dataset holds (no pixels decoded). ``[]`` for a dataset of 2-D images, which is
+    count of the deepest channel's image in the dataset's first well (:func:`_first_image_depth`; no pixels decoded). ``[]`` for a dataset of 2-D images, which is
     what hides every Z control on one.
 
     The numbers are the acquisition's own: from 1 for a file holding the whole stack, and the source's numbers
@@ -285,12 +285,31 @@ def dataset_has_stacks(ctx) -> bool:
     return bool(plane_options(ctx))
 
 
+def dataset_offers_z_bar(ctx) -> bool:
+    """Whether the three single-frame viewers (Segmentation, smFISH, the Playground) offer the Z bar for this dataset: the one
+    rule they share (:func:`dataset_has_stacks`, a property of the dataset and not of the field shown), asked once per dataset.
+
+    The answer is kept on ``ctx.state.review_image.has_stacks`` until the dataset is swapped (``ReviewImageState.clear_caches``),
+    because answering it for a dataset with no recorded depth opens an image. A viewer never decides the bar's presence from
+    the shown field's own depth: the field only chooses the bar's state (``ZBar.sync``: greyed with a reason on a one-plane
+    field or a missing member).
+
+    The uncached path (a context with no ``review_image`` slice) is reached only in a build without Image Browser, which no
+    shipped profile is, and by bare test contexts; the answer is then asked again on each call."""
+    review_image = getattr(ctx.state, "review_image", None)
+    if review_image is None:
+        return dataset_has_stacks(ctx)
+    if review_image.has_stacks is None:
+        review_image.has_stacks = bool(dataset_has_stacks(ctx))
+    return review_image.has_stacks
+
+
 def _first_image_depth(ctx) -> int:
-    """The page count of the dataset's first image, 1 when the dataset has none to count.
+    """The page count of the dataset's deepest channel, 1 when the dataset has none to count.
 
     A dataset with an input archive for its first well is answered as the run answers it
-    (:func:`pipeline.zstack_record.first_member_depth`: the first image of that archive by name), so Review and the run's
-    ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
+    (:func:`pipeline.zstack_record.first_member_depth`: the deepest of one image per channel of that archive), so Review and
+    the run's ``planes_total`` cannot name two different members of one archive. A dataset with no input archive (an output-only or
     loose-file layout) has no run to agree with, and the first image the repository offers for its first well is counted.
     """
     from pathlib import Path

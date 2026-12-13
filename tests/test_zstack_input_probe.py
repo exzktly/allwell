@@ -37,6 +37,29 @@ def _plate(root: Path, depths: dict[str, int], channels=("DAPI", "GFP")) -> Path
     return root
 
 
+def _bf_beside_stacks(root: Path, planes: int, wells=("A01", "A02")) -> Path:
+    """A plate whose brightfield image is one page and sorts first (``BF`` before ``GFP``), beside *planes*-page GFP stacks."""
+    (root / "in").mkdir(parents=True)
+    for well in wells:
+        with zipfile.ZipFile(root / "in" / f"{well}.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+            for ch, depth in (("BF", 1), ("GFP", planes)):
+                for fov in ("f01", "f02"):
+                    zf.writestr(f"Exp1_{ch}_{well}_{fov}_t01.tif", _tif(depth))
+    return root
+
+
+def test_a_one_page_bf_first_by_name_beside_five_page_gfp_reads_as_five_planes(tmp_path):
+    probe = probe_z_stacks(_bf_beside_stacks(tmp_path / "p", 5))
+    assert (probe.planes, probe.has_stacks, probe.mixed) == (5, True, False)
+    assert z_probe_sentence(probe) == "Z stacks: 5 planes"
+
+
+def test_a_plate_whose_channels_are_all_one_page_still_reads_as_two_dimensional(tmp_path):
+    probe = probe_z_stacks(_bf_beside_stacks(tmp_path / "p", 1))
+    assert (probe.planes, probe.has_stacks, probe.unreadable) == (1, False, 0)
+    assert z_probe_sentence(probe) == ""
+
+
 def test_a_single_page_plate_reads_as_no_stacks(tmp_path):
     probe = probe_z_stacks(_plate(tmp_path / "p", {"A01": 1, "A02": 1}))
     assert (probe.planes, probe.sampled, probe.mixed) == (1, 2, False)

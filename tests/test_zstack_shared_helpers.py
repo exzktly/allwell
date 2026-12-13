@@ -684,11 +684,31 @@ def _name_of(node: ast.AST) -> str:
     return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
 
 
+def _mentions_handling(node: ast.AST) -> bool:
+    """Whether *node* reads the run's Z ``handling`` (a name ``handling`` or the string ``"handling"``)."""
+    return any((isinstance(n, ast.Name) and n.id == "handling") or (isinstance(n, ast.Constant) and n.value == "handling")
+               for n in ast.walk(node))
+
+
+def _mentions_z_block(node: ast.AST) -> bool:
+    """Whether *node* reads the ``z`` block itself (``.get("z")``, ``["z"]``, a name ``z_block``)."""
+    return any((isinstance(n, ast.Name) and n.id == "z_block") or (isinstance(n, ast.Constant) and n.value == "z")
+               for n in ast.walk(node))
+
+
+def _depth_above_one(node: ast.AST) -> bool:
+    """Whether *node* is a comparison of a depth against one (``depth > 1``, ``z.depth >= 2``, ``1 < depth``)."""
+    return (isinstance(node, ast.Compare) and any(_name_of(n) == "depth" for n in [node.left, *node.comparators])
+            and any(isinstance(n, ast.Constant) and n.value in (1, 2) for n in [node.left, *node.comparators]))
+
+
 def z_viewer_offenders_in(source, path: str) -> list[str]:
     """Every place *source* (a module's text or tree) does what only one module may: map an acquisition plane to a page
     (``numbers.index(...)``, ``<x> + 1 in numbers``), call ``set_planes`` on a bar, construct a ``ZBar``, or build a read with
     ``acquisition=True`` (through ``replace(...)`` or a ``ZRead(...)`` built directly), or mark a bar unavailable with
-    ``set_unavailable``. *path* decides which of these are the module's own (:data:`_PAGE_OWNER` and the rest).
+    ``set_unavailable``, or decide by hand whether a dataset has stacks (a ``stacks=`` argument that reads the run's ``handling``,
+    or, in ``review/``, a ``depth > 1`` joined to ``handling`` in one boolean (the pipeline's own read of a field is not a viewer's): the per-dataset rule is
+    ``review.data.dataset_dims.dataset_offers_z_bar``, and a field's depth only chooses the bar's state). *path* decides which of these are the module's own (:data:`_PAGE_OWNER` and the rest).
 
     Known limit: this holds the four steps one module each, not A19's one frame resolver. A fourth viewer that rebuilds
     ``field_record`` + ``resolve`` + ``measured_page`` + ``source_numbering`` itself, without spelling any of the four
@@ -715,6 +735,15 @@ def z_viewer_offenders_in(source, path: str) -> list[str]:
                 and any(k.arg == "acquisition" and isinstance(k.value, ast.Constant) and k.value.value is True
                         for k in n.keywords)):
             out.append(f"{path}:{n.lineno} marks a read acquisition=True by hand; use review.data.frame_load.measured_read")
+        if (isinstance(n, ast.BoolOp) and any(_depth_above_one(v) for v in n.values) and _mentions_handling(n)
+                and path.startswith("review/")):
+            out.append(f"{path}:{n.lineno} decides by hand whether the dataset has stacks from a field's depth and the run's "
+                       "handling; use review.data.dataset_dims.dataset_offers_z_bar")
+        if isinstance(n, ast.Call):
+            for k in n.keywords:
+                if k.arg == "stacks" and (_mentions_handling(k.value) or _mentions_z_block(k.value)):
+                    out.append(f"{path}:{n.lineno} passes stacks= read from the run's handling or z block; use "
+                               "review.data.dataset_dims.dataset_offers_z_bar")
     return out
 
 
@@ -1720,8 +1749,8 @@ def test_the_converters_projections_are_that_running_max():
 
 # ── H9c: one first-image depth ─────────────────────────────────────────────────────────────────────────────────────
 # Every probe of a dataset's or well's first image member goes through ``pipeline.zstack_record.probe_first_member`` /
-# ``first_member_depth``: the first image of the archive by sorted name, and one failure value (1; ``unreadable`` for the
-# caller that must tell a failure from a flat image). Tracker §10.18 A5.
+# ``first_member_depth``: one image per channel (the first of each by sorted name), the deepest of them, and one failure
+# value (1; ``unreadable`` for the caller that must tell a failure from a flat image). Tracker §10.18 A5 and Q92.
 GFP_FIRST_WRITTEN = "Exp1_GFP_A01_F001_0h.tif"          # 5 pages, kept planes [2, 4, 6, 8, 10]; written first
 BF_SORTS_FIRST = "Exp1_BF_A01_F001_0h.tif"              # 1 page; written second, and first by name
 
@@ -1745,7 +1774,7 @@ def _paged_tif(pages: int, plane_indices=None) -> bytes:
 
 def _gfp_then_bf_plate(root: Path) -> Path:
     """One well archive that stores the 5-page GFP image *before* the 1-page BF image, beside junk members the run does not
-    read. The run's ``plate_depth`` says 1 (``BF`` sorts first); a probe taking the archive's own order says 5."""
+    read. ``BF`` sorts first, so a probe of the first image by name alone says 1; the plate is five planes deep."""
     (root / "in").mkdir(parents=True)
     with zipfile.ZipFile(root / "in" / "A01.zip", "w", zipfile.ZIP_STORED) as zf:
         zf.writestr("__MACOSX/._" + GFP_FIRST_WRITTEN, b"junk")
@@ -1755,15 +1784,139 @@ def _gfp_then_bf_plate(root: Path) -> Path:
     return root / "in" / "A01.zip"
 
 
-def test_the_first_image_is_the_first_by_name_not_the_first_written(tmp_path):
+def test_a_one_page_bf_sorting_first_beside_five_page_gfp_probes_as_five(tmp_path):
     from pipeline.zstack_record import FirstMember, probe_first_member
 
     archive = _gfp_then_bf_plate(tmp_path)
-    assert probe_first_member(archive) == FirstMember(BF_SORTS_FIRST, 1, False)
+    assert probe_first_member(archive) == FirstMember(GFP_FIRST_WRITTEN, 5, False)
+
+
+def _unreadable_gfp(root: Path, first_kind: str) -> Path:
+    """BF first by name (a 1-page TIFF, or a PNG) beside a GFP member that is not a readable TIFF."""
+    (root / "in").mkdir(parents=True)
+    with zipfile.ZipFile(root / "in" / "A01.zip", "w") as zf:
+        if first_kind == "tif":
+            zf.writestr(BF_SORTS_FIRST, _paged_tif(1))
+        else:
+            zf.writestr("Exp1_BF_A01_F001_0h.png", b"\x89PNG\r\n\x1a\n")
+        zf.writestr(GFP_FIRST_WRITTEN, b"not a tiff at all")
+    return root / "in" / "A01.zip"
+
+
+@pytest.mark.parametrize("first_kind", ["tif", "png"])
+def test_a_channel_that_cannot_be_read_beside_a_flat_one_is_said_not_read_as_flat(tmp_path, first_kind):
+    """The deep channel may be the one that failed: the plate is not flat, the depth is a lower bound, and Analyze says so
+    where it used to hide the card in silence."""
+    from pipeline.settings_record import input_holds_no_stack
+    from pipeline.zstack_record import probe_first_member
+    from services.input_resolution_service import _archive_depth, probe_z_stacks, z_probe_sentence
+
+    archive = _unreadable_gfp(tmp_path, first_kind)
+    probed = probe_first_member(archive)
+    assert (probed.depth, probed.unreadable, probed.unread) == (1, False, 1)
+    assert _archive_depth(archive)[1] is True
+    probe = probe_z_stacks(tmp_path)
+    assert (probe.planes, probe.unreadable, probe.partly_unread) == (1 if first_kind == "tif" else None, 0, 1)
+    assert z_probe_sentence(probe) == "1 sample well had an image that could not be read, so the depth may be more"
+    assert input_holds_no_stack(tmp_path / "in") is False
+
+
+def test_a_folder_is_probed_by_its_first_well_only(tmp_path):
+    """A folder holding a whole plate's loose images answers for its first well (A01: one-page channels), not for a
+    deeper well further along, and its schema is read from a bounded sample."""
+    from pipeline.zstack_record import FirstMember, probe_first_member
+
+    folder = tmp_path / "in"
+    folder.mkdir()
+    for well, channels, depth in (("A01", ("BF",), 1), ("B07", ("BF", "GFP"), 6)):
+        for ch in channels:
+            (folder / f"Exp1_{ch}_{well}_F001_0h.tif").write_bytes(_paged_tif(depth))
+    assert probe_first_member(folder) == FirstMember("Exp1_BF_A01_F001_0h.tif", 1, False)
+
+
+def test_the_probe_of_a_large_folder_reads_a_bounded_sample_of_its_names(monkeypatch):
+    """The schema is inferred from a bounded sample (a stride plus tile partners), not from every name; what the probe
+    answers is the first well's first image of each channel."""
+    import util.schema_infer as schema_infer
+    from pipeline.zstack_record import _first_image_of_each_channel
+
+    received: list[int] = []
+    real = schema_infer.infer_schema
+    monkeypatch.setattr(schema_infer, "infer_schema", lambda stems, **kw: received.append(len(list(stems))) or real(stems, **kw))
+    wells = [f"{r}{c:02d}" for r in "ABCDEFGH" for c in range(1, 13)]
+    names = [f"Exp1_{ch}_{w}_f{f:02d}_t{t:02d}.tif" for w in wells for ch in ("BF", "DAPI", "GFP", "RFP")
+             for f in range(1, 26) for t in range(1, 6)]
+    assert _first_image_of_each_channel(names) == [f"Exp1_{ch}_A01_f01_t01.tif" for ch in ("BF", "DAPI", "GFP", "RFP")]
+    assert len(names) == 48_000
+    assert received and max(received) <= schema_infer._SAMPLE_LIMIT + schema_infer._PARTNER_PICKS * 8
+
+
+def _channel_last_names() -> list[tuple[str, int]]:
+    """1,600 members of one well, the channel varying fastest (``A01_f001_t01_BF.tif``): BF one page, the others five."""
+    return [(f"A01_f{f:03d}_t{t:02d}_{c}.tif", 1 if c == "BF" else 5)
+            for f in range(1, 101) for t in range(1, 5) for c in ("BF", "DAPI", "GFP", "RFP")]
+
+
+@pytest.mark.parametrize("where", ["a zip", "a folder"])
+def test_a_plate_whose_channel_token_varies_fastest_still_reads_its_stack(tmp_path, where):
+    """A stride over such names lands on one channel (BF, flat) and finds no channel slot; the tile partners in the sample
+    supply the other channels, so the first image of each is probed and the deepest wins."""
+    from pipeline.zstack_record import probe_first_member
+
+    one, five = _paged_tif(1), _paged_tif(5)
+    members = _channel_last_names()
+    if where == "a zip":
+        source = tmp_path / "A01.zip"
+        with zipfile.ZipFile(source, "w") as zf:
+            for name, pages in members:
+                zf.writestr(name, one if pages == 1 else five)
+    else:
+        source = tmp_path / "in"
+        source.mkdir()
+        for name, pages in members:
+            (source / name).write_bytes(one if pages == 1 else five)
+    probed = probe_first_member(source)
+    assert (probed.name, probed.depth, probed.unreadable) == ("A01_f001_t01_DAPI.tif", 5, False)
+
+
+def test_every_schema_sample_of_a_long_listing_goes_through_one_sampler():
+    """The folder scans, Analyze's run-time detection and the Z probe draw their schema sample from
+    ``util.schema_infer.sample_names``; none strides on its own."""
+    import util.schema_infer as schema_infer
+    from services import run_detect
+
+    names = [name[:-4] for name, _ in _channel_last_names()]
+    sample = schema_infer.sample_names(names)
+    guess = schema_infer.infer_schema(sample)
+    assert guess is not None and guess.fields == ["well", "fov", "timepoint", "channel"]
+    assert "_spread" not in vars(run_detect) and "with_tile_partners" not in vars(run_detect)
+
+
+def test_a_plate_whose_channels_are_all_one_page_reads_as_flat(tmp_path):
+    from pipeline.zstack_record import FirstMember, probe_first_member
+
+    (tmp_path / "in").mkdir()
+    with zipfile.ZipFile(tmp_path / "in" / "A01.zip", "w") as zf:
+        zf.writestr(GFP_FIRST_WRITTEN, _paged_tif(1))
+        zf.writestr(BF_SORTS_FIRST, _paged_tif(1))
+    assert probe_first_member(tmp_path / "in" / "A01.zip") == FirstMember(BF_SORTS_FIRST, 1, False)
+
+
+def test_the_deepest_channel_decides_wherever_it_sorts(tmp_path):
+    """The deep channel is probed whether it sorts before or after the flat one, and a second image of a channel (another
+    field) is not what stands for it."""
+    from pipeline.zstack_record import FirstMember, probe_first_member
+
+    (tmp_path / "in").mkdir()
+    with zipfile.ZipFile(tmp_path / "in" / "A01.zip", "w") as zf:
+        zf.writestr("Exp1_AA_A01_F001_0h.tif", _paged_tif(1))
+        zf.writestr("Exp1_ZZ_A01_F001_0h.tif", _paged_tif(3))
+        zf.writestr("Exp1_ZZ_A01_F002_0h.tif", _paged_tif(7))        # not ZZ's first image: never opened
+    assert probe_first_member(tmp_path / "in" / "A01.zip") == FirstMember("Exp1_ZZ_A01_F001_0h.tif", 3, False)
 
 
 @pytest.mark.parametrize("where", ["a folder", "a nested folder"])
-def test_a_folder_of_loose_images_is_probed_by_name_too(tmp_path, where):
+def test_a_folder_of_loose_images_is_probed_per_channel_too(tmp_path, where):
     from pipeline.zstack_record import FirstMember, probe_first_member
 
     folder = tmp_path / "in" if where == "a folder" else tmp_path / "in" / "A01"
@@ -1771,9 +1924,9 @@ def test_a_folder_of_loose_images_is_probed_by_name_too(tmp_path, where):
     (folder / GFP_FIRST_WRITTEN).write_bytes(_paged_tif(5))
     (folder / BF_SORTS_FIRST).write_bytes(_paged_tif(1))
     (folder / ("._" + BF_SORTS_FIRST)).write_bytes(b"junk")
-    assert probe_first_member(tmp_path / "in") == FirstMember(BF_SORTS_FIRST, 1, False)
-    (folder / BF_SORTS_FIRST).unlink()
     assert probe_first_member(tmp_path / "in") == FirstMember(GFP_FIRST_WRITTEN, 5, False)
+    (folder / GFP_FIRST_WRITTEN).unlink()
+    assert probe_first_member(tmp_path / "in") == FirstMember(BF_SORTS_FIRST, 1, False)
 
 
 def test_every_probe_of_the_first_image_names_the_same_member(tmp_path):
@@ -1785,15 +1938,15 @@ def test_every_probe_of_the_first_image_names_the_same_member(tmp_path):
     from services.input_resolution_service import probe_z_stacks
 
     archive = _gfp_then_bf_plate(tmp_path)
-    assert first_member_depth(archive) == 1
-    assert plate_depth([("A01", archive)]) == 1
-    assert dataset_depth(DatasetPaths(tmp_path, tmp_path / "in", tmp_path / "out")) == (1, True)
+    assert first_member_depth(archive) == 5
+    assert plate_depth([("A01", archive)]) == 5
+    assert dataset_depth(DatasetPaths(tmp_path, tmp_path / "in", tmp_path / "out")) == (5, True)
     probe = probe_z_stacks(tmp_path)
-    assert (probe.planes, probe.sampled) == (1, 1)                       # the old walk said (5, 1)
+    assert (probe.planes, probe.sampled) == (5, 1)
     ds = DatasetState()
     ds.in_dir, ds.well_paths = tmp_path / "in", {"A01": tmp_path / "out" / "A01_out.zip"}
     ctx = SimpleNamespace(state=SimpleNamespace(dataset=ds))
-    assert dataset_dims._first_image_depth(ctx) == 1
+    assert dataset_dims._first_image_depth(ctx) == 5
 
 
 def test_review_counts_the_first_image_of_a_dataset_with_no_input_archive_through_its_repository(tmp_path, monkeypatch):
@@ -1815,14 +1968,15 @@ def test_review_counts_the_first_image_of_a_dataset_with_no_input_archive_throug
 
 
 def test_the_first_images_recorded_planes_are_those_of_the_same_member(tmp_path):
-    """``first_member_kept`` walks the archive by the same rule: BF (which records none) is first, not GFP's ``[2..10]``."""
+    """``first_member_kept`` reads the member that decided the depth: GFP's ``[2..10]``, not the flat BF's none; and among
+    equally deep channels the first by name."""
     from pipeline.zstack_record import first_member_kept
 
     archive = _gfp_then_bf_plate(tmp_path)
-    assert first_member_kept(archive) is None
-    with zipfile.ZipFile(archive, "a") as zf:
-        zf.writestr("Exp1_AF_A01_F001_0h.tif", _paged_tif(5, [2, 4, 6, 8, 10]))       # sorts before BF
     assert first_member_kept(archive) == (2, 4, 6, 8, 10)
+    with zipfile.ZipFile(archive, "a") as zf:
+        zf.writestr("Exp1_AF_A01_F001_0h.tif", _paged_tif(5, [1, 3, 5, 7, 9]))        # as deep as GFP, sorts before it
+    assert first_member_kept(archive) == (1, 3, 5, 7, 9)
 
 
 # The failure value is told apart where a caller must (Analyze's input probe) and is one value everywhere else.
@@ -1851,8 +2005,8 @@ def _junk_only_archive(root: Path) -> Path:
 @pytest.mark.parametrize("build, member, depth, unreadable, analyze", [
     (_unreadable_archive, None, 1, True, 0),                                  # an unreadable archive is not a flat plate
     (_junk_only_archive, None, 1, False, None),                               # no image: no depth to report
-    (_png_first_archive, "Exp1_AA_A01_F001_0h.png", 1, False, None),          # the first image holds no stack
-    (_gfp_then_bf_plate, BF_SORTS_FIRST, 1, False, 1),
+    (_png_first_archive, "Exp1_GFP_A01_F001_0h.tif", 5, False, 5),            # the PNG holds no stack; GFP's does
+    (_gfp_then_bf_plate, GFP_FIRST_WRITTEN, 5, False, 5),
 ])
 def test_the_failure_value_is_one_and_the_callers_that_must_tell_a_failure_ask_for_it(
         tmp_path, build, member, depth, unreadable, analyze):
@@ -1863,7 +2017,7 @@ def test_the_failure_value_is_one_and_the_callers_that_must_tell_a_failure_ask_f
     probed = probe_first_member(archive)
     assert (probed.name, probed.depth, probed.unreadable) == (member, depth, unreadable)
     assert first_member_depth(archive) == depth
-    assert _archive_depth(archive) == analyze
+    assert _archive_depth(archive) == (analyze, False)
 
 
 # ── the guard ────────────────────────────────────────────────────────────────────────────────────────────────────────

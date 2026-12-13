@@ -212,6 +212,9 @@ class ZProbe:
     #: The acquired stack's plane count, from the record's ``z_planes`` (so a dataset keeping planes 3 to 9 of 11 reads
     #: ``planes`` 7 and ``acquired_planes`` 11), or ``None`` when the record states none.
     acquired_planes: int | None = None
+    #: Archives in which a TIFF channel of the sample could not be read although another gave a reading (or none was
+    #: needed): the depth is then a lower bound, and a flat reading may hide a stack.
+    partly_unread: int = 0
 
     @property
     def has_stacks(self) -> bool:
@@ -249,12 +252,14 @@ def _record_z(input_dir: Path) -> tuple[int | None, float | None, str | None, bo
             imported if imported in ("kept", "max_projection") else None, False, kept, subset)
 
 
-def _archive_depth(archive: Path) -> int | None:
-    """The page count of *archive*'s first image member, as the run counts it (:func:`pipeline.zstack_record.probe_first_member`:
-    the first by name, never by the order the archive was written in); ``None`` when that image is not a TIFF or the
-    archive has none, ``0`` when it could not be read (never a page count, so a failure is told from a flat image).
+def _archive_depth(archive: Path) -> tuple[int | None, bool]:
+    """``(depth, partly_unread)`` for *archive*: the deepest of one image per channel, as the run counts it
+    (:func:`pipeline.zstack_record.probe_first_member`: the first image by name of each channel, never the order the
+    archive was written in). *depth* is ``None`` when the deciding image is not a TIFF or the archive has none, ``0`` when no
+    image could be read (never a page count, so a failure is told from a flat image). *partly_unread* is set when a TIFF
+    channel could not be read, so a depth beside it is a lower bound and a flat reading may hide a stack.
 
-    The member is chosen by the run's own question, so a ``__MACOSX/`` sidecar, ``.DS_Store`` or directory entry never
+    The members are chosen by the run's own question, so a ``__MACOSX/`` sidecar, ``.DS_Store`` or directory entry never
     stands for the plate. Pages are counted without decoding pixels (``pipeline.zstack.page_count``), which still reads
     most of a deflated member.
     """
@@ -262,15 +267,15 @@ def _archive_depth(archive: Path) -> int | None:
 
     first = probe_first_member(archive)
     if first.unreadable:
-        return 0                          # probe_first_member has already logged why
-    return first.depth if first.is_tiff else None
+        return 0, False                   # probe_first_member has already logged why
+    return (first.depth if first.is_tiff else None), first.unread > 0
 
 
 def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
     """Whether *input_dir*'s wells hold Z stacks, and how deep. Reads files: never call it on the GUI thread.
 
     *input_dir* is the folder of well archives, or the dataset folder holding ``in/``. The acquisition record is
-    read first; unless it says the stacks were projected at import, the first image member of up to
+    read first; unless it says the stacks were projected at import, one image per channel of up to
     *sample_wells* archives is opened. An unreadable member is skipped, never counted as one page, and a folder
     with no well archive answers ``planes=None`` (no stacks) rather than raising.
     """
@@ -283,17 +288,18 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
         swallowed("listing the well archives for the Z probe")
         return _NO_PROBE
     depths: list[int] = []
-    unreadable = 0
+    unreadable = partly = 0
     if imported != "max_projection":
         for archive in archives[:max(0, sample_wells)]:
-            depth = _archive_depth(archive)
+            depth, partly_unread = _archive_depth(archive)
+            partly += partly_unread
             if depth == 0:
                 unreadable += 1
             elif depth is not None:
                 depths.append(depth)
     planes = max(depths) if depths else record_planes
     return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset,
-                  record_planes)
+                  record_planes, partly)
 
 
 def _wells(count: int) -> str:
@@ -325,6 +331,9 @@ def z_probe_sentence(probe: ZProbe | None) -> str:
         text = ""
     if probe.unreadable and not said_unreadable:
         note = f"{_wells(probe.unreadable)} could not be read"
+        text = f"{text}; {note}" if text else note[0].upper() + note[1:]
+    if probe.partly_unread:
+        note = f"{_wells(probe.partly_unread)} had an image that could not be read, so the depth may be more"
         text = f"{text}; {note}" if text else note[0].upper() + note[1:]
     if probe.record_unreadable:
         note = "the Z step could not be read (acquisition.json is unreadable)"

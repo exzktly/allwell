@@ -47,6 +47,8 @@ import hashlib
 import json
 import os
 
+from util.background_defaults import DEFAULT_BACKGROUND_RADIUS_PX
+
 #: Every pipeline option whose value changes the numbers a run produces, and
 #: why it does. The keys are ``process_microscopy.build_parser()`` destinations,
 #: because the one caller digests that parser's namespace — a key spelled any
@@ -649,15 +651,13 @@ def radius_was_scaled(block, channel: str) -> bool:
 def _radius_untyped(opts, key: str) -> bool:
     """Whether the *key* radius of a run's options was not typed: its ``background_radius`` block says ``scaled`` or
     ``default``, or the options carry no block (an earlier build) and the radius is the 100 px default
-    (``pipeline.background.DEFAULT_BACKGROUND_RADIUS_PX``). A radius that was typed is the person's flag."""
+    (``util.background_defaults.DEFAULT_BACKGROUND_RADIUS_PX``). A radius that was typed is the person's flag."""
     if not isinstance(opts, dict):
         return False
     block = opts.get("background_radius")
     entry = block.get(key.rsplit("_", 1)[1]) if isinstance(block, dict) else None
     if isinstance(entry, dict):
         return entry.get("source") in ("scaled", "default")
-    from pipeline.background import DEFAULT_BACKGROUND_RADIUS_PX
-
     return opts.get(key) == DEFAULT_BACKGROUND_RADIUS_PX
 
 

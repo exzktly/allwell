@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from pipeline.background import LEGACY_BACKGROUND_METHOD
+from util.background_defaults import LEGACY_BACKGROUND_METHOD
 from pipeline.output_policy import (
     DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE, PHASE_OUTPUT_CHOICES, TOPHAT_DTYPE_CHOICES,
 )

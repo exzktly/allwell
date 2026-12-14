@@ -42,6 +42,20 @@ def frame(dialog: QWidget, title: str, *, detail: str = "", commands: tuple[QWid
     return column
 
 
+def size_within_screen(dialog: QWidget, width: int, height: int) -> None:
+    """Resize *dialog* to *width* x *height*, or to what the screen it is on has room for, whichever is smaller.
+
+    A fixed ``resize`` is taller than a laptop's or a small external display's available height, and the window then
+    opens with its foot (its Close and Run buttons) below the screen's edge.
+    """
+    screen = dialog.screen()
+    if screen is not None:
+        avail = screen.availableGeometry()
+        width = min(width, avail.width() - 2 * theme.Spacing.xl)
+        height = min(height, avail.height() - 2 * theme.Spacing.xl)
+    dialog.resize(width, height)
+
+
 def fit_to_content(dialog: QWidget, *, width: int | None = None, grow_only: bool = False) -> None:
     """Size *dialog* to the height its content needs at its width (or *width*), bounded by the screen.
 

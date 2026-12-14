@@ -148,6 +148,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a8196492836361c94` | Implement P3 (run Z record) |
 | `agent-a825faa3ac76dd510` | Review I10b (Z-plane stride and pick) |
 | `agent-a83956f6a0879316a` | Implement P21 seed spacing in µm (Sonnet) |
+| `agent-a84bd4e1932b53d3e` | Implement K3 (Sonnet) |
 | `agent-a86e02cd754437aef` | Implement R1 (Review decode door) |
 | `agent-a86e915b02cb8a942` | Implement I16 (OME companion reads) |
 | `agent-a87737f6181975022` | Implement E6 (tracking scored on CHO) |
@@ -231,6 +232,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-abfd34b05d1061477` | Review S1 (shared stack reader) |
 | `agent-ac025aea4fb8a25d4` | Review H9f round 2 |
 | `agent-ac0506c8c3a6c967d` | Implement H9h (converter copies) |
+| `agent-ac0b5633fc463fe4c` | Review inspector pending-landing fix (Opus) |
 | `agent-ac1723e72b38b141d` | Implement I10c (converter Z readouts) |
 | `agent-ac1bab3a7592a17a0` | Fix V8 round 3 |
 | `agent-ac208910be4af73e4` | Fix H9g round 2 |

@@ -9085,6 +9085,8 @@ files are unchanged.
 (the non-key note), new `tests/test_zstack_tracking_units.py`, `tests/test_track_tables.py`,
 `_Docs/Markdowns/ARCHITECTURE.md`, `_Docs/Markdowns/README_WellViewer.md`.
 
+
+**Hand-off from K11 (its review, 2026-12-14).** K11's volume fixture (`tests/fixtures/tracked_dataset.py`, `depth=`) does not yet write the links' `z_index` or the format-2 record keys (`um_per_px`, `um_per_plane_index`, `distances_3d_reason`, `shape_vox`), because `track_tables` checks its columns and keys exactly and they are K5's to add. K5 makes the fixture write them through `write_well_tracks` and asserts them against `expected[well]["volume"]`, including on an uneven cut.
 #### K6 — The GEFF and CTC exports carry Z
 
 Must land first: **K5**.

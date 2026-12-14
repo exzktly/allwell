@@ -68,6 +68,33 @@ def _st(ctx):
     return ctx.state.playground
 
 
+def _dataset_pixel_size_um(ctx) -> float | None:
+    """The open dataset's XY pixel size in micrometres: the acquisition record's, else the one a whole-volume run was given
+    (the sidecar's ``z`` block), else ``None``. The pixel size a run's default radius is scaled with
+    (``pipeline.zstack_volume.stated_scale``'s order, record first)."""
+    from review.domain.acquisition_time import read_acquisition_record
+    from util.acquisition_record import dataset_pixel_size_um
+
+    dataset = ctx.state.dataset
+    data_dir = getattr(dataset, "data_dir", None)
+    recorded = dataset_pixel_size_um(read_acquisition_record(data_dir)[0] if data_dir is not None else None)["x"]
+    if recorded is not None:
+        return recorded
+    stated = ((getattr(dataset, "pipeline_info", None) or {}).get("z") or {}).get("pixel_size_um")
+    return float(stated) if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0 else None
+
+
+def settle_default_radius(ctx) -> None:
+    """Give the Radius box the radius a run with a blank one would use, until the user types one: the same rule
+    (``pipeline.background.default_background_radius``), so the preview matches a default run. Called when the dock is built,
+    when a dataset is loaded and when the method changes."""
+    from pipeline.background import default_background_radius
+
+    st = _st(ctx)
+    if not st.radius_typed:
+        st.radius = default_background_radius(st.background_method, _dataset_pixel_size_um(ctx))[0]
+
+
 def _is_real_channel(label: str) -> bool:
     """Exclude the virtual NUC+SEG overlay and ratio channels — the Playground
     corrects real single-channel frames only."""

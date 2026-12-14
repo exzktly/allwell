@@ -145,6 +145,8 @@ class PlaygroundStore:
             if value is None:
                 return
             setattr(st, name, int(value) if name == "radius" else float(value))
+            if name == "radius":
+                st.radius_typed = True
         elif name == "background_well":
             st.background_well = str(value or "").strip() or None
         elif name in ("channel", "timepoint", "fov"):
@@ -161,6 +163,7 @@ class PlaygroundStore:
             st.threshold = float(value)
         elif name in ("flatfield_mode", "background_method"):
             setattr(st, name, str(value))
+            ctl.settle_default_radius(self.ctx)       # the default radius follows the method (60 µm is Robust local mesh's)
         elif name in ("seg_live", "binary_mask", "binary_label_colors", "show_overlay"):
             setattr(st, name, bool(value))
         else:

@@ -544,8 +544,10 @@ def settings_difference(recorded_opts, current_opts) -> list[str]:
     before, after = payload(recorded_opts), payload(current_opts)
     differs = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
     if "pixel_size_um" in differs:
-        # The flag itself differs (a volume run, whose plan fills it in): it is the whole story, the seeding follows it.
+        # The flag itself differs (a volume run, whose plan fills it in): it is the whole story, the seeding and a scaled
+        # background radius follow it.
         differs.discard(_SEEDING_KEY)
+        differs -= {k for k in _RADIUS_KEYS if _radius_was_scaled(recorded_opts, current_opts, k)}
     return sorted(differs)
 
 
@@ -554,10 +556,39 @@ def settings_difference(recorded_opts, current_opts) -> list[str]:
 SEEDING_DIFFERENCE_PHRASE = "the pixel size (the classical segmenter's seed spacing follows it)"
 
 
+#: What a background radius that nobody typed is called in a "What differs" list: the run settled it from the pixel size, so
+#: ``--tophat_radius_*`` is a flag the person never gave.
+BACKGROUND_RADIUS_DIFFERENCE_PHRASE = "the background radius (it follows the pixel size)"
+_RADIUS_KEYS = ("tophat_radius_nir", "tophat_radius_fluor")
+
+
+def _radius_was_scaled(recorded_opts, current_opts, key: str) -> bool:
+    """Whether *key*'s radius was settled from the pixel size on both runs (their ``background_radius`` block says
+    ``scaled``), so that neither was typed. A run whose options carry no block (an earlier build) answers no."""
+    def scaled(opts) -> bool:
+        block = (opts or {}).get("background_radius") if isinstance(opts, dict) else None
+        entry = block.get(key.rsplit("_", 1)[1]) if isinstance(block, dict) else None
+        return isinstance(entry, dict) and entry.get("source") == "scaled"
+
+    return scaled(recorded_opts) and scaled(current_opts)
+
+
 def difference_phrase(key: str) -> str:
     """How a key :func:`settings_difference` returned reads in a sentence: ``--key`` for an option, the pixel-size phrase
     (:data:`SEEDING_DIFFERENCE_PHRASE`) for the derived seeding, which has no flag."""
     return SEEDING_DIFFERENCE_PHRASE if key == _SEEDING_KEY else f"--{key}"
+
+
+def difference_phrases(keys: list[str], recorded_opts, current_opts) -> list[str]:
+    """The sentence's items for *keys* (from :func:`settings_difference`), in order and without repeats: a radius both
+    runs scaled from the pixel size is one :data:`BACKGROUND_RADIUS_DIFFERENCE_PHRASE`, not the flags nobody typed."""
+    phrases: list[str] = []
+    for key in keys:
+        phrase = (BACKGROUND_RADIUS_DIFFERENCE_PHRASE
+                  if key in _RADIUS_KEYS and _radius_was_scaled(recorded_opts, current_opts, key) else difference_phrase(key))
+        if phrase not in phrases:
+            phrases.append(phrase)
+    return phrases
 
 
 def settings_match(recorded: str, current: str) -> bool:

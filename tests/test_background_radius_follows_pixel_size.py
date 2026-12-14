@@ -88,14 +88,16 @@ def test_a_typed_radius_is_used_as_typed_whatever_the_pixel_size(tmp_path, monke
     assert block["fluor"]["radius_px"] == 100
 
 
-def test_an_incremental_run_whose_scaled_radius_differs_is_refused_naming_the_radius(tmp_path, monkeypatch, capsys):
+def test_an_incremental_run_whose_scaled_radius_differs_is_refused_naming_the_radius_not_a_flag(tmp_path, monkeypatch, capsys):
     plate = _plate(tmp_path, _record(step=1.0, pixel=0.202, planes=1))
     assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
     write_record(plate, _record(step=1.0, pixel=0.65, planes=1))
     capsys.readouterr()
     assert run_main(monkeypatch, plate, extra=(*_RUN, "--incremental"), stand_in_overlay=False) == 2
     err = " ".join(capsys.readouterr().err.split())
-    assert "--tophat_radius_fluor, --tophat_radius_nir" in err
+    differs = err[err.index("What differs:"):]            # the usage line above it lists every flag
+    assert differs.count("the background radius (it follows the pixel size)") == 1, "both radii are one item"
+    assert "--tophat_radius" not in differs, "a flag nobody typed is not named"
     assert _info(plate)["background_radius"]["nir"]["radius_px"] == 297, "the refused run wrote nothing"
 
 
@@ -153,3 +155,27 @@ def test_the_radius_hint_follows_the_handling_and_the_pixel_size_and_is_what_the
     assert shown() == ("60 µm (120 px)", 120) and _radius_a_run_resolves(tab, plate) == 120
     handling.setCurrentIndex(handling.findData("plane"))
     assert shown() == ("60 µm (297 px)", 297) and _radius_a_run_resolves(tab, plate) == 297
+
+
+def test_a_typed_radius_that_differs_is_still_named_by_its_flag_and_a_changed_pixel_size_flag_absorbs_a_scaled_one(tmp_path):
+    from util.settings_digest import difference_phrases, settings_difference
+
+    def opts(radius, source, pixel=None):
+        block = {n: {"radius_px": radius, "source": source, "radius_um": 60.0 if source == "scaled" else None}
+                 for n in ("nir", "fluor")}
+        return {"background": "robust_mesh", "tophat_radius_nir": radius, "tophat_radius_fluor": radius,
+                "pixel_size_um": pixel, "background_radius": block}
+
+    typed_a, typed_b = opts(100, "typed"), opts(120, "typed")
+    keys = settings_difference(typed_a, typed_b)
+    assert difference_phrases(keys, typed_a, typed_b) == ["--tophat_radius_fluor", "--tophat_radius_nir"]
+    scaled_a, scaled_b = opts(297, "scaled"), opts(92, "scaled")
+    keys = settings_difference(scaled_a, scaled_b)
+    assert difference_phrases(keys, scaled_a, scaled_b) == ["the background radius (it follows the pixel size)"]
+    # the pixel size is itself a flag that differs (a whole-volume run): it is the whole story
+    volume_a, volume_b = opts(297, "scaled", pixel=0.202), opts(92, "scaled", pixel=0.65)
+    keys = settings_difference(volume_a, volume_b)
+    assert difference_phrases(keys, volume_a, volume_b) == ["--pixel_size_um"]
+    # a radius typed on one side only is a flag somebody gave
+    mixed = settings_difference(typed_a, scaled_b)
+    assert difference_phrases(mixed, typed_a, scaled_b) == ["--tophat_radius_fluor", "--tophat_radius_nir"]

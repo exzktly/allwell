@@ -10,18 +10,15 @@ from __future__ import annotations
 NO_Z_STEP = "3-D distances need the Z step, which is not recorded."
 NO_PIXEL_SIZE = "3-D distances need the pixel size, which is not recorded."
 NO_SCALE = "3-D distances need the Z step and the pixel size, which are not recorded."
-UNEVEN_PLANES = "3-D distances need one Z step, and the planes kept are not evenly spaced."
 
 
-def reason_3d(*, no_step: bool, no_pixel: bool, uneven: bool = False) -> str | None:
+def reason_3d(*, no_step: bool, no_pixel: bool) -> str | None:
     """Why 3-D distances cannot be computed, or ``None`` when they can.
 
-    *no_step* and *no_pixel* say which scale is not stated. *uneven* says the planes kept have no one spacing, which is named
-    first (no Z step entered would help) with the pixel size's sentence after it when that is missing too. Both scales missing
-    is one sentence (:data:`NO_SCALE`), and one missing is that scale's own."""
-    if uneven:
-        reasons = [UNEVEN_PLANES] + ([NO_PIXEL_SIZE] if no_pixel else [])
-    elif no_step and no_pixel:
+    *no_step* and *no_pixel* say which scale is not stated. Both missing is one sentence (:data:`NO_SCALE`), and one
+    missing is that scale's own. A cut whose kept planes are not evenly spaced is not a reason: micrometres per original
+    plane index (:func:`util.acquisition_record.um_per_plane_index`) do not need the planes to be."""
+    if no_step and no_pixel:
         reasons = [NO_SCALE]
     else:
         reasons = ([NO_Z_STEP] if no_step else []) + ([NO_PIXEL_SIZE] if no_pixel else [])

@@ -9146,9 +9146,10 @@ columns, `tp_fallback=True`, and its first-timepoint rule) all go through
 A dataset whose `pipeline_info.json` `z` block says `handling == "volume"` is offered the
 `Distances` control (`spatial.distances`: `"3d"` default, `"2d"`; session-saved like `level`, an
 unknown saved value reads as 3-D). `distances_compute.dataset_distances(ctx)` is the one reader of whether
-it is offered and usable: 3-D needs the block's `z_step_um` and one Z step that describes the planes
-kept (`pipeline.zstack_volume.kept_spacing` of the record's kept planes: unevenly spaced planes disable it
-with `3-D distances need one Z step, and the planes kept are not evenly spaced.`) and the XY pixel size,
+it is offered and usable: 3-D needs micrometres per original plane index (`util.acquisition_record.um_per_plane_index` of the record,
+with the block's `z_step_um` as the typed step it falls back to when the record states none: the record's acquired step
+wins, so an unevenly cut dataset is placed in 3-D like the cell table's `centroid_z_um` and the tracking record say; the
+reason is `util.distances_3d_reason.reason_3d`, shared with the tracking record) and the XY pixel size,
 per axis, from the acquisition record (`util.acquisition_record.dataset_pixel_size_um`), else the one the run
 states in its `z` block; a block pixel size that contradicts the record's X
 (`util.acquisition_record.scales_differ`) was entered by the user and the run's volumes used it, so it

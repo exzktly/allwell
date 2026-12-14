@@ -151,8 +151,9 @@ def quantify_volume(labels: np.ndarray, fluor_stacks, fluor_tokens, *, meta: dic
     channel's intensity columns, the shape, volume, region, border and focus columns, each by the rule below.
 
     *nir_corr* is the corrected nuclear stack (``ZYX``); *scale* the run's ``VolumeScale`` (effective Z spacing, Y and X
-    pixel size, each ``None`` when not stated); *z_index_um* the physical spacing of one **acquisition** plane index (the record's
-    stored-plane step divided by the acquisition planes between adjacent stored pages: ``VolumePlan.z_index_um``); *indices* the
+    pixel size, each ``None`` when not stated); *z_index_um* the physical spacing of one **acquisition** plane index
+    (:func:`util.acquisition_record.um_per_plane_index`, the record's acquired step else a typed one divided by the kept planes'
+    gap: ``VolumePlan.z_index_um``); *indices* the
     acquisition index of each measured plane (default the planes' own positions).
 
     * intensity: every voxel of the cell, as in 2-D (:func:`cell_intensity_stats`).

@@ -7282,9 +7282,9 @@ Spatial, and use the controls row:
   correction is for an area), and the figure's title says so (*3-D distances, µm.
   Ripley, colony area and the radial profile are measured in X and Y.*). **2-D**
   analyses the cells in their field's pixels, as on any other dataset. 3-D needs
-  the Z step and the pixel size; where either is not recorded, or the planes kept
-  from the stack are not evenly spaced (so no one Z step describes them), the
-  choice is greyed and says which, and the page is analysed in 2-D — a Z in µm is
+  the Z step and the pixel size; where either is not recorded the choice is greyed
+  and says which (a stack cut to planes that are not evenly spaced is still placed in 3-D, since the record's step is per
+  original plane), and the page is analysed in 2-D — a Z in µm is
   never combined with X and Y in pixels. A pixel size you entered for the run that
   contradicts the acquisition record's is the one used for both axes (the run's
   volumes were built with it). A well an earlier version measured on plane 1 has no
@@ -8770,7 +8770,7 @@ are read, from the record's `um_per_px` (the pixel size the acquisition record g
 `um_per_plane_index` (the micrometres between two original planes, the spacing the source was acquired at whatever planes were
 kept, so a cut that keeps uneven planes still has micrometres; the same figure the cell table's Z position and the 3-D
 segmentation use): `step_um`, and per track `path_um`, `net_um` and `mean_step_um`, and the mean squared displacement in `msd_um2`, in
-three dimensions when both are known. When the record states no Z step the three-dimensional distances are not computed: the
+three dimensions when both are known. When neither the record nor a typed Z step gives one, the three-dimensional distances are not computed: the
 X and Y distances still are, and the record's `distances_3d_reason` says `3-D distances need the Z step, which is not
 recorded.` (`3-D distances need the pixel size, which is not recorded.` or `3-D distances need the Z step and the pixel size,
 which are not recorded.` when that is what is missing: the same words the Spatial page gives). When it states no pixel size

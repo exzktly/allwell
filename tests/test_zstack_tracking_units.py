@@ -546,14 +546,11 @@ def test_no_second_copy_of_the_z_step_or_distance_sentences_exists():
 
 
 @pytest.mark.parametrize(
-    ("no_step", "no_pixel", "uneven", "want"),
-    [(False, False, False, None), (True, False, False, NO_Z_STEP_SENTENCE), (False, True, False, NO_PIXEL_SIZE_SENTENCE),
-     (True, True, False, NO_SCALE_SENTENCE),
-     (False, False, True, "3-D distances need one Z step, and the planes kept are not evenly spaced."),
-     (True, True, True, "3-D distances need one Z step, and the planes kept are not evenly spaced. "
-                        "3-D distances need the pixel size, which is not recorded.")])
-def test_the_spatial_page_and_the_tracking_record_choose_their_sentence_with_one_rule(no_step, no_pixel, uneven, want):
-    assert reason_3d(no_step=no_step, no_pixel=no_pixel, uneven=uneven) == want
+    ("no_step", "no_pixel", "want"),
+    [(False, False, None), (True, False, NO_Z_STEP_SENTENCE), (False, True, NO_PIXEL_SIZE_SENTENCE),
+     (True, True, NO_SCALE_SENTENCE)])
+def test_the_spatial_page_and_the_tracking_record_choose_their_sentence_with_one_rule(no_step, no_pixel, want):
+    assert reason_3d(no_step=no_step, no_pixel=no_pixel) == want
 
 
 def test_the_tracking_record_and_the_spatial_page_say_the_same_thing_for_the_same_missing_scale(tmp_path):
@@ -716,3 +713,17 @@ def test_the_typed_z_step_survives_the_remote_command_to_the_hosts_tracking_opti
     argv = tl._step_argv(well="A01", in_zip=tmp_path / "i.zip", out_zip=tmp_path / "o.zip", tracks_dir=tmp_path / "t",
                          options=options)
     assert argv[argv.index("--z_step_um") + 1] == "3.0"
+
+
+def test_an_uneven_cut_with_a_typed_step_uses_the_acquired_step_in_both_tables(tmp_path):
+    """Planes 3, 5 and 8 kept (indices 2, 4, 7), 2.0 µm acquired, 3.0 typed: the record always wins, so the cell table's plan and
+    the track tables' scale both say 2.0 (a typed step winning on an uneven cut, the first branch of
+    ``um_per_plane_index``, would say 3.0 in both, or no number at all)."""
+    record = _record(kept=(2, 4, 7), acquired=2.0, planes=8)
+    plan = plan_volume(_volume_args(z_step_um=3.0, pixel_size_um=0.5), record, depth=3)
+    folder = tmp_path / "uneven"
+    folder.mkdir()
+    _write_record(folder, record)
+    tracked = trk.well_scales(folder / "A01.zip", list(wf.WELL_TIMEPOINTS), volume=True, entered_z_step_um=3.0)
+    assert plan.z_index_um == 2.0 and tracked["um_per_plane_index"] == 2.0
+    assert um_per_plane_index(record, 3.0) == 2.0

@@ -145,6 +145,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a796b6d0e47eee986` | Review V12b (remote volume runs) |
 | `agent-a7c5d3926ba79917d` | Implement V4 (volume outputs as stacks) |
 | `agent-a7d9808b4212ca041` | Review V1c (3-D classical watershed) |
+| `agent-a7ec63bca27628833` | Review P22 round 5 (Opus) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
 | `agent-a8196492836361c94` | Implement P3 (run Z record) |
 | `agent-a825faa3ac76dd510` | Review I10b (Z-plane stride and pick) |

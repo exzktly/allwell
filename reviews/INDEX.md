@@ -307,12 +307,14 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae6904b45247cfdf7` | Review R1 (Review decode door) |
 | `agent-ae7591be0e2c65a03` | Review P13+P17 (cut-dataset planes) |
 | `agent-ae764c9f1082710eb` | Review T1 (stack fixtures) |
+| `agent-aead829462dd9f41e` | Implement Z-stack row K5 |
 | `agent-aeaf83d27aeab0655` | Implement T5 (test placement) |
 | `agent-aec7ba14ce920dcfa` | Review Z-stack row K11 |
 | `agent-aed05849b2458c1f9` | Implement H9a (kept planes) |
 | `agent-aee32757d7dbb2841` | Fix V1d round 3 |
 | `agent-aee35aa3df49ddd83` | Review P22 round 2 Li (Opus) |
 | `agent-aeeb7bc4bc2398998` | Implement H14 (integration guard repairs) |
+| `agent-aef90307bed83aa31` | Review Z-stack row N7 |
 | `agent-aef986c8f80f6c714` | Fix R16 after review |
 | `agent-af013a7ba2a7f172f` | Implement I8 (Datasets tools and Z) |
 | `agent-af066c5c4ad36841e` | Implement P17 (Analyze original numbers) |
@@ -322,6 +324,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-af3a1c20a47a420d0` | Implement H11 (deepest probe) |
 | `agent-af3afe72aca9ac2b0` | Fix G3 round 3 |
 | `agent-af3b62163b870d655` | Review H9d (bar sync, page map) |
+| `agent-af4098496bef817db` | Review Z-stack row N6 stage 2 |
 | `agent-af4820f41ce7bf7e1` | Review H12 (has-stacks rule) |
 | `agent-af5bef78c955c8a42` | Review P22 round 4 registries (Opus) |
 | `agent-af5ea325540b9bfc2` | Fix P20 round 3 |

@@ -6898,12 +6898,12 @@ quick-edit), its key in `pipeline/zstack_record.has_user_gating` (named by hand 
 `review`), its two feature-service functions (`threshold_<kind>_on_changed`, `load_threshold_<kind>_on`) and their
 registrations, the `_cell_gating_thresh_<kind>_edits` runtime registration in `tab_view.py`, and the count metric having
 been made to exist (its `MetricDef`, `COLUMN_METRIC_CHANNELS`, the `ChannelState` field, the detection in `data_loading`, and
-`VOLUME_ONLY_METRICS` / `NO_COLUMN_TIPS` as it needs). The header, the box's grid column and whether a dataset carries the
+`VOLUME_ONLY_METRICS` / `NO_COLUMN_TIPS` as it needs). The header, the box's grid column (both walk `gating_compute.gate_table_banks`, the one list of the banks a table places, so a header cannot sit over another bank's box) and whether a dataset carries the
 column at all (`metric_registry.metric_column_exists_here`, also asked by the Property lists and the dead-edit sweep) are
 derived from the table. Whether a bank counts voxels is one rule too: `gating_state.bank_quantity` / `bank_counts_voxels`
 (a bank's `volume_quantity`) is what the Cell Gating header, the quick-edit's caption and tooltip, the Cell Gating box's tooltip
 and the scatter's cut-cells notice all ask. In a whole-volume dataset
-the voxel count's box carries the Plotting band quick-edit's voxel tooltip (`channel_state_controller.ON_VOXELS_TIP`); a
+the voxel count's box and its column header carry the Plotting band quick-edit's voxel tooltip (`channel_state_controller.count_cutoff_tip`, which reads the bank's own entry of `_QUICK_EDIT_COUNT_TIPS`; `ON_VOXELS_TIP` for ThreshCountOn); an edit of a box reaches its bank's `changed_service`, with no hand-written kind map; a
 plane dataset's keeps the spot-count words. `metric_registry.count_metric_of_column` names which count a column is and
 `channel_state_controller.count_cutoff_for_metric` picks the matching accessor; `on_cutoff_for_column` and the Plotting
 band's quick-edit (`quick_edit_cutoff`, `set_on_cutoff`, `quick_edit_cutoff_tip`) both go through it, and

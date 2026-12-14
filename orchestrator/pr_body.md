@@ -63,7 +63,7 @@ This round, locally through `scripts/test.sh`, at `417cd68b5` (the branch head):
 |---|---|
 | **Fast lane** | Settled across three runs from `15ff9ad63` to `417cd68b5`; the last, a resume of everything the earlier ones left unsettled plus every file the later commits reach, ran 6,175 tests with one failure. The earlier two stalled at 99% with one xdist worker grown past 7 GB (the few tests left unreported pass alone, 7 of 7), and the first was killed when the container's disk filled with old pytest temp directories. They found two real defects, both fixed here: the two new classical controls were hand-built, over the Analyze page's budget (`bd142bbed`), and the background radius hint opened the acquisition record on every keystroke in the input field (`417cd68b5`). The one failure left is `test_analyze_phone_view.py::test_progress_on_a_short_screen_fits_the_page_without_scrolling`, a UI-lane test CI does not run, which fails only inside the lane and passes alone, as a whole file and on `main`. |
 | **Remote lane** | 1,539 passed at `417cd68b5` (a resume after a whole run at `15ff9ad63` whose four failures, the stand-in cluster and failing-link tests, pass serially: 14 of 14; they are timing-sensitive and ran beside other test runs). |
-| **Public-data lane** | 46 passed, 3 skipped (no StarDist, no tracking interpreter) on P22's branch. |
+| **Public-data lane** | 51 passed, 4 skipped (no StarDist, no Cellpose, no tracking interpreter) at the branch head. |
 | **Guard family, as a set** | Green, with ruff. |
 
 Each row was implemented in its own branch and reviewed adversarially before merging: P22 took six review rounds and the background default four. Every new guard and behaviour has a mutation that was watched failing, recorded in its tracker row.
@@ -141,6 +141,7 @@ Four fix commits followed the merges (`123b9d92c`, `a96d5d2f8`, `ca43f18f8`, `80
 - **The classical form controls are built from their specs** (`bd142bbed`), which brings the Analyze segmentation page back within its budget of hand-built inputs; their desk-width ceiling is the form column's (430 px) rather than 330 px.
 - **The restore guard sees the radius keys** (`7affc1b64`): they were built with an f-string, so `test_every_form_setting_is_restored_or_excused` reported both as never restored.
 - **The radius hint reads the input's pixel size when the field settles** (`417cd68b5`), not on each keystroke.
+- **E7: the public whole-volume test pins the linked path** (`37c7253a4`, three review rounds): the linked and fallback classical runs on CHO are given the published pixel size and now find 9 and 4 nuclei at t000; their matches are pinned per run and per plane, and the fallback's labels must equal the linked run's, so a broken linker, a dropped plane or a swapped plane fails.
 - From the previous round, also in this branch: P21 (seeds follow the pixel size), the 3-D edge-column fix, P23 (a forced well replaces its rows in an incremental run), P24 (lane selection follows test-to-test imports), the measurements fixture and the granted-node test.
 
 ## GPU measurements

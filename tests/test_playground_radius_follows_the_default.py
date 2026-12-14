@@ -85,3 +85,33 @@ def test_the_default_radius_follows_the_method_and_the_dataset_loaded(qtbot, min
     _loaded_playground(ctx)
     assert st.radius == 92 == _radius_a_default_run_uses(ctx)
     assert ctx.widgets.get("_playground_radius_edit").text() == "92"
+
+
+def test_a_run_of_this_method_is_previewed_at_the_radius_it_used_and_a_stated_pixel_size_comes_before_the_record(
+        qtbot, mini_dataset, monkeypatch):
+    ctx, ctl = _dock(qtbot, mini_dataset, monkeypatch, pixel=0.202)
+    st, ds = ctx.state.playground, ctx.state.dataset
+    ds.pipeline_info = {**(ds.pipeline_info or {}), "z": {"handling": "volume", "pixel_size_um": 0.325}}
+    ctl.settle_default_radius(ctx)
+    assert st.radius == 185, "the pixel size the run was given (0.325) comes before the record's (0.202, which scales to 297)"
+    block = {c: {"radius_px": 120, "source": "scaled", "radius_um": 60.0} for c in ("nir", "fluor")}
+    ds.pipeline_info["background_radius"] = {"method": "robust_mesh", "pixel_size_um": 0.5, **block}
+    ctl.settle_default_radius(ctx)
+    assert st.radius == 120, "the dataset was run with this method: the radius that run used"
+    bg = ctx.widgets.get("_playground_bg_cb")
+    bg.setCurrentIndex(bg.findText("sliding_disk"))
+    assert st.radius == 100, "a run of another method says nothing about this one's radius"
+
+
+def test_an_unchanged_radius_box_is_not_a_typed_radius(qtbot, mini_dataset, monkeypatch):
+    ctx, ctl = _dock(qtbot, mini_dataset, monkeypatch, pixel=0.202)
+    st = ctx.state.playground
+    edit = ctx.widgets.get("_playground_radius_edit")
+    assert edit.text() == "297"
+    edit.editingFinished.emit()                              # focus left the box without a change
+    assert not st.radius_typed
+    _record_beside(mini_dataset, 0.65)
+    from review.features.registry import _loaded_playground
+
+    _loaded_playground(ctx)
+    assert st.radius == 92, "the next dataset's default still applies"

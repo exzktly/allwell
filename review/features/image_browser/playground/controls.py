@@ -144,9 +144,9 @@ class PlaygroundStore:
         elif name in _NUMBER_FIELDS:
             if value is None:
                 return
-            setattr(st, name, int(value) if name == "radius" else float(value))
             if name == "radius":
-                st.radius_typed = True
+                st.radius_typed = st.radius_typed or int(value) != st.radius     # an unchanged box is not a typed radius
+            setattr(st, name, int(value) if name == "radius" else float(value))
         elif name == "background_well":
             st.background_well = str(value or "").strip() or None
         elif name in ("channel", "timepoint", "fov"):

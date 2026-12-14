@@ -1715,7 +1715,7 @@ every row measured. 60 µm is the default chosen, and a radius you type, or a sa
 stored, is used as typed. A command-line run with `--background robust_mesh` and no
 radius now takes the same scaled radius when a pixel size is recorded (it used 100 px
 before), so such a run's settings key changes from what an earlier build recorded. In the
-Image Browser's Playground the Radius box opens on the same default and follows the
+Image Browser's Playground the Radius box opens on the radius the dataset's run used when it was run with the chosen method, else on the same default, and follows the
 method and the dataset until you type one. The radius a run used, and whether it was scaled, is recorded in
 `pipeline_info.json` (`background_radius`), and an incremental run over wells
 measured with another scaled radius is refused naming "the background radius (it
@@ -1723,7 +1723,7 @@ follows the pixel size)"; a radius you typed is named by its flag,
 `--tophat_radius_nir` / `--tophat_radius_fluor`. Loading a run's settings leaves a
 radius it scaled blank (so it scales again) and fills one it was given, and Home's
 Run parameters card shows a scaled radius as `297 px (60 µm, from the pixel size)`. The mesh tile is the radius divided by **Mesh tile ratio**
-(3): 100 px gives about 33 px.
+(3): at 0.202 µm per pixel the 60 µm default is 297 px, a tile of about 99 px; with no pixel size recorded, 100 px gives about 33 px.
 Each channel has a **Disable** checkbox to skip background subtraction for that
 channel.
 

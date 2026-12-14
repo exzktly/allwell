@@ -163,7 +163,8 @@ def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
     The 2-D recipe, run on the volume with no plane linking: Otsu over the whole volume; the Euclidean distance transform of
     the foreground **in micrometres** (``sampling`` is the scale's ``z_um, y_um, x_um``, so a distance in Z is not read as the
     same number of pixels in XY); one marker for each flat-topped maximum of that distance within :func:`peak_footprint`
-    (:func:`_seeds`: a plateau is one seed, so a nucleus taller than the stack is one cell and not one per plane); a watershed
+    that is also a regional maximum (:func:`_seeds`: a plateau is one seed, so a nucleus taller than the stack is one cell
+    and not one per plane, and a level plateau that runs into a higher voxel belongs to that voxel's seed); a watershed
     of the negated distance from those markers inside the foreground. There is always a seed when there is foreground (the
     global distance maximum equals its own window's), so the no-seed fallback of :func:`_watershed_from_seeds` is reached from
     the 2-D segmenter only. The border is not excluded when seeds are taken, as the 2-D path excludes five pixels: a nucleus cut by the

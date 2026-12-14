@@ -356,3 +356,7 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [16:20] USER: GPU results window doesn't scroll/fit -> aec410c7e on zstack/pr-next (ResultText + size_within_screen; scheduler test dialog too). Told user to pull zstack/pr-next.
 [16:24] GPU results from user (screenshot): M2/M6/M8 recorded e3d19be7e. Q134 native 3-D default for Cellpose. Q135 general_2d is 2-D only, K4 uses ctc. K11 done 50ca9d9ca -> Opus review aec7ba14ce920dcfa. Started Sonnet K4 a72c67d300ce25cf4 (zstack/k4), V1 aaacd5238728ffdc7 (zstack/v1). N5 aa6d4093bb671b0eb still running. Sonnet 3/3, Opus 1/3.
 [16:29] K11 review REJECT (8 findings) -> k11_fix.md queued for next Sonnet slot (cap full: N5,K4,V1). Finding 8 done in tracker (K5 hand-off).
+[16:45] N5 done 452e7b598 -> Opus review a5a4e69c66587306f. K11 r2 Sonnet acf64886feb6f39a0 (k11_fix.md). Sonnet: K4, V1, K11r2. Opus: N5 review. N5 words in n5_words.md.
+[16:47] V1 done d078db78b -> Opus review a150d2eea7cbad813. Words in v1_words.md. Sonnet: K4, K11r2 (1 free). Opus: N5 review, V1 review.
+[16:51] K11 r2 done db5cc9023 -> re-review by aec7ba14ce920dcfa. Sonnet: K4 (2 free). Opus: N5, V1, K11 re-review (3/3).
+[16:53] K4 done ccfffcd33 (ctc for volumes; refusal removed). Opus full -> K4 review queued for next Opus slot. Idea: add Z-separation case to M6 in pipeline/zstack_measure.py for user to run. Sonnet: none running (3 free).

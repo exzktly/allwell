@@ -23,6 +23,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a1316a6bb0b85dd9d` | Review N9 (Nanowells Z bar) |
 | `agent-a1444193ec6aeab74` | Implement I11b (Subset refuses Z cut) |
 | `agent-a14b70517102465d8` | Implement P12 (refuse mixed reruns) |
+| `agent-a150d2eea7cbad813` | Review Z-stack row V1 |
 | `agent-a16452bbac6628483` | Implement I10d (recipes drop plane pick) |
 | `agent-a1872eec4b40c3278` | Review Z-stack row V11 |
 | `agent-a188fd2f43dffbd5c` | Implement E3 (tubhiswt e2e) |
@@ -114,6 +115,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a5822953bb9a5a6b5` | Review N2 (tile cache on stacks) |
 | `agent-a593c11a44b75ca44` | Implement R14 |
 | `agent-a59e85503d4b43fc7` | Fix V4 round 2 |
+| `agent-a5a4e69c66587306f` | Review Z-stack row N5 |
 | `agent-a5a5b84e6e35081b3` | Review bgmesh round 2 (Opus) |
 | `agent-a5a5cd8fa03dfef44` | Fix V7 round 2 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
@@ -268,6 +270,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-acee5426f484d6de1` | Implement G3 (registered views per plane) |
 | `agent-acf1b1db864f0abd8` | Implement Z-stack row K1 |
 | `agent-acf4c623d1769a375` | Implement D1 stage-1 (ARCHITECTURE) |
+| `agent-acf64886feb6f39a0` | Fix K11 review findings |
 | `agent-ad1cdff0cb97948ef` | Review E5 (every-page tour on CHO) |
 | `agent-ad33ff490b5f1fb20` | Implement H3 (schema guesser) |
 | `agent-ad3c472d5a3df1564` | Review H11 (deepest probe) |

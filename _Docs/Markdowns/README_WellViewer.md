@@ -7541,12 +7541,13 @@ use them.
   empty*.
 
 **On a Whole volume run** the Metric menu gains **Cell volume**, the mean volume of the cells counted in each nanowell
-(in µm³ when the voxel's size is known; a run without it has no volume, and the footer says *no volume*), and three
+(in µm³ when the voxel's size is known, in voxels when it is not, and the label says which; a nanowell whose cells have no volume at all
+is marked *no volume* in the footer), **Cell volume fold change**, that volume over its value at the Baseline, and three
 labels say where each measure comes from: *Cell fluorescence (mean per cell, over its volume)* is the mean over
 each cell's voxels, *Nanowell fluorescence (total over the volume)* is summed over every plane, and *Confluence (on
-the locating plane)* is read on the plane the wells were located on. Cell volume follows the Moving average, the Baseline,
-the Fixed cohort, Cell Gating and the statistics tests as the other metrics do, and each well's value of it is the
-mean over its nanowells. A dataset that is not a Whole volume run has none of this and its labels are unchanged. A
+the locating plane)* is read on the plane the wells were located on. Cell volume and its fold change follow the Moving average, the Baseline,
+the Fixed cohort, the Subset, Cell Gating and the statistics tests as the other metrics do, and each well's value of Cell volume
+is the mean over its nanowells. Batch Export's Nanowells mode lists the same metrics, in the same words. A dataset that is not a Whole volume run has none of this and its labels are unchanged. A
 size class's bounds on a Whole volume run are volumes (the Cell Gating panel names the unit), so the crops colour each
 cell by its volume.
 

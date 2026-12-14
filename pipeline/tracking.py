@@ -101,8 +101,9 @@ class FieldStacks:
 
     The reading half, the drift half (:func:`correct_stacks`, and :func:`track_field` up to the linking) and the
     centroids know the volume shape (a volume's ``plane_indices`` are all ``None``, so
-    :func:`_plane_index_by_timepoint` reads ``None`` from it); :func:`_link_runs`, whose crops are already volume-shaped but whose linker call is not (row K4),
-    refuses one through :func:`_require_2d`.
+    :func:`_plane_index_by_timepoint` reads ``None`` from it); :func:`_link_runs` cuts volume-shaped crops (every
+    plane of the tile's window) but hands them to a linker that takes 2-D frames only, so it refuses a volume through
+    :func:`_require_2d`.
 
     ``plane_indices`` has one entry per frame: the 0-based plane of the raw member the frame *is* (page 0 of a stack
     read with no Z handling, or the plane ``plane``, ``best_focus`` or a phase channel's own best plane took), and

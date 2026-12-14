@@ -579,6 +579,11 @@ class Metrics:
     shared default for both bundled themes (``blue`` and ``grey``).
     """
 
+    #: How far in from the rail's edge every full-width row on it starts and stops: the rail head
+    #: (``QToolButton#DatasetButton``'s side margins) and each page row (``RailNavRowBody``'s), so the grey head and
+    #: the blue selected row are one width. Both rules read this; a rule that writes its own number lets them drift.
+    rail_inset   = Spacing.sm
+
     btn_pad_v    = 4   # QPushButton / QToolButton vertical padding
     btn_pad_h    = 9   # QPushButton horizontal padding
     toolbtn_pad_h = 4  # QToolButton horizontal padding (kept compact)
@@ -1095,7 +1100,7 @@ QToolButton#DatasetButton {{
     color: {c.text_primary};
     border: 1px solid transparent;
     border-radius: {r.md}px;
-    margin: {s.xs}px {s.sm}px {s.sm}px {s.sm}px;
+    margin: {s.xs}px {m.rail_inset}px {s.sm}px {m.rail_inset}px;
     /* Extra room on the right: the rail's collapse toggle floats over this
        row's outer corner, and without the inset it sat on top of the caret. */
     padding: {s.sm}px {s.xl}px {s.sm}px {s.md}px;

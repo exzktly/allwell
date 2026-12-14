@@ -138,11 +138,14 @@ def measured_chips(ctx, address, channels: list[str], cache: dict | None = None)
         return {}
     chips: dict[str, str] = {}
     from review.data.cell_crop import volume_plane_for, volume_tile_view
+    from review.data.volume_mask import is_volume
 
     cache = {} if cache is None else cache
     # A whole-volume dataset has no single measured image: the tile is the cell's centre plane (``volume_plane_for``), and the
     # chip is the shared chip of that plane of the member.
-    plane = volume_plane_for(ctx, address.well, address.fov, address.tp, int(address.nucleus_id), cache=cache)
+    plane = None
+    if is_volume(ctx):
+        plane = volume_plane_for(ctx, address.well, address.fov, address.tp, int(address.nucleus_id), cache=cache)
     for channel in channels:
         lower = str(channel).strip().lower()
         if plane is not None:

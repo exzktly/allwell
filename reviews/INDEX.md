@@ -32,6 +32,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a1a2451d944e61937` | Review P7 (Playground Z) |
 | `agent-a1a711b76a8545870` | Review I1 (shared explode code) |
 | `agent-a1a811455e593d125` | Review E7 public volume test (Opus) |
+| `agent-a1ab67466b42696e3` | Review P21 round 3 (Opus) |
 | `agent-a1b2cbc6bf01b4ae5` | Review R10 (Tracking and Z) |
 | `agent-a1b71cfac889d89c8` | Implement R6 (Image Table Z) |
 | `agent-a1c5f8fa15bd1eb8b` | Implement P9 (rescale warning) |

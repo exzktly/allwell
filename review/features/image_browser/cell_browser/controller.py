@@ -12,6 +12,7 @@ import logging
 
 from ui import theme
 
+import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
@@ -235,7 +236,10 @@ def on_cell_ready(ctx, payload: dict) -> None:
     desc = payload["desc"]
     tile = make_cell_thumb(ctx, rgb, desc, payload.get("z_token", ""), payload.get("z_note", ""))
     grid = getattr(ctx.runtime.cell_browser, "grid", None)
-    if grid is None:
+    if grid is None or not shiboken6.isValid(grid):
+        # The page that asked for this tile was torn down while the worker composed it (a rebuild, or the window
+        # closing): there is no grid to show it in, and the next page asks again.
+        tile.deleteLater()
         return
     grid.addWidget(tile, idx // GRID_COLS, idx % GRID_COLS)
 
@@ -386,7 +390,7 @@ def _clear_grid(ctx) -> None:
 def _update_count(ctx) -> None:
     refresh_controls(ctx)       # what is left to load is what "Load next" offers
     lbl = getattr(ctx.runtime.cell_browser, "count_label", None)
-    if lbl is None:
+    if lbl is None or not shiboken6.isValid(lbl):      # the page was torn down while its last tiles were composed
         return
     st = ctx.runtime.cell_browser.state
     lbl.setText(count_text(st) + _edit_notice_suffix(ctx, st) + _tiles_note_line(ctx)

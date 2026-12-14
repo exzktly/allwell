@@ -185,6 +185,13 @@ def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
     On a volume of uniform noise, which Otsu makes half foreground and so a few thousand tiny cells per 256 x 256: 0.3 s at
     ``(11, 128, 128)`` (1,525 cells), 1.3 s at 256 (6,048) and 34 s at 1024 (94,512), the same 50.0 bytes a voxel.
     ``pipeline.zstack_volume.VOLUME_PEAK_FACTOR`` holds what a run is sized on.
+
+    Known limit, measured on the public CHO stacks (tracker row P22, ``tests/test_zstack_public_classical_seeding.py``): the one
+    Otsu threshold over the whole volume loses a nucleus that fades with depth. Sequence 01's nuclei average 73 on plane 0 and 24
+    on plane 4 against a background of about 7, and the foreground's intersection over union with the truth falls from 0.85 to 0.06;
+    only 86,039 of the truth's 144,026 voxels are foreground, so 6 of 10 nuclei match. Seeding and watershed are not the cause: grown
+    on the truth's own foreground they match 10 of 10 (and 4 of 4 on sequence 02). A per-plane Otsu gives 7 of 10 and judges an empty
+    plane against itself; a log-intensity threshold gives 8 to 10 of 10 but depends on an arbitrary offset, so none is adopted.
     """
     if None in (scale.z_um, scale.y_um, scale.x_um):
         raise ValueError("segment_classical_3d needs the Z step and the pixel size; plan_volume falls back to linking without.")

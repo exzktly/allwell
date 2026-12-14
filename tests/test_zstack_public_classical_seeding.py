@@ -61,8 +61,11 @@ def test_the_max_projection_gives_the_truths_nuclei_within_one(stacks, seq):
 
 #: Nuclei matched at IoU > 0.5 against the truth labels, measured: the maximum projection finds 9 of sequence 01's 10 and all 4 of 02's.
 MATCHED_2D = {"01": 9, "02": 4}
-#: The whole volume, measured: 6 of 10 and 4 of 4. 3-D quality on CHO is under investigation (tracker row P22): these are pinned as
-#: they are now so that a change in what the 3-D watershed does is noticed, not because 6 of 10 is the quality aimed at.
+#: The whole volume, measured: 6 of 10 and 4 of 4. The cause is measured (tracker row P22, the tests below): the seeding and the
+#: watershed are right (on the truth's own foreground they match 10 of 10 and 4 of 4), and the foreground is not. The nuclei fade with
+#: depth (mean 73 on plane 0 to 24 on plane 4 of sequence 01, the background staying at about 7) and one Otsu threshold over the whole
+#: volume gives an intersection over union with the truth of 0.06 on plane 4 (0.85 on plane 0). No threshold rule measured fixes it without an
+#: arbitrary constant, so these are pinned as they are, not because 6 of 10 is the quality aimed at.
 MATCHED_3D = {"01": 6, "02": 4}
 
 
@@ -77,6 +80,45 @@ def test_the_volume_matches_the_truth_as_measured_today(stacks, seq):
     raw, truth = stacks[seq]
     labels = segment_classical_3d(raw, VolumeScale(Z_UM, PIXEL_UM, PIXEL_UM))
     assert _matched(labels, truth) == MATCHED_3D[seq]
+
+
+#: The same volumes seeded and grown on the truth's own foreground instead of Otsu's: every nucleus is found (the seeding and
+#: the watershed are not what loses nuclei), sequence 01's two touching nuclei and sequence 02's tall one being the only splits.
+MATCHED_3D_ON_THE_TRUTH_MASK = {"01": 10, "02": 4}
+#: The intersection over union, on plane 0 and on the deepest plane (4), of the volume-wide Otsu foreground (smoothed as the
+#: segmenter smooths) with the truth's foreground on that plane, measured: the deep planes are lost to one global threshold.
+VOLUME_OTSU_PLANE_IOU = {"01": (0.85, 0.06), "02": (0.71, 0.24)}
+
+
+@pytest.mark.parametrize("seq", sorted(TRUTH))
+def test_the_watershed_finds_every_nucleus_on_the_truths_own_foreground(stacks, seq):
+    from scipy import ndimage as ndi
+
+    from pipeline.classical_segment import _seeds, _watershed_from_seeds
+
+    raw, truth = stacks[seq]
+    scale = VolumeScale(Z_UM, PIXEL_UM, PIXEL_UM)
+    mask = truth > 0
+    distance = ndi.distance_transform_edt(mask, sampling=(Z_UM, PIXEL_UM, PIXEL_UM))
+    labels = _watershed_from_seeds(distance, _seeds(distance, mask, scale), mask)
+    assert _matched(labels, truth) == MATCHED_3D_ON_THE_TRUTH_MASK[seq]
+
+
+@pytest.mark.parametrize("seq", sorted(TRUTH))
+def test_the_volume_wide_threshold_loses_the_deep_planes(stacks, seq):
+    from scipy import ndimage as ndi
+
+    from pipeline.classical_segment import _foreground, _px
+
+    raw, truth = stacks[seq]
+    smoothed = ndi.gaussian_filter(raw.astype(np.float32), tuple(_px(um).sigma for um in (Z_UM, PIXEL_UM, PIXEL_UM)), mode="nearest")
+    found = _foreground(smoothed)
+    want = (truth > 0)
+
+    def iou(z):
+        return float((found[z] & want[z]).sum() / (found[z] | want[z]).sum())
+
+    assert (round(iou(0), 2), round(iou(raw.shape[0] - 1), 2)) == VOLUME_OTSU_PLANE_IOU[seq]
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))

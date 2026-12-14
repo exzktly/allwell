@@ -101,8 +101,8 @@ class FieldStacks:
 
     The reading half, the drift half (:func:`correct_stacks`, and :func:`track_field` up to the linking) and the
     centroids know the volume shape (a volume's ``plane_indices`` are all ``None``, so
-    :func:`_plane_index_by_timepoint` reads ``None`` from it); :func:`_link_runs`, not yet volume-aware, refuses one
-    through :func:`_require_2d`.
+    :func:`_plane_index_by_timepoint` reads ``None`` from it); :func:`_link_runs`, whose crops are already volume-shaped but whose linker call is not (row K4),
+    refuses one through :func:`_require_2d`.
 
     ``plane_indices`` has one entry per frame: the 0-based plane of the raw member the frame *is* (page 0 of a stack
     read with no Z handling, or the plane ``plane``, ``best_focus`` or a phase channel's own best plane took), and
@@ -997,6 +997,12 @@ def overlap_px(centroids: pd.DataFrame) -> int:
     """``max(64, ceil(3 * median diameter))``, a cell's diameter being ``2 * sqrt(area / pi)``.
 
     The median is over every cell of every frame; a field with no cell gets the 64 px floor.
+
+    ``area`` is the cell's **XY footprint** in pixels in a 2-D run and in a volume run alike
+    (:func:`cell_centroids`), so this equivalent diameter is in the unit the tiling is in. A sphere-equivalent
+    diameter from a volume's ``volume_vox`` would be wrong twice over: the voxels are not cubes (the Z step is not
+    the pixel size, so a voxel count is not a volume in pixel units), and the margin has to cover a cell's motion in
+    XY, the only axes the tiles are cut along.
     """
     if len(centroids) == 0:
         return TILE_MIN_OVERLAP_PX
@@ -1064,18 +1070,22 @@ def plan_tiles(
 
 
 def tile_labels(labels: np.ndarray, centroids: pd.DataFrame, plan: TilePlan, index: int) -> np.ndarray:
-    """The window's crop of the ``(T, Y, X)`` label stack, with every cell centred outside the window set to 0.
+    """The window's crop of the ``(T, Y, X)`` or ``(T, Z, Y, X)`` label stack, with every cell centred outside the
+    window set to 0.
+
+    Tiles are cut in XY only: ``[..., row0:row1, col0:col1]`` keeps every plane of a volume, so a tile has its full
+    depth (a slice of the form ``[:, row0:row1, ...]`` would cut Z on a 4-D stack and say nothing).
 
     A cell whose centroid is inside keeps the pixels that fall inside the window, cut at its edge; a sliver of
     a cell that belongs to a neighbouring window is not offered to the linker. *centroids* is
     :func:`cell_centroids` of the same stack.
     """
     row0, row1, col0, col1 = plan.window(index)
-    crop = np.array(labels[:, row0:row1, col0:col1], copy=True)
+    crop = np.array(labels[..., row0:row1, col0:col1], copy=True)
     inside = centroids[_in_window(centroids, plan, index)]
     kept = inside.groupby("t")["nucleus_id"]
     for t in range(crop.shape[0]):
-        frame = crop[t]
+        frame = crop[t]  # (Y, X), or (Z, Y, X): the mask below clears a cell on every plane
         keep = kept.get_group(t).to_numpy() if t in kept.groups else np.empty(0, dtype=np.int64)
         frame[~np.isin(frame, keep)] = 0
     return crop
@@ -1608,7 +1618,7 @@ def _link_runs(
                     continue
                 row0, row1, col0, col1 = plan.window(index)
                 tile = linked(
-                    corrected_images[first:last, row0:row1, col0:col1], crop, mode=mode, model=model, device=device
+                    corrected_images[first:last, ..., row0:row1, col0:col1], crop, mode=mode, model=model, device=device
                 )
                 tiles.append(tile.assign(t_prev=tile["t_prev"] + first, t_next=tile["t_next"] + first))
             found, extra = stitch(tiles, corrected_centroids, plan)

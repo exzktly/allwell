@@ -374,3 +374,80 @@ def test_the_record_says_drift_is_xy_only(tmp_path, monkeypatch):
     volume, fields = parameters(tmp_path / "volume", "--z_handling", "volume", stack_planes=5, label_planes=5)
     assert flat == ["y", "x"] and volume == ["y", "x"]
     assert {e["status"] for e in fields.values()} == {"failed"}       # the volume run is recorded (linking is a later row)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# K3: tiles are cut in XY and keep their depth; the overlap is read from the XY footprint
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def _two_tile_volume() -> tuple[np.ndarray, "trk.TilePlan"]:
+    """``(2, 5, 64, 64)`` labels and a 1 x 2 plan with an 8 px overlap, whose windows are cols 0-40 and 24-64.
+
+    Object 1 is a 2 x 2 column on planes 1-3 in tile 0's core (cols 4-5); object 2 the same in tile 1's core (cols
+    58-59). Object 3, in frame 1 only, spans planes 0-4 at cols 36-43: its centroid, col 39.5, is inside tile 0's
+    window, though cols 40-43 are cut off by its edge."""
+    labels = np.zeros((2, 5, 64, 64), dtype=np.int32)
+    labels[:, 1:4, 10:12, 4:6] = 1
+    labels[:, 1:4, 30:32, 58:60] = 2
+    labels[1, 0:5, 20:22, 36:44] = 3
+    return labels, trk._make_plan(1, 2, 8, (64, 64))
+
+
+def test_a_volume_tile_keeps_every_plane():
+    labels, plan = _two_tile_volume()
+    assert plan.window(0) == (0, 64, 0, 40) and plan.window(1) == (0, 64, 24, 64)
+    cells = trk.cell_centroids(labels)
+    left, right = trk.tile_labels(labels, cells, plan, 0), trk.tile_labels(labels, cells, plan, 1)
+    assert left.shape == (2, 5, 64, 40) and right.shape == (2, 5, 64, 40)
+    # a tile holds its own core's object on every plane it has, and none of the other tile's
+    assert np.array_equal(left[:, 1:4, 10:12, 4:6], np.full((2, 3, 2, 2), 1))
+    assert not (left == 2).any()
+    assert np.array_equal(right[:, 1:4, 30:32, 34:36], np.full((2, 3, 2, 2), 2))
+    assert not (right == 1).any()
+
+
+def test_an_object_whose_centroid_is_outside_is_cleared_on_every_plane():
+    labels, plan = _two_tile_volume()
+    # move object 3 right so that its centroid leaves tile 0's window while part of it stays inside
+    labels[1][labels[1] == 3] = 0
+    labels[1, 0:5, 20:22, 38:46] = 3  # centroid col 41.5: outside tile 0's window [0, 40), though cols 38, 39 are inside
+    cells = trk.cell_centroids(labels)
+    left = trk.tile_labels(labels, cells, plan, 0)
+    assert not (left == 3).any()                       # none of its pixels, on any of the five planes
+    assert (labels[1, :, :, 38:40] == 3).sum() == 5 * 2 * 2   # the sliver the old crop would have offered
+    right = trk.tile_labels(labels, cells, plan, 1)
+    assert (right == 3).sum() == 5 * 2 * 8             # all of it, every plane, in the window that owns it
+
+
+def test_the_overlap_uses_the_footprint():
+    # 3 x 3 in XY and 200 planes deep: 1800 voxels, a sphere-equivalent diameter of ~47.9 px, so 3 x that is 144
+    labels = np.zeros((1, 200, 10, 10), dtype=np.int32)
+    labels[0, :, 2:5, 2:5] = 1
+    cells = trk.cell_centroids(labels)
+    assert int(cells["volume_vox"].iloc[0]) == 1800 and int(cells["area"].iloc[0]) == 9
+    assert int(np.ceil(3 * 2 * np.sqrt(1800 / np.pi))) == 144        # what the voxel count would give
+    assert trk.overlap_px(cells) == 64                               # the floor: the footprint is 3 px across
+    # the same cell in a 2-D run is the same number
+    assert trk.overlap_px(trk.cell_centroids(labels[:, 0])) == 64
+
+
+def test_link_runs_crops_images_and_labels_to_the_same_window(monkeypatch):
+    labels, plan = _two_tile_volume()
+    images = np.arange(labels.size, dtype=np.float32).reshape(labels.shape)
+    stacks = trk.FieldStacks(
+        fov="1", timepoints=("T1", "T2"), labels=labels, images=images, shape_px=(64, 64), z_plane_indices=(0, 1, 2, 3, 4)
+    )
+    seen = []
+
+    def stub(img, lab, **kwargs):
+        assert img.shape == lab.shape, (img.shape, lab.shape)    # a crop of one and not the other
+        seen.append((img.copy(), lab.copy()))
+        return trk._empty_edges()
+
+    monkeypatch.setattr(trk, "linked", stub)
+    monkeypatch.setattr(trk, "_require_2d", lambda *a, **k: None)   # the refusal stays until the linker takes 4-D (K4)
+    trk._link_runs(stacks, labels, images, [["T1", "T2"]], plan, trk.cell_centroids(labels), mode="greedy", model="m", device="cpu")
+    assert len(seen) == 2
+    assert np.array_equal(seen[0][0], images[..., 0:40]) and np.array_equal(seen[1][0], images[..., 24:64])
+    assert seen[0][1].shape == (2, 5, 64, 40)

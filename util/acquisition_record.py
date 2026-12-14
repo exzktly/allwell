@@ -331,18 +331,88 @@ def scales_differ(a, b) -> bool:
     return a is not None and b is not None and abs(a - b) > SCALE_TOLERANCE * max(a, b)
 
 
-def dataset_pixel_size_um(record) -> dict:
+#: How closely the timepoints' pixel sizes, and a pixel's two sides, must agree for a reader that judges them for one
+#: movie (relative to the larger): the Tracking page's units and the tracking step's record read the size with it.
+PIXEL_SIZE_TOLERANCE = 0.001
+
+
+def _stated_pixel_sizes(record, axis: str, timepoints) -> list:
+    """The pixel size on *axis* that each timepoint states, ``None`` for one that states no usable size.
+
+    *timepoints* ``None`` reads every timepoint the record holds; a list reads those tokens, in that order, and a token the
+    record does not hold states nothing."""
+    entries = (record or {}).get("timepoints") or {}
+    chosen = (
+        [m for m in entries.values() if isinstance(m, dict)]
+        if timepoints is None
+        else [entries.get(str(t)) if isinstance(entries.get(str(t)), dict) else None for t in timepoints]
+    )
+    sizes: list = []
+    for metadata in chosen:
+        pixel = (metadata or {}).get("pixel_size_um")
+        value = pixel.get(axis) if isinstance(pixel, dict) else None
+        usable = isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+        sizes.append(float(value) if usable else None)
+    return sizes
+
+
+def dataset_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) -> dict:
     """The dataset-level XY pixel size in micrometres, ``{"x": ..., "y": ...}``: for each axis the value every timepoint states,
     or ``None`` where none does, where a timepoint states none, or where they disagree. The one reader of the record's
     calibration for a run (the whole-volume path's anisotropy, tracker row V1b) and for the readers that follow it, so that
-    "the pixel size of this dataset" has one meaning. A record with no timepoints reads as ``None`` on both axes."""
-    timepoints = [m for m in ((record or {}).get("timepoints") or {}).values() if isinstance(m, dict)]
+    "the pixel size of this dataset" has one meaning. A record with no timepoints reads as ``None`` on both axes.
+
+    *timepoints* limits the reading to those tokens (every one of them must state a size); *tolerance* is how far apart,
+    relative to the larger, two timepoints' sizes may be and still agree (0: exactly equal). The answer is the first
+    timepoint's size."""
     out: dict = {}
     for axis in ("x", "y"):
-        values = {json.dumps((m.get("pixel_size_um") or {}).get(axis)) for m in timepoints}
-        value = (timepoints[0].get("pixel_size_um") or {}).get(axis) if len(values) == 1 else None
-        out[axis] = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+        sizes = _stated_pixel_sizes(record, axis, timepoints)
+        agree = bool(sizes) and None not in sizes and all(
+            abs(size - sizes[0]) <= tolerance * max(size, sizes[0]) for size in sizes
+        )
+        out[axis] = sizes[0] if agree else None
     return out
+
+
+def square_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) -> float | None:
+    """The one XY pixel size of a movie, in micrometres: :func:`dataset_pixel_size_um`'s ``x`` when ``y`` is stated and agrees
+    with it within *tolerance*, else ``None`` (a pixel that is not square has no one size). The number the Tracking page's
+    units and the tracking step's record both take, so a µm column and the record's ``um_per_px`` cannot differ."""
+    both = dataset_pixel_size_um(record, timepoints, tolerance=tolerance)
+    x, y = both["x"], both["y"]
+    if x is None or y is None or abs(x - y) > tolerance * max(x, y):
+        return None
+    return x
+
+
+def _acquired_z_step_um(record) -> float | None:
+    """The spacing between adjacent **acquired** planes that every timepoint states in ``z_step_acquired_um``, ``None`` where
+    one states none or they disagree. A record whose cut was never recorded (no ``z_plane_indices_kept``) and that states
+    only ``z_step_um`` has no plane that was dropped, so its ``z_step_um`` is the acquired spacing."""
+    timepoints = [m for m in ((record or {}).get("timepoints") or {}).values() if isinstance(m, dict)]
+    values = set()
+    for metadata in timepoints:
+        step = metadata.get("z_step_acquired_um")
+        if step is None and normalised_kept(metadata.get("z_plane_indices_kept")) is None:
+            step = metadata.get("z_step_um")
+        usable = isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0
+        values.add(float(step) if usable else None)
+    return next(iter(values)) if len(values) == 1 and None not in values else None
+
+
+def um_per_plane_index(record) -> float | None:
+    """Micrometres between two **original** plane indices (what a track's ``z_index`` counts), or ``None`` when the record does
+    not say.
+
+    It is the acquired spacing (``z_step_acquired_um``), read as the record states it, and not the stored step
+    (``z_step_um``, which is that times the gap between kept planes, or ``None`` on an uneven cut): ``z_index`` is on the
+    acquisition axis, so a kept stride has already been paid for and dividing the stored step by the gap would only
+    recompute what the record holds. ``None`` too where the timepoints disagree about any Z key (:func:`dataset_z` says not
+    ``agreed``), since then there is no one plane axis."""
+    if not dataset_z(record)["agreed"]:
+        return None
+    return _acquired_z_step_um(record)
 
 
 def _timepoints(payload, issues):

@@ -401,7 +401,7 @@ class AnalyzeInputMixin:
 
         def _work() -> None:
             try:
-                probe = probe_z_stacks(Path(folder))
+                probe = probe_z_stacks(Path(folder), read_gpus=True)
             except Exception:
                 swallowed(f"probing {folder} for Z stacks")
                 probe = ZProbe(None, 0, False, None, None)

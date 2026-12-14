@@ -731,9 +731,11 @@ def build_parser() -> argparse.ArgumentParser:
     zstack.add_argument("--z_volume_method", choices=("3d", "linked"), default=None,
                         help=("With --z_handling volume: segment the whole volume in 3-D (3d), or segment each plane and "
                               "link the plane masks into objects by overlap (linked). The seeded watershed's 3d is one 3-D watershed of "
-                              "the cytoplasm from linked nuclei, and its linked links the nuclei only. Absent: the engine's own default, "
-                              "which is 3d for the classical segmenter and the seeded watershed (linked where the stack records no Z step "
-                              "or pixel size) and linked for the others."))
+                              "the cytoplasm from linked nuclei, and its linked links the nuclei only. Cellpose's 3d is its native 3-D "
+                              "mode, which needs the Z step and pixel size, and its linked is Cellpose segmenting each plane and "
+                              "stitching the masks (about 20 to 50 times quicker, measured on a GPU). Absent: the engine's own default, "
+                              "which is 3d for the classical segmenter, the seeded watershed and Cellpose (linked where the stack records "
+                              "no Z step or pixel size) and linked for StarDist."))
     zstack.add_argument("--smfish_filter_z", choices=("3d", "per_plane"), default=None,
                         help=("With --z_handling volume and --smfish_tokens: filter the smFISH channels as one 3-D "
                               "volume with the Z step (3d), or plane by plane with the 2-D kernel (per_plane). "
@@ -767,10 +769,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     return p
 
-
-#: The sentence for ``--z_handling volume`` where the volume path does not exist yet: Cellpose in 3-D, a nanowell run and
-#: a tracked run (a V, K or N row deletes the case it covers).
-Z_VOLUME_NOT_BUILT = "Whole volume is not available yet."
 
 #: The interim refusals of a whole-volume run with tracking and with nanowell mode, shared by the command line and the
 #: Analyze card (the rows that build those paths delete them).
@@ -857,14 +855,10 @@ def _check_volume(args, error) -> None:
     """The refusals of ``--z_handling volume``: a combination with no volume path yet, a method the engine lacks, a scale
     that is not a length."""
     from pipeline.zstack_volume import BUILT_3D
-    from util.settings_digest import CELLPOSE_METHODS
-
     if args.nanowell_format is not None:
         error(Z_VOLUME_WITH_NANOWELL)
     if args.track is not None:
         error(Z_VOLUME_WITH_TRACKING)
-    if args.segmentation_method in CELLPOSE_METHODS:
-        error(Z_VOLUME_NOT_BUILT)
     if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
         error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "
               "its planes are segmented one by one and linked (--z_volume_method linked).")

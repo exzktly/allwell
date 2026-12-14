@@ -371,6 +371,13 @@ def _planes_text(first: float, last: float) -> str:
     return f"{first_number}" if first_number == last_number else f"{first_number} to {last_number}"
 
 
+def _z_index_of(cell: _Cell, volume: _Volume) -> float:
+    """A cell's ``z_index`` by the script alone: the mean acquisition index over the box's stack positions."""
+    z = _zpos(cell.n, cell.index)
+    held = volume.plane_indices[z - Z_HALF : z + Z_HALF + 1]
+    return sum(held) / len(held)
+
+
 def _volume_answers(fov, cells, cell_at, segments, volume, pixel_size_um, volume_cells, volume_tracks) -> None:
     """Each cell's ``z_index`` and ``step_um`` and each track's planes, ``path_um`` and ``net_um``, by plain arithmetic.
 
@@ -383,9 +390,7 @@ def _volume_answers(fov, cells, cell_at, segments, volume, pixel_size_um, volume
     the sum of the steps of its cells after the first.
     """
     def z_of(cell) -> float:
-        z = _zpos(cell.n, cell.index)
-        held = volume.plane_indices[z - Z_HALF : z + Z_HALF + 1]
-        return sum(held) / len(held)
+        return _z_index_of(cell, volume)
 
     def distance(a, b) -> float | None:
         if pixel_size_um is None:
@@ -588,12 +593,14 @@ def build_tracked_dataset(
                 "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0,
                 "labels_digest": digests[fov], "z_planes": 1 if volume is None else volume.depth,
                 "plane_index_by_timepoint": None,
+                "shape_vox": None if volume is None else [volume.depth, BLOCK, BLOCK * k],
             }
             for c in cells:
                 link_rows.append((fov, tokens[c.index], c.nucleus,
                                   None if c.prev_index is None else tokens[c.prev_index], c.prev_nucleus))
                 drift_col = 0 if field_position == 0 else -c.index
-                centroids.append((fov, tokens[c.index], c.nucleus, c.row, c.col - drift_col))
+                centroids.append((fov, tokens[c.index], c.nucleus, c.row, c.col - drift_col,
+                                  None if volume is None else _z_index_of(c, volume)))
 
         links = pd.DataFrame(
             {
@@ -611,6 +618,7 @@ def build_tracked_dataset(
                 "nucleus_id": pd.array([r[2] for r in centroids], dtype="Int64"),
                 "row": [r[3] for r in centroids],
                 "col": [r[4] for r in centroids],
+                **({} if volume is None else {"z": [r[5] for r in centroids]}),
             }
         )
         if well in failed:
@@ -634,6 +642,14 @@ def build_tracked_dataset(
                 "edge_margin_px": tt.EDGE_MARGIN_PX, "tile_max_cells": tt.TILE_MAX_CELLS,
                 "node_id_base": tt.NODE_ID_BASE, "drift_sign": "corrected = raw + drift", "drift_axes": ["y", "x"],
                 "filename_schema": SCHEMA, "filename_sep": SEPARATOR,
+                # what the step reads from the acquisition record: the pixel size, and for a volume the micrometres
+                # between two original plane indices (the acquired spacing, which the fixture is handed as it is)
+                "um_per_px": pixel_size_um,
+                "um_per_plane_index": None if volume is None else volume.z_step_um,
+                "distances_3d_reason": (
+                    "3-D distances need the Z step, which is not recorded."
+                    if volume is not None and volume.z_step_um is None else None
+                ),
             },
             fields=fields,
         )

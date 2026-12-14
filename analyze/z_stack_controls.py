@@ -55,7 +55,7 @@ STEP_TIP = "Measure every 2nd, 3rd… plane of the range. Applies to every choic
 VOLUME_TIP = ("Segments and measures each cell as one 3-D object. The classical segmenter, the seeded watershed and "
               "Cellpose can do it in 3-D; StarDist segments each plane and joins the pieces that overlap.")
 Z_STEP_TIP = ("The distance between adjacent planes of the stored images, in micrometres. Blank uses the one the "
-              "acquisition record holds.")
+              "acquisition record holds. A step typed here is used only when the record states none.")
 PIXEL_SIZE_TIP = ("The width of one pixel of the stored images, in micrometres. Blank uses the one the acquisition "
                   "record holds.")
 Z_STEP_BAD = "Z step must be a number of micrometres greater than zero, or blank."

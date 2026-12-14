@@ -2162,7 +2162,7 @@ def test_the_record_holds_what_the_step_was_asked_and_what_it_found(tmp_path, mo
     assert record["parameters"] == {
         "edge_margin_px": 15, "tile_max_cells": 400, "node_id_base": 1_000_000,
         "drift_sign": "corrected = raw + drift", "drift_axes": ["y", "x"], "filename_schema": wf.SCHEMA,
-        "filename_sep": "_",
+        "filename_sep": "_", "um_per_px": None, "um_per_plane_index": None, "distances_3d_reason": None,
     }
     entry = record["fields"]["1"]
     assert entry["shape_px"] == [48, 48] and entry["n_cells"] == 18 and entry["n_unlinked"] == 0
@@ -2311,7 +2311,7 @@ def _skipped_entry(fov: str, reason: str, digest: str) -> dict:
         "status": "skipped", "reason": reason, "timepoints": list(wf.FIELD_TIMEPOINTS[fov]), "gaps": [],
         "shape_px": None, "drift": {}, "drift_not_estimated": [], "tiling": None, "n_cells": 0, "n_unlinked": 0,
         "n_two_parent_conflicts": 0, "n_cells_shifted_out": 0, "labels_digest": digest, "z_planes": None,
-        "plane_index_by_timepoint": None,
+        "plane_index_by_timepoint": None, "shape_vox": None,
     }
 
 

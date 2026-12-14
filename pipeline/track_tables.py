@@ -51,8 +51,11 @@ __all__ = [
     "LINK_COLUMNS",
     "LINK_DERIVED_COLUMNS",
     "LINK_KEY_COLUMNS",
+    "LINK_OPTIONAL_COLUMNS",
     "LINK_STORED_COLUMNS",
+    "LINK_UM_COLUMNS",
     "TRACK_COLUMNS",
+    "TRACK_UM_COLUMNS",
     "TrackError",
     "TrackFormatError",
     "TrackFormatTooNew",
@@ -65,6 +68,7 @@ __all__ = [
     "decode_node_id",
     "derive_track_columns",
     "describe_columns",
+    "describe_um_columns",
     "edits_path",
     "exchange_path",
     "field_digests",
@@ -86,6 +90,7 @@ __all__ = [
     "tracks_path",
     "untracked_field",
     "write_well_tracks",
+    "z_index_from_stack_position",
 ]
 
 # How near the frame's edge, in pixels, a track's last cell may be and the track still count as having left the
@@ -162,6 +167,14 @@ LINK_DERIVED_COLUMNS: tuple[str, ...] = (
     "step_px",
 )
 LINK_COLUMNS: tuple[str, ...] = LINK_KEY_COLUMNS + LINK_STORED_COLUMNS + LINK_DERIVED_COLUMNS
+# A stored column only some runs have. ``z_index`` is the cell's Z centroid in **original** plane indices, counted from 0 as the
+# acquisition record counts them (the Z bar shows the plane number, which is ``z_index + 1``), written by a whole-volume run and absent from every 2-D run's file: a reader that
+# requires it breaks on every file written without it, so it is read when present (:func:`_read_table_file`) and carried
+# through :func:`derive_track_columns` when present, and nothing requires it.
+LINK_OPTIONAL_COLUMNS: tuple[str, ...] = ("z_index",)
+# Derived on read, from the stored positions and the scales the record states (``parameters["um_per_px"]`` and
+# ``["um_per_plane_index"]``), and never written to a file: a corrected pixel size takes effect without relinking.
+LINK_UM_COLUMNS: tuple[str, ...] = ("step_um",)
 
 # The per-track table: one row per track, ordered by ``track_id``.
 TRACK_COLUMNS: tuple[str, ...] = (
@@ -182,6 +195,9 @@ TRACK_COLUMNS: tuple[str, ...] = (
     "mean_step_px",
     "straightness",
 )
+
+# The per-track columns derived in micrometres, under the same rule as :data:`LINK_UM_COLUMNS`.
+TRACK_UM_COLUMNS: tuple[str, ...] = ("path_um", "net_um", "mean_step_um")
 
 # Decimal places the stored positions and the derived distances are rounded to, so that a file read back
 # equals the frame written.
@@ -209,6 +225,12 @@ def _link_frame(links: pd.DataFrame) -> pd.DataFrame:
             "corrected_col_px": links["corrected_col_px"].astype("float64").round(_POSITION_DECIMALS),
         }
     )
+    if "z_index" in links.columns:
+        frame.insert(
+            LINK_STORED_COLUMNS.index("corrected_col_px") + len(LINK_KEY_COLUMNS) + 1,
+            "z_index",
+            links["z_index"].astype("float64").round(_POSITION_DECIMALS),
+        )
     frame = frame.reset_index(drop=True)
     for column in ("fov", "timepoint", "nucleus_id"):
         bad = frame[column].isna().to_numpy()
@@ -217,7 +239,7 @@ def _link_frame(links: pd.DataFrame) -> pd.DataFrame:
             raise TrackFormatError(
                 f"row {row} of the link table has no {column}: {_cell_at(frame, row)}"
             )
-    for column in ("corrected_row_px", "corrected_col_px"):
+    for column in ("corrected_row_px", "corrected_col_px", *(c for c in LINK_OPTIONAL_COLUMNS if c in frame.columns)):
         bad = frame[column].isna().to_numpy()
         if bad.any():
             row = int(np.flatnonzero(bad)[0])
@@ -336,6 +358,8 @@ def derive_track_columns(
     well_timepoints: Sequence[str],
     *,
     field_timepoints: Mapping[str, Sequence[str]] | None = None,
+    um_per_px: float | None = None,
+    um_per_plane_index: float | None = None,
 ) -> pd.DataFrame:
     """Every derived column of the links table, from the stored link and the corrected position.
 
@@ -354,6 +378,12 @@ def derive_track_columns(
     of ``field_timepoints[fov]`` when that is given and otherwise the first and last among the field's rows.
     ``step_px`` is the distance from a cell's corrected position to its predecessor's, for every cell that has a
     link (a daughter's first cell included), from the rounded stored positions.
+
+    *links* may also hold ``z_index`` (:data:`LINK_OPTIONAL_COLUMNS`), which is then rounded like the positions and
+    carried into the result after ``corrected_col_px``. Given *um_per_px* the result gains ``step_um`` (:data:`LINK_UM_COLUMNS`),
+    the same step in micrometres: in 3-D (the Z difference in original plane indices times *um_per_plane_index*) when
+    ``z_index`` is present and *um_per_plane_index* is given, in XY alone when it is not. Without *um_per_px* there is no
+    such column, never a column of zeros; a Z scale given without a pixel size is not used.
 
     Raises :class:`TrackFormatError`, naming the cell as ``(fov, timepoint, nucleus_id)``, for a required column
     that is missing, two rows with one address, a timepoint not in the well, a half-missing link, a link to a cell
@@ -442,6 +472,10 @@ def derive_track_columns(
     step[linked] = np.hypot(rows[linked] - rows[pred[linked]], cols[linked] - cols[pred[linked]])
 
     out = frame.copy()
+    if um_per_px is not None:
+        out["step_um"] = np.round(
+            _step_um(rows, cols, frame, pred, linked, um_per_px, um_per_plane_index), _POSITION_DECIMALS
+        )
     out["track_id"] = pd.array(track_id, dtype="Int64")
     parent_of_cell = parent[track_id]
     out["parent_track_id"] = pd.array(
@@ -453,7 +487,36 @@ def derive_track_columns(
     out["track_n_cells"] = pd.array(n_cells[track_id], dtype="Int64")
     out["spans_movie"] = pd.array(spans[track_id], dtype="boolean")
     out["step_px"] = np.round(step, _POSITION_DECIMALS)
-    return out[list(LINK_COLUMNS)]
+    return out[link_columns(frame, um=um_per_px is not None)]
+
+
+def link_columns(frame: pd.DataFrame | None = None, *, volume: bool | None = None, um: bool = False) -> list[str]:
+    """The link table's columns in file order: :data:`LINK_COLUMNS` with ``z_index`` after ``corrected_col_px`` when it is
+    wanted (*volume*, or by default when *frame* has the column) and ``step_um`` last when *um*."""
+    with_z = ("z_index" in frame.columns) if volume is None and frame is not None else bool(volume)
+    columns = list(LINK_COLUMNS)
+    if with_z:
+        columns.insert(columns.index("corrected_col_px") + 1, "z_index")
+    return columns + (list(LINK_UM_COLUMNS) if um else [])
+
+
+def _step_um(
+    rows: np.ndarray, cols: np.ndarray, frame: pd.DataFrame, pred: np.ndarray, linked: np.ndarray,
+    um_per_px: float, um_per_plane_index: float | None,
+) -> np.ndarray:
+    """Each linked cell's distance from its predecessor in micrometres (NaN where it has no link): XY, plus Z when the frame
+    has ``z_index`` and the Z scale is known."""
+    dy = np.full(len(frame), np.nan)
+    dx = np.full(len(frame), np.nan)
+    dy[linked] = (rows[linked] - rows[pred[linked]]) * um_per_px
+    dx[linked] = (cols[linked] - cols[pred[linked]]) * um_per_px
+    squares = dy**2 + dx**2
+    if "z_index" in frame.columns and um_per_plane_index is not None:
+        z = frame["z_index"].to_numpy()
+        dz = np.full(len(frame), np.nan)
+        dz[linked] = (z[linked] - z[pred[linked]]) * um_per_plane_index
+        squares = squares + dz**2
+    return np.sqrt(squares)
 
 
 def _drift_pair(entry: Sequence[float], fov: object, timepoint: object) -> tuple[float, float]:
@@ -492,6 +555,10 @@ def add_positions(
     shape of the record's ``fields[fov]["drift"]``. A field with drift correction off has ``[0, 0]`` for every
     timepoint, written by the step.
 
+    When *centroids* also has ``z`` (a volume's: the voxel mean of the cell's **original** plane indices, which
+    ``pipeline.tracking.cell_centroids`` gives), *links* gains ``z_index`` with it, as it is: the drift is XY only, so the
+    Z position is neither corrected nor mapped again (no ``np.interp``, which differs on an uneven cut).
+
     The positions are joined by a merge, not looked up per row, and rounded to 3 decimals. No ``step_px`` is
     written: that is :func:`derive_track_columns`'. Raises :class:`TrackFormatError` naming the first cell with no
     centroid, or whose field and timepoint have no drift entry.
@@ -503,7 +570,9 @@ def add_positions(
     if missing_cols:
         raise TrackFormatError(f"the centroid table has no column {', '.join(missing_cols)}")
 
-    out = links.drop(columns=[c for c in ("corrected_row_px", "corrected_col_px") if c in links.columns]).copy()
+    out = links.drop(
+        columns=[c for c in ("corrected_row_px", "corrected_col_px", *LINK_OPTIONAL_COLUMNS) if c in links.columns]
+    ).copy()
     out = out.reset_index(drop=True)
     keys = pd.DataFrame(
         {
@@ -519,6 +588,7 @@ def add_positions(
             "nucleus_id": centroids["nucleus_id"].astype("Int64"),
             "__row": centroids["row"].astype("float64"),
             "__col": centroids["col"].astype("float64"),
+            **({"__z": centroids["z"].astype("float64")} if "z" in centroids.columns else {}),
         }
     )
     twice = centre.duplicated(subset=list(LINK_KEY_COLUMNS), keep="first").to_numpy()
@@ -547,6 +617,8 @@ def add_positions(
 
     out["corrected_row_px"] = (joined["__row"] + joined["__drift_row"]).round(_POSITION_DECIMALS).to_numpy()
     out["corrected_col_px"] = (joined["__col"] + joined["__drift_col"]).round(_POSITION_DECIMALS).to_numpy()
+    if "__z" in joined.columns:
+        out["z_index"] = joined["__z"].round(_POSITION_DECIMALS).to_numpy()
     return out
 
 
@@ -600,6 +672,8 @@ def track_table(
     well_timepoints: Sequence[str],
     fields: Mapping[str, Mapping],
     edge_margin_px: int = EDGE_MARGIN_PX,
+    um_per_px: float | None = None,
+    um_per_plane_index: float | None = None,
 ) -> pd.DataFrame:
     """One row per track, with :data:`TRACK_COLUMNS`, from the output of :func:`derive_track_columns`.
 
@@ -624,6 +698,10 @@ def track_table(
       exactly one timepoint index earlier. A daughter's first step, from its mother, belongs to no track's path,
       and a step across a skipped timepoint is not counted. ``net_px`` is the distance from the first cell to the
       last, and ``straightness`` is ``net_px / path_px``, missing when the track did not move.
+
+    Given *um_per_px* the table gains :data:`TRACK_UM_COLUMNS` (``path_um``, ``net_um``, ``mean_step_um``), counted exactly as
+    their pixel columns are, in 3-D when *cells* has ``z_index`` and *um_per_plane_index* is given and in XY otherwise;
+    without *um_per_px* there are none (absent, never zero). ``straightness`` stays the ratio of the two XY pixel columns.
     """
     missing = [c for c in LINK_COLUMNS if c not in cells.columns]
     if missing:
@@ -729,6 +807,33 @@ def track_table(
         last["corrected_row_px"].to_numpy() - first["corrected_row_px"].to_numpy(),
         last["corrected_col_px"].to_numpy() - first["corrected_col_px"].to_numpy(),
     )
+    um = None
+    if um_per_px is not None:
+        z_um = _z_um_of(df, um_per_plane_index)
+
+        def positions_um(rows_px: np.ndarray, cols_px: np.ndarray, z: np.ndarray | None) -> np.ndarray:
+            return np.column_stack([rows_px * um_per_px, cols_px * um_per_px] + ([] if z is None else [z]))
+
+        # The same steps, in micrometres, from the same stored positions, over the same counted pairs.
+        at = positions_um(rows_sorted, cols_sorted, None if z_um is None else z_um[order])
+        step_um = np.zeros(len(df))
+        step_um[order[1:]] = np.sqrt((np.diff(at, axis=0) ** 2).sum(axis=1))
+        path_um = np.bincount(track_pos, weights=np.where(counted, step_um, 0.0), minlength=n_tracks)
+        ends = [
+            positions_um(
+                part["corrected_row_px"].to_numpy(), part["corrected_col_px"].to_numpy(),
+                None if z_um is None else z_um[rows_of_part],
+            )
+            for part, rows_of_part in ((first, first_row), (last, last_row))
+        ]
+        net_um = np.sqrt(((ends[1] - ends[0]) ** 2).sum(axis=1))
+        with np.errstate(invalid="ignore", divide="ignore"):
+            mean_um = np.where(n_steps > 0, path_um / np.where(n_steps > 0, n_steps, 1), np.nan)
+        um = {
+            "path_um": np.round(path_um, _POSITION_DECIMALS),
+            "net_um": np.round(net_um, _POSITION_DECIMALS),
+            "mean_step_um": np.round(mean_um, _POSITION_DECIMALS),
+        }
     with np.errstate(invalid="ignore", divide="ignore"):
         straightness = np.where(path > 0, net / np.where(path > 0, path, 1), np.nan)
     # A track with a step across a skipped timepoint has a path that leaves that step out and a net distance that
@@ -736,7 +841,7 @@ def track_table(
     uncounted = (idx != first_idx[track_pos]) & ~counted
     straightness[np.bincount(track_pos, weights=uncounted.astype(float), minlength=n_tracks) > 0] = np.nan
 
-    return pd.DataFrame(
+    table = pd.DataFrame(
         {
             "fov": fov.astype("string"),
             "track_id": pd.array(track_ids, dtype="Int64"),
@@ -754,8 +859,40 @@ def track_table(
             "net_px": np.round(net, _POSITION_DECIMALS),
             "mean_step_px": np.round(mean_step, _POSITION_DECIMALS),
             "straightness": np.round(straightness, 6),
+            **(um or {}),
         }
-    )[list(TRACK_COLUMNS)]
+    )
+    return table[list(TRACK_COLUMNS) + (list(TRACK_UM_COLUMNS) if um else [])]
+
+
+def _z_um_of(cells: pd.DataFrame, um_per_plane_index: float | None) -> np.ndarray | None:
+    """Each cell's Z position in micrometres, or ``None`` when distances are to be XY only: the table has no ``z_index`` or
+    the Z scale is not known."""
+    if "z_index" not in cells.columns or um_per_plane_index is None:
+        return None
+    return cells["z_index"].to_numpy(dtype="float64") * um_per_plane_index
+
+
+def z_index_from_stack_position(positions, plane_indices: Sequence[int]) -> float:
+    """The Z position of an object in **original plane indices**, from the stack positions of its voxels.
+
+    *positions* is the stack position (an integer, the index along the label stack's Z axis) of each voxel of the object, or
+    one position; *plane_indices* the original index of each stack position (``FieldStacks.z_plane_indices``). The answer is
+    the mean of ``plane_indices[position]`` over the voxels: the rule ``pipeline.zstack_cells.acquisition_position`` applies in
+    the step and the per-cell CSV's ``centroid_z_index`` holds. It is not a linear map of the mean position
+    (``np.interp``), which differs on an uneven cut: an object evenly on all three planes of ``(1, 2, 5)`` is at 8/3, not at
+    the middle plane's 2. Review's editor calls this for the rows it creates, so a created row and a linked row speak one axis.
+    """
+    held = np.atleast_1d(np.asarray(positions, dtype=np.int64))
+    if held.size == 0:
+        raise ValueError("an object with no voxel has no Z position")
+    indices = np.asarray(plane_indices, dtype=np.float64)
+    if held.min() < 0 or held.max() >= len(indices):
+        raise ValueError(
+            f"stack position {int(held.max() if held.max() >= len(indices) else held.min())} is outside the "
+            f"{len(indices)} planes the stack holds"
+        )
+    return float(indices[held].mean())
 
 
 def mean_squared_displacement(
@@ -764,6 +901,8 @@ def mean_squared_displacement(
     well_timepoints: Sequence[str],
     max_lag: int,
     min_cells: int = 2,
+    um_per_px: float | None = None,
+    um_per_plane_index: float | None = None,
 ) -> pd.DataFrame:
     """Mean squared displacement by lag, over tracks, on the corrected positions.
 
@@ -773,9 +912,14 @@ def mean_squared_displacement(
     Columns: ``lag`` (``Int64``, every lag present), ``msd_px2`` (``float64``) and ``n_tracks`` (``Int64``, how many
     tracks gave a value); a lag no track has a pair for is NaN and 0. *cells* may be a filtered subset, which is how
     a view applies its own minimum length. There is no Python loop over tracks: one self-merge per lag.
+
+    Given *um_per_px* the table gains ``msd_um2`` after ``msd_px2``: the same averages with each displacement in
+    micrometres, in 3-D when *cells* has ``z_index`` and *um_per_plane_index* is given and in XY otherwise (the same rule
+    as :func:`track_table`); without *um_per_px* there is no such column. ``msd_px2`` stays the XY pixel value.
     """
     lags = np.arange(1, max(int(max_lag), 0) + 1, dtype=np.int64)
     msd = np.full(len(lags), np.nan)
+    msd_um = np.full(len(lags), np.nan)
     n_tracks = np.zeros(len(lags), dtype=np.int64)
     if len(cells) and len(lags):
         index_of = {str(t): i for i, t in enumerate(well_timepoints)}
@@ -787,9 +931,12 @@ def mean_squared_displacement(
                 "c": cells["corrected_col_px"].to_numpy(dtype="float64"),
             }
         )
+        z_um = _z_um_of(cells, um_per_plane_index) if um_per_px is not None else None
+        if z_um is not None:
+            work["z"] = z_um
         sizes = work.groupby("track_id")["i"].transform("size")
         work = work[sizes >= min_cells]
-        later = work.rename(columns={"i": "i_later", "r": "r_later", "c": "c_later"})
+        later = work.rename(columns={"i": "i_later", "r": "r_later", "c": "c_later", "z": "z_later"})
         for k, lag in enumerate(lags):
             shifted = later.assign(i=later["i_later"] - lag)
             pairs = work.merge(shifted, on=["track_id", "i"], how="inner")
@@ -799,13 +946,21 @@ def mean_squared_displacement(
             per_track = d2.groupby(pairs["track_id"]).mean()
             msd[k] = float(per_track.mean())
             n_tracks[k] = len(per_track)
-    return pd.DataFrame(
+            if um_per_px is not None:
+                d2_um = d2 * um_per_px**2
+                if z_um is not None:
+                    d2_um = d2_um + (pairs["z_later"] - pairs["z"]) ** 2
+                msd_um[k] = float(d2_um.groupby(pairs["track_id"]).mean().mean())
+    out = pd.DataFrame(
         {
             "lag": pd.array(lags, dtype="Int64"),
             "msd_px2": msd,
             "n_tracks": pd.array(n_tracks, dtype="Int64"),
         }
     )
+    if um_per_px is not None:
+        out.insert(2, "msd_um2", msd_um)
+    return out
 
 
 def cycle_counts(table: pd.DataFrame) -> dict[str, int]:
@@ -856,7 +1011,7 @@ def mask_corrections_path(tracks_dir: Path, well: str) -> Path:
 
 
 _LINK_UNITS = {
-    "corrected_row_px": "px", "corrected_col_px": "px", "step_px": "px",
+    "corrected_row_px": "px", "corrected_col_px": "px", "step_px": "px", "z_index": "plane",
 }
 _LINK_MEANING: dict[str, str] = {
     "fov": "The field of view, exactly as the per-cell table names it.",
@@ -874,6 +1029,8 @@ _LINK_MEANING: dict[str, str] = {
     "track_n_cells": "How many cells the track has.",
     "spans_movie": "Whether the track runs from the field's first timepoint to its last.",
     "step_px": "Distance from the cell's predecessor on the corrected positions; empty where the cell has no link.",
+    "z_index": "Plane of the cell's centroid in original plane indices counted from 0 (the Z bar shows this plus 1), as a "
+               "mean over the cell's voxels; only a whole-volume run has it.",
 }
 _TRACK_UNITS = {
     "span_frames": "frames", "cycle_frames": "frames",
@@ -897,19 +1054,44 @@ _TRACK_MEANING: dict[str, str] = {
     "mean_step_px": "Mean distance per frame over consecutive frames; empty when the track has no such step.",
     "straightness": "net_px divided by path_px; empty when the track did not move.",
 }
+# The micrometre columns are derived on read when the record states the pixel size, and no file holds them, so
+# ``describe_columns`` does not list them: this is where they are written, for the manual and the Tracking page.
+_UM_LINK_MEANING: dict[str, str] = {
+    "step_um": "Distance from the cell's predecessor in micrometres: in X, Y and Z when the record states the pixel size "
+               "and the Z step, in X and Y only when it states no Z step; empty where the cell has no link.",
+}
+_UM_TRACK_MEANING: dict[str, str] = {
+    "path_um": "path_px in micrometres, in 3-D when the Z step is recorded and in X and Y only when it is not.",
+    "net_um": "net_px in micrometres, in 3-D when the Z step is recorded and in X and Y only when it is not.",
+    "mean_step_um": "mean_step_px in micrometres, in 3-D when the Z step is recorded and in X and Y only when it is not.",
+}
 
 
-def describe_columns() -> dict[str, dict[str, dict[str, str]]]:
+def describe_um_columns() -> dict[str, dict[str, dict[str, str]]]:
+    """The micrometre columns, in :func:`describe_columns`' shape: ``{"links": {"step_um": ...}, "tracks": {"path_um": ...,
+    "net_um": ..., "mean_step_um": ...}}``, every one ``derived`` with the unit ``um``. They are made on read from the
+    stored positions and the record's ``um_per_px`` (and ``um_per_plane_index``), so no record and no file lists them."""
+    return {
+        "links": {c: {"kind": "derived", "unit": "um", "meaning": _UM_LINK_MEANING[c]} for c in LINK_UM_COLUMNS},
+        "tracks": {c: {"kind": "derived", "unit": "um", "meaning": _UM_TRACK_MEANING[c]} for c in TRACK_UM_COLUMNS},
+    }
+
+
+def describe_columns(*, volume: bool = False) -> dict[str, dict[str, dict[str, str]]]:
     """What every column of the two tables is: its kind, unit and one sentence.
 
     ``{"links": {column: {"kind": "key" | "stored" | "derived", "unit": "px" | "frames" | "", "meaning": ...}},
     "tracks": {column: {...}}}``, with one entry per name in :data:`LINK_COLUMNS` and :data:`TRACK_COLUMNS` and no
     other. It is the single place a column's kind, unit and sentence are written: the record carries it, and the
     manual's table is made from it. The per-track table's columns are all derived.
+
+    *volume* adds the optional stored column ``z_index`` (:data:`LINK_OPTIONAL_COLUMNS`), which only a whole-volume run's
+    links file holds, after ``corrected_col_px``; a 2-D run's description is exactly :data:`LINK_COLUMNS`.
     """
     links = {}
-    for column in LINK_COLUMNS:
-        kind = "key" if column in LINK_KEY_COLUMNS else "stored" if column in LINK_STORED_COLUMNS else "derived"
+    for column in link_columns(volume=volume):
+        stored = LINK_STORED_COLUMNS + LINK_OPTIONAL_COLUMNS
+        kind = "key" if column in LINK_KEY_COLUMNS else "stored" if column in stored else "derived"
         links[column] = {"kind": kind, "unit": _LINK_UNITS.get(column, ""), "meaning": _LINK_MEANING[column]}
     tracks = {
         column: {"kind": "derived", "unit": _TRACK_UNITS.get(column, ""), "meaning": _TRACK_MEANING[column]}
@@ -930,11 +1112,12 @@ DRIFT_AXES = ("y", "x")
 
 _PARAMETER_KEYS = (
     "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "drift_axes", "filename_schema", "filename_sep",
+    "um_per_px", "um_per_plane_index", "distances_3d_reason",
 )
 _FIELD_KEYS = (
     "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling", "n_cells",
     "n_unlinked", "n_two_parent_conflicts", "n_cells_shifted_out", "labels_digest", "z_planes",
-    "plane_index_by_timepoint",
+    "plane_index_by_timepoint", "shape_vox",
 )
 
 
@@ -981,7 +1164,7 @@ def build_record(
         "timepoints": [str(t) for t in well_timepoints],
         "provenance": dict(provenance),
         "parameters": dict(parameters),
-        "columns": describe_columns(),
+        "columns": describe_columns(volume=(provenance.get("z") or {}).get("handling") == "volume"),
         "fields": {str(fov): dict(entry) for fov, entry in fields.items()},
     }
     return record
@@ -998,8 +1181,8 @@ def untracked_field(
 
     It carries every key of a tracked field: *reason* the sentence, ``timepoints`` the field's listed timepoints
     when its frames were listed (else ``[]``), ``gaps`` ``[]``, ``shape_px`` null, ``drift`` ``{}``,
-    ``drift_not_estimated`` ``[]``, ``tiling`` null, the four counts 0, and ``labels_digest`` the field's digest
-    when its labels were readable, else null. Raises ``ValueError`` for a status other than ``skipped`` or
+    ``drift_not_estimated`` ``[]``, ``tiling`` null, the four counts 0, ``shape_vox`` null, and ``labels_digest`` the
+    field's digest when its labels were readable, else null. Raises ``ValueError`` for a status other than ``skipped`` or
     ``failed``.
     """
     if status not in ("skipped", "failed"):
@@ -1020,6 +1203,7 @@ def untracked_field(
         "labels_digest": labels_digest,
         "z_planes": None,
         "plane_index_by_timepoint": None,
+        "shape_vox": None,
     }
 
 
@@ -1081,7 +1265,7 @@ def write_well_tracks(
     many, or names a field the record does not. ``OSError`` propagates. The edits file is never read, written or
     removed here.
     """
-    links = _exact_columns(links, LINK_COLUMNS, "links")
+    links = _exact_columns(links, link_columns(links), "links")
     table = _exact_columns(table, TRACK_COLUMNS, "per-track")
     known = {str(f) for f in record.get("fields", {})}
     for name, frame in (("links", links), ("per-track", table)):
@@ -1115,6 +1299,8 @@ _LINK_KINDS: dict[str, str] = {
     "track_id": "int", "parent_track_id": "int_na", "root_track_id": "int", "generation": "int",
     "track_n_cells": "int", "spans_movie": "bool", "step_px": "float_na",
 }
+# Columns a file may or may not have: read and typed when present, never required.
+_LINK_OPTIONAL_KINDS: dict[str, str] = {"z_index": "float"}
 _TRACK_KINDS: dict[str, str] = {
     "fov": "str", "track_id": "int", "parent_track_id": "int_na", "root_track_id": "int", "generation": "int",
     "first_timepoint": "str", "last_timepoint": "str", "n_cells": "int", "span_frames": "int",
@@ -1158,7 +1344,7 @@ def _convert(column: pd.Series, kind: str, name: str, path: Path) -> pd.Series:
     raise AssertionError(kind)  # pragma: no cover — the kinds above are the whole roster
 
 
-def _read_table_file(path: Path, kinds: Mapping[str, str]) -> pd.DataFrame:
+def _read_table_file(path: Path, kinds: Mapping[str, str], optional: Mapping[str, str] | None = None) -> pd.DataFrame:
     path = Path(path)
     try:
         raw = pd.read_csv(path, dtype=str, keep_default_na=False, compression="gzip")
@@ -1171,13 +1357,13 @@ def _read_table_file(path: Path, kinds: Mapping[str, str]) -> pd.DataFrame:
     if missing:
         raise TrackFormatError(f"{path.name} lacks the column {missing[0]!r}")
     # A column this version does not know is kept, as text, so a later version's column does not break this one.
-    return pd.DataFrame({c: _convert(raw[c], kinds.get(c, "str"), c, path) for c in raw.columns})
+    return pd.DataFrame({c: _convert(raw[c], {**(optional or {}), **kinds}.get(c, "str"), c, path) for c in raw.columns})
 
 
 def read_links(path: Path) -> pd.DataFrame:
     """Read a links file into the documented dtypes; :class:`TrackFormatError` when it is missing, not gzip, or
     lacks a column. Extra columns are kept as text."""
-    frame = _read_table_file(path, _LINK_KINDS)
+    frame = _read_table_file(path, _LINK_KINDS, _LINK_OPTIONAL_KINDS)
     half = frame["prev_timepoint"].isna().to_numpy() != frame["prev_nucleus_id"].isna().to_numpy()
     if half.any():
         raise TrackFormatError(

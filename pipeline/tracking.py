@@ -1702,7 +1702,7 @@ def track_field(
         drift, not_estimated = np.zeros((n_frames, 2)), []
         corrected_labels, corrected_images, shifted_out = stacks.labels, stacks.images, 0
     raw_centroids = cell_centroids(stacks.labels, stacks.z_plane_indices)
-    # a volume's also carries ``z`` (acquisition axis, as the per-cell CSV's centroid_z_index), which K5 will store
+    # a volume's also carries ``z`` (acquisition axis, as the per-cell CSV's centroid_z_index), which is stored as it is
     corrected_centroids = cell_centroids(corrected_labels, stacks.z_plane_indices)
     runs = split_at_gaps(stacks.timepoints, well_timepoints)
     plan = plan_tiles(corrected_centroids, stacks.shape_px, max_cells=max_cells)
@@ -1722,6 +1722,8 @@ def track_field(
             "nucleus_id": raw_centroids["nucleus_id"].astype("Int64"),
             "row": raw_centroids["row"],
             "col": raw_centroids["col"],
+            # the voxel mean of each cell's acquisition indices, stored as ``z_index``: no mapping, no np.interp
+            **({"z": raw_centroids["z"]} if stacks.is_volume else {}),
         }
     )
     links = tt.add_positions(links, centre, {stacks.fov: drift_by_timepoint})
@@ -1747,6 +1749,8 @@ def track_field(
         "n_cells_shifted_out": int(shifted_out),
         "z_planes": int(stacks.z_planes),
         "plane_index_by_timepoint": _plane_index_by_timepoint(stacks),
+        "shape_vox": [int(stacks.labels.shape[1]), int(stacks.shape_px[0]), int(stacks.shape_px[1])]
+        if stacks.is_volume else None,
     }
     return links, entry
 
@@ -1808,6 +1812,7 @@ def _well_record(
     interval_min: float | None,
     tile_max_cells: int,
     z: Mapping,
+    scales: Mapping,
     fields: Mapping[str, Mapping],
 ) -> dict:
     return tt.build_record(
@@ -1831,9 +1836,52 @@ def _well_record(
             "drift_axes": list(tt.DRIFT_AXES),
             "filename_schema": schema,
             "filename_sep": sep,
+            "um_per_px": scales["um_per_px"],
+            "um_per_plane_index": scales["um_per_plane_index"],
+            "distances_3d_reason": scales["distances_3d_reason"],
         },
         fields=fields,
     )
+
+
+def well_scales(
+    in_zip: Path, well_timepoints: Sequence[str], *, volume: bool, entered_z_step_um: float | None = None
+) -> dict:
+    """The scales a well's distances are made in, from the acquisition record beside its input archive.
+
+    ``{"um_per_px", "um_per_plane_index", "distances_3d_reason"}``, read once per well from ``<in_zip's folder>/
+    acquisition.json`` (``util.acquisition_record.read_record_file``). ``um_per_px`` is the one pixel size the record gives for
+    every timepoint of the well (:func:`util.acquisition_record.square_pixel_size_um`, the number the Tracking page's units
+    use too), ``None`` when there is no record, it cannot be read (said on standard error), or it states none.
+    ``um_per_plane_index`` is micrometres between two **original** plane indices
+    (:func:`util.acquisition_record.um_per_plane_index`, given *entered_z_step_um*, the Z step the run used, which counts only when the
+    record states none; the acquired spacing: ``z_index`` counts original planes, and
+    the stored step is that times the gap between kept planes); only a *volume* run has one. ``distances_3d_reason`` is ``None``
+    for every run but a volume's, and for a volume's it is the sentence :func:`util.distances_3d_reason.reason_3d` gives for the
+    scale that is missing (the Z step, the pixel size or both: the words the Spatial page uses), ``None`` when both are stated.
+
+    None of the three is a reuse key and none is written into a table: the links and tracks files hold pixels and planes, and
+    the micrometre columns are derived from these numbers on read, so a corrected pixel size takes effect without relinking.
+    """
+    from util.acquisition_record import (
+        PIXEL_SIZE_TOLERANCE, RECORD_FILENAME, AcquisitionRecordError, read_record_file, square_pixel_size_um,
+        um_per_plane_index,
+    )
+    from util.distances_3d_reason import reason_3d
+
+    path = Path(in_zip).parent / RECORD_FILENAME
+    try:
+        record = read_record_file(path)
+    except AcquisitionRecordError as err:
+        print(f"the acquisition record {path.name} is not used for distances in micrometres: {err}", file=sys.stderr)
+        record = None
+    pixel = None if record is None else square_pixel_size_um(record, well_timepoints, tolerance=PIXEL_SIZE_TOLERANCE)
+    plane = um_per_plane_index(record, entered_z_step_um) if volume else None
+    return {
+        "um_per_px": pixel,
+        "um_per_plane_index": plane,
+        "distances_3d_reason": reason_3d(no_step=plane is None, no_pixel=pixel is None) if volume else None,
+    }
 
 
 def _old_record(path: Path) -> dict | None:
@@ -1847,11 +1895,19 @@ def _old_record(path: Path) -> dict | None:
         return None
 
 
-def _carried_rows(old_links: pd.DataFrame | None, old_record: dict, fov: str) -> pd.DataFrame | None:
-    """The stored columns of one field from the earlier links file, or ``None`` when they do not match its entry."""
+def _carried_rows(
+    old_links: pd.DataFrame | None, old_record: dict, fov: str, *, volume: bool = False
+) -> pd.DataFrame | None:
+    """The stored columns of one field from the earlier links file, or ``None`` when they do not match its entry.
+
+    A *volume* run's rows carry ``z_index`` too; an earlier links file without it cannot be carried, and the field is linked
+    again."""
     if old_links is None:
         return None
-    rows = old_links[old_links["fov"].astype(str) == fov][_LINK_ROW_COLUMNS]
+    columns = _LINK_ROW_COLUMNS + (list(tt.LINK_OPTIONAL_COLUMNS) if volume else [])
+    if any(c not in old_links.columns for c in columns):
+        return None
+    rows = old_links[old_links["fov"].astype(str) == fov][columns]
     if len(rows) == 0 or len(rows) != old_record["fields"][fov].get("n_cells"):
         return None
     return rows.reset_index(drop=True)
@@ -1875,6 +1931,7 @@ def track_well(
     exchange: Callable | None = None,
     z_spec=None,
     phase_token: str = "",
+    z_step_um: float | None = None,
 ) -> dict:
     """Track every field of one well and write its files; returns the record written.
 
@@ -1905,13 +1962,14 @@ def track_well(
     digests = tt.field_digests(out_zip, schema=schema, sep=sep)
     old_record = _old_record(tt.record_path(tracks_dir, well))
     well_tps = list(frames.timepoints)
+    scales = well_scales(in_zip, well_tps, volume=z["handling"] == "volume", entered_z_step_um=z_step_um)
     fovs = sorted(frames.labels)  # the fields whose names parse; a stray member such as overview_labels.tif is no field
     listed = {fov: [f.timepoint for f in frames.labels[fov]] for fov in fovs}
     version = linker_versions()["trackastra"]
     shared = dict(
         well=well, well_timepoints=well_tps, schema=schema, sep=sep, nuclear_token=nuclear_token, mode=mode,
         model=model, drift_correction=drift_correction, version=version, interval_min=interval_min,
-        tile_max_cells=tile_max_cells, z=z,
+        tile_max_cells=tile_max_cells, z=z, scales=scales,
     )
 
     def all_skipped(reason: str, weights: str | None) -> dict:
@@ -1955,9 +2013,17 @@ def track_well(
             )
             and old_record["fields"][fov].get("gaps") == field_gaps(listed[fov], well_tps)
         ):
-            carried = _carried_rows(old_links, old_record, fov)
+            carried = _carried_rows(old_links, old_record, fov, volume=z["handling"] == "volume")
         if carried is not None:
-            entries[fov] = dict(old_record["fields"][fov])
+            entry = dict(old_record["fields"][fov])
+            # an entry an earlier run of this format wrote has no ``shape_vox``: a 2-D field has none to state, and a
+            # volume field's cannot be known without reading its labels, so that one is linked again
+            if "shape_vox" not in entry and z["handling"] == "volume":
+                carried = None
+            else:
+                entry.setdefault("shape_vox", None)
+        if carried is not None:
+            entries[fov] = entry
             pieces.append(carried)
             continue
         try:
@@ -2186,6 +2252,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--z_range_index", default=None, help="the planes considered, A:B inclusive, from 0")
     parser.add_argument("--z_step_every", type=_positive_int, default=None,
                         help="every n-th plane of the range, starting at its first")
+    parser.add_argument("--z_step_um", type=float, default=None,
+                        help="the Z step the run used, in micrometres between adjacent stored planes: taken only when the "
+                             "acquisition record states none")
     parser.add_argument("--phase_token", default="",
                         help="the run's phase channel: when it is the nuclear channel it takes its own best plane")
     return parser
@@ -2272,7 +2341,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             schema=args.filename_schema, sep=args.filename_sep, nuclear_token=args.nuclear_token,
             mode=args.mode, model=args.model, drift_correction=not args.no_drift,
             interval_min=args.interval_min, device=args.device, tile_max_cells=args.tile_max_cells,
-            exchange=write_export, z_spec=z_spec, phase_token=args.phase_token,
+            exchange=write_export, z_spec=z_spec, phase_token=args.phase_token, z_step_um=args.z_step_um,
         )
     except Exception as err:  # the command's contract: any fault outside a field is said, with exit 1
         traceback.print_exc(file=sys.stderr)

@@ -61,6 +61,9 @@ _REQUIRED_REMOTE_FILES: tuple[str, ...] = (
     "util/z_words.py",
     # The tracking models' names and which of them link a whole volume, read by the step and by the run's own info block.
     "util/track_models.py",
+    # The sentences that say why a volume's distances cannot be in 3-D, written into a well's tracking record by the step
+    # and shown by the Spatial page: one module, so the two cannot word it differently.
+    "util/distances_3d_reason.py",
     # Nanowell addressing and geometry are Qt-free; the manifest mirrors
     # these packages even while their only callers are synthetic tests.
     "util/nanowell_address.py",

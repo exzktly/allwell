@@ -18,8 +18,9 @@ import numpy as np
 import pandas as pd
 
 from review.domain.track_time import Interval
+from util.acquisition_record import PIXEL_SIZE_TOLERANCE, square_pixel_size_um
 
-PIXEL_TOLERANCE = 0.001           # relative: every timepoint's size, and x against y, must agree this closely
+PIXEL_TOLERANCE = PIXEL_SIZE_TOLERANCE   # relative: every timepoint's size, and x against y, must agree this closely
 
 NO_RECORD = "there is no acquisition record"
 CHANGES = "the pixel size changes between timepoints"
@@ -52,7 +53,9 @@ def pixel_size_um(record, timepoints, *, record_why: str = "") -> tuple[float | 
     """``(micrometres per pixel, "")`` when the record gives one size for the whole movie, else ``(None, why)``.
 
     Every timepoint must state a finite ``x`` and ``y`` above zero, all timepoints must agree within a relative
-    0.1%, and ``x`` and ``y`` must agree within 0.1%; the size is then the first timepoint's ``x``.
+    0.1%, and ``x`` and ``y`` must agree within 0.1%; the size is then the first timepoint's ``x``. The number is
+    :func:`util.acquisition_record.square_pixel_size_um`'s, the reader the tracking step records ``um_per_px`` with; the
+    words below only say which of the conditions failed.
 
     *record_why* is the reason ``review.domain.acquisition_time.read_acquisition_record`` gave for returning no
     record; a record that exists but could not be read is thereby told apart from one that is absent, and the
@@ -60,6 +63,11 @@ def pixel_size_um(record, timepoints, *, record_why: str = "") -> tuple[float | 
     """
     if record is None:
         return None, record_why or NO_RECORD
+    if not timepoints:
+        return None, NO_TIMEPOINTS
+    size = square_pixel_size_um(record, timepoints, tolerance=PIXEL_TOLERANCE)
+    if size is not None:
+        return size, ""
     entries = record.get("timepoints") or {}
     sizes: list[tuple[float, float]] = []
     for token in timepoints:
@@ -69,14 +77,10 @@ def pixel_size_um(record, timepoints, *, record_why: str = "") -> tuple[float | 
         if x is None or y is None:
             return None, f"the acquisition record has no pixel size for timepoint {token}"
         sizes.append((x, y))
-    if not sizes:
-        return None, NO_TIMEPOINTS
     first_x, first_y = sizes[0]
     if any(not _agree(x, first_x) or not _agree(y, first_y) for x, y in sizes):
         return None, CHANGES
-    if any(not _agree(x, y) for x, y in sizes):
-        return None, NOT_SQUARE
-    return first_x, ""
+    return None, NOT_SQUARE
 
 
 def make_units(pixel: float | None, pixel_why: str, interval: Interval | None) -> Units:

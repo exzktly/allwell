@@ -26,7 +26,7 @@ import argparse
 import math
 from pathlib import Path
 
-from pipeline.background import BACKGROUND_METHODS
+from pipeline.background import BACKGROUND_METHODS, DEFAULT_BACKGROUND_METHOD
 from pipeline.capacity import ALLOW_LOW_DISK_HELP
 from pipeline.output_policy import (
     DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE,
@@ -188,12 +188,16 @@ def build_parser() -> argparse.ArgumentParser:
                        f"filenames.  Default: '{DEFAULT_SEP}'"
                    ))
 
-    p.add_argument("--tophat_radius_nir", type=int, default=100,
-                   help="Top-hat structuring element radius for the nuclear "
-                        "channel (pixels)")
-    p.add_argument("--tophat_radius_fluor", type=int, default=100,
-                   help="Top-hat structuring element radius applied to every "
-                        "fluorescent channel (pixels)")
+    p.add_argument("--tophat_radius_nir", type=int, default=None,
+                   help="Background radius for the nuclear channel (pixels): the "
+                        "top-hat structuring element, the robust_mesh scale, the "
+                        "FFT cutoff. Absent: 100 px, except for --background "
+                        "robust_mesh when the pixel size is known (the acquisition "
+                        "record's, or --pixel_size_um), where it is 60 um in "
+                        "pixels. A value given is used as given.")
+    p.add_argument("--tophat_radius_fluor", type=int, default=None,
+                   help="The same radius, applied to every fluorescent channel "
+                        "(pixels). Absent: as --tophat_radius_nir.")
     p.add_argument("--fft_small_nir", type=int, default=0,
                    help="For --background=fft_bandpass: small-structure (high-"
                         "frequency) cutoff for the nuclear channel (pixels). 0 "
@@ -274,21 +278,22 @@ def build_parser() -> argparse.ArgumentParser:
                         "to pool for a cleaner estimate. The field is built per "
                         "timepoint (background drifts over time), with a pooled "
                         "all-timepoints fallback for timepoints the blank lacks.")
-    p.add_argument("--background", choices=BACKGROUND_METHODS, default="sliding_disk",
+    p.add_argument("--background", choices=BACKGROUND_METHODS, default=DEFAULT_BACKGROUND_METHOD,
                    help="Background-subtraction method (applied per channel where "
                         "top-hat is enabled). 'top_hat' = fast square morphological "
                         "(leaves square halos on uneven background); "
-                        "'sliding_disk' = smooth isotropic disk baseline (default; recommended "
+                        "'sliding_disk' = smooth isotropic disk baseline (recommended "
                         "for structured/uneven background, no square halos); "
                         "'fov_median' = subtract a single scalar, the median "
                         "intensity of the whole field of view (uniform offset, "
                         "no spatial flattening; no radius/reference needed); "
                         "'empty_well' = subtract a "
                         "measured per-channel background from --background_well; "
-                        "'robust_mesh' = sigma-clipped local background on a "
+                        "'robust_mesh' (default) = sigma-clipped local background on a "
                         "coarse grid (SExtractor/Background2D style), robust to "
-                        "bright/confluent objects on uneven background (uses the "
-                        "radius as the background scale); 'fft_bandpass' = 2-D FFT "
+                        "bright/confluent objects on uneven background; the grid tile "
+                        "is the radius divided by --mesh_ratio (100 px / 3 = about "
+                        "33 px by default); 'fft_bandpass' = 2-D FFT "
                         "Butterworth high-pass (removes low-frequency background "
                         "regardless of object size; radius = large-structure "
                         "cutoff, --fft_small_* = optional high-frequency denoise).")

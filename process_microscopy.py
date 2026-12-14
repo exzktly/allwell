@@ -502,6 +502,7 @@ from pipeline.empty_well import (  # noqa: E402
 # cohesive module); this module imports what it calls. See that module for the
 # implementations.
 from pipeline.background import (
+    DEFAULT_BACKGROUND_METHOD,
     combined_empty_well_correct,
     subtract_background,
 )
@@ -1009,7 +1010,7 @@ def process_image_group(
     shape_features: list[str] | None = None,
     flatfield_mode: str = "none",
     flatfield_models: dict | None = None,
-    background_method: str = "sliding_disk",
+    background_method: str = DEFAULT_BACKGROUND_METHOD,
     background_models: dict | None = None,
     qc_remove_debris: bool = False,
     measure_focus: bool = True,
@@ -2392,6 +2393,7 @@ def write_pipeline_info(
     tophat_dtype: str = LEGACY_TOPHAT_DTYPE,
     tracking: dict | None = None,       # the C11 block, see pipeline.tracking_launch
     classical_seeding: dict | None = None,   # ClassicalSeeding.record(): the classical segmenter's seed spacing and smoothing
+    background_radius: dict | None = None,   # resolve_background_radius(): the radii used and whether they were scaled
 ) -> Path:
     """Serialize the run metadata sidecar to ``<output_dir>/pipeline_info.json``."""
     if segmentation_method != "stardist_seeded_watershed_cell":
@@ -2430,6 +2432,8 @@ def write_pipeline_info(
     }
     if classical_seeding is not None:
         info["classical_seeding"] = classical_seeding
+    if background_radius is not None:
+        info["background_radius"] = background_radius
     output_dir.mkdir(parents=True, exist_ok=True)
     p = output_dir / PIPELINE_INFO_FILENAME
     preserve_existing_user_blocks(p, info, logger=log)
@@ -2563,6 +2567,7 @@ def main() -> None:
             execution_options=vars(args),
             tracking=tracking_block_from_options(tracking),
             classical_seeding=seeding_record,
+            background_radius=getattr(args, "background_radius", None),
         )
         log.info("Wrote sidecar : %s", info_path)
     except Exception as exc:  # log but don't abort the run

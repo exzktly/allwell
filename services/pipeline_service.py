@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from pipeline.background import LEGACY_BACKGROUND_METHOD
 from pipeline.output_policy import (
     DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE, PHASE_OUTPUT_CHOICES, TOPHAT_DTYPE_CHOICES,
 )
@@ -209,8 +210,9 @@ def _emit_correction_flags(args: list[str], opts: dict) -> None:
     if flatfield and flatfield != "none":
         args += ["--flatfield", flatfield]
     # Always pass the selected method explicitly so the run can never silently
-    # fall back to the CLI default — the GUI dropdown is the source of truth.
-    background = str(opts.get("background", "sliding_disk") or "sliding_disk")
+    # fall back to the CLI default — the GUI dropdown is the source of truth. A mapping that names none was written
+    # before the default moved to robust_mesh and keeps meaning what it meant (LEGACY_BACKGROUND_METHOD).
+    background = str(opts.get("background", LEGACY_BACKGROUND_METHOD) or LEGACY_BACKGROUND_METHOD)
     if background:
         args += ["--background", background]
     # The blank feeds both empty_well flat-field and empty_well background, and

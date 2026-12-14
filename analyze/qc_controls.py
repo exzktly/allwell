@@ -21,6 +21,7 @@ refresh with the same predicates the specs use.
 from __future__ import annotations
 
 from analyze.form_controls import options, row_check, row_choice, row_text
+from pipeline.background import DEFAULT_BACKGROUND_METHOD, default_background_radius
 from ui import text_roles
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec
@@ -46,11 +47,11 @@ BACKGROUND_OPTIONS = (
 )
 
 #: What a fresh form runs with: the command line's own defaults, so a run started here and one started from
-#: ``process_microscopy.py`` with no flags correct the same way — no flat-field, and a rolling-disk background. Neither
+#: ``process_microscopy.py`` with no flags correct the same way — no flat-field, and a robust-local-mesh background. Neither
 #: needs a blank well; the flat-field default used to be ``empty_well``, which refused to run until one was named, in a
 #: section a new user had never opened.
 DEFAULT_FLATFIELD = "none"
-DEFAULT_BACKGROUND = "sliding_disk"
+DEFAULT_BACKGROUND = DEFAULT_BACKGROUND_METHOD
 
 _CORRECTION = k.card("Image correction")
 _MEASURE = k.card("Measurements & filters")
@@ -119,13 +120,21 @@ BACKGROUND = row_choice(
              "• None — nothing removed.\n"
              "• Robust local mesh — a sigma-clipped background on a coarse grid; "
              "best on uneven background with bright or confluent objects.\n"
-             "• Rolling disk — a smooth disk baseline (the default, as on the "
+             "• Rolling disk — a smooth disk baseline (as on the "
              "command line).\n"
              "• Top-hat — fast, but leaves square halos on uneven background.\n"
              "• Field median — one number per image; does not flatten gradients.\n"
              "• From blank well(s) — the Background well's measured background.\n"
              "• FFT band-pass — removes low frequencies whatever the object size.\n"
              "The radius below sets each method's scale."))
+
+
+def radius_hint(method: str, pixel_size_um) -> str:
+    """What a blank radius box runs with, as the box's placeholder: ``60 µm (297 px)`` where the radius is scaled from a known
+    pixel size (:func:`pipeline.background.default_background_radius`), else ``100 px``."""
+    pixels, micrometres = default_background_radius(method, pixel_size_um)
+    return f"{micrometres:g} µm ({pixels} px)" if micrometres is not None else f"{pixels} px"
+
 
 RADIUS_NIR = row_text("analyze_tophat_radius_nir", "Segmentation-channel radius", "analyze.tophat_radius_nir",
                       _CORRECTION, width=60, visible=radius_wanted)
@@ -139,7 +148,10 @@ NO_TOPHAT_FLUOR = row_check("analyze_no_tophat_fluor", "Disable", "analyze.no_to
 RADIUS_HELP = ("Radius = background scale (px); the second radius applies to every "
                "channel other than the segmentation channel. For FFT band-pass it is "
                "the large-structure (low-frequency) cutoff; for Robust local mesh it "
-               "is the tile size.")
+               "is the tile size. Blank: 100 px, except for Robust local mesh when the "
+               "pixel size is known (the input's acquisition record, or Pixel size for a "
+               "whole-volume run), where it is 60 µm converted to pixels. A radius you "
+               "type is used as typed.")
 
 FFT_SMALL_NIR = row_text("analyze_fft_small_nir", "Segmentation small px", "analyze.fft_small_nir", _CORRECTION,
                          width=60, visible=fft_wanted)

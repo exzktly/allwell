@@ -1,0 +1,118 @@
+"""The default background radius of ``robust_mesh`` is 60 µm in pixels when the pixel size is known (ruling Q129).
+
+A fixed 100 px is 65 µm at 0.65 µm per pixel and 20 µm at 0.202, where its 6.7 µm mesh tile is smaller than a CHO cell and
+cost two of ten matched cells on the public CHO stack. The radius a person types is never touched; the radius used, and whether
+it was scaled, is in the sidecar; and the settings key follows the radius used, so an incremental run that would scale to
+another radius is refused naming it.
+"""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from analyze import qc_controls
+from pipeline.background import DEFAULT_BACKGROUND_RADIUS_PX, default_background_radius
+from pipeline.zstack_volume import resolve_background_radius
+from tests._pipeline_plate import run_main
+from tests.test_classical_seeding_follows_pixel_size import _RUN as _CLASSICAL, _plate
+from tests.test_zstack_volume import _record
+from util.acquisition_record import write_record
+
+_RUN = (*_CLASSICAL, "--background", "robust_mesh")      # the harness's own default is --background none
+
+
+@pytest.mark.parametrize("method, pixel, want", [
+    ("robust_mesh", 0.202, (297, 60.0)),
+    ("robust_mesh", 0.325, (185, 60.0)),
+    ("robust_mesh", 0.65, (92, 60.0)),
+    ("robust_mesh", None, (100, None)),
+    ("robust_mesh", 0, (100, None)),
+    ("robust_mesh", float("nan"), (100, None)),
+    ("sliding_disk", 0.202, (100, None)),
+    ("top_hat", 0.202, (100, None)),
+    ("fft_bandpass", 0.202, (100, None)),
+])
+def test_the_default_radius_is_scaled_only_for_robust_mesh_and_only_with_a_pixel_size(method, pixel, want):
+    assert DEFAULT_BACKGROUND_RADIUS_PX == 100
+    assert default_background_radius(method, pixel) == want
+
+
+def _args(**over):
+    base = dict(background="robust_mesh", tophat_radius_nir=None, tophat_radius_fluor=None, pixel_size_um=0.202, z_step_um=None)
+    return SimpleNamespace(**{**base, **over})
+
+
+def test_a_radius_nobody_typed_is_filled_in_and_a_typed_one_is_kept(tmp_path):
+    args = _args(tophat_radius_fluor=40)
+    block = resolve_background_radius(args, tmp_path)
+    assert (args.tophat_radius_nir, args.tophat_radius_fluor) == (297, 40)
+    assert block["nir"] == {"radius_px": 297, "source": "scaled", "radius_um": 60.0}
+    assert block["fluor"] == {"radius_px": 40, "source": "typed", "radius_um": None}
+    assert args.background_radius is block and block["pixel_size_um"] == 0.202
+
+
+def test_with_no_pixel_size_the_default_is_a_hundred_pixels(tmp_path):
+    args = _args(pixel_size_um=None)
+    block = resolve_background_radius(args, tmp_path)
+    assert (args.tophat_radius_nir, args.tophat_radius_fluor) == (100, 100)
+    assert block["nir"] == {"radius_px": 100, "source": "default", "radius_um": None}
+
+
+def test_the_form_says_what_a_blank_box_runs_with():
+    assert qc_controls.radius_hint("robust_mesh", 0.202) == "60 µm (297 px)"
+    assert qc_controls.radius_hint("robust_mesh", None) == "100 px"
+    assert qc_controls.radius_hint("sliding_disk", 0.202) == "100 px"
+
+
+def _info(plate):
+    return json.loads((plate / "out" / "pipeline_info.json").read_text())
+
+
+def test_a_run_scales_the_radius_with_the_records_pixel_size_and_records_it(tmp_path, monkeypatch):
+    plate = _plate(tmp_path, _record(step=1.0, pixel=0.202, planes=1))
+    assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
+    info = _info(plate)
+    assert info["background_radius"]["nir"] == {"radius_px": 297, "source": "scaled", "radius_um": 60.0}
+    assert info["execution_options"]["tophat_radius_nir"] == info["execution_options"]["tophat_radius_fluor"] == 297
+    assert info["qc_options"]["background"] == "robust_mesh"
+
+
+def test_a_typed_radius_is_used_as_typed_whatever_the_pixel_size(tmp_path, monkeypatch):
+    plate = _plate(tmp_path, _record(step=1.0, pixel=0.202, planes=1))
+    assert run_main(monkeypatch, plate, extra=(*_RUN, "--tophat_radius_nir", "100", "--tophat_radius_fluor", "100"),
+                    stand_in_overlay=False) == 0
+    block = _info(plate)["background_radius"]
+    assert block["nir"] == {"radius_px": 100, "source": "typed", "radius_um": None}
+    assert block["fluor"]["radius_px"] == 100
+
+
+def test_an_incremental_run_whose_scaled_radius_differs_is_refused_naming_the_radius(tmp_path, monkeypatch, capsys):
+    plate = _plate(tmp_path, _record(step=1.0, pixel=0.202, planes=1))
+    assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
+    write_record(plate, _record(step=1.0, pixel=0.65, planes=1))
+    capsys.readouterr()
+    assert run_main(monkeypatch, plate, extra=(*_RUN, "--incremental"), stand_in_overlay=False) == 2
+    err = " ".join(capsys.readouterr().err.split())
+    assert "--tophat_radius_fluor, --tophat_radius_nir" in err
+    assert _info(plate)["background_radius"]["nir"]["radius_px"] == 297, "the refused run wrote nothing"
+
+
+def test_the_form_leaves_the_radius_blank_and_shows_what_blank_runs_with(qtbot, tmp_path):
+    from analyze.tab import AnalyzeTab
+
+    tab = AnalyzeTab()
+    qtbot.addWidget(tab)
+    assert tab._background_cb.value() == "robust_mesh"
+    opts = tab.collect_spec()["opts"]
+    assert (opts["tophat_radius_nir"], opts["tophat_radius_fluor"]) == ("", "")
+    assert tab._tophat_radius_nir_edit.placeholderText() == "100 px"
+    plate = _plate(tmp_path, _record(step=1.0, pixel=0.202, planes=1))
+    tab._input_edit.setText(str(plate / "in"))
+    assert tab._tophat_radius_nir_edit.placeholderText() == tab._tophat_radius_fluor_edit.placeholderText() == "60 µm (297 px)"
+    tab._background_cb.setValue("sliding_disk")
+    assert tab._tophat_radius_nir_edit.placeholderText() == "100 px"
+    tab._background_cb.setValue("robust_mesh")
+    tab._tophat_radius_nir_edit.setText("150")
+    assert tab.collect_spec()["opts"]["tophat_radius_nir"] == "150"      # a typed radius is what the run is sent

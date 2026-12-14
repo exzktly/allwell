@@ -9552,9 +9552,18 @@ row as `_run_btn.parentWidget()` and puts it back where it found it, which is
 now the footer.
 
 **A fresh form corrects as the command line does.** Flat-field defaults to
-`none` and background subtraction to `sliding_disk`
-(`analyze.qc_controls.DEFAULT_FLATFIELD` / `DEFAULT_BACKGROUND`), the defaults in
-`pipeline/cli_args.py`, so a run from the form and one from
+`none` and background subtraction to `robust_mesh`
+(`analyze.qc_controls.DEFAULT_FLATFIELD` / `DEFAULT_BACKGROUND`, the latter being
+`pipeline.background.DEFAULT_BACKGROUND_METHOD`, which `pipeline/cli_args.py`,
+`process_microscopy.py`, `pipeline/zstack_volume.py`, `subtract_background`, the form
+state and the Playground dock all import; `tests/test_background_default_is_one_value.py`
+holds them to one value; `LEGACY_BACKGROUND_METHOD` is what a saved job that names none
+still means). The radius boxes are blank by default and the run settles them
+(`pipeline.zstack_volume.resolve_background_radius`, called from `derive_run_settings`
+before any settings key): 100 px, or for `robust_mesh` with a known pixel size 60 µm
+converted to pixels; a radius typed is kept. The radii used are filled in on the
+namespace, so the key follows them, and stated in the sidecar's `background_radius` block;
+these are the command line's defaults too, so a run from the form and one from
 `process_microscopy.py` with no flags correct the same way; neither needs a blank
 well. The two correction combos, the general-Cellpose model combo, the Run scope
 choice and each channel row's Role are

@@ -259,16 +259,19 @@ def test_the_z_step_and_pixel_size_reach_the_volume_and_the_z_centroid_through_m
     flags = (*_RUN, "--z_step_every", "2", "--z_step_um", "0.5", "--pixel_size_um", "0.65")
     assert run_main(monkeypatch, plate, extra=flags) == 0
     rows = _measurements(plate)
-    a, b = CELLS["A"][0], CELLS["B"][0]      # B is object 1 (met on plane 0); A shows on page 2 only, B on pages 0, 2 and 4
+    a, b = CELLS["A"][0], CELLS["B"][0]      # B is object 1 (met on plane 0); the disc of A is on page 2 only and B's on 0, 2 and 4
     assert rows["nucleus_id"].tolist() == [1, 2]
-    # The classical segmenter smooths by 0.6 um (1 pixel here) before it thresholds, so a mask is within a pixel of its disc and
-    # not equal to it: the volume is a whole number of voxels of 0.65 x 0.65 x 1.0 um, and that number is close to the disc's.
+    # The classical segmenter smooths by 0.6 um (1 pixel here) in each axis before it thresholds, so a mask is not equal to its
+    # disc: the volume is a whole number of voxels of 0.65 x 0.65 x 1.0 um, and a mask reaches a ring or two past the disc.
     voxels = rows["volume_um3"] / (0.65 * 0.65 * 1.0)
     assert voxels.tolist() == pytest.approx(voxels.round().tolist(), abs=1e-6)
-    # Measured: B is 603 voxels (its disc is 145 pixels, over 3 measured planes: 201 a plane) and A 363 (its disc is 109 pixels on
-    # one plane; Li's threshold on the smoothed disc is low, so a mask is a ring or two of pixels wider than the disc: 435 and 101
-    # under Otsu, whose threshold lay at half the disc's height).
+    # Measured: B is 201 pixels on each of its 3 measured planes (603; its disc is 145). A's disc is on one plane, but the Z
+    # smoothing carries its signal onto the planes either side, so its mask spans all 3 measured planes: 109, 145 and 109 pixels
+    # on pages 0, 2 and 4 (363; its disc is 109 pixels). Li's threshold on the smoothed signal is low, which is why the masks are
+    # wider than the discs (435 and 101 under Otsu, whose threshold lay at half the disc's height, and which kept A to its plane).
     assert voxels.round().tolist() == [603, 363]
+    extent = "z_extent_um" if "z_extent_um" in rows else "z_extent_planes"
+    assert rows[extent].tolist() == ([3.0, 3.0] if extent == "z_extent_um" else [3, 3]), "A spans all 3 measured planes, as B does"
     assert rows["centroid_z_um"].tolist() == [1.0, 1.0]
 
 

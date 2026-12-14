@@ -32,9 +32,8 @@ PEAK_MIN_DISTANCE_PX = 5
 
 #: The threshold method the foreground is cut with, as the run's record states it (``classical_seeding.threshold``) and its
 #: settings key names it. Minimum cross-entropy (Li), which is CellProfiler's default global threshold. A record with no
-#: ``threshold`` entry was made when the segmenter used Otsu (:data:`THRESHOLD_OTSU`).
+#: ``threshold`` entry was made when the segmenter used Otsu.
 THRESHOLD_LI = "li"
-THRESHOLD_OTSU = "otsu"
 
 #: The ``basis`` of a :class:`ClassicalSeeding` set from the pixel size, and of one that fell back to pixels.
 BASIS_MICROMETRES = "micrometres"
@@ -205,8 +204,8 @@ def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
     intersection over union with the truth fell from 0.85 to 0.06, only 86,039 of the truth's 144,026 voxels were foreground, and 6 of
     10 nuclei matched (4 of 4 on sequence 02). Seeding and watershed were not the cause: grown on the truth's own foreground they
     match 10 of 10 (4 of 4). Li's minimum cross-entropy threshold on the same smoothed volume matches 10 of 10 and 4 of 4, with
-    the foreground's intersection over union on plane 4 at 0.60 and 0.44, and it is unchanged by an offset or a gain of the whole image
-    (a log-intensity threshold, the other rule measured, moves with an offset). The cost is a wider mask: where the signal is dim and
+    the foreground's intersection over union on plane 4 at 0.60 and 0.44, and it is unchanged by a pure offset or gain of the whole image
+    (Li subtracts the image minimum, so one very dark voxel can still move it; a log-intensity threshold, the other rule measured, moves with any offset). The cost is a wider mask: where the signal is dim and
     diffuse Li's threshold lies low, so a mask takes in a nucleus's halo (on plane 0 the intersection over union with the truth is 0.90 and
     0.66 where Otsu gave 0.85 and 0.71, and a synthetic stack's foreground against its pre-blur truth fell from 0.94 to 0.76) and, on
     an embryo, its autofluorescence. A per-plane threshold was measured too (7 of 10) and judges an empty plane against itself.

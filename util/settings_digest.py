@@ -469,10 +469,9 @@ _SEEDING_KEY = "classical_seeding"
 
 #: The threshold method of a classical run (the block's ``threshold`` entry), keyed for **every** classical run, whatever its
 #: pixel size: the foreground was cut with Otsu until the segmenter moved to Li's minimum cross-entropy, so a well measured by
-#: one must not be added to by the other. A record with no ``threshold`` entry, or no block, was made with Otsu and reads as
-#: ``"otsu"``; another engine has no threshold to key.
+#: one must not be added to by the other. A record with no ``threshold`` entry, or no block, was made with Otsu and adds
+#: **nothing** to the payload, so its digest is exactly what the Otsu build recorded; another engine has no threshold to key.
 _THRESHOLD_KEY = "classical_threshold"
-_THRESHOLD_UNRECORDED = "otsu"
 
 
 def _is_classical(opts) -> bool:
@@ -492,11 +491,12 @@ def _classical_seeding(opts) -> dict | None:
 
 
 def _classical_threshold(opts) -> str | None:
-    """The threshold method a classical run in *opts* cut its foreground with (:data:`_THRESHOLD_KEY`), else ``None``."""
+    """The threshold method a classical run in *opts* recorded (:data:`_THRESHOLD_KEY`), else ``None``: a record without the entry
+    was made with Otsu, which the Otsu build's digest never carried, so it must add nothing here."""
     if not _is_classical(opts):
         return None
     block = opts.get(_SEEDING_KEY)
-    return str(block.get("threshold", _THRESHOLD_UNRECORDED)) if isinstance(block, dict) else _THRESHOLD_UNRECORDED
+    return str(block["threshold"]) if isinstance(block, dict) and "threshold" in block else None
 
 
 def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outside_method: bool = False,

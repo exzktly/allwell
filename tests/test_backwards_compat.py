@@ -352,6 +352,12 @@ def test_an_old_run_is_measured_again_under_the_li_threshold_and_that_run_is_the
     for flag in ("z_handling", "z_plane_index", "z_range_index", "z_step_every"):
         assert opts[flag] is None, flag                            # the run asks for no Z handling
     assert opts["classical_seeding"]["threshold"] == "li"
+    # The original guard, over the options as the Otsu build had them (no threshold entry): this build computes, for a run
+    # without Z flags, exactly the digest that build recorded. The Z flags never entered the key, and neither does the absence
+    # of a threshold entry.
+    otsu_era = {**opts, "classical_seeding": {k: v for k, v in opts["classical_seeding"].items() if k != "threshold"}}
+    assert primary_settings_key(settings_key_for(otsu_era)) == recorded["A01"] == "fc3278898d1fc0b7", (
+        "the digest this build computes for the old run's arguments is not the one the old build recorded")
     key = settings_key_for(opts)
     assert recorded["A01"] not in settings_key_aliases(key), "an Otsu-era digest is not accepted as this run's"
 

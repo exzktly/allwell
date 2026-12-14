@@ -142,10 +142,24 @@ def test_the_threshold_method_is_part_of_the_settings_key_whatever_the_pixel_siz
     assert settings_difference(li, li) == []
 
 
-def test_a_record_with_no_threshold_entry_means_otsu_and_another_engine_has_none():
+# What the Otsu build (the commit before this row's) computed for ``_opts(None, pixel=...)``, read off that build's own
+# ``classical_seeding(...).record()``: a fixed string, not computed here.
+OTSU_BUILD_DIGESTS = {0.202: "8c72472a073da421", None: "e59d1921eb2741f3"}
+
+
+@pytest.mark.parametrize("pixel", [0.202, None], ids=["micrometres", "pixels"])
+def test_the_digest_of_an_otsu_era_record_is_the_one_the_otsu_build_recorded(pixel):
+    """A record with no ``threshold`` entry adds nothing to the key, so its digest is what the Otsu build wrote for the same
+    options. Were it keyed as ``"otsu"``, the digest would differ from the recorded one, and an incremental run over the old
+    output would find nothing it recognised."""
     from util.settings_digest import settings_digest
 
-    assert settings_digest(_opts(None)) == settings_digest(_opts("otsu")), "no entry reads as Otsu"
+    assert settings_digest(_opts(None, pixel=pixel)) == OTSU_BUILD_DIGESTS[pixel]
+
+
+def test_another_engine_has_no_threshold_to_key():
+    from util.settings_digest import settings_digest
+
     assert settings_digest(_opts("li", method="stardist_nuclei")) == settings_digest(_opts(None, method="stardist_nuclei"))
 
 

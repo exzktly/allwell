@@ -164,8 +164,10 @@ def test_a_cylinder_through_every_plane_is_one_cell():
     assert _ids(labels) == {1} and ((volume > 0) <= (labels > 0)).all() and (labels > 0).sum() == 4147, "the 3,487 voxels and a rim"
     # The same cylinder with its brightness varying 10 % voxel to voxel (the mask is the same; a wrong seed rule that read the
     # image and not the distance would split it) and with a speckle of dropped voxels on its rim: 20 % of them, which moves Li's
-    # mask by 20 voxels of 4,147 and leaves one cell (at 30 % it moves 33 and the two exactly tied, unjoined distance maxima make
-    # two seeds, which Otsu's mask, cut higher, did not show).
+    # mask by 20 voxels of 4,147 and leaves one cell. A larger speckle can split it: `_seeds` has a fragility of its own, tied
+    # distance maxima that are not joined, which depends on the seed and on how much of the rim is dropped, and it is the same
+    # under Otsu (measured over seeds 0-5 and a dropped fraction of 0.10 to 0.40: Otsu splits 6 of 36 and Li 7 of 36; at 20 % Otsu
+    # splits this test's own seed into two). The fixture uses a value at which this seed does not split under Li.
     rng = np.random.default_rng(1)
     noisy = volume * (1 + 0.1 * rng.random(volume.shape)).astype(np.float32)
     rim = (volume > 0) & ((yy - 32) ** 2 + (xx - 32) ** 2 >= 90) & (rng.random(volume.shape) < 0.2)

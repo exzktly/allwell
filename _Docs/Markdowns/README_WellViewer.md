@@ -1358,8 +1358,11 @@ on:
   linking, Cellpose offers its own 3-D mode or each plane stitched, and StarDist segments each plane and joins the pieces that
   overlap. Four rows appear only for it:
   - **Z step (µm)** and **Pixel size (µm).** The distance between adjacent planes and the width of one pixel. Blank uses the
-    one the acquisition record holds (the box shows it greyed); typing one is for a dataset whose record holds none. A value
-    that is not a positive number is refused before the run starts, and a typed value is sent to the run beside the choice.
+    one the acquisition record holds (the box shows it greyed); typing one is for a dataset whose record holds none. The record's
+    Z step always wins: a typed Z step is used only when the record states none, and a typed step that differs from the record's is
+    reported as `Z step 3 µm entered; the acquisition record says 2 µm, which is used.` The cell table, the 3-D segmentation and
+    the track tables all convert planes to micrometres with that one step. A value that is not a positive number is refused
+    before the run starts, and a typed value is sent to the run beside the choice.
   - **Volume segmentation**, only with the classical segmenter, the StarDist-seeded watershed or a Cellpose method: **3-D
     watershed** or **Each plane, linked**, and for Cellpose **Native 3-D** (the default) or **Each plane, stitched**. Native 3-D
     is much slower than stitching each plane, needs a lot of memory, and was less accurate where it was measured: on an NVIDIA L4
@@ -8759,15 +8762,19 @@ A track's **start** is one of `first_frame`, `born` (a daughter of a division), 
 segmentation, or the cell's death, which tracking cannot tell apart.
 
 **Distances in a whole-volume run.** A run that tracks a whole volume adds one column to `<WELL>_links.csv.gz`, `z_index`:
-the plane of the cell's centre, counted in the original plane numbers the Z bar uses (so where every second plane was kept the
-numbers rise by 2 from one kept plane to the next, and a cell lying on several planes is at the mean of them). A 2-D run's file has
+the plane of the cell's centre, counted in original planes **from 0**, as the acquisition record counts them (the Z bar shows
+the plane number, which is `z_index` plus 1, so a cell at `z_index` 2 reads as plane 3 on the bar; where every second plane
+was kept the numbers rise by 2 from one kept plane to the next, and a cell lying on several planes is at the mean of them). A 2-D run's file has
 no such column and is written exactly as before. No file holds a distance in micrometres. They are worked out when the files
 are read, from the record's `um_per_px` (the pixel size the acquisition record gives for every timepoint of the well) and
 `um_per_plane_index` (the micrometres between two original planes, the spacing the source was acquired at whatever planes were
-kept): `step_um`, and per track `path_um`, `net_um` and `mean_step_um`, and the mean squared displacement in `msd_um2`, in
+kept, so a cut that keeps uneven planes still has micrometres; the same figure the cell table's Z position and the 3-D
+segmentation use): `step_um`, and per track `path_um`, `net_um` and `mean_step_um`, and the mean squared displacement in `msd_um2`, in
 three dimensions when both are known. When the record states no Z step the three-dimensional distances are not computed: the
 X and Y distances still are, and the record's `distances_3d_reason` says `3-D distances need the Z step, which is not
-recorded.` When it states no pixel size there are no micrometre columns at all, and the lengths stay in pixels. The pixel
+recorded.` (`3-D distances need the pixel size, which is not recorded.` or `3-D distances need the Z step and the pixel size,
+which are not recorded.` when that is what is missing: the same words the Spatial page gives). When it states no pixel size
+there are no micrometre columns at all, and the lengths stay in pixels. The pixel
 columns (`step_px`, `path_px`, `net_px`, `mean_step_px`) are X and Y pixels in every run. Because the files hold only pixels and
 planes, a corrected pixel size or Z step takes effect on the next run without linking the cells again.
 

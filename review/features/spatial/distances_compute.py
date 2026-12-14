@@ -24,14 +24,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+# the sentences and the rule that picks them are shared with the tracking step, which records them for a well
+from util.distances_3d_reason import NO_PIXEL_SIZE, NO_SCALE, NO_Z_STEP, UNEVEN_PLANES, reason_3d  # noqa: F401
+
 DISTANCES_2D = "2d"
 DISTANCES_3D = "3d"
 DISTANCES = (DISTANCES_2D, DISTANCES_3D)
 
-NO_Z_STEP = "3-D distances need the Z step, which is not recorded."
-NO_PIXEL_SIZE = "3-D distances need the pixel size, which is not recorded."
-NO_SCALE = "3-D distances need the Z step and the pixel size, which are not recorded."
-UNEVEN_PLANES = "3-D distances need one Z step, and the planes kept are not evenly spaced."
 #: A well whose table has no ``centroid_z_um`` (an earlier version measured it at page 0) while the dataset is in 3-D.
 NO_Z_POSITIONS = "This well has no Z positions; set Distances to 2-D to analyse it."
 
@@ -94,14 +93,9 @@ def dataset_distances(ctx) -> DatasetDistances:
         x_um, y_um = recorded["x"] or stated, recorded["y"] or stated
     no_step = _positive(block.get("z_step_um")) is None
     no_pixel = x_um is None or y_um is None
-    if kept_spacing(dataset_z(record)["kept"])[0] is None:
-        reasons = [UNEVEN_PLANES] + ([NO_PIXEL_SIZE] if no_pixel else [])
-    elif no_step and no_pixel:
-        reasons = [NO_SCALE]
-    else:
-        reasons = ([NO_Z_STEP] if no_step else []) + ([NO_PIXEL_SIZE] if no_pixel else [])
+    uneven = kept_spacing(dataset_z(record)["kept"])[0] is None
     calibration = None if no_pixel else Calibration(x_um, y_um)
-    return DatasetDistances(True, " ".join(reasons) or None, calibration)
+    return DatasetDistances(True, reason_3d(no_step=no_step, no_pixel=no_pixel, uneven=uneven), calibration)
 
 
 def effective_mode(found: DatasetDistances, chosen: str) -> str | None:

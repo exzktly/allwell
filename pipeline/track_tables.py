@@ -167,8 +167,8 @@ LINK_DERIVED_COLUMNS: tuple[str, ...] = (
     "step_px",
 )
 LINK_COLUMNS: tuple[str, ...] = LINK_KEY_COLUMNS + LINK_STORED_COLUMNS + LINK_DERIVED_COLUMNS
-# A stored column only some runs have. ``z_index`` is the cell's Z centroid in **original** plane indices (the axis of the
-# Z bar and of the acquisition record), written by a whole-volume run and absent from every 2-D run's file: a reader that
+# A stored column only some runs have. ``z_index`` is the cell's Z centroid in **original** plane indices, counted from 0 as the
+# acquisition record counts them (the Z bar shows the plane number, which is ``z_index + 1``), written by a whole-volume run and absent from every 2-D run's file: a reader that
 # requires it breaks on every file written without it, so it is read when present (:func:`_read_table_file`) and carried
 # through :func:`derive_track_columns` when present, and nothing requires it.
 LINK_OPTIONAL_COLUMNS: tuple[str, ...] = ("z_index",)
@@ -1029,8 +1029,8 @@ _LINK_MEANING: dict[str, str] = {
     "track_n_cells": "How many cells the track has.",
     "spans_movie": "Whether the track runs from the field's first timepoint to its last.",
     "step_px": "Distance from the cell's predecessor on the corrected positions; empty where the cell has no link.",
-    "z_index": "Plane of the cell's centroid in original plane indices, the numbers of the Z bar, as a mean over the "
-               "cell's voxels; only a whole-volume run has it.",
+    "z_index": "Plane of the cell's centroid in original plane indices counted from 0 (the Z bar shows this plus 1), as a "
+               "mean over the cell's voxels; only a whole-volume run has it.",
 }
 _TRACK_UNITS = {
     "span_frames": "frames", "cycle_frames": "frames",

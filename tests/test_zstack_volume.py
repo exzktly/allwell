@@ -305,16 +305,16 @@ def test_volume_rows_carry_every_always_on_column(tmp_path, monkeypatch):
     assert rows["qc_region_area"].notna().all()
 
 
-def test_an_entered_z_step_wins_over_the_record_and_is_logged(tmp_path, monkeypatch, caplog):
+def test_the_records_z_step_wins_over_an_entered_one_and_the_run_says_so(tmp_path, monkeypatch, caplog):
     plate = _plate(tmp_path, _record(step=0.4, pixel=0.65, planes=5))
     with caplog.at_level(logging.INFO):
         assert run_main(monkeypatch, plate, extra=(*_RUN, "--z_step_um", "0.5")) == 0
     sentences = [r.getMessage() for r in caplog.records]
-    assert "Z step 0.5 µm entered; the acquisition record says 0.4 µm." in sentences
+    assert "Z step 0.5 µm entered; the acquisition record says 0.4 µm, which is used." in sentences
     assert not [m for m in sentences if "images are not written" in m], "a volume run writes its images now"
     z = json.loads((plate / "out" / pm.PIPELINE_INFO_FILENAME).read_text())["z"]
     assert (z["z_step_um"], z["pixel_size_um"], z["volume_method"], z["smfish_filter_z"], z["outputs"]) == (
-        0.5, 0.65, "3d", None, "stacks")
+        0.4, 0.65, "3d", None, "stacks")      # the record's 0.4, not the 0.5 typed (user ruling Q150)
 
 
 def test_the_record_scale_is_what_the_run_uses_when_nothing_is_entered_and_nothing_is_said(tmp_path, monkeypatch, caplog):

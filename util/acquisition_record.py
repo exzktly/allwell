@@ -351,7 +351,7 @@ def _stated_pixel_sizes(record, axis: str, timepoints) -> list:
     for metadata in chosen:
         pixel = (metadata or {}).get("pixel_size_um")
         value = pixel.get(axis) if isinstance(pixel, dict) else None
-        usable = isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+        usable = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
         sizes.append(float(value) if usable else None)
     return sizes
 
@@ -386,33 +386,73 @@ def square_pixel_size_um(record, timepoints=None, *, tolerance: float = 0.0) -> 
     return x
 
 
+def timepoint_acquired_step(metadata):
+    """The spacing between adjacent **acquired** planes one timepoint's entry states: ``z_step_acquired_um``, else, for an
+    entry whose cut was never recorded (no ``z_plane_indices_kept``), ``z_step_um``, since a stack with no dropped plane
+    stores the acquired spacing. The value as the entry holds it (``None`` when it states none, not validated): the one
+    reading :func:`filter_record_to_planes` and :func:`um_per_plane_index` both start from."""
+    step = metadata.get("z_step_acquired_um")
+    if step is None and metadata.get("z_plane_indices_kept") is None:
+        step = metadata.get("z_step_um")
+    return step
+
+
 def _acquired_z_step_um(record) -> float | None:
-    """The spacing between adjacent **acquired** planes that every timepoint states in ``z_step_acquired_um``, ``None`` where
-    one states none or they disagree. A record whose cut was never recorded (no ``z_plane_indices_kept``) and that states
-    only ``z_step_um`` has no plane that was dropped, so its ``z_step_um`` is the acquired spacing."""
+    """The spacing between adjacent **acquired** planes that every timepoint states (:func:`timepoint_acquired_step`), ``None``
+    where one states none or they disagree."""
     timepoints = [m for m in ((record or {}).get("timepoints") or {}).values() if isinstance(m, dict)]
     values = set()
     for metadata in timepoints:
-        step = metadata.get("z_step_acquired_um")
-        if step is None and normalised_kept(metadata.get("z_plane_indices_kept")) is None:
-            step = metadata.get("z_step_um")
-        usable = isinstance(step, (int, float)) and not isinstance(step, bool) and step > 0
+        step = timepoint_acquired_step(metadata)
+        usable = isinstance(step, (int, float)) and not isinstance(step, bool) and math.isfinite(step) and step > 0
         values.add(float(step) if usable else None)
     return next(iter(values)) if len(values) == 1 and None not in values else None
 
 
-def um_per_plane_index(record) -> float | None:
-    """Micrometres between two **original** plane indices (what a track's ``z_index`` counts), or ``None`` when the record does
-    not say.
+def _stored_z_step_um(record) -> float | None:
+    """The stored-plane step the record states (``dataset_z``'s ``z_step_um``), ``None`` when none is stated, the timepoints
+    disagree or it is not a positive number (an uneven cut states none)."""
+    step = dataset_z(record)["z_step_um"]
+    return float(step) if isinstance(step, (int, float)) and not isinstance(step, bool) and math.isfinite(step) and step > 0 else None
 
-    It is the acquired spacing (``z_step_acquired_um``), read as the record states it, and not the stored step
-    (``z_step_um``, which is that times the gap between kept planes, or ``None`` on an uneven cut): ``z_index`` is on the
-    acquisition axis, so a kept stride has already been paid for and dividing the stored step by the gap would only
-    recompute what the record holds. ``None`` too where the timepoints disagree about any Z key (:func:`dataset_z` says not
-    ``agreed``), since then there is no one plane axis."""
-    if not dataset_z(record)["agreed"]:
+
+def um_per_plane_index(record, entered: float | None = None) -> float | None:
+    """Micrometres between two **original** plane indices, the one conversion every Z distance in the app is made with (the
+    cell table's Z position, the 3-D segmentation's anisotropy and the track tables' distances), or ``None`` when neither
+    the record nor *entered* says.
+
+    The acquisition record always wins: its acquired step (``z_step_acquired_um``, :func:`timepoint_acquired_step`) is per
+    original plane index whatever was cut, so an uneven cut gets micrometres too. *entered* (a typed ``--z_step_um``, the
+    spacing between adjacent **stored** planes, as the Analyze field has always meant it) is used only when the record states
+    no Z step at all, divided by the gap between the kept planes (``None`` when they are not evenly spaced: no one number
+    is then the spacing). ``None`` too where the timepoints disagree about any Z key (:func:`dataset_z` says not
+    ``agreed``), as far as the record's own step goes."""
+    z = dataset_z(record)
+    if z["agreed"]:
+        acquired = _acquired_z_step_um(record)
+        if acquired is not None:
+            return acquired
+    stored = _stored_z_step_um(record)
+    stored = entered if stored is None else stored
+    if stored is None:
         return None
-    return _acquired_z_step_um(record)
+    gap, _ = effective_z_step(1.0, z["kept"])
+    return None if gap is None else stored / gap
+
+
+#: Said when a typed Z step is not the one the record states; the record's is used (``{entered}`` and ``{recorded}``
+#: are ``:g``-formatted micrometres).
+ENTERED_Z_STEP_NOTE = "Z step {entered:g} µm entered; the acquisition record says {recorded:g} µm, which is used."
+
+
+def entered_z_step_note(record, entered: float | None) -> str:
+    """:data:`ENTERED_Z_STEP_NOTE` when *entered* differs (:func:`scales_differ`) from the Z step the record states (its stored
+    step, else its acquired one, the figure the Analyze field is filled with), else ``""``."""
+    recorded = _stored_z_step_um(record)
+    recorded = um_per_plane_index(record) if recorded is None else recorded
+    if entered is None or recorded is None or not scales_differ(entered, recorded):
+        return ""
+    return ENTERED_Z_STEP_NOTE.format(entered=entered, recorded=recorded)
 
 
 def _timepoints(payload, issues):
@@ -734,11 +774,8 @@ def filter_record_to_planes(record, kept) -> dict:
             raise AcquisitionRecordError(
                 f"The Z-planes kept ({plane_list(i + 1 for i in wanted)}) leave timepoint {token!r} "
                 f"no plane: it holds {plane_list(i + 1 for i in held)}.")
-        acquired = metadata.get("z_step_acquired_um")
-        if acquired is None and metadata.get("z_plane_indices_kept") is None:
-            # An uncut record states one spacing, the source's own, and has nothing yet in the acquired key.
-            acquired = metadata.get("z_step_um")
-        metadata["z_step_acquired_um"] = acquired
+        # An uncut record states one spacing, the source's own, and has nothing yet in the acquired key.
+        metadata["z_step_acquired_um"] = timepoint_acquired_step(metadata)
         record_plane_cut(metadata, now, z_import="kept")
     return result
 

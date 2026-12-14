@@ -176,9 +176,9 @@ NO_PIXEL_SIZE = "no pixel size"
 
 @dataclass(frozen=True)
 class VolumeScale:
-    """The physical scale of a volume run, in micrometres: the **effective** spacing between measured planes (the stored
-    spacing times the planes a stride skips, :func:`effective_spacing`) and the XY pixel size. ``None`` is "not stated",
-    never zero."""
+    """The physical scale of a volume run, in micrometres: the **effective** spacing between measured planes (the micrometres
+    per original plane index times the gap between them, :func:`util.acquisition_record.effective_z_step`) and the XY pixel
+    size. ``None`` is "not stated", never zero."""
 
     z_um: float | None
     y_um: float | None
@@ -205,9 +205,11 @@ class VolumePlan:
     #: when the converter kept planes that are not evenly spaced (no one number is then the spacing). It is the *stored-plane*
     #: spacing: a cut dataset's record holds the acquired step times the gap between the kept planes.
     z_step_um: float | None = None
-    #: The physical spacing of one **acquisition** plane index: :attr:`z_step_um` divided by the acquisition planes between
-    #: adjacent stored pages (1 for an uncut dataset), so a cell's Z index (on the acquisition axis, the axis the written stacks'
-    #: plane tag is on) times it is the same micrometres whether or not the dataset was cut. ``None`` when ``z_step_um`` is.
+    #: The physical spacing of one **acquisition** plane index, :func:`util.acquisition_record.um_per_plane_index` (the
+    #: record's acquired step, else an entered one divided by the gap between kept planes): the one conversion the cell table,
+    #: the 3-D scale and the track tables share, so a cell's Z index (on the acquisition axis, the axis the written stacks'
+    #: plane tag is on) times it is the same micrometres whether or not the dataset was cut, even evenly or not.
+    #: ``None`` when neither the record nor an entered step gives one.
     z_index_um: float | None = None
     #: What the run writes of images, as its ``z`` block records it: ``"stacks"`` (``pipeline.zstack_record.OUTPUTS_STACKS``),
     #: the masks and corrected images as stacks and the overlay as a projection.
@@ -250,37 +252,20 @@ class VolumeSteps(NamedTuple):
 
 
 def stated_scale(args, record) -> StatedScale:
-    """The Z step and pixel size the run states: ``--z_step_um`` / ``--pixel_size_um`` when given, else the acquisition
-    *record*'s. An entered step that differs from the record's by more than :data:`util.acquisition_record.SCALE_TOLERANCE`
-    comes with the sentence that says both."""
+    """The Z step and pixel size the run states. The Z step is the acquisition *record*'s whenever it states one and
+    ``--z_step_um`` only when it states none (:func:`util.acquisition_record.um_per_plane_index`, the one rule for it); a
+    different one entered comes with the sentence that says so (:func:`util.acquisition_record.entered_z_step_note`). The
+    pixel size is ``--pixel_size_um`` when given, else the record's."""
     from pipeline.zstack_record import z_step_of
-    from util.acquisition_record import dataset_pixel_size_um, scales_differ
+    from util.acquisition_record import dataset_pixel_size_um, entered_z_step_note, um_per_plane_index
 
     recorded = z_step_of(record)
     entered = getattr(args, "z_step_um", None)
-    note = ""
-    if entered is not None and scales_differ(entered, recorded):
-        note = f"Z step {entered:g} µm entered; the acquisition record says {recorded:g} µm."
+    states_a_step = recorded is not None or um_per_plane_index(record) is not None
     pixel = getattr(args, "pixel_size_um", None)
-    return StatedScale(entered if entered is not None else recorded,
-                       pixel if pixel is not None else dataset_pixel_size_um(record)["x"], note)
-
-
-def effective_spacing(stored_um: float | None, pages, kept=None) -> tuple[float | None, str | None]:
-    """``(step, reason)``: the spacing between the measured planes, from the spacing between adjacent **stored** planes and
-    the page each measured plane is on. Evenly spaced pages give the stored step times the gap (a stride of 2 doubles it);
-    an uneven selection, a single plane or no stored step give ``None`` and the reason. The rule is
-    :func:`util.acquisition_record.effective_z_step`'s, the one the converters' record uses for a cut.
-
-    *kept* is the acquisition index of each stored page when a converter cut the stack: pages that are evenly spaced in the
-    file are not evenly spaced in the specimen when the planes behind them are not, and no one number is the spacing then,
-    whatever step was entered."""
-    from util.acquisition_record import effective_z_step
-
-    even, why = kept_spacing(kept)
-    if even is None:
-        return None, why
-    return effective_z_step(stored_um, list(pages))
+    return StatedScale(recorded if states_a_step else entered,
+                       pixel if pixel is not None else dataset_pixel_size_um(record)["x"],
+                       entered_z_step_note(record, entered))
 
 
 def kept_spacing(kept) -> tuple[float | None, str | None]:
@@ -298,6 +283,18 @@ def measured_pages(args, record, depth: int | None) -> list[int] | None:
     """The page numbers the run measures: *args*' Z range and stride cut to the planes the dataset kept (*record*'s ``kept``),
     ``None`` when the depth is unknown or the range is refused. Use this for what a run reads; :func:`measured_planes` counts
     from a bare spec and does not honour the kept planes."""
+    return _measured(args, record, depth, "pages")
+
+
+def measured_indices(args, record, depth: int | None) -> list[int] | None:
+    """The **acquisition** (original plane) indices the run measures: :func:`measured_pages`' planes, named by the index each page
+    holds instead of its page number. Distances between them in micrometres are the indices' difference times
+    :func:`util.acquisition_record.um_per_plane_index`."""
+    return _measured(args, record, depth, "planes")
+
+
+def _measured(args, record, depth: int | None, what: str) -> list[int] | None:
+    """:meth:`pipeline.zstack.ZSpec.pages` (*what* ``"pages"``) or ``.planes`` of the run's spec cut to the record's kept planes."""
     from pipeline.zstack import ZSpec
     from util.acquisition_record import dataset_z
 
@@ -306,7 +303,8 @@ def measured_pages(args, record, depth: int | None) -> list[int] | None:
     if not depth:
         return None
     try:
-        return ZSpec.from_args(args).with_kept(z["kept"]).pages(int(depth))
+        spec = ZSpec.from_args(args).with_kept(z["kept"])
+        return getattr(spec, what)(int(depth))
     except ValueError:
         return None
 
@@ -334,18 +332,19 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
     else ``3d``, falling back to ``per_plane`` with the same reason; a run with no ``--smfish_tokens`` has no spot filter,
     so ``smfish_filter_z`` is ``None`` and nothing is substituted.
     """
-    from util.acquisition_record import dataset_z
+    from util.acquisition_record import effective_z_step, um_per_plane_index
 
     engine = str(getattr(args, "segmentation_method", "") or "")
     stated = stated_scale(args, record)
-    pages = measured_pages(args, record, depth)
-    z_um, z_reason = ((None, NO_Z_STEP) if pages is None
-                      else effective_spacing(stated.z_step_um, pages, dataset_z(record)["kept"]))
+    indices = measured_indices(args, record, depth)
+    per_index = um_per_plane_index(record, getattr(args, "z_step_um", None))
+    # the spacing between the measured planes is the micrometres per original index times their gap in original indices
+    z_um, z_reason = (None, NO_Z_STEP) if indices is None else effective_z_step(per_index, indices)
     x_um = stated.pixel_size_um
     scale = VolumeScale(z_um, x_um, x_um)
     method = getattr(args, "z_volume_method", None) or DEFAULT_VOLUME_METHOD.get(
         engine, "3d" if "cellpose" in engine else "linked")
-    reason = NO_PIXEL_SIZE if z_um is not None else NO_Z_STEP if stated.z_step_um is None else z_reason
+    reason = NO_PIXEL_SIZE if z_um is not None else NO_Z_STEP if per_index is None else z_reason
     fallbacks: list[dict] = []
     if method == "3d" and scale.anisotropy is None:
         fallbacks.append({"option": "volume_method", "asked": "3d", "used": "linked", "reason": reason})
@@ -356,11 +355,8 @@ def plan_volume(args, record, *, depth: int | None = None) -> VolumePlan:
         if smfish == "3d" and scale.anisotropy is None:
             fallbacks.append({"option": "smfish_filter_z", "asked": "3d", "used": "per_plane", "reason": reason})
             smfish = "per_plane"
-    kept = dataset_z(record)["kept"]
-    gap = kept_spacing(kept)[0]
-    z_step = stated.z_step_um if gap is not None else None
-    return VolumePlan(method, smfish, scale, tuple(fallbacks), z_step,
-                      z_index_um=None if z_step is None else z_step / gap)
+    return VolumePlan(method, smfish, scale, tuple(fallbacks),
+                      stated.z_step_um if per_index is not None else None, z_index_um=per_index)
 
 
 def measured_planes(z_spec, depth: int) -> int:

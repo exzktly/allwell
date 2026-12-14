@@ -27,7 +27,9 @@ from util.acquisition_record import (
     write_record_file,
 )
 
-ZERO_FILLED_SENTENCE = "3-D distances need the Z step, which is not recorded."
+NO_Z_STEP_SENTENCE = "3-D distances need the Z step, which is not recorded."
+NO_PIXEL_SIZE_SENTENCE = "3-D distances need the pixel size, which is not recorded."
+NO_SCALE_SENTENCE = "3-D distances need the Z step and the pixel size, which are not recorded."
 
 
 # --- the record the step reads --------------------------------------------------------------------------------
@@ -278,7 +280,7 @@ def test_without_a_z_step_distances_are_xy_and_the_record_says_why(tmp_path, mon
     _linker, tracks, record = _run(tmp_path, monkeypatch, unstated, stack_planes=5, label_planes=5, label_extent=(1, 3))
     parameters = record["parameters"]
     assert parameters["um_per_px"] == 0.5 and parameters["um_per_plane_index"] is None
-    assert parameters["distances_3d_reason"] == ZERO_FILLED_SENTENCE
+    assert parameters["distances_3d_reason"] == NO_Z_STEP_SENTENCE
     links = tt.read_links(tt.links_path(tracks, wf.WELL))
     assert (links["z_index"] == 2.0).all()
     # the same links, moving in Z as well: the XY distance is the answer whatever the Z column says
@@ -312,18 +314,19 @@ def test_without_a_pixel_size_no_micrometre_columns():
     assert "msd_um2" not in tt.mean_squared_displacement(links, well_timepoints=tokens, max_lag=2, um_per_plane_index=2.0).columns
 
 
-def test_a_run_with_no_pixel_size_records_none(tmp_path, monkeypatch):
+def test_a_run_with_no_pixel_size_records_the_pixel_size_sentence(tmp_path, monkeypatch):
     record = _record(pixel=None, kept=None, planes=5)
     _linker, tracks, written = _run(tmp_path, monkeypatch, record, stack_planes=5, label_planes=5)
     assert written["parameters"]["um_per_px"] is None
     assert written["parameters"]["um_per_plane_index"] == 2.0
-    assert written["parameters"]["distances_3d_reason"] is None     # a Z step is recorded; it is the pixel size that is not
+    # a Z step is recorded; it is the pixel size that is not, and the record says so (the Spatial page's sentence)
+    assert written["parameters"]["distances_3d_reason"] == NO_PIXEL_SIZE_SENTENCE
     assert not any("_um" in c for c in tt.read_links(tt.links_path(tracks, wf.WELL)).columns)
 
 
 def test_a_missing_or_unreadable_record_is_not_a_failure(tmp_path, monkeypatch, capsys):
     _linker, _tracks, written = _run(tmp_path, monkeypatch, None, stack_planes=5, label_planes=5)
-    assert written["parameters"]["um_per_px"] is None and written["parameters"]["distances_3d_reason"] == ZERO_FILLED_SENTENCE
+    assert written["parameters"]["um_per_px"] is None and written["parameters"]["distances_3d_reason"] == NO_SCALE_SENTENCE
     folder = tmp_path / "broken"
     in_zip, out_zip = wf.build_well(folder, stack_planes=5, label_planes=5)
     (folder / "acquisition.json").write_text("{not json")
@@ -440,3 +443,189 @@ def test_the_tables_agree_with_the_fixture_s_arithmetic(tmp_path, cut):
         want = volume["tracks"][int(row.track_id)]
         assert (row.fov, row.path_um) == (want["fov"], pytest.approx(want["path_um"], abs=5e-3))
         assert row.net_um == pytest.approx(want["net_um"], abs=5e-3)
+
+
+# --- K5 round 2: one Z step, in every table (user ruling Q150) --------------------------------------------------
+
+from types import SimpleNamespace  # noqa: E402
+
+from pipeline.zstack_volume import plan_volume  # noqa: E402
+from util import acquisition_record as ar  # noqa: E402
+from util.acquisition_record import (  # noqa: E402
+    ENTERED_Z_STEP_NOTE, entered_z_step_note, filter_record_to_planes, timepoint_acquired_step,
+)
+from util.distances_3d_reason import reason_3d  # noqa: E402
+
+
+def _volume_args(**kw) -> SimpleNamespace:
+    base = dict(segmentation_method="classical_threshold", z_handling="volume", z_plane_index=None, z_range_index=None,
+                z_step_every=None, z_volume_method=None, z_step_um=None, pixel_size_um=None)
+    return SimpleNamespace(**{**base, **kw})
+
+
+def _scales(tmp_path, record, volume=True) -> dict:
+    """What the tracking step reads from *record* (written beside a well's archive), through ``well_scales``."""
+    folder = tmp_path / "scales"
+    folder.mkdir(parents=True, exist_ok=True)
+    _write_record(folder, record)
+    return trk.well_scales(folder / "A01.zip", list(wf.WELL_TIMEPOINTS), volume=volume)
+
+
+def test_a_typed_z_step_that_differs_from_the_record_gives_the_same_micrometres_in_the_cell_and_track_tables(tmp_path):
+    """The record says 2.0 µm between original planes, 3.0 is typed. The cell table (``VolumePlan.z_index_um``), the 3-D scale
+    (a gap of 2 planes between the two measured planes: 4.0) and the track tables' ``um_per_plane_index`` all say 2.0 / 4.0 and
+    none says 3.0 / 6.0 (the typed step winning, which is what the cell table did before the ruling)."""
+    record = _record(kept=None, acquired=2.0, planes=5)
+    plan = plan_volume(_volume_args(z_step_um=3.0, pixel_size_um=0.5, z_range_index="0:2", z_step_every=2), record, depth=5)
+    scales = _scales(tmp_path, record)
+    assert plan.z_index_um == 2.0 and scales["um_per_plane_index"] == 2.0
+    assert plan.scale.z_um == 4.0 and plan.scale.anisotropy == 8.0
+    assert plan.z_step_um == 2.0                       # what the z block records as the step the run used
+
+
+def test_the_run_says_which_z_step_it_used_when_a_typed_one_differs():
+    record = _record(kept=None, acquired=2.0, planes=5)
+    assert entered_z_step_note(record, 3.0) == "Z step 3 µm entered; the acquisition record says 2 µm, which is used."
+    assert entered_z_step_note(record, 3.0) == ENTERED_Z_STEP_NOTE.format(entered=3.0, recorded=2.0)
+    assert entered_z_step_note(record, 2.0) == "" and entered_z_step_note(record, None) == ""
+    assert entered_z_step_note(None, 3.0) == ""
+
+
+def test_an_uneven_cut_gets_micrometres_in_the_cell_and_track_tables(tmp_path):
+    """Planes 3, 5 and 8 (indices 2, 4, 7) kept: the stored step is null (no one number), yet the record's acquired 2.0 µm per
+    original plane index still gives both tables their micrometres, and the cell table's Z position is index x 2.0."""
+    record = _record(kept=(2, 4, 7), acquired=2.0, planes=8)
+    assert record["timepoints"][wf.WELL_TIMEPOINTS[0]]["z_step_um"] is None
+    plan = plan_volume(_volume_args(pixel_size_um=0.5), record, depth=3)
+    scales = _scales(tmp_path, record)
+    assert plan.z_index_um == 2.0 and scales["um_per_plane_index"] == 2.0
+    assert scales["distances_3d_reason"] is None
+    assert plan.scale.z_um is None and plan.fallbacks[0]["reason"].startswith(ar.UNEVEN_KEPT_PLANES)   # no one spacing to segment on
+    # two measured planes of the three (indices 2 and 7, a gap of 5) do have one: 5 x 2.0
+    two = plan_volume(_volume_args(pixel_size_um=0.5, z_range_index="2:7", z_step_every=2), record, depth=3)
+    assert two.scale.z_um == 10.0
+
+
+def test_a_typed_z_step_is_used_only_when_the_record_states_none(tmp_path):
+    """No Z step in the record: the typed one is the spacing between stored planes, divided by the kept planes' gap (2 here)."""
+    record = _record(kept=(0, 2, 4), acquired=None, planes=5)
+    assert record["timepoints"][wf.WELL_TIMEPOINTS[0]]["z_step_um"] is None
+    plan = plan_volume(_volume_args(z_step_um=3.0, pixel_size_um=0.5), record, depth=3)
+    assert plan.z_index_um == 1.5 and plan.z_step_um == 3.0
+    assert plan.scale.z_um == 3.0                                   # two stored planes apart: 2 original indices of 1.5
+    assert entered_z_step_note(record, 3.0) == ""                   # nothing recorded to contradict
+    assert plan_volume(_volume_args(pixel_size_um=0.5), record, depth=3).z_index_um is None
+    assert _scales(tmp_path, record)["um_per_plane_index"] is None  # the tracking step has no Z-step flag: the record alone
+    assert um_per_plane_index(None, 4.0) == 4.0 and um_per_plane_index(None) is None
+
+
+def test_the_acquired_step_of_a_record_whose_cut_was_never_recorded_is_its_z_step():
+    """No ``z_plane_indices_kept`` and only ``z_step_um``: nothing was dropped, so that is the acquired spacing; with a cut
+    recorded and no acquired key it is not (the stored step is then a multiple of it)."""
+    uncut = {"z_step_um": 0.4, "z_step_acquired_um": None, "z_plane_indices_kept": None}
+    cut = {"z_step_um": 0.8, "z_step_acquired_um": None, "z_plane_indices_kept": [0, 2, 4]}
+    assert timepoint_acquired_step(uncut) == 0.4 and timepoint_acquired_step(cut) is None
+    uncut_record = new_record()
+    uncut_record["timepoints"]["T1"] = {**new_timepoint(), **uncut, "z_import": "kept", "z_planes": 5}
+    assert um_per_plane_index(uncut_record) == 0.4
+    # ``filter_record_to_planes`` starts from the same reading, so cutting that record keeps the 0.4 acquired step
+    cut_record = filter_record_to_planes(uncut_record, [0, 2, 4])
+    assert cut_record["timepoints"]["T1"]["z_step_acquired_um"] == 0.4
+    assert cut_record["timepoints"]["T1"]["z_step_um"] == 0.8
+    assert um_per_plane_index(cut_record) == 0.4
+
+
+def test_no_second_copy_of_the_z_step_or_distance_sentences_exists():
+    """Each sentence is defined once (``util``), and every other module imports it."""
+    root = Path(__file__).resolve().parents[1]
+    for sentence, home in (("3-D distances need", "util/distances_3d_reason.py"),
+                           ("entered; the acquisition record says", "util/acquisition_record.py")):
+        homes = [str(p.relative_to(root)) for folder in ("pipeline", "review", "util", "services", "analyze")
+                 for p in (root / folder).rglob("*.py") if sentence in p.read_text(encoding="utf-8")]
+        assert homes == [home], f"{sentence!r} is written in {homes}, not only in {home}"
+
+
+@pytest.mark.parametrize(
+    ("no_step", "no_pixel", "uneven", "want"),
+    [(False, False, False, None), (True, False, False, NO_Z_STEP_SENTENCE), (False, True, False, NO_PIXEL_SIZE_SENTENCE),
+     (True, True, False, NO_SCALE_SENTENCE),
+     (False, False, True, "3-D distances need one Z step, and the planes kept are not evenly spaced."),
+     (True, True, True, "3-D distances need one Z step, and the planes kept are not evenly spaced. "
+                        "3-D distances need the pixel size, which is not recorded.")])
+def test_the_spatial_page_and_the_tracking_record_choose_their_sentence_with_one_rule(no_step, no_pixel, uneven, want):
+    assert reason_3d(no_step=no_step, no_pixel=no_pixel, uneven=uneven) == want
+
+
+def test_the_tracking_record_and_the_spatial_page_say_the_same_thing_for_the_same_missing_scale(tmp_path):
+    from review.features.spatial import distances_compute as sp
+
+    assert sp.NO_Z_STEP == NO_Z_STEP_SENTENCE and sp.NO_PIXEL_SIZE == NO_PIXEL_SIZE_SENTENCE and sp.NO_SCALE == NO_SCALE_SENTENCE
+    assert _scales(tmp_path / "p", _record(pixel=None, kept=None, planes=5))["distances_3d_reason"] == NO_PIXEL_SIZE_SENTENCE
+    assert _scales(tmp_path / "x", _record(acquired=None, kept=None, planes=5))["distances_3d_reason"] == NO_Z_STEP_SENTENCE
+
+
+def test_a_2d_run_has_no_3d_reason(tmp_path):
+    assert _scales(tmp_path, _record(pixel=None, acquired=None), volume=False)["distances_3d_reason"] is None
+
+
+# --- a stage-1 record is carried, not refused ---------------------------------------------------------------------
+
+
+def _drop_shape_vox(tracks, well=wf.WELL):
+    """The record as a run before ``shape_vox`` existed wrote it: the same format, without that key in any field entry."""
+    path = tt.record_path(tracks, well)
+    record = json.loads(path.read_text())
+    for entry in record["fields"].values():
+        del entry["shape_vox"]
+    path.write_text(json.dumps(record))
+
+
+def test_a_2d_well_whose_earlier_record_has_no_shape_vox_is_carried_with_none(tmp_path, monkeypatch):
+    linker, tracks, _first = _run(tmp_path, monkeypatch, None, z_handling=None)
+    _drop_shape_vox(tracks)
+    linked = len(linker.calls)
+    in_zip, out_zip = tmp_path / "well" / "A01.zip", tmp_path / "well" / "A01_out.zip"
+    assert trk.main(wf.argv(in_zip, out_zip, tracks)) == 0
+    rewritten = json.loads(tt.record_path(tracks, wf.WELL).read_text())
+    assert len(linker.calls) == linked                                     # carried: nothing linked again
+    assert {e["status"] for e in rewritten["fields"].values()} == {"tracked"}
+    assert {e["shape_vox"] for e in rewritten["fields"].values()} == {None}
+
+
+def test_a_volume_field_whose_earlier_record_has_no_shape_vox_is_linked_again(tmp_path, monkeypatch):
+    linker, tracks, _first = _run(tmp_path, monkeypatch, _record(), stack_planes=5, label_planes=5)
+    _drop_shape_vox(tracks)
+    linked = len(linker.calls)
+    in_zip, out_zip = tmp_path / "well" / "A01.zip", tmp_path / "well" / "A01_out.zip"
+    assert trk.main(wf.argv(in_zip, out_zip, tracks, "--z_handling", "volume")) == 0
+    rewritten = json.loads(tt.record_path(tracks, wf.WELL).read_text())
+    assert len(linker.calls) > linked
+    assert {tuple(e["shape_vox"]) for e in rewritten["fields"].values()} == {(5, 48, 48)}
+
+
+# --- z_index is counted from 0, the Z bar from 1 -------------------------------------------------------------------
+
+
+def test_z_index_counts_original_planes_from_zero_and_the_bar_shows_one_more(monkeypatch):
+    from pipeline.zstack import plane_number
+
+    stacks = _two_frame_stacks((0, 2, 4), [slice(0, 1)])
+    links, _entry = _track_with_no_linking(monkeypatch, stacks)
+    assert links["z_index"].iloc[0] == 0.0 and plane_number(int(links["z_index"].iloc[0])) == 1      # the bar's first plane
+    meaning = tt.describe_columns(volume=True)["links"]["z_index"]["meaning"]
+    assert "counted from 0" in meaning and "the Z bar shows this plus 1" in meaning
+
+
+# --- the pixel size must be a finite number -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
+def test_a_pixel_size_that_is_not_finite_is_not_stated(bad):
+    record = _pixel_record((bad, bad))
+    assert dataset_pixel_size_um(record) == {"x": None, "y": None}
+    assert square_pixel_size_um(record, tolerance=0.001) is None
+    assert dataset_pixel_size_um(_pixel_record((bad, 0.5), (0.5, 0.5)), tolerance=0.001)["x"] is None
+
+
+def test_a_z_step_that_is_not_finite_is_not_stated():
+    assert um_per_plane_index(_record(acquired=float("inf"), kept=None, planes=5)) is None

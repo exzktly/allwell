@@ -1844,10 +1844,6 @@ def _well_record(
     )
 
 
-#: The sentence the record and the Tracking page give when a whole-volume run's distances cannot be in three dimensions.
-DISTANCES_3D_NEED_Z_STEP = "3-D distances need the Z step, which is not recorded."
-
-
 def well_scales(in_zip: Path, well_timepoints: Sequence[str], *, volume: bool) -> dict:
     """The scales a well's distances are made in, from the acquisition record beside its input archive.
 
@@ -1858,7 +1854,8 @@ def well_scales(in_zip: Path, well_timepoints: Sequence[str], *, volume: bool) -
     ``um_per_plane_index`` is micrometres between two **original** plane indices
     (:func:`util.acquisition_record.um_per_plane_index`, which is the acquired spacing: ``z_index`` counts original planes, and
     the stored step is that times the gap between kept planes); only a *volume* run has one. ``distances_3d_reason`` is ``None``
-    for every run but a volume's, and for a volume's it is :data:`DISTANCES_3D_NEED_Z_STEP` whenever there is no Z scale.
+    for every run but a volume's, and for a volume's it is the sentence :func:`util.distances_3d_reason.reason_3d` gives for the
+    scale that is missing (the Z step, the pixel size or both: the words the Spatial page uses), ``None`` when both are stated.
 
     None of the three is a reuse key and none is written into a table: the links and tracks files hold pixels and planes, and
     the micrometre columns are derived from these numbers on read, so a corrected pixel size takes effect without relinking.
@@ -1867,6 +1864,7 @@ def well_scales(in_zip: Path, well_timepoints: Sequence[str], *, volume: bool) -
         PIXEL_SIZE_TOLERANCE, RECORD_FILENAME, AcquisitionRecordError, read_record_file, square_pixel_size_um,
         um_per_plane_index,
     )
+    from util.distances_3d_reason import reason_3d
 
     path = Path(in_zip).parent / RECORD_FILENAME
     try:
@@ -1879,7 +1877,7 @@ def well_scales(in_zip: Path, well_timepoints: Sequence[str], *, volume: bool) -
     return {
         "um_per_px": pixel,
         "um_per_plane_index": plane,
-        "distances_3d_reason": DISTANCES_3D_NEED_Z_STEP if volume and plane is None else None,
+        "distances_3d_reason": reason_3d(no_step=plane is None, no_pixel=pixel is None) if volume else None,
     }
 
 
@@ -2013,7 +2011,15 @@ def track_well(
         ):
             carried = _carried_rows(old_links, old_record, fov, volume=z["handling"] == "volume")
         if carried is not None:
-            entries[fov] = dict(old_record["fields"][fov])
+            entry = dict(old_record["fields"][fov])
+            # an entry an earlier run of this format wrote has no ``shape_vox``: a 2-D field has none to state, and a
+            # volume field's cannot be known without reading its labels, so that one is linked again
+            if "shape_vox" not in entry and z["handling"] == "volume":
+                carried = None
+            else:
+                entry.setdefault("shape_vox", None)
+        if carried is not None:
+            entries[fov] = entry
             pieces.append(carried)
             continue
         try:

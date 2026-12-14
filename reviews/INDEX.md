@@ -14,6 +14,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a0c2c9e49c2f4647d` | Implement I11a (Subset cuts planes) |
 | `agent-a0deb6cc938214b5c` | Review R7 (cell tiles read measured) |
 | `agent-a0ec0b76a02cfbcea` | Review R23 (reference reads) |
+| `agent-a0ee6145986456e59` | Implement Z-stack row N10 |
 | `agent-a0f0a0dcf8246de6b` | Review G4 (stack registration test) |
 | `agent-a0f94dc6adc51c941` | Review H9b (header helpers) |
 | `agent-a11bb5873b239b25b` | Implement E2 |
@@ -120,6 +121,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a5a5b84e6e35081b3` | Review bgmesh round 2 (Opus) |
 | `agent-a5a5cd8fa03dfef44` | Fix V7 round 2 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
+| `agent-a5e0a7e6e47575baf` | Implement Z-stack row N6 |
 | `agent-a5f8bb3885bdd63c3` | Implement E7 public-data volume test (Sonnet) |
 | `agent-a61b71402602bebec` | Review S2 (schema z field) |
 | `agent-a63540b77919682bf` | Implement V6 cell crops 3-D (Sonnet) |
@@ -218,6 +220,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |
 | `agent-aac5a3f124be546fd` | Review G3 (registered views per plane) |
 | `agent-aae19fbc4e3f006a6` | Fix D2 round 2 (manual), retry |
+| `agent-aae8ac1cb1a4f504a` | Implement Z-stack row N7 |
 | `agent-aaec7108083a56980` | Review T3 (Z view guard) |
 | `agent-aaf08ad16082daec3` | Review S5 (capacity for stacks) |
 | `agent-aafc119162d31f71f` | Review D1 stage-1 (ARCHITECTURE) |

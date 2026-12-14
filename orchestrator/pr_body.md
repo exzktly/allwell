@@ -106,7 +106,6 @@ sheet. Shard 2 run locally the way CI runs it (two workers, CI's fonts) then pas
 ## Known issues, not introduced here
 
 - **`tests/test_sample_map_phone_layout.py::test_a_layer_that_grows_on_the_phone_is_fitted_again` fails on `main` too** (checked on `810f2f35f`). It is a UI-lane test, which CI does not run; it is the one failure of the local UI lane on this branch (1,021 passed, 2 skipped).
-- **The Playground's context-bar threshold box tests fail on `main` too.**
 - **A stale Rare-responders computation is not cancelled.** On the Nanowells Statistics view, choosing *None* for the donor while the first result is still computing leaves that computation running, so the second result takes about 32 s on this container. This holds on `main` as well. `test_nanowell_rare_donor_page.py::test_choosing_none_on_the_band_draws_no_missing_donor_warning` waited 30 s and now waits 120 s. Cancelling the stale computation is a change of its own.
 - **A slow nanowell geometry test runs close to its timeout.**
 
@@ -118,6 +117,7 @@ Nine stage-2 rows, each built and adversarially reviewed on its own branch, were
 3. V7: 3-D spatial statistics (distances, neighbours, density and colonies in µm; Ripley's L, hulls and the radial profile stay planar and say so).
 4. V8: the debris gate's size bound and the size classes judge volume.
 5. V12: remote volume runs.
+6. V5 (merge `eb015d146`, after three review rounds): Review shows a volume's mask plane by plane, and mask corrections on a volume are checked against the whole volume whichever plane is shown. The edited stack is cached per label file (path, modification time and size), field, timepoint and corrections-file state, and the cache is emptied whenever Review's frame cache is invalidated. *As measured* is greyed and hidden in the Z bar and the phone *Show* list for a volume, which has no single measured image.
 
 Conflicts with stage-1 work were resolved by hand in `ARCHITECTURE.md`, `pipeline/zstack_volume.py`, `pipeline/cli_args.py` and the volume tests. Two semantic points from the merge are worth a reviewer's eye:
 - A volume run no longer writes an `_smfish` image: after V2 the volume path does not filter smFISH, so writing V4's fifth correction result under that name would have stored the unfiltered top-hat as if it were filtered.
@@ -125,13 +125,22 @@ Conflicts with stage-1 work were resolved by hand in `ARCHITECTURE.md`, `pipelin
 
 Four fix commits followed the merges (`123b9d92c`, `a96d5d2f8`, `ca43f18f8`, `80331b0b4`): stage-1 sentences that still said a whole-volume run is not built, two tests that assumed the classical segmenter defaults to linking, two fast-lane guards that did not yet know the new seams and controls, and an import that broke the build without the Tracking feature. `8b6c6d102` makes two Z-stack test files survive that build as well (a page fixture imported from a Tracking test, and the session hook the removal test's copy left out).
 
+## Brought up to date with `main`
+
+`main` now carries #1416, which fixed the nine slow-lane failures `main` had and the test-only style-sheet crash; it is merged in (`397080ae2`). The slow lane of this branch's previous head failed only on those nine, plus two causes of this branch's own in `tests/test_track_feature_removable.py` (the copy of the tree with Tracking deleted): a Z-card test that ticks *Track cells* now skips itself when the Tracking section is absent, and the removal test accepts `tests/test_zstack_public_tracking.py`'s "no tracking interpreter" skip, which holds in every build. `tests/fixtures/phone_snapshot_baseline.json` was taken again on this tree: `main`'s copy, taken by #1416, has none of this branch's surfaces, and every difference is one of them (the Z-plane fields on Convert ND2 and Convert CZI, the Z-planes list on Subset, the depth note on Concatenate, the Z bar on the Playground, and the *Measured on* line under each plot page's band). Locally on `12818f649`: the guard family with the removal, mask-plane and Z-card tests, 163 passed; the phone snapshot, 2 passed; the shard-6 slow-lane failures (`test_nanowell_page_app`'s group-by test, the scatter inspector tests) pass; `ruff` clean. The full fast lane was not run locally for this round; CI runs it.
+
 ## What follows
 
-The remaining V rows, the K rows (3-D tracking), the N rows (nanowell volumes) and G2 are still open in `_Docs/Markdowns/Z_STACK_TRACKER.md`. Until they land, a whole-volume run with Cellpose, nanowell mode or tracking is refused with the reason.
+The remaining V rows (V9, V10, V11 are in review), the K rows (3-D tracking), the N rows (nanowell volumes) and G2 are still open in `_Docs/Markdowns/Z_STACK_TRACKER.md`. Until they land, a whole-volume run with Cellpose, nanowell mode or tracking is refused with the reason.
 
 Label: `minor`. It is a new workflow users must learn. `version.py` is untouched; the version-bump workflow sets it after merge.
 
 https://claude.ai/code/session_012qFvb5fYpGtEmFmfb11pUm
 
+
 ---
 _Generated by [Claude Code](https://claude.ai/code)_
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_012qFvb5fYpGtEmFmfb11pUm

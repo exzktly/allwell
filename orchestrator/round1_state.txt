@@ -279,3 +279,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [23:53] V9 r2 REJECT (Q103 cutoff untested on the user path; rebuild drop unguarded; copied code) -> v9_fix2.md, Sonnet r3 starting.
 [00:18] V9 r3 done e8bc5585e (ON voxels approved, Q109) -> Opus review. V10 r5 REJECT -> v10_fix5.md. V11 r2 REJECT (tests only) -> v11_fix2.md. K1 r2 done 66ef0f1a5; item 4 ruling Q108 (record relinked_from_format, say after) -> k1_fix2.md.
 [00:26] V11 r3 done 9603dfb39 -> Opus review ae12469433e4f09dc. K1 r3 Sonnet af02aef127694b1f9. V10 r6 done 65038d196 -> Opus review. Opus: V9 (a699706c8d9641d47), V11, V10. Sonnet: K1r3. pr-next: shard-6 nanowell passes alone; scatter passes; phone snapshot needs baseline regen on pr-next (diffs in Datasets converters/Subset/Concatenate, Playground, Plotting pages) - auditing.
+[00:30] V11 r3 REJECT (corrupt label aborts Review pass) -> v11_fix3.md, Sonnet r4.

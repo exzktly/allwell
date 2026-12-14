@@ -211,9 +211,8 @@ def preview_timepoint(zip_path, well: str, timepoint: str, settings: nr.Nanowell
         result.notes = [_z_note(z_spec, frames)]
     volume = _volume_inputs(index, timepoint, z_spec, frames) if getattr(z_spec, "handling", None) == "volume" else None
     if volume is not None:
-        if settings.volume_plan is None:
-            result.reason = "A Whole volume preview needs its volume plan (the Z step and pixel size it measures at)."
-            return result
+        if settings.volume_plan is None:             # the caller resolves it (``services.nanowell_preview_job.volume_plan_of``)
+            raise ValueError("A Whole volume preview was given settings with no volume plan.")
         result.notes = [*plan_notes, *result.notes]
     z_notes = list(result.notes)
     geometry = {fov: f.image.astype(np.float32, copy=False) for fov, f in frames.items()}
@@ -373,8 +372,7 @@ def _volume_inputs(index: dict, timepoint: str, z_spec, frames: dict) -> nr.Volu
         frame = frames.get(fov)
         if frame is None:
             return None
-        plane = frame.plane_index if frame.plane_index is not None else 0
-        return ntl.volume_planes_of(ntl.considered_planes(z_spec, frame), plane)
+        return ntl.volume_planes_of(*ntl.tile_planes(z_spec, frame))
 
     return nr.VolumeInputs(lambda fov: ntl.volume_stack_of(members[fov], z_spec, name=members[fov])
                            if fov in members else None, planes)

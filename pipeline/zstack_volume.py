@@ -474,6 +474,20 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     return plan
 
 
+def fallback_sentence(fallback: dict, engine) -> str:
+    """The sentence a run's log (and Test detection's notes) says for one of a plan's ``fallbacks``, whatever the engine.
+
+    The 3-D method that needed the Z step and did not have it is told in the words of what the engine then does: a Cellpose
+    engine segments each plane and stitches the planes into 3-D cells, any other links the planes' cells. Every other
+    fallback keeps the plain ``option: asked, used (reason)`` form. The machine-readable record (``fallbacks`` itself) is
+    unchanged."""
+    if fallback["option"] == "volume_method" and fallback["reason"] == NO_Z_STEP:
+        if "cellpose" in str(engine or ""):
+            return "Cellpose in 3-D needs the Z step, so each plane was segmented and stitched into 3-D cells."
+        return "The 3-D watershed needs the Z step, so each plane was segmented and the planes linked into 3-D cells."
+    return f"{fallback['option']}: {fallback['asked']} asked, {fallback['used']} used ({fallback['reason']})."
+
+
 def resolve_volume_plan_with_notes(args, input_dir) -> tuple[VolumePlan | None, list[str]]:
     """``(plan, sentences)``: :func:`resolve_volume_plan` without the logging, for a caller that shows the sentences itself
     (Test detection puts them in its notes). The sentences are the entered Z step set against the record's and each
@@ -489,7 +503,7 @@ def resolve_volume_plan_with_notes(args, input_dir) -> tuple[VolumePlan | None, 
     args.z_volume_method, args.z_step_um, args.pixel_size_um = plan.volume_method, stated.z_step_um, stated.pixel_size_um
     args.smfish_filter_z = plan.smfish_filter_z
     sentences = [stated.entered_note,
-                 *(f"{f['option']}: {f['asked']} asked, {f['used']} used ({f['reason']})." for f in plan.fallbacks)]
+                 *(fallback_sentence(f, getattr(args, "segmentation_method", None)) for f in plan.fallbacks)]
     return plan, [sentence for sentence in sentences if sentence]
 
 

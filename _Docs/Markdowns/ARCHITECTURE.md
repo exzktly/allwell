@@ -14788,7 +14788,7 @@ were used (plane numbers, as a person reads them), and a stack that lacks the pl
 **Under *Whole volume*** the job's `"z"` also carries the Z card's `z_step_um`, `pixel_size_um` and `z_volume_method` (each `None` where the form is blank, meaning
 "from the acquisition record"). `services.nanowell_preview_job.volume_plan_of` resolves the plan with the run's own function over the folder the archive is in
 (`pipeline.zstack_volume.resolve_volume_plan_with_notes`, which `resolve_volume_plan` calls and logs), so a blank Z step takes the run's fallback and the
-sentences the run logs (an entered step set against the record's, a fallback and its reason) come back as `plan_notes`, the first notes of the result. The
+sentences the run logs (an entered step set against the record's; a fallback in the plain words of `zstack_volume.fallback_sentence`, which name what the engine does instead of the option) come back as `plan_notes`, the first notes of the result. The
 settings carry the plan, `preview_timepoint` builds the run's `VolumeInputs` from `pipeline.nanowell_tiles.volume_stack_of` and `volume_planes_of` (the two
 functions `TileReads.volume_stack` and `volume_planes` call), counts with `nanowell_run._production_segmenter` (the 3-D Cellpose segmenter under a plan) and
 measures with `measure_timepoint(volume=)`, so seam sites are skipped as in a run and the rim-not-applied note is the run's. Its crops (`_volume_tile_segmented`)

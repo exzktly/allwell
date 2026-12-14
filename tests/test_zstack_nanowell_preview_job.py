@@ -131,7 +131,16 @@ def test_compute_resolves_the_runs_volume_plan_from_the_forms_z_step(monkeypatch
     job_mod.compute({**base, **_volume_job(tmp_path)})                       # nothing typed, no record: no Z step
     settings, kwargs = seen[-1]
     assert settings.volume_plan.volume_method == "linked"                    # the run's fallback
-    assert kwargs["plan_notes"] == ["volume_method: 3d asked, linked used (no Z step)."]   # the run's own sentence
+    assert kwargs["plan_notes"] == ["Cellpose in 3-D needs the Z step, so each plane was segmented and stitched into 3-D cells."]
+    from pipeline import zstack_volume
+    from pipeline.nanowell_run import NANOWELL_SEGMENTATION_METHOD
+
+    engines: list = []
+    real = zstack_volume.resolve_volume_plan_with_notes
+    monkeypatch.setattr(zstack_volume, "resolve_volume_plan_with_notes",
+                        lambda args, folder: engines.append((args.segmentation_method, args.z_range_index)) or real(args, folder))
+    job_mod.compute({**base, **_volume_job(tmp_path, range_index=[1, 3])})
+    assert engines == [(NANOWELL_SEGMENTATION_METHOD, (1, 3))]               # the run's engine; the range as the spec holds it
     job_mod.compute({**base, **_volume_job(tmp_path, handling="max")})       # any other handling has no plan
     settings, kwargs = seen[-1]
     assert settings.volume_plan is None and kwargs["plan_notes"] == []

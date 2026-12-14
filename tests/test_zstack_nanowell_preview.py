@@ -192,7 +192,7 @@ def volume_plate(tmp_path_factory):
     return _plate(tmp_path_factory.mktemp("n6v"), record, phase, fluor), phase, [f for f in footprints if f.any()]
 
 
-def _volume_preview(volume_plate, tmp_path, level, z_spec=ZSpec("volume", None, None, 1), **kwargs):
+def _volume_preview(volume_plate, tmp_path, level, z_spec=ZSpec("volume", None, None, 1), *, segmenter="stand-in", **kwargs):
     from pipeline.zstack_volume import VolumePlan, VolumeScale
 
     plan = VolumePlan("3d", None, VolumeScale(2.0, 1.0, 1.0), z_step_um=2.0, z_index_um=2.0)
@@ -202,7 +202,8 @@ def _volume_preview(volume_plate, tmp_path, level, z_spec=ZSpec("volume", None, 
     scratch.mkdir()
     return preview_timepoint(plate / "in" / f"{WELL}.zip", WELL, TP, settings, grouper=pm.find_image_groups_in_zip,
                              parse=pm.parse_filename, schema=SCHEMA, sep="_", phase_token="PHASE", scratch=scratch,
-                             segmenter=_volume_segmenter(level), z_spec=z_spec, **kwargs)
+                             segmenter=_volume_segmenter(level) if segmenter == "stand-in" else segmenter,
+                             z_spec=z_spec, **kwargs)
 
 
 def test_volume_preview_crops_show_footprints(volume_plate, tmp_path):
@@ -240,11 +241,71 @@ def test_volume_preview_says_which_planes_and_that_the_rim_is_not_applied(volume
     assert nr.RIM_NOT_APPLIED_NOTE in result.notes
 
 
-def test_a_volume_preview_without_a_plan_is_a_refusal(volume_plate, tmp_path):
+def test_a_volume_preview_without_a_plan_is_a_programming_error(volume_plate, tmp_path):
+    """The job resolves the plan before it calls the preview, so a preview with none is a bug in the caller: it raises."""
     plate = volume_plate[0]
     scratch = tmp_path / "s"
     scratch.mkdir()
-    result = preview_timepoint(plate / "in" / f"{WELL}.zip", WELL, TP, SETTINGS, grouper=pm.find_image_groups_in_zip,
-                               parse=pm.parse_filename, schema=SCHEMA, sep="_", phase_token="PHASE", scratch=scratch,
-                               segmenter=_volume_segmenter(2.0), z_spec=ZSpec("volume", None, None, 1))
-    assert result.status == "error" and "volume plan" in result.reason
+    with pytest.raises(ValueError, match="no volume plan"):
+        preview_timepoint(plate / "in" / f"{WELL}.zip", WELL, TP, SETTINGS, grouper=pm.find_image_groups_in_zip,
+                          parse=pm.parse_filename, schema=SCHEMA, sep="_", phase_token="PHASE", scratch=scratch,
+                          segmenter=_volume_segmenter(2.0), z_spec=ZSpec("volume", None, None, 1))
+
+
+def test_the_preview_counts_with_the_runs_production_volume_segmenter(volume_plate, tmp_path, monkeypatch):
+    """With no segmenter handed in the preview asks for the run's: ``cellpose_volume_segmenter`` on the job's own plan."""
+    seen: list = []
+
+    def recording(diameter_px, plan, **options):
+        seen.append((diameter_px, plan, options))
+        return _volume_segmenter(2.0)
+
+    monkeypatch.setattr(nm, "cellpose_volume_segmenter", recording)
+    result = _volume_preview(volume_plate, tmp_path, 2.0, segmenter=None)
+    assert result.status == "ok" and result.counted
+    (diameter, plan, options), *_ = seen
+    assert plan.volume_method == "3d" and plan.scale.anisotropy == 2.0           # the plan the job resolved, whole
+    assert diameter > 0
+    assert set(options) == set(nr.NanowellSettings("100um", volume_plan=plan).segmenter_options())
+
+
+def test_when_cellpose_cannot_load_the_volume_preview_still_measures_the_volume(volume_plate, tmp_path, monkeypatch):
+    def refusing(*_args, **_kwargs):                  # the real one imports Cellpose when it is first called on an image
+        def segment(*_image, **_options):
+            raise ImportError("No module named 'cellpose'")
+
+        segment.is_volume = True
+        return segment
+
+    monkeypatch.setattr(nm, "cellpose_volume_segmenter", refusing)
+    calls: list = []
+    real = nr.measure_timepoint
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(nr, "measure_timepoint", spy)
+    result = _volume_preview(volume_plate, tmp_path, 2.0, segmenter=None)
+    assert result.counted is False and result.status == "ok"
+    assert len(calls) == 2 and all(isinstance(call["volume"], nr.VolumeInputs) for call in calls)   # counting, then not
+    assert calls[1]["count_cells"] is False
+    assert any("Cells were not counted" in note for note in result.notes)
+
+
+def test_the_volume_is_segmented_around_the_plane_each_tile_was_located_on(volume_plate, tmp_path, monkeypatch):
+    """``VolumeMeasure.locating`` is the *position* of the locating plane among the planes the range keeps, not its index
+    and not 0: with planes 2 to 4 kept, a tile located on plane index 3 is located on position 2."""
+    located: dict = {}
+    real = nr._volume_tile
+
+    def watching(owner, volume, settings, px, fit_sites):
+        tile = real(owner, volume, settings, px, fit_sites)
+        located[owner] = tile.measure.locating
+        return tile
+
+    monkeypatch.setattr(nr, "_volume_tile", watching)
+    result = _volume_preview(volume_plate, tmp_path, 2.0, z_spec=ZSpec("volume", None, (1, 3), 1), n_crops=3)
+    assert result.geometry_planes == FOCUS
+    assert located == {tile: FOCUS[tile] - 1 for tile in located} and set(located) >= {"F1", "F2"}   # positions in [1, 2, 3]
+    assert len(set(located.values())) > 1                                     # the fixture tells position 0 from the rest

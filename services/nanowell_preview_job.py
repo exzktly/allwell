@@ -131,20 +131,21 @@ def volume_plan_of(job: dict, spec: ZSpec | None):
     any other handling) and the sentences that resolution says (an entered Z step against the record's, a fallback and why).
 
     The plan is the run's own (:func:`pipeline.zstack_volume.resolve_volume_plan_with_notes`) over the dataset folder the
-    archive is in, from the card's Z step, pixel size and volume method; a nanowell run counts with Cellpose, so that is the
-    engine the method's default is read for."""
+    archive is in, from the card's Z step, pixel size and volume method; a nanowell run is given one segmentation method
+    (``NANOWELL_SEGMENTATION_METHOD``), so that is the engine the method's default is read for."""
     from dataclasses import replace
     from types import SimpleNamespace
 
+    from pipeline.nanowell_run import NANOWELL_SEGMENTATION_METHOD
     from pipeline.zstack_volume import resolve_volume_plan_with_notes
 
     if spec is None or spec.handling != "volume":
         return job["settings"], []
     z = job["z"]
     args = SimpleNamespace(z_handling=spec.handling, z_plane_index=spec.plane_index,
-                           z_range_index=None if spec.range_index is None else f"{spec.range_index[0]}:{spec.range_index[1]}",
+                           z_range_index=spec.range_index,
                            z_step_every=spec.step_every, z_step_um=z.get("z_step_um"), pixel_size_um=z.get("pixel_size_um"),
-                           z_volume_method=z.get("z_volume_method"), segmentation_method="cellpose", smfish_tokens=None)
+                           z_volume_method=z.get("z_volume_method"), segmentation_method=NANOWELL_SEGMENTATION_METHOD, smfish_tokens=None)
     plan, notes = resolve_volume_plan_with_notes(args, Path(job["zip"]).parent)
     return replace(job["settings"], volume_plan=plan), notes
 

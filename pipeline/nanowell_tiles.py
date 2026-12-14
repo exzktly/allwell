@@ -407,11 +407,18 @@ def volume_stack_of(source, z_spec, *, name="") -> np.ndarray:
         return considered_stack(st, z_spec, name)[0]
 
 
+def tile_planes(z_spec, frame: ReducedFrame) -> tuple[list[int], int]:
+    """``(the planes the geometry read considered on *frame*'s member, the plane it located on)``, both acquisition indices
+    (:func:`considered_planes`; the plane is page 0 for a member with no reduction). The one rule of the two, for the run
+    (:meth:`TileReads._record`) and for a preview that reads files."""
+    return considered_planes(z_spec, frame), frame.plane_index if frame.plane_index is not None else 0
+
+
 def volume_planes_of(considered: list[int], plane: int) -> tuple[list[int], int]:
-    """``(the acquisition index of each plane of a tile's volume stack, the position among them of the plane the tile was
-    located on)``: the one rule of :meth:`TileReads.volume_planes`, which a preview shares. *considered* is the planes the
-    geometry read considered (:func:`considered_planes`) and *plane* the one it chose among them, so its absence is an
-    error."""
+    """``(the acquisition index of each plane of a tile's volume stack, the position of the plane the tile was located on
+    in that list)``: the one rule of :meth:`TileReads.volume_planes`, which a preview shares. The position is not the
+    plane's index: with a range or a stride the stack's first plane is not plane 0. *considered* and *plane* are
+    :func:`tile_planes`'s; the plane is chosen among the considered ones, so its absence is an error."""
     return list(considered), considered.index(plane)
 
 
@@ -494,8 +501,7 @@ class TileReads:
         return measure_phase_frame(source, self.z_spec, geometry=None, name=name)
 
     def _record(self, tile_key, frame) -> None:
-        considered = considered_planes(self.z_spec, frame)
-        plane = frame.plane_index if frame.plane_index is not None else 0
+        considered, plane = tile_planes(self.z_spec, frame)
         self.planes[tile_key] = plane
         self.considered[tile_key] = considered
         self.edges[tile_key] = frame.planes_total > 1 and plane in (considered[0], considered[-1])

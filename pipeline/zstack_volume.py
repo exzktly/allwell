@@ -502,8 +502,32 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     depth comes from the record's held depth, else from a probe of the first well. Logs the entered Z step against the
     record and each fallback.
     """
+    plan, sentences = resolve_volume_plan_with_notes(args, input_dir)
+    for sentence in sentences:
+        log_.info("%s", sentence)
+    return plan
+
+
+def fallback_sentence(fallback: dict, engine) -> str:
+    """The sentence a run's log (and Test detection's notes) says for one of a plan's ``fallbacks``, whatever the engine.
+
+    The 3-D method that needed the Z step and did not have it is told in the words of what the engine then does: a Cellpose
+    engine segments each plane and stitches the planes into 3-D cells, any other links the planes' cells. Every other
+    fallback keeps the plain ``option: asked, used (reason)`` form. The machine-readable record (``fallbacks`` itself) is
+    unchanged."""
+    if fallback["option"] == "volume_method" and fallback["reason"] == NO_Z_STEP:
+        if "cellpose" in str(engine or ""):
+            return "Cellpose in 3-D needs the Z step, so each plane was segmented and stitched into 3-D cells."
+        return "The 3-D watershed needs the Z step, so each plane was segmented and the planes linked into 3-D cells."
+    return f"{fallback['option']}: {fallback['asked']} asked, {fallback['used']} used ({fallback['reason']})."
+
+
+def resolve_volume_plan_with_notes(args, input_dir) -> tuple[VolumePlan | None, list[str]]:
+    """``(plan, sentences)``: :func:`resolve_volume_plan` without the logging, for a caller that shows the sentences itself
+    (Test detection puts them in its notes). The sentences are the entered Z step set against the record's and each
+    fallback with its reason, in the order the run logs them; empty for any other handling."""
     if getattr(args, "z_handling", None) != "volume":
-        return None
+        return None, []
     from pipeline.input_layout import find_well_zips
     from pipeline.zstack_record import plate_depth, read_input_record
 
@@ -512,11 +536,9 @@ def resolve_volume_plan(args, input_dir, log_: logging.Logger) -> VolumePlan | N
     plan = plan_volume(args, record, depth=plate_depth(find_well_zips(Path(input_dir))))
     args.z_volume_method, args.z_step_um, args.pixel_size_um = plan.volume_method, stated.z_step_um, stated.pixel_size_um
     args.smfish_filter_z = plan.smfish_filter_z
-    for sentence in (stated.entered_note,
-                     *(f"{f['option']}: {f['asked']} asked, {f['used']} used ({f['reason']})." for f in plan.fallbacks)):
-        if sentence:
-            log_.info("%s", sentence)
-    return plan
+    sentences = [stated.entered_note,
+                 *(fallback_sentence(f, getattr(args, "segmentation_method", None)) for f in plan.fallbacks)]
+    return plan, [sentence for sentence in sentences if sentence]
 
 
 def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None,

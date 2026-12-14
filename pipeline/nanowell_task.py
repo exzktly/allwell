@@ -25,6 +25,7 @@ from types import MappingProxyType
 import numpy as np
 
 from pipeline import nanowell_measure as nm
+from pipeline import shape_features as sfc
 from pipeline import nanowell_reference as nref
 from pipeline.nanowell_located import (NotKept, encode_located, given_located, located_path,
                                        refuse_unfitting_folder, write_located)
@@ -477,8 +478,8 @@ def cell_records(outcome: nr.WellOutcome, well: str, fluor_tokens, px_by_tp: dic
 #: Every column only a Whole volume run's cells carry (``nanowell_measure.cell_table``), in the order they are written: the
 #: volume (µm³, or voxels without a scale), the Z position (µm, or the acquisition plane index), the planes spanned, and
 #: the flag for a cell cut by the first or last plane. One name of each pair is written, by what the run's scale states.
-VOLUME_CELL_COLUMNS = ("volume_um3", "volume_vox", "centroid_z_um", "centroid_z_index", "z_extent_planes",
-                       "qc_touches_z_end")
+VOLUME_CELL_COLUMNS = (*(sfc.BY_KEY[key].column for key in ("volume", "volume_vox", "centroid_z", "centroid_z_index",
+                                                           "z_extent")), sfc.Z_END_COLUMN)
 
 
 def cell_columns(fluor_tokens, volume: list[str] = ()) -> list[str]:

@@ -896,6 +896,15 @@ def _level_interiors(image: np.ndarray, pixel_size_um: float, geometries) -> np.
     return out
 
 
+def _percentile_range(finite) -> tuple[float, float] | None:
+    """The 1st-99th percentiles (``SEGMENTER_PERCENTILES``) of *finite* pixels, which is what a segmenter given them
+    would scale by; ``None`` when there is none."""
+    finite = np.asarray(finite)
+    if not finite.size:
+        return None
+    return tuple(float(v) for v in np.percentile(finite, SEGMENTER_PERCENTILES))
+
+
 def segmenter_scale_stack(stack, locating: int, pixel_size_um: float, geometries, scale: str = "levelled"):
     """``(the stack the volume segmenter is given, the (lo, hi) range every plane is scaled by)`` under *scale*.
 
@@ -911,7 +920,7 @@ def segmenter_scale_stack(stack, locating: int, pixel_size_um: float, geometries
     if lowhigh is None:
         finite = np.asarray(seen_locating, dtype=np.float64)
         finite = finite[np.isfinite(finite)]
-        lowhigh = tuple(float(v) for v in np.percentile(finite, SEGMENTER_PERCENTILES)) if finite.size else None
+        lowhigh = _percentile_range(finite)
     out = np.empty(stack.shape, dtype=np.float32)
     for z in range(len(stack)):
         out[z] = seen_locating if z == locating else segmenter_scale(stack[z], pixel_size_um, geometries, scale)[0]
@@ -1029,37 +1038,38 @@ def cellpose_segmenter(diameter_px: float = 0.0, **options):
     return segment
 
 
-def cellpose_volume_segmenter(diameter_px: float, scale, **options):
+def cellpose_volume_segmenter(diameter_px: float, plan, **options):
     """The 3-D counterpart of :func:`cellpose_segmenter`: a segmenter for :func:`segment_sites` / :func:`segment_tile` that
-    labels a ``(Z, Y, X)`` crop stack in 3-D (``is_volume``), with *scale* (``pipeline.zstack_volume.VolumeScale``: the
-    effective Z spacing and the pixel size) giving the anisotropy and *diameter_px* the cell size in X and Y, as the 2-D
-    segmenter's. *options* are the 2-D segmenter's (the model and the thresholds).
+    labels a ``(Z, Y, X)`` crop stack with ``pipeline.cellpose.segment_volume`` (``is_volume``). *plan* is the run's
+    ``pipeline.zstack_volume.VolumePlan``: its scale gives the anisotropy and its ``volume_method`` whether Cellpose
+    follows flows in three axes (``"3d"``) or stitches planes. *diameter_px* is the cell size in X and Y, as the 2-D
+    segmenter's, and *options* are the 2-D segmenter's (the model and the thresholds).
 
-    Cellpose in 3-D (``pipeline.cellpose.segment_volume``) is not built yet: until it is, constructing this refuses with
-    ``cli_args.Z_VOLUME_NOT_BUILT``, before any nanowell has been segmented, never a 2-D segmentation or plane linking
-    handed back as if it were 3-D. It keeps :func:`cellpose_segmenter`'s attributes, and its ``cache_identity`` adds the
-    anisotropy to what the 2-D one holds, so the kept masks (``pipeline.nanowell_masks``) never answer a 3-D crop with a
-    2-D or another scale's labels."""
+    The range the crops are scaled by (``lowhigh``, the locating plane's, :func:`segmenter_scale_stack`) and the size
+    cap (``max_size_fraction``) are passed to the engine as the 2-D segmenter passes them to Cellpose. It keeps
+    :func:`cellpose_segmenter`'s attributes, and its ``cache_identity`` adds the anisotropy and whether the labelling is
+    native 3-D to what the 2-D one holds, so the kept masks (``pipeline.nanowell_masks``) never answer a 3-D crop with a
+    2-D, a stitched or another scale's labels."""
     from pipeline import cellpose
-    from pipeline.cli_args import Z_VOLUME_NOT_BUILT
 
-    engine = getattr(cellpose, "segment_volume", None)
-    if engine is None:
-        raise ValueError(Z_VOLUME_NOT_BUILT)
+    scale = plan.scale
+    native_3d = plan.volume_method == "3d"
     two_d = cellpose_segmenter(diameter_px, **options)
 
+    named = {"model_type": options["model_type"]} if options.get("model_type") else {}
+
     def segment(stack, lowhigh=None, max_size_fraction=None):
-        kwargs = {} if max_size_fraction is None else {"max_size_fraction": max_size_fraction}
-        return engine(np.asarray(stack), scale=scale, model=options.get("model_type"), diameter=diameter_px,
-                      flow_threshold=options.get("flow_threshold", 0.4),
-                      cellprob_threshold=options.get("cellprob_threshold", 0.0), lowhigh=lowhigh, **kwargs)
+        return cellpose.segment_volume(np.asarray(stack), anisotropy=scale.anisotropy, native_3d=native_3d, **named,
+                                       diameter=diameter_px, flow_threshold=options.get("flow_threshold", 0.4),
+                                       cellprob_threshold=options.get("cellprob_threshold", 0.0), lowhigh=lowhigh,
+                                       max_size_fraction=max_size_fraction)
 
     def segment_many(stacks, lowhigh, max_size_fraction=None):
         return [segment(stack, lowhigh, max_size_fraction) for stack in stacks]
 
     def cache_identity() -> str:
-        return json.dumps({"volume": True, "anisotropy": scale.anisotropy, "z_um": scale.z_um, "x_um": scale.x_um,
-                           "plane": two_d.cache_identity()}, sort_keys=True, default=str)
+        return json.dumps({"volume": True, "anisotropy": scale.anisotropy, "native_3d": native_3d, "z_um": scale.z_um,
+                           "x_um": scale.x_um, "plane": two_d.cache_identity()}, sort_keys=True, default=str)
     segment.accepts_range = True
     segment.accepts_size_cap = True
     segment.is_volume = True
@@ -1112,11 +1122,10 @@ def segment_sites(image, pixel_size_um: float, geometries, segmenter, *, reach: 
     image = np.asarray(image)
     _agree_dimensions(image, segmenter)
     h, w = image.shape[-2:]
-    finite = image[np.isfinite(image)]
     if not getattr(segmenter, "accepts_range", False):
         lowhigh = None
-    elif lowhigh is None and finite.size:
-        lowhigh = tuple(float(v) for v in np.percentile(finite, SEGMENTER_PERCENTILES))
+    elif lowhigh is None:
+        lowhigh = _percentile_range(image[np.isfinite(image)])
     placed = [(g, win) for g in geometries if (win := crop_window(g, pixel_size_um, image.shape, reach)) is not None]
     many = getattr(segmenter, "segment_many", None) if lowhigh is not None else None
     batch = CROP_BATCH if many is not None else 1

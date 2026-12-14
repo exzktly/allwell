@@ -294,6 +294,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aeaf83d27aeab0655` | Implement T5 (test placement) |
 | `agent-aed05849b2458c1f9` | Implement H9a (kept planes) |
 | `agent-aee32757d7dbb2841` | Fix V1d round 3 |
+| `agent-aee35aa3df49ddd83` | Review P22 round 2 Li (Opus) |
 | `agent-aeeb7bc4bc2398998` | Implement H14 (integration guard repairs) |
 | `agent-aef986c8f80f6c714` | Fix R16 after review |
 | `agent-af013a7ba2a7f172f` | Implement I8 (Datasets tools and Z) |

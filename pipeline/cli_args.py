@@ -888,7 +888,10 @@ def tracking_options_from_args(args, error) -> dict | None:
             "sep": str(args.filename_sep),
             "z": {"handling": args.z_handling, "plane_index": args.z_plane_index,
                   "range_index": args.z_range_index, "step_every": args.z_step_every},
-            "phase_token": str(args.phase_token or "")}
+            "phase_token": str(args.phase_token or ""),
+            # the Z step as the run resolved it (the record's, else the one typed): the step uses it only when its own
+            # reading of the acquisition record finds none (util.acquisition_record.um_per_plane_index)
+            "z_step_um": None if getattr(args, "z_step_um", None) is None else float(args.z_step_um)}
 
 
 def _count_thresholds(args, error) -> dict:

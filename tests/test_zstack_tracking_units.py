@@ -632,3 +632,87 @@ def test_a_pixel_size_that_is_not_finite_is_not_stated(bad):
 
 def test_a_z_step_that_is_not_finite_is_not_stated():
     assert um_per_plane_index(_record(acquired=float("inf"), kept=None, planes=5)) is None
+
+
+# --- a typed Z step reaches the tracking step, locally and on a host (user ruling Q150) ---------------------------
+
+
+def _launch_argv(tmp_path, *flags, folder="well") -> list[str]:
+    """The step's own argument list, made by the launcher from the options the run's real parser gives: the sequence
+    ``tracking_options_from_args`` -> ``tracking_launch._step_argv`` -> ``pipeline.tracking``'s parser."""
+    from pipeline import tracking_launch as tl
+    from pipeline.cli_args import build_parser, tracking_options_from_args
+
+    args = build_parser().parse_args(
+        ["--input_dir", "a", "--output_dir", "b", "--track", "greedy", "--z_handling", "volume", *flags])
+
+    def refuse(message):
+        raise AssertionError(message)
+
+    options = tracking_options_from_args(args, refuse)
+    options["python"], options["schema"], options["sep"], options["nuclear_token"] = "py", wf.SCHEMA, wf.SEP, wf.TOKEN
+    options["drift"] = False
+    base = tmp_path / folder
+    argv = tl._step_argv(well=wf.WELL, in_zip=base / "A01.zip", out_zip=base / "A01_out.zip",
+                         tracks_dir=tmp_path / f"{folder}_tracks", options=options)
+    return argv[3:]                                                  # past "py -m pipeline.tracking"
+
+
+def _launch_and_track(tmp_path, monkeypatch, record, *flags):
+    linker = wf.install_stubs(monkeypatch)
+    folder = tmp_path / "well"
+    wf.build_well(folder, stack_planes=5, label_planes=5)
+    if record is not None:
+        _write_record(folder, record)
+    assert trk.main(_launch_argv(tmp_path, *flags)) == 0
+    del linker
+    return json.loads(tt.record_path(tmp_path / "well_tracks", wf.WELL).read_text())["parameters"]
+
+
+def test_a_typed_z_step_with_no_recorded_one_gives_the_track_tables_the_cell_tables_micrometres(tmp_path, monkeypatch):
+    """The record has a pixel size and no Z step; 3.0 is typed. The step is given it through the launcher's argument list, and
+    the track tables' ``um_per_plane_index`` is the figure the cell table's plan has for the same arguments."""
+    record = _record(acquired=None, kept=None, planes=5)
+    parameters = _launch_and_track(tmp_path, monkeypatch, record, "--z_step_um", "3.0")
+    plan = plan_volume(_volume_args(z_step_um=3.0, pixel_size_um=0.5), record, depth=5)
+    assert plan.z_index_um == 3.0
+    assert parameters["um_per_plane_index"] == plan.z_index_um == 3.0
+    assert parameters["distances_3d_reason"] is None
+
+
+def test_a_typed_z_step_does_not_override_a_recorded_one_in_the_track_tables(tmp_path, monkeypatch):
+    parameters = _launch_and_track(tmp_path, monkeypatch, _record(acquired=2.0, kept=None, planes=5), "--z_step_um", "3.0")
+    assert parameters["um_per_plane_index"] == 2.0
+
+
+def test_without_a_typed_step_the_launcher_adds_no_flag_and_the_track_tables_have_no_z_scale(tmp_path, monkeypatch):
+    assert "--z_step_um" not in _launch_argv(tmp_path)
+    argv = _launch_argv(tmp_path, "--z_step_um", "3.0")
+    assert argv[argv.index("--z_step_um") + 1] == "3.0"
+    parameters = _launch_and_track(tmp_path, monkeypatch, _record(acquired=None, kept=None, planes=5))
+    assert parameters["um_per_plane_index"] is None and parameters["distances_3d_reason"] == NO_Z_STEP_SENTENCE
+
+
+def test_the_typed_z_step_survives_the_remote_command_to_the_hosts_tracking_options(tmp_path):
+    """``build_pipeline_args`` -> ``RemoteRunner._build_remote_argv`` -> the host's parser -> ``tracking_options_from_args``
+    -> the step's argument list."""
+    from pipeline.cli_args import build_parser, tracking_options_from_args
+    from services.pipeline_service import build_pipeline_args
+    from services.remote_config import RemoteHost
+    from services.remote_runner import LocalInputMode, OutputFilter, RemoteRunner
+
+    local = build_pipeline_args(Path("process_microscopy.py"), Path("/local/in"), Path("/local/out"),
+                                {"nuclear_token": wf.TOKEN, "fluor_tokens": ["GFP"], "csv_prefix": "r",
+                                 "filename_schema": wf.SCHEMA, "filename_sep": wf.SEP,
+                                 "z_handling": "volume", "z_step_um": "3.0", "pixel_size_um": "0.5"})
+    local = [*local, "--track", "greedy"]
+    remote = RemoteRunner(RemoteHost(name="h", ssh_alias="h"))._build_remote_argv(
+        local, "/r/in", "/r/out", OutputFilter.FULL, LocalInputMode.ZIP)
+    args = build_parser().parse_args([*remote[remote.index("--input_dir"):], "--track_python", "/host/python"])
+    options = tracking_options_from_args(args, lambda message: pytest.fail(message))
+    assert options["z_step_um"] == 3.0 and options["z"]["handling"] == "volume"
+    from pipeline import tracking_launch as tl
+
+    argv = tl._step_argv(well="A01", in_zip=tmp_path / "i.zip", out_zip=tmp_path / "o.zip", tracks_dir=tmp_path / "t",
+                         options=options)
+    assert argv[argv.index("--z_step_um") + 1] == "3.0"

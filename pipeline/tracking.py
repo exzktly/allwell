@@ -1844,7 +1844,9 @@ def _well_record(
     )
 
 
-def well_scales(in_zip: Path, well_timepoints: Sequence[str], *, volume: bool) -> dict:
+def well_scales(
+    in_zip: Path, well_timepoints: Sequence[str], *, volume: bool, entered_z_step_um: float | None = None
+) -> dict:
     """The scales a well's distances are made in, from the acquisition record beside its input archive.
 
     ``{"um_per_px", "um_per_plane_index", "distances_3d_reason"}``, read once per well from ``<in_zip's folder>/
@@ -1852,7 +1854,8 @@ def well_scales(in_zip: Path, well_timepoints: Sequence[str], *, volume: bool) -
     every timepoint of the well (:func:`util.acquisition_record.square_pixel_size_um`, the number the Tracking page's units
     use too), ``None`` when there is no record, it cannot be read (said on standard error), or it states none.
     ``um_per_plane_index`` is micrometres between two **original** plane indices
-    (:func:`util.acquisition_record.um_per_plane_index`, which is the acquired spacing: ``z_index`` counts original planes, and
+    (:func:`util.acquisition_record.um_per_plane_index`, given *entered_z_step_um*, the Z step the run used, which counts only when the
+    record states none; the acquired spacing: ``z_index`` counts original planes, and
     the stored step is that times the gap between kept planes); only a *volume* run has one. ``distances_3d_reason`` is ``None``
     for every run but a volume's, and for a volume's it is the sentence :func:`util.distances_3d_reason.reason_3d` gives for the
     scale that is missing (the Z step, the pixel size or both: the words the Spatial page uses), ``None`` when both are stated.
@@ -1873,7 +1876,7 @@ def well_scales(in_zip: Path, well_timepoints: Sequence[str], *, volume: bool) -
         print(f"the acquisition record {path.name} is not used for distances in micrometres: {err}", file=sys.stderr)
         record = None
     pixel = None if record is None else square_pixel_size_um(record, well_timepoints, tolerance=PIXEL_SIZE_TOLERANCE)
-    plane = um_per_plane_index(record) if volume and record is not None else None
+    plane = um_per_plane_index(record, entered_z_step_um) if volume else None
     return {
         "um_per_px": pixel,
         "um_per_plane_index": plane,
@@ -1928,6 +1931,7 @@ def track_well(
     exchange: Callable | None = None,
     z_spec=None,
     phase_token: str = "",
+    z_step_um: float | None = None,
 ) -> dict:
     """Track every field of one well and write its files; returns the record written.
 
@@ -1958,7 +1962,7 @@ def track_well(
     digests = tt.field_digests(out_zip, schema=schema, sep=sep)
     old_record = _old_record(tt.record_path(tracks_dir, well))
     well_tps = list(frames.timepoints)
-    scales = well_scales(in_zip, well_tps, volume=z["handling"] == "volume")
+    scales = well_scales(in_zip, well_tps, volume=z["handling"] == "volume", entered_z_step_um=z_step_um)
     fovs = sorted(frames.labels)  # the fields whose names parse; a stray member such as overview_labels.tif is no field
     listed = {fov: [f.timepoint for f in frames.labels[fov]] for fov in fovs}
     version = linker_versions()["trackastra"]
@@ -2248,6 +2252,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--z_range_index", default=None, help="the planes considered, A:B inclusive, from 0")
     parser.add_argument("--z_step_every", type=_positive_int, default=None,
                         help="every n-th plane of the range, starting at its first")
+    parser.add_argument("--z_step_um", type=float, default=None,
+                        help="the Z step the run used, in micrometres between adjacent stored planes: taken only when the "
+                             "acquisition record states none")
     parser.add_argument("--phase_token", default="",
                         help="the run's phase channel: when it is the nuclear channel it takes its own best plane")
     return parser
@@ -2334,7 +2341,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             schema=args.filename_schema, sep=args.filename_sep, nuclear_token=args.nuclear_token,
             mode=args.mode, model=args.model, drift_correction=not args.no_drift,
             interval_min=args.interval_min, device=args.device, tile_max_cells=args.tile_max_cells,
-            exchange=write_export, z_spec=z_spec, phase_token=args.phase_token,
+            exchange=write_export, z_spec=z_spec, phase_token=args.phase_token, z_step_um=args.z_step_um,
         )
     except Exception as err:  # the command's contract: any fault outside a field is said, with exit 1
         traceback.print_exc(file=sys.stderr)

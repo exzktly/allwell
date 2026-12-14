@@ -186,6 +186,8 @@ def _step_argv(*, well: str, in_zip: Path, out_zip: Path, tracks_dir: Path, opti
                       ("range_index", "--z_range_index"), ("step_every", "--z_step_every")):
         if z.get(key) is not None:
             argv += [flag, str(z[key])]
+    if options.get("z_step_um") is not None:
+        argv += ["--z_step_um", repr(float(options["z_step_um"]))]
     if options.get("phase_token"):
         argv += ["--phase_token", str(options["phase_token"])]
     if options["interval_min"] is not None:

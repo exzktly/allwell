@@ -109,10 +109,6 @@ def render_montage(result, zoom: float, *, show_addresses: bool = True, show_sit
     return pixmap
 
 
-#: A dashed outline is drawn on the pixels of the outline whose row plus column falls in the first half of this period.
-DASH_PERIOD_PX = 4
-
-
 def render_crop(crop: dict, size: int = 160) -> QPixmap:
     """A crop of the image the segmenter was given (raw or rim-suppressed, ``crop["input"]``) with its segmentation
     outlined in red, scaled to *size* pixels on the long side.
@@ -121,6 +117,8 @@ def render_crop(crop: dict, size: int = 160) -> QPixmap:
     the segmenter saw at low contrast is drawn at low contrast; only a crop without one is stretched to its own."""
     import numpy as np
     from scipy import ndimage
+
+    from domain.dash_mask import look_only_dash_mask
 
     rim = np.asarray(crop["rim"], dtype=float)
     scale = crop.get("scale")
@@ -131,8 +129,7 @@ def render_crop(crop: dict, size: int = 160) -> QPixmap:
     if outlines is not None:
         # A Whole volume run's cells are 3-D objects: each one's footprint is outlined, dashed because the image under
         # it is the one plane the wells were located on, not the plane the cell was segmented on.
-        rows, cols = np.indices(np.shape(outlines))
-        edge = np.asarray(outlines, dtype=bool) & ((rows + cols) % DASH_PERIOD_PX < DASH_PERIOD_PX // 2)
+        edge = np.asarray(outlines, dtype=bool) & look_only_dash_mask(*np.shape(outlines))
     else:
         edge = ndimage.binary_dilation(crop["labels"] > 0) & ~ndimage.binary_erosion(crop["labels"] > 0)
     rgb[edge] = (1.0, 0.1, 0.1)

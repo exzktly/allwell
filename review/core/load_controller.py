@@ -337,7 +337,7 @@ def _reset_gating_state(ctx) -> None:
     # and the gating accessors read this slice, not the edits.
     cg.fluor_gates.clear()
     for bank in CUTOFF_BANKS:
-        getattr(cg, bank.values_attr).clear()
+        if bank.kind != 'spots3d': getattr(cg, bank.values_attr).clear()
     ctx.runtime.review.included_overrides = {}
     # Through ``feature_slice``, like every other feature slice this function
     # touches: attribute access raises for a build with Heat Map profiled out,

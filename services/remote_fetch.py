@@ -1530,8 +1530,7 @@ class FetchedOutputVerifier:
         if merge_fetched_run_report(info_path, prior_run_report):
             log("[remote] merged this run's completeness records into the "
                 "existing pipeline_info run_report.\n")
-        if merge_fetched_field_quality(info_path, prior_field_quality, incremental=run.incremental and not run.force,
-                                      replaced_wells=run.force_wells):
+        if merge_fetched_field_quality(info_path, prior_field_quality, incremental=run.incremental):
             log("[remote] merged this run's field-quality measurements into "
                 "the existing pipeline_info field_quality.\n")
         # The host's own registration folder and flags, recorded as this computer's (services.remote_registration).

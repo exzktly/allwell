@@ -1859,6 +1859,8 @@ allwell/
 │   │                              Planes, Use every nth plane, the planes readout and the phase note; its run
 │   │                              options, run problems and restore. Not a profile feature, so no hook
 │   ├── z_stack_controls.py     ← the card's rows as control specs on the typed state
+│   ├── z_volume_rule.py        ← Qt-free: why a 3-D option is greyed (plan_volume asked of the typed state)
+│   ├── z_cost.py               ← Qt-free whole-volume cost lines (memory held, wells in parallel, output size)
 │   ├── qc_section.py           ← the Image correction section (the pixel
 │   │                              corrections) and Measurements & filters
 │   │                              (shape metrics, debris gate, per-cell focus)
@@ -10024,14 +10026,40 @@ writes the depth of the plate's stacks (`z_stacks`: `1` for none, `None` until a
 projected at conversion (`z_projected`) into the form's state, narrows the *Planes* boxes to that depth and puts a restored
 plane beyond the stack on its last plane, saying so. The card is shown while the depth is above 1, or while it holds a
 restored setting an input with no stacks would drop (`z_setting_dropped`, greyed with the reason); until the first scan
-answers it stays as it was. The rows offer the four 2-D handlings (`max`, `mean`, `best_focus`, `plane`) under one caption;
+answers it stays as it was. The rows offer the four 2-D handlings (`max`, `mean`, `best_focus`, `plane`) under *One image per stack* and `volume` (*Whole volume (3-D)*)
+under *Every plane*;
 *Plane* is visible only for *One plane*, *Planes* and *Use every nth plane* for the others, and all are greyed with a reason on an input with no
-stacks. Plane numbers are 1-based on screen and 0-based in the options, converted only by `pipeline.zstack.plane_number` /
+stacks. Under `volume` four rows join: *Z step (µm)* (`z_step_um`) and *Pixel size (µm)* (`pixel_size_um`), each typed or blank, the
+placeholder the record's value (`stated_scale` on `AnalyzeFormState.z_record`, the acquisition record `ZProbe.record` carries from the
+input scan), *Volume segmentation* (`z_volume_method`, only for `pipeline.zstack_volume.BUILT_3D` engines) and *smFISH filter*
+(`smfish_filter_z`, only with an smFISH channel). Whether a 3-D option is on offer is the run's own decision, never a restatement
+of it: `analyze/z_volume_rule.three_d_blocked(form)` (below both the typed state and `z_stack_controls`, so the state imports no control module) builds the arguments the run would be given (the typed scale, the planes chosen, the
+engine) and asks `pipeline.zstack_volume.plan_volume` against the record whether it would fall back from `3d`, and the sentence it
+returns names the reason (`Needs the Z step and pixel size.`, `Needs the Z step.`, `Needs the pixel size.`, `The kept planes are not
+evenly spaced.`, `Needs more than one plane.`); kept planes with no one spacing are named before a missing step, since no step typed would help, and
+the uneven reason is recognised by `util.acquisition_record.UNEVEN_KEPT_PLANES`, the prefix `effective_z_step` builds it from. The two choice rows bind the form state's `*_shown` properties
+(`AnalyzeFormState.z_volume_method_shown`, `smfish_filter_z_shown`), which read `linked` / `per_plane` while `z_3d_blocked` is set, so
+the row, the argv and the run agree and the run's own fallback record is not the only place the substitution shows; the 3-D option
+is greyed with that sentence. `_z_option_values` adds `z_volume_method`, `smfish_filter_z` (as shown, so always the value that will
+run), and `z_step_um` and `pixel_size_um` (only what the user typed) under `volume` and nothing under any other handling. The cost
+lines come from `analyze/z_cost.volume_cost_report` (the module the plane-cost rows N2 and N7 extend), which cuts the worker count with
+`pipeline.zstack_volume.fit_workers` (the run's own `volume_worker_cap` call) over the group size `ZProbe.member_bytes` carries (the
+header read of `group_bytes`, made by the input scan) times the channels `util.channel_roles.quantified_channel_tokens` names for the
+form's nuclear, fluorescence and cytoplasm tokens, and sizes the output with `pipeline.capacity.estimate_well_output_bytes`; for a run on
+a remote host the worker and memory sentence is left out (`this_computer=False`), since both figures would be this computer's.
+`_z_validation_error` adds, under `volume`, a Z step or pixel size that is not a positive number, a Cellpose method (always and only `Z_VOLUME_NOT_BUILT`; the card never asks for a scale it could not use), and the interim refusals
+`Z_VOLUME_WITH_TRACKING` / `Z_VOLUME_WITH_NANOWELL` (`pipeline.cli_args`, shared with the command line and deleted by the rows that
+build those paths). A restore keeps typed and recorded apart: a sidecar holds the resolved scale, so `_z_volume_restored` puts a value
+in a box only when it differs from the record's (`scales_differ`), and its note, when the dataset still cannot run an asked 3-D
+option, carries the greyed option's own sentence. The form applies a restore's Z settings before it sets the restored input path, so the
+scan that supplies the record has not answered yet: `_apply_z_settings` keeps the restore (`_z_restored`), `pinfo` drops it when no scan
+follows, and `_on_z_probe_changed` puts the scale and the note back against the restored input's record (`_z_reapply_restore`) unless any Z setting was changed since the restore left it as it was. The input path is not compared, since Review's hand-off sets the dataset folder in its own spelling after the sidecar's recorded one; any other change of the input path ends the restore (`_on_input_path_changed`, on the input field's `textChanged`: Browse, a job selected or edited in the Job Queue, the queued-output menu, Open in Analyze with no sidecar), and only the restore's own writes, marked by `z_restore_sets_input` (`_apply_input_path` and the hand-off's `setText` after a sidecar), leave it standing. The stated Z step clause of every readout (the input scan's Z sentence, a
+dataset's Z summary, Validate's Z finding, this card's folded summary) is `util.z_words.step_clause`. The four flags are in `services/remote_process`'s single-flag list. Plane numbers are 1-based on screen and 0-based in the options, converted only by `pipeline.zstack.plane_number` /
 `plane_index`. `_z_option_values` always carries the four keys `z_handling`, `z_plane_index`, `z_range_index` (`"A:B"`, only when it
 narrows the stack) and `z_step_every` (above 1), all `None` on an input with no stacks and while no scan has answered and the
 card is as a fresh form has it, so those runs' argv and settings digest are unchanged; a setting restored before the scan
 answers (a queued job being edited) is kept. `_z_validation_error` is one of the form's section checks (`analyze/run_problems.py`):
-a plane outside the stack, a reversed range and a stride that is not a whole number (a Z handling beside tracking or nanowell
+a plane outside the stack, a reversed range and a stride that is not a whole number (a projection or one plane beside tracking or nanowell
 mode is not a problem: both read it). `_apply_z_settings` restores from a sidecar's `execution_options`, a preset or a job's opts: a missing key leaves the card
 alone, a present empty one puts it back to a fresh form's. `services/pipeline_service._emit_z_flags` turns the options into
 `--z_handling`, `--z_plane_index`, `--z_range_index` and `--z_step_every`, and nothing without a `z_handling`. Home's *Run parameters*

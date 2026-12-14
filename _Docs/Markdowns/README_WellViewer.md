@@ -9564,6 +9564,10 @@ actually looks like at the single-cell level.
   best-focus plane is recorded for this field." There is no Z control on the Cell Browser. The Scatter cell popup cuts
   its crop from the same measured image and states it on the first line under the picture, in the same words as
   an image's corner chip, for example "As measured · best-focus plane 4 of 11".
+  On a dataset measured as a whole volume there is no single measured image, so each cell is shown on its own centre plane (the plane its
+  middle sits on, the same plane its focus was measured on): the count line says "Tiles show each cell's centre plane.", a
+  tile's tooltip ends with the plane as `Z:center 6/11`, and the Scatter cell popup's first line reads, for example, "Plane 6 of 11 ·
+  measured as a whole volume". The outline is the cell's slice on that plane, and saved mask corrections are followed.
 - **Source.** The menu at the top of the sidebar chooses which cells the gallery
   shows: **Criteria** (the filter rows below), **Scatter gates** (exactly the
   cells inside the gate(s) drawn on the Scatter Plot), or **Saved cells: …** (a

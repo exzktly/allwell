@@ -18821,11 +18821,27 @@ its input.
   2-D frame handed plane-addressed edits comes back untouched with a stated problem. A plane is shown by taking its page of the
   edited stack, never by editing the page as a one-page volume, which would drop the other planes `split_check` and the cell's
   existence depend on: a redraw may grow a cell onto a plane it was not on, and an erase that cuts it is refused whichever plane
-  is shown. `volume_view.edit_mask` does that for Segmentation and keeps the edited stack per label file (its path, modification time and size), field, timepoint and corrections-file state, and drops it whenever the frame cache is invalidated
+  is shown. `volume_mask.edited_stack` does that and keeps the edited stack per label file (its path, modification time and size), field, timepoint and corrections-file state, at most four stacks, and drops them whenever the frame cache is invalidated (`volume_view.edit_mask` is Segmentation's caller; the cell tiles are the other)
   (`mask_source.edit_frame_mask(..., plane_indices=)` is the seam). The file is written `format_version: 2` only
   when an operation carries a `plane_index` and `1` otherwise, so a dataset of 2-D images keeps a file an older build reads; a build
   that knows only format 1 refuses a format 2 file as one a newer All-Well wrote. `mask_signature(ctx, well, plane)` returns the
   signature paired with the plane, so a plane's cached outline is keyed by it.
+- **A cell tile of a whole-volume dataset is the cell's own centre plane, on both tile surfaces.** A volume run has no single
+  measured image, so a tile shows the plane the cell is centred on: `pipeline.zstack_cells.cell_centre_plane` (the voxel-mean Z
+  on the measured axis, rounded half up, mapped through each page's acquisition plane index; `cell_centre_planes` is the same rule
+  for every cell of a stack in one pass) is the one rule, the plane the cell's focus was measured on. `review/data/cell_crop.py`
+  holds the Review side: `volume_plane_for(ctx, well, fov, tp, nucleus_id, cache=)` answers an acquisition plane index from the
+  field's edited label stack (`volume_mask.edited_stack`, with the saved mask corrections applied, so a cell sits where the
+  corrections put it) and keeps every cell's centre plane of the field in the caller's frame cache, so a page of tiles decodes a
+  field's stack once; `volume_site` is that plane with its label image (the outline is the cell's slice on it, and a cell
+  with no pixel on its own centre plane is cut by its footprint and outlined by nothing); `volume_tile_view` names the plane
+  for the shared chip and label. Both `cell_crop.load_cell` (the Scatter popup; its optional `cache=` is shared by a caller cutting
+  several cells of one field) and `cell_browser.worker.compose_cell_rgb` call them, and read every channel at that plane through
+  `frame_load.load_frame_array(..., plane=)`, which reads the plane by its acquisition index through `measured_read` so the raw
+  member and the corrected stack (which holds only the measured planes) each find it through their own plane list; a plane
+  a member does not hold is a stated note, not a decode failure. The Cell Browser's tile tooltip carries the identity token
+  (`field_label(..., centre=True)`, `Z:center 6/11`), its count line `tiles_note`'s `VOLUME_TILES_NOTE`, and the popup's first
+  line the shared chip of that plane (`Plane 6 of 11 · measured as a whole volume`). No projection is offered for a tile.
 - **Segmentation on a whole-volume dataset shows a plane's slice.** `review/data/volume_mask.py` is the one reader of a volume's
   labels for the viewer (`plane_slice(ref, plane, kept)` through `ImageRepository` and `measured_read`, the decode door;
   `footprints`, the max over planes outlined by `pipeline.zstack_cells.footprint_outlines`; `cell_plane_span`; `look_only`, true
@@ -25337,7 +25353,7 @@ per-field checkpoints, resume). The path, in order:
   | `qc_touches_border` | a voxel on the XY edge of any plane (`labels_touching_border` reads the four edge strips of every plane at once) |
   | `qc_touches_z_end` | a voxel on the first or last **measured** plane: cut by the stack, not the field (`labels_touching_z_end`); kept apart so the XY meaning of `qc_touches_border` does not change |
   | `qc_region_area` | `pipeline/region_areas`: the Otsu-bright foreground of the **maximum projection** of the corrected nuclear stack, unioned with the union of the footprints, closed, labelled; each object takes the component holding most of its footprint. An object with no region is `None`, never `0.0` |
-  | `qc_edge_focus` | `field_quality.cell_focus_by_label` in 2-D on each object's **centre plane**: the voxel-mean Z on the measured axis, rounded half up (`measured_centre_plane`; `cell_centre_plane` maps it to the stored page, the plane Review's tiles will show). Not a 3-D edge width: the axial point-spread is several times the lateral, so a width across Z mixes the Z step into a number the plate-wide focus score compares between wells. An object with no voxel on its centre plane is `None` |
+  | `qc_edge_focus` | `field_quality.cell_focus_by_label` in 2-D on each object's **centre plane**: the voxel-mean Z on the measured axis, rounded half up (`measured_centre_plane`; `cell_centre_plane` maps it through the measured planes' acquisition indices, the plane Review's tiles show). Not a 3-D edge width: the axial point-spread is several times the lateral, so a width across Z mixes the Z step into a number the plate-wide focus score compares between wells. An object with no voxel on its centre plane is `None` |
 
   The five volume columns are `VOLUME_COLUMNS` of `pipeline/shape_features.py` (catalogue entries of `VOLUME_KEYS`, always on
   in a volume run, absent from `SELECTABLE_KEYS` so the 2-D selector never offers them). They have no `shape_` prefix, so

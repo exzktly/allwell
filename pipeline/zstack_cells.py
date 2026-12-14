@@ -65,17 +65,23 @@ def footprint_union(labels: np.ndarray) -> np.ndarray:
 
 
 def cell_centroids_3d(labels: np.ndarray, ids: np.ndarray) -> np.ndarray:
-    """``(len(ids), 3)`` float64: each cell's voxel-mean ``(z, y, x)``, row ``i`` for ``ids[i]`` (*ids* sorted, every label
-    of *labels* but 0, as ``np.unique`` gives). ``z`` is on the measured axis."""
+    """``(len(ids), 3)`` float64: each cell's voxel-mean ``(z, y, x)``, row ``i`` for ``ids[i]`` (*ids* sorted, as ``np.unique``
+    gives; the other cells of *labels* are left out, and an id with no voxel is NaN). ``z`` is on the measured axis."""
     ids = np.asarray(ids)
     out = np.full((len(ids), 3), np.nan)
     if len(ids) == 0:
         return out
     z, y, x = np.nonzero(labels)
-    index = np.searchsorted(ids, labels[z, y, x])
+    found = labels[z, y, x]
+    index = np.searchsorted(ids, found)
+    # A label that is not in *ids* belongs to no row: without this a subset of the stack's labels sends the others past the
+    # last row (or onto a neighbour's) and the means are wrong or the call raises.
+    ours = (index < len(ids)) & (ids[np.minimum(index, len(ids) - 1)] == found)
+    z, y, x, index = z[ours], y[ours], x[ours], index[ours]
     counts = np.bincount(index, minlength=len(ids))
     for axis, coordinate in enumerate((z, y, x)):
         out[:, axis] = np.bincount(index, weights=coordinate, minlength=len(ids)) / np.maximum(counts, 1)
+    out[counts == 0] = np.nan                # no voxel is no position, not position 0
     return out
 
 
@@ -99,13 +105,23 @@ def measured_centre_plane(z_mean: float) -> int:
 
 
 def cell_centre_plane(labels_stack: np.ndarray, label: int, plane_indices: Sequence[int]) -> int:
-    """The stored page of cell *label*'s centre plane: its voxel-mean Z on the measured axis (:func:`measured_centre_plane`)
-    mapped through *plane_indices* (the page of each measured plane). The one rule Review's tiles and the per-cell focus of
-    a volume run share."""
+    """The plane cell *label* is centred on: its voxel-mean Z on the measured axis (:func:`measured_centre_plane`) mapped through
+    *plane_indices*, the number each measured plane goes by (the acquisition plane index the stacks a run writes are tagged with,
+    or a stored page when that is what the caller passes). The one rule Review's tiles and the per-cell focus of a volume run
+    share."""
     z_mean = float(cell_centroids_3d(labels_stack, np.array([label]))[0, 0])
     if np.isnan(z_mean):
         raise ValueError(f"Label {label} is not in this stack.")
     return int(plane_indices[measured_centre_plane(z_mean)])
+
+
+def cell_centre_planes(labels_stack: np.ndarray, plane_indices: Sequence[int]) -> dict[int, int]:
+    """:func:`cell_centre_plane` of **every** cell of *labels_stack*, ``{label: plane}``, from one pass over the voxels. A caller
+    that asks about many cells of one field (a page of tiles) takes this, since the per-cell function reads the whole stack
+    each call."""
+    ids = np.unique(labels_stack[labels_stack > 0])        # the labelled voxels only: sorting every voxel of the stack takes seconds
+    z_means = cell_centroids_3d(labels_stack, ids)[:, 0]
+    return {int(i): int(plane_indices[measured_centre_plane(float(z))]) for i, z in zip(ids, z_means)}
 
 
 def acquisition_position(labels: np.ndarray, ids: np.ndarray, indices: Sequence[int]) -> np.ndarray:

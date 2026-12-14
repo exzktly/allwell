@@ -36,6 +36,8 @@ NO_FOCUS_RECORD = "No best-focus plane is recorded for this field."
 OLD_WELL_TAIL = "measured by an earlier version"
 #: The tail of the chip on a whole-volume run, for a plane and for a projection alike (§6.13, §6.14 rule 2).
 VOLUME_TAIL = "measured as a whole volume"
+#: The sentence under a cell surface's count on a whole-volume dataset, where a tile is the plane its cell is centred on.
+VOLUME_TILES_NOTE = "Tiles show each cell's centre plane."
 
 
 @dataclass(frozen=True)
@@ -221,8 +223,8 @@ def tiles_note(z_block: dict | None, kept=None, acquired: int | None = None, *, 
     names what the run measured: ``max of 11 planes`` (``max of planes 3 to 9 of 11`` for a subset), each field's
     best-focus plane, or one plane. Wells a run kept from an earlier version (``page0_wells``) were measured on
     plane 1, and the sentence says so: alone for a dataset with no handling, after the handling sentence as
-    ``; N wells on plane 1 (earlier version)`` otherwise. A dataset written before the ``z`` block existed and a
-    whole-volume run (whose tiles are a later row's) give ``""``. The recorded indices are the acquisition's, so on a dataset a
+    ``; N wells on plane 1 (earlier version)`` otherwise. A dataset written before the ``z`` block existed gives ``""``, and a whole-volume run says
+    :data:`VOLUME_TILES_NOTE` (a tile is the cell's own centre plane). The recorded indices are the acquisition's, so on a dataset a
     converter cut (*kept*, the acquisition index of each page, and *acquired*, its plane count) the planes read against the
     planes acquired: ``max of planes 3 to 9 of 11``, ``plane 5 of 11``. *wells* is the wells with results: only those are
     counted in ``N wells on plane 1`` (:func:`wells_at_page0`), as everywhere else that says it.
@@ -232,6 +234,8 @@ def tiles_note(z_block: dict | None, kept=None, acquired: int | None = None, *, 
     page0 = len(wells_at_page0(block, wells))
     if handling is None:
         return "Tiles show plane 1 of each stack (measured by an earlier version)." if page0 else ""
+    if handling == "volume":
+        return VOLUME_TILES_NOTE
     if handling not in ("max", "mean", "best_focus", "plane"):
         return ""
     total = block.get("planes_total")
@@ -577,7 +581,7 @@ def loose_tuning_text(view: ZView, depth: int) -> str:
 
 def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None, well: str | None = None,
                 phase: bool = False, numbers: tuple[int, ...] | None = None, source_total: int | None = None,
-                depth: int | None = None) -> str:
+                depth: int | None = None, centre: bool = False) -> str:
     """The token an image's identity label ends with: ``Z:max``, ``Z:mean``, ``Z:6/11``, ``Z:focus 4/11`` (§6.4 rule 5).
 
     Under *As measured* it is the run's handling (``Z:focus 4/11`` for a best-focus run, the plane that field was
@@ -587,7 +591,8 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
     measured*, ``Z:6/11`` for plane 6, ``Z:max`` for a projection, as :func:`chip_text` reads ``As measured · plane 1 of 11``.
     Raises ``NotImplementedError`` for a whole-volume run. *numbers* and *source_total* are the acquisition's numbering of a
     cut file, as for :func:`chip_text`: the first page of source planes 3 to 9 of 11 is ``Z:3/11``, and with no acquired
-    total known the token carries no total (``Z:3``)."""
+    total known the token carries no total (``Z:3``). *centre* marks a plane view as the plane a cell tile is centred on (a
+    whole-volume tile, §6.16): ``Z:center 6/11``."""
     handling, total, page0 = _block_facts(z_block, well)
     stacked_legacy = handling is None and not page0 and (depth or 0) > 1
     total = _planes_total(source_total, numbers, total, int(depth) if stacked_legacy else None)
@@ -595,7 +600,7 @@ def label_token(view: ZView, *, z_block: dict | None, field_record: dict | None,
         return ""
     block = z_block or {}
     if view.kind == "plane":
-        return f"Z:{_number(view.plane_index, numbers)}{'/' + str(total) if total else ''}"
+        return f"Z:{'center ' if centre else ''}{_number(view.plane_index, numbers)}{'/' + str(total) if total else ''}"
     if view.kind in ("max", "mean"):
         return f"Z:{view.kind}"
     if page0 or stacked_legacy:

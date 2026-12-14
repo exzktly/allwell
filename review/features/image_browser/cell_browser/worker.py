@@ -19,9 +19,10 @@ from PySide6.QtCore import QObject, Signal
 
 from review.features.image_browser.cell_browser.collect import CellDescriptor
 from widgets.lut_cmaps import resolve_channel_tint
-from review.data.cell_crop import bbox_for, display_window, normalise, outline
-from review.data.frame_load import load_frame_array, load_mask_array
+from review.data.cell_crop import bbox_for, display_window, normalise, outline, volume_plane_for, volume_site, volume_tile_view
+from review.data.frame_load import field_label, load_frame_array, load_mask_array
 from review.data.mask_source import edit_frame_mask
+from review.data.volume_mask import is_volume
 from review.domain.z_view import ZView
 
 _logger = logging.getLogger("review")
@@ -76,6 +77,13 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
         nid = int(float(desc.nucleus_id))
     except (TypeError, ValueError):
         return None
+    # A whole-volume dataset has no single measured image: the tile is the cell's own centre plane, found once per field
+    # (``cell_crop.volume_plane_for``, the rule the Scatter popup uses too), and the outline is the cell's slice on it.
+    site = None
+    if is_volume(ctx):
+        site, _why = volume_site(ctx, cache, desc.well, desc.fov, desc.tp_token, nid)
+        if site is None:
+            return None
     # Load the channel arrays FIRST: load_frame_array (→ load_well_channel) populates
     # the (well, "__mask__", "raw") cache entry as a side effect, and
     # load_mask_array depends on it. Calling load_mask_array before any
@@ -83,15 +91,18 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     chan_arrays = [
         load_frame_array(ctx, cache, desc.well, ch, desc.tp_token, desc.fov,
                          use_tophat=use_tophat, scan_misses=scan_misses,
-                         z_view=ZView.MEASURED, frame_notes=frame_notes)
+                         z_view=ZView.MEASURED, frame_notes=frame_notes, plane=None if site is None else site.plane)
         for ch in channels
     ]
-    mask_full = load_mask_array(ctx, cache, desc.well, desc.tp_token, desc.fov)
-    if mask_full is None:
-        return None
-    # The cell's outline and crop box follow the saved mask corrections (``review.data.mask_source``).
-    mask_full = np.asarray(edit_frame_mask(ctx, desc.well, desc.fov, desc.tp_token, mask_full))
-    box = _bbox_for(mask_full, nid, _CROP_PAD_PX)
+    if site is not None:
+        mask_full = site.labels
+    else:
+        mask_full = load_mask_array(ctx, cache, desc.well, desc.tp_token, desc.fov)
+        if mask_full is None:
+            return None
+        # The cell's outline and crop box follow the saved mask corrections (``review.data.mask_source``).
+        mask_full = np.asarray(edit_frame_mask(ctx, desc.well, desc.fov, desc.tp_token, mask_full))
+    box = _bbox_for(mask_full if site is None else site.box_labels, nid, _CROP_PAD_PX)
     if box is None:
         return None
     r0, c0, r1, c1 = box
@@ -128,6 +139,27 @@ def compose_cell_rgb(ctx, desc: CellDescriptor, channels: list[str],
     return out
 
 
+def centre_plane_token(ctx, desc: CellDescriptor, channels: list[str], cache: dict) -> str:
+    """The identity token of a whole-volume tile, ``Z:center 6/11`` (§6.16): the plane the cell is centred on
+    (:func:`review.data.cell_crop.volume_plane_for`, found already for the tile and kept in *cache*), numbered and counted as the
+    shared chip and label number the first channel's member. ``""`` for a dataset that is not a whole volume and for a cell with
+    no centre plane."""
+    if not is_volume(ctx) or not channels:
+        return ""
+    try:
+        nid = int(float(desc.nucleus_id))
+    except (TypeError, ValueError):
+        return ""
+    plane = volume_plane_for(ctx, desc.well, desc.fov, desc.tp_token, nid, cache=cache)
+    if plane is None:
+        return ""
+    lower = str(channels[0]).strip().lower()
+    view, depth = volume_tile_view(ctx, cache, desc.well, desc.fov, desc.tp_token, lower, plane)
+    if view is None:
+        return ""
+    return field_label(ctx, view, well=desc.well, fov=desc.fov, tp=desc.tp_token, channel=lower, depth=depth, centre=True)
+
+
 class CellImageLoader(QObject):
     """Loads a page of cell thumbnails on a daemon thread.
 
@@ -136,7 +168,7 @@ class CellImageLoader(QObject):
     drop results from a superseded filter run.
     """
 
-    cell_ready = Signal(object)      # {"gen", "index", "rgb", "desc"}
+    cell_ready = Signal(object)      # {"gen", "index", "rgb", "desc", "extents", "z_token"}
     page_finished = Signal(object)   # {"gen", "count"}
 
     def __init__(self, ctx) -> None:
@@ -193,10 +225,12 @@ class CellImageLoader(QObject):
                                            tint_map, use_tophat,
                                            scan_misses=scan_misses, extents=extents,
                                            frame_notes=frame_notes)
+                    z_token = "" if rgb is None else centre_plane_token(self._ctx, desc, channels, cache)
                 except Exception:
                     _logger.debug("cell_browser: compose failed for %r",
                                   desc, exc_info=True)
                     rgb = None
+                    z_token = ""
                 if rgb is None:
                     sentence = frame_notes.get((desc.well, desc.tp_token, desc.fov))
                     if sentence:
@@ -204,6 +238,7 @@ class CellImageLoader(QObject):
                 self.cell_ready.emit({
                     "gen": gen, "index": start_index + offset,
                     "rgb": rgb, "desc": desc, "extents": dict(extents),
+                    "z_token": z_token,
                 })
                 n += 1
             self.page_finished.emit({"gen": gen, "count": n, "unshown": dict(unshown)})

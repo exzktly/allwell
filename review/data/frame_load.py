@@ -461,8 +461,14 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
                      partial_scans: set | None = None,
                      decode_errors: set | None = None,
                      z_view: ZView = ZView.MEASURED,
-                     frame_notes: dict | None = None) -> np.ndarray | None:
+                     frame_notes: dict | None = None,
+                     plane: int | None = None) -> np.ndarray | None:
     """Load the float32 array for one (well, channel, timepoint, fov).
+
+    *plane* is for a whole-volume dataset, which has no single measured image: the **acquisition plane index** to read, found
+    through each member's own plane list (:func:`measured_read`), so the raw member and the corrected stack (which holds the
+    measured planes only) answer for the same plane. It replaces what *z_view* would resolve to, and the corrected image is kept
+    (a volume run writes one per measured plane). A plane the member does not hold returns ``None`` and says so in *frame_notes*.
 
     *z_view* is which plane of a stack to show. ``ZView.MEASURED`` (the default) is the frame the run measured,
     resolved per field by :func:`review.domain.z_view.resolve` from the dataset's ``z`` block and the field's
@@ -565,7 +571,11 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
     # Resolved outside the try below: a whole-volume run, a malformed ``z`` block or an unmeetable read must
     # raise, not read as a frame that failed to decode.
     z = None
-    if not is_nuc_seg(chan_upper):
+    if not is_nuc_seg(chan_upper) and plane is not None:
+        from review.data.dataset_dims import source_planes
+
+        z = measured_read(ZRead("plane", int(plane)), source_planes(ctx)[0])
+    elif not is_nuc_seg(chan_upper):
         z = read_for_field(ctx, z_view, well, chan_lower, tp, fov)
         if z is False:
             if frame_notes is not None:
@@ -574,6 +584,7 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
             return None
     try:
         from review.data.image_discovery import open_imgref_as_array
+        from review.data.zip_members import ZReadError
         # Overlay PNGs are RGB — load them in colour so the segmentation
         # outline survives. Fluor channels load greyscale as before.
         greyscale = not is_nuc_seg(chan_upper)
@@ -585,7 +596,13 @@ def load_frame_array(ctx, cache: dict, well: str, chan_upper: str, tp: str,
             if decode_errors is not None:
                 decode_errors.add((well, str(tp), str(fov)))
         return arr
-    except Exception:
+    except Exception as exc:
+        if plane is not None and isinstance(exc, ZReadError):
+            # A plane the member does not hold (a stride or a cut left it out) is not a decode failure: say which.
+            if frame_notes is not None:
+                frame_notes[(well, str(tp), str(fov))] = str(exc)
+            logger.debug("frame_load: %r has no plane %s: %s", ref, plane, exc)
+            return None
         # A corrupt/undecodable image renders as "no tile". Leave a breadcrumb
         # so it's diagnosable rather than silently blank (audit E15).
         logger.debug("frame_load: failed to load %r: skipping tile", ref, exc_info=True)
@@ -847,16 +864,16 @@ def field_chip(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str =
 
 
 def field_label(ctx, view: ZView, *, well: str, fov=None, tp=None, channel: str = "", depth: int | None = None,
-                frame=None) -> str:
+                frame=None, centre: bool = False) -> str:
     """The Z token an image's identity label ends with (``Z:max``, ``Z:6/11``), resolved as :func:`field_chip` resolves the chip,
     so the label, the chip and the bar's readout name the same plane of the same acquisition (A18). A stack from before the
     ``z`` block was measured on its first plane and is labelled so (``Z:1/11``), where the chip reads ``As measured · plane 1 of
-    11``."""
+    11``. *centre* labels a plane view as the plane a whole-volume cell tile is centred on (``Z:center 6/11``)."""
     from review.domain.z_view import label_token
 
     def make(view, z_block, frame, depth):
         return label_token(view, z_block=z_block, field_record=frame.record, well=well, phase=frame.phase,
-                           numbers=frame.numbers, source_total=frame.total, depth=depth)
+                           numbers=frame.numbers, source_total=frame.total, depth=depth, centre=centre)
 
     return _field_words(ctx, view, make, well=well, fov=fov, tp=tp, channel=channel, depth=depth, frame=frame)
 

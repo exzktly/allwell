@@ -123,7 +123,7 @@ def _grey_with_outline(crop: np.ndarray, window, outline_mask) -> np.ndarray:
     return rgb
 
 
-def measured_chips(ctx, address, channels: list[str]) -> dict[str, str]:
+def measured_chips(ctx, address, channels: list[str], cache: dict | None = None) -> dict[str, str]:
     """Each channel's chip sentence for this cell's field: the words every viewer's chip uses for the measured image.
 
     The popup always shows the image the run measured (``ZView.MEASURED``), so the sentence is
@@ -137,8 +137,19 @@ def measured_chips(ctx, address, channels: list[str]) -> dict[str, str]:
     if not frame_load.dataset_has_z(ctx):
         return {}
     chips: dict[str, str] = {}
+    from review.data.cell_crop import volume_plane_for, volume_tile_view
+
+    cache = {} if cache is None else cache
+    # A whole-volume dataset has no single measured image: the tile is the cell's centre plane (``volume_plane_for``), and the
+    # chip is the shared chip of that plane of the member.
+    plane = volume_plane_for(ctx, address.well, address.fov, address.tp, int(address.nucleus_id), cache=cache)
     for channel in channels:
         lower = str(channel).strip().lower()
+        if plane is not None:
+            view, depth = volume_tile_view(ctx, cache, address.well, address.fov, address.tp, lower, plane)
+            chips[channel] = "" if view is None else frame_load.field_chip(
+                ctx, view, well=address.well, fov=address.fov, tp=address.tp, channel=lower, depth=depth)
+            continue
         depth = frame_load.member_depth(ctx, {}, address.well, lower, address.fov, address.tp) or 0
         chips[channel] = frame_load.field_chip(ctx, ZView.MEASURED, well=address.well, fov=address.fov, tp=address.tp,
                                                channel=lower, depth=depth)
@@ -317,10 +328,11 @@ class ScatterCellViewer(QWidget):
         use_tophat = self._source_dropdown.currentData() == "corrected"
 
         def _load():
+            cache: dict = {}       # shared by the crop and the chip, so a whole-volume field's label stack is read once
             crops = load_cell(ctx, well=address.well, fov=address.fov, tp=address.tp,
                               nucleus_id=address.nucleus_id, channels=channels,
-                              use_tophat=use_tophat, z_view=ZView.MEASURED)
-            return crops, measured_chips(ctx, address, list(crops.crops))
+                              use_tophat=use_tophat, z_view=ZView.MEASURED, cache=cache)
+            return crops, measured_chips(ctx, address, list(crops.crops), cache)
 
         def _done(loaded, _request=request):
             if _request != self._request:

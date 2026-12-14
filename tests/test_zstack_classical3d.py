@@ -282,3 +282,23 @@ def test_a_3d_plan_for_an_engine_with_no_measured_factor_is_refused():
 def test_every_engine_with_a_3d_path_has_a_measured_peak_factor():
     assert set(PEAK_KEY_3D) == set(BUILT_3D)
     assert all(key in VOLUME_PEAK_FACTOR for key in PEAK_KEY_3D.values())
+
+
+@pytest.mark.parametrize("depth, z_um", [(4, 3.0), (7, 1.5)])
+def test_a_column_touching_the_edge_is_one_seed_at_any_depth(depth, z_um):
+    """Two 6 x 6 columns through every plane, pixels 0.5 um, one touching the left edge, brighter with depth (800 + 20 per plane:
+    the smoothed mask is then a little wider at the last plane, and without the ramp the old footprint happened to hold).
+    The volume's border makes the distance higher there, so the edge column has a higher voxel at the last plane (x = 0) and a
+    plateau of lower, level distance along the rest of its depth. Depth 4 at 3 um (``--z_step_every 2`` over 1.5 um planes,
+    a reach of 3 planes) and depth 7 at 1.5 um (reach 5 planes): the far end of the plateau lay outside the ellipsoidal
+    footprint of the high voxel, was the largest within its own, and became a second seed, so the one column became two
+    overlapping cells: 3 labels for 2 columns. The wrong answer here is 3, never 2 by luck."""
+    volume = np.zeros((depth, 40, 40), np.float32)
+    rising = (800 + 20 * np.arange(depth, dtype=np.float32))[:, None, None]     # a nucleus brighter with depth, as the pipeline's fixture
+    volume[:, 10:16, 0:6] = 1.0                                             # touches the left edge
+    volume[:, 24:30, 20:26] = 1.0
+    volume *= rising
+    labels = segment_classical_3d(volume, VolumeScale(z_um, 0.5, 0.5))
+    assert _ids(labels) == {1, 2}
+    for sl in ((slice(None), slice(10, 16), slice(0, 6)), (slice(None), slice(24, 30), slice(20, 26))):
+        assert len(set(np.unique(labels[sl]).tolist()) - {0}) == 1, "one column, one id, through every plane"

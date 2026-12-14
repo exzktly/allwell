@@ -25398,7 +25398,7 @@ per-field checkpoints, resume). The path, in order:
   `min_distance` over the same physical reach), after the volume is smoothed with a Gaussian of `SMOOTHING_SIGMA_UM` (0.6 µm along
   each axis, in its voxels) and before it is thresholded. The footprint is too large for a maximum filter at a fine pixel
   size (53,000 voxels at 0.202 µm), so `_seeds` keeps the voxels that are the largest within the box inscribed in it
-  (a separable filter) and compares only those with the whole footprint. A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
+  (a separable filter) and compares only those with the whole footprint. A voxel that is the largest within the footprint is a seed only if it is also a regional maximum of the distance (`skimage.morphology.local_maxima`, plateaus included), so the far end of a level plateau that rises into a higher voxel beyond the footprint's reach (a column touching the volume's edge) is not a second seed. A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
   by 3 x 3 x 3 connectivity), so a nucleus taller than the stack, whose distance is flat along Z, is one cell and not one
   per plane; the volume's border is not excluded, so a nucleus cut by an end plane keeps its seed. Then
   `watershed(-distance, markers, mask)`; both segmenters end in `_watershed_from_seeds`, whose no-seed fallback (the mask's connected

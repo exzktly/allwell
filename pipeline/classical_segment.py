@@ -14,6 +14,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy import ndimage as ndi
 from skimage.filters import threshold_otsu
+from skimage.morphology import local_maxima
 from skimage.segmentation import watershed
 
 #: Two nuclei are never closer than this: the spacing a distance peak must be the largest within, in micrometres. About half of
@@ -212,7 +213,9 @@ def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:
     separable box filter over the box inscribed in the footprint keeps the voxels that are the largest there (a voxel that is not
     the largest of a part of the footprint is not the largest of it), and only those are compared with the whole footprint, by
     the window of the volume it covers, which the volume's edge clips exactly as a clamped filter would (the ellipsoid contains
-    every offset shrunk along an axis)."""
+    every offset shrunk along an axis). The voxels that survive are then kept only where they are regional maxima of the
+    distance (:func:`skimage.morphology.local_maxima`, plateaus included): a flat top that continues, level or rising, into a
+    higher voxel is part of that voxel's cell, however far along Z that voxel is."""
     fp = peak_footprint(scale)
     reach = tuple(n // 2 for n in fp.shape)
     inner = tuple(2 * int(r / math.sqrt(3.0)) + 1 for r in reach)
@@ -225,4 +228,10 @@ def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:
         inside = fp[lo[0] - z + reach[0]:hi[0] - z + reach[0], lo[1] - y + reach[1]:hi[1] - y + reach[1],
                     lo[2] - x + reach[2]:hi[2] - x + reach[2]]
         tops[z, y, x] = distance[z, y, x] >= window[inside].max()
+    # A voxel that is the largest within the footprint is a seed only if it is also the top of a hill: the flat of equal distance
+    # it belongs to (3 x 3 x 3 connected) has no neighbour that is higher. A column deeper than the footprint reaches along Z, whose
+    # edge voxels are higher than the rest, has its plateau cut by the footprint: the end of the plateau farthest from the high
+    # voxels is the largest within its own reach and would be a second seed, cutting one connected column into two cells that
+    # overlap in XY, although the distance never falls between them.
+    tops &= local_maxima(distance, connectivity=3, allow_borders=True)
     return ndi.label(tops, structure=np.ones((3, 3, 3)), output=np.int32)[0]

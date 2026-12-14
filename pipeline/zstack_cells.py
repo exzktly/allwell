@@ -61,7 +61,7 @@ def footprint_outlines(labels: np.ndarray) -> np.ndarray:
 
 def footprint_union(labels: np.ndarray) -> np.ndarray:
     """The XY pixels any plane of any cell covers, as a boolean ``YX`` image."""
-    return (np.asarray(labels) > 0).any(axis=0)
+    return np.asarray(labels)[0] > 0
 
 
 def cell_centroids_3d(labels: np.ndarray, ids: np.ndarray) -> np.ndarray:

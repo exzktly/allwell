@@ -330,10 +330,16 @@ def test_an_old_conversion_still_resumes(tmp_path):
     assert [(a.read_bytes(), os.stat(a).st_mtime_ns) for a in archives] == before   # not one well rewritten
 
 
-def test_an_old_run_is_reused_by_a_run_without_z_flags(tmp_path, monkeypatch, caplog):
-    from pipeline.cli_args import build_parser
+def test_an_old_run_is_measured_again_under_the_li_threshold_and_that_run_is_then_reused(tmp_path, monkeypatch, caplog):
+    """The fixture is a classical run an earlier build measured with the Otsu threshold (tracker row P22: the classical segmenter
+    thresholds with Li now, and the threshold method is part of the settings key). So the fixed digest the old build wrote is not
+    the key of a run without Z flags any longer: the plain re-run measures both wells again (it never mixes the two thresholds),
+    records the digest of this build, and a second plain re-run finds both finished and measures none, as the Z flags (none here)
+    never entered the key."""
+    from pipeline.cli_args import run_options_from_argv
+    from pipeline.settings_record import recorded_well_settings
     from process_microscopy import main
-    from util.settings_digest import primary_settings_key, settings_key_for
+    from util.settings_digest import primary_settings_key, settings_key_aliases, settings_key_for
 
     dest = _copy_projected(tmp_path)
     recorded = {w: json.loads((dest / "out" / ".aw_settings" / f"{w}.json").read_text())["digest"]
@@ -342,23 +348,27 @@ def test_an_old_run_is_reused_by_a_run_without_z_flags(tmp_path, monkeypatch, ca
 
     argv = ["--input_dir", str(dest / "in"), "--output_dir", str(dest / "out"),
             "--scratch_dir", str(tmp_path / "scratch"), *PROJECTED_ARGV]
-    opts = vars(build_parser().parse_args(argv))
+    opts = vars(run_options_from_argv(argv))
     for flag in ("z_handling", "z_plane_index", "z_range_index", "z_step_every"):
         assert opts[flag] is None, flag                            # the run asks for no Z handling
-    assert primary_settings_key(settings_key_for(opts)) == recorded["A01"], (
-        "the digest this build computes for the old run's arguments is not the one the old build recorded")
+    assert opts["classical_seeding"]["threshold"] == "li"
+    key = settings_key_for(opts)
+    assert recorded["A01"] not in settings_key_aliases(key), "an Otsu-era digest is not accepted as this run's"
 
-    # And through the real run: a plain re-run finds both wells finished under these settings and measures none.
-    monkeypatch.setattr(sys, "argv", ["process_microscopy.py", *argv])
-    csvs = {p.name: p.read_bytes() for p in (dest / "out").glob("measurements_*.csv.gz")}
-    with caplog.at_level(logging.INFO):
-        try:
-            main()
-        except SystemExit as exc:
-            assert exc.code in (None, 0)
-    skipped = [line for line in caplog.text.splitlines() if "SKIP well" in line and "output already exists" in line]
+    def run() -> list[str]:
+        caplog.clear()
+        monkeypatch.setattr(sys, "argv", ["process_microscopy.py", *argv])
+        with caplog.at_level(logging.INFO):
+            try:
+                main()
+            except SystemExit as exc:
+                assert exc.code in (None, 0)
+        return [line for line in caplog.text.splitlines() if "SKIP well" in line and "output already exists" in line]
+
+    assert run() == [], "both wells are measured again"
+    assert {recorded_well_settings(dest / "out", w) for w in ("A01", "A02")} == {primary_settings_key(key)}
+    skipped = run()
     assert len(skipped) == 2 and "Zip mode complete. 2 skipped." in caplog.text, caplog.text[-1500:]
-    assert {p.name: p.read_bytes() for p in (dest / "out").glob("measurements_*.csv.gz")} == csvs
 
 
 def test_an_old_interrupted_conversion_finishes_the_missing_well(tmp_path):

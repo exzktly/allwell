@@ -1533,13 +1533,18 @@ Scrolling the mouse wheel over a dropdown or number box scrolls the page, not th
   watershed** (`stardist_seeded_watershed_cell`, nuclei plus a cytoplasm
   mask), **Cellpose** (`cellpose`), **Label-free** (`cellpose_labelfree`,
   Cellpose-SAM on the Phase channel) and **Classical threshold**
-  (`classical_threshold`, Otsu plus watershed, no model). Classical threshold
-  splits touching nuclei at a spacing of 8 µm and smooths the image by 0.6 µm
+  (`classical_threshold`, a threshold plus watershed, no model). Classical
+  threshold finds the foreground by minimum cross-entropy (Li's method, which
+  CellProfiler uses by default), so dim nuclei are kept; the mask can also
+  include dim, diffuse signal around a nucleus. It splits touching nuclei at a spacing of 8 µm and smooths the image by 0.6 µm
   first; both are converted to pixels with the dataset's pixel size (the
   acquisition record's, or `--pixel_size_um` on a whole-volume run), so a
   nucleus is one object at any magnification. A dataset with no recorded pixel
   size is split at 5 pixels with no smoothing, as before. `pipeline_info.json`
-  records which was used (`classical_seeding`).
+  records which was used (`classical_seeding`, with the threshold method). Wells
+  an earlier version measured with the Otsu threshold are not added to by
+  Fill in what's missing: it stops and names the threshold method as the
+  difference, and Force re-runs them.
 - **Cytoplasm channel** (StarDist + watershed only).
 - **Min nucleus area** in pixels (StarDist + watershed only; rejects garbage
   detections).

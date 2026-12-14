@@ -117,7 +117,7 @@ from pipeline.stardist import (
 # _worker_init. Cellpose is a *general* segmenter (any channel); the
 # 'cellpose_labelfree' preset is the only label-free method (it remaps the
 # nuclear slot onto the phase channel in main()). classical_threshold is also a
-# general routine (Otsu + watershed on the chosen channel).
+# general routine (Li threshold + watershed on the chosen channel).
 _STARDIST_METHODS = STARDIST_METHODS
 _CELLPOSE_METHODS = ("cellpose", "cellpose_labelfree")
 _LABELFREE_METHODS = LABELFREE_METHODS              # one definition: util.channel_roles

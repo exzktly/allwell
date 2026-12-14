@@ -461,20 +461,42 @@ def _blank_is_carried(opts) -> bool:
 #: ``pipeline.zstack_volume.run_classical_seeding`` sets on the run's namespace. Not a parser option and not in
 #: :data:`KEYED_ON`: it is *derived* (the record's pixel size is in no flag, and the seeding rule is a constant), and it counts
 #: only when the classical segmenter converted its seed spacing and smoothing from micrometres. A run with no pixel size keeps
-#: the 5 pixels it always had and adds nothing, so its digest is the one an earlier build recorded; a run that did convert adds
-#: it to every digest :func:`legacy_settings_digests` offers too, so what an earlier build recorded for the same flags (labels
-#: seeded at 5 pixels) is not accepted as this run's.
+#: the 5 pixels it always had and adds nothing here, so its digest is the one an earlier build recorded; a run that did convert
+#: adds it to every digest :func:`legacy_settings_digests` offers too, so what an earlier build recorded for the same flags
+#: (labels seeded at 5 pixels) is not accepted as this run's. The block is hashed without its ``threshold`` entry, which is
+#: keyed on its own (:data:`_THRESHOLD_KEY`), so that the two differences read as what they are.
 _SEEDING_KEY = "classical_seeding"
+
+#: The threshold method of a classical run (the block's ``threshold`` entry), keyed for **every** classical run, whatever its
+#: pixel size: the foreground was cut with Otsu until the segmenter moved to Li's minimum cross-entropy, so a well measured by
+#: one must not be added to by the other. A record with no ``threshold`` entry, or no block, was made with Otsu and reads as
+#: ``"otsu"``; another engine has no threshold to key.
+_THRESHOLD_KEY = "classical_threshold"
+_THRESHOLD_UNRECORDED = "otsu"
+
+
+def _is_classical(opts) -> bool:
+    try:
+        return opts.get("segmentation_method") == "classical_threshold"
+    except AttributeError:
+        return False
 
 
 def _classical_seeding(opts) -> dict | None:
-    """The :data:`_SEEDING_KEY` block of *opts* when it counts (a classical run seeded from micrometres), else ``None``."""
-    try:
-        block = opts.get(_SEEDING_KEY)
-        classical = opts.get("segmentation_method") == "classical_threshold"
-    except AttributeError:
+    """The :data:`_SEEDING_KEY` block of *opts* when it counts (a classical run seeded from micrometres), else ``None``;
+    without its ``threshold`` entry (:func:`_classical_threshold`)."""
+    block = opts.get(_SEEDING_KEY) if _is_classical(opts) else None
+    if isinstance(block, dict) and block.get("basis") == "micrometres":
+        return {k: v for k, v in block.items() if k != "threshold"}
+    return None
+
+
+def _classical_threshold(opts) -> str | None:
+    """The threshold method a classical run in *opts* cut its foreground with (:data:`_THRESHOLD_KEY`), else ``None``."""
+    if not _is_classical(opts):
         return None
-    return block if classical and isinstance(block, dict) and block.get("basis") == "micrometres" else None
+    block = opts.get(_SEEDING_KEY)
+    return str(block.get("threshold", _THRESHOLD_UNRECORDED)) if isinstance(block, dict) else _THRESHOLD_UNRECORDED
 
 
 def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outside_method: bool = False,
@@ -517,6 +539,9 @@ def _payload(opts, keys, *, skip_nanowell_outside_mode: bool, skip_cellpose_outs
     seeding = _classical_seeding(opts)
     if seeding is not None:
         payload[_SEEDING_KEY] = json.dumps(seeding, sort_keys=True, default=str)
+    threshold = _classical_threshold(opts)
+    if threshold is not None:
+        payload[_THRESHOLD_KEY] = json.dumps(threshold)
     return payload
 
 
@@ -553,10 +578,17 @@ def settings_difference(recorded_opts, current_opts) -> list[str]:
 #: sentence says what a person changed (the acquisition record's pixel size appeared, went, or moved) and why it matters.
 SEEDING_DIFFERENCE_PHRASE = "the pixel size (the classical segmenter's seed spacing follows it)"
 
+#: What the threshold method is called in a "What differs" list: no flag names it (the segmenter's rule changed, and the sidecar
+#: records which rule a run used), so the sentence says what differs in plain words.
+THRESHOLD_DIFFERENCE_PHRASE = "the classical segmenter's threshold method"
+
 
 def difference_phrase(key: str) -> str:
     """How a key :func:`settings_difference` returned reads in a sentence: ``--key`` for an option, the pixel-size phrase
-    (:data:`SEEDING_DIFFERENCE_PHRASE`) for the derived seeding, which has no flag."""
+    (:data:`SEEDING_DIFFERENCE_PHRASE`) for the derived seeding and the threshold phrase
+    (:data:`THRESHOLD_DIFFERENCE_PHRASE`) for the derived threshold method, which have no flag."""
+    if key == _THRESHOLD_KEY:
+        return THRESHOLD_DIFFERENCE_PHRASE
     return SEEDING_DIFFERENCE_PHRASE if key == _SEEDING_KEY else f"--{key}"
 
 

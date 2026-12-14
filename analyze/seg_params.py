@@ -180,7 +180,7 @@ class AnalyzeSegParamsMixin:
         self._nanowell_count_box.hide()
         self._seg_param_stack.addPage("cellpose_labelfree", lf)
 
-        # Classical (Otsu + watershed): no extra parameters.
+        # Classical (Li threshold + watershed): no extra parameters.
         self._seg_param_stack.addPage("classical_threshold", _page())
 
         self._build_cellpose_diameter_row(sec)
@@ -572,7 +572,7 @@ class AnalyzeSegParamsMixin:
             "stardist_seeded_watershed_cell": "Use for whole-cell (cytoplasm) measurements: StarDist seeds + a cytoplasm mask; also quantifies the cytoplasm channel.",
             "cellpose": "Use for non-nuclear or tricky morphologies: Cellpose on the 'Segmentation channel' above (fluorescent or brightfield).",
             "cellpose_labelfree": "Use when there's no stain at all: Cellpose-SAM (cpsam) on the channel marked 'Phase' — label-free. Set the cell diameter when your cells are far from 30 px.",
-            "classical_threshold": "Fast model-free fallback for clean, separated objects: Otsu threshold + watershed on the 'Segmentation channel' above.",
+            "classical_threshold": "Fast model-free fallback for clean, separated objects: Li (minimum cross-entropy) threshold + watershed on the 'Segmentation channel' above.",
         }.get(method, "")
         self._set_status(self._segmentation_hint_lbl, hint)
 

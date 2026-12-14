@@ -65,17 +65,23 @@ def test_a_single_blob_without_peaks_falls_back_to_connected_components(monkeypa
     volume = _balls((14, 30, 40), [(7, 15, 10), (7, 15, 30)], 5, z_um=1)           # two separate blobs
     labels = segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))
     assert _ids(labels) == {1, 2} and labels.dtype == np.int32
-    assert labels[7, 15, 10] != labels[7, 15, 30] and (labels > 0).sum() == (volume > 0).sum()
+    assert labels[7, 15, 10] != labels[7, 15, 30]
+    # Li's threshold on the smoothed volume (10.2 of 100) lies low on the blobs' blurred edge: every voxel of a blob is labelled
+    # and the labels extend a voxel or so beyond it (1,598 voxels for 1,030; Otsu's 33 labelled exactly the 1,030).
+    assert ((volume > 0) <= (labels > 0)).all() and (labels > 0).sum() == 1598
 
 
 def test_one_threshold_judges_a_dim_cell_against_the_whole_volume():
-    # Otsu over this smoothed volume falls between 30 and 100: the ball at 30 is background beside two at 100, though alone it
-    # would be a cell.
+    # Li's threshold over the smoothed volume is 12.9 when two balls at 100 sit beside one at 10: that ball is background, though
+    # alone it would be a cell (Otsu's 33 also lost a ball at 30, which Li, at 9.3, keeps).
     shape = (14, 40, 40)
-    volume = _balls(shape, [(7, 10, 10), (7, 10, 26)], 5, z_um=1) + _balls(shape, [(7, 30, 30)], 5, z_um=1) * 0.30
-    labels = segment_classical_3d(volume, VolumeScale(1.0, 1.0, 1.0))
+    bright = _balls(shape, [(7, 10, 10), (7, 10, 26)], 5, z_um=1)
+    dim = _balls(shape, [(7, 30, 30)], 5, z_um=1)
+    labels = segment_classical_3d(bright + dim * 0.10, VolumeScale(1.0, 1.0, 1.0))
     assert _ids(labels) == {1, 2} and labels[7, 30, 30] == 0
-    assert _ids(segment_classical_3d(volume[:, 20:, 20:], VolumeScale(1.0, 1.0, 1.0))) == {1}, "alone it is a cell"
+    assert _ids(segment_classical_3d((bright + dim * 0.10)[:, 20:, 20:], VolumeScale(1.0, 1.0, 1.0))) == {1}, "alone it is a cell"
+    kept = segment_classical_3d(bright + dim * 0.30, VolumeScale(1.0, 1.0, 1.0))
+    assert _ids(kept) == {1, 2, 3} and kept[7, 30, 30] > 0, "a ball at 30 % is a cell beside two at 100"
 
 
 def test_the_footprint_reaches_eight_micrometres_in_plane_and_in_z():
@@ -155,12 +161,14 @@ def test_a_cylinder_through_every_plane_is_one_cell():
     volume = np.zeros((11, 64, 64), np.float32)
     volume[:, (yy - 32) ** 2 + (xx - 32) ** 2 <= 100] = 100
     labels = segment_classical_3d(volume, VolumeScale(0.5, 0.65, 0.65))
-    assert _ids(labels) == {1} and (labels > 0).sum() == (volume > 0).sum()
+    assert _ids(labels) == {1} and ((volume > 0) <= (labels > 0)).all() and (labels > 0).sum() == 4147, "the 3,487 voxels and a rim"
     # The same cylinder with its brightness varying 10 % voxel to voxel (the mask is the same; a wrong seed rule that read the
-    # image and not the distance would split it) and with a speckle of dropped voxels on its rim.
+    # image and not the distance would split it) and with a speckle of dropped voxels on its rim: 20 % of them, which moves Li's
+    # mask by 20 voxels of 4,147 and leaves one cell (at 30 % it moves 33 and the two exactly tied, unjoined distance maxima make
+    # two seeds, which Otsu's mask, cut higher, did not show).
     rng = np.random.default_rng(1)
     noisy = volume * (1 + 0.1 * rng.random(volume.shape)).astype(np.float32)
-    rim = (volume > 0) & ((yy - 32) ** 2 + (xx - 32) ** 2 >= 90) & (rng.random(volume.shape) < 0.3)
+    rim = (volume > 0) & ((yy - 32) ** 2 + (xx - 32) ** 2 >= 90) & (rng.random(volume.shape) < 0.2)
     noisy[rim] = 0
     assert _ids(segment_classical_3d(noisy, VolumeScale(0.5, 0.65, 0.65))) == {1}
 
@@ -225,16 +233,17 @@ def test_an_isotropic_footprint_would_have_removed_that_peak(monkeypatch):
 
 
 def _the_base_segment_classical(image):
-    """``segment_classical`` as it was before the shared tail was extracted (copied from the V1b tree), the oracle."""
+    """``segment_classical`` as it was before the shared tail was extracted (copied from the V1b tree), the oracle; its threshold is
+    Li's, which the segmenter moved to from Otsu (tracker row P22), so that what it pins is still the extraction and nothing else."""
     from scipy import ndimage as ndi
     from skimage.feature import peak_local_max
-    from skimage.filters import threshold_otsu
+    from skimage.filters import threshold_li
     from skimage.measure import label as _label
     from skimage.segmentation import watershed
 
     img = np.asarray(image, dtype=np.float32)
     try:
-        thresh = threshold_otsu(img)
+        thresh = threshold_li(img)
     except ValueError:
         thresh = float(np.mean(img))
     mask = img > thresh

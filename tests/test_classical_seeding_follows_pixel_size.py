@@ -33,7 +33,7 @@ CENTRES = ((150, 110), (150, 300))
 
 
 def _nuclei() -> np.ndarray:
-    """Two discs of radius 65 px (26 um at 0.202) with the blurred texture of a real nucleus; five-pixel seeding finds 27."""
+    """Two discs of radius 65 px (26 um at 0.202) with the blurred texture of a real nucleus; five-pixel seeding finds 6 (27 with the Otsu threshold the segmenter used before Li's)."""
     rng = np.random.default_rng(7)
     yy, xx = np.indices((300, 420))
     image = rng.normal(20, 3, (300, 420))
@@ -86,10 +86,10 @@ def test_no_known_pixel_size_keeps_five_pixels_and_no_smoothing(unknown):
 def test_the_record_states_the_basis_and_each_value():
     assert classical_seeding(PIXEL).record() == {
         "basis": "micrometres", "pixel_size_um": PIXEL, "seed_spacing_um": 8.0, "smoothing_sigma_um": 0.6,
-        "seed_spacing_px": 40, "smoothing_sigma_px": pytest.approx(0.6 / 0.202)}
+        "seed_spacing_px": 40, "smoothing_sigma_px": pytest.approx(0.6 / 0.202), "threshold": "li"}
     assert classical_seeding(None).record() == {
         "basis": "pixels", "pixel_size_um": None, "seed_spacing_um": None, "smoothing_sigma_um": None,
-        "seed_spacing_px": 5, "smoothing_sigma_px": 0.0}
+        "seed_spacing_px": 5, "smoothing_sigma_px": 0.0, "threshold": "li"}
 
 
 def test_a_volume_runs_record_also_states_the_z_reach_in_planes_and_the_z_sigma():
@@ -116,10 +116,10 @@ def test_run_classical_seeding_states_the_z_values_for_a_3d_plan_and_xy_only_for
 # ── the segmenter ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 
-def test_large_nuclei_are_one_object_each_at_their_pixel_size_and_dozens_without_it():
+def test_large_nuclei_are_one_object_each_at_their_pixel_size_and_several_without_it():
     image = _nuclei()
     assert _count(segment_classical(image, PIXEL)) == 2 and _one_id_each(segment_classical(image, PIXEL))
-    assert _count(segment_classical(image)) == 27, "five pixels, as before: the old over-segmentation"
+    assert _count(segment_classical(image)) == 6, "five pixels: the old over-segmentation (27 under Otsu)"
 
 
 def test_without_a_pixel_size_the_labels_are_the_old_ones_byte_for_byte():
@@ -146,12 +146,12 @@ def test_a_volume_is_seeded_in_micrometres_too():
 
 def test_the_volume_is_smoothed_per_axis_in_micrometres_not_isotropically_in_xy_pixels():
     """Bright square on the even planes of an 8-plane stack, planes 4 um apart, pixels 0.2 um: sigma 0.6 um is 0.15 plane along Z,
-    so the odd planes stay empty, and 3 pixels in XY (the square's edge widens from 144 to 184 pixels). Smoothing every axis by
-    the XY pixels' 3 would spread the square over all eight planes (measured: 208, 184, 172 ... 32 pixels, one object)."""
+    so the odd planes stay empty, and 3 pixels in XY (the square's edge widens from 144 to 292 pixels under Li's low threshold; 184 under Otsu's). Smoothing every axis by
+    the XY pixels' 3 would spread the square over all eight planes (measured with Li: 268, 252, 232 ... 124 pixels, one object)."""
     volume = np.zeros((8, 24, 24), np.float32)
     volume[::2, 6:18, 6:18] = 100
     labels = segment_classical_3d(volume, VolumeScale(4.0, 0.2, 0.2))
-    assert [int((labels[z] > 0).sum()) for z in range(8)] == [184, 0, 184, 0, 184, 0, 184, 0]
+    assert [int((labels[z] > 0).sum()) for z in range(8)] == [292, 0, 292, 0, 292, 0, 292, 0]
     assert _count(labels) == 4, "four bright planes 4 um apart are four objects"
 
 
@@ -203,7 +203,7 @@ def test_a_run_reads_the_pixel_size_from_the_record_and_states_what_it_used(tmp_
 
 def test_a_run_without_a_pixel_size_keeps_five_pixels_and_says_so(tmp_path, monkeypatch):
     rows, info = _run(tmp_path, monkeypatch, None)
-    assert rows == 27
+    assert rows == 6
     assert info["classical_seeding"] == classical_seeding(None).record()
 
 
@@ -233,15 +233,15 @@ def test_the_seeds_are_the_maxima_of_the_whole_footprint(scale):
 
 
 def test_an_incremental_run_after_the_record_appeared_is_refused_and_adds_no_rows(tmp_path, monkeypatch, capsys):
-    """The probe: a classical run on a plate with no acquisition record (5 pixel seeding, 27 rows), then the record is written
+    """The probe: a classical run on a plate with no acquisition record (5 pixel seeding, 6 rows), then the record is written
     (0.202 um) and the run repeated with --incremental. The second run would seed in micrometres and add 2-row wells beside the
-    27, under a sidecar that says micrometres; it is refused (exit 2) with the existing mixed-settings sentence, and the folder
+    6, under a sidecar that says micrometres; it is refused (exit 2) with the existing mixed-settings sentence, and the folder
     is as the first run left it."""
     plate = _plate(tmp_path, None)
     assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
     csv = plate / "out" / "measurements_C01.csv.gz"
     first = csv.read_bytes()
-    assert len(pd.read_csv(csv)) == 27
+    assert len(pd.read_csv(csv)) == 6
     write_record(plate, _record(step=1.0, pixel=PIXEL, planes=1))
     capsys.readouterr()
     assert run_main(monkeypatch, plate, extra=(*_RUN, "--incremental"), stand_in_overlay=False) == 2
@@ -250,7 +250,7 @@ def test_an_incremental_run_after_the_record_appeared_is_refused_and_adds_no_row
     assert "What differs: the pixel size (the classical segmenter's seed spacing follows it)." in err
     assert csv.read_bytes() == first
     info = json.loads((plate / "out" / "pipeline_info.json").read_text())
-    assert info["classical_seeding"]["basis"] == "pixels", "the sidecar still describes the 27 rows"
+    assert info["classical_seeding"]["basis"] == "pixels", "the sidecar still describes the 6 rows"
 
 
 def test_a_volume_run_whose_pixel_size_flag_differs_names_the_flag_alone(tmp_path, monkeypatch, capsys):
@@ -301,11 +301,15 @@ def test_the_settings_key_names_the_seeding_and_does_not_alias_what_an_earlier_b
     assert settings_digest(_opts({**micrometres, "seed_spacing_um": 6.0})) != settings_digest(with_seeding)
 
 
-def test_a_run_that_kept_five_pixels_has_the_key_an_earlier_build_recorded():
-    from util.settings_digest import settings_digest, settings_key_for
+def test_a_run_that_kept_five_pixels_adds_no_seeding_and_differs_from_an_otsu_run_by_the_threshold_alone():
+    from util.settings_digest import settings_difference, settings_digest, settings_key_for
 
-    assert settings_digest(_opts(classical_seeding(None).record())) == settings_digest(_opts())
-    assert settings_key_for(_opts(classical_seeding(None).record())) == settings_key_for(_opts())
+    pixels = classical_seeding(None).record()
+    assert settings_difference(_opts(), _opts(pixels)) == ["classical_threshold"], "a record with no threshold entry is Otsu"
+    otsu_era = {k: v for k, v in pixels.items() if k != "threshold"}
+    assert settings_digest(_opts(otsu_era)) == settings_digest(_opts()), "no seeding, no threshold entry: the key of an Otsu build"
+    assert settings_key_for(_opts(otsu_era)) == settings_key_for(_opts())
+    assert settings_digest(_opts(pixels)) != settings_digest(_opts())
 
 
 def test_another_engine_ignores_the_seeding_block():

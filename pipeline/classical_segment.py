@@ -1,4 +1,4 @@
-"""The classical (label-free) segmenter: Otsu threshold plus a distance-transform watershed (Qt-free).
+"""The classical (label-free) segmenter: Li (minimum cross-entropy) threshold plus a distance-transform watershed (Qt-free).
 
 :func:`segment_classical` works on one 2-D plane; :func:`segment_classical_3d` is the same recipe on a whole ``ZYX`` volume,
 with the distance measured in micrometres so that a stack whose planes are further apart than its pixels is not read as if it
@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 import numpy as np
 from scipy import ndimage as ndi
-from skimage.filters import threshold_otsu
+from skimage.filters import threshold_li
 from skimage.segmentation import watershed
 
 #: Two nuclei are never closer than this: the spacing a distance peak must be the largest within, in micrometres. About half of
@@ -29,6 +29,12 @@ SMOOTHING_SIGMA_UM = 0.6
 #: What a run that does not know its pixel size does: ``peak_local_max(min_distance=...)`` in pixels, and no smoothing. The
 #: 3-D footprint's XY semi-axes were this many pixels before the spacing followed the pixel size.
 PEAK_MIN_DISTANCE_PX = 5
+
+#: The threshold method the foreground is cut with, as the run's record states it (``classical_seeding.threshold``) and its
+#: settings key names it. Minimum cross-entropy (Li), which is CellProfiler's default global threshold. A record with no
+#: ``threshold`` entry was made when the segmenter used Otsu (:data:`THRESHOLD_OTSU`).
+THRESHOLD_LI = "li"
+THRESHOLD_OTSU = "otsu"
 
 #: The ``basis`` of a :class:`ClassicalSeeding` set from the pixel size, and of one that fell back to pixels.
 BASIS_MICROMETRES = "micrometres"
@@ -47,14 +53,16 @@ class ClassicalSeeding(NamedTuple):
     smoothing_sigma_z_px: float | None = None     # and the smoothing's sigma along Z, in planes
 
     def record(self) -> dict:
-        """The block the run states in ``pipeline_info.json`` (``classical_seeding``): which basis was used and each value.
+        """The block the run states in ``pipeline_info.json`` (``classical_seeding``): which basis was used, each value, and the
+        threshold method (``threshold``; a block without that entry was made with Otsu).
         A whole-volume run's block also states the Z reach in planes and the Z sigma (``seed_spacing_px`` and
         ``smoothing_sigma_px`` are its XY values)."""
         um = self.basis == BASIS_MICROMETRES
         block = {"basis": self.basis, "pixel_size_um": self.pixel_size_um,
                  "seed_spacing_um": SEED_SPACING_UM if um else None,
                  "smoothing_sigma_um": SMOOTHING_SIGMA_UM if um else None,
-                 "seed_spacing_px": self.seed_spacing_px, "smoothing_sigma_px": self.smoothing_sigma_px}
+                 "seed_spacing_px": self.seed_spacing_px, "smoothing_sigma_px": self.smoothing_sigma_px,
+                 "threshold": THRESHOLD_LI}
         if self.seed_reach_z_planes is not None:
             block["seed_reach_z_planes"] = self.seed_reach_z_planes
             block["smoothing_sigma_z_px"] = self.smoothing_sigma_z_px
@@ -90,11 +98,14 @@ def classical_seeding_3d(scale) -> ClassicalSeeding:
 
 
 def _foreground(img: np.ndarray) -> np.ndarray:
-    """The Otsu foreground of *img* (any dimension): one threshold over everything given, so a dim plane of a stack is judged
-    against the stack and not against itself. A constant image, which has no threshold, uses its mean (so nothing is
-    foreground)."""
+    """The foreground of *img* (any dimension) by Li's minimum cross-entropy threshold (:data:`THRESHOLD_LI`): one threshold over
+    everything given, so a dim plane of a stack is judged against the stack and not against itself. The one place both the 2-D
+    and the 3-D segmenter threshold. ``threshold_li`` iterates from the mean of the image to a tolerance it derives from the
+    image's own grey-level spacing, so the same pixels give the same threshold on every run and no starting value or tolerance
+    is passed. A constant image has no threshold (``threshold_li`` returns its one value, and an image that cannot be thresholded at all
+    uses its mean), so nothing is foreground."""
     try:
-        thresh = threshold_otsu(img)
+        thresh = threshold_li(img)
     except ValueError:
         thresh = float(np.mean(img))
     return img > thresh
@@ -111,10 +122,10 @@ def _watershed_from_seeds(distance: np.ndarray, markers: np.ndarray, mask: np.nd
 
 
 def segment_classical(image: np.ndarray, pixel_size_um: float | None = None) -> np.ndarray:
-    """Label-free segmentation by Otsu threshold + distance-transform watershed.
+    """Label-free segmentation by Li (minimum cross-entropy) threshold + distance-transform watershed.
 
-    Splits touching objects without any deep-learning model: Otsu (via
-    ``threshold_otsu``) gives the foreground mask; the EDT peaks seed a
+    Splits touching objects without any deep-learning model: Li's threshold (via
+    ``threshold_li``, CellProfiler's default global threshold) gives the foreground mask; the EDT peaks seed a
     watershed (both already imported for the seeded-watershed mode). Reads the
     designated phase channel. No new dependency.
 
@@ -159,7 +170,7 @@ def peak_footprint(scale) -> np.ndarray:
 def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
     """Label-free segmentation of a whole ``ZYX`` *volume*: an ``int32`` label image of the same shape, 0 for background.
 
-    The 2-D recipe, run on the volume with no plane linking: Otsu over the whole volume; the Euclidean distance transform of
+    The 2-D recipe, run on the volume with no plane linking: Li's threshold over the whole volume; the Euclidean distance transform of
     the foreground **in micrometres** (``sampling`` is the scale's ``z_um, y_um, x_um``, so a distance in Z is not read as the
     same number of pixels in XY); one marker for each flat-topped maximum of that distance within :func:`peak_footprint`
     (:func:`_seeds`: a plateau is one seed, so a nucleus taller than the stack is one cell and not one per plane); a watershed
@@ -182,16 +193,23 @@ def segment_classical_3d(volume: np.ndarray, scale) -> np.ndarray:
     at the peak, whatever the size, which is 577 MB and 20.0 s for ``(11, 1024, 1024)`` and 2,307 MB and 120 s for
     ``(11, 2048, 2048)`` (629 objects). The distance transform alone, with ``return_indices=False``, peaks at the same 50.0
     bytes a voxel, so it is the whole of the segmenter's peak (its working arrays, not its returned distance, are the cost).
-    On a volume of uniform noise, which Otsu makes half foreground and so a few thousand tiny cells per 256 x 256: 0.3 s at
-    ``(11, 128, 128)`` (1,525 cells), 1.3 s at 256 (6,048) and 34 s at 1024 (94,512), the same 50.0 bytes a voxel.
+    On a volume of uniform noise, which Li, like Otsu, makes about half foreground (0.54), so a few hundred tiny cells per 256 x 256:
+    0.1 s at ``(11, 128, 128)`` (56 cells) and 0.8 s at 256 (219), where Otsu's threshold gave 1,525 and 6,048 cells (1.3 s at 256,
+    and 34 s and 94,512 cells at 1024, which were not re-measured with Li). The memory figures above were taken with Otsu's
+    mask; the distance transform's working arrays, which are the peak, do not depend on the mask's shape.
     ``pipeline.zstack_volume.VOLUME_PEAK_FACTOR`` holds what a run is sized on.
 
-    Known limit, measured on the public CHO stacks (tracker row P22, ``tests/test_zstack_public_classical_seeding.py``): the one
-    Otsu threshold over the whole volume loses a nucleus that fades with depth. Sequence 01's nuclei average 73 on plane 0 and 24
-    on plane 4 against a background of about 7, and the foreground's intersection over union with the truth falls from 0.85 to 0.06;
-    only 86,039 of the truth's 144,026 voxels are foreground, so 6 of 10 nuclei match. Seeding and watershed are not the cause: grown
-    on the truth's own foreground they match 10 of 10 (and 4 of 4 on sequence 02). A per-plane Otsu gives 7 of 10 and judges an empty
-    plane against itself; a log-intensity threshold gives 8 to 10 of 10 but depends on an arbitrary offset, so none is adopted.
+    The threshold is Li's, not Otsu's (tracker row P22, ``tests/test_zstack_public_classical_seeding.py``). Measured on the public
+    CHO stacks, the one Otsu threshold over the whole volume lost nuclei that fade with depth: sequence 01's nuclei average 73 on
+    plane 0 and 24 on plane 4 against a background of about 7, Otsu's 39.7 lay above most of a deep nucleus, the foreground's
+    intersection over union with the truth fell from 0.85 to 0.06, only 86,039 of the truth's 144,026 voxels were foreground, and 6 of
+    10 nuclei matched (4 of 4 on sequence 02). Seeding and watershed were not the cause: grown on the truth's own foreground they
+    match 10 of 10 (4 of 4). Li's minimum cross-entropy threshold on the same smoothed volume matches 10 of 10 and 4 of 4, with
+    the foreground's intersection over union on plane 4 at 0.60 and 0.44, and it is unchanged by an offset or a gain of the whole image
+    (a log-intensity threshold, the other rule measured, moves with an offset). The cost is a wider mask: where the signal is dim and
+    diffuse Li's threshold lies low, so a mask takes in a nucleus's halo (on plane 0 the intersection over union with the truth is 0.90 and
+    0.66 where Otsu gave 0.85 and 0.71, and a synthetic stack's foreground against its pre-blur truth fell from 0.94 to 0.76) and, on
+    an embryo, its autofluorescence. A per-plane threshold was measured too (7 of 10) and judges an empty plane against itself.
     """
     if None in (scale.z_um, scale.y_um, scale.x_um):
         raise ValueError("segment_classical_3d needs the Z step and the pixel size; plan_volume falls back to linking without.")

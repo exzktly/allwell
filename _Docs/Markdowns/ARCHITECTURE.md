@@ -2048,7 +2048,7 @@ allwell/
 │   │                              and `quantify_volume`
 │   ├── zstack_cells.py         ← per-cell 3-D geometry: footprints, voxel-mean centroids, Z extent, centre plane
 │   ├── region_areas.py         ← the bright connected region each cell sits in (`qc_region_area`), 2-D and projected
-│   ├── classical_segment.py    ← `segment_classical` (Otsu + watershed on one plane) and
+│   ├── classical_segment.py    ← `segment_classical` (Li threshold + watershed on one plane) and
 │   │                              `segment_classical_3d` (the same on a whole `ZYX` volume, in micrometres);
 │   │                              `classical_seeding` converts the seed spacing and smoothing, set in micrometres,
 │   │                              with the dataset's pixel size
@@ -17830,7 +17830,12 @@ noted:
   them off by default, which on an A10G halves float32 throughput). The load line names both
   (`Cellpose cpsam on cuda:0 (…), TF32, float32`).
   `eval` takes no `channels`. The weights (about 1.2 GB for Cellpose-SAM) download from Hugging Face on first use.
-- `classical_threshold` — Otsu + distance-transform watershed (no model), general. Its seed spacing (8 µm: a distance peak
+- `classical_threshold` — Li (minimum cross-entropy) threshold + distance-transform watershed (no model), general. The foreground is cut
+  by `skimage.filters.threshold_li` (CellProfiler's default global threshold), in the one function `_foreground` that the plane and the
+  whole-volume segmenter both call, with no starting value or tolerance passed (it iterates from the image's mean to a tolerance derived
+  from the image itself, so it is deterministic); one threshold over everything given, so a dim plane of a stack is judged against the
+  stack. Li takes in dim, diffuse signal that Otsu leaves out, so a mask can include a nucleus's halo or an embryo's autofluorescence;
+  that is what keeps the dim and deep nuclei (below). Its seed spacing (8 µm: a distance peak
   must be the largest within it) and the Gaussian smoothing applied before the threshold (σ 0.6 µm) are set in micrometres and
   converted with the dataset's XY pixel size (`pipeline.classical_segment.classical_seeding`): the run's `--pixel_size_um`
   (a whole-volume run's flag) else the acquisition record's, through `pipeline.zstack_volume.stated_scale`, the one rule the
@@ -17838,17 +17843,20 @@ noted:
   smoothing, at 0.202 µm 40 pixels and 3. A run that has no pixel size (no flag, no record) keeps 5 pixels and no smoothing,
   exactly the labels it gave before the segmenter read the pixel size. Either way `pipeline_info.json` carries a
   `classical_seeding` block (`basis` `"micrometres"` or `"pixels"`, `pixel_size_um`, `seed_spacing_um`,
-  `smoothing_sigma_um`, `seed_spacing_px`, `smoothing_sigma_px`) when the engine is classical. The pixel size reaches the
+  `smoothing_sigma_um`, `seed_spacing_px`, `smoothing_sigma_px`, `threshold`: `"li"`) when the engine is classical; a record with no `threshold` entry was made with Otsu. The pixel size reaches the
   plane segmenter as `process_image_group(pixel_size_um=)`; a linked volume run passes the plan's own (`segment_volume`), and a `3d` one
   the plan's scale. Measured on the public CHO stacks (0.202 µm pixels, nuclei about 26 µm across) the maximum projection
-  gives 10 and 5 objects where the truth has 10 and 4, and 5-pixel seeding gave 188 and 64. A whole-volume `3d` run's block also states
+  gives 9 and 5 objects where the truth has 10 and 4 (10 and 5 with the Otsu threshold it replaced), and 5-pixel seeding gave 91 and 36 (188 and 64 with Otsu). A whole-volume `3d` run's block also states
   `seed_reach_z_planes` (the footprint's reach along Z, `round(8 / z_um)` planes, at least one) and `smoothing_sigma_z_px`. The block is
   also set on the run's namespace (`args.classical_seeding`), and `util.settings_digest` adds it to the settings digest of a classical run
   that seeded from micrometres (`_classical_seeding`, in every definition `legacy_settings_digests` offers, so what an earlier build
   recorded for the same flags is not accepted): a plate first run with no acquisition record (5 pixels) and then with one (micrometres) is
   refused by `--incremental` with the mixed-settings sentence, `What differs: the pixel size (the classical segmenter's seed spacing follows it).`
-  (`util.settings_digest.difference_phrase`; a volume run whose `--pixel_size_um` flag itself differs names the flag). A run with no pixel size adds nothing,
-  so its key is the one earlier builds recorded. The seeding is derived from the input folder's acquisition record, so every caller that takes the key
+  (`util.settings_digest.difference_phrase`; a volume run whose `--pixel_size_um` flag itself differs names the flag). The threshold method is
+  keyed on its own, for every classical run whatever its pixel size (`_classical_threshold`, `classical_threshold` in the payload; a record
+  with no block or no `threshold` entry reads as `"otsu"`), so an incremental run over wells an Otsu build measured is refused with
+  `What differs: the classical segmenter's threshold method.` and never mixes the two. A run with no pixel size adds no seeding, so its key
+  differs from the one earlier builds recorded only by that threshold entry. The seeding is derived from the input folder's acquisition record, so every caller that takes the key
   without running the pipeline takes it through `pipeline.cli_args.run_options_from_argv`, which applies the same `derive_run_settings`
   (`resolve_volume_plan`, then `run_classical_seeding`) to the local `--input_dir`: `settings_key_from_argv`, and through it the remote client's
   `finished_here`, `refuse_remote_mixed_incremental` and `_settings_stamps`. Over the flags as typed the client's key lacked the record's pixel
@@ -25391,7 +25399,7 @@ per-field checkpoints, resume). The path, in order:
   `fallbacks` says so; a run with no `--smfish_tokens` has no filter, so `smfish_filter_z` is `null` and nothing is
   substituted. The flag is keyed in the settings digest and needs `--z_handling volume` and `--smfish_tokens`.
 - **Segment, classical engine, `3d`** (`segment_volume` calling `pipeline.classical_segment.segment_classical_3d(volume, scale)`,
-  no per-plane call and no linking): Otsu over the whole corrected volume (one threshold, so a dim plane is judged against the
+  no per-plane call and no linking): Li's threshold over the whole corrected volume (`_foreground`, one threshold, so a dim plane is judged against the
   stack); `scipy.ndimage.distance_transform_edt(mask, sampling=(z_um, y_um, x_um), return_indices=False)`, so the distance is
   in micrometres and a plane step is not read as a pixel; one marker at each maximum of that distance within an ellipsoidal
   footprint of `round(8 / pixel_um)` pixels in XY and `max(1, round(8 / z_um))` planes in Z (`SEED_SPACING_UM`, the 2-D
@@ -29894,10 +29902,11 @@ download link of each.
   always picks plane 0, or picks once per well, fails it; the full form chooses planes 0, 2, 3 and 4 across 184 frames
   (the frames hold planes 0 to 4) and asserts more than one is chosen. Each run's `pipeline_info.json` `z` block and the plane recorded per field are asserted too.
 - **`tests/test_zstack_public_classical_seeding.py`** runs the classical segmenter on the first timepoint of CHO sequences 01 and
-  02 at 0.202 µm: the maximum projection gives 10 and 5 objects against the truth's 10 and 4 (within one), the same image
-  with no pixel size gives the old 188 and 64, and a whole volume stays within three times the truth plus three. Matched nuclei (IoU above 0.5 against the truth labels) are pinned
-  exactly: 9 of 10 and 4 of 4 on the projections, 6 of 10 and 4 of 4 on the volumes (3-D quality on CHO is under investigation, so the
-  volume figures are recorded as measured, not as a target).
+  02 at 0.202 µm: the maximum projection gives 9 and 5 objects against the truth's 10 and 4 (within one), the same image
+  with no pixel size gives 91 and 36 (188 and 64 under the Otsu threshold the segmenter used before), and a whole volume stays within three times the truth plus three. Matched nuclei (IoU above 0.5 against the truth labels) are pinned
+  exactly: 9 of 10 and 4 of 4 on the projections, 10 of 10 and 4 of 4 on the volumes (6 of 10 and 4 of 4 under Otsu, whose one threshold
+  lay above the dim deep nuclei); the foreground's intersection over union with the truth on plane 0 and the deepest plane is pinned too.
+  `tests/test_classical_threshold_is_li.py` holds the same on a synthetic faded stack, in the fast lane.
 - **`tests/test_zstack_public_ome.py`** converts the `tubhiswt-4D` set (86 `.ome.tif` files) through Convert OME-TIFF
   (`datasets.ome_import.apply.convert`), handing the converter the first file only: `tifffile` follows the files' own
   `TiffData` references, so the set reads as one single-image file of 2 channels, 43 timepoints and 10 planes (`CTZYX`),

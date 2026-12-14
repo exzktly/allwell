@@ -74,7 +74,7 @@ SEG_METHODS = (
     ("stardist_seeded_watershed_cell", "StarDist + watershed — cell"),
     ("cellpose", "Cellpose (general)"),
     ("cellpose_labelfree", "Label-free (Cellpose, brightfield)"),
-    ("classical_threshold", "Classical (Otsu + watershed)"),
+    ("classical_threshold", "Classical (Li + watershed)"),
 )
 
 METHOD_LOCKED = "Nanowell arrays are segmented label-free, so the method is fixed."

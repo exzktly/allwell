@@ -104,7 +104,7 @@ def build_parser() -> argparse.ArgumentParser:
             "(default) and 'stardist_seeded_watershed_cell' (StarDist seeds + "
             "cytoplasm watershed) need a fluorescent stain. 'cellpose' is general "
             "Cellpose (tune --cellpose_model/diameter/flow/cellprob, optional "
-            "--cellpose_nuclei_channel). 'classical_threshold' is Otsu + "
+            "--cellpose_nuclei_channel). 'classical_threshold' is a Li (minimum cross-entropy) threshold + "
             "watershed. 'cellpose_labelfree' is a Cellpose cyto3 preset that "
             "segments the --phase_token (brightfield) channel."
         ),

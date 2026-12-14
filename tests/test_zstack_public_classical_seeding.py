@@ -2,13 +2,13 @@
 
 ``Fluo-N3DH-CHO`` sequences 01 and 02, first timepoint: 0.202 um pixels (the dataset page's voxel size, 0.202 x 0.202 x 1.0
 um, and the TIFF's own resolution tag, 49,505 pixels per cm), nuclei about 14,000 voxels and 130 pixels across. The challenge's
-silver truth (``01_ST/SEG/man_seg000.tif``) holds 10 and 4 nuclei, on the maximum projection too. Five-pixel seeding gave 188 and
-64 objects there and 1,562 over the whole linked volume; at 0.202 um the micrometre rule gives 10 and 5.
+silver truth (``01_ST/SEG/man_seg000.tif``) holds 10 and 4 nuclei, on the maximum projection too. Five-pixel seeding with an Otsu
+threshold gave 188 and 64 objects there and 1,562 over the whole linked volume; at 0.202 um the micrometre rule gives 9 and 5 with
+the Li threshold the segmenter uses now (it gave 10 and 5 with Otsu; ``MATCHED_2D`` says which of them are the truth's nuclei).
 
 The tolerance is one nucleus on the maximum projection. Both the projection and the whole volume are pinned on the number of
-the truth's nuclei matched at an intersection over union above 0.5 (``MATCHED_2D``, ``MATCHED_3D``): the volume's 6 of 10 and
-4 of 4 are measured, a long way from 1,562 objects and not claimed to be right (3-D quality on CHO is tracker row P22, whose
-comment sits beside the numbers).
+the truth's nuclei matched at an intersection over union above 0.5 (``MATCHED_2D``, ``MATCHED_3D``): the volume's 10 of 10 and
+4 of 4 are measured (6 of 10 and 4 of 4 with Otsu, tracker row P22, whose comment sits beside the numbers).
 """
 from __future__ import annotations
 
@@ -56,17 +56,17 @@ def test_the_max_projection_gives_the_truths_nuclei_within_one(stacks, seq):
     assert _count(truth.max(0)) == TRUTH[seq] == _count(truth), "the truth's nuclei, projected or not"
     found = _count(segment_classical(raw.max(0), PIXEL_UM))
     assert abs(found - TRUTH[seq]) <= 1, f"{found} objects against {TRUTH[seq]} nuclei"
-    assert {"01": found == 10, "02": found == 5}[seq], "measured: exactly 10 and 5"
+    assert {"01": found == 9, "02": found == 5}[seq], "measured with Li: exactly 9 and 5 (10 and 5 with Otsu)"
 
 
-#: Nuclei matched at IoU > 0.5 against the truth labels, measured: the maximum projection finds 9 of sequence 01's 10 and all 4 of 02's.
+#: Nuclei matched at IoU > 0.5 against the truth labels, measured with Li's threshold: the maximum projection finds 9 of sequence 01's
+#: 10 and all 4 of 02's (9 and 4 with Otsu too: the projection has no depth fade to lose).
 MATCHED_2D = {"01": 9, "02": 4}
-#: The whole volume, measured: 6 of 10 and 4 of 4. The cause is measured (tracker row P22, the tests below): the seeding and the
-#: watershed are right (on the truth's own foreground they match 10 of 10 and 4 of 4), and the foreground is not. The nuclei fade with
-#: depth (mean 73 on plane 0 to 24 on plane 4 of sequence 01, the background staying at about 7) and one Otsu threshold over the whole
-#: volume gives an intersection over union with the truth of 0.06 on plane 4 (0.85 on plane 0). No threshold rule measured fixes it without an
-#: arbitrary constant, so these are pinned as they are, not because 6 of 10 is the quality aimed at.
-MATCHED_3D = {"01": 6, "02": 4}
+#: The whole volume, measured with Li's threshold: 10 of 10 and 4 of 4. With Otsu it was 6 of 10 and 4 of 4 (tracker row P22): the
+#: nuclei fade with depth (mean 73 on plane 0 to 24 on plane 4 of sequence 01, the background staying at about 7) and one Otsu
+#: threshold, 39.7 on sequence 01, lies above most of a deep nucleus (an intersection over union of 0.06 on plane 4); Li's lies in
+#: the 12 to 20 band where every nucleus is whole. The cost is a wider foreground (``VOLUME_LI_PLANE_IOU``).
+MATCHED_3D = {"01": 10, "02": 4}
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))
@@ -82,12 +82,14 @@ def test_the_volume_matches_the_truth_as_measured_today(stacks, seq):
     assert _matched(labels, truth) == MATCHED_3D[seq]
 
 
-#: The same volumes seeded and grown on the truth's own foreground instead of Otsu's: every nucleus is found (the seeding and
+#: The same volumes seeded and grown on the truth's own foreground instead of the segmenter's: every nucleus is found (the seeding and
 #: the watershed are not what loses nuclei), sequence 01's two touching nuclei and sequence 02's tall one being the only splits.
 MATCHED_3D_ON_THE_TRUTH_MASK = {"01": 10, "02": 4}
-#: The intersection over union, on plane 0 and on the deepest plane (4), of the volume-wide Otsu foreground (smoothed as the
-#: segmenter smooths) with the truth's foreground on that plane, measured: the deep planes are lost to one global threshold.
-VOLUME_OTSU_PLANE_IOU = {"01": (0.85, 0.06), "02": (0.71, 0.24)}
+#: The intersection over union, on plane 0 and on the deepest plane (4), of the volume-wide Li foreground (smoothed as the segmenter
+#: smooths) with the truth's foreground on that plane, measured. The deep plane is kept (0.60 and 0.44 where Otsu gave 0.06 and
+#: 0.24), and the foreground is wider than the truth's on every plane (0.90 and 0.66 on plane 0 where Otsu gave 0.85 and 0.71):
+#: Li's threshold takes in dim diffuse signal around a nucleus, which is what keeps the dim ones.
+VOLUME_LI_PLANE_IOU = {"01": (0.90, 0.60), "02": (0.66, 0.44)}
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))
@@ -105,7 +107,7 @@ def test_the_watershed_finds_every_nucleus_on_the_truths_own_foreground(stacks, 
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))
-def test_the_volume_wide_threshold_loses_the_deep_planes(stacks, seq):
+def test_the_volume_wide_li_threshold_keeps_the_deep_planes_at_the_cost_of_a_wider_foreground(stacks, seq):
     from scipy import ndimage as ndi
 
     from pipeline.classical_segment import _foreground, _px
@@ -118,13 +120,14 @@ def test_the_volume_wide_threshold_loses_the_deep_planes(stacks, seq):
     def iou(z):
         return float((found[z] & want[z]).sum() / (found[z] | want[z]).sum())
 
-    assert (round(iou(0), 2), round(iou(raw.shape[0] - 1), 2)) == VOLUME_OTSU_PLANE_IOU[seq]
+    assert (round(iou(0), 2), round(iou(raw.shape[0] - 1), 2)) == VOLUME_LI_PLANE_IOU[seq]
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))
 def test_without_the_pixel_size_it_is_the_old_over_segmentation(stacks, seq):
+    """Five pixels and no smoothing, with Li's threshold: 91 and 36 objects (188 and 64 with Otsu), against 10 and 4 nuclei."""
     raw, _truth = stacks[seq]
-    assert _count(segment_classical(raw.max(0))) == {"01": 188, "02": 64}[seq]
+    assert _count(segment_classical(raw.max(0))) == {"01": 91, "02": 36}[seq]
 
 
 @pytest.mark.parametrize("seq", sorted(TRUTH))

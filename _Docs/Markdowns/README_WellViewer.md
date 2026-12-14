@@ -1395,9 +1395,10 @@ corrected (`_tophat`) images are **stacks**: one page per plane the run measured
 input each page is (so a run over a range of planes, or every second plane, says so) and the spacing between its planes in
 µm. The `_overlay` is still one picture: the maximum projection of the nuclear stack with every cell's footprint outlined in
 red, so two cells stacked in Z both keep their outline even where their footprints overlap. A whole-volume run writes none of
-the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-of-run default for *Fraction on* is not
-estimated for a whole-volume run, and the log says so, because that estimate reads one plane of each image; Cell Gating's
-*Auto-threshold* button says the same on such a dataset and estimates nothing.
+the seeded-watershed intermediates (`_nuclear_points`, `_cytoplasm_*`). The end-of-run default for *Fraction on* is
+estimated for a whole-volume run from its stacks read whole: each sampled cell is a 3-D cell's mean over its voxels, the
+number its CSV holds, and the log line says the cells are counted per 3-D cell. Cell Gating's *Auto-threshold* button reads
+such a dataset the same way, so the two give the same default.
 
 A whole-volume plate measured by an earlier build of this work wrote no image archive for its wells. A remote Resume or
 re-run sends such a well whole and it gains its masks. A local Resume (incremental) that finds the well's CSV keeps it as up
@@ -4255,6 +4256,8 @@ Two helpers sit beside the fraction-on section:
   background pixels, to derive sensible ON cutoffs for every channel at once.
   Cells are sampled from the masks as you have edited them in the track editor,
   so a deleted or redrawn cell counts as it now stands.
+  On a whole-volume dataset each cell is sampled once, as a 3-D cell: its mean over
+  every voxel of the measured planes, not its mean on one plane.
 - **Optimize ON cutoff…** — opens the optimizer in its own window (which you can
   leave open while you read the CDFs behind it). Pick two wells and a timepoint,
   and it applies the cutoff that best separates them, opening a validation graph

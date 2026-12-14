@@ -923,8 +923,20 @@ _PROVENANCE_KEYS = (
     "mode", "model", "drift_correction", "weights_hash", "trackastra_version", "frame_interval_min",
     "nuclear_token", "z",
 )
+#: The axes a field's drift is estimated and corrected in. Z is never corrected, in a volume run or any other, so every
+#: run writes this value (``parameters["drift_axes"]``); a record of stage 1 lacks the key and :func:`record_drift_axes`
+#: reads its absence as this.
+DRIFT_AXES = ("y", "x")
+
+
+def record_drift_axes(record: Mapping) -> list[str]:
+    """The axes the record's drift was corrected in: its ``parameters["drift_axes"]``, ``["y", "x"]`` when the record has none."""
+    axes = (record.get("parameters") or {}).get("drift_axes")
+    return list(DRIFT_AXES) if axes is None else [str(a) for a in axes]
+
+
 _PARAMETER_KEYS = (
-    "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "filename_schema", "filename_sep",
+    "edge_margin_px", "tile_max_cells", "node_id_base", "drift_sign", "drift_axes", "filename_schema", "filename_sep",
 )
 _FIELD_KEYS = (
     "status", "reason", "timepoints", "gaps", "shape_px", "drift", "drift_not_estimated", "tiling", "n_cells",

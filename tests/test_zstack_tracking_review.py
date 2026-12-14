@@ -26,9 +26,11 @@ tifffile = pytest.importorskip("tifffile")
 import process_microscopy as pm  # noqa: E402
 from pipeline.cli_args import build_parser  # noqa: E402
 from pipeline.zip_members import ZipMemberReader  # noqa: E402
-from pipeline.zstack import ZSpec  # noqa: E402
+from pipeline.zstack_record import run_z_spec  # noqa: E402
 from pipeline.zstack_volume import resolve_volume_plan  # noqa: E402
 from review.features.tracking import _remeasure_reads as reads  # noqa: E402
+from tests.test_zstack_input_probe import _z_record  # noqa: E402
+from util.acquisition_record import write_record  # noqa: E402
 from util.channel_roles import quantified_channel_tokens  # noqa: E402
 from util.schema import parse_schema  # noqa: E402
 
@@ -55,12 +57,27 @@ def _stacks() -> tuple[np.ndarray, np.ndarray]:
     return nuc, gfp
 
 
-def _volume_run(tmp_path: Path, step_every: int = 2):
-    """``(in_dir, out_dir, records, labels)``: the pipeline's own volume group and the label stack it wrote."""
+#: The acquisition indices a Subset-cut dataset kept: seven pages, three acquisition planes apart.
+CUT_KEPT = [0, 3, 6, 9, 12, 15, 18]
+CUT_STEP = 0.5          # the acquisition's Z step, in micrometres, which the cut dataset's record states
+
+
+def _volume_run(tmp_path: Path, step_every: int = 2, *, cut: bool = False, entered_step: bool = True,
+                background: str = "none", shape_features: str = "solidity"):
+    """``(in_dir, out_dir, records, labels)``: the pipeline's own volume group and the label stack it wrote.
+
+    *cut* makes the dataset a Subset that kept :data:`CUT_KEPT` (an acquisition record beside ``in/``, so the Z step between
+    two pages is three times the acquisition's), with a background ramp under the cells and the run's ZSpec resolved as
+    ``run_z_spec`` does (the record's kept planes applied); *entered_step* says whether the run was given ``--z_step_um`` or
+    left to the record's own."""
     in_dir, out_dir, images = tmp_path / "in", tmp_path / "out", tmp_path / "images"
     for d in (in_dir, out_dir, images):
         d.mkdir()
     nuc, gfp = _stacks()
+    if cut:
+        ramp = (np.arange(SIDE)[None, None, :] * 5 + 200).astype(np.uint16)
+        nuc, gfp = nuc + ramp, gfp + ramp
+        write_record(tmp_path, _z_record(z_planes=19, z_import="kept", z_plane_indices_kept=CUT_KEPT, z_step_um=CUT_STEP))
     zip_path = in_dir / "A01.zip"
     with zipfile.ZipFile(zip_path, "w") as zf:
         zf.writestr("exp_DAPI_A01_1_0.tif", _tif(nuc))
@@ -69,8 +86,9 @@ def _volume_run(tmp_path: Path, step_every: int = 2):
     args = build_parser().parse_args([
         "--input_dir", str(in_dir), "--output_dir", str(out_dir), "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
         "--segmentation_method", "classical_threshold", "--tophat_radius_nir", "30", "--tophat_radius_fluor", "30",
-        "--shape_features", "solidity", "--z_handling", "volume", "--z_step_every", str(step_every),
-        "--z_step_um", str(Z_STEP), "--pixel_size_um", str(PIXEL), "--background", "none"])
+        "--shape_features", shape_features, "--z_handling", "volume", "--z_step_every", str(step_every),
+        "--pixel_size_um", str(PIXEL), "--background", background,
+        *(["--z_step_um", str(CUT_STEP if cut else Z_STEP)] if entered_step else [])])
     plan = resolve_volume_plan(args, in_dir, logging.getLogger("k10"))
     schema = parse_schema(args.filename_schema)
     tokens = quantified_channel_tokens(args.fluor_tokens, nuclear_token="DAPI", segmentation_method=args.segmentation_method,
@@ -82,8 +100,9 @@ def _volume_run(tmp_path: Path, step_every: int = 2):
         cytoplasm_token="", min_nucleus_area_px=args.min_nucleus_area_px, shape_features=list(args.shape_features),
         execution_options=vars(args))
     info = json.loads((out_dir / "pipeline_info.json").read_text())
-    info["z"] = {"handling": "volume", "planes_total": DEPTH, "plane_indices": list(range(0, DEPTH, step_every)),
-                 "plane_index": None, "range_index": None, "step_every": step_every, "z_step_um": Z_STEP,
+    kept_indices = CUT_KEPT if cut else list(range(DEPTH))
+    info["z"] = {"handling": "volume", "planes_total": 19 if cut else DEPTH, "plane_indices": kept_indices[::step_every],
+                 "plane_index": None, "range_index": None, "step_every": step_every, "z_step_um": CUT_STEP if cut else Z_STEP,
                  "page0_wells": []}
     (out_dir / "pipeline_info.json").write_text(json.dumps(info))
     with ZipMemberReader(zip_path) as reader:
@@ -95,8 +114,9 @@ def _volume_run(tmp_path: Path, step_every: int = 2):
             tophat_radius_fluor=[30] * n, fft_small_nir=0, fft_small_fluor=[0] * n, mesh_ratio=args.mesh_ratio,
             mesh_sigma=args.mesh_sigma, save_tophat_images=True, schema=schema, sep=args.filename_sep, smfish_tokens=[],
             segmentation_method=args.segmentation_method, cytoplasm_token="", min_nucleus_area_px=args.min_nucleus_area_px,
-            shape_features=list(args.shape_features), flatfield_mode="none", flatfield_models={}, background_method="none",
-            background_models={}, measure_focus=not args.no_focus_metric, z_spec=ZSpec.from_args(args), volume_plan=plan)
+            shape_features=list(args.shape_features), flatfield_mode="none", flatfield_models={}, background_method=background,
+            background_models={}, measure_focus=not args.no_focus_metric,
+            z_spec=run_z_spec(args, in_dir, pytest.fail), volume_plan=plan)
     labels = tifffile.imread(next(images.glob("*DAPI*_labels*.tif")))
     return in_dir, out_dir, records, labels
 
@@ -169,10 +189,59 @@ def test_remeasure_under_max_reads_the_projection(tmp_path):
     assert float(projection[25:35, 25:35].sum()) != float(plane0[25:35, 25:35].sum())
     from review.features.tracking import remeasure_compute as rc
     settings, nuc, nir_corr, fluor_tophat = reads._corrected_frames(out_dir, in_dir, "A01", "1", "0")
-    want_nir, _ = rc.correct_frames(np.max(nuclear[1:4], axis=0).astype(np.float32),
-                                    [np.max(nuclear[1:4], axis=0).astype(np.float32), projection], settings, nuc)
+    want_nir, want_fluor = rc.correct_frames(np.max(nuclear[1:4], axis=0).astype(np.float32),
+                                             [np.max(nuclear[1:4], axis=0).astype(np.float32), projection], settings, nuc)
     assert np.array_equal(nir_corr, want_nir)
-    assert result.rows[0]["gfp_total_intensity"] == pytest.approx(
-        float(rc.correct_frames(np.max(nuclear[1:4], axis=0).astype(np.float32),
-                                [np.max(nuclear[1:4], axis=0).astype(np.float32), projection],
-                                settings, nuc)[1][1][labels == 1].sum()))
+    assert result.rows[0]["gfp_total_intensity"] == pytest.approx(float(want_fluor[1][labels == 1].sum()))
+
+
+@pytest.mark.parametrize("entered_step", [True, False], ids=["step entered", "step from the record"])
+def test_a_cut_volume_with_a_background_re_measures_to_the_row_the_pipeline_wrote(tmp_path, entered_step):
+    """A Subset-cut dataset (the record keeps pages 0, 3, ..., 18), a stride of two, a ramp under the cells and the sliding-disk
+    background: the correction, the acquisition record and the kept planes all have to be the run's for every column to match,
+    and the pipeline's rows are the ones in this archive's own run, not rows this test computed."""
+    in_dir, out_dir, records, labels = _volume_run(tmp_path, 2, cut=True, entered_step=entered_step,
+                                                   background="sliding_disk", shape_features="eccentricity")
+    assert labels.ndim == 3 and len(records) >= len(BOXES)           # the ramp may add an object of its own
+    wanted = [r["nucleus_id"] for r in records]
+    result = reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", labels, wanted)
+    assert not result.refused, result.refusal
+    for got, want in zip(result.rows, records):
+        want = {k: (math.nan if v is None else v) for k, v in want.items()}
+        assert list(got) == list(want) and "shape_eccentricity" in want
+        for column in want:
+            assert _same(got[column], want[column]), (column, got[column], want[column])
+
+
+def test_a_seeded_volume_run_still_measures_focus(tmp_path):
+    """The seeded-watershed focus shortfall is a 2-D run's (focus read at seed nuclei the run does not store); a volume run's
+    focus is read over the cell labels, so a seeded volume run re-measures it, and the same sidecar on a 2-D run does not."""
+    in_dir, out_dir, records, labels = _volume_run(tmp_path, 2)
+    path = out_dir / "pipeline_info.json"
+    info = json.loads(path.read_text())
+    info["execution_options"]["segmentation_method"] = "stardist_seeded_watershed_cell"
+    path.write_text(json.dumps(info))
+    result = reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", labels, [r["nucleus_id"] for r in records])
+    assert not result.refused, result.refusal
+    assert result.shortfalls == {}
+    for got, want in zip(result.rows, records):
+        assert _same(got["qc_edge_focus"], want["qc_edge_focus"]) and not math.isnan(got["qc_edge_focus"])
+    flat = json.loads(path.read_text())
+    flat["z"], flat["execution_options"]["z_handling"] = {"handling": "plane", "planes_total": DEPTH}, "plane"
+    from review.features.tracking import remeasure_compute as rc
+    settings = rc.settings_from_pipeline_info(flat)
+    assert (settings.measure_focus, settings.focus_shortfall) == (False, rc.NO_FOCUS_SEEDS)
+
+
+def test_the_volume_is_planned_at_the_plates_depth_not_the_fields(tmp_path):
+    """The run planned once at the plate's depth (its block's ``planes_total``); a field of another depth must not change
+    the plan: two pages and a stride of two is one measured page, which has no spacing, so the field's own depth would leave
+    the Z numbers of every cell undefined."""
+    _in_dir, out_dir, _records, _labels = _volume_run(tmp_path, 2)
+    info = reads.read_pipeline_info(out_dir)
+    assert reads._plate_depth(info, 2) == DEPTH
+    from review.features.tracking import remeasure_compute as rc
+    plan = rc.volume_measure(info, None, reads._plate_depth(info, 2), [0, 2, 4, 6]).plan
+    assert plan.scale.z_um == pytest.approx(2 * Z_STEP)
+    assert rc.volume_measure(info, None, 2, [0]).plan.scale.z_um is None      # what the field's own depth would give
+    assert reads._plate_depth({"z": {"handling": "volume"}}, 5) == 5

@@ -204,6 +204,11 @@ def volume_plane_for(ctx, well: str, fov, tp, nucleus_id: int, *, cache: dict | 
     return None if site is None else site.plane
 
 
+def _no_mask_sentence(well: str, fov, tp) -> str:
+    """The one sentence for a field with no segmentation mask, said by every path that cannot locate a cell."""
+    return f"No segmentation mask was found for {well}, field {fov}, timepoint {tp}, so the cell cannot be located."
+
+
 def volume_site(ctx, cache: dict, well: str, fov, tp, nucleus_id: int, *, want=(), crop: bool = True
                 ) -> tuple[VolumeSite | None, str]:
     """``(site, "")`` for a cell of a whole-volume dataset, or ``(None, sentence)`` saying why it cannot be located: the field
@@ -216,16 +221,14 @@ def volume_site(ctx, cache: dict, well: str, fov, tp, nucleus_id: int, *, want=(
     nucleus_id = int(nucleus_id)
     shape, sites = _field_sites(ctx, cache, well, fov, tp, frozenset(int(c) for c in want) | {nucleus_id})
     if shape is None:
-        return None, (f"No segmentation mask was found for {well}, field {fov}, "
-                      f"timepoint {tp}, so the cell cannot be located.")
+        return None, _no_mask_sentence(well, fov, tp)
     site = sites.get(nucleus_id)
     if site is None:
         return None, f"Nucleus {nucleus_id} is not in the segmentation mask of {well}, field {fov}, timepoint {tp}."
     if crop and site.mask_crop is None:
         found = _field_stack(ctx, cache, well, fov, tp)
         if found is None:
-            return None, (f"No segmentation mask was found for {well}, field {fov}, "
-                          f"timepoint {tp}, so the cell cannot be located.")
+            return None, _no_mask_sentence(well, fov, tp)
         stack, planes = found
         box = site.box
         site = sites[nucleus_id] = site._replace(mask_crop=stack[planes.index(site.plane)][box[0]:box[2], box[1]:box[3]].copy())
@@ -298,8 +301,7 @@ def load_cell(ctx, *, well: str, fov: str, tp: str, nucleus_id: int,
             # Where the cell sits is where the saved mask corrections put it (``review.data.mask_source``).
             mask = edit_frame_mask(ctx, well, fov, tp, mask)
         if mask is None:
-            return CellCrops(problem=f"No segmentation mask was found for {well}, field {fov}, "
-                                     f"timepoint {tp}, so the cell cannot be located.")
+            return CellCrops(problem=_no_mask_sentence(well, fov, tp))
         box = bbox_for(mask, int(nucleus_id), CELL_PAD_PX)
         if box is None:
             return CellCrops(problem=f"Nucleus {nucleus_id} is not in the segmentation mask of "

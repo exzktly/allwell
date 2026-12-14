@@ -18834,8 +18834,10 @@ its input.
   field's edited label stack (`volume_mask.edited_stack`, with the saved mask corrections applied, so a cell sits where the
   corrections put it) and, on the first ask about a field, works out **every cell's** `VolumeSite` once (`_field_sites`, kept in the
   caller's frame cache): the centre plane, the padded crop box (`find_objects` of the centre plane's page for a cell with pixels
-  on it, of the whole stack's footprint for one with none), a copy of the centre plane's labels inside the box, whether the cell
-  has pixels there (`centred`) and the field's shape. Later tiles of the field read that table, not the stack, so a page decodes
+  on it, of the whole stack's footprint for one with none), whether the cell
+  has pixels there (`centred`) and the field's shape. The copy of the centre plane's labels inside the box (`mask_crop`) is made only
+  for the cells asked for (the page's cells of that field, or the popup's one cell); every other cell's site holds `None`, and
+  `volume_site(crop=True)` cuts it from the stack (through the edited-stack store) when a cell outside them is asked for. Later tiles of the field read that table, not the stack, so a page decodes
   each field's stack once even when a metric-sorted page interleaves more fields than the bounded `volume_mask.edited_stack` store
   (`_EDITED_MAX`, 4) holds. `volume_site` answers one cell's site, or the sentence saying why it has none, and a cell with no pixel on
   its own centre plane is cut by its footprint and outlined by nothing, which both surfaces say (`NO_CENTRE_PIXELS_NOTE`, the Cell

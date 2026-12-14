@@ -31,12 +31,14 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a19f6e0c65145e222` | Review P9 (rescale warning) |
 | `agent-a1a2451d944e61937` | Review P7 (Playground Z) |
 | `agent-a1a711b76a8545870` | Review I1 (shared explode code) |
+| `agent-a1a811455e593d125` | Review E7 public volume test (Opus) |
 | `agent-a1b2cbc6bf01b4ae5` | Review R10 (Tracking and Z) |
 | `agent-a1b71cfac889d89c8` | Implement R6 (Image Table Z) |
 | `agent-a1c5f8fa15bd1eb8b` | Implement P9 (rescale warning) |
 | `agent-a1fbcadc0b21c2e6b` | Review R15b round 2 |
 | `agent-a200fbcbeedc9912e` | Implement I11c (Subset Z page) |
 | `agent-a2217856427addc6f` | Review I12b (Merge Plates Z) |
+| `agent-a22f70e04033b6b12` | Implement K2 3-D centroids (Sonnet) |
 | `agent-a233e139df1e187c9` | Review H8 (planar colour pages) |
 | `agent-a254d448f08834055` | Review P16 (loader keeps blocks) |
 | `agent-a26865ab447058492` | Implement T4 |

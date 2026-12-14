@@ -56,6 +56,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a2f0ccd99b985767e` | Review R8 (Playground Z) |
 | `agent-a2f314db325d0e66f` | Implement V1c (3-D classical watershed) |
 | `agent-a2f401f7571acf615` | Review Z-stack row K4 |
+| `agent-a30783db8aeeb24a2` | Fix Z-stack row K5 |
 | `agent-a3117cf4256fa0b1b` | Review I11a (Subset cuts planes) |
 | `agent-a3131e5d47de341fe` | Review R20 (sideways fit) |
 | `agent-a32645aa0b549ea56` | Review I15 (Z-step reason) |
@@ -233,6 +234,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ab568d9cbe9b6e0c6` | Implement Z-stack row G2 |
 | `agent-ab60733af2faa99bb` | Review: Z-stack duplication audit |
 | `agent-ab6bf35a52b88fa9c` | Implement H6 (remote channel slot) |
+| `agent-ab7ee5a0e19ea6f06` | Fix Z-stack row N10 |
 | `agent-ab89f1e00718aa2e2` | Review T6 (legacy datasets) |
 | `agent-ab9d99398f5983aef` | Review Z-stack row V5 (Opus) |
 | `agent-aba04fff914fce7c7` | Implement H5 (cellpose warning) |

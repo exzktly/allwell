@@ -607,6 +607,16 @@ def _z_record_and_kept(data_dir) -> tuple[dict | None, tuple | None]:
     return record, (dataset_z(record)["kept"] if record else None)
 
 
+def _brightness_in_one_unit(parts: list) -> tuple[str, list]:
+    """``(the volume column the dataset is read from, the wells' brightness frames)``: the first of
+    :data:`VOLUME_COLUMNS` any well was read from (:data:`VOLUME_COLUMN` when none was), and a well measured in another
+    unit has no volume in its frame rather than a number of a different unit."""
+    in_use = {p.volume_column for p in parts if p.table is not None and p.volume_column}
+    column = next((c for c in VOLUME_COLUMNS if c in in_use), VOLUME_COLUMN)
+    return column, [p.brightness if p.volume_column in ("", column) else p.brightness.assign(**{CELL_VOLUME: np.nan})
+                    for p in parts if p.table is not None and p.brightness is not None]
+
+
 def _assemble(data_dir: Path, folder: Path, sidecar: dict, parts: list, available: list) -> NanowellData:
     """The wells of *parts* (in name order) put together as one :class:`NanowellData`."""
     frames = [p.table for p in parts if p.table is not None]
@@ -626,11 +636,7 @@ def _assemble(data_dir: Path, folder: Path, sidecar: dict, parts: list, availabl
     timepoints = sorted(set(sites["timepoint"].dropna()) | {tp for g in grids.values() for tp in g})
     times_h, source, note = _times(data_dir, timepoints)
     keep = ["well", "timepoint", "nw_q", "nw_r", CELL_VOLUME] + [f"brightness_{ch}" for ch in channels]
-    in_use = {p.volume_column for p in parts if p.table is not None and p.volume_column}
-    volume_column = next((c for c in VOLUME_COLUMNS if c in in_use), VOLUME_COLUMN)
-    found = [p.brightness if p.volume_column in ("", volume_column)
-             else p.brightness.assign(**{CELL_VOLUME: np.nan})      # a well measured in another unit adds no volume
-             for p in parts if p.table is not None and p.brightness is not None]
+    volume_column, found = _brightness_in_one_unit(parts)
     brightness = pd.concat(found, ignore_index=True) if found else None
     cell_tables = {p.well: p.cell_table for p in parts if p.table is not None and p.cell_table is not None}
     if brightness is not None and len(sites):

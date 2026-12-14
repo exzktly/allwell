@@ -223,6 +223,7 @@ NANOWELL_E2E_FILES = {
 #: above. ``scripts/test.sh --nanowell-features``. The description is each file's
 #: own docstring; membership is by subject, so no further reason is owed.
 NANOWELL_FEATURE_FILES: dict[str, str] = {
+    "test_zstack_nanowell_card.py": "Whole volume with nanowell mode on the Analyze card and the CLI, and the cost its preflight states: nanowell_volume_cost against figures worked from M8, the sentence, the logged line through the real AnalyzeTab (tracker N7); builds an AnalyzeTab, no rendering",
     "test_zstack_nanowell_volume.py": "a nanowell run under Whole volume: a cell is one 3-D object counted by its voxel-mean centroid, measured over every plane, the volume columns, the footprint outlines, and Cellpose in 3-D's refusal (tracker N5); small arrays, no rendering",
     "test_zstack_nanowell_preview_job.py": "Test detection's job carries the form's Z values, compute hands them on, the preview locates on 2-D geometry images, and the Playground's montage reads a stack (tracker N6); builds the Test detection window and renders a small well",
     "test_zstack_nanowell_bar.py": "the Nanowells page's Z bar and its chip: shown with the raw tiles of a Z dataset only, a step reads each tile again at that plane, the view is the page's own and never saved, the hover values say they are the run's (tracker N9); builds nanowell data and the page",

@@ -42,6 +42,14 @@ if TYPE_CHECKING:
 #: 100 um format, and 143 um what ~1,600 imply for the 50 um format, not the diameter-scaled 86 um (~4,400).
 PLATE_FORMATS = {"100um": (172.0, 100.0), "50um": (143.0, 50.0)}
 
+
+def plate_pitch_diameter(plate_format: str, pitch_um=None, diameter_um=None) -> tuple[float, float]:
+    """The nominal ``(pitch, diameter)`` in micrometres of *plate_format*: its entry of ``PLATE_FORMATS``, or for ``custom`` the
+    *pitch_um* and *diameter_um* it was given (numbers or the form's text)."""
+    if plate_format == CUSTOM_FORMAT:
+        return float(str(pitch_um)), float(str(diameter_um))
+    return PLATE_FORMATS[plate_format]
+
 OK = "ok"
 INCOMPLETE_GRID = "incomplete_grid"
 BAD_GRID = "bad_grid"
@@ -189,13 +197,13 @@ class NanowellSettings:
 
     @property
     def pitch_um(self) -> float:
-        return self.custom[0] if self.custom else PLATE_FORMATS[self.plate_format][0]
+        return plate_pitch_diameter(self.plate_format, *(self.custom or (None, None)))[0]
 
     @property
     def diameter_um(self) -> float:
         if self.diameter_override_um is not None:
             return self.diameter_override_um
-        return self.custom[1] if self.custom else PLATE_FORMATS[self.plate_format][1]
+        return plate_pitch_diameter(self.plate_format, *(self.custom or (None, None)))[1]
 
     @property
     def margin(self) -> float:

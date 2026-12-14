@@ -770,10 +770,6 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-#: The interim refusal of a whole-volume run in nanowell mode, shared by the command line and the Analyze card (the row
-#: that builds that path deletes it). A tracked whole-volume run is not refused: it is linked with a model that takes
-#: volumes (``util.track_models.VOLUME_MODELS``) and the run says so.
-Z_VOLUME_WITH_NANOWELL = "Whole volume is not yet available in nanowell mode."
 
 #: The flags only a whole-volume run reads.
 _VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um")
@@ -852,11 +848,8 @@ def _refuse_volume_flags(args, error) -> None:
 
 
 def _check_volume(args, error) -> None:
-    """The refusals of ``--z_handling volume``: a nanowell run, which has no volume path yet (tracking does), a method the engine lacks, a scale
-    that is not a length."""
+    """The refusals of ``--z_handling volume``: a method the engine lacks, a scale that is not a length."""
     from pipeline.zstack_volume import BUILT_3D
-    if args.nanowell_format is not None:
-        error(Z_VOLUME_WITH_NANOWELL)
     if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
         error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "
               "its planes are segmented one by one and linked (--z_volume_method linked).")

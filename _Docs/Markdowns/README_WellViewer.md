@@ -1348,9 +1348,12 @@ on:
     that is not a positive number is refused before the run starts, and a typed value is sent to the run beside the choice.
   - **Volume segmentation**, only with the classical segmenter, the StarDist-seeded watershed or a Cellpose method: **3-D
     watershed** or **Each plane, linked**, and for Cellpose **Native 3-D** (the default) or **Each plane, stitched**. Native 3-D
-    is much slower than stitching each plane and needs a lot of memory: on an NVIDIA L4 it took 50 to 134 seconds for each
-    megapixel of plane (an 11-plane field of 2048 x 2048 pixels, about 40 minutes to 1.7 hours) and 18.7 GB of memory with 3.4 GB of GPU
-    memory, against 1.5 to 2.6 seconds, a little over a minute for that field, stitched; the card states these for the field it
+    is much slower than stitching each plane, needs a lot of memory, and was less accurate where it was measured: on an NVIDIA L4
+    an 11-plane field of 2048 x 2048 pixels took about 38 minutes and 18.7 GB of memory with 3.4 GB of GPU memory, and matched
+    the cells 0.76 (F1) against 0.807 for each plane stitched, which took a little over a minute and 1.5 GB of GPU memory; on
+    the public CHO stacks native 3-D took 152 seconds and scored 0.64 against 0.952 in 2.9 seconds stitched. Native 3-D's time
+    follows the volume Cellpose resamples the field to (the Z step over the pixel size sets how many planes that is), the
+    stitched planes' follows the megapixels of plane; the card states both for the field it
     scanned. A 3-D watershed or native 3-D needs both the Z step and the pixel size, and one Z step that describes the planes
     measured, so the card asks the run's own rule whether the run could do it. Where it could not, the 3-D choice is greyed
     with the reason (`Needs the Z step and pixel size.`, `Needs the Z step.`, `Needs the pixel size.`, `The kept planes are

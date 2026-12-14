@@ -10091,7 +10091,7 @@ lines come from `analyze/z_cost.volume_cost_report` (the module the plane-cost r
 `pipeline.zstack_volume.fit_workers` (the run's own `volume_worker_cap` call) over the group size `ZProbe.member_bytes` carries (the
 header read of `group_bytes`, made by the input scan) times the channels `util.channel_roles.quantified_channel_tokens` names for the
 form's nuclear, fluorescence and cytoplasm tokens, and sizes the output with `pipeline.capacity.estimate_well_output_bytes`; for a run on
-a remote host the worker and memory sentence is left out (`this_computer=False`), since both figures would be this computer's. For a Cellpose method the report adds one sentence from the Z-stack measurement M2 (`cellpose_cost_sentence`): the time per field as a range from `pipeline.cellpose.NATIVE_3D_SECONDS_PER_MEGAPIXEL_PLANE` or `STITCHED_SECONDS_PER_MEGAPIXEL_PLANE` over the megapixel-planes the field holds (`ZProbe.plane_pixels`, from the same header read as `member_bytes`, times the planes held), named for the GPU it was measured on, and the host and GPU memory one worker holds (`VOLUME_PEAK_FACTOR` and `VOLUME_GPU_PEAK_BYTES`, the very constants the worker cap reads).
+a remote host the worker and memory sentence is left out (`this_computer=False`), since both figures would be this computer's. For a Cellpose method the report adds one sentence from the Z-stack measurements M2 and M8 (`cellpose_cost_sentence`): the time per field as a range from `pipeline.zstack_volume.NATIVE_3D_SECONDS_PER_TILE` over the network tiles of the volume Cellpose resamples the field to (`cellpose_3d_tiles`, from the planes held, `ZProbe.plane_shape` and the plan's anisotropy) or `STITCHED_SECONDS_PER_MEGAPIXEL_PLANE` over the megapixel-planes, named for the GPU it was measured on (`MEASURED_ON_GPU`), and the host and GPU memory one worker holds (`VOLUME_PEAK_FACTOR`, `cellpose_extra_bytes` and `VOLUME_GPU_PEAK_BYTES`, the very constants the worker cap reads). The GPU count and free memory ride on the probe (`ZProbe.gpu_free`, read by the input-scan worker through `nvidia-smi`), so the card never runs a subprocess on the interface thread; `plan_parallelism` is given the count (`n_gpu`).
 `_z_validation_error` adds, under `volume`, a Z step or pixel size that is not a positive number, and the interim refusals
 `Z_VOLUME_WITH_TRACKING` / `Z_VOLUME_WITH_NANOWELL` (`pipeline.cli_args`, shared with the command line and deleted by the rows that
 build those paths). A restore keeps typed and recorded apart: a sidecar holds the resolved scale, so `_z_volume_restored` puts a value
@@ -25463,9 +25463,16 @@ per-field checkpoints, resume). The path, in order:
   and less accuracy than the stitched planes on both CHO and an 11 x 2048 x 2048 rendered stack; native 3-D is the default
   because the user chose it with those numbers in front of them (§8a Q134). With no Z step or pixel size the plan falls back to
   `linked` like every engine and the `z` block says so (Cellpose needs no scale for stitching). The workers are sized on
-  `cellpose_3d` (`VOLUME_PEAK_FACTOR` 240, from M2's 18.7 GB host peak over the stack's bytes; `VOLUME_GPU_PEAK_BYTES` 4.5 GB, M2's
-  3.4 GB allocated peak with a margin for the allocator's reserve) or `cellpose_stitched` (host factor 20, provisional: M2 recorded no
-  host peak for it; GPU 2.0 GB). An out-of-memory error in 3-D is the field's failure (`errors/`), not retried at a smaller batch.
+  `cellpose_3d` or `cellpose_stitched` (`fit_workers`, `pipeline.parallelism.volume_worker_cap`). The host bytes per worker for `cellpose_3d` are
+  `VOLUME_PEAK_FACTOR` (20, the linked copies of the group) times the group plus `CELLPOSE_3D_BYTES_PER_VOXEL` (135, from M2's 18.7 GB
+  over 33 x 2048 x 2048 resampled voxels) times the voxels Cellpose resamples the field to (`cellpose_resampled`: the planes times the plan's
+  anisotropy, the whole volume scaled by 30 / diameter on every axis when a diameter is set); the run and the preflight both take the anisotropy from
+  the plan. The GPU bound is `len(free) x floor(smallest free / VOLUME_GPU_PEAK_BYTES)`, since workers go round-robin over the GPUs (4.5 GB, M2's
+  3.4 GB allocated peak with a margin for the allocator's reserve); the smaller of the host and GPU bounds wins, and the sentence names which
+  ("to fit GPU memory" or "to fit memory"), also when the group's size could not be read. Native 3-D's time is 0.049 to 0.052 s per network tile over
+  `cellpose_3d_tiles` (the resampled volume's Z slices of Y x X tiles plus its X and Y slices, a tile being 256 px with 20% overlap), which reproduces M2's
+  plate (2,304 s), CHO (151.8 s) and M8's crops (17.3 s at 5 planes, 18.2 s at 11) within 5%; the stitched planes (`cellpose_stitched`, host
+  factor 20, provisional: M2 recorded no host peak for it; GPU 2.0 GB) are linear in the planes. An out-of-memory error in 3-D is the field's failure (`errors/`), not retried at a smaller batch.
 - **Segment and link, `linked`** (`segment_volume`): each plane is segmented in 2-D by `_segment_image_group` and the plane masks
   are linked by `pipeline/zstack_link.link_planes`: only adjacent measured planes are compared (no gap is bridged), pairs
   below `min_iou` (0.5) are never linked, the rest are taken greedily one to one by descending IoU (ties by the lower id on

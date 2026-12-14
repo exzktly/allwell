@@ -342,10 +342,11 @@ class ZStackSection:
         channels = quantified_channel_tokens(state.fluor_tokens(), nuclear_token=state.nuclear_token,
                                              segmentation_method=method, cytoplasm_token=state.cytoplasm_token)
         opts = {**self._z_option_values(), "segmentation_method": method, "z_volume_method": state.z_volume_method_shown,
-                "channels": max(1, len(channels))}
+                "channels": max(1, len(channels)), "cellpose_diameter": state.cellpose_diameter}
         asked = SimpleNamespace(tf_threads=_whole_number(state.tf_threads) or 0, workers=_whole_number(state.workers) or 0,
                                 cpu_only=state.cpu_only, segmentation_method=method)
-        workers = plan_parallelism(asked, _QUIET).workers
+        probe_gpus = tuple(getattr(self._z_probe, "gpu_free", ()) or ())
+        workers = plan_parallelism(asked, _QUIET, n_gpu=len(probe_gpus)).workers
         problems, warnings = volume_cost_report(self._z_probe, opts, available=memory_available(), cpu_workers=workers,
                                                 this_computer=state.remote_name is None)
         return [*problems, *warnings]

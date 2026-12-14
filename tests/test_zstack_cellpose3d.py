@@ -187,28 +187,44 @@ def test_the_peak_key_follows_the_engine_and_the_method():
 GB = 10 ** 9
 #: 11 planes of 2048 x 2048, 16-bit, one channel: M2's stack as the run sizes a group.
 GROUP = 11 * 2048 * 2048 * 2
+#: Cellpose's resampled volume for M2's stack at anisotropy 3: 33 x 2048 x 2048 voxels at 135 bytes (M2's 18.7 GB).
+EXTRA = 18_685_624_320
 
 
-def test_the_host_cap_uses_m2s_peak_factor():
-    """Host memory 400 GB, 60% share: 240 GB over one group's 92.3 MB x 240 (22.2 GB) is 10 workers; the stitched factor of 20 is 130."""
-    assert volume_worker_cap(GROUP, available=400 * GB, peak_key="cellpose_3d", gpu_free=[]) == 10
+def test_the_extra_bytes_are_m2s_measurement_and_follow_the_resampled_volume():
+    from pipeline.zstack_volume import cellpose_extra_bytes
+
+    assert cellpose_extra_bytes("cellpose_3d", 11, 2048, 2048, 3.0) == EXTRA
+    assert EXTRA == pytest.approx(18.7e9, rel=0.001)
+    assert cellpose_extra_bytes("cellpose_3d", 11, 2048, 2048, 6.0) == 2 * EXTRA, "twice the anisotropy, twice the planes Cellpose holds"
+    assert cellpose_extra_bytes("cellpose_3d", 11, 2048, 2048, 3.0, 15.0) == 8 * EXTRA, "a diameter of 15 resizes every axis by 2"
+    assert cellpose_extra_bytes("cellpose_stitched", 11, 2048, 2048, 3.0) == 0
+    assert cellpose_extra_bytes("cellpose_3d", 11, 2048, 2048, None) == 0
+
+
+def test_the_host_cap_is_the_linked_copies_plus_the_resampled_volume():
+    """400 GB x 0.6 over (92.3 MB x 20 + 18.7 GB) is 11 workers; without the resampled term it would be 130."""
+    assert volume_worker_cap(GROUP, available=400 * GB, peak_key="cellpose_3d", gpu_free=[], extra_bytes=EXTRA) == 11
+    assert volume_worker_cap(GROUP, available=400 * GB, peak_key="cellpose_3d", gpu_free=[]) == 130
     assert volume_worker_cap(GROUP, available=400 * GB, peak_key="cellpose_stitched", gpu_free=[]) == 130
 
 
 @pytest.mark.parametrize("host_gb, gpu_free_gb, expected", [
-    (400, [10], 2),         # the GPU holds 10 // 4.5 = 2, the host 10
-    (400, [10, 5], 3),      # two GPUs: 2 + 1
-    (100, [100], 2),        # the host holds 100 * 0.6 / 22.2 = 2; the GPU 22
+    (400, [10], 2),         # the GPU holds 10 // 4.5 = 2, the host 11
+    (400, [10, 5], 2),      # workers go round-robin over the GPUs, so the 5 GB one decides: 2 x (5 // 4.5 = 1)
+    (400, [20, 10], 4),     # 2 x min(4, 2)
+    (100, [100], 2),        # the host holds 100 * 0.6 / 20.5 = 2; the GPU 22
     (10, [100], 1),         # a host that holds none still runs one well
     (400, [1], 1),          # a GPU with less than one worker's room still runs one
 ])
 def test_gpu_and_host_caps_take_the_smaller(host_gb, gpu_free_gb, expected):
-    got = volume_worker_cap(GROUP, available=host_gb * GB, peak_key="cellpose_3d", gpu_free=[g * GB for g in gpu_free_gb])
+    got = volume_worker_cap(GROUP, available=host_gb * GB, peak_key="cellpose_3d", gpu_free=[g * GB for g in gpu_free_gb],
+                            extra_bytes=EXTRA)
     assert got == expected
 
 
 def test_a_host_with_no_gpu_is_capped_by_the_host_alone():
-    assert volume_worker_cap(GROUP, available=400 * GB, peak_key="cellpose_3d", gpu_free=[]) == 10
+    assert volume_worker_cap(GROUP, available=400 * GB, peak_key="cellpose_3d", gpu_free=[], extra_bytes=EXTRA) == 11
 
 
 def test_a_key_with_no_gpu_peak_ignores_the_gpus():
@@ -222,25 +238,45 @@ def test_unreadable_host_memory_still_lets_a_gpu_cap_the_run(monkeypatch):
     assert volume_worker_cap(GROUP, peak_key="classical_3d_spacing") is None
 
 
+def test_the_gpu_cap_applies_when_the_group_size_could_not_be_read():
+    from pipeline.zstack_volume import fit_workers
+
+    assert fit_workers(8, None, 400 * GB, "cellpose_3d", [10 * GB]) == (2, "Wells in parallel reduced from 8 to 2 to fit GPU memory.")
+    assert fit_workers(8, None, 400 * GB, "linked")[1].startswith("The size of a field group could not be read")
+
+
+def test_the_sentence_names_the_memory_that_bound_the_wells():
+    from pipeline.zstack_volume import fit_workers
+
+    assert fit_workers(8, GROUP, 100 * GB, "cellpose_3d", [100 * GB], EXTRA) == (2, "Wells in parallel reduced from 8 to 2 to fit memory.")
+    assert fit_workers(8, GROUP, 400 * GB, "cellpose_3d", [10 * GB], EXTRA) == (2, "Wells in parallel reduced from 8 to 2 to fit GPU memory.")
+
+
 def test_the_gpu_figures_are_in_the_peak_tables_m2_set():
-    assert VOLUME_PEAK_FACTOR["cellpose_3d"] == 240.0 and VOLUME_GPU_PEAK_BYTES["cellpose_3d"] == 4_500_000_000
+    assert VOLUME_PEAK_FACTOR["cellpose_3d"] == 20.0 and VOLUME_GPU_PEAK_BYTES["cellpose_3d"] == 4_500_000_000
     assert set(VOLUME_GPU_PEAK_BYTES) <= set(VOLUME_PEAK_FACTOR)
 
 
 def test_the_run_reads_the_gpus_and_says_when_none_could_be_read(monkeypatch, caplog):
-    """The run's own call (``fit_volume_workers``): GPU memory reaches the cap, and the missing reading is logged."""
+    """The run's own call (``fit_volume_workers``): GPU memory and the resampled volume reach the cap, and the missing reading is logged."""
     import logging
+
+    from pipeline.zstack import ZSpec
 
     log = logging.getLogger("test_cellpose3d")
     zips = [("A01", Path("A01.zip"))]
     monkeypatch.setattr(zstack_volume, "group_bytes", lambda *a, **k: GROUP)
-    plan = VolumePlan("3d", None, VolumeScale(1.0, 0.5, 0.5))
+    monkeypatch.setattr(zstack_volume, "group_shape", lambda *a, **k: (2048, 2048, np.dtype("uint16"), 11))
+    plan = VolumePlan("3d", None, VolumeScale(1.5, 0.5, 0.5))          # anisotropy 3
     monkeypatch.setattr("pipeline.parallelism.visible_gpu_free_bytes", lambda: [10 * GB])
-    shared: dict = {"z_spec": None}
-    assert fit_volume_workers(plan, shared, zips, 8, 1, log, segmentation_method="cellpose", available=400 * GB) == 2
-    monkeypatch.setattr("pipeline.parallelism.visible_gpu_free_bytes", lambda: [])
+    shared: dict = {"z_spec": ZSpec()}
     with caplog.at_level(logging.INFO, logger="test_cellpose3d"):
-        assert fit_volume_workers(plan, shared, zips, 8, 1, log, segmentation_method="cellpose", available=400 * GB) == 8      # the host holds 10: the run keeps its 8
+        assert fit_volume_workers(plan, shared, zips, 8, 1, log, segmentation_method="cellpose", available=400 * GB) == 2
+        assert "Wells in parallel reduced from 8 to 2 to fit GPU memory." in [r.getMessage() for r in caplog.records]
+        monkeypatch.setattr("pipeline.parallelism.visible_gpu_free_bytes", lambda: [])
+        assert fit_volume_workers(plan, shared, zips, 12, 1, log, segmentation_method="cellpose", available=400 * GB) == 11   # the host's
+        shared["cellpose_diameter"] = 15.0     # a diameter of 15 resizes each axis by 2: eight times the voxels, one well
+        assert fit_volume_workers(plan, shared, zips, 12, 1, log, segmentation_method="cellpose", available=400 * GB) == 1
     assert any(zstack_volume.NO_GPU_MEMORY in r.getMessage() for r in caplog.records)
 
 
@@ -334,22 +370,31 @@ class _PlateProbe:
     """M2's stack as the input scan reports it: 11 planes of 2048 x 2048, 16-bit, one channel."""
     planes = 11
     member_bytes = GROUP
-    plane_pixels = 2048 * 2048
+    plane_shape = (2048, 2048)
+    gpu_free = (10 * GB,)
 
 
 def _cost(method, **more):
     from analyze.z_cost import volume_cost_report
 
-    opts = {"segmentation_method": "cellpose", "z_volume_method": method, "channels": 1, **more}
+    opts = {"segmentation_method": "cellpose", "z_volume_method": method, "channels": 1, "z_step_um": 1.5, "pixel_size_um": 0.5, **more}
     return volume_cost_report(_PlateProbe, opts, available=400 * GB, cpu_workers=8)[1]
 
 
 def test_the_preflight_states_m2s_time_and_memory_for_native_3d():
-    """49.9 and 133.9 s per megapixel-plane over 46.14 megapixel-planes: 38 minutes to 1.7 hours; 92.3 MB x 240 of host; 4.5 GB of GPU."""
+    """44,260 network tiles (33 resampled planes of 2048 x 2048) at 0.049 to 0.052 s: 36 to 38 minutes; 92.3 MB x 20 + 18.7 GB of host."""
     lines = _cost("3d")
     assert lines[0] == "Whole volume holds 11 planes per image in memory."
-    assert lines[1] == ("Cellpose in 3-D takes about 38 minutes to 1.7 hours for each field on an NVIDIA L4, and holds about "
-                        "22.1 GB of memory and 4.5 GB of GPU memory at a time.")
+    assert lines[1] == ("Cellpose in 3-D takes about 36 to 38 minutes for each field on an NVIDIA L4, and holds about "
+                        "20.5 GB of memory and 4.5 GB of GPU memory at a time.")
+    assert lines[2] == "Wells in parallel reduced from 8 to 2 to fit GPU memory."     # one 10 GB GPU holds 10 // 4.5 = 2 workers
+
+
+def test_the_preflight_cost_follows_the_z_step_not_the_planes_alone():
+    """Native 3-D resamples Z to the pixel size, so a Z step twice as large doubles the planes Cellpose holds (66, not 33):
+    the resampled host memory doubles (39.2 GB) and the tiles, which are mostly the two side views, grow by an eighth."""
+    assert _cost("3d", z_step_um=3.0)[1] == ("Cellpose in 3-D takes about 39 to 41 minutes for each field on an NVIDIA L4, and holds about "
+                                              "39.2 GB of memory and 4.5 GB of GPU memory at a time.")
 
 
 def test_the_preflight_states_the_stitched_planes_own_figures():
@@ -365,9 +410,96 @@ def test_another_engine_gets_no_cellpose_sentence():
     assert not any("Cellpose" in line for line in volume_cost_report(_PlateProbe, opts, available=400 * GB, cpu_workers=8)[1])
 
 
-def test_the_input_scan_reports_the_pixels_of_a_plane(tmp_path):
+def test_the_input_scan_reports_the_shape_of_a_plane_and_the_gpus_free_memory(tmp_path, monkeypatch):
     from services.input_resolution_service import probe_z_stacks
 
+    monkeypatch.setattr("pipeline.parallelism.visible_gpu_free_bytes", lambda: [7 * GB, 3 * GB])
     plate = _plate(tmp_path)
     probe = probe_z_stacks(plate)
-    assert (probe.planes, probe.plane_pixels, probe.member_bytes) == (5, SIZE * SIZE, SIZE * SIZE * 2 * 5)
+    assert (probe.planes, probe.plane_shape, probe.member_bytes) == (5, (SIZE, SIZE), SIZE * SIZE * 2 * 5)
+    assert probe.gpu_free == (7 * GB, 3 * GB)
+
+
+# ── the cost model against the recorded measurements ───────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("planes, rows, cols, anisotropy, measured_s", [
+    (11, 2048, 2048, 3.0, 2304.0),       # M2, the rendered plate
+    (5, 443, 512, 4.95, 151.8),          # M2, CHO
+    (5, 160, 160, 3.0, 17.3),            # M8, per crop
+    (11, 160, 160, 3.0, 18.2),           # M8, per crop
+])
+def test_the_native_3d_time_model_reproduces_every_recorded_run(planes, rows, cols, anisotropy, measured_s):
+    from pipeline.zstack_volume import NATIVE_3D_SECONDS_PER_TILE, cellpose_3d_tiles
+
+    tiles = cellpose_3d_tiles(planes, rows, cols, anisotropy)
+    low, high = NATIVE_3D_SECONDS_PER_TILE
+    assert low * tiles * 0.95 <= measured_s <= high * tiles * 1.05
+    assert 0.0505 * tiles == pytest.approx(measured_s, rel=0.05)
+
+
+def test_the_tile_counts_are_the_three_planes_cellpose_runs():
+    from pipeline.zstack_volume import cellpose_3d_tiles
+
+    assert [cellpose_3d_tiles(*a) for a in ((11, 2048, 2048, 3.0), (5, 443, 512, 4.95), (5, 160, 160, 3.0), (11, 160, 160, 3.0))] == [
+        44260, 3090, 335, 353]
+
+
+def test_the_stitched_time_stays_linear_in_planes():
+    from analyze.z_cost import cellpose_cost_sentence
+
+    assert cellpose_cost_sentence(False, 11, (2048, 2048), 3.0, None, None).split(" for each field")[0].endswith("takes about 67 seconds to 2 minutes")
+    assert cellpose_cost_sentence(False, 22, (2048, 2048), 3.0, None, None).split(" for each field")[0].endswith("takes about 2 to 4 minutes")
+
+
+def test_the_measurement_constants_live_in_the_volume_module_and_the_card_does_not_import_cellpose():
+    import subprocess
+    import sys
+
+    from pipeline import zstack_volume as zv
+
+    for name in ("NATIVE_3D_SECONDS_PER_TILE", "STITCHED_SECONDS_PER_MEGAPIXEL_PLANE", "MEASURED_ON_GPU", "STITCH_THRESHOLD"):
+        assert hasattr(zv, name) and not hasattr(cp, name), name
+    code = "import sys, analyze.z_cost; sys.exit(1 if 'pipeline.cellpose' in sys.modules else 0)"
+    assert subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent.parent).returncode == 0
+
+
+# ── the arguments both paths share (row N5 calls ``cellpose.segment_volume`` with these) ──────────────────────────────
+
+def test_lowhigh_prescales_the_stack_and_turns_normalisation_off_as_the_2d_path_does(fake):
+    vol = np.zeros((3, 20, 20), np.uint16)
+    vol[:, 5:10, 5:10] = 3000
+    cp.segment_volume(vol, anisotropy=2.0, lowhigh=(0, 6000))
+    (call,) = fake.calls
+    assert call["normalize"] is False and call["do_3D"] is True and call["anisotropy"] == 2.0
+    assert call["stack"].dtype == np.float32 and float(call["stack"].max()) == 0.5 and float(call["stack"].min()) == 0.0
+
+
+def test_lowhigh_with_a_nucleus_stack_is_refused_as_in_2d(fake):
+    vol = np.zeros((3, 20, 20), np.uint16)
+    with pytest.raises(ValueError, match="fixed intensity range"):
+        cp.segment_volume(vol, anisotropy=2.0, lowhigh=(0, 6000), nucleus_stack=vol)
+    assert fake.calls == []
+
+
+def test_max_size_fraction_is_passed_only_to_cellpose_4(fake, monkeypatch):
+    vol = np.zeros((3, 20, 20), np.uint16)
+    cp.segment_volume(vol, anisotropy=2.0, max_size_fraction=0.5)
+    assert fake.calls[-1]["max_size_fraction"] == 0.5
+    monkeypatch.setattr(cp, "cellpose_major", lambda version=None: 3)
+    cp.segment_volume(vol, anisotropy=2.0, max_size_fraction=0.5)
+    assert "max_size_fraction" not in fake.calls[-1] and fake.calls[-1]["channels"] == [0, 0]
+
+
+def test_the_2d_and_the_volume_paths_build_their_call_from_one_helper(fake, monkeypatch):
+    seen = []
+    real = cp._eval_input
+    monkeypatch.setattr(cp, "_eval_input", lambda *a, **k: seen.append(k) or real(*a, **k))
+    cp._segment_cellpose(np.zeros((8, 8), np.uint16), lowhigh=(0, 10))
+    cp.segment_volume(np.zeros((2, 8, 8), np.uint16), anisotropy=1.0, lowhigh=(0, 10))
+    assert [bool(k.get("volume")) for k in seen] == [False, True]
+
+
+def test_a_volume_of_one_plane_comes_back_as_one_plane(fake):
+    fake.labels = np.ones((8, 8), np.int32)                 # what Cellpose returns for a one-plane stack: no Z axis
+    out = cp.segment_volume(np.zeros((1, 8, 8), np.uint16), anisotropy=1.0, native_3d=False)
+    assert out.shape == (1, 8, 8) and out.dtype == np.int32

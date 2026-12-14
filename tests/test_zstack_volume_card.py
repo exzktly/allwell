@@ -253,6 +253,26 @@ def test_the_card_says_what_a_cellpose_volume_costs_and_follows_the_choice(tab, 
     assert "Cellpose on each plane, stitched, takes about" in text and "Cellpose in 3-D" not in text
 
 
+def test_the_card_never_runs_nvidia_smi_on_the_interface_thread(tab, qtbot, tmp_path, monkeypatch):
+    """Cellpose with Whole volume fills the cost lines from what the input scan read (the GPU count and free memory ride on the
+    probe), so nothing on the interface thread asks the driver: ``run_bounded`` (``nvidia-smi``) is never called."""
+    _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325)
+    asked: list = []
+
+    def refuse(argv, *a, **k):
+        asked.append(list(argv))
+        raise AssertionError(f"{argv[0]} ran on the interface thread")
+
+    monkeypatch.setattr("pipeline.parallelism.run_bounded", refuse)
+    _method(tab, "cellpose")
+    _choose(tab, "volume")
+    combo = tab._z_volume_method_combo
+    combo.setCurrentIndex(combo.findData("linked"))
+    combo.setCurrentIndex(combo.findData("3d"))
+    assert asked == []
+    assert "Cellpose in 3-D takes about" in tab._z_cost_lbl.text()
+
+
 def test_cellpose_on_uneven_kept_planes_is_stitched_with_the_planes_reason(tab, qtbot, tmp_path):
     _recorded(tab, qtbot, tmp_path, step=0.5, pixel=0.325, depth=3, z_planes=11, z_import="kept",
               z_plane_indices_kept=[0, 1, 4])
@@ -394,7 +414,7 @@ def test_the_card_shows_the_cost_lines_for_the_form_as_it_reads(tab, qtbot, tmp_
 
     monkeypatch.setattr(section, "memory_available", lambda: 10**10)
     monkeypatch.setattr(parallelism, "volume_worker_cap", lambda *a, **k: 1)
-    monkeypatch.setattr(parallelism, "plan_parallelism", lambda args, log: SimpleNamespace(workers=8))
+    monkeypatch.setattr(parallelism, "plan_parallelism", lambda args, log, **_: SimpleNamespace(workers=8))
     _land(tab, qtbot, tmp_path)
     _method(tab, "classical_threshold")
     assert tab._z_cost_lbl.isHidden()

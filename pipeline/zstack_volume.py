@@ -103,15 +103,33 @@ BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watersh
 #: and the transient of ``predict_instances`` (a probability map and 32 ray distances, about 132 bytes a pixel of one plane).
 #: Row M14 measures them with the real model and replaces these numbers.
 #:
-#: ``cellpose_3d``: the Z-stack measurement M2 (tracker §4; a GPU host's NVIDIA L4, Cellpose 4.1.1, 2026-12-14): Cellpose's native
-#: 3-D mode on a rendered 11 x 2048 x 2048 float32 stack, one channel, peaked at 18.7 GB of host memory (the process's peak
-#: resident size, a ceiling that includes the rendering before it), which is 101 times the stack's float32 bytes and 203 times the
-#: bytes of the same stack stored as 16-bit, the pixel type :func:`group_bytes` sizes a group in. Rounded up to 240 (a 1.18
-#: margin). A group of several channels is sized at all of them, so the figure over-counts what only the segmented channel
-#: costs, the safe side for a cap. ``cellpose_stitched``: M2 recorded no host peak for the stitched case (it ran after the 3-D
-#: one in the same process, so the ceiling is the 3-D case's), so it is held to plane linking's 20 until it is measured.
+#: ``cellpose_3d`` and ``cellpose_stitched``: the group's own copies, as plane linking's (20), **plus** what Cellpose holds for the
+#: volume it segments (:data:`CELLPOSE_3D_BYTES_PER_VOXEL`, :func:`cellpose_extra_bytes`), which is not a multiple of the input
+#: but of the volume Cellpose resamples it to. ``cellpose_stitched`` has no such term measured: M2 recorded no host peak for it
+#: (it ran after the 3-D case in the same process, so the ceiling is the 3-D case's), so it is held to plane linking's 20.
 VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d_spacing": 24.0, "classical_3d_h_maxima": 40.0, "seeded_3d": 26.0,
-                                        "cellpose_3d": 240.0, "cellpose_stitched": 20.0}
+                                        "cellpose_3d": 20.0, "cellpose_stitched": 20.0}
+
+#: Host bytes Cellpose 4 holds for each voxel of the volume it segments in 3-D, measured by the Z-stack measurement M2 (tracker §4;
+#: an NVIDIA L4, 2026-12-14): 18.7 GB of peak resident memory on an 11-plane, 2048 x 2048 stack at anisotropy 3, whose resampled
+#: volume is 33 x 2048 x 2048 voxels, is 18.7e9 / (33 x 2048^2) = 135. Cellpose resizes Z to ``planes x anisotropy x rescale``
+#: (``rescale = 30 / diameter`` when a diameter is set) and holds float32 flows of shape ``(planes x anisotropy, Y, X, 4)``, which
+#: is why the term follows the resampled volume and not the stored bytes.
+CELLPOSE_3D_BYTES_PER_VOXEL = 135.0
+
+#: Seconds Cellpose's 3-D mode spends on each network tile, as ``(quickest, slowest)`` over every case M2 and M8 measured on the
+#: NVIDIA L4 (:func:`cellpose_3d_tiles` counts the tiles; the readings are 0.0491 to 0.0521): the 11 x 2048 x 2048 plate stack
+#: (2,304 s over 44,260 tiles), the CHO stack 5 x 443 x 512 at anisotropy 4.95 (151.8 s, 3,090 tiles) and the 32 nanowell crops of
+#: 160 px (17.3 s a crop at 5 planes over 335 tiles, 18.2 s at 11 planes over 353). The time follows the tiles because the
+#: network runs each of the three axes' slices as tiles, which is not linear in the planes held.
+NATIVE_3D_SECONDS_PER_TILE = (0.049, 0.052)
+#: Seconds Cellpose took for each megapixel of plane when it stitches planes, ``(quickest, slowest)`` of M2's two stacks: the plate
+#: stack (67.2 s over 46.1 megapixel-planes) and CHO (2.89 s over 1.13); linear in the planes because each plane is its own image.
+STITCHED_SECONDS_PER_MEGAPIXEL_PLANE = (1.46, 2.55)
+#: Cellpose's own plane stitching threshold (intersection over union at which a mask continues one on the next plane): M2's value.
+STITCH_THRESHOLD = 0.5
+#: The GPU M2 and M8 measured on, named in the preflight sentence so a time is not read as any machine's.
+MEASURED_ON_GPU = "an NVIDIA L4"
 
 #: The GPU memory one Cellpose worker holds for a volume, in bytes, for the keys that use the GPU (M2, as above: the peak
 #: allocated memory of the case, 3.4 GB in 3-D and 1.5 GB stitched on the 11 x 2048 x 2048 stack; the CHO stack's 3-D case
@@ -355,6 +373,50 @@ PEAK_KEY_3D: dict[str, str] = {"classical_threshold": "classical_3d_h_maxima", "
                                "cellpose": "cellpose_3d", "cellpose_labelfree": "cellpose_3d"}
 
 
+def cellpose_rescale(diameter) -> float:
+    """The factor Cellpose resizes an image by before it runs: ``30 / diameter`` for a diameter in pixels above zero, else 1
+    (Cellpose's model scale is 30 px, as ``pipeline.cellpose._segment_cellpose`` says)."""
+    try:
+        d = float(diameter or 0)
+    except (TypeError, ValueError):
+        return 1.0
+    return 30.0 / d if d > 0 else 1.0
+
+
+def cellpose_resampled(planes: int, rows: int, cols: int, anisotropy: float, diameter=None) -> tuple[int, float, float]:
+    """``(Z, Y, X)`` of the volume Cellpose's 3-D mode runs on: Z resized to ``planes x anisotropy x rescale`` (rounded up), Y and X
+    to ``x rescale``."""
+    import math
+
+    rescale = cellpose_rescale(diameter)
+    return math.ceil(planes * anisotropy * rescale), rows * rescale, cols * rescale
+
+
+def _tiles_along(length: float) -> int:
+    """How many network tiles cover a side of *length* (Cellpose's 256-pixel tile with its 10% overlap, rounded up)."""
+    import math
+
+    return 1 if length <= 256 else math.ceil(1.2 * length / 256)
+
+
+def cellpose_3d_tiles(planes: int, rows: int, cols: int, anisotropy: float, diameter=None) -> int:
+    """The network tiles Cellpose's 3-D mode runs for a volume: the resampled ``(Z, Y, X)`` volume is run through the network along
+    each axis, Z slices of ``Y x X`` tiles, X slices of ``Z x Y`` and Y slices of ``Z x X``. Reproduces M2's and M8's counts (see
+    :data:`NATIVE_3D_SECONDS_PER_TILE`)."""
+    z, y, x = cellpose_resampled(planes, rows, cols, anisotropy, diameter)
+    return int(z * _tiles_along(y) * _tiles_along(x) + x * _tiles_along(z) * _tiles_along(y) + y * _tiles_along(z) * _tiles_along(x))
+
+
+def cellpose_extra_bytes(key: str, planes: int, rows: int, cols: int, anisotropy: float | None, diameter=None) -> int:
+    """The host bytes a worker holds beyond :data:`VOLUME_PEAK_FACTOR` times its group, for a run of *key*: Cellpose's 3-D volume
+    (:data:`CELLPOSE_3D_BYTES_PER_VOXEL` of each resampled voxel) for ``cellpose_3d``, nothing for any other key. The run
+    (:func:`fit_volume_workers`) and the preflight both call it with the plan's anisotropy."""
+    if key != "cellpose_3d" or anisotropy is None:
+        return 0
+    z, y, x = cellpose_resampled(planes, rows, cols, anisotropy, diameter)
+    return int(CELLPOSE_3D_BYTES_PER_VOXEL * z * y * x)
+
+
 def peak_key(plan: VolumePlan, segmentation_method: str, classical_seeds: str | None = None) -> str:
     """The :data:`VOLUME_PEAK_FACTOR` entry a run's plan is held to: ``linked`` for plane linking, the engine's own for ``3d``
     (for the classical segmenter, the seed rule's: *classical_seeds*, ``None`` being the default rule, which a volume run, always
@@ -372,20 +434,30 @@ def peak_key(plan: VolumePlan, segmentation_method: str, classical_seeds: str | 
 
 
 def fit_workers(workers: int, bytes_per_group: int | None, available: int | None = None,
-                key: str = "linked", gpu_free=None) -> tuple[int, str]:
-    """``(workers, sentence)``: *workers* cut to what memory holds (:func:`pipeline.parallelism.volume_worker_cap`), with the
-    log sentence that says so, or that the memory could not be read (the number is then unchanged). *gpu_free* is each visible
-    GPU's free bytes when the caller has read them (``None``: the cap reads them itself for a key that uses the GPU)."""
-    from pipeline.parallelism import volume_worker_cap
+                key: str = "linked", gpu_free=None, extra_bytes: int = 0) -> tuple[int, str]:
+    """``(workers, sentence)``: *workers* cut to what memory holds, with the log sentence that says so (and, for a key that holds
+    GPU memory, whether the host's or the GPUs' memory bound it), or that the memory could not be read (the number is then
+    unchanged). The host's cap is :func:`pipeline.parallelism.host_worker_cap` and the GPUs' :func:`pipeline.parallelism.gpu_worker_cap`.
+    *gpu_free* is each visible GPU's free bytes when the caller has read them (``None``: read here, for the run only; the form
+    passes what its input scan read, never ``None``). The GPUs' cap applies even when the group's size could not be read."""
+    from pipeline import parallelism
 
-    if bytes_per_group is None:
+    host = gpu = None
+    if key in VOLUME_GPU_PEAK_BYTES:
+        gpu = parallelism.gpu_worker_cap(key, parallelism.visible_gpu_free_bytes() if gpu_free is None else gpu_free)
+        if bytes_per_group is not None:
+            host = parallelism.host_worker_cap(bytes_per_group, available, key, extra_bytes)
+        cap = min([c for c in (host, gpu) if c is not None], default=None)
+    else:
+        cap = None if bytes_per_group is None else parallelism.volume_worker_cap(bytes_per_group, available, key)
+        host = cap
+    if bytes_per_group is None and cap is None:
         return workers, "The size of a field group could not be read from its image headers; the number of wells in parallel is unchanged."
-    cap = (volume_worker_cap(bytes_per_group, available, key) if gpu_free is None
-           else volume_worker_cap(bytes_per_group, available, key, gpu_free=gpu_free))
     if cap is None:
         return workers, "Memory could not be read; the number of wells in parallel is unchanged."
     if cap < workers:
-        return cap, f"Wells in parallel reduced from {workers} to {cap} to fit memory."
+        bound = "GPU memory" if gpu is not None and gpu == cap and (host is None or gpu < host) else "memory"
+        return cap, f"Wells in parallel reduced from {workers} to {cap} to fit {bound}."
     return workers, ""
 
 
@@ -509,13 +581,18 @@ def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, 
     size = group_bytes(well_zips[0][1], channels, shared_kwargs["z_spec"]) if well_zips else None
     key = peak_key(plan, segmentation_method, classical_seeds)
     gpu_free = None
+    extra = 0
     if key in VOLUME_GPU_PEAK_BYTES:
         from pipeline.parallelism import visible_gpu_free_bytes
 
         gpu_free = visible_gpu_free_bytes()
         if not gpu_free:
             log_.info("%s", NO_GPU_MEMORY)
-    workers, sentence = fit_workers(workers, size, available, key, gpu_free)
+        shape = group_shape(well_zips[0][1]) if well_zips else None
+        if shape is not None:
+            extra = cellpose_extra_bytes(key, measured_planes(shared_kwargs["z_spec"], shape[3]), shape[0], shape[1],
+                                         plan.scale.anisotropy, shared_kwargs.get("cellpose_diameter"))
+    workers, sentence = fit_workers(workers, size, available, key, gpu_free, extra)
     if sentence:
         log_.info("%s", sentence)
     return workers

@@ -349,14 +349,7 @@ def test_a_reversed_range_and_a_bad_stride_are_problems(tab, qtbot, tmp_path):
 
 def test_z_with_tracking_is_not_a_run_problem(tab, qtbot, tmp_path):
     """The tracking step reads a stack as the run reduced it, so Track cells beside a Z handling is a valid run."""
-    # The form has a Track cells control only when the profile ships Tracking and its section file is on disk; a
-    # profile without Tracking keeps the file but builds the form without the section, so an import is no test.
-    from analyze.tracking_hook import tracking_in_build
-    from tests._track_section import require_section
-
-    if not tracking_in_build():
-        pytest.skip("the Tracking feature is not in this build")
-    require_section()
+    pytest.importorskip("analyze.tracking_section", reason="the Tracking feature is not in this build")
     _land(tab, qtbot, tmp_path)
     add_remote(tab, "bench-box")
     tab._remote_cb.setCurrentIndex(tab._remote_cb.findData("bench-box"))

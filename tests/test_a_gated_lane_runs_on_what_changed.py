@@ -329,6 +329,104 @@ def test_a_file_a_lane_test_only_reads_is_reached_only_by_changing_it(lane, monk
     assert _reach(lane, tree, "pkg/core.py", {"used"}, named) == ""
 
 
+# A lane test that another lane test imports from: ``Plate`` starts ``process_microscopy.py`` as a subprocess, ``test_b``
+# borrows it, ``test_c`` takes nothing from either.
+BORROWED = {
+    **APP,
+    "process_microscopy.py": """
+        from pkg import middle
+
+        def main():
+            return middle.wraps()
+        """,
+    "tests/__init__.py": "",
+    "tests/test_a.py": """
+        from pathlib import Path
+
+        ROOT = Path(__file__).parents[1]
+        LIMIT = 5
+
+        class Plate:
+            def run(self):
+                return [str(ROOT / "process_microscopy.py"), LIMIT]
+
+        def test_a():
+            assert Plate().run()
+        """,
+    "tests/test_b.py": """
+        from tests.test_a import Plate
+
+        def test_b():
+            assert Plate().run()
+        """,
+    "tests/test_c.py": """
+        from pkg.core import unused
+
+        def test_c():
+            assert unused()
+        """,
+}
+BORROWING_ROSTER = ("test_a.py", "test_b.py", "test_c.py")
+
+
+def test_a_lane_test_is_reached_through_the_lane_test_it_borrows_from(lane, monkeypatch, tmp_path):
+    """``test_b`` takes ``Plate`` from ``test_a``, and ``Plate.run`` starts ``process_microscopy.py``. Changing what
+    that script imports reaches ``test_a`` by the path it names, and reached ``test_b`` not at all, because the walk
+    stopped at the first roster file. A change to a name nobody there takes reaches neither."""
+    tree = _tree(lane, monkeypatch, tmp_path, BORROWED, roster=BORROWING_ROSTER)
+    named = lane.namers("g", sorted(BORROWED), tmp_path)
+    found = lane.reach_all("g", {"pkg/core.py": {"used"}}, tree, named)
+    assert set(found) == {"tests/test_a.py", "tests/test_b.py"}, found
+    assert "uses Plate" in found["tests/test_b.py"][1], found
+    assert "tests/test_a.py" in found["tests/test_b.py"][1], found
+    assert set(lane.reach_all("g", {"pkg/core.py": {"unused"}}, tree, named)) == {"tests/test_c.py"}
+
+
+def test_a_source_change_a_lane_test_takes_reaches_the_lane_tests_that_borrow_from_it(lane, monkeypatch, tmp_path):
+    """The walk used to stop at the first roster file it reached. ``test_a`` imports ``used`` and ``Plate.run``
+    calls it, ``test_b`` takes ``Plate``: changing ``pkg.core.used`` reaches both, and ``unused`` neither."""
+    files = {**BORROWED, "tests/test_a.py": """
+        from pkg.core import used
+
+        class Plate:
+            def run(self):
+                return used()
+
+        def test_a():
+            assert Plate().run()
+        """}
+    tree = _tree(lane, monkeypatch, tmp_path, files, roster=BORROWING_ROSTER)
+    found = lane.reach_all("g", {"pkg/core.py": {"used"}}, tree)
+    assert set(found) == {"tests/test_a.py", "tests/test_b.py"}, found
+    assert "uses used" in found["tests/test_a.py"][1] and "uses Plate" in found["tests/test_b.py"][1], found
+    assert set(lane.reach_all("g", {"pkg/core.py": {"unused"}}, tree)) == {"tests/test_c.py"}
+
+
+def test_a_changed_name_in_a_lane_test_reaches_the_lane_tests_that_take_it(lane, monkeypatch, tmp_path):
+    """Only what ``test_a`` defines that ``test_b`` takes: ``Plate`` is used by it, ``LIMIT`` is used by ``Plate``,
+    and a definition nobody imports reaches nobody."""
+    tree = _tree(lane, monkeypatch, tmp_path, BORROWED, roster=BORROWING_ROSTER)
+    found = lane.reach_all("g", {"tests/test_a.py": {"LIMIT"}}, tree)
+    assert set(found) == {"tests/test_b.py"}, found
+    assert set(lane.reach_all("g", {"tests/test_a.py": {"test_a"}}, tree)) == set()
+
+
+def test_select_follows_a_changed_lane_test_into_the_tests_that_borrow_from_it(lane, monkeypatch, tmp_path):
+    """The whole of ``select``: changing ``LIMIT`` in ``tests/test_a.py`` selects ``test_a`` (it changed) and
+    ``test_b`` (it takes ``Plate``, which reads ``LIMIT``), and not ``test_c``."""
+    _tree(lane, monkeypatch, tmp_path, BORROWED, roster=BORROWING_ROSTER)
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "base")
+    _git(tmp_path, "checkout", "-q", "-b", "work")
+    path = tmp_path / "tests/test_a.py"
+    path.write_text(path.read_text(encoding="utf-8").replace("LIMIT = 5", "LIMIT = 6"), encoding="utf-8")
+    _git(tmp_path, "commit", "-qam", "change the limit")
+    chosen = lane.select("g", "main", tmp_path)
+    assert set(chosen) == {"tests/test_a.py", "tests/test_b.py"}, chosen
+    assert chosen["tests/test_a.py"] == "a test file in this lane that changed"
+
+
 def test_a_conftest_fixture_reaches_only_the_tests_that_ask_for_it(lane, monkeypatch, tmp_path):
     tree = _tree(lane, monkeypatch, tmp_path, {
         "tests/conftest.py": """

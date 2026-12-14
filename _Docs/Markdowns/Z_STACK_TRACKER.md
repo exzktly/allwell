@@ -1566,6 +1566,7 @@ separately* was deferred. Q40–Q49 by the specification of section P, Q50–Q51
 | Q111 | In a whole-volume dataset, what tooltip does Cell Gating's voxel-count cutoff box carry? | The Q109 text (`ON_VOXELS_TIP`), as on the plot quick-edit; 2-D datasets unchanged | V9 |
 | Q112 | V6's words for tiles on a whole-volume dataset | Approved: Cell Browser note "Tiles show each cell's centre plane."; tile tooltip line "Z:center 7/11"; the Scatter popup's first line says "Centre plane 7 of 11 · measured as a whole volume" | V6 |
 | Q113 | A cell with no pixels on its own centre plane (a gap in Z) | Keep the footprint crop and say so on the tile tooltip and in the popup: "This cell has no pixels on its centre plane; outline not drawn." | V6 |
+| Q114 | K1's relink-once handling for tracking records written in the earlier format (Q59, Q108, Q110) | Not needed: no tracking run was ever made with the earlier format. Strip the relink key, its sentence, its tests and its docs; Q59, Q108 and Q110 are withdrawn | K1 |
 
 ## 8b. Questions held for the user
 

@@ -293,6 +293,19 @@ def test_drift_is_estimated_on_the_projected_masks(monkeypatch):
         assert at["z"].tolist() == [t + 0.5] * 3
 
 
+def test_on_an_uneven_cut_a_track_s_z_is_the_mean_of_the_voxels_acquisition_planes(monkeypatch):
+    """Kept planes [1, 2, 5]: a cell evenly on stack planes 0-2 is at (1 + 2 + 5) / 3 = 8/3 acquisition planes, which is the
+    per-cell CSV's ``centroid_z_index``; the stack position (1.0) and a linear map of it (np.interp -> 2.0) are both wrong."""
+    labels = np.zeros((2, 3, 20, 20), dtype=np.int32)
+    labels[:, :, 5:9, 5:9] = 1
+    stacks = trk.FieldStacks(
+        fov="1", timepoints=("T1", "T2"), labels=labels, images=(labels > 0).astype(np.uint16) * 100,
+        shape_px=(20, 20), plane_indices=(None, None), z_planes=3, z_plane_indices=(1, 2, 5),
+    )
+    _links, _entry, seen = _track_with_no_linking(monkeypatch, stacks, drift_correction=False)
+    assert seen["centroids"]["z"].tolist() == [8 / 3, 8 / 3]
+
+
 def test_the_drift_masks_are_projected_over_every_plane_where_a_middle_plane_sees_two_frames():
     masks = trk._drift_masks(_blobs(5))
     assert masks.shape == (5, 48, 48) and masks.dtype == bool

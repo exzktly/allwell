@@ -2048,7 +2048,10 @@ skip what is done".
     process in full; complete wells are left untouched. A well measured with
     other settings than this run's is refused, never added to: the run stops before
     it writes anything, says what differs when the folder records it, and points at **Force these wells**
-    (to measure that well again in full) or **Redo it**. The same holds on a remote
+    (to measure that well again in full) or **Redo it**. A well named under
+    **Force these wells** is measured again in full even in this run, and its rows,
+    images and records are replaced by the new ones — nothing of its earlier output
+    is kept — while every other well is left as it was. The same holds on a remote
     host, including a run the app made incremental itself by downloading wells an
     earlier attempt finished there. Datasets → *Validate &
     Repair* → **Complete this run in Analyze** chooses this for you.

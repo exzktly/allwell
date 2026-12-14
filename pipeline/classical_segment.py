@@ -31,7 +31,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy import ndimage as ndi
 from skimage.filters import threshold_li, threshold_otsu
-from skimage.morphology import h_maxima
+from skimage.morphology import h_maxima, local_maxima
 from skimage.segmentation import watershed
 
 log = logging.getLogger(__name__)
@@ -281,7 +281,8 @@ def segment_classical_3d(volume: np.ndarray, scale, foreground: str = DEFAULT_FO
     The 2-D recipe, run on the volume with no plane linking: Li's threshold over the whole volume; the Euclidean distance transform of
     the foreground **in micrometres** (``sampling`` is the scale's ``z_um, y_um, x_um``, so a distance in Z is not read as the
     same number of pixels in XY); one marker for each flat-topped maximum of that distance within :func:`peak_footprint`
-    (:func:`_seeds`: a plateau is one seed, so a nucleus taller than the stack is one cell and not one per plane); a watershed
+    that is also a regional maximum (:func:`_seeds`: a plateau is one seed, so a nucleus taller than the stack is one cell
+    and not one per plane, and a level plateau that runs into a higher voxel belongs to that voxel's seed); a watershed
     of the negated distance from those markers inside the foreground. There is always a seed when there is foreground (the
     global distance maximum equals its own window's), so the no-seed fallback of :func:`_watershed_from_seeds` is reached from
     the 2-D segmenter only. The border is not excluded when seeds are taken, as the 2-D path excludes five pixels: a nucleus cut by the
@@ -348,7 +349,9 @@ def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:
     separable box filter over the box inscribed in the footprint keeps the voxels that are the largest there (a voxel that is not
     the largest of a part of the footprint is not the largest of it), and only those are compared with the whole footprint, by
     the window of the volume it covers, which the volume's edge clips exactly as a clamped filter would (the ellipsoid contains
-    every offset shrunk along an axis)."""
+    every offset shrunk along an axis). The voxels that survive are then kept only where they are regional maxima of the
+    distance (:func:`skimage.morphology.local_maxima`, plateaus included): a flat top that continues, level or rising, into a
+    higher voxel is part of that voxel's cell, however far along Z that voxel is."""
     fp = peak_footprint(scale)
     reach = tuple(n // 2 for n in fp.shape)
     inner = tuple(2 * int(r / math.sqrt(3.0)) + 1 for r in reach)
@@ -361,6 +364,12 @@ def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:
         inside = fp[lo[0] - z + reach[0]:hi[0] - z + reach[0], lo[1] - y + reach[1]:hi[1] - y + reach[1],
                     lo[2] - x + reach[2]:hi[2] - x + reach[2]]
         tops[z, y, x] = distance[z, y, x] >= window[inside].max()
+    # A voxel that is the largest within the footprint is a seed only if it is also the top of a hill: the flat of equal distance
+    # it belongs to (3 x 3 x 3 connected) has no neighbour that is higher. A column deeper than the footprint reaches along Z, whose
+    # edge voxels are higher than the rest, has its plateau cut by the footprint: the end of the plateau farthest from the high
+    # voxels is the largest within its own reach and would be a second seed, cutting one connected column into two cells that
+    # overlap in XY, although the distance never falls between them.
+    tops &= local_maxima(distance, connectivity=3, allow_borders=True)
     return ndi.label(tops, structure=np.ones((3, 3, 3)), output=np.int32)[0]
 
 

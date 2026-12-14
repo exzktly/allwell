@@ -18412,7 +18412,8 @@ parent process supervises the per-well worker pool:
   byte-identical copy the host archived. The `Remedy: force` notes a *local*
   download writes (`<well>_local_csv_cut_short.txt`,
   `<well>_local_zip_unreadable.txt`) never reached the host, so neither path
-  can retire them; once a forced, non-incremental remote run of the well has
+  can retire them; once a remote run that forced the well (`--force`, or the
+  well named under `--force_wells`, in an incremental run too: `_RemoteRun.replaces_local`) has
   been fetched and verified whole, the verifier archives them itself
   (`FetchedOutputVerifier._retire_answered_force_notes` →
   `error_records.retire_force_notes`). Readers go through `current_records`,
@@ -21344,7 +21345,12 @@ After a non-incremental pull `retire_superseded_csvs` removes the other spelling
 every CSV that arrived, because a stale plain `x.csv` from an earlier run would
 otherwise shadow the freshly fetched `x.csv.gz`. An incremental fetch merges the
 partial into the local CSV (`pipeline.io.merge_fetched_csvs`) and recompresses the
-result. The end-of-run retry and the verification step use the same helpers.
+result — except for a **forced well** (`--force`, or a well named under `--force_wells`): it was uploaded in full
+(`remote_staging`) and measured again whole, so what comes back is the well, and the fetch places it over the local copy
+as a non-incremental fetch does (`_RemoteRun.merges_into_local` / `replaces_local` decide it, per well: the CSV, the
+archive, the record of finished groups and the field-quality block all follow it). Merging it would keep the old row
+wherever its `(well, fov, timepoint, nucleus_id)` met a new one and drop the new row, under a settings record that names
+the new settings. The end-of-run retry and the verification step use the same helpers and the same per-well decision.
 
 ### 6.6 The remote conda environment, and one definition of "it exists"
 
@@ -25424,7 +25430,7 @@ per-field checkpoints, resume). The path, in order:
   `min_distance` over the same physical reach), after the volume is smoothed with a Gaussian of `SMOOTHING_SIGMA_UM` (0.6 µm along
   each axis, in its voxels) and before it is thresholded. The footprint is too large for a maximum filter at a fine pixel
   size (53,000 voxels at 0.202 µm), so `_seeds` keeps the voxels that are the largest within the box inscribed in it
-  (a separable filter) and compares only those with the whole footprint. A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
+  (a separable filter) and compares only those with the whole footprint. A voxel that is the largest within the footprint is a seed only if it is also a regional maximum of the distance (`skimage.morphology.local_maxima`, plateaus included), so the far end of a level plateau that rises into a higher voxel beyond the footprint's reach (a column touching the volume's edge) is not a second seed. A seed is a **flat top** of that distance (`_seeds`: the voxels equal to the footprint's maximum, joined
   by 3 x 3 x 3 connectivity), so a nucleus taller than the stack, whose distance is flat along Z, is one cell and not one
   per plane; the volume's border is not excluded, so a nucleus cut by an end plane keeps its seed. Then
   `watershed(-distance, markers, mask)`; both segmenters end in `_watershed_from_seeds`, whose no-seed fallback (the mask's connected
@@ -25602,7 +25608,9 @@ measured as completely as one that ran straight through.
 An `--incremental` run — Resume — re-measures only the fields a well is
 missing, so its record is **added to** the well's earlier one rather than put
 in its place (`field_quality_record.merge_well_records`: fields keyed by
-`(fov, timepoint)`, `measured_of` the larger of the two). Locally,
+`(fov, timepoint)`, `measured_of` the larger of the two) — except for a well forced under `--force_wells`, which is
+measured again whole and whose earlier record is dropped (`well_skip.replaced_wells_of`; on a remote fetch
+`merge_fetched_field_quality(replaced_wells=…)`). Locally,
 `write_pipeline_info` drops the block when it rewrites the sidecar at the start
 of the run, so `main` reads the block first and hands it to
 `finalize_field_quality` as `prior_block`, which merges before it writes or
@@ -28501,7 +28509,9 @@ ninety-six.
    - a well with new groups → segments just those, then **merges**:
      `merge_records_into_csv` appends the new rows (dedup by
      `(well, fov, timepoint, nucleus_id)`) and `merge_images_into_zip` adds the
-     new images to `<well>_out.zip`. `merge_well_records` (and the remote fetch's `merge_fetched_csvs`) go
+     new images to `<well>_out.zip`. A well named under `--force_wells` takes neither merge: `well_skip.incremental_for_well`
+     runs it as a whole, non-incremental well, so `write_well_csv` and `compress_images_to_zip` replace its rows and archive
+     and `record_well_settings` rewrites its record. `merge_well_records` (and the remote fetch's `merge_fetched_csvs`) go
      through `merge_records_into_gz_csv`, which writes the well's `.csv.gz`
      directly and never a plain file: it scans the existing archive for its
      header and key columns only, and when no column is new it copies the
@@ -28762,6 +28772,17 @@ you're in before you type the command.
     test helper under `tests/`, and any test module a roster file borrows from,
     so `tests/_fake_remote.py` (nine remote test files) reaches the remote lane.
     The lane runs when the change reaches a roster file or a file one runs.
+    A roster file is not where the walk ends: a test module that other tests
+    import from (`tests/test_zstack_public_tracking.py` takes `_Plate` from
+    `tests/test_zstack_public_cho.py`, which starts `process_microscopy.py`)
+    is followed like any other module, so a test that reaches a change only
+    through another test's helper is selected with it. This holds whichever
+    way the first test is reached: through its own imports, through a file it
+    runs (the walk continues from the definitions that name that file, and
+    from every definition that uses one of them), or because it changed
+    itself, in which case what changed in it (a constant, a helper class) is
+    followed into the tests that take it. A test that changed is selected
+    whatever else is, and a test that takes only names nothing reached is not.
     Files are read up front and parsed only when the change reaches a module
     whose name they contain: a change that reaches nothing parses a few
     hundred files in a few seconds, and one that reaches far parses about a

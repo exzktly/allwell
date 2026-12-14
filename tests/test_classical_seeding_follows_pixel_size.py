@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 import tifffile
 from scipy import ndimage as ndi
+from skimage.morphology import local_maxima
 
 from pipeline import classical_segment
 from pipeline.classical_segment import (
@@ -223,13 +224,15 @@ def test_a_linked_volume_run_converts_with_the_pixel_size_it_states(tmp_path, mo
                                    VolumeScale(8.0, 8.0, 8.0)])
 def test_the_seeds_are_the_maxima_of_the_whole_footprint(scale):
     """The oracle for the two-step seed search: a maximum filter over the whole ellipsoid, which is what the seeds are defined
-    as and is affordable only at these scales. Its cost grows with the footprint's voxel count: at 0.325 um in XY and 0.5 um in
+    as (then kept where it is a regional maximum of the distance, which a level plateau cut by the footprint is not) and is affordable
+    only at these scales. Its cost grows with the footprint's voxel count: at 0.325 um in XY and 0.5 um in
     Z (a 33 x 51 x 51 footprint) the oracle alone took 21 s and 7.5 GB, too much for a fast-lane worker, and at 0.202 um it did
     not finish in 16 GB. The four scales cover isotropic, finer-Z, coarser-Z and coarse sampling."""
     rng = np.random.default_rng(1)
     mask = ndi.gaussian_filter(rng.random((9, 60, 70)).astype(np.float32), (1, 3, 3)) > 0.5
     distance = ndi.distance_transform_edt(mask, sampling=(scale.z_um, scale.y_um, scale.x_um))
     tops = (distance == ndi.maximum_filter(distance, footprint=classical_segment.peak_footprint(scale), mode="nearest")) & mask
+    tops &= local_maxima(distance, connectivity=3, allow_borders=True)
     want = ndi.label(tops, structure=np.ones((3, 3, 3)), output=np.int32)[0]
     assert want.max() > 3, "the fixture has several seeds"
     assert np.array_equal(classical_segment._seeds(distance, mask, scale), want)

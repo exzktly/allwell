@@ -202,6 +202,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aa9e86fc3464f7ff8` | Fix rare-donor page regression |
 | `agent-aaa3ffe4e9f2ce710` | Fix V12b round 3 |
+| `agent-aab1c86327c65621c` | Fix Z-stack measure ignores granted node (Sonnet) |
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |
 | `agent-aac5a3f124be546fd` | Review G3 (registered views per plane) |
 | `agent-aae19fbc4e3f006a6` | Fix D2 round 2 (manual), retry |

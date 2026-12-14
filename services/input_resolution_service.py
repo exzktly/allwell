@@ -222,6 +222,9 @@ class ZProbe:
     #: The acquisition record as read (``None`` when absent or unreadable): what the form asks the run's own volume rule
     #: (:func:`pipeline.zstack_volume.plan_volume`) about the scale. Not part of a probe's identity.
     record: dict | None = field(default=None, compare=False, repr=False)
+    #: The pixels of one plane of that member (rows times columns), from the same header read: what a Cellpose volume's time is
+    #: counted in. ``None`` when *member_bytes* is.
+    plane_pixels: int | None = None
 
     @property
     def has_stacks(self) -> bool:
@@ -323,14 +326,16 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
                 if deepest is None or depth > deepest[0]:
                     deepest = (depth, archive)
     planes = max(depths) if depths else record_planes
-    member_bytes = None
+    member_bytes = plane_pixels = None
     if deepest is not None and deepest[0] > 1:
-        from pipeline.zstack import ZSpec
-        from pipeline.zstack_volume import group_bytes
+        from pipeline.zstack_volume import group_shape
 
-        member_bytes = group_bytes(deepest[1], 1, ZSpec())      # the run's own header read, every page, one channel
+        shape = group_shape(deepest[1])      # the run's own header read, every page, one channel
+        if shape is not None:
+            rows, cols, dtype, depth = shape
+            plane_pixels, member_bytes = rows * cols, rows * cols * dtype.itemsize * depth
     return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset,
-                  record_planes, partly, member_bytes, record)
+                  record_planes, partly, member_bytes, record, plane_pixels)
 
 
 def _wells(count: int) -> str:

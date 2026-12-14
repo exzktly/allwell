@@ -1341,17 +1341,21 @@ on:
 - **Whole volume (3-D)**, under the caption **Every plane** in **Measure on**. Each cell is segmented and measured as one 3-D
   object instead of on one image per field (`--z_handling volume`). **Planes** and **Use every nth plane** apply to it as to
   the projections. The classical segmenter and the StarDist-seeded watershed offer a choice between a 3-D watershed and plane
-  linking, and StarDist segments each plane and joins the pieces that overlap. A whole-volume run with a Cellpose method is
-  not yet available. Four rows appear only for it:
+  linking, Cellpose offers its own 3-D mode or each plane stitched, and StarDist segments each plane and joins the pieces that
+  overlap. Four rows appear only for it:
   - **Z step (µm)** and **Pixel size (µm).** The distance between adjacent planes and the width of one pixel. Blank uses the
     one the acquisition record holds (the box shows it greyed); typing one is for a dataset whose record holds none. A value
     that is not a positive number is refused before the run starts, and a typed value is sent to the run beside the choice.
-  - **Volume segmentation**, only with the classical segmenter or the StarDist-seeded watershed: **3-D watershed** or **Each
-    plane, linked**. A 3-D watershed needs both the Z step and the pixel size, and one Z step that describes the planes
-    measured, so the card asks the run's own rule whether the run could do it. Where it could not, **3-D watershed** is greyed
+  - **Volume segmentation**, only with the classical segmenter, the StarDist-seeded watershed or a Cellpose method: **3-D
+    watershed** or **Each plane, linked**, and for Cellpose **Native 3-D** (the default) or **Each plane, stitched**. Native 3-D
+    is much slower than stitching each plane and needs a lot of memory: on an NVIDIA L4 it took 50 to 134 seconds for each
+    megapixel of plane (an 11-plane field of 2048 x 2048 pixels, about 40 minutes to 1.7 hours) and 18.7 GB of memory with 3.4 GB of GPU
+    memory, against 1.5 to 2.6 seconds, a little over a minute for that field, stitched; the card states these for the field it
+    scanned. A 3-D watershed or native 3-D needs both the Z step and the pixel size, and one Z step that describes the planes
+    measured, so the card asks the run's own rule whether the run could do it. Where it could not, the 3-D choice is greyed
     with the reason (`Needs the Z step and pixel size.`, `Needs the Z step.`, `Needs the pixel size.`, `The kept planes are
-    not evenly spaced.`, or `Needs more than one plane.`) and the row shows **Each plane, linked**, which is what the run
-    would do and record. Typing what is missing opens it.
+    not evenly spaced.`, or `Needs more than one plane.`) and the row shows the plane-by-plane choice (**Each plane, linked**, or **Each plane, stitched** for Cellpose, which needs no
+    scale), which is what the run would do and record. Typing what is missing opens it.
   - **smFISH filter**, only with an smFISH channel: **3-D** (the spot filter runs over the volume with the Z step and pixel
     size) or **Each plane**, greyed and shown by the same rule.
 
@@ -1360,8 +1364,9 @@ on:
   once (the run reduces them by the same rule), and about how large a field group's output is. A field group is sized by the
   channels the run quantifies (the segmentation channel, the fluorescence channels, and under the seeded watershed the cytoplasm
   channel, each counted once). For a run on a remote host the worker line is left out, because the host's memory and cores are
-  not this computer's. A whole volume with a Cellpose method is refused before the run with
-  `Whole volume is not available yet.`, whatever the Z step and pixel size hold, and the card never asks for them for it. A whole
+  not this computer's. With a Cellpose method the card adds what it takes, from the measurement above (for example `Cellpose in 3-D
+  takes about 38 minutes to 1.7 hours for each field on an NVIDIA L4, and holds about 22.1 GB of memory and 4.5 GB of GPU memory at a
+  time.`), and the run keeps the wells in parallel to what the host's memory and each GPU's free memory hold. A whole
   volume with tracking (`Whole volume is not yet available with tracking.`) or in nanowell mode (`Whole volume is not yet
   available in nanowell mode.`) is refused with its own sentence. The folded card reads `Whole volume (3-D) · 11 planes · 0.5 µm apart`, or `· Z step not set`.
   Restoring a run's settings puts back only what a person had typed: a Z step or pixel size equal to the dataset's own record is
@@ -1371,8 +1376,7 @@ A **Phase** channel measured on a projection or on the best-focus plane uses its
 **Measure on** says, and the card says so (`The phase channel uses its own best-focus plane.`), because a projection of phase
 contrast is not an image anyone reads. Each plane separately (`--z_handling planes`)
 is not offered on the card, which has no row for it. Whole volume runs from the card (above) and from the command line with the classical
-segmenter, StarDist and the seeded watershed (below); the command line refuses it for Cellpose
-(`Whole volume is not available yet.`), a nanowell run (`Whole volume is not yet available in nanowell mode.`) and a tracked run
+segmenter, StarDist, Cellpose and the seeded watershed (below); the command line refuses it for a nanowell run (`Whole volume is not yet available in nanowell mode.`) and a tracked run
 (`Whole volume is not yet available with tracking.`), and refuses each plane separately outright (`Each plane separately is not
 available yet.`).
 

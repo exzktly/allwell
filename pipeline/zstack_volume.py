@@ -12,8 +12,10 @@ What a group goes through, in order, and which function does it:
 3. :func:`correct_volume`: the run's 2-D corrections applied plane by plane, by the orchestrator's own corrector, with one
    2-D flat-field per channel for every plane and the smFISH filter per plane or in 3-D.
 4. :func:`segment_volume`: each plane segmented in 2-D by the orchestrator's own segmenter, then linked into 3-D objects
-   (``pipeline.zstack_link``). A true 3-D segmenter joins the dispatch with its engine's row, by adding the engine to
-   :data:`BUILT_3D`.
+   (``pipeline.zstack_link``); or, for an engine in :data:`BUILT_3D`, its own 3-D segmenter (the classical watershed, the
+   seeded watershed's, Cellpose's native 3-D). Cellpose's other choice is its own plane stitching (``linked``), which it does
+   itself (``pipeline.cellpose.segment_volume``) and so is not the orchestrator's segmenter plus ``link_planes``. A 3-D
+   segmenter joins the dispatch with its engine's row, by adding the engine to :data:`BUILT_3D`.
 5. ``pipeline.zstack_quantify.quantify_volume``: each object's intensity over its voxels, its shape on its footprint, its
    volume, Z centroid and extent, its region area, its border flags and its focus on its centre plane.
 
@@ -29,6 +31,7 @@ The orchestrator's corrector, segmenter and filename parser arrive as arguments 
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,20 +44,25 @@ from pipeline.background import DEFAULT_BACKGROUND_METHOD
 from pipeline.output_policy import DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE
 from pipeline.smfish_filter import apply_smfish_log, filter_volume, smfish_sigma
 from pipeline.zstack_record import OUTPUTS_STACKS
+from util.settings_digest import CELLPOSE_METHODS
 
 log = logging.getLogger(__name__)
 
-#: The volume method each engine uses when ``--z_volume_method`` is absent. Cellpose is 3-D by definition and StarDist
-#: plane-linked by definition, so neither appears. An engine's row flips its entry to ``"3d"`` when it builds its 3-D path.
+#: The volume method each engine uses when ``--z_volume_method`` is absent. StarDist is plane-linked by definition, so it
+#: does not appear. Cellpose's default is its native 3-D (§8a Q134, although M2 found it 20 to 50 times slower than its plane
+#: stitching, which is the ``linked`` choice); an engine's row adds its entry as ``"3d"`` when it builds its 3-D path.
 DEFAULT_VOLUME_METHOD: dict[str, str] = {
     "classical_threshold": "3d",
     "stardist_seeded_watershed_cell": "3d",
+    "cellpose": "3d",
+    "cellpose_labelfree": "3d",
 }
 
 #: The segmentation methods that have a true 3-D path; ``--z_volume_method 3d`` is refused for every method not in it. The
 #: classical segmenter's is :func:`pipeline.classical_segment.segment_classical_3d`; the seeded watershed's is one 3-D
-#: watershed of the cytoplasm from linked nuclei (:func:`pipeline.stardist.segment_seeded_volume`).
-BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watershed_cell"})
+#: watershed of the cytoplasm from linked nuclei (:func:`pipeline.stardist.segment_seeded_volume`); Cellpose's is its native
+#: 3-D mode (:func:`pipeline.cellpose.segment_volume`).
+BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watershed_cell", "cellpose", "cellpose_labelfree"})
 
 #: How many times the bytes of a group's input stacks one worker's peak memory is, for each way of segmenting a volume.
 #: A worker holds the float32 copy of every stack, the corrected copies and the label stack at the same moment, which is why
@@ -94,7 +102,23 @@ BUILT_3D: frozenset = frozenset({"classical_threshold", "stardist_seeded_watersh
 #: threshold-and-label of each plane, so none includes StarDist/TensorFlow's own memory: the model's fixed per-worker cost,
 #: and the transient of ``predict_instances`` (a probability map and 32 ray distances, about 132 bytes a pixel of one plane).
 #: Row M14 measures them with the real model and replaces these numbers.
-VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d_spacing": 24.0, "classical_3d_h_maxima": 40.0, "seeded_3d": 26.0}
+#:
+#: ``cellpose_3d``: the Z-stack measurement M2 (tracker §4; a GPU host's NVIDIA L4, Cellpose 4.1.1, 2026-12-14): Cellpose's native
+#: 3-D mode on a rendered 11 x 2048 x 2048 float32 stack, one channel, peaked at 18.7 GB of host memory (the process's peak
+#: resident size, a ceiling that includes the rendering before it), which is 101 times the stack's float32 bytes and 203 times the
+#: bytes of the same stack stored as 16-bit, the pixel type :func:`group_bytes` sizes a group in. Rounded up to 240 (a 1.18
+#: margin). A group of several channels is sized at all of them, so the figure over-counts what only the segmented channel
+#: costs, the safe side for a cap. ``cellpose_stitched``: M2 recorded no host peak for the stitched case (it ran after the 3-D
+#: one in the same process, so the ceiling is the 3-D case's), so it is held to plane linking's 20 until it is measured.
+VOLUME_PEAK_FACTOR: dict[str, float] = {"linked": 20.0, "classical_3d_spacing": 24.0, "classical_3d_h_maxima": 40.0, "seeded_3d": 26.0,
+                                        "cellpose_3d": 240.0, "cellpose_stitched": 20.0}
+
+#: The GPU memory one Cellpose worker holds for a volume, in bytes, for the keys that use the GPU (M2, as above: the peak
+#: allocated memory of the case, 3.4 GB in 3-D and 1.5 GB stitched on the 11 x 2048 x 2048 stack; the CHO stack's 3-D case
+#: read 1.5 GB). The caching allocator reserves more than it has allocated, so each is rounded up by 1.3 (4.5 GB and 2.0 GB).
+#: A field larger than 2048 x 2048 is not covered. :func:`pipeline.parallelism.volume_worker_cap` caps the wells in
+#: parallel by the free memory of the GPUs against it.
+VOLUME_GPU_PEAK_BYTES: dict[str, int] = {"cellpose_3d": 4_500_000_000, "cellpose_stitched": 2_000_000_000}
 
 #: The key of ``load_volume``'s acquisition mapping that holds the stored page of each measured plane. It is not a field
 #: quality metric: ``process_volume_group`` takes it out before the mapping becomes the group's record.
@@ -103,6 +127,9 @@ Z_PAGES = "z_pages"
 #: The same, for the acquisition index of each measured plane (the member's own record of the planes it holds applied): what
 #: the stacks the group writes say they hold. Taken out beside :data:`Z_PAGES`.
 Z_INDICES = "z_indices"
+
+#: Logged when a Cellpose volume run's worker count could not be held to GPU memory because no GPU's free memory was read.
+NO_GPU_MEMORY = "No GPU memory could be read; the number of wells in parallel is fitted to host memory alone."
 
 NO_Z_STEP = "no Z step"
 NO_PIXEL_SIZE = "no pixel size"
@@ -290,28 +317,42 @@ def measured_planes(z_spec, depth: int) -> int:
     return len(z_spec.planes(depth))
 
 
-def group_bytes(well_zip, channels: int, z_spec) -> int | None:
-    """The bytes of one field group's input stacks (the measured planes of *channels* members, in their own pixel type), read
-    from the headers of the first well's deepest-channel image; ``None`` when they cannot be read."""
+def group_shape(well_zip) -> tuple[int, int, np.dtype, int] | None:
+    """``(rows, columns, dtype, depth)`` of the first well's deepest-channel image, read from its header; ``None`` when it
+    cannot be read. The one header read a volume run's sizing and the form's preflight both make."""
     import zipfile
 
     from pipeline.zstack import stack_header
     from pipeline.zstack_record import probe_first_member
     from util.aw_safe import swallow
 
-    size = None
+    shape = None
     with swallow(f"sizing a volume group from {well_zip}"):
         name = probe_first_member(well_zip).name
         if name is not None:
             with zipfile.ZipFile(well_zip) as zf, zf.open(name) as fh:
-                rows, cols, dtype, depth = stack_header(fh)
+                shape = stack_header(fh)
+    return shape
+
+
+def group_bytes(well_zip, channels: int, z_spec) -> int | None:
+    """The bytes of one field group's input stacks (the measured planes of *channels* members, in their own pixel type), read
+    from the headers of the first well's deepest-channel image; ``None`` when they cannot be read."""
+    from util.aw_safe import swallow
+
+    size = None
+    with swallow(f"sizing a volume group from {well_zip}"):
+        shape = group_shape(well_zip)
+        if shape is not None:
+            rows, cols, dtype, depth = shape
             size = rows * cols * dtype.itemsize * channels * measured_planes(z_spec, depth)
     return size
 
 
 #: The :data:`VOLUME_PEAK_FACTOR` entry of each engine's ``3d`` method. An engine's row adds its own, measured.
 #: The classical segmenter's is the default seed rule's; :func:`peak_key` takes the run's own rule from the seed registry.
-PEAK_KEY_3D: dict[str, str] = {"classical_threshold": "classical_3d_h_maxima", "stardist_seeded_watershed_cell": "seeded_3d"}
+PEAK_KEY_3D: dict[str, str] = {"classical_threshold": "classical_3d_h_maxima", "stardist_seeded_watershed_cell": "seeded_3d",
+                               "cellpose": "cellpose_3d", "cellpose_labelfree": "cellpose_3d"}
 
 
 def peak_key(plan: VolumePlan, segmentation_method: str, classical_seeds: str | None = None) -> str:
@@ -320,7 +361,7 @@ def peak_key(plan: VolumePlan, segmentation_method: str, classical_seeds: str | 
     knowing its scale, uses). A ``3d`` plan for an engine with no measured entry is an error, never plane linking's factor: that
     would size the workers on a memory figure that is not the method's."""
     if plan.volume_method != "3d":
-        return "linked"
+        return "cellpose_stitched" if segmentation_method in CELLPOSE_METHODS else "linked"
     if segmentation_method not in PEAK_KEY_3D:
         raise ValueError(f"No memory factor is measured for a 3d run of {segmentation_method}.")
     if segmentation_method == "classical_threshold":
@@ -331,14 +372,16 @@ def peak_key(plan: VolumePlan, segmentation_method: str, classical_seeds: str | 
 
 
 def fit_workers(workers: int, bytes_per_group: int | None, available: int | None = None,
-                key: str = "linked") -> tuple[int, str]:
+                key: str = "linked", gpu_free=None) -> tuple[int, str]:
     """``(workers, sentence)``: *workers* cut to what memory holds (:func:`pipeline.parallelism.volume_worker_cap`), with the
-    log sentence that says so, or that the memory could not be read (the number is then unchanged)."""
+    log sentence that says so, or that the memory could not be read (the number is then unchanged). *gpu_free* is each visible
+    GPU's free bytes when the caller has read them (``None``: the cap reads them itself for a key that uses the GPU)."""
     from pipeline.parallelism import volume_worker_cap
 
     if bytes_per_group is None:
         return workers, "The size of a field group could not be read from its image headers; the number of wells in parallel is unchanged."
-    cap = volume_worker_cap(bytes_per_group, available, key)
+    cap = (volume_worker_cap(bytes_per_group, available, key) if gpu_free is None
+           else volume_worker_cap(bytes_per_group, available, key, gpu_free=gpu_free))
     if cap is None:
         return workers, "Memory could not be read; the number of wells in parallel is unchanged."
     if cap < workers:
@@ -464,7 +507,15 @@ def fit_volume_workers(plan: VolumePlan | None, shared_kwargs: dict, well_zips, 
         return workers
     shared_kwargs["volume_plan"] = plan
     size = group_bytes(well_zips[0][1], channels, shared_kwargs["z_spec"]) if well_zips else None
-    workers, sentence = fit_workers(workers, size, available, peak_key(plan, segmentation_method, classical_seeds))
+    key = peak_key(plan, segmentation_method, classical_seeds)
+    gpu_free = None
+    if key in VOLUME_GPU_PEAK_BYTES:
+        from pipeline.parallelism import visible_gpu_free_bytes
+
+        gpu_free = visible_gpu_free_bytes()
+        if not gpu_free:
+            log_.info("%s", NO_GPU_MEMORY)
+    workers, sentence = fit_workers(workers, size, available, key, gpu_free)
     if sentence:
         log_.info("%s", sentence)
     return workers
@@ -578,6 +629,9 @@ def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str
     from pipeline.classical_segment import DEFAULT_FOREGROUND, DEFAULT_NUCLEUS_UM, segment_classical_3d
     from pipeline.zstack_link import link_planes
 
+    if segmentation_method in CELLPOSE_METHODS:
+        return segment_cellpose_volume(plan, nir_corr, fluor_raws, **{k: v for k, v in kwargs.items()
+                                                                       if k in _CELLPOSE_VOLUME_ARGS})
     foreground, seeds = classical_foreground or DEFAULT_FOREGROUND, classical_seeds
     nucleus = expected_nucleus_um or DEFAULT_NUCLEUS_UM
     if plan.volume_method == "3d" and segmentation_method == "classical_threshold":
@@ -588,6 +642,33 @@ def segment_volume(segment: Callable, plan: VolumePlan, segmentation_method: str
                       pixel_size_um=plan.scale.x_um, classical_foreground=foreground, classical_seeds=seeds,
                       expected_nucleus_um=nucleus, **kwargs)[0] for z in range(len(nir_corr))]
     return link_planes(planes)
+
+
+#: The arguments of ``segment_volume`` that :func:`segment_cellpose_volume` takes.
+_CELLPOSE_VOLUME_ARGS = ("fluor_tokens", "cellpose_model", "cellpose_diameter", "cellpose_flow_threshold",
+                         "cellpose_cellprob_threshold", "cellpose_nuclei_channel")
+
+
+def segment_cellpose_volume(plan: VolumePlan, nir_corr, fluor_raws, *, fluor_tokens=(), cellpose_model="cpsam",
+                            cellpose_diameter=0.0, cellpose_flow_threshold=0.4, cellpose_cellprob_threshold=0.0,
+                            cellpose_nuclei_channel="") -> np.ndarray:
+    """The ``ZYX`` labels of a volume segmented by Cellpose: its native 3-D mode under the plan's ``3d`` method, the
+    anisotropy being the plan's scale (the effective Z spacing, a stride in it, over the XY pixel size); under ``linked``,
+    Cellpose's own stitching of each plane's masks. The nucleus channel is the one ``--cellpose_nuclei_channel`` names, as
+    in 2-D. A ``3d`` plan with no scale never arrives: :func:`plan_volume` has already fallen back to ``linked`` and recorded
+    it."""
+    from pipeline import cellpose
+
+    started = time.perf_counter()
+    native = plan.volume_method == "3d"
+    labels = cellpose.segment_volume(
+        nir_corr, anisotropy=plan.scale.anisotropy if native else None, native_3d=native, model_type=cellpose_model,
+        diameter=cellpose_diameter, flow_threshold=cellpose_flow_threshold, cellprob_threshold=cellpose_cellprob_threshold,
+        nucleus_stack=cellpose.nucleus_channel(cellpose_nuclei_channel, fluor_tokens, fluor_raws))
+    log.info("  cellpose:    %.1f s  (%d objects over %d planes; %s; model=%s)", time.perf_counter() - started,
+             len(np.unique(labels)) - 1 if labels.size else 0, len(labels),
+             "native 3-D" if native else "each plane stitched", cellpose_model)
+    return labels
 
 
 SEEDED_ENGINE = "stardist_seeded_watershed_cell"

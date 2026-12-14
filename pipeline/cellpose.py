@@ -492,6 +492,86 @@ def _segment_cellpose(
     return np.asarray(masks, dtype=np.int32)
 
 
+#: Cellpose's own plane stitching threshold (the overlap, as intersection over union, at which a mask on one plane
+#: continues a mask on the next): the value the Z-stack measurement M2 ran with (``tracker §4``).
+STITCH_THRESHOLD = 0.5
+
+#: Seconds Cellpose took for each megapixel of plane in a volume, as ``(quickest, slowest)`` of the two stacks the
+#: Z-stack measurement M2 ran (tracker §4; an NVIDIA L4, Cellpose 4.1.1, 2026-12-14; ``seconds / (planes * Y * X / 1e6)``):
+#: the rendered 11 x 2048 x 2048 stack (46.1 megapixel-planes: 2,304 s in 3-D, 67.2 s stitched) and the CHO stack
+#: 5 x 443 x 512 (1.13 megapixel-planes: 151.8 s in 3-D, 2.89 s stitched). The preflight states both ends because the
+#: two stacks differ by a factor of 2.7 and no third has been measured; another GPU will differ.
+NATIVE_3D_SECONDS_PER_MEGAPIXEL_PLANE = (49.9, 133.9)
+STITCHED_SECONDS_PER_MEGAPIXEL_PLANE = (1.46, 2.55)
+#: The GPU M2 measured on, named in the preflight sentence so the time is not read as any machine's.
+MEASURED_ON_GPU = "an NVIDIA L4"
+
+
+def nucleus_channel(token: str | None, fluor_tokens, fluor_images) -> np.ndarray | None:
+    """The image of the fluorescence channel named *token* (case-insensitive), the nucleus channel a Cellpose run stacks
+    beside the segmentation channel; ``None`` when no token is given or no channel carries it. *fluor_images* are the
+    channels in the order of *fluor_tokens*, planes or stacks alike."""
+    wanted = str(token or "").strip().lower()
+    lowered = [str(t).lower() for t in fluor_tokens]
+    if wanted and wanted in lowered:
+        return fluor_images[lowered.index(wanted)]
+    return None
+
+
+def segment_volume(
+    stack: np.ndarray,
+    *,
+    anisotropy: float | None,
+    native_3d: bool = True,
+    model_type: str = DEFAULT_MODEL,
+    diameter: float = 0.0,
+    flow_threshold: float = 0.4,
+    cellprob_threshold: float = 0.0,
+    nucleus_stack: np.ndarray | None = None,
+) -> np.ndarray:
+    """Segment a ``ZYX`` *stack* with Cellpose as one volume: ``int32`` ``ZYX`` labels, one id per object.
+
+    *native_3d* ``True`` is Cellpose's own 3-D (``do_3D=True``: flows in the three axes, followed to one set of masks),
+    which needs *anisotropy*, the Z spacing between the planes held divided by the XY pixel size (``VolumeScale.anisotropy``,
+    so a stride is already in it). ``False`` segments each plane in 2-D and has Cellpose join the masks of neighbouring
+    planes that overlap (``stitch_threshold`` :data:`STITCH_THRESHOLD`), which needs no scale and is what the Z-stack
+    measurement M2 found 20 to 50 times quicker than the 3-D mode. The two are never mixed: a stack handed to Cellpose with
+    neither flag comes back as one 2-D label image, which this refuses rather than returns.
+
+    *diameter* is in XY pixels, as in 2-D (``0`` leaves Cellpose at its model's own scale). With a *nucleus_stack* the two
+    are stacked on a last channel axis and named to Cellpose as in :func:`_segment_cellpose` (``channel_axis=-1`` for
+    Cellpose 4, ``channels=[1, 2]`` before it). The call is made outside ``_deliberate_batch``: a 3-D array handed to
+    Cellpose is not a batch of crops, so its own warnings are heard (``_CellposeChatter``).
+
+    An out-of-memory error on the GPU is not retried at a smaller batch (``_eval_halving_on_oom`` serves the 2-D path; M2
+    recorded no 3-D failure that halving would have cured): it is the field's failure, with its traceback in ``errors/``.
+    """
+    seg = np.asarray(stack)
+    if seg.ndim != 3:
+        raise ValueError(f"A volume is a ZYX stack; got an array of shape {seg.shape}.")
+    if native_3d and anisotropy is None:
+        raise ValueError("Cellpose's 3-D mode needs the Z spacing and the pixel size (anisotropy).")
+    model = _cellpose_model(model_type)
+    diam = float(diameter) if diameter and diameter > 0 else None
+    kwargs: dict = {"z_axis": 0, "diameter": diam, "flow_threshold": flow_threshold,
+                    "cellprob_threshold": cellprob_threshold}
+    if native_3d:
+        kwargs.update(do_3D=True, anisotropy=float(anisotropy))
+    else:
+        kwargs.update(do_3D=False, stitch_threshold=STITCH_THRESHOLD)
+    if nucleus_stack is not None:
+        seg = np.stack([seg, np.asarray(nucleus_stack)], axis=-1)        # (Z, Y, X, 2)
+        kwargs["channel_axis"] = -1
+        major = cellpose_major()
+        if major is not None and major < 4:
+            kwargs["channels"] = [1, 2]
+    masks = np.asarray(model.eval(seg, **kwargs)[0], dtype=np.int32)
+    if masks.shape != tuple(np.asarray(stack).shape):
+        raise RuntimeError(f"Cellpose returned labels of shape {masks.shape} for a stack of shape "
+                           f"{tuple(np.asarray(stack).shape)}; a volume needs one label per voxel.")
+    return masks
+
+
 def _segment_cellpose_many(
     images,
     *,

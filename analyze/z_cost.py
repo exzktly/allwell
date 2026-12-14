@@ -13,7 +13,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from pipeline.zstack_volume import PEAK_KEY_3D, VolumePlan, VolumeScale, fit_workers, measured_pages, peak_key
+from pipeline.cellpose import (
+    MEASURED_ON_GPU, NATIVE_3D_SECONDS_PER_MEGAPIXEL_PLANE, STITCHED_SECONDS_PER_MEGAPIXEL_PLANE)
+from pipeline.zstack_volume import (
+    PEAK_KEY_3D, VOLUME_GPU_PEAK_BYTES, VOLUME_PEAK_FACTOR, VolumePlan, VolumeScale, fit_workers, measured_pages, peak_key)
+from util.settings_digest import CELLPOSE_METHODS
 
 
 def _plan(method: str) -> VolumePlan:
@@ -24,6 +28,36 @@ def _bytes(n: int) -> str:
     from core.local_storage import format_bytes
 
     return format_bytes(int(n))
+
+
+def _duration(seconds: float) -> tuple[float, str]:
+    """*seconds* as ``(number, unit)`` in the largest unit that keeps it above one: seconds, minutes or hours."""
+    if seconds < 90:
+        return max(1.0, round(seconds)), "seconds"
+    if seconds < 5400:
+        return round(seconds / 60), "minutes"
+    return round(seconds / 3600, 1), "hours"
+
+
+def _span(low: float, high: float) -> str:
+    """``about 5 to 15 minutes``-style words for a range of seconds, the unit named once when both ends share it."""
+    (lo, lo_unit), (hi, hi_unit) = _duration(low), _duration(high)
+    return f"{lo:g} to {hi:g} {hi_unit}" if lo_unit == hi_unit else f"{lo:g} {lo_unit} to {hi:g} {hi_unit}"
+
+
+def cellpose_cost_sentence(native: bool, planes: int, plane_pixels: int, group_bytes_held: int | None) -> str:
+    """What one field costs a Cellpose volume run, from the Z-stack measurement M2's figures: the time (its per-megapixel-plane
+    range, on the GPU it was measured on), the GPU memory one worker holds, and the host memory when the group's size is known.
+    The key and the factors are the run's own (``pipeline.zstack_volume``), so the sentence and the worker cap cannot differ."""
+    seconds = NATIVE_3D_SECONDS_PER_MEGAPIXEL_PLANE if native else STITCHED_SECONDS_PER_MEGAPIXEL_PLANE
+    key = "cellpose_3d" if native else "cellpose_stitched"
+    megapixel_planes = planes * plane_pixels / 1e6
+    held = f"{_bytes(VOLUME_GPU_PEAK_BYTES[key])} of GPU memory"
+    if group_bytes_held:
+        held = f"{_bytes(group_bytes_held * VOLUME_PEAK_FACTOR[key])} of memory and " + held
+    what = "Cellpose in 3-D" if native else "Cellpose on each plane, stitched,"
+    return (f"{what} takes about {_span(seconds[0] * megapixel_planes, seconds[1] * megapixel_planes)} for each field on "
+            f"{MEASURED_ON_GPU}, and holds about {held} at a time.")
 
 
 def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers: int,
@@ -55,6 +89,10 @@ def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers:
     engine = str(opts.get("segmentation_method") or "")
     method = str(opts.get("z_volume_method") or "linked")
     key = peak_key(_plan(method), engine, str(opts.get("classical_seeds") or "") or None) if method != "3d" or engine in PEAK_KEY_3D else "linked"
+    pixels = getattr(probe, "plane_pixels", None)
+    if engine in CELLPOSE_METHODS and pixels:
+        size = member * max(1, int(opts.get("channels") or 1)) * held // depth if member else None
+        warnings.append(cellpose_cost_sentence(method == "3d", held, int(pixels), size))
     if member:
         size = member * max(1, int(opts.get("channels") or 1)) * held // depth
         if this_computer:

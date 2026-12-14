@@ -271,6 +271,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-adbab4110a3c7a2c9` | Review V4 (volume outputs as stacks) |
 | `agent-adc7d97bfca4096bb` | Implement Z-stack row V5 |
 | `agent-adcd2cfe58f071474` | Fix H9d round 2 |
+| `agent-add2d15c67a781fd4` | Review K2 3-D centroids (Opus) |
 | `agent-add7a55be2dc2731e` | Review H9a (kept planes) |
 | `agent-adecf0d05e1610386` | Implement V2 (3-D corrections, smFISH filter) |
 | `agent-adf5f3eff25d3f358` | Implement Z-stack row V9 |

@@ -150,20 +150,21 @@ class CutoffBank:
     default: Callable[[str, str], float]  # (channel, segmentation token) -> the value an unset channel starts at
     changed_service: str  # the feature service that applies an edit of the bank
     load_service: str     # the feature service that pushes the slice's values onto the bank's edits
+    quantity: str         # what the cutoff cuts, as a message names it ("intensity", "spot count", "3-D spot count")
 
 
 FRAC_BANK = CutoffBank(
     "frac", "thresh_frac_on", "thresh_frac_edits", "ThreshFracOn", "",
     lambda channel, seg="": default_thresh_frac_on(channel, seg),
-    "cell_gating.threshold_frac_on_changed", "cell_gating.load_threshold_frac_on")
+    "cell_gating.threshold_frac_on_changed", "cell_gating.load_threshold_frac_on", "intensity")
 COUNT_BANK = CutoffBank(
     "count", "thresh_count_on", "thresh_count_edits", "ThreshCountOn", "smfish_count",
     lambda channel, seg="": default_thresh_count_on(channel),
-    "cell_gating.threshold_count_on_changed", "cell_gating.load_threshold_count_on")
+    "cell_gating.threshold_count_on_changed", "cell_gating.load_threshold_count_on", "spot count")
 SPOTS3D_BANK = CutoffBank(
     "spots3d", "thresh_spots3d_on", "thresh_spots3d_edits", "ThreshSpots3DOn", "smfish_spots3d",
     lambda channel, seg="": default_thresh_spots3d_on(channel),
-    "cell_gating.threshold_spots3d_on_changed", "cell_gating.load_threshold_spots3d_on")
+    "cell_gating.threshold_spots3d_on_changed", "cell_gating.load_threshold_spots3d_on", "3-D spot count")
 
 #: Every ON-cutoff bank, in the order the sidecar block lists them.
 CUTOFF_BANKS: tuple[CutoffBank, ...] = (FRAC_BANK, COUNT_BANK, SPOTS3D_BANK)
@@ -174,6 +175,13 @@ COUNT_CUTOFF_BANKS: tuple[CutoffBank, ...] = tuple(b for b in CUTOFF_BANKS if b.
 def cutoff_bank(kind: str) -> CutoffBank:
     """The bank whose :attr:`CutoffBank.kind` is *kind*."""
     return next(b for b in CUTOFF_BANKS if b.kind == kind)
+
+
+def count_cutoff_values(cell_gating) -> dict[str, dict[str, float]]:
+    """Every count bank's per-channel values as the keywords :func:`build_gating_block` takes them by
+    (``thresh_count_on=``, ``thresh_spots3d_on=``, ...), copied. The one place a sidecar writer and a saved plot's
+    snapshot turn the slice's count cutoffs into that block, so a further count bank reaches both by being a row."""
+    return {bank.values_attr: dict(getattr(cell_gating, bank.values_attr)) for bank in COUNT_CUTOFF_BANKS}
 
 
 def count_bank_for_metric(metric_key: str) -> CutoffBank:

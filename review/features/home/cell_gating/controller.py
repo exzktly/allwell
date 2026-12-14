@@ -41,6 +41,7 @@ from PySide6.QtWidgets import QLabel, QLineEdit, QWidget
 from core import debug_flags as _debug_flags
 from pipeline.zstack_record import AUTO_THRESHOLD_SKIPPED_FOR_VOLUME, outputs_are_stacks
 from review.core.channel_state_controller import (
+    ON_VOXELS_TIP,
     get_all_fluor_gates,
     ratio_label_for,
     refresh_thresh_frac_quick_edit,
@@ -58,7 +59,7 @@ from review.domain.gating_state import (
     fluor_gate_for, resolve_gate_key,
 )
 from review.data.dataset_dims import dataset_is_volume
-from review.domain.metric_registry import channel_supports_metric
+from review.domain.metric_registry import VOLUME_ONLY_METRICS, channel_supports_metric
 from review.domain.plot_members import plot_replicate_sets
 from review.domain.viewer_state import parse_rc
 from review.features.home.cell_gating.gating_compute import (
@@ -1896,7 +1897,7 @@ def _build_threshold_grid(ctx, host, *, kind: str) -> None:
             # of editable cells reads as the second. The 3-D spot count's column
             # exists in a whole-volume dataset only.
             for bank in COUNT_CUTOFF_BANKS:
-                if bank is SPOTS3D_BANK and not volume:
+                if not _bank_column_exists_here(bank, volume):
                     continue
                 _add_count_cutoff_cell(ctx, table, grid, r, channel, bank, gate_state)
 
@@ -1916,19 +1917,31 @@ _COUNT_CELL_TEXT = {
 }
 
 
+def _bank_column_exists_here(bank: CutoffBank, volume: bool) -> bool:
+    """Whether a dataset (a whole-volume one when *volume*) can carry *bank*'s column at all: a count metric only a
+    whole-volume run writes (:data:`review.domain.metric_registry.VOLUME_ONLY_METRICS`) has no cutoff to show in any other.
+    The one rule both the table's cells and the rebuild's dead-edit sweep ask."""
+    return volume or bank.metric_key not in VOLUME_ONLY_METRICS
+
+
 def _add_count_cutoff_cell(ctx, table, grid, row: int, channel: str, bank: CutoffBank, gate_state) -> None:
     """One count bank's cutoff box of a Cell Gating row: an edit for a channel whose CSVs carry the bank's column
     (``<channel>_smfish_count`` or ``<channel>_smfish_spots3d``), an em-dash for any other."""
     column, tip, absent_tip = _COUNT_CELL_TEXT[bank.kind]
+    if bank is COUNT_BANK and dataset_is_volume(ctx):
+        # In a whole-volume dataset ThreshCountOn cuts a cell's voxels, which the Plotting band's quick-edit says in this
+        # tooltip; a box naming "spot count" beside it would call one cutoff by two names.
+        tip = ON_VOXELS_TIP
     edits = getattr(ctx.runtime.cell_gating, bank.edits_attr)
     if channel_supports_metric(bank.metric_key, channel, ctx.state.channel):
         if channel not in edits:
             seeded = getattr(gate_state, bank.values_attr).setdefault(channel, bank.default(channel, ""))
             edit = QLineEdit(str(seeded), table)
             metrics.hold_chars_width(edit, _THRESH_EDIT_CHARS)
-            edit.setToolTip(tip)
             edit.editingFinished.connect(lambda _c=ctx, _k=bank.kind: _on_threshold_edit_finished(_c, _k))
             edits[channel] = edit
+        # Every build, not only the first: a cached edit meets a different dataset (2-D, then whole-volume) with its old words.
+        edits[channel].setToolTip(tip)
         edits[channel].setParent(table)
         grid.addWidget(edits[channel], row, column)
         return
@@ -1959,7 +1972,7 @@ def _drop_edits_without_a_row(ctx, kind: str, row_keys: set) -> None:
         maps = [(rt.thresh_frac_edits, row_keys)]
         for bank in COUNT_CUTOFF_BANKS:
             keep = ({ch for ch in row_keys if channel_supports_metric(bank.metric_key, ch, ctx.state.channel)}
-                    if bank is not SPOTS3D_BANK or dataset_is_volume(ctx) else set())
+                    if _bank_column_exists_here(bank, dataset_is_volume(ctx)) else set())
             maps.append((getattr(rt, bank.edits_attr), keep))
     for edits, keep in maps:
         for channel in [ch for ch in (edits or {}) if ch not in keep]:

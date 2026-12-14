@@ -12,8 +12,11 @@ focus-out sends, and the file ``pipeline_info.json`` the edit has to reach.
 from __future__ import annotations
 
 import json
+import types
 
 import pytest
+
+from review.domain.gating_state import COUNT_BANK, SPOTS3D_BANK
 
 pytest.importorskip("PySide6")
 pytest.importorskip("matplotlib")
@@ -26,6 +29,16 @@ VOLUME = {"handling": "volume", "planes_total": 5, "plane_indices": [0, 1, 2, 3,
 def volume_gating(qtbot, tmp_path, monkeypatch):
     """``(ctx, data_dir)``: a whole-volume dataset with a voxel and a 3-D spot column for ``mcherry``, the tab built over it,
     the popup runner run inline (the thread is not what is measured here) and the redraw fan-out left out."""
+    yield from _gating_over(qtbot, tmp_path, monkeypatch, volume=True)
+
+
+@pytest.fixture
+def plane_gating(qtbot, tmp_path, monkeypatch):
+    """The same tab over a dataset that is not a whole-volume run (no ``z`` block: the 2-D case)."""
+    yield from _gating_over(qtbot, tmp_path, monkeypatch, volume=False)
+
+
+def _gating_over(qtbot, tmp_path, monkeypatch, *, volume: bool):
     import pandas as pd
     from PySide6.QtWidgets import QWidget
 
@@ -43,7 +56,8 @@ def volume_gating(qtbot, tmp_path, monkeypatch):
         frame.to_csv(csv_path, index=False)
     info_path = data_dir / "pipeline_info.json"
     info = json.loads(info_path.read_text())
-    info["z"] = dict(VOLUME)
+    if volume:
+        info["z"] = dict(VOLUME)
     info_path.write_text(json.dumps(info))
 
     ctx, _window = minimal_shell(qtbot)
@@ -52,7 +66,8 @@ def volume_gating(qtbot, tmp_path, monkeypatch):
     qtbot.addWidget(parent)
     build_cell_gating_tab(ctx, parent)
     cell_gating_load_cell_areas(ctx)
-    assert CHANNEL in ctx.state.channel.smfish_spots3d_channels, "the fixture must carry the 3-D spot column it is about"
+    if volume:
+        assert CHANNEL in ctx.state.channel.smfish_spots3d_channels, "the fixture must carry the 3-D spot column it is about"
     _cell_gating_build_channel_controls(ctx)
 
     monkeypatch.setattr(controller, "redraw_app", lambda _ctx: None)
@@ -101,24 +116,33 @@ def test_typing_the_voxel_cutoff_leaves_the_spot_cutoff_alone(volume_gating):
     assert ctx.state.cell_gating.thresh_spots3d_on == {CHANNEL: -1.0}
 
 
-def test_a_restored_block_puts_its_spot_cutoff_back_in_the_box_and_drops_one_it_does_not_carry(volume_gating):
-    from review.core.channel_state_controller import get_thresh_spots3d_on
+BANKS = [pytest.param(COUNT_BANK, id="voxel-count"), pytest.param(SPOTS3D_BANK, id="spots3d")]
+
+
+def _other(bank):
+    return SPOTS3D_BANK if bank is COUNT_BANK else COUNT_BANK
+
+
+@pytest.mark.parametrize("bank", BANKS)
+def test_a_restored_block_puts_its_cutoff_back_in_the_box_and_drops_one_it_does_not_carry(volume_gating, bank):
     from review.persistence.cell_gating import restore_gating_block
 
     ctx, _data_dir = volume_gating
-    box = ctx.runtime.cell_gating.thresh_spots3d_edits[CHANNEL]
+    cg = ctx.state.cell_gating
+    box = getattr(ctx.runtime.cell_gating, bank.edits_attr)[CHANNEL]
     _type(box, "3")
 
-    restore_gating_block(ctx, {"thresh_spots3d_on": {CHANNEL: 5.0}})
-    assert ctx.state.cell_gating.thresh_spots3d_on == {CHANNEL: 5.0}
+    restore_gating_block(ctx, {bank.values_attr: {CHANNEL: 5.0}})
+    assert getattr(cg, bank.values_attr) == {CHANNEL: 5.0}
     assert box.text() == "5.0", "the restore reaches the box the user reads"
+    assert getattr(cg, _other(bank).values_attr) == {}, "and leaves the other count's row empty"
 
     restore_gating_block(ctx, {})
-    assert ctx.state.cell_gating.thresh_spots3d_on == {}, "a block without the row clears the one the user typed after"
-    assert get_thresh_spots3d_on(ctx, CHANNEL) == -1.0
+    assert getattr(cg, bank.values_attr) == {}, "a block without the row clears the one the user typed after"
 
 
-def test_recalculating_the_channels_pushes_the_slices_spot_cutoff_into_a_stale_box(volume_gating):
+@pytest.mark.parametrize("bank", BANKS)
+def test_recalculating_the_channels_pushes_the_slices_cutoff_into_a_stale_box(volume_gating, bank):
     """With no saved block to mirror (the sidecar has none), the recalculation's own reload is what reseeds the boxes
     after the table was rebuilt: a box that still shows what it showed before would be copied back into the slice by the
     next edit's sync and saved over the value the slice holds."""
@@ -126,21 +150,51 @@ def test_recalculating_the_channels_pushes_the_slices_spot_cutoff_into_a_stale_b
 
     ctx, data_dir = volume_gating
     assert _saved_block(data_dir) == {}
-    ctx.state.cell_gating.thresh_spots3d_on[CHANNEL] = 7.0
-    box = ctx.runtime.cell_gating.thresh_spots3d_edits[CHANNEL]
-    box.setText("9")                       # a box that disagrees with the slice
+    getattr(ctx.state.cell_gating, bank.values_attr)[CHANNEL] = 7.0
+    getattr(ctx.runtime.cell_gating, bank.edits_attr)[CHANNEL].setText("9")   # a box that disagrees with the slice
 
     recalculate_threshold(ctx)
 
-    assert ctx.runtime.cell_gating.thresh_spots3d_edits[CHANNEL].text() == "7.0"
-    assert ctx.runtime.cell_gating.thresh_count_edits[CHANNEL].text() == "-1.0"
+    assert getattr(ctx.runtime.cell_gating, bank.edits_attr)[CHANNEL].text() == "7.0"
+    assert getattr(ctx.runtime.cell_gating, _other(bank).edits_attr)[CHANNEL].text() == "-1.0"
 
 
-def test_a_saved_spot_cutoff_reaches_the_box_through_apply_persisted_state(volume_gating):
+@pytest.mark.parametrize("bank", BANKS)
+def test_a_saved_cutoff_reaches_the_box_through_apply_persisted_state(volume_gating, bank):
     from review.features.home.cell_gating.controller import cell_gating_apply_persisted_state
 
     ctx, _data_dir = volume_gating
-    ctx.state.cell_gating.thresh_spots3d_on[CHANNEL] = 4.0
+    getattr(ctx.state.cell_gating, bank.values_attr)[CHANNEL] = 4.0
     cell_gating_apply_persisted_state(ctx)
-    assert ctx.runtime.cell_gating.thresh_spots3d_edits[CHANNEL].text() == "4.0"
-    assert ctx.runtime.cell_gating.thresh_count_edits[CHANNEL].text() == "-1.0"
+    assert getattr(ctx.runtime.cell_gating, bank.edits_attr)[CHANNEL].text() == "4.0"
+    assert getattr(ctx.runtime.cell_gating, _other(bank).edits_attr)[CHANNEL].text() == "-1.0"
+
+
+@pytest.mark.parametrize("bank", BANKS)
+def test_opening_another_dataset_clears_the_previous_datasets_cutoff(volume_gating, bank):
+    from review.core.load_controller import _reset_gating_state
+
+    ctx, _data_dir = volume_gating
+    cg = ctx.state.cell_gating
+    getattr(cg, COUNT_BANK.values_attr)[CHANNEL] = 2.0
+    getattr(cg, SPOTS3D_BANK.values_attr)[CHANNEL] = 6.0
+
+    # The reset reads ``ctx.window._app_state`` (the transitional bridge), which the minimal shell's window lacks; the state
+    # and the runtime under it are the real ones.
+    _reset_gating_state(types.SimpleNamespace(window=types.SimpleNamespace(_app_state=ctx.state), runtime=ctx.runtime))
+
+    assert getattr(cg, bank.values_attr) == {}, "a cutoff left behind would silently cut the next dataset's cells"
+
+
+def test_the_voxel_box_of_a_volume_dataset_says_voxels_and_a_plane_dataset_keeps_its_spot_words(volume_gating, plane_gating):
+    from review.core.channel_state_controller import ON_VOXELS_TIP
+    from review.features.home.cell_gating.controller import _COUNT_CELL_TEXT
+
+    volume_ctx, _ = volume_gating
+    plane_ctx, _ = plane_gating
+    assert (volume_ctx.runtime.cell_gating.thresh_count_edits[CHANNEL].toolTip() == ON_VOXELS_TIP)
+    plane_tip = plane_ctx.runtime.cell_gating.thresh_count_edits[CHANNEL].toolTip()
+    assert plane_tip == _COUNT_CELL_TEXT["count"][1]
+    assert plane_tip.startswith("A cell is ON when its spot count is above this.")
+    assert (volume_ctx.runtime.cell_gating.thresh_spots3d_edits[CHANNEL].toolTip()
+            == _COUNT_CELL_TEXT["spots3d"][1]), "the 3-D spot box keeps its own words"

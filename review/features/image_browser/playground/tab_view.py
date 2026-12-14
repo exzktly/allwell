@@ -27,6 +27,7 @@ from widgets.overflow_row import OverflowRow
 from widgets.page_body import build_bandless_body
 from widgets.separator import build_hline_separator
 from widgets import touch_glyph
+from pipeline.background import DEFAULT_BACKGROUND_METHOD
 from pipeline.stardist import NMS_THRESH_HELP, PROB_THRESH_HELP  # noqa: F401  (the dock's help strings, reached as tab_view.*)
 from review.features.image_browser.playground import controls
 from review.features.image_browser.playground.controller import (
@@ -35,7 +36,7 @@ from review.features.image_browser.playground.controller import (
     playground_focus_now,
     playground_nanowell_archive_dir, playground_nanowell_from_archive, playground_nanowell_from_frame,
     playground_sweep_now,
-    playground_sweep_stop,
+    playground_sweep_stop, settle_default_radius,
 )
 from review.features.image_browser.playground import zbar_view
 from review.features.image_browser.playground.renderer import render_playground_display
@@ -250,7 +251,8 @@ def build_playground_tab(ctx, parent: QWidget) -> None:
     specs = {spec.id: spec for spec in controls.SPECS}
     st = ctx.state.playground
     if st.background_method == "none":
-        st.background_method = "sliding_disk"           # the method the dock has always opened on
+        st.background_method = DEFAULT_BACKGROUND_METHOD  # the method a run uses when none is chosen
+    settle_default_radius(ctx)
 
     def _form(*ids: str) -> None:
         grid = FormGrid(controls_panel)

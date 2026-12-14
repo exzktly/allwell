@@ -51,12 +51,23 @@ TIMES = (0, 1, 2, 4)
 DEPTH, HEIGHT, WIDTH = 5, 443, 512
 #: The dataset page's voxel size, 0.202 x 0.202 x 1.0 um (and the TIFF's own XResolution, 0.2020 um): see the module docstring.
 CITED_STEP = ("--z_step_um", "1.0", "--pixel_size_um", "0.202")
+#: The pixel size alone (no Z step): without it the classical segmenter seeds every plane at its 5 px fallback and splits each nucleus.
+PIXEL = ("--pixel_size_um", "0.202")
+#: Truth nuclei matched (IoU above 0.5) in the first timepoint's labels, by sequence, measured with the classical segmenter on its
+#: default Li foreground and h-maxima seeds at 0.202 um (the Otsu-era figures were 5 and 4 for the linked run). The linker joins the
+#: planes' objects into whole nuclei: a run whose planes were labelled apart (ids offset per plane) matches almost none of them.
+MATCHED_LINKED = {"01": 9, "02": 4}
+#: The same count plane by plane (the run's plane z against the truth's plane z) for t000, measured. The cited 3-D run keeps the
+#: deepest plane (5 of the truth's 7 nuclei there on sequence 01, 2 of 4 on 02), so a volume that lost any plane, the last included, fails.
+MATCHED_PER_PLANE = {"classical linked": {"01": [10, 10, 9, 7, 1], "02": [4, 4, 3, 3, 0]},
+                     "classical 3d, no Z step (falls back)": {"01": [10, 10, 9, 7, 1], "02": [4, 4, 3, 3, 0]},
+                     "classical 3d, Z step 1.0 um (cited)": {"01": [10, 10, 9, 7, 5], "02": [4, 4, 4, 4, 2]}}
 NO_STEP_FALLBACK = [{"option": "volume_method", "asked": "3d", "used": "linked", "reason": "no Z step"}]
 
 #: label -> (extra argv, importable module the engine needs, expected record: (volume_method, fallbacks, z_step_um))
 METHODS = {
-    "classical linked": (("--z_volume_method", "linked"), None, ("linked", [], None)),
-    "classical 3d, no Z step (falls back)": (("--z_volume_method", "3d"), None, ("linked", NO_STEP_FALLBACK, None)),
+    "classical linked": (("--z_volume_method", "linked", *PIXEL), None, ("linked", [], None)),
+    "classical 3d, no Z step (falls back)": (("--z_volume_method", "3d", *PIXEL), None, ("linked", NO_STEP_FALLBACK, None)),
     "classical 3d, Z step 1.0 um (cited)": (("--z_volume_method", "3d", *CITED_STEP), None, ("3d", [], 1.0)),
     "StarDist linked": (("--segmentation_method", "stardist_nuclei", "--z_volume_method", "linked"), "stardist",
                         ("linked", [], None)),
@@ -163,6 +174,16 @@ def _foreground_iou(truth, run) -> float:
     return float((a & b).sum() / (a | b).sum())
 
 
+@pytest.mark.timeout(900)
+def test_the_fallback_run_writes_the_linked_runs_labels():
+    """A 3-D request with no Z step runs the linked path, so every label it writes is the linked run's, voxel for voxel."""
+    linked = _run_labels(_run("classical linked"))
+    fallback = _run_labels(_run("classical 3d, no Z step (falls back)"))
+    assert linked.keys() == fallback.keys()
+    for key in linked:
+        assert np.array_equal(linked[key], fallback[key]), key
+
+
 @pytest.mark.parametrize("label", _cases())
 @pytest.mark.timeout(900)
 def test_each_method_is_scored_on_every_timepoint(label):
@@ -189,10 +210,20 @@ def test_each_method_is_scored_on_every_timepoint(label):
         # The run's own labels, scored as the segmenter's were in P21's test (the same scorer, the same pinned counts).
         for f in FIELDS:
             assert _matched(scores["labels"][(f, 0)], silver[(f, 0)]) == MATCHED_3D[SEQUENCE[f]], f
+    elif module is None:
+        # The linked path (asked for, or reached by the fallback): its objects span planes, so whole nuclei match the truth's.
+        for f in FIELDS:
+            assert _matched(scores["labels"][(f, 0)], silver[(f, 0)]) == MATCHED_LINKED[SEQUENCE[f]], f
+    if module is None:
+        # Plane by plane as well, so a volume that dropped one plane (the last as much as the first) is caught, not only one that
+        # lost whole nuclei.
+        for f in FIELDS:
+            got = [_matched(scores["labels"][(f, 0)][z], silver[(f, 0)][z]) for z in range(DEPTH)]
+            assert got == MATCHED_PER_PLANE[label][SEQUENCE[f]], (f, got)
     # A volume of five planes, scored whole.
     assert all(v.ndim == 3 and v.shape[0] == DEPTH for v in scores["labels"].values())
-    # The scorer was given this run's own field and timepoint. SEG itself cannot say so (the classical segmenter splits
-    # every CHO nucleus into many objects, so its SEG is 0.0 against either field), so the check is on the foreground: each
+    # The scorer was given this run's own field and timepoint. SEG itself is no proof of that (it is a number between 0.53 and 0.88
+    # for every classical run here, and a swapped field would still score above 0), so the check is on the foreground: each
     # run's labelled pixels overlap their own silver truth's more than the other field's, which a swapped or mis-numbered
     # member read would reverse.
     other = {"f0": "f1", "f1": "f0"}

@@ -770,9 +770,6 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-#: The interim refusal of a whole-volume run with tracking, shared by the command line and the Analyze card (the row that
-#: builds that path deletes it).
-Z_VOLUME_WITH_TRACKING = "Whole volume is not yet available with tracking."
 
 #: The flags only a whole-volume run reads.
 _VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um")
@@ -851,11 +848,8 @@ def _refuse_volume_flags(args, error) -> None:
 
 
 def _check_volume(args, error) -> None:
-    """The refusals of ``--z_handling volume``: tracking, which has no volume path yet, a method the engine lacks, a scale
-    that is not a length."""
+    """The refusals of ``--z_handling volume``: a method the engine lacks, a scale that is not a length."""
     from pipeline.zstack_volume import BUILT_3D
-    if args.track is not None:
-        error(Z_VOLUME_WITH_TRACKING)
     if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:
         error(f"--z_volume_method 3d is not available for --segmentation_method {args.segmentation_method} yet: "
               "its planes are segmented one by one and linked (--z_volume_method linked).")

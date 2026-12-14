@@ -6,8 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from pipeline.cli_args import (
-    Z_VOLUME_WITH_TRACKING, build_parser, settings_key_from_argv, z_options_from_args)
+from pipeline.cli_args import build_parser, settings_key_from_argv, z_options_from_args
 
 #: ``--background sliding_disk`` is named because the keys below were recorded when that was the flag-less default; a run
 #: with no flag is robust_mesh now, which is another configuration (``tests/test_background_default_is_one_value.py``).
@@ -90,9 +89,6 @@ def test_planes_and_volume_are_refused_with_their_sentences():
         for choice in (None, "3d", "linked"):
             flags = ["--segmentation_method", method] + ([] if choice is None else ["--z_volume_method", choice])
             assert _parsed("--z_handling", "volume", *flags).z_volume_method == choice
-    with pytest.raises(Refused) as tracked:
-        _parsed("--z_handling", "volume", "--track", "greedy")
-    assert str(tracked.value) == Z_VOLUME_WITH_TRACKING == "Whole volume is not yet available with tracking."
     # StarDist and the classical segmenter measure a volume by plane linking, which needs no refusal.
     assert _parsed("--z_handling", "volume").z_handling == "volume"
     assert _parsed("--z_handling", "volume", "--segmentation_method", "classical_threshold").z_handling == "volume"
@@ -113,10 +109,6 @@ def test_nanowell_with_whole_volume_is_accepted():
     tile = _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF",
                    "--nanowell_segment_scope", "tile", "--nanowell_segment_scale", "levelled", "--nanowell_resize", "cell")
     assert (tile.z_handling, tile.nanowell_segment_scope, tile.nanowell_resize) == ("volume", "tile", "cell")
-    # Tracking still has no volume path, and says so.
-    with pytest.raises(Refused) as tracked:
-        _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF", "--track", "greedy")
-    assert str(tracked.value) == Z_VOLUME_WITH_TRACKING
 
 
 def test_z_with_track_is_accepted():

@@ -106,6 +106,35 @@ def visible_gpu_count() -> int:
     return sum(1 for line in out.stdout.splitlines() if line.startswith("GPU "))
 
 
+def visible_gpu_free_bytes() -> list[int]:
+    """The free memory in bytes of each NVIDIA GPU this process may use, without importing Torch; ``[]`` when there is none
+    or it cannot be read.
+
+    ``nvidia-smi --query-gpu=memory.free`` is asked, for the devices ``CUDA_VISIBLE_DEVICES`` names when it is set (an
+    empty value, ``-1`` or ``NoDevFiles`` means none). Torch's ``cuda.mem_get_info`` would answer the same, but this runs in
+    the main process, which keeps Torch out (the module's header)."""
+    ask = ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"]
+    env = os.environ.get("CUDA_VISIBLE_DEVICES")
+    if env is not None:
+        ids = [d.strip() for d in env.split(",") if d.strip()]
+        if not ids or ids[0] in ("-1", "NoDevFiles"):
+            return []
+        ask += ["-i", ",".join(ids)]
+    try:
+        out = run_bounded(ask, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if out.returncode != 0:
+        return []
+    free: list[int] = []
+    for line in out.stdout.splitlines():
+        try:
+            free.append(int(float(line.strip()) * 2**20))     # reported in MiB
+        except ValueError:
+            continue
+    return free
+
+
 def _cpu_count() -> int:
     try:
         return len(os.sched_getaffinity(0))
@@ -114,11 +143,11 @@ def _cpu_count() -> int:
 
 
 def _cellpose_plan(method: str, workers: int, available: int,
-                   workers_override: bool) -> tuple[int, int | None, str]:
-    """``(workers, threads_per_worker or None, note)`` for a Cellpose run."""
+                   workers_override: bool, n_gpu: int | None = None) -> tuple[int, int | None, str]:
+    """``(workers, threads_per_worker or None, note)`` for a Cellpose run. *n_gpu* is the GPU count when the caller has it."""
     if method not in CELLPOSE_METHODS:
         return workers, None, ""
-    n_gpu = visible_gpu_count()
+    n_gpu = visible_gpu_count() if n_gpu is None else n_gpu
     if n_gpu == 0:
         visible = os.environ.get("CUDA_VISIBLE_DEVICES")
         why = (f"CUDA_VISIBLE_DEVICES={visible!r}" if visible is not None
@@ -184,8 +213,9 @@ def slurm_cpu_shortfall(cpu_count: int, *, node_cpus: int | None = None,
             f"remote's settings (up to {node} on this node).")
 
 
-def plan_parallelism(args, log: logging.Logger) -> ParallelPlan:
-    """The run's worker count, threads per worker and device notes, from *args*."""
+def plan_parallelism(args, log: logging.Logger, *, n_gpu: int | None = None) -> ParallelPlan:
+    """The run's worker count, threads per worker and device notes, from *args*. *n_gpu* is the visible GPU count when the caller
+    already has it (the form, which must not run ``nvidia-smi`` on the interface thread); ``None`` reads it."""
     cpu_count = _cpu_count()
     available = max(1, cpu_count - 1)
     shortfall = slurm_cpu_shortfall(cpu_count)
@@ -217,11 +247,11 @@ def plan_parallelism(args, log: logging.Logger) -> ParallelPlan:
 
     workers, threads, note = _cellpose_plan(
         str(getattr(args, "segmentation_method", "") or ""),
-        workers, available, workers_override)
+        workers, available, workers_override, n_gpu)
     if threads is not None:
         tf_threads = threads
     method = str(getattr(args, "segmentation_method", "") or "")
-    n_gpu = visible_gpu_count() if method in CELLPOSE_METHODS else 0
+    n_gpu = (visible_gpu_count() if n_gpu is None else n_gpu) if method in CELLPOSE_METHODS else 0
     sharers = -(-workers // n_gpu) if n_gpu else 0
 
     if method in CELLPOSE_METHODS:
@@ -239,23 +269,56 @@ def plan_parallelism(args, log: logging.Logger) -> ParallelPlan:
                         workers_override, device_str, note, sharers)
 
 
-def volume_worker_cap(bytes_per_group: int, available: int | None = None, peak_key: str = "linked") -> int | None:
-    """How many wells a whole-volume run can process at once without running the host out of memory, or ``None`` when the
-    memory cannot be read (the plan is then left as it was).
+def host_worker_cap(bytes_per_group: int, available: int | None = None, peak_key: str = "linked",
+                    extra_bytes: int = 0) -> int | None:
+    """How many wells the host's memory holds, or ``None`` when it cannot be read.
 
     A worker holds one field group's stacks and the corrected, segmented and linked copies made from them, which is
-    ``pipeline.zstack_volume.VOLUME_PEAK_FACTOR[peak_key]`` times the bytes of the stacks it read (*bytes_per_group*). The workers
-    share ``nanowell_parallel.MEMORY_SHARE`` of what is available (:func:`pipeline.nanowell_parallel.memory_available`,
-    or *available* when given), the rest being the main process's and the operating system's. At least one well always
-    runs: a group too big for the host is the host's to refuse, not a reason to run nothing. One cap, used by the run and
-    by the form's preflight, so the two cannot disagree."""
+    ``pipeline.zstack_volume.VOLUME_PEAK_FACTOR[peak_key]`` times the bytes of the stacks it read (*bytes_per_group*), plus
+    *extra_bytes* (Cellpose's resampled 3-D volume, ``pipeline.zstack_volume.cellpose_extra_bytes``). The workers share
+    ``nanowell_parallel.MEMORY_SHARE`` of what is available (:func:`pipeline.nanowell_parallel.memory_available`, or *available*
+    when given), the rest being the main process's and the operating system's. At least one well always runs."""
     from pipeline.nanowell_parallel import MEMORY_SHARE, memory_available
     from pipeline.zstack_volume import VOLUME_PEAK_FACTOR
 
     available = memory_available() if available is None else available
     if available is None:
         return None
-    return max(1, int(available * MEMORY_SHARE // max(1.0, bytes_per_group * VOLUME_PEAK_FACTOR[peak_key])))
+    return max(1, int(available * MEMORY_SHARE // max(1.0, bytes_per_group * VOLUME_PEAK_FACTOR[peak_key] + extra_bytes)))
+
+
+def gpu_worker_cap(peak_key: str, gpu_free) -> int | None:
+    """How many wells the GPUs hold for a key that uses one, or ``None`` for a key that does not or when no GPU was read.
+
+    The workers are spread round-robin over the visible GPUs (``pipeline.cellpose._cellpose_device``), so the busiest GPU is the
+    one with the least free memory: ``len(gpu_free) x floor(smallest free memory / the key's GPU peak)``, never below one."""
+    from pipeline.zstack_volume import VOLUME_GPU_PEAK_BYTES
+
+    peak = VOLUME_GPU_PEAK_BYTES.get(peak_key)
+    free = list(gpu_free or ())
+    if not peak or not free:
+        return None
+    return max(1, len(free) * int(min(free) // peak))
+
+
+def volume_worker_cap(bytes_per_group: int | None, available: int | None = None, peak_key: str = "linked",
+                      gpu_free=None, extra_bytes: int = 0) -> int | None:
+    """How many wells a whole-volume run can process at once without running the host out of memory, or ``None`` when the
+    memory cannot be read (the plan is then left as it was).
+
+    The host's cap (:func:`host_worker_cap`), and for a key that holds GPU memory too (``VOLUME_GPU_PEAK_BYTES``: Cellpose) the GPUs'
+    (:func:`gpu_worker_cap`): the smaller of the two. *gpu_free* is each GPU's free bytes; ``None`` reads them with
+    :func:`visible_gpu_free_bytes`, which runs ``nvidia-smi`` and so is for a caller off the interface thread (the form passes
+    what its input scan read). With none read the GPU sets no cap and the host's stands. One cap, used by the run and by the form's
+    preflight, so the two cannot disagree."""
+    from pipeline.zstack_volume import VOLUME_GPU_PEAK_BYTES
+
+    host = None if bytes_per_group is None else host_worker_cap(bytes_per_group, available, peak_key, extra_bytes)
+    if peak_key not in VOLUME_GPU_PEAK_BYTES:
+        return host
+    gpu = gpu_worker_cap(peak_key, visible_gpu_free_bytes() if gpu_free is None else gpu_free)
+    caps = [c for c in (host, gpu) if c is not None]
+    return min(caps) if caps else None
 
 
 def export_gpu_sharers(plan: ParallelPlan, environ=None) -> None:

@@ -622,6 +622,9 @@ def test_z_index_counts_original_planes_from_zero_and_the_bar_shows_one_more(mon
 @pytest.mark.parametrize("bad", [float("inf"), float("-inf"), float("nan")])
 def test_a_pixel_size_that_is_not_finite_is_not_stated(bad):
     record = _pixel_record((bad, bad))
+    # the reader of each timepoint's stated size refuses it itself: the readers above it would also drop an infinite size, but
+    # only because ``inf - inf`` is NaN and fails their agreement test, which is no reason to rely on
+    assert ar._stated_pixel_sizes(record, "x", None) == [None] == ar._stated_pixel_sizes(record, "y", ["T1"])
     assert dataset_pixel_size_um(record) == {"x": None, "y": None}
     assert square_pixel_size_um(record, tolerance=0.001) is None
     assert dataset_pixel_size_um(_pixel_record((bad, 0.5), (0.5, 0.5)), tolerance=0.001)["x"] is None

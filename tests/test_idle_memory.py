@@ -153,11 +153,12 @@ def test_an_armed_release_does_not_keep_the_window_alive(qapp, monkeypatch):
 
 def test_an_idle_release_empties_the_image_browsers_kept_edited_stacks_and_counts_their_bytes():
     """V5a: the edited label stacks are the feature's cache, reached through a registered releaser, not an import."""
-    from review.features.image_browser.review_image import volume_view
+    from review.features.image_browser.review_image import volume_view  # noqa: F401  registers the releaser
+    from review.data import volume_mask
 
     ctx = _filled_ctx()
     base = ctx.state.dataset.cache.held_bytes + 500 * 8 + 300 * 8 + 10 * 10 * 4
-    volume_view._EDITED.clear()
+    volume_mask._EDITED.clear()
     volume_view._EDITED[("k",)] = (np.zeros((3, 10, 10), np.int32), (0, 1, 2))
     volume_view._EDITED[("j",)] = (np.zeros((2, 10, 10), np.int32), (0, 1))
     try:

@@ -100,7 +100,9 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a5157bce536f8cc5f` | Implement H9e (one chip assembly) |
 | `agent-a515fd283f28ad00d` | Review T5 (test placement) |
 | `agent-a542c7e7f71d54f17` | Implement S3 (Z slot collisions) |
+| `agent-a54701ac8e93c9929` | Implement V5a idle release (Sonnet) |
 | `agent-a55c5419574c73e9c` | Review E3 (tubhiswt e2e) |
+| `agent-a56c08be5e04c8bae` | Implement K10 remeasure on volumes (Sonnet) |
 | `agent-a57696e653968e377` | Implement Z-stack row V10 |
 | `agent-a57d244f69061152d` | Review I8 (Datasets tools and Z) |
 | `agent-a57fff28152fc2863` | Review R2 (Z view state) |
@@ -110,6 +112,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a5a5cd8fa03dfef44` | Fix V7 round 2 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
 | `agent-a61b71402602bebec` | Review S2 (schema z field) |
+| `agent-a63540b77919682bf` | Implement V6 cell crops 3-D (Sonnet) |
 | `agent-a63db9f2bd4dd0629` | Review H1 (decode rule) |
 | `agent-a63e7f630ac1ad2ec` | Review H7 (one decode door) |
 | `agent-a63ec4fcf53af92ba` | Implement R12 (Pipeline info Z rows) |

@@ -140,9 +140,11 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a6fc1321d3c5d02cb` | Implement R23 (reference reads) |
 | `agent-a700f6d12bcb177aa` | Implement E1 (public data fetch) |
 | `agent-a71919f4c275a4cf8` | Review Z-stack row K1 |
+| `agent-a72c67d300ce25cf4` | Implement Z-stack row K4 |
 | `agent-a75379ab35cf60e27` | Implement N2 (tile cache on stacks) |
 | `agent-a75a203307d7d8b3e` | Implement P18 (memory guard cache) |
 | `agent-a75aba0144486901f` | Review V12 (remote volume runs) |
+| `agent-a76f4a725c17e04cb` | Implement Z-stack row K11 |
 | `agent-a78264fff87936a14` | Review V6 cell crops (Opus) |
 | `agent-a796b6d0e47eee986` | Review V12b (remote volume runs) |
 | `agent-a7c5d3926ba79917d` | Implement V4 (volume outputs as stacks) |
@@ -202,11 +204,13 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-aa5bb9b236184c08a` | Review P4 (input scan detects stacks) |
 | `agent-aa6609159f1c0d5ab` | Implement I12a (Concatenate Z) |
 | `agent-aa676440ff97ee119` | Fix V12 round 2 |
+| `agent-aa6d4093bb671b0eb` | Implement Z-stack row N5 |
 | `agent-aa7a7f7ac87853d14` | Review I3a (resume keeps shortfall) |
 | `agent-aa868d3dbe5734da4` | Review Z-stack row V9 |
 | `agent-aa98c941e266c0dae` | Review P1 (Z run flags) |
 | `agent-aa9e86fc3464f7ff8` | Fix rare-donor page regression |
 | `agent-aaa3ffe4e9f2ce710` | Fix V12b round 3 |
+| `agent-aaacd5238728ffdc7` | Implement Z-stack row V1 |
 | `agent-aab1c86327c65621c` | Fix Z-stack measure ignores granted node (Sonnet) |
 | `agent-aac446009f0d8d97c` | Review R4 (Z view label) |
 | `agent-aac5a3f124be546fd` | Review G3 (registered views per plane) |
@@ -297,6 +301,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ae7591be0e2c65a03` | Review P13+P17 (cut-dataset planes) |
 | `agent-ae764c9f1082710eb` | Review T1 (stack fixtures) |
 | `agent-aeaf83d27aeab0655` | Implement T5 (test placement) |
+| `agent-aec7ba14ce920dcfa` | Review Z-stack row K11 |
 | `agent-aed05849b2458c1f9` | Implement H9a (kept planes) |
 | `agent-aee32757d7dbb2841` | Fix V1d round 3 |
 | `agent-aee35aa3df49ddd83` | Review P22 round 2 Li (Opus) |

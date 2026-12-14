@@ -350,3 +350,8 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [14:26] ff40220fa cell-browser teardown fix pushed to pr-next + PR branch; body updated.
 [14:37] CI ff40220fa part1: nd2 queue race (app bug, also on main) -> fix pushed; body updated.
 [14:54] PR #1415 all 7 CI jobs green at becf22a15, mergeable clean. Safety check-in 15:45Z.
+[16:13] PR #1415 MERGED (f060ffda4 on main). Safety trigger deleted. claude/kind-hypatia-zqnzam and zstack/pr-next reset to origin/main. Stage 2 continues on a new PR at the end.
+[16:13] Starting round: N5 (Sonnet), K11 (Sonnet) from f060ffda4. N6 waits (shares nanowell_tiles/task with N5). G2,N7,N10,N12 wait on N5. K4,K15,V1 wait on GPU M6/M8/M2. Restarting WIP loop.
+[16:13] Agents: N5 Sonnet aa6d4093bb671b0eb (zstack/n5), K11 Sonnet a76f4a725c17e04cb (zstack/k11). WIP loop bm39xnkn4.
+[16:20] USER: GPU results window doesn't scroll/fit -> aec410c7e on zstack/pr-next (ResultText + size_within_screen; scheduler test dialog too). Told user to pull zstack/pr-next.
+[16:24] GPU results from user (screenshot): M2/M6/M8 recorded e3d19be7e. Q134 native 3-D default for Cellpose. Q135 general_2d is 2-D only, K4 uses ctc. K11 done 50ca9d9ca -> Opus review aec7ba14ce920dcfa. Started Sonnet K4 a72c67d300ce25cf4 (zstack/k4), V1 aaacd5238728ffdc7 (zstack/v1). N5 aa6d4093bb671b0eb still running. Sonnet 3/3, Opus 1/3.

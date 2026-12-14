@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QLabel, QWidget
 
 from analyze import tracking_controls as tc
 from analyze.domain.fields import positive_number
+from util.track_models import volume_model_note
 
 SECTION_NOTE = ("Wells already analysed are not tracked; to track them, choose “Redo it” for wells that "
                 "already have output.")
@@ -42,6 +43,14 @@ class AnalyzeTrackingSectionMixin:
         row = self._row(sec, "Model", tooltip=tc.MODEL.tooltip)
         self._track_model_combo = self._spec_control(row, tc.MODEL)
         row.layout().addStretch(1)
+        # What a Whole volume run links with, said under the Model choice while both are on (the choice itself is left as the
+        # person made it: the run links volumes with the model that takes them, and this sentence says which and why).
+        self._track_volume_note = QLabel("", sec)
+        self._track_volume_note.setProperty("textRole", "help")
+        self._track_volume_note.setWordWrap(True)
+        self._track_volume_note.setVisible(False)
+        sec.layout().addWidget(self._track_volume_note)
+        self._after_form_refresh(AnalyzeTrackingSectionMixin._sync_track_volume_note)
         self._track_drift_cb = self._spec_control(sec, tc.DRIFT)
         row = self._row(sec, "Frame interval (min)", tooltip=tc.INTERVAL.tooltip)
         self._track_interval_edit = self._spec_entry(row, tc.INTERVAL)
@@ -49,6 +58,15 @@ class AnalyzeTrackingSectionMixin:
         note.setProperty("textRole", "help")
         note.setWordWrap(True)
         sec.layout().addWidget(note)
+
+    def _sync_track_volume_note(self) -> None:
+        """Show :func:`util.track_models.volume_model_note` for the chosen model while a tracked run would measure a Whole
+        volume (the run's own options say so, so the note and the run cannot differ)."""
+        state = self._form_state
+        tracked = bool(self._tracking_option_values()["track"])
+        volume = tracked and self._z_option_values().get("z_handling") == "volume"
+        self._track_volume_note.setText(volume_model_note(state.track_model) if volume else "")
+        self._track_volume_note.setVisible(volume)
 
     def _tracking_option_values(self) -> dict:
         """The section's run options. ``track`` is the linking mode, or empty (tracking off) when the box is

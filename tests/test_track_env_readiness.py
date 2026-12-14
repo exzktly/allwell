@@ -59,17 +59,18 @@ def remote(tmp_path, monkeypatch):
         py.chmod(0o755)
         return prefix
 
-    def marker(prefix: Path, versions: dict[str, str]) -> None:
-        (prefix / TRACK_SELFTEST_MARKER).write_text(json.dumps({"format_version": 1, "result": "ok",
+    def marker(prefix: Path, versions: dict[str, str], modes: dict[str, str] | None = None) -> None:
+        (prefix / TRACK_SELFTEST_MARKER).write_text(json.dumps({"format_version": 1, "result": "ok", "modes": modes or {},
                                                                "versions": versions}))
 
     return types.SimpleNamespace(home=home, staging=home / ".allwell-staging", make_env=make_env, marker=marker)
 
 
-def _run(helper: str, prefix: Path) -> tuple[str, str]:
-    """``(rc, why)`` of ``<helper> <prefix>`` run under bash with the shared shell helpers."""
+def _run(helper: str, prefix: Path, *extra: str) -> tuple[str, str]:
+    """``(rc, why)`` of ``<helper> <prefix> [extra...]`` run under bash with the shared shell helpers."""
+    words = " ".join(f'"{w}"' for w in (str(prefix), *extra))
     r = subprocess.run(
-        ["bash", "-c", CONDA_ENV_SHELL_HELPERS + TRACK_ENV_SHELL_HELPERS + f'{helper} "{prefix}"; echo "rc=$? why=$AW_NOT_READY"'],
+        ["bash", "-c", CONDA_ENV_SHELL_HELPERS + TRACK_ENV_SHELL_HELPERS + f'{helper} {words}; echo "rc=$? why=$AW_NOT_READY"'],
         capture_output=True, text=True, timeout=120)
     line = r.stdout.strip().splitlines()[-1]
     rc, why = line.split(" why=", 1)
@@ -80,6 +81,22 @@ def test_an_env_with_a_passing_self_test_for_what_is_installed_is_ready(remote):
     env = remote.make_env()
     remote.marker(env, _DISTS)
     assert _run("aw_track_env_ready", env) == ("rc=0", "")
+
+
+def test_a_whole_volume_run_needs_the_self_test_s_3d_case(remote):
+    env = remote.make_env()
+    remote.marker(env, _DISTS, {"greedy": "ok", "ilp": "ok"})                 # a host whose self-test predates the 3-D case
+    assert _run("aw_track_env_ready", env) == ("rc=0", "")                    # a 2-D tracked run is ready
+    assert _run("aw_track_env_ready", env, "volume") == ("rc=1", "the tracking self-test has no 3-D case; run Bootstrap")
+    remote.marker(env, _DISTS, {"greedy": "ok", "ilp": "ok", "volume": "ok"})
+    assert _run("aw_track_env_ready", env, "volume") == ("rc=0", "")
+
+
+def test_a_volume_run_on_an_env_that_is_not_ready_says_why_it_is_not_ready(remote):
+    env = remote.make_env()
+    remote.marker(env, {**_DISTS, "trackastra": "0.5.2"}, {"volume": "ok"})
+    rc, why = _run("aw_track_env_ready", env, "volume")
+    assert rc == "rc=1" and why.startswith("the tracking self-test has not passed for what is installed (trackastra is 0.5.3")
 
 
 def test_an_env_without_a_self_test_marker_is_not_ready(remote):

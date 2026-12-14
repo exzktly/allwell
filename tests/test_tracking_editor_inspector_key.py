@@ -202,6 +202,11 @@ def test_relatives_are_quiet_buttons_on_one_line_under_their_label(rig):
     daughters = [rig.inspector.button(view.CHIP_PREFIX + c.text) for c in state.daughters]
     assert all(b.property("variant") == "quiet" for b in daughters)
     host = rig.inspector
+    # Positions are read once the section's layout has placed the chips: a geometry read before the layout's pending
+    # pass sees both chips at their shared starting point (CI once read x = 20 for both).
+    def placed() -> bool:
+        return daughters[0].mapTo(host, QPoint(0, 0)) != daughters[1].mapTo(host, QPoint(0, 0))
+    rig.qtbot.waitUntil(placed, timeout=2000)
     assert daughters[0].mapTo(host, QPoint(0, 0)).y() == daughters[1].mapTo(host, QPoint(0, 0)).y()
     assert daughters[0].mapTo(host, QPoint(0, 0)).x() < daughters[1].mapTo(host, QPoint(0, 0)).x()
     lineage = [s for s in rig.inspector.sections() if s.titleText() == "Lineage"][0]

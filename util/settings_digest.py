@@ -570,11 +570,25 @@ def radius_was_scaled(block, channel: str) -> bool:
     return isinstance(entry, dict) and entry.get("source") == "scaled"
 
 
+def _radius_untyped(opts, key: str) -> bool:
+    """Whether the *key* radius of a run's options was not typed: its ``background_radius`` block says ``scaled`` or
+    ``default``, or the options carry no block (an earlier build) and the radius is the 100 px default
+    (``pipeline.background.DEFAULT_BACKGROUND_RADIUS_PX``). A radius that was typed is the person's flag."""
+    if not isinstance(opts, dict):
+        return False
+    block = opts.get("background_radius")
+    entry = block.get(key.rsplit("_", 1)[1]) if isinstance(block, dict) else None
+    if isinstance(entry, dict):
+        return entry.get("source") in ("scaled", "default")
+    from pipeline.background import DEFAULT_BACKGROUND_RADIUS_PX
+
+    return opts.get(key) == DEFAULT_BACKGROUND_RADIUS_PX
+
+
 def _radius_was_scaled(recorded_opts, current_opts, key: str) -> bool:
-    """Whether *key*'s radius was scaled on both runs (neither typed); a run whose options carry no block answers no."""
-    channel = key.rsplit("_", 1)[1]
-    return all(radius_was_scaled((opts or {}).get("background_radius") if isinstance(opts, dict) else None, channel)
-               for opts in (recorded_opts, current_opts))
+    """Whether *key*'s radius was typed on neither run, so that a difference in it follows the pixel size and is no flag
+    somebody gave."""
+    return _radius_untyped(recorded_opts, key) and _radius_untyped(current_opts, key)
 
 
 def difference_phrase(key: str) -> str:

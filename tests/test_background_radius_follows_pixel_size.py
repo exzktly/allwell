@@ -221,3 +221,49 @@ def test_the_run_log_states_the_settled_radius_and_where_it_came_from(tmp_path, 
     plate = _plate(tmp_path, _record(step=1.0, pixel=pixel, planes=1) if pixel else None)
     assert run_main(monkeypatch, plate, extra=(*_RUN, *extra), stand_in_overlay=False) == 0
     assert _radius_log_line(caplog) == [want]
+
+
+def _what_differs(capsys) -> str:
+    err = " ".join(capsys.readouterr().err.split())
+    return err[err.index("What differs:"):]
+
+
+def test_a_record_that_appears_between_two_runs_is_the_pixel_size_not_a_flag_nobody_typed(tmp_path, monkeypatch, capsys):
+    """Run 1 had no pixel size (the 100 px default); the record then states one, so run 2 scales the radius: refused, and the
+    sentence names the pixel size and the radius that follows it, never --tophat_radius_*."""
+    plate = _plate(tmp_path, None)
+    assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
+    assert _info(plate)["background_radius"]["nir"]["source"] == "default"
+    write_record(plate, _record(step=1.0, pixel=0.202, planes=1))
+    capsys.readouterr()
+    assert run_main(monkeypatch, plate, extra=(*_RUN, "--incremental"), stand_in_overlay=False) == 2
+    differs = _what_differs(capsys)
+    assert "the background radius (it follows the pixel size)" in differs
+    assert "--tophat_radius" not in differs
+
+
+def test_a_typed_pixel_size_absorbs_the_radius_it_scales(tmp_path, monkeypatch, capsys):
+    plate = _plate(tmp_path, None)
+    assert run_main(monkeypatch, plate, extra=_RUN, stand_in_overlay=False) == 0
+    capsys.readouterr()
+    assert run_main(monkeypatch, plate, extra=(*_RUN, "--pixel_size_um", "0.5", "--incremental"), stand_in_overlay=False) == 2
+    differs = _what_differs(capsys)
+    assert "--pixel_size_um" in differs
+    assert "--tophat_radius" not in differs and "background radius" not in differs
+
+
+def test_a_radius_with_no_block_is_untyped_only_at_the_default(tmp_path):
+    from util.settings_digest import difference_phrases, settings_difference
+
+    def opts(radius, source=None):
+        out = {"background": "robust_mesh", "tophat_radius_nir": radius, "tophat_radius_fluor": radius, "pixel_size_um": None}
+        if source:
+            out["background_radius"] = {c: {"radius_px": radius, "source": source, "radius_um": 60.0} for c in ("nir", "fluor")}
+        return out
+
+    before, after = opts(100), opts(297, "scaled")          # an earlier build's sidecar at the 100 px default, then a scaled run
+    assert difference_phrases(settings_difference(before, after), before, after) == [
+        "the background radius (it follows the pixel size)"]
+    before, after = opts(150), opts(297, "scaled")          # 150 was somebody's number
+    assert difference_phrases(settings_difference(before, after), before, after) == [
+        "--tophat_radius_fluor", "--tophat_radius_nir"]

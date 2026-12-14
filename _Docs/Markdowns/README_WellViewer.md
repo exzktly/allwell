@@ -8750,6 +8750,19 @@ A track's **start** is one of `first_frame`, `born` (a daughter of a division), 
 `divided`, `present_at_end`, `before_gap`, `left_field` or `lost`. *Lost* means the link ends: a missed link, a missed
 segmentation, or the cell's death, which tracking cannot tell apart.
 
+**Distances in a whole-volume run.** A run that tracks a whole volume adds one column to `<WELL>_links.csv.gz`, `z_index`:
+the plane of the cell's centre, counted in the original plane numbers the Z bar uses (so where every second plane was kept the
+numbers rise by 2 from one kept plane to the next, and a cell lying on several planes is at the mean of them). A 2-D run's file has
+no such column and is written exactly as before. No file holds a distance in micrometres. They are worked out when the files
+are read, from the record's `um_per_px` (the pixel size the acquisition record gives for every timepoint of the well) and
+`um_per_plane_index` (the micrometres between two original planes, the spacing the source was acquired at whatever planes were
+kept): `step_um`, and per track `path_um`, `net_um` and `mean_step_um`, and the mean squared displacement in `msd_um2`, in
+three dimensions when both are known. When the record states no Z step the three-dimensional distances are not computed: the
+X and Y distances still are, and the record's `distances_3d_reason` says `3-D distances need the Z step, which is not
+recorded.` When it states no pixel size there are no micrometre columns at all, and the lengths stay in pixels. The pixel
+columns (`step_px`, `path_px`, `net_px`, `mean_step_px`) are X and Y pixels in every run. Because the files hold only pixels and
+planes, a corrected pixel size or Z step takes effect on the next run without linking the cells again.
+
 #### The Tracking page
 
 The band holds the view tabs, the controls of the open view and, at its end, **Correct tracks**, the **Share** menu,

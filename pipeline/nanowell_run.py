@@ -2186,8 +2186,10 @@ def _volume_gpu_limit(prep: _Prepared) -> int | None:
     ``volume_gpu_cap``), so the run keeps what the preflight said."""
     from pipeline.nanowell_parallel import native_3d, volume_gpu_cap
 
+    if getattr(prep, "volume", None) is None or not prep.cellpose:
+        return None
     plan = prep.settings.volume_plan
-    return None if prep.volume is None or plan is None or not prep.cellpose else volume_gpu_cap(native_3d(plan))
+    return None if plan is None else volume_gpu_cap(native_3d(plan))
 
 
 def _volume_gpu_bytes(prep: _Prepared) -> int:

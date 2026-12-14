@@ -167,3 +167,30 @@ def test_the_report_adds_the_volume_line_only_for_a_volume(tmp_path):
     _problems, best = nanowell_input_report(str(root), {**base, "z_handling": "best_focus"})
     assert len(volume) == len(best) + 1 and volume[:len(best)] == best
     assert volume[-1].startswith("About ") and "GPU memory per batch of 32." in volume[-1]
+
+
+def _volume_prep(native: bool):
+    from types import SimpleNamespace
+
+    from pipeline.zstack_volume import VolumePlan, VolumeScale
+
+    scale = VolumeScale(2.25, 0.75, 0.75) if native else VolumeScale(None, 0.75, 0.75)
+    plan = VolumePlan("3d" if native else "linked", None, scale)
+    return SimpleNamespace(cellpose=True, volume=object(), settings=SimpleNamespace(volume_plan=plan), images={})
+
+
+@pytest.mark.parametrize("native, free, held", [(True, 9_000_000_000, 2), (True, 8_900_000_000, 1),
+                                                (False, 9_000_000_000, 4), (False, 5_000_000_000, 2)])
+def test_the_run_holds_its_tiles_to_the_batches_the_gpus_have_memory_for(monkeypatch, native, free, held):
+    """The GPU limit reads the very bytes the preflight sentence states (4.5 GB native, 2.0 GB stitched)."""
+    import pipeline.nanowell_parallel as parallel
+    import pipeline.parallelism as parallelism
+    from pipeline.nanowell_run import _tile_threads_why
+
+    monkeypatch.setattr(parallel, "thread_budget", lambda environ=None: 4)
+    monkeypatch.setattr(parallel, "gpu_in_use", lambda environ=None: True)
+    monkeypatch.setattr(parallelism, "visible_gpu_free_bytes", lambda: [free])
+    threads, why = _tile_threads_why(_volume_prep(native))
+    assert threads == held
+    if held < 4:
+        assert why.startswith(f"GPU memory: the GPUs hold {held} batch(es)")

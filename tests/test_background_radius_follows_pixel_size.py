@@ -116,3 +116,40 @@ def test_the_form_leaves_the_radius_blank_and_shows_what_blank_runs_with(qtbot, 
     tab._background_cb.setValue("robust_mesh")
     tab._tophat_radius_nir_edit.setText("150")
     assert tab.collect_spec()["opts"]["tophat_radius_nir"] == "150"      # a typed radius is what the run is sent
+
+
+def _radius_a_run_resolves(tab, plate) -> int:
+    """The pixel radius ``resolve_background_radius`` settles for the options the form would send now (a blank box is absent)."""
+    opts = tab.collect_spec()["opts"]
+    args = SimpleNamespace(
+        background=opts["background"], z_handling=opts["z_handling"],
+        pixel_size_um=opts.get("pixel_size_um") or None, z_step_um=opts.get("z_step_um") or None,
+        tophat_radius_nir=opts["tophat_radius_nir"] or None, tophat_radius_fluor=opts["tophat_radius_fluor"] or None)
+    resolve_background_radius(args, plate / "in")
+    assert args.tophat_radius_nir == args.tophat_radius_fluor
+    return args.tophat_radius_nir
+
+
+def test_the_radius_hint_follows_the_handling_and_the_pixel_size_and_is_what_the_run_resolves(qtbot, tmp_path):
+    """The box shows the radius the run will use after every control it depends on changes, not only the method and the input."""
+    import re
+
+    from analyze.tab import AnalyzeTab
+
+    tab = AnalyzeTab()
+    qtbot.addWidget(tab)
+    plate = _plate(tmp_path, _record(step=1.0, pixel=0.202, planes=1))
+    tab._input_edit.setText(str(plate / "in"))
+
+    def shown() -> tuple[str, int]:
+        text = tab._tophat_radius_nir_edit.placeholderText()
+        assert text == tab._tophat_radius_fluor_edit.placeholderText()
+        return text, int(re.search(r"\((\d+) px\)", text).group(1))
+
+    assert shown() == ("60 µm (297 px)", 297) and _radius_a_run_resolves(tab, plate) == 297
+    handling = tab._z_handling_combo
+    handling.setCurrentIndex(handling.findData("volume"))
+    tab._z_pixel_size_um_edit.setText("0.5")
+    assert shown() == ("60 µm (120 px)", 120) and _radius_a_run_resolves(tab, plate) == 120
+    handling.setCurrentIndex(handling.findData("plane"))
+    assert shown() == ("60 µm (297 px)", 297) and _radius_a_run_resolves(tab, plate) == 297

@@ -145,6 +145,9 @@ def test_a_volume_choice_kept_from_a_volume_dataset_draws_cell_count_on_one_that
     assert (metric, channel) == ("n", None)
     assert note == "Cell volume (mean per cell) is measured only in a whole-volume run, so Cell count is shown."
     assert nwc.resolve_metric("distribution", "volume", None, [], True) == ("volume", None, "")
+    # A caller that does not say defaults to a dataset that is not a volume run, so a volume choice is never drawn on one
+    # by omission (Batch Export once did): the default draws Cell count.
+    assert nwc.resolve_metric("distribution", "volume_fc", None, [])[:2] == ("n", None)
 
 
 # ── the value ─────────────────────────────────────────────────────────────────

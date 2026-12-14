@@ -448,3 +448,42 @@ def test_the_nanowell_rows_write_the_options_a_run_reads_and_grey_what_a_view_do
     assert (settings["view"], settings["moving"], settings["moving_centred"], settings["metrics"]) == (
         "trajectories", 3, True, ["n", "c"]) and not nw.subset
     assert set(p._threshold_edits) >= {"n", "c"} and not p._threshold_edits["count_fc"].isVisibleTo(p)
+
+
+def _volume_panel(qtbot, tmp_path, *, volume: bool):
+    """The panel on a whole-volume run's output (``volume``) or on its 2-D twin, built by the real constructor."""
+    from review.features.batch_export.nanowell_panel import NanowellBatchExportPanel
+    from tests._minimal_shell import load_dataset, minimal_shell
+    from tests.test_zstack_nanowell_volume_page import _write
+
+    ctx, window = minimal_shell(qtbot)
+    window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
+    load_dataset(ctx, _write(tmp_path / ("vol" if volume else "twin"), volume=volume))
+    p = NanowellBatchExportPanel(ctx, window)
+    p._groups = [BarGroup("Drug A", solo_wells=["A01"])]
+    p._out_dir_edit.setText(str(tmp_path / "export"))
+    p._out_dir_edit.editingFinished.emit()
+    return p
+
+
+def test_a_whole_volume_run_offers_cell_volume_and_draws_it_in_the_volume_wording(qtbot, tmp_path, monkeypatch):
+    (tmp_path / "vol").mkdir()
+    (tmp_path / "twin").mkdir()
+    p = _volume_panel(qtbot, tmp_path, volume=True)
+    offered = p._metric_offer()
+    assert (offered.get("volume"), offered.get("volume_fc")) == ("Cell volume (mean per cell, µm³)",
+                                                                 "Cell volume fold change")
+    assert offered["c"] == "Confluence (on the locating plane)"          # the page's volume wording, not the 2-D one
+    assert list(p._metric_list.keys()) == list(offered)                  # the tick list is the offer
+    for box, key in zip(p._metric_list.boxes(), p._metric_list.keys(), strict=True):
+        box.setChecked(key == "volume")
+    p._threshold_edits["volume"].setText("150")
+    p._threshold_edits["volume"].editingFinished.emit()
+    calls = _drawn(monkeypatch)
+    p._run_batch()
+    # The metric is drawn as chosen: a default of "volume=True" or an unset flag would put Cell count in its place.
+    assert [(c["view"], c["metric"]) for c in calls] == [("distribution", "volume")]
+    assert [f.name for f in sorted((tmp_path / "export").glob("nanowell_*.png"))] == ["nanowell_Drug_A_volume.png"]
+    twin = _volume_panel(qtbot, tmp_path, volume=False)
+    assert not {"volume", "volume_fc"} & set(twin._metric_offer())
+    assert twin._metric_offer()["c"] == "Confluence"

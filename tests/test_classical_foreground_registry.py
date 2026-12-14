@@ -573,7 +573,7 @@ def test_a_run_without_a_pixel_size_is_seeded_by_spacing_by_default_and_says_so(
     from pipeline.zstack_volume import run_classical_seeding
 
     default = classical_seeding(None).record()
-    assert (default["seeds"], default["seeds_reason"]) == ("spacing", "no pixel size") and "h_um" not in default
+    assert (default["seeds"], default.get("seeds_reason")) == ("spacing", "no pixel size") and "h_um" not in default
     assert "seeds_reason" not in classical_seeding(0.65).record() and classical_seeding(0.65).seeds == "h_maxima"
     explicit = classical_seeding(None, seeds="h_maxima").record()
     assert explicit["seeds"] == "h_maxima" and "seeds_reason" not in explicit and explicit["h_px"] == SEED_H_PX_UNKNOWN

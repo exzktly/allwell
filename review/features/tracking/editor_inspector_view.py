@@ -21,10 +21,12 @@ none of these the frame's summary.
 **Off the GUI thread.** A cell's measurements are read for the whole frame at once on a worker
 (:func:`._inspector_reads.read_frame_rows`) when a frame lands, and kept until something that could change them is saved
 (the links table was read again, the window's saved edits changed, or the well's held rows were re-projected: ``rows_version``).
-While a saved or withdrawn mask edit of the well is being re-measured (:func:`.controller.mask_landing_pending`) nothing is
-read: the held frame still carries the values projected from the edits as they stood before, and an Undo leaves no plan to
-correct them, so a read then would show the withdrawn area. The landing emits the editor's ``inspectionChanged``, which brings
-the read. While the read is out, or a landing is awaited, the inspector says so and shows what it already knows (identity,
+While a saved or withdrawn mask edit of the well is being re-measured (:func:`.controller.mask_landing_pending`) the rows
+are read as usual but only the cells the plan covers (a saved edit's reshaped or created cells, whose values are the plan's
+own re-measurement) show a measurement: the held frame still carries the values projected from the edits as they stood
+before, and an Undo leaves no plan to correct them, so any other cell would show a withdrawn area. Those cells read as
+*reading* until the landing, which bumps ``rows_version`` (dropping every read taken before it) and emits the editor's
+``inspectionChanged``, which brings the read. While the read is out, or a landing is awaited, the inspector says so and shows what it already knows (identity,
 lineage, status); a hover costs a dictionary lookup, never a read.
 
 **The summary is the key to the colors (row U47).** Each *Cells by link state* row is that state's entry: its swatch (the
@@ -64,6 +66,7 @@ notice sat over the middle frame.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 
 import numpy as np
@@ -84,6 +87,7 @@ from review.features.tracking import inspector_compute as ic
 from review.features.tracking import link_state_compute as states
 from review.features.tracking import overlay_compute
 from review.features.tracking import problem_search_compute as psc
+from review.features.tracking import roundtrip_compute as rtc
 from review.features.tracking.editor_legend_view import entry_swatches, swatch
 from review.features.tracking.viewer_view import link_ink
 from ui import buttons, text_roles, theme
@@ -721,6 +725,7 @@ class InspectorFeed(QObject):
         self._cache: dict[str, ic.FrameRows] = {}
         self._epoch = 0
         self._busy = False
+        self._held = False                      # a landing is awaited and the state shown holds a value back for it
         self._wanted: str | None = None
         self._bridge = None
         self._links_ref = None
@@ -806,8 +811,22 @@ class InspectorFeed(QObject):
         editor = self._editor
         return trc.mask_landing_pending(editor.ctx, editor.well)
 
+    def _plan_can_cover(self) -> bool:
+        """Whether the window has a saved mask edit left, so the well's plan can hold a re-measured cell: with none (every one
+        was withdrawn) no plan is left and every value the held frame carries is the withdrawn edit's, so nothing is read."""
+        return any(rtc.is_mask_op(op) for entry in self._editor.tools().history.done for op in entry.ops)
+
     def reading(self) -> bool:
-        return self._busy or self._waiting()
+        """A read is out, or a landing is awaited and the state shown holds a measurement back for it."""
+        return self._busy or self._held
+
+    def _held_back(self, waiting: bool, rows: ic.FrameRows | None, labels: list[int]) -> bool:
+        """Whether the state for *labels* (``[]`` for the summary) lacks a value until the landing: a cell whose measurement
+        the plan does not cover (:attr:`FrameRows.reshaped` / ``created``) cannot be trusted before it."""
+        if not waiting:
+            return False
+        covered = frozenset() if rows is None else rows.reshaped | rows.created
+        return not labels or not all(n in covered for n in labels)
 
     def refresh(self) -> None:
         """Work out the state the editor is in now and show it."""
@@ -818,11 +837,15 @@ class InspectorFeed(QObject):
         tp, mask = editor.shown_timepoint(), editor.mask()
         timepoints = editor.timepoints()
         cell_states = editor.cell_states()
-        waiting = self._waiting()                 # the landing's ``inspectionChanged`` brings the read
-        if tp is not None and mask is not None and tp not in self._cache and not waiting:
+        waiting = self._waiting()                 # until the landing, only the plan's own cells have a trustworthy value
+        if tp is not None and mask is not None and tp not in self._cache and (not waiting or self._plan_can_cover()):
             self._read(tp)
-        rows = None if tp is None or waiting else self._cache.get(tp)
-        reading = self._busy or waiting
+        rows = None if tp is None else self._cache.get(tp)
+        if waiting and rows is not None:
+            # The plan covers a saved edit's cells (its overlay is already laid over their rows); every other cell's value
+            # comes from the held frame, which a withdrawn edit may still have written. Those wait for the landing.
+            covered = rows.reshaped | rows.created
+            rows = dataclasses.replace(rows, rows={n: r for n, r in rows.rows.items() if n in covered})
         tools = editor.tools()
         links, fov = editor._links, editor.fov
         if self._tracks is None:
@@ -832,6 +855,7 @@ class InspectorFeed(QObject):
             picks = [v for v in tools.picks if v in cell_states]
             if tools.tool in (tc.MERGE, tc.SWAP) and len(picks) >= 2:
                 merged = int(np.isin(mask, picks).sum())
+                self._held = self._held_back(waiting, rows, picks)
                 self._inspector.show_state(ic.build_pair(tools.tool, tp, fov, picks, links, cell_states, tracks, rows, merged))
                 return
             label, hovering = tools.selected_label(), False
@@ -839,11 +863,15 @@ class InspectorFeed(QObject):
             if not label:
                 label, hovering = editor.hover_label(), True
             if label and label in cell_states:
+                self._held = reading = self._held_back(waiting, rows, [label])
+                reading = reading or self._busy
                 self._inspector.show_state(ic.build_cell(
                     label, tp, timepoints, fov, links, cell_states[label], tracks, rows, tools.history.done,
                     hovering=hovering, reading=reading, focused=focused, cell_states=cell_states,
                     focus_label=focus_label(editor.ctx, "Edge focus")))
                 return
+        self._held = reading = waiting
+        reading = reading or self._busy
         if self._problems is None:
             self._problems = {kind: psc.problem_cells(kind, links, editor._bounds, timepoints, fov) for kind in psc.KINDS} if fov else {}
         self._inspector.show_state(ic.build_summary(

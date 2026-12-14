@@ -441,7 +441,7 @@ def build_cell(
     elif rows.error:
         notes.append(f"The measurements could not be read: {rows.error}")
     elif row is None:
-        notes.append(NO_ROW)
+        notes.append(READING if reading else NO_ROW)
     notes.extend(dict.fromkeys(m.reason for m in (*shown, *folded) if m.reason))
     edited = bool(links is not None and len(links) and "track_edited" in links.columns and track_id is not None
                   and links[(links["fov"].astype(str) == str(fov)) & (links["track_id"] == track_id)]["track_edited"].any())

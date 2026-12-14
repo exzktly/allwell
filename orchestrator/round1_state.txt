@@ -364,3 +364,7 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [16:56] N5 REJECT -> n5_fix.md. Resuming V1 (aaacd5238728ffdc7) with v1_fix.md and N5 (aa6d4093bb671b0eb) with n5_fix.md.
 [17:03] 9am questions asked: Q136-Q141 recorded (all approved/recommended; Q140 stitched fallback; Q141 phase same default).
 [17:04] K4 REJECT -> k4_fix.md; resuming K4 Sonnet a72c67d300ce25cf4. Sonnet: V1, N5, K4 (3/3). Opus: none.
+[17:07] N5 r2 done b223c483c -> re-review a5a4e69c66587306f. Merge order: V1 before N5 (N5 wrapper uses V1 r2 signature). Sonnet: V1, K4. Opus: N5 re-review.
+[17:12] V1 r2 done 5bf796f8a (fix 736f705aa) -> re-review a150d2eea7cbad813. New sentence: 'Wells in parallel reduced from N to M to fit GPU memory.' Sonnet: K4. Opus: N5, V1 re-reviews.
+[17:17] V1 r2 REJECT (1 blocking: probe_z_stacks nvidia-smi via run_detect on GUI thread; minor int rounding) -> V1 r3 sent to aaacd5238728ffdc7. N5 signature compatible with V1, merge-tree clean.
+[17:19] N5 r2 re-review: narrow REJECT (signature test wrong direction + stale docstring) -> fixed myself e819ef44f on zstack/n5 (spy test; bites on V1 without lowhigh). N5 ready to merge AFTER V1 r3 ACCEPT; on merge re-run tests/test_zstack_nanowell_volume.py (signature test must run, not skip) and check reviewer's post-merge list (lowhigh applied with normalize=False; volume_method values).

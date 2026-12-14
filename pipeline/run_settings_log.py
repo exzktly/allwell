@@ -23,7 +23,8 @@ def background_radius_line(args) -> str | None:
         source = entry.get("source")
         how = ("typed" if source == "typed" else
                f"{entry.get('radius_um'):g} µm scaled with the pixel size {block.get('pixel_size_um'):g} µm" if source == "scaled"
-               else "default, no pixel size recorded")
+               else "default, no pixel size recorded" if block.get("method") == "robust_mesh"
+               else "the default; only Robust local mesh scales with the pixel size")
         parts.append(f"{label} {entry.get('radius_px')} px ({how})")
     return "Background radius : " + "; ".join(parts)
 

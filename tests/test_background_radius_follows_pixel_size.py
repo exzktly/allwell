@@ -211,6 +211,9 @@ def _radius_log_line(caplog) -> list[str]:
                 "other channels 297 px (60 µm scaled with the pixel size 0.202 µm)"),
     (0.202, ("--tophat_radius_nir", "150"), "Background radius : segmentation channel 150 px (typed); "
                                             "other channels 297 px (60 µm scaled with the pixel size 0.202 µm)"),
+    (0.202, ("--background", "sliding_disk"),
+     "Background radius : segmentation channel 100 px (the default; only Robust local mesh scales with the pixel size); "
+     "other channels 100 px (the default; only Robust local mesh scales with the pixel size)"),
     (None, (), "Background radius : segmentation channel 100 px (default, no pixel size recorded); "
                "other channels 100 px (default, no pixel size recorded)"),
 ])

@@ -120,6 +120,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a5a4e69c66587306f` | Review Z-stack row N5 |
 | `agent-a5a5b84e6e35081b3` | Review bgmesh round 2 (Opus) |
 | `agent-a5a5cd8fa03dfef44` | Fix V7 round 2 |
+| `agent-a5b5c266ab780269c` | Review Z-stack row N10 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
 | `agent-a5e0a7e6e47575baf` | Implement Z-stack row N6 |
 | `agent-a5f8bb3885bdd63c3` | Implement E7 public-data volume test (Sonnet) |
@@ -166,6 +167,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a87737f6181975022` | Implement E6 (tracking scored on CHO) |
 | `agent-a87ad9e52034f52ad` | Implement P13 then P17 |
 | `agent-a88e381443564eb4b` | Implement H10 (deferred imports) |
+| `agent-a89307e96f580a27e` | Review Z-stack row K5 |
 | `agent-a8a7aba25f425ba93` | Implement H9b (TIFF header) |
 | `agent-a8a96320821c60e47` | Review slow-lane fixes (Opus) |
 | `agent-a8cd4d64f268d2475` | Implement R2 (Z view state) |
@@ -228,6 +230,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ab08c25a15587366c` | Implement H4 (auto_threshold slicing) |
 | `agent-ab4db2afe8662358a` | Implement P10 (focus column) |
 | `agent-ab52004663d216e76` | Review I10d (recipes drop plane pick) |
+| `agent-ab568d9cbe9b6e0c6` | Implement Z-stack row G2 |
 | `agent-ab60733af2faa99bb` | Review: Z-stack duplication audit |
 | `agent-ab6bf35a52b88fa9c` | Implement H6 (remote channel slot) |
 | `agent-ab89f1e00718aa2e2` | Review T6 (legacy datasets) |

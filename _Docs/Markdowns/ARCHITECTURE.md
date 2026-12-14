@@ -18494,7 +18494,17 @@ whether they are saved), `CellState` (identity, lineage as `Chip`s, the measurem
 cell as `EditLine`s) and `PairState` (Swap: each cell's parent now and after; Merge: both areas and the merged area). The view draws a pair as one block of the Properties grid's rows per cell under the cell's name (`CellInspector._build_pair`, `PAIR_HEAD_PREFIX`), not a value column per cell: a parent (`30 @ 01h30m`) never wraps, and two of them beside the dock's label column made the page 312 px wide in the 280 px column, cutting the second cell off; the merge sentence joins the area to its unit with a no-break space (`inspector_compute.NBSP`), so a wrap never leaves the number over `px`. `_inspector_reads.py`
 holds the one read, `read_frame_rows`, which loads the effective rows of one field-frame and lays the mask plan's own measurements
 (`MaskPlan.measured`) over them, so a reshaped or created cell shows the area it was re-measured at whether or not the row cache has been
-re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A measured value is
+re-projected yet; it runs on a worker through `core.worker_bridge.run_off_thread`, once per frame, and a hover reads nothing. A withdrawn edit
+leaves no plan to lay over the row, and until the re-measurement that follows it lands (`controller._reach_every_page` → `_land`) the held
+frame still carries the values the edit projected onto it. So when an operation has been taken out of the window's saved mask edits (an Undo, or a
+discard) and the landing that follows has not come (`controller.mask_landing_pending`, with `rows_version` not yet moved), the feed
+(`InspectorFeed`) holds back every cell the plan does not cover: it reads only while a saved mask edit is left whose plan can cover a cell,
+shows a measurement only for the cells of `FrameRows.reshaped | created`, and shows every other cell, a Merge or Swap pair's missing
+areas (`inspector_compute.READING_VALUE`) and the summary (`Measuring the edited cells…`) as reading; `InspectorFeed.reading()` is true while a
+read is out or such a state is shown. After a plain Redraw, Split or Merge nothing is held back: the held rows plus the plan's neighbour
+overlay are right for every cell, so they show at once. `_land` emits the open editor's `inspectionChanged` to bring the read once the landing is in.
+What was read is dropped when the links are read again, the window's saved edits change, or `dataset.rows_version` moves (the landing
+bumps it), so a read taken on either side of a landing is never kept past it. A measured value is
 written to the decimals of its column, never of the number (`inspector_compute.decimals_for`, `format_number`): pixel counts,
 summed intensities and spot counts whole, ratios of 0 to 1 and the orientation to three decimals, every other value (a mean, a spread,
 a centroid, a length) to a tenth, so the two centroids of a cell read `11.0` and `430.0` rather than `11` and `430.0`. A value that was

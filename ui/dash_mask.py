@@ -10,6 +10,11 @@ from __future__ import annotations
 
 import numpy as np
 
+#: The matplotlib ``linestyle`` a look-only *vector* outline is drawn in (a contour or a ``LineCollection``): the raster
+#: rule below's counterpart for an overlay drawn as lines. Review's smFISH look-only contour and the Nanowells page's
+#: footprint outlines (a whole-volume run's) share it, so a dashed outline is the same pattern wherever it is drawn.
+LOOK_ONLY_LINESTYLE = "dashed"
+
 
 def look_only_dash_mask(h: int, w: int) -> np.ndarray:
     """Where a look-only view's outlines are painted: the pixels on every other diagonal band, so an outline of any

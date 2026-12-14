@@ -35,8 +35,7 @@ import numpy as np
 from pipeline.nanowell_tiles import GEOMETRY_PLANE_KEY
 from review.data.frame_load import measured_read
 from review.domain.z_view import FOCUS_PLANE_KEY, ZRead, ZView, resolve
-from review.features.nanowell.cell_outline_compute import is_footprint
-from review.features.nanowell.collect import cell_positions
+from review.features.nanowell.collect import cell_positions, is_volume
 
 log = logging.getLogger("review")
 
@@ -135,7 +134,7 @@ class Crop:
     outlines: list | None = None
     #: Whether :attr:`outlines` are each cell's **footprint** (a whole-volume run stores the pixels any plane of the cell
     #: covers, not each plane's slice), which the page draws dashed on whatever plane is shown
-    #: (``cell_outline_compute.is_footprint``).
+    #: (``collect.is_volume``).
     footprint: bool = False
     #: Each of :attr:`cells`' size class under Cell Gating's rule (``review.domain.size_classes.classify``: 0, 1, …,
     #: ``UNCLASSIFIED``), in the same order, with the rule's labels in :attr:`size_labels`; ``None`` when no
@@ -364,7 +363,7 @@ def _cut_well(data, well: str, records, pad: float, out: dict, tifffile, channel
                 crop = (Crop(image, "montage", note,
                              **_cells_in(cells_at(tp), montage.origin_um[0] + cut[1] * montage.um_per_px,
                                          montage.origin_um[1] + cut[2] * montage.um_per_px, montage.um_per_px,
-                                         image.shape, site[1:], outlines, is_footprint(data)))
+                                         image.shape, site[1:], outlines, is_volume(data)))
                         if image is not None else Crop(None, "", "Off the montage."))
             crops[tp] = crop
     finally:
@@ -489,4 +488,4 @@ def _tile_crop(image, data, row, owner, half_um, cells=None, channel: str = "", 
     pixels, left, top = cut
     return Crop(pixels, "tile", f"{owner}, full resolution", channel=channel,
                 **_cells_in(cells, float(tile["left_um"]) + left * scale, float(tile["top_um"]) + top * scale, scale,
-                            pixels.shape, (int(row["nw_q"]), int(row["nw_r"])), outlines, is_footprint(data)))
+                            pixels.shape, (int(row["nw_q"]), int(row["nw_r"])), outlines, is_volume(data)))

@@ -302,8 +302,9 @@ def test_every_engine_with_a_3d_path_has_a_measured_peak_factor():
     assert all(key in VOLUME_PEAK_FACTOR for key in PEAK_KEY_3D.values())
 
 
+@pytest.mark.parametrize("rule", ["spacing", "h_maxima"])
 @pytest.mark.parametrize("depth, z_um", [(4, 3.0), (7, 1.5)])
-def test_a_column_touching_the_edge_is_one_seed_at_any_depth(depth, z_um):
+def test_a_column_touching_the_edge_is_one_seed_at_any_depth(depth, z_um, rule):
     """Two 6 x 6 columns through every plane, pixels 0.5 um, one touching the left edge, brighter with depth (800 + 20 per plane:
     the smoothed mask is then a little wider at the last plane, and without the ramp the old footprint happened to hold).
     The volume's border makes the distance higher there, so the edge column has a higher voxel at the last plane (x = 0) and a
@@ -316,7 +317,7 @@ def test_a_column_touching_the_edge_is_one_seed_at_any_depth(depth, z_um):
     volume[:, 10:16, 0:6] = 1.0                                             # touches the left edge
     volume[:, 24:30, 20:26] = 1.0
     volume *= rising
-    labels = segment_classical_3d(volume, VolumeScale(z_um, 0.5, 0.5))
+    labels = segment_classical_3d(volume, VolumeScale(z_um, 0.5, 0.5), seeds=rule)       # the h_maxima rule too: one seed, never two
     assert _ids(labels) == {1, 2}
     for sl in ((slice(None), slice(10, 16), slice(0, 6)), (slice(None), slice(24, 30), slice(20, 26))):
         assert len(set(np.unique(labels[sl]).tolist()) - {0}) == 1, "one column, one id, through every plane"

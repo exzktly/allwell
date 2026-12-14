@@ -82,11 +82,11 @@ def test_a_plane_run_thresholds_with_li_too():
     got = matched(segment_classical(volume[12], SCALE.x_um, seeds="spacing"), plane)
     assert got == 5, f"{got} of the 8 nuclei on plane 12 matched, Li matches 5 (Otsu 3)"
     # With the default seed rule (h-maxima on the distance map) the touching nuclei the 8 um spacing merged are split, but the rule
-    # keeps the border handling ``spacing`` has (a marker within 8 um = 20 pixels of the frame's edge is dropped, so a nucleus cut
-    # by the border stays unlabelled): this field is 80 um across, so four of its eight nuclei lie in that band, and 3 of 8 match
-    # (it was 7 of 8 before the border handling was kept; the ``spacing`` rule's 5 is its own count of the same field).
+    # searches the distance map inside the same border band ``spacing`` does (8 um = 20 pixels from the frame's edge): this field is
+    # 80 um across, so four of its eight nuclei reach into that band, and 4 of 8 match (7 of 8 before the band was applied, which
+    # gave a marker, and an object, to each fragment of a nucleus there; the ``spacing`` rule's own count of the field is 5).
     got = matched(segment_classical(volume[12], SCALE.x_um), plane)
-    assert got == 3, f"{got} of the 8 nuclei on plane 12 matched under the default seed rule, which matches 3"
+    assert got == 4, f"{got} of the 8 nuclei on plane 12 matched under the default seed rule, which matches 4"
 
 
 @pytest.mark.parametrize("seed", (0, 1))
@@ -165,6 +165,17 @@ def test_the_digest_of_an_otsu_era_record_is_the_one_the_otsu_build_recorded(pix
     from util.settings_digest import settings_digest
 
     assert settings_digest(_opts(None, pixel=pixel)) == OTSU_BUILD_DIGESTS[pixel]
+
+
+@pytest.mark.parametrize("pixel", [0.202, None], ids=["micrometres", "pixels"])
+def test_a_record_that_states_otsu_has_the_digest_of_one_that_states_nothing(pixel):
+    """Otsu is what every record with no ``threshold`` entry was made with, so stating it adds nothing to the key: an explicit
+    ``otsu`` run is the Otsu build's digest, one measurement under one key, and not a Li run."""
+    from util.settings_digest import settings_difference, settings_digest
+
+    assert settings_digest(_opts("otsu", pixel=pixel)) == OTSU_BUILD_DIGESTS[pixel]
+    assert settings_difference(_opts("otsu", pixel=pixel), _opts(None, pixel=pixel)) == []
+    assert settings_digest(_opts("otsu", pixel=pixel)) != settings_digest(_opts("li", pixel=pixel))
 
 
 def test_another_engine_has_no_threshold_to_key():

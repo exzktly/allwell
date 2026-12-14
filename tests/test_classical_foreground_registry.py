@@ -474,3 +474,230 @@ def test_the_pipeline_builds_the_seeds_flag_for_a_classical_run_only():
     got = argv("classical_threshold", classical_seeds="spacing")
     assert got[got.index("--classical_seeds") + 1] == "spacing"
     assert "--classical_seeds" not in argv("classical_threshold") and "--classical_seeds" not in argv("stardist_nuclei", classical_seeds="spacing")
+
+
+# ── round 5: the nucleus diameter, the pixel-size fallback, the border, what a rule declares ─────────────────────────────
+
+
+def _touching_pairs(diameter_um: float, pixel_um: float, seed: int, *, size: int = 512, centres: float = 1.0):
+    """``(image, pairs)``: six pairs of nuclei *diameter_um* across, *centres* diameters apart, in a field of 100 plus noise of 5 (contrast
+    80, blurred by one pixel), kept clear of each other and of the border; the field the P22 review measured the seed depth on."""
+    import math
+
+    rng = np.random.default_rng(seed)
+    radius = diameter_um / 2 / pixel_um
+    yy, xx = np.indices((size, size))
+    img = 100 + rng.normal(0, 5, (size, size))
+    pairs = []
+    while len(pairs) < 6:
+        mid = (rng.uniform(2 * radius, size - 2 * radius), rng.uniform(2 * radius, size - 2 * radius))
+        if any(math.dist(mid, other[0]) <= 5 * radius for other in pairs):
+            continue
+        angle, half = rng.uniform(0, math.pi), centres * diameter_um / pixel_um / 2
+        pair = (mid, (mid[0] + half * math.sin(angle), mid[1] + half * math.cos(angle)),
+                (mid[0] - half * math.sin(angle), mid[1] - half * math.cos(angle)))
+        pairs.append(pair)
+        for cy, cx in pair[1:]:
+            img[(yy - cy) ** 2 + (xx - cx) ** 2 <= radius ** 2] += 80
+    return ndi.gaussian_filter(img, 1).astype(np.float32), pairs, radius
+
+
+def _pairs_split(labels: np.ndarray, pairs, radius: float) -> int:
+    """How many pairs are two objects, and nothing else lies within three radii of the pair's middle."""
+    yy, xx = np.indices(labels.shape)
+    n = 0
+    for mid, one, other in pairs:
+        a, b = labels[int(round(one[0])), int(round(one[1]))], labels[int(round(other[0])), int(round(other[1]))]
+        if a == 0 or b == 0 or a == b:
+            continue
+        near = (yy - mid[0]) ** 2 + (xx - mid[1]) ** 2 <= (3 * radius) ** 2
+        n += not (set(np.unique(labels[near])) - {0, a, b})
+    return n
+
+
+def _split_over_three_fields(diameter_um: float, nucleus_um: float, centres: float = 1.0) -> int:
+    total = 0
+    for seed in range(3):
+        img, pairs, radius = _touching_pairs(diameter_um, 0.325, seed, centres=centres)
+        total += _pairs_split(segment_classical(img, 0.325, "li_otsu_switch", None, nucleus_um), pairs, radius)
+    return total
+
+
+def test_the_depth_of_the_dip_scales_with_the_nucleus_diameter_the_run_is_told():
+    """D1: ``h = 0.2 x D / 2``. 5 um nuclei touching at their edges (18 pairs in three fields): the 10 um default (h = 1 um) separates
+    6, a run told its nuclei are 5 um across (h = 0.5 um) separates 16 (11 of 18 at 0.9 diameters, 6 at the default). Pairs of 12 um are separated by both: the setting does not
+    disturb a nucleus the default suits. A depth that ignored D would give the default's 6 for D = 5."""
+    assert _split_over_three_fields(5, 10.0) == 6
+    assert _split_over_three_fields(5, 5.0) == 16
+    assert _split_over_three_fields(5, 5.0, 0.9) == 11 and _split_over_three_fields(5, 10.0, 0.9) == 6
+    assert _split_over_three_fields(12, 10.0) == 18 == _split_over_three_fields(12, 5.0)
+
+
+def test_the_record_states_the_nucleus_diameter_and_the_depth_it_gives():
+    from pipeline.classical_segment import DEFAULT_NUCLEUS_UM, SEED_H_FRACTION, classical_seeding, seed_h_um
+
+    assert (DEFAULT_NUCLEUS_UM, SEED_H_FRACTION, seed_h_um(10.0)) == (10.0, 0.2, 1.0), "10 um is the 1 um every earlier measurement used"
+    block = classical_seeding(0.325, nucleus_um=5.0).record()
+    assert (block["nucleus_um"], block["h_um"], block["h_px"]) == (5.0, 0.5, pytest.approx(0.5 / 0.325))
+    assert "nucleus_um" not in classical_seeding(0.325, seeds="spacing", nucleus_um=5.0).record(), "the spacing rule does not read it"
+    for bad in (0.0, -1.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="expected nucleus diameter must be a positive number of micrometres"):
+            classical_seeding(0.325, nucleus_um=bad)
+
+
+def test_the_nucleus_diameter_is_a_command_line_option_and_a_bad_one_is_refused(tmp_path, capsys):
+    from pipeline.cli_args import build_parser, run_options_from_argv
+
+    action = next(a for a in build_parser()._actions if "--expected_nucleus_um" in a.option_strings)
+    assert action.default == 10.0
+    from tests.test_classical_seeding_follows_pixel_size import _plate as plate_with_record
+    from tests.test_zstack_volume import _record
+
+    flags = ["--input_dir", str(plate_with_record(tmp_path, _record(step=1.0, pixel=0.325, planes=1)) / "in"),
+             "--segmentation_method", "classical_threshold"]
+    opts = run_options_from_argv([*flags, "--expected_nucleus_um", "5"])
+    assert opts.expected_nucleus_um == 5.0 and opts.classical_seeding["h_um"] == 0.5 and opts.classical_seeding["nucleus_um"] == 5.0
+    for bad in ("0", "-2", "wide", "nan"):
+        assert run_options_from_argv([*flags, "--expected_nucleus_um", bad]) is None, bad
+    assert "is not a length above zero" in capsys.readouterr().err
+
+
+def test_a_run_without_a_pixel_size_is_seeded_by_spacing_by_default_and_says_so(caplog):
+    """D2: a depth in micrometres cannot be scaled without a pixel size and over-segments, so the default falls back to ``spacing`` and the
+    record says why. Asking for ``h_maxima`` anyway keeps a depth of one pixel, and the log says that."""
+    import logging
+    from argparse import Namespace
+    from tempfile import TemporaryDirectory
+
+    from pipeline.classical_segment import SEED_H_PX_UNKNOWN, classical_seeding
+    from pipeline.zstack_volume import run_classical_seeding
+
+    default = classical_seeding(None).record()
+    assert (default["seeds"], default["seeds_reason"]) == ("spacing", "no pixel size") and "h_um" not in default
+    assert "seeds_reason" not in classical_seeding(0.65).record() and classical_seeding(0.65).seeds == "h_maxima"
+    explicit = classical_seeding(None, seeds="h_maxima").record()
+    assert explicit["seeds"] == "h_maxima" and "seeds_reason" not in explicit and explicit["h_px"] == SEED_H_PX_UNKNOWN
+
+    from tests.test_classical_seeding_follows_pixel_size import _nuclei
+
+    img = _nuclei().astype(np.float32)              # two textured nuclei: Otsu cuts them, spacing finds 27 objects, one pixel's depth 16
+    assert np.array_equal(segment_classical(img), segment_classical(img, None, DEFAULT_FOREGROUND, "spacing"))
+    assert _count(segment_classical(img)) == 27 and _count(segment_classical(img, None, DEFAULT_FOREGROUND, "h_maxima")) == 16
+
+    log = logging.getLogger("t_run_classical_seeding")
+    with TemporaryDirectory() as folder, caplog.at_level(logging.INFO, logger=log.name):
+        args = Namespace(segmentation_method="classical_threshold", pixel_size_um=None, z_step_um=None)
+        run_classical_seeding(args, folder, None, log)
+        assert args.classical_seeding["seeds"] == "spacing" and args.classical_seeding["seeds_reason"] == "no pixel size"
+        assert "the pixel size is not stated, so touching nuclei are split by spacing" in caplog.text
+        caplog.clear()
+        run_classical_seeding(Namespace(segmentation_method="classical_threshold", pixel_size_um=None, z_step_um=None,
+                                        classical_seeds="h_maxima"), folder, None, log)
+        assert "uses a depth of 1 pixel, not one scaled to the nucleus diameter" in caplog.text
+        caplog.clear()
+        run_classical_seeding(Namespace(segmentation_method="classical_threshold", pixel_size_um=0.65, z_step_um=None), folder, None, log)
+        assert caplog.text == ""
+
+
+def _border_field() -> np.ndarray:
+    """Four 13 um discs at 0.65 um pixels (the spacing rule's border band is 8 um = 12 pixels): one cut by the top edge, one in the middle,
+    one cut by the left edge and one only touching the right; and a small one (3 um) lying wholly inside the top band."""
+    yy, xx = np.indices((200, 200))
+    img = np.full((200, 200), 10.0)
+    for cy, cx, r in ((5, 100, 20), (100, 100, 20), (100, 8, 20), (60, 180, 20), (6, 40, 5)):
+        img[(yy - cy) ** 2 + (xx - cx) ** 2 <= r ** 2] = 110
+    return (ndi.gaussian_filter(img, 1) + np.random.default_rng(0).normal(0, 1, img.shape)).astype(np.float32)
+
+
+@pytest.mark.parametrize("rule", SEED_RULES)
+def test_the_border_is_handled_as_the_spacing_rule_always_did(rule):
+    """D3, as measured (the decision assumed a border-cut nucleus is left unlabelled; it is not): ``peak_local_max`` with ``labels``
+    zeroes the 12-pixel band along the edge and seeds what is left, so a nucleus cut by the border still gets an object (at the inner
+    edge of the band), and only an object lying wholly in the band gets none. Both rules do this, in 2-D: the four large discs are
+    four objects and the small one in the band is none. A rule that searched the whole map would find the small one (5 objects)."""
+    labels = segment_classical(_border_field(), 0.65, "li", rule)
+    assert [int(labels[c]) > 0 for c in ((5, 100), (100, 100), (100, 8), (60, 180))] == [True] * 4, "a nucleus cut by the border is found"
+    assert labels[6, 40] == 0, "an object wholly inside the band is not"
+    assert _count(labels) == 4
+
+
+def test_the_border_band_is_the_spacing_bands_in_pixels_with_and_without_a_pixel_size():
+    img = _border_field()
+    for pixel, small in ((0.65, (6, 40)),):
+        assert segment_classical(img, pixel, "li", "h_maxima")[small] == 0
+    # no pixel size: the band is 5 pixels (PEAK_MIN_DISTANCE_PX), so the small disc (radius 5, centre 6) now reaches outside it
+    assert segment_classical(img, None, "li", "h_maxima")[6, 40] > 0 and segment_classical(img, None, "li", "spacing")[6, 40] > 0
+
+
+def test_the_default_rule_on_the_two_nucleus_field_the_switch_sends_to_otsu():
+    """S2: the foreground switch is a threshold set inside a gap, and this fixture is in it. Two 26 um nuclei in a 300 x 420 frame: Li's
+    foreground covers 0.21 of it (no pixel size, so unsmoothed; 0.23 smoothed at 0.202 um), just over the switch's 0.2, so the default
+    cuts it with Otsu's threshold and, seeded by 5 pixels, finds 27 objects where Li's cut finds 6."""
+    from pipeline.classical_segment import _li
+    from tests.test_classical_seeding_follows_pixel_size import _nuclei
+
+    img = _nuclei().astype(np.float32)
+    covered = float(_li(img).mean())
+    assert FOREGROUND_SWITCH_FRACTION < covered < 0.22, covered
+    assert _count(segment_classical(img, None, "li", "spacing")) == 6
+    assert _count(segment_classical(img, None, DEFAULT_FOREGROUND, "spacing")) == 27 == _count(segment_classical(img, None, "otsu", "spacing"))
+
+
+def test_every_rule_declares_its_record_entries_and_what_of_them_keys_the_run():
+    from pipeline.classical_segment import SeedMethod, classical_seeding
+
+    for name, rule in SEED_METHODS.items():
+        assert isinstance(rule, SeedMethod) and rule.volume_peak_key
+        block = classical_seeding(0.325, seeds=name).record()
+        declared = set(rule.record(classical_seeding(0.325, seeds=name)))
+        assert declared == set(rule.record_entries) and set(rule.keyed) <= declared, name
+        assert declared <= set(block) and ("seeds", name) in block.items()
+    assert SEED_METHODS["h_maxima"].keyed == ("h_um",) and SEED_METHODS["spacing"].keyed == ()
+
+
+def test_the_settings_key_reads_what_a_rule_keys_from_the_registry(monkeypatch):
+    """S3/S4: ``util.settings_digest`` names no rule. A rule added to the registry with a keyed entry is keyed on it, and not on an entry
+    it declares but does not key; and the digest of the shipped ``h_maxima`` changes with the depth (so with the nucleus diameter)."""
+    from pipeline.classical_segment import SeedMethod, classical_seeding
+    from util.settings_digest import settings_difference, settings_digest
+
+    def opts(seeding):
+        return {"segmentation_method": "classical_threshold", "nuclear_token": "DAPI", "classical_seeding": seeding.record()}
+
+    five, ten = opts(classical_seeding(0.325, "li", nucleus_um=5.0)), opts(classical_seeding(0.325, "li", nucleus_um=10.0))
+    assert settings_digest(five) != settings_digest(ten)
+    (key,) = settings_difference(five, ten)
+    assert key == "classical_seeds"
+
+    monkeypatch.setitem(SEED_METHODS, "ridge", SeedMethod(
+        SEED_METHODS["spacing"].place, volume_peak_key="classical_3d_spacing", record=lambda s: {"gain": 1, "note": "x"},
+        record_entries=("gain", "note"), keyed=("gain",)))
+
+    def ridge(gain, note):
+        block = classical_seeding(0.325, "li", "spacing").record() | {"seeds": "ridge", "gain": gain, "note": note}
+        return {"segmentation_method": "classical_threshold", "nuclear_token": "DAPI", "classical_seeding": block}
+
+    assert settings_digest(ridge(1, "a")) != settings_digest(ridge(2, "a")), "a keyed entry of a registered rule keys the run"
+    assert settings_digest(ridge(1, "a")) == settings_digest(ridge(1, "b")), "a declared entry that is not keyed does not"
+
+
+def test_the_settings_digest_names_no_seed_rule_and_no_rule_entry():
+    """The digest module states no rule or entry of one: the registry does. (A literal ``"h_um"`` there is the hand list again.)"""
+    tree = parse_source(Path(classical_segment.__file__).parents[1] / "util" / "settings_digest.py")
+    strings = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    assert not {"h_um", "h_px", "h_maxima", "nucleus_um"} & strings, sorted({"h_um", "h_px", "h_maxima", "nucleus_um"} & strings)
+
+
+def test_otsu_shares_the_key_of_a_record_with_no_threshold_entry(tmp_path):
+    """B3: Otsu is what every earlier record was made with, so asking for it states nothing new: ``--classical_foreground otsu
+    --classical_seeds spacing`` has the digest of a record with neither entry (the Otsu build's), and a Li run does not."""
+    from pipeline.cli_args import run_options_from_argv
+    from util.settings_digest import settings_difference, settings_digest
+
+    (tmp_path / "in").mkdir()
+    flags = ["--input_dir", str(tmp_path / "in"), "--segmentation_method", "classical_threshold", "--classical_seeds", "spacing"]
+    explicit = vars(run_options_from_argv([*flags, "--classical_foreground", "otsu"]))
+    era = {**explicit, "classical_seeding": {k: v for k, v in explicit["classical_seeding"].items() if k not in ("threshold", "seeds")}}
+    assert settings_digest(explicit) == settings_digest(era) and settings_difference(explicit, era) == []
+    li = vars(run_options_from_argv([*flags, "--classical_foreground", "li"]))
+    assert settings_digest(li) != settings_digest(era)

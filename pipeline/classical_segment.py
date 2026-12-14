@@ -88,8 +88,10 @@ DEFAULT_NUCLEUS_UM = 10.0
 #: measurement) at D = 10 um (h = 1.0 um): it splits 18, 17 and 5 of 18 touching pairs whose centres are 1.0, 0.9 and 0.8
 #: diameters apart (the 8 um spacing rule: 0 or 1 of 18), finds 498 of 498 nuclei in a dense field (the spacing rule about 250),
 #: 132 to 139 of 144 on sparse ones, and leaves the CHO and faded stacks as they were. It costs about 0.3 s per 1024 x 1024 plane,
-#: and specks in a blank field split further than under the spacing rule. A fixed 1 um is too deep for a small nucleus: on touching
-#: pairs of 5 um nuclei it split 6 of 18 where D = 5 um (h = 0.5 um) splits 18 of 18; 12, 16 and 24 um pairs split alike at either.
+#: and specks in a blank field split further than under the spacing rule. A fixed 1 um is too deep for a small nucleus: on six
+#: touching pairs of 5 um nuclei in each of three 512 x 512 fields of 0.325 um pixels (blurred by a pixel, contrast 80 over noise of
+#: 5) it separates 6 of 18 pairs whose centres are one diameter apart and 6 of 18 at 0.9 diameters, where D = 5 um (h = 0.5 um)
+#: separates 16 of 18 and 11 of 18; pairs of 12 and 24 um split alike (18 of 18 at one diameter) at either depth.
 SEED_H_FRACTION = 0.2
 
 
@@ -470,18 +472,22 @@ def _h_maxima_seeds(distance: np.ndarray, mask: np.ndarray, scale, seeding: Clas
     does not know it, whatever the nucleus diameter). Needs no spacing, so touching nuclei of any size are split wherever their
     contact is narrower than they are wide by ``h``.
 
-    A plane keeps the border handling the ``spacing`` rule has (``peak_local_max``'s ``exclude_border``): a marker that touches
-    the band of ``seeding.seed_spacing_px`` pixels along the image's edge is dropped, so a nucleus cut by the border stays
-    unlabelled, as it was before this rule existed. A volume does not exclude its border (as :func:`_seeds` does not)."""
+    A plane keeps the border handling the ``spacing`` rule has, which is not a dropped marker but a narrowed search: ``peak_local_max``
+    with ``labels`` zeroes the band of ``seeding.seed_spacing_px`` pixels along the image's edge and then looks for peaks in what is
+    left of the mask, so a nucleus cut by the border is still seeded (at the inner edge of the band, where its distance is highest
+    in the part that is searched), and only an object that lies wholly within the band, or too thin to hold a peak outside it, gets
+    no marker and no label. Measured on a disc cut by the top edge: one object under ``spacing``, and none when this rule instead
+    dropped every marker whose peak lay in the band. So the plane's markers are those of the distance map cropped by that band. A
+    volume does not exclude its border (as :func:`_seeds` does not)."""
     h = seeding.h_um if distance.ndim == 3 else seeding.h_px
     if distance.ndim == 3:
         distance = distance.astype(np.float32)      # the reconstruction's working arrays are this dtype: half the memory of float64
-    markers = ndi.label(h_maxima(distance, h) & mask, structure=np.ones((3,) * distance.ndim), output=np.int32)[0]
-    if distance.ndim == 2:
-        band = seeding.seed_spacing_px
-        edge = np.zeros(markers.shape, dtype=bool)
-        edge[:band], edge[-band:], edge[:, :band], edge[:, -band:] = True, True, True, True
-        markers[np.isin(markers, np.unique(markers[edge & (markers > 0)]))] = 0
+        return ndi.label(h_maxima(distance, h) & mask, structure=np.ones((3, 3, 3)), output=np.int32)[0]
+    markers = np.zeros(distance.shape, dtype=np.int32)
+    band = seeding.seed_spacing_px
+    inner = (slice(band, -band), slice(band, -band))
+    if 2 * band < min(distance.shape):
+        markers[inner] = ndi.label(h_maxima(distance[inner], h) & mask[inner], structure=np.ones((3, 3)), output=np.int32)[0]
     return markers
 
 

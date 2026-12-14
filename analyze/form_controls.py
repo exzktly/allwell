@@ -324,8 +324,8 @@ CLASSICAL_SEEDS = ControlSpec(
 CLASSICAL_NUCLEUS = _param(
     "analyze_expected_nucleus_um", "Nucleus diameter (µm)", "analyze.expected_nucleus_um", 70,
     tooltip=("The typical diameter of a nucleus. The split by depth of the dip separates two touching nuclei when the waist "
-             "between them is at least a fifth of this narrower than a nucleus; set it smaller for small nuclei (5 µm: 18 "
-             "of 18 tangent pairs split, against 6 at the default)."), placeholder="10")
+             "between them is at least a fifth of this narrower than a nucleus; set it smaller for small nuclei (5 µm: 16 "
+             "of 18 touching pairs split, against 6 at the default)."), placeholder="10")
 
 #: A channel's roles, ``(value, label)``.
 CHANNEL_ROLES = (

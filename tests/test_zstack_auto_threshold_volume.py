@@ -303,3 +303,31 @@ def test_a_member_s_own_plane_tags_name_its_pages_in_both_entry_points(tmp_path,
     out, inp = _phase_dataset(tmp_path, label_planes=[3, 5], raw_values=[10, 30, 50], raw_planes=[1, 3, 5])
     assert _pipeline_samples(monkeypatch, out, inp, range_index="3:5") == [40.0, 0.0]
     assert _review_samples(monkeypatch, out, inp, kept=None) == [40.0, 0.0]
+
+
+def test_a_members_own_tags_win_over_the_records_kept_planes_in_both_entry_points(tmp_path, monkeypatch):
+    """A Subset cut the frame to acquisition planes 2, 4, 6, 8, 10 (tagged) while the acquisition record still says the
+    dataset keeps 0, 2, 4, 6, 8: both lists are five long, so either could map pages. Labels of planes 4 and 6 are pages 1 and 2
+    by the member's own tags (20, 30: mean 25); taking the record first reads pages 2 and 3 (30, 40: mean 35)."""
+    out, inp = _phase_dataset(tmp_path, label_planes=[4, 6], raw_values=FIVE_PAGES, raw_planes=[2, 4, 6, 8, 10],
+                              kept=KEPT_FIVE)
+    assert _pipeline_samples(monkeypatch, out, inp, range_index="4:6") == [25.0, 0.0]
+    assert _review_samples(monkeypatch, out, inp, kept=KEPT_FIVE) == [25.0, 0.0]
+
+
+def test_apply_auto_thresholds_maps_an_untagged_frame_by_the_records_kept_planes(tmp_path, monkeypatch):
+    """The entry that also writes ``pipeline_info.json`` reads the dataset's record from its input folder itself: the same
+    20.0 as ``_review_samples`` (not the 30.0 of page numbers) reaches the sampler."""
+    import review.data.auto_threshold as rat
+
+    out, inp = _phase_dataset(tmp_path, label_planes=[0, 2, 4], raw_values=FIVE_PAGES, kept=KEPT_FIVE)
+    seen: dict = {}
+    real = rat.thresholds_from_samples
+
+    def spy(channels, per_channel, *a, **kw):
+        seen["bf"] = list(per_channel["bf"])
+        return real(channels, per_channel, *a, **kw)
+
+    monkeypatch.setattr(rat, "thresholds_from_samples", spy)
+    rat.apply_auto_thresholds_to_pipeline_info(out, fluor_channels=["bf"], in_dir=inp)
+    assert seen["bf"] == [20.0, 0.0]

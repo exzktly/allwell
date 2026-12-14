@@ -131,6 +131,9 @@ def _detail(record: dict) -> str:
         parts.append(f"labels {tuple(record['mask_shape'])}")
     if record.get("nodes") is not None:
         parts.append(f"{record['nodes']} node(s), {record['edges']} link(s)")
+    if record.get("z_used") is not None:
+        parts.append("the links follow Z: two cells apart only in Z stayed two tracks" if record["z_used"] else
+                     f"the links do not follow Z: two cells apart only in Z were joined as {record.get('links')}")
     if record.get("seconds_per_crop") is not None:
         parts.append(f"{record['seconds_per_crop']} s per crop")
     if record.get("exact_fraction") is not None:

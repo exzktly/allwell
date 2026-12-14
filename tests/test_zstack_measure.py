@@ -372,3 +372,26 @@ def test_a_long_summary_scrolls_inside_the_window_instead_of_growing_it(qtbot, i
     assert dlg.minimumSizeHint().height() - before < 200, (before, dlg.minimumSizeHint().height())
     assert dlg._summary_lbl.verticalScrollBar().maximum() > 0
     assert dlg.height() <= 620
+
+
+def test_the_z_separation_case_can_only_be_paired_by_depth():
+    """M6's equal counts on a projection and a volume did not show whether ``ctc`` reads Z; this case does. In every
+    frame the two discs cover the same pixels in XY, so only their planes tell them apart, and their labels swap each
+    frame, so pairing by label gives the opposite links to the expected ones."""
+    from pipeline.zstack_measure import z_separation_case
+
+    images, labels, expected = z_separation_case()
+    assert labels.shape == images.shape == (3, 12, 64, 64)
+    for t in range(3):
+        assert np.array_equal(labels[t].max(axis=0) > 0, (labels[t] == 1).any(axis=0))      # one XY footprint …
+        assert np.array_equal((labels[t] == 1).any(axis=0), (labels[t] == 2).any(axis=0))    # … shared by both cells
+    low = [int(labels[t, 2].max()) for t in range(3)]                                         # the cell on planes 1-4
+    assert [(t, low[t], t + 1, low[t + 1]) for t in range(2)] == [e for e in expected if e[1] == low[e[0]]]
+    assert all(a != c for _t, a, _u, c in expected[:2])                                        # by label would pair 1-1
+
+
+def test_the_summary_says_whether_the_links_follow_z():
+    from services.zstack_measure import _detail
+
+    assert _detail({"z_used": True}) == "the links follow Z: two cells apart only in Z stayed two tracks"
+    assert _detail({"z_used": False, "links": [[0, 1, 1, 1]]}).startswith("the links do not follow Z")

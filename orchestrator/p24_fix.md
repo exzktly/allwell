@@ -1,0 +1,9 @@
+# P24 round 2 (Opus REJECT of zstack/p24 650c7aa1c): three small fixes
+
+Work on zstack/p24 from 650c7aa1c. Read /tmp/claude-0/s/965629431244/scratchpad/impl_brief.md for the rules. Commit and push zstack/p24.
+
+1. `scripts/lane_needed.py` ~line 820, the runner follow-up (`ran = _definitions_naming(tree, test, path)`): no test pins the narrowing. Mutating it to `ran = None` leaves all 52 tests green. Extend the BORROWED fixture in `tests/test_a_gated_lane_runs_on_what_changed.py` (`test_a_lane_test_is_reached_through_the_lane_test_it_borrows_from`): add a `test_d` that takes only a name from `test_a` that does not reach the runner (e.g. a new constant `OTHER = 7`), and assert `test_d` is NOT reached. Check it fails with the `ran = None` mutation (AssertionError naming test_d), then passes.
+2. ~line 1133, `python[path] = affected_names(...)` for a changed lane test: same gap; `python[path] = None` leaves it green. In `test_select_follows_a_changed_lane_test_into_the_tests_that_borrow_from_it` add a `test_d` that imports an UNCHANGED name from `test_a`, and assert it is not selected. Prove it with that mutation.
+3. Duplication: `_definitions_naming` (lines ~760–773) re-implements the "does this string name that tracked file" test of `namers` (~223–231), and they disagree (`namers`: `p.endswith("/" + text)`; `_definitions_naming`: `text.endswith("/" + path)`). Extract ONE helper (e.g. `_string_names_path(text, path)`) with the `namers` semantics (plus exact equality), use it in both, and add a test: a test that names `x/run_me.py` for tracked `tools/x/run_me.py` is narrowed by `_definitions_naming` to the definition naming it (not the whole test).
+
+Run: tests/test_a_gated_lane_runs_on_what_changed.py, tests/test_the_lanes_combine.py, tests/test_the_fast_lane_stays_fast.py, tests/test_change_scope.py, the guard family as a set, ruff. ALLWELL_TEST_WORKERS=1, never a whole lane. Report each item with its mutation result and test counts.

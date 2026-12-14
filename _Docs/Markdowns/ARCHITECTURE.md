@@ -17846,8 +17846,13 @@ noted:
   also set on the run's namespace (`args.classical_seeding`), and `util.settings_digest` adds it to the settings digest of a classical run
   that seeded from micrometres (`_classical_seeding`, in every definition `legacy_settings_digests` offers, so what an earlier build
   recorded for the same flags is not accepted): a plate first run with no acquisition record (5 pixels) and then with one (micrometres) is
-  refused by `--incremental` with the mixed-settings sentence, `What differs: --pixel_size_um.` A run with no pixel size adds nothing,
-  so its key is the one earlier builds recorded.
+  refused by `--incremental` with the mixed-settings sentence, `What differs: the pixel size (the classical segmenter's seed spacing follows it).`
+  (`util.settings_digest.difference_phrase`; a volume run whose `--pixel_size_um` flag itself differs names the flag). A run with no pixel size adds nothing,
+  so its key is the one earlier builds recorded. The seeding is derived from the input folder's acquisition record, so every caller that takes the key
+  without running the pipeline takes it through `pipeline.cli_args.run_options_from_argv`, which applies the same `derive_run_settings`
+  (`resolve_volume_plan`, then `run_classical_seeding`) to the local `--input_dir`: `settings_key_from_argv`, and through it the remote client's
+  `finished_here`, `refuse_remote_mixed_incremental` and `_settings_stamps`. Over the flags as typed the client's key lacked the record's pixel
+  size (a volume run's too) and so differed from the key the host recorded.
 - `cellpose_labelfree` — the **only** label-free method: a Cellpose-SAM (`cpsam`)
   preset that segments the channel marked **Phase**. The Phase
   channel is designated by a per-row checkbox (`analyze.tab._phase_token()`,

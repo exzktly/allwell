@@ -21,7 +21,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit,
+    QComboBox, QHBoxLayout, QLabel, QLineEdit,
     QSizePolicy, QVBoxLayout, QWidget,
 )
 
@@ -59,6 +59,9 @@ from analyze.seg_params import AnalyzeSegParamsMixin
 from util.schema import SCHEMA_FIELDS, DEFAULT_SCHEMA, DEFAULT_SEP  # noqa: F401 (re-export)
 from ui import buttons, theme
 from ui.text_roles import NOT_SET
+
+#: The fewest characters the segmentation method picker keeps room for; past that it draws its entry elided.
+_SEG_METHOD_MIN_CHARS = 16
 
 
 #: The nanowell section, or a stand-in that is nothing, by the build's profile (``analyze.nanowell_hook``).
@@ -208,6 +211,10 @@ class AnalyzeTabFormMixin(AnalyzeFormChromeMixin, AnalyzeAdvancedSectionMixin,
         widget, adapter = build_control(SEG_METHOD, seg_row, store=self._form_binder.store)
         self._form_binder.attach(SEG_METHOD, widget, adapter, home=SEG_METHOD.place.home)
         self._seg_method_cb = widget
+        # Its width is the row's, not its longest entry's: "Classical (threshold + watershed)" in a wider fallback font made
+        # this row, and with it the form, wider than the sidebar. A chosen entry too long for the field is drawn elided.
+        self._seg_method_cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._seg_method_cb.setMinimumContentsLength(_SEG_METHOD_MIN_CHARS)
         self._seg_method_cb.currentIndexChanged.connect(self._follow_seg_method)
         seg_row.layout().addWidget(self._seg_method_cb, 1)
         self._form_binder.refresh()          # fills the methods and shows the state's, now that it is in its row

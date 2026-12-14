@@ -236,13 +236,18 @@ class AnalyzePipelineInfoMixin:
         with self.z_restore_sets_input():
             self._input_edit.setText(str(in_dir))
 
-    def _restore_classical_seeds(self, d: dict) -> None:
-        """The Split touching nuclei picker from a recorded run's options. A run recorded with the default has no value (``""`` or
-        ``None``), which the generic combo restore skips as blank, so it is set here: the default is a choice, and the picker may
-        stand on another."""
-        combo = getattr(self, "_classical_seeds_cb", None)
-        if combo is not None and "classical_seeds" in d:
-            combo.setValue(str(d["classical_seeds"] or ""))
+    def _restore_classical_picks(self, d: dict) -> None:
+        """The classical page's two pop-ups from a recorded run's options, by value through the controls themselves (the form's
+        state follows them). A run recorded with the default seed rule has no value (``""`` or ``None``), which the generic combo
+        restore skips as blank, so a recorded key is always applied here: the default is a choice, and the picker may stand on
+        another. An unrecorded foreground leaves the picker where it is."""
+        for attr, key in (("_classical_foreground_cb", "classical_foreground"), ("_classical_seeds_cb", "classical_seeds")):
+            combo = getattr(self, attr, None)
+            if combo is None or key not in d or (key == "classical_foreground" and not d[key]):
+                continue
+            idx = combo.findData(str(d[key] or ""))
+            if idx >= 0:
+                combo.setCurrentIndex(idx)
 
     def _apply_pipeline_info(self, info: dict, *, source: Path | None = None,
                              set_input_path: bool = True) -> None:
@@ -300,8 +305,7 @@ class AnalyzePipelineInfoMixin:
 
         # Cellpose / watershed params.
         combo("_cellpose_model_cb", d.get("cellpose_model"))
-        combo("_classical_foreground_cb", d.get("classical_foreground"))
-        self._restore_classical_seeds(d)
+        self._restore_classical_picks(d)
         s("_expected_nucleus_um_edit", d.get("expected_nucleus_um"))
         s("_cellpose_diameter_edit", d.get("cellpose_diameter"))
         s("_cellpose_flow_thr_edit", d.get("cellpose_flow_threshold"))

@@ -404,7 +404,7 @@ def test_the_classical_foreground_picker_is_a_spec_on_the_classical_page_only(ta
         ("li_otsu_switch", "Li, Otsu on sparse fields (default)"),
         ("li", "Li (minimum cross-entropy)"),
         ("otsu", "Otsu")]
-    assert combo.value() == tab._form_state.classical_foreground == "li_otsu_switch" and combo.toolTip()
+    assert combo.currentData() == tab._form_state.classical_foreground == "li_otsu_switch" and combo.toolTip()
     for method in ("stardist_nuclei", "cellpose", "classical_threshold"):
         tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData(method))
         assert tab._seg_param_stack.currentWidget().isAncestorOf(combo) == (method == "classical_threshold"), method
@@ -420,14 +420,14 @@ def test_the_classical_seed_picker_is_a_spec_on_the_classical_page_and_reaches_t
     assert bound_of(combo).spec.id == "analyze_classical_seeds"
     assert [(combo.itemData(i), combo.itemText(i)) for i in range(combo.count())] == [
         ("", "By depth of the dip (default)"), ("spacing", "By minimum spacing (8 µm)")]
-    assert combo.value() == tab._form_state.classical_seeds == "" and combo.toolTip()
+    assert combo.currentData() == tab._form_state.classical_seeds == "" and combo.toolTip()
     assert bound_of(combo).spec.label == "Split touching nuclei"
     assert "--classical_seeds" not in build_pipeline_args(Path("process_microscopy.py"), Path("in"), Path("out"),
                                                          {**tab._collect_run_spec().opts, "segmentation_method": "classical_threshold"}), \
         "the default sends no flag, so the run decides it from the pixel size"
     tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("classical_threshold"))
     assert tab._seg_param_stack.currentWidget().isAncestorOf(combo)
-    combo.setValue("spacing")
+    combo.setCurrentIndex(combo.findData("spacing"))       # a click on the entry
     opts = tab._collect_run_spec().opts
     assert opts["classical_seeds"] == "spacing"
     argv = build_pipeline_args(Path("process_microscopy.py"), Path("in"), Path("out"), opts)
@@ -436,7 +436,7 @@ def test_the_classical_seed_picker_is_a_spec_on_the_classical_page_and_reaches_t
         "segmentation_method": "classical_threshold", "nuclear_token": "DAPI", "classical_seeds": "",
         "fluor_tokens": ["GFP"], "filename_schema": "experiment:channel:well:fov:timepoint",
         "filename_sep": "_"}})
-    assert combo.value() == "" == tab._form_state.classical_seeds, "a run recorded with the default restores the default"
+    assert combo.currentData() == "" == tab._form_state.classical_seeds, "a run recorded with the default restores the default"
 
 
 def test_the_nucleus_diameter_is_a_spec_on_the_classical_page_and_reaches_the_run(tab):
@@ -483,7 +483,8 @@ def test_the_classical_foreground_the_run_collects_is_the_state_and_is_sent_for_
 
     from services.pipeline_service import build_pipeline_args
 
-    tab._classical_foreground_cb.setValue("otsu")                         # what a restore or a click does
+    combo = tab._classical_foreground_cb
+    combo.setCurrentIndex(combo.findData("otsu"))                         # a click on the entry
     assert tab._form_state.classical_foreground == "otsu"
     tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData("classical_threshold"))
     opts = tab._collect_run_spec().opts
@@ -499,7 +500,7 @@ def test_a_run_recorded_with_a_foreground_method_restores_it(tab, tmp_path):
     tab._apply_pipeline_info({"schema_version": 2, "execution_options": {
         "segmentation_method": "classical_threshold", "classical_foreground": "li", "nuclear_token": "DAPI",
         "fluor_tokens": ["GFP"], "filename_schema": "experiment:channel:well:fov:timepoint", "filename_sep": "_"}})
-    assert tab._classical_foreground_cb.value() == "li" == tab._form_state.classical_foreground
+    assert tab._classical_foreground_cb.currentData() == "li" == tab._form_state.classical_foreground
 
 
 # ── the channel rows: a name box and a Role dropdown per row, specs over the state ──

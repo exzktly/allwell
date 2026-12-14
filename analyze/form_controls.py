@@ -12,6 +12,7 @@ import weakref
 from collections.abc import Callable
 from typing import Any
 
+from ui import theme
 from ui.controls import spec as k
 from ui.controls.spec import ControlSpec, Option
 
@@ -307,6 +308,7 @@ CELLPOSE_MODEL = ControlSpec(
 CLASSICAL_FOREGROUND = ControlSpec(
     id="analyze_classical_foreground", kind=k.CHOICE, label="Foreground", place=_SEG, bind="analyze.classical_foreground",
     options=tuple(Option(v, label) for v, label in CLASSICAL_FOREGROUND_OPTIONS), label_hidden=_PARAM_CAPTION,
+    max_width=theme.Metrics.form_column_w,
     tooltip=("How the classical segmenter decides which pixels are objects. Li's minimum cross-entropy threshold keeps dim "
              "and fading nuclei, which Otsu's loses, but where Li's cut would cover more than a fifth of the image the "
              "default uses Otsu's instead: that catches a sparse field Li floods with background noise, and also a field "
@@ -315,6 +317,7 @@ CLASSICAL_FOREGROUND = ControlSpec(
 CLASSICAL_SEEDS = ControlSpec(
     id="analyze_classical_seeds", kind=k.CHOICE, label="Split touching nuclei", place=_SEG, bind="analyze.classical_seeds",
     options=tuple(Option(v, label) for v, label in CLASSICAL_SEEDS_OPTIONS), label_hidden=_PARAM_CAPTION,
+    max_width=theme.Metrics.form_column_w,
     tooltip=("How the classical segmenter decides that two touching bright regions are two nuclei. By depth of the dip: "
              "they are two when the waist between them is at least a fifth of the nucleus diameter (set below) narrower "
              "than the nuclei; nuclei much smaller than that diameter may stay joined. It needs the pixel size, and a run without one splits by minimum "

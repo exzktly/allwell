@@ -701,3 +701,47 @@ def test_otsu_shares_the_key_of_a_record_with_no_threshold_entry(tmp_path):
     assert settings_digest(explicit) == settings_digest(era) and settings_difference(explicit, era) == []
     li = vars(run_options_from_argv([*flags, "--classical_foreground", "li"]))
     assert settings_digest(li) != settings_digest(era)
+
+
+# ── round 6: the h_maxima rule only ever adds splits ─────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("pixel", [0.4, 0.65])
+@pytest.mark.parametrize("rule", SEED_RULES)
+def test_a_nucleus_cut_by_the_border_that_reaches_less_than_h_past_the_band_is_labelled(pixel, rule):
+    """A 13 um nucleus cut by the top edge whose far side reaches only 0.5 to 2 pixels (under h = 1 um, 1.5 to 2.5 pixels) past the
+    spacing rule's 8 um border band: the part left to search has no h-maximum, and the crop alone left it unlabelled while ``spacing``
+    seeds it. A nucleus in the middle is there to show the field is otherwise ordinary."""
+    radius, band = 6.5 / pixel, round(8 / pixel)
+    yy, xx = np.indices((200, 200))
+    for reach in (0.5, 1.0, 2.0):
+        cy = int(round(band - radius + reach))
+        img = 100 + np.random.default_rng(1).normal(0, 5, (200, 200))
+        img[(yy - cy) ** 2 + (xx - 100) ** 2 <= radius ** 2] += 80
+        img[(yy - 120) ** 2 + (xx - 100) ** 2 <= radius ** 2] += 80
+        labels = segment_classical(ndi.gaussian_filter(img, 1).astype(np.float32), pixel, "li", rule)
+        assert labels[max(cy, 0):max(cy, 0) + 3, 100].max() > 0, f"{rule} at {pixel} um, reach {reach}: the border nucleus has no object"
+        assert labels[120, 100] > 0
+
+
+@pytest.mark.parametrize("rule", SEED_RULES)
+def test_a_lone_object_smaller_than_h_is_labelled_in_a_plane(rule):
+    """A 3.2 um object at 0.4 um pixels with a nucleus told to be 30 um across (h = 3 um): it has no dip as deep as h, so it is one
+    object, not none."""
+    y, x = np.ogrid[:300, :300]
+    img = np.full((300, 300), 10.0)
+    img[(y - 150) ** 2 + (x - 150) ** 2 <= 30 ** 2] = 200
+    img[(y - 60) ** 2 + (x - 60) ** 2 <= 4 ** 2] = 200
+    img = img + np.random.default_rng(0).normal(0, 3, img.shape)
+    labels = segment_classical(img.astype(np.float32), 0.4, "li", rule, 30.0)
+    assert labels[60, 60] > 0 and labels[150, 150] > 0 and _count(labels) == 2
+
+
+def test_a_lone_object_smaller_than_h_is_labelled_in_a_volume():
+    """A 1.2 um ball (its distance never reaches h = 1 um) beside a 6 um one."""
+    z, y, x = np.indices((20, 60, 60))
+    vol = np.full(z.shape, 10.0)
+    for cx, radius in ((15, 0.6), (40, 3.0)):
+        vol[((z - 10) * 0.5) ** 2 + ((y - 30) * 0.4) ** 2 + ((x - cx) * 0.4) ** 2 <= radius ** 2] = 200
+    labels = segment_classical_3d(vol.astype(np.float32), VolumeScale(0.5, 0.4, 0.4), "li", "h_maxima")
+    assert labels[10, 30, 15] > 0 and labels[10, 30, 40] > 0 and _count(labels) == 2

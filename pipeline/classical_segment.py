@@ -472,23 +472,39 @@ def _h_maxima_seeds(distance: np.ndarray, mask: np.ndarray, scale, seeding: Clas
     does not know it, whatever the nucleus diameter). Needs no spacing, so touching nuclei of any size are split wherever their
     contact is narrower than they are wide by ``h``.
 
-    A plane keeps the border handling the ``spacing`` rule has, which is not a dropped marker but a narrowed search: ``peak_local_max``
-    with ``labels`` zeroes the band of ``seeding.seed_spacing_px`` pixels along the image's edge and then looks for peaks in what is
-    left of the mask, so a nucleus cut by the border is still seeded (at the inner edge of the band, where its distance is highest
-    in the part that is searched), and only an object that lies wholly within the band, or too thin to hold a peak outside it, gets
-    no marker and no label. Measured on a disc cut by the top edge: one object under ``spacing``, and none when this rule instead
-    dropped every marker whose peak lay in the band. So the plane's markers are those of the distance map cropped by that band. A
-    volume does not exclude its border (as :func:`_seeds` does not)."""
+    Every connected piece of the mask that holds no such maximum (a nucleus smaller than ``h`` across, or a border-cut one that
+    stands less than ``h`` above the band) still gets one marker, at its distance maximum, so this rule only ever **adds** splits to
+    what one marker per object would give: it never drops an object the ``spacing`` rule would seed.
+
+    A plane keeps the border handling the ``spacing`` rule has, which is a narrowed search and not a dropped marker:
+    ``peak_local_max`` with ``labels`` zeroes the band of ``seeding.seed_spacing_px`` pixels along the image's edge and looks for
+    peaks in what is left of the mask, so a nucleus cut by the border is seeded (at the inner edge of the band) and an object that
+    lies wholly within the band gets no marker and no label. The plane's markers are therefore those of the distance map cropped by
+    that band. A volume is not cropped (as :func:`_seeds` does not)."""
     h = seeding.h_um if distance.ndim == 3 else seeding.h_px
+    structure = np.ones((3,) * distance.ndim)
     if distance.ndim == 3:
         distance = distance.astype(np.float32)      # the reconstruction's working arrays are this dtype: half the memory of float64
-        return ndi.label(h_maxima(distance, h) & mask, structure=np.ones((3, 3, 3)), output=np.int32)[0]
+        return ndi.label(_with_lone_objects(h_maxima(distance, h) & mask, distance, mask, structure), structure=structure, output=np.int32)[0]
     markers = np.zeros(distance.shape, dtype=np.int32)
     band = seeding.seed_spacing_px
     inner = (slice(band, -band), slice(band, -band))
     if 2 * band < min(distance.shape):
-        markers[inner] = ndi.label(h_maxima(distance[inner], h) & mask[inner], structure=np.ones((3, 3)), output=np.int32)[0]
+        markers[inner] = ndi.label(_with_lone_objects(h_maxima(distance[inner], h) & mask[inner], distance[inner], mask[inner], structure),
+                                   structure=structure, output=np.int32)[0]
     return markers
+
+
+def _with_lone_objects(tops: np.ndarray, distance: np.ndarray, mask: np.ndarray, structure: np.ndarray) -> np.ndarray:
+    """*tops* (the h-maxima inside *mask*) plus the single voxel of greatest *distance* of each connected piece of *mask* that holds
+    none (it has no dip as deep as ``h``, so it is one object)."""
+    tops = tops.astype(bool)        # ``h_maxima`` answers 0 / 1 integers, which would index and not mask
+    pieces, n = ndi.label(mask, structure=structure)
+    unseeded = np.setdiff1d(np.arange(1, n + 1), pieces[tops])
+    if unseeded.size:
+        at = np.atleast_2d(np.array(ndi.maximum_position(distance, pieces, unseeded)))
+        tops[tuple(at.T)] = True
+    return tops
 
 
 @dataclass(frozen=True)

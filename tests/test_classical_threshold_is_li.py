@@ -81,12 +81,13 @@ def test_a_plane_run_thresholds_with_li_too():
     assert len([t for t in np.unique(plane) if t]) == 8
     got = matched(segment_classical(volume[12], SCALE.x_um, seeds="spacing"), plane)
     assert got == 5, f"{got} of the 8 nuclei on plane 12 matched, Li matches 5 (Otsu 3)"
-    # With the default seed rule (h-maxima on the distance map) the touching nuclei the 8 um spacing merged are split, but the rule
-    # searches the distance map inside the same border band ``spacing`` does (8 um = 20 pixels from the frame's edge): this field is
-    # 80 um across, so four of its eight nuclei reach into that band, and 4 of 8 match (7 of 8 before the band was applied, which
-    # gave a marker, and an object, to each fragment of a nucleus there; the ``spacing`` rule's own count of the field is 5).
+    # With the default seed rule (h-maxima on the distance map) the touching nuclei the 8 um spacing merged are split. Both rules
+    # search the distance map inside the same border band (8 um = 20 pixels from the frame's edge; this field is 80 um across, so
+    # half of its eight nuclei reach into it), and two of those nuclei are lost under both rules: 5 of 8 match, the ``spacing``
+    # rule's count too (4 before a piece of the mask with no h-maximum was given a marker of its own; 7 before the band was applied,
+    # which labelled each fragment of a nucleus there).
     got = matched(segment_classical(volume[12], SCALE.x_um), plane)
-    assert got == 4, f"{got} of the 8 nuclei on plane 12 matched under the default seed rule, which matches 4"
+    assert got == 5, f"{got} of the 8 nuclei on plane 12 matched under the default seed rule, which matches 5"
 
 
 @pytest.mark.parametrize("seed", (0, 1))

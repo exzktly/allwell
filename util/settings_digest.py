@@ -562,15 +562,19 @@ BACKGROUND_RADIUS_DIFFERENCE_PHRASE = "the background radius (it follows the pix
 _RADIUS_KEYS = ("tophat_radius_nir", "tophat_radius_fluor")
 
 
-def _radius_was_scaled(recorded_opts, current_opts, key: str) -> bool:
-    """Whether *key*'s radius was settled from the pixel size on both runs (their ``background_radius`` block says
-    ``scaled``), so that neither was typed. A run whose options carry no block (an earlier build) answers no."""
-    def scaled(opts) -> bool:
-        block = (opts or {}).get("background_radius") if isinstance(opts, dict) else None
-        entry = block.get(key.rsplit("_", 1)[1]) if isinstance(block, dict) else None
-        return isinstance(entry, dict) and entry.get("source") == "scaled"
+def radius_was_scaled(block, channel: str) -> bool:
+    """Whether a run's ``background_radius`` block (the sidecar's, ``pipeline.zstack_volume.resolve_background_radius``) says
+    the ``"nir"`` or ``"fluor"`` radius was settled from the pixel size, so that nobody typed it. A missing or older block
+    answers no."""
+    entry = block.get(channel) if isinstance(block, dict) else None
+    return isinstance(entry, dict) and entry.get("source") == "scaled"
 
-    return scaled(recorded_opts) and scaled(current_opts)
+
+def _radius_was_scaled(recorded_opts, current_opts, key: str) -> bool:
+    """Whether *key*'s radius was scaled on both runs (neither typed); a run whose options carry no block answers no."""
+    channel = key.rsplit("_", 1)[1]
+    return all(radius_was_scaled((opts or {}).get("background_radius") if isinstance(opts, dict) else None, channel)
+               for opts in (recorded_opts, current_opts))
 
 
 def difference_phrase(key: str) -> str:

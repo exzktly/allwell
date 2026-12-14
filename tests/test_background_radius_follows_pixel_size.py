@@ -179,3 +179,24 @@ def test_a_typed_radius_that_differs_is_still_named_by_its_flag_and_a_changed_pi
     # a radius typed on one side only is a flag somebody gave
     mixed = settings_difference(typed_a, scaled_b)
     assert difference_phrases(mixed, typed_a, scaled_b) == ["--tophat_radius_fluor", "--tophat_radius_nir"]
+
+
+def test_loading_a_run_whose_radius_was_scaled_leaves_the_boxes_blank_and_a_typed_one_is_filled(qtbot, tmp_path):
+    from analyze.tab import AnalyzeTab
+
+    def info(source):
+        block = {c: {"radius_px": 297, "source": source, "radius_um": 60.0 if source == "scaled" else None}
+                 for c in ("nir", "fluor")}
+        return {"execution_options": {"background": "robust_mesh", "tophat_radius_nir": 297, "tophat_radius_fluor": 297,
+                                      "background_radius": block},
+                "background_radius": block}
+
+    tab = AnalyzeTab()
+    qtbot.addWidget(tab)
+    tab._tophat_radius_nir_edit.setText("150")                  # something to be replaced
+    tab._apply_pipeline_info(info("scaled"))
+    assert tab._tophat_radius_nir_edit.text() == tab._tophat_radius_fluor_edit.text() == ""
+    assert tab.collect_spec()["opts"]["tophat_radius_nir"] == "", "scaled again by the run, not pinned to 297"
+    tab._apply_pipeline_info(info("typed"))
+    assert tab._tophat_radius_nir_edit.text() == tab._tophat_radius_fluor_edit.text() == "297"
+    assert tab.collect_spec()["opts"]["tophat_radius_nir"] == "297"

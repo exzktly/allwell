@@ -353,8 +353,13 @@ class AnalyzePipelineInfoMixin:
         self._apply_nanowell_settings(d)
         self._apply_tracking_settings(d)
         self._apply_z_settings(d)
-        s("_tophat_radius_nir_edit", d.get("tophat_radius_nir"))
-        s("_tophat_radius_fluor_edit", d.get("tophat_radius_fluor"))
+        # A radius the run scaled from the pixel size was never typed: the box stays blank so that this form scales it again
+        # (from its own input's pixel size) rather than pinning the old run's pixels as a number somebody chose.
+        from util.settings_digest import radius_was_scaled
+
+        block = info.get("background_radius") or d.get("background_radius")
+        for channel, attr in (("nir", "_tophat_radius_nir_edit"), ("fluor", "_tophat_radius_fluor_edit")):
+            s(attr, "" if radius_was_scaled(block, channel) else d.get(f"tophat_radius_{channel}"))
         chk("_no_tophat_nir_cb", d.get("no_tophat_nir"))
         chk("_no_tophat_fluor_cb", d.get("no_tophat_fluor"))
         s("_fft_small_nir_edit", d.get("fft_small_nir"))

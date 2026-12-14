@@ -348,3 +348,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [14:02] CI 4aa84229c fast part 2 failed test_labelfree_phase wider-font (seg method label from P22, 438>430; whole lane ran since _lanes.py changed). Fixed 0be85cb50, pushed; 983 Analyze tests + guards pass.
 [14:12] CI 0be85cb50: labelfree fixed; fast part 2 failed test_relatives_are_quiet_buttons (both chips x=20, layout timing; passes locally CI font, passed in earlier CI runs). Test now waits for layout: pushed.
 [14:26] ff40220fa cell-browser teardown fix pushed to pr-next + PR branch; body updated.
+[14:37] CI ff40220fa part1: nd2 queue race (app bug, also on main) -> fix pushed; body updated.

@@ -75,7 +75,7 @@ def _dataset_pixel_size_um(ctx) -> float | None:
     from review.domain.acquisition_time import read_acquisition_record
     from util.acquisition_record import dataset_pixel_size_um
 
-    dataset = getattr(ctx.state, "dataset", None)       # a bare dock (no dataset loaded yet) has none
+    dataset = ctx.state.dataset
     stated = ((getattr(dataset, "pipeline_info", None) or {}).get("z") or {}).get("pixel_size_um")
     if isinstance(stated, (int, float)) and not isinstance(stated, bool) and stated > 0:
         return float(stated)
@@ -94,7 +94,7 @@ def settle_default_radius(ctx) -> None:
     st = _st(ctx)
     if st.radius_typed:
         return
-    block = (getattr(getattr(ctx.state, "dataset", None), "pipeline_info", None) or {}).get("background_radius")
+    block = (getattr(ctx.state.dataset, "pipeline_info", None) or {}).get("background_radius")
     used = (block.get("nir") or {}).get("radius_px") if isinstance(block, dict) and block.get("method") == st.background_method else None
     if isinstance(used, int) and not isinstance(used, bool) and used > 0:
         st.radius = used

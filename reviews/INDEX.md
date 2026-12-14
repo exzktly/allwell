@@ -113,6 +113,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a5822953bb9a5a6b5` | Review N2 (tile cache on stacks) |
 | `agent-a593c11a44b75ca44` | Implement R14 |
 | `agent-a59e85503d4b43fc7` | Fix V4 round 2 |
+| `agent-a5a5b84e6e35081b3` | Review bgmesh round 2 (Opus) |
 | `agent-a5a5cd8fa03dfef44` | Fix V7 round 2 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
 | `agent-a5f8bb3885bdd63c3` | Implement E7 public-data volume test (Sonnet) |

@@ -63,8 +63,10 @@ DEFAULT_BACKGROUND_RADIUS_PX = 100
 #: The ``robust_mesh`` default radius in micrometres, used instead of :data:`DEFAULT_BACKGROUND_RADIUS_PX` when the pixel
 #: size is known. A fixed pixel count is a different physical scale at every magnification: 100 px is 65 um at 0.65 um per
 #: pixel but 20 um at 0.202, where the 6.7 um tile it gives is smaller than a CHO cell and cost two of ten matches on the
-#: CHO stack (7 against 9 in 2-D, 5 against 6 in 3-D). 60 um at 0.202 um per pixel restored them (9 and 6), and 60 and 120 um
-#: counted alike on a field with a brightness ramp.
+#: CHO stack (7 against 9 in 2-D, 5 against 6 in 3-D). 60 um at 0.202 um per pixel restored the matches (9 and 6), and 60 and
+#: 120 um counted alike on a field with a brightness ramp. What the measurement does not show is that 60 um is the best
+#: radius: on the CHO 3-D stack 60 um gives 15 objects where 120 um (and the uncorrected image) give 13, and 120 um was equal
+#: or better than 60 um on every row measured. 60 um is the radius the user ruled; it is a choice, not a minimum found.
 DEFAULT_MESH_RADIUS_UM = 60.0
 
 

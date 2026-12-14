@@ -247,6 +247,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-ac6c6007a7ba7ecb2` | Fix I11c after review |
 | `agent-ac7f30cf8bd23ef3e` | Review P6 (remote Z runs) |
 | `agent-ac8a6c2c13bfe290a` | Implement V1d (3-D seeded watershed) |
+| `agent-ac9659698cf410c30` | Review P23 (Opus) |
 | `agent-ac99a070ccc0ebdd7` | Review E6 (tracking scored on CHO) |
 | `agent-acd2b1c7f8282b863` | Review S4 (Z step in record) |
 | `agent-acd6cfee55c50f264` | Implement H1 (decode rule) |
@@ -304,6 +305,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-af3b62163b870d655` | Review H9d (bar sync, page map) |
 | `agent-af4820f41ce7bf7e1` | Review H12 (has-stacks rule) |
 | `agent-af5ea325540b9bfc2` | Fix P20 round 3 |
+| `agent-af616c5163b4851b4` | Review E7 round 2 (Opus) |
 | `agent-af6750252223fe3fb` | Review R16 (unmeasured planes) |
 | `agent-af6f7189d211163ff` | Implement P15 (Review reloads after run) |
 | `agent-af8bca3dc978868c6` | Review R3 (Z bar widget) |

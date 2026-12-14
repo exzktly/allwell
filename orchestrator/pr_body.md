@@ -55,21 +55,15 @@ The plan, the decisions made with the user, and one row per item of work, each w
 
 ## Testing
 
-All runs below are local, through `scripts/test.sh`, at `7842f453f` unless stated otherwise. The branch head, `811c4d921`, adds to that only the rare-donor test's longer wait (see *Known issues*); that file's nine sibling files pass at it, 168 tests.
+This round, locally through `scripts/test.sh`, at `f510efff3` (the branch head adds only the facade fix, `abffd53fe`, whose two test files pass, 8 tests):
 
 | Run | Result |
 |---|---|
-| **Fast lane, whole** | Every test settled across three runs at `3e7b8f614`, `81f96bd1a` and `7842f453f`; the last two were resumes. Last run: 4,468 passed, 8 skipped. |
-| **Remote lane** | 2,164 passed |
-| **Nanowell end-to-end lane** | 447 passed |
-| **Nanowell features lane** | 2,541 passed, 5 skipped. One test timed out at 30 s; see below. |
-| **Public-data lane** (`ALLWELL_PUBLIC_DATA_REQUIRED=1`) | 31 passed. The slow full E3 case (kept and projected tubhiswt stacks give byte-identical results across all 43 timepoints) passed earlier in 23 minutes. |
-| **Every-page render test** | Every page, on every screen, for six datasets including the public CHO stacks: 169 passed in 80 min |
+| **Fast lane** | Every test of the lane settled at `f510efff3` across three runs (9,417): the earlier runs were cut short by a time limit and by two workers killed for memory, and were finished with resumes. One UI-lane test, `test_analyze_phone_view.py::test_progress_on_a_short_screen_fits_the_page_without_scrolling`, failed inside the lane in two runs and passes alone, as a whole file and on `main`, so it depends on test order; CI does not run the UI lane. |
+| **Remote lane, whole** | 2,209 passed, 2 skipped; the one failure, the facade guard, is fixed in `abffd53fe`. |
 | **Guard family, as a set** | Green, together with ruff. |
 
-About the fast lane:
-- The first whole run found nine failures. All came from integrating the rows: stale test setup, the help-line limit, a hand-written timepoint, an inline pixel multiplier, and a style hook with no rule. They are fixed in `1a5df1368` and `7842f453f`.
-- Six other failures in those runs were xdist workers killed by the container's memory limit (`dmesg`: a worker at 4.5–5.9 GB). They pass alone. The lane now runs with two workers on this container.
+Earlier rounds ran the nanowell end-to-end lane (447 passed), the nanowell features lane (2,541 passed), the public-data lane (31 passed) and the every-page render test (169 passed); none of this round's changes reaches them except P21z, whose public-data file passes (10 tests).
 
 Each row was implemented in its own branch and reviewed adversarially before merging. Most took two or three review rounds. Every new guard and behaviour has a mutation that was watched failing, recorded in its tracker row.
 
@@ -146,22 +140,33 @@ Four fix commits followed the merges (`123b9d92c`, `a96d5d2f8`, `ca43f18f8`, `80
 - **Three guards follow the V6 and V9 merges** (`f448285f8`): the service-partition scan reads the two service keys each Cell Gating cutoff bank names, a shape-feature test's AppState stub carries the dataset slice the real one always has, and the cell browser worker's pixel budget drops to zero.
 
 - **P21: the classical segmenter's seeds follow the pixel size** (four review rounds, `f663c0a78`). It split one nucleus into dozens on high-magnification plates, because it seeded every 5 px whatever the pixel size: 188 objects for 10 real nuclei on the public CHO max projection. Seeds are now at least 8 µm apart with 0.6 µm of smoothing, converted with the dataset's pixel size (the acquisition record's, or `--pixel_size_um` on a whole-volume run); with no pixel size it keeps 5 px and no smoothing, as before, and `pipeline_info.json` records which was used (`classical_seeding`). On CHO the projection now matches 9 of 10 and 4 of 4 real nuclei. The run's settings key includes the seeding, and the client derives that key exactly as the pipeline does (`pipeline.zstack_volume.derive_run_settings`, through `pipeline.cli_args.run_options_from_argv`), so a remote incremental run, a recovery and a batched restart agree with the host about which wells are finished. An incremental run whose seeding would change is refused with 'What differs: the pixel size (the classical segmenter's seed spacing follows it).' The 3-D watershed's quality on CHO (6 of 10 and 4 of 4) is pinned by the public test and investigated in P22.
+- **A whole-volume classical run no longer splits a deep cell along Z** (`1803d661e`). P21's seeds made a seven-plane column touching the image edge into two objects: its highest distance value sat on the last plane, and the rest of the column was a level plateau that reached outside that voxel's seed footprint, so it became a second seed. A seed must now also be a regional maximum of the distance, so a level plateau that runs into a higher voxel belongs to that voxel's cell. Only the 3-D path changes; in 134 touching-nucleus cases none merged, and the CHO labels are byte-identical. The new test fails with the old rule.
+- **P23: a well forced with `--force_wells` during an `--incremental` run now replaces its old rows** (`7debc3a33`, two review rounds). The merge used to keep the well's previous rows and drop the new ones, so 'force' did nothing there and the run record could describe settings the rows were not measured with. Locally and remotely (the verifier's field-quality merge, the done-record pull, the shortfall check and the end-of-run retry), a forced well's rows replace its old ones, and its force note is retired. Each converted site has a test that fails when it is reverted.
+- **P24: lane selection follows a test that borrows from another test** (`ad6cccbdb`). `scripts/lane_needed.py` skipped a lane test that imports a helper from another lane test when a change reached only the helper. It now follows test-to-test imports and runners named by the imported test, narrowed to the names actually taken; selection grows only by real imports.
+- **The Z-stack measurements fixture draws a cell whose visible edge is where its label ends** (`5ddd05b89`). The rendered cells were Gaussian, so the segmenters found a bright core far smaller than the label, and the plate-sized accuracy in M2 and M8 read 0 of 900. The cell is now a flat disc with a soft edge; Cellpose then matched 6 of 6 on a CPU probe.
+- **The granted-node measurements test no longer reaches through the runner's module** (`abffd53fe`): it gives the runner the stand-in cluster on the instance, which the runner-facade guard allows.
+
+## GPU measurements
+
+Run by the user from *Z-stack measurements…* on their cluster (NVIDIA L4, Cellpose 4.1.1, torch 2.4.1), recorded in the tracker's M rows:
+- **M2, Cellpose on the CHO stacks:** `do_3D` 153 s, F1 0.64 (8 of 10); per plane, stitched, 2.9 s, F1 0.952 (10 of 10). A stack passed with no 3-D flag comes back as one 2-D label image, so a stack must always be passed with `do_3D` or stitching. A plate-sized stack (11 × 2048 × 2048) took 2,303 s and 18.7 GB of host memory with `do_3D`, against 66 s stitched; its accuracy is being re-run with the fixed fixture.
+- **M8, one nanowell well as volumes:** 17–18 s per crop with `do_3D` against 0.08 s for one plane.
+- **M10, label-free phase crops:** the cell count was exact in 87.5% of crops with `do_3D` (417 s), 37.5% on the sharpest plane, and 95.8% on the mean projection (2 s).
+- **M6, Trackastra in 3-D:** not yet measured; the host lacked Trackastra and is being bootstrapped.
 
 ## Decisions recorded since the last round
 
-The tracker records four more of the user's decisions: Q116, the classical segmenter's seeds 8 µm apart and 0.6 µm of smoothing, converted with the pixel size (row P21); Q117, the classical engine's 3-D watershed quality on the public CHO stacks is investigated first (row P22); Q118, an incremental refusal names a changed pixel size as 'the pixel size'; Q119, a pre-existing bug found in review, where a well forced with `--force_wells` during an `--incremental` run is recomputed but keeps its old rows, becomes stage-1 row P23.
+The tracker records four more of the user's decisions: Q116, the classical segmenter's seeds 8 µm apart and 0.6 µm of smoothing, converted with the pixel size (row P21); Q117, the classical engine's 3-D watershed quality on the public CHO stacks is investigated first (row P22); Q118, an incremental refusal names a changed pixel size as 'the pixel size'; Q119, a pre-existing bug found in review, where a well forced with `--force_wells` during an `--incremental` run is recomputed but keeps its old rows, becomes stage-1 row P23. The tracker also records Q120 to Q124, the decisions on the classical engine's threshold (row P22, still open: Li found the dim, deep CHO nuclei but floods sparse fields with noise objects; a floor at a fraction of Otsu and a minimum object area were measured and neither works).
 
 ## What follows
 
-Stage 1 has P22 (why the classical engine's 3-D watershed misses CHO nuclei) and P23 (a forced well's rows in an incremental run) still open; both are being worked. Stage 2's remaining rows (V1, K4 to K15, the N rows for nanowell volumes, G2 and E7) are open in `_Docs/Markdowns/Z_STACK_TRACKER.md`; most wait on the GPU measurements M2, M6 and M10. Until they land, a whole-volume run with Cellpose, nanowell mode or tracking is refused with the reason.
+Stage 1 has P22 still open: the classical engine's foreground becomes a swappable method chosen at run time (Li with Otsu on sparse fields by default), with a swappable seed rule (h-maxima by default, which splits touching nuclei the 8 µm spacing merges). A separate branch makes robust mesh the default background subtraction, with its radius scaled to 60 µm when the pixel size is known. Both come in a later round with their own review. Stage 2's remaining rows (V1, K4 to K15, the N rows for nanowell volumes, G2 and E7) are open in `_Docs/Markdowns/Z_STACK_TRACKER.md`; the GPU measurements above now inform them. Until they land, a whole-volume run with Cellpose, nanowell mode or tracking is refused with the reason.
 
 Label: `minor`. It is a new workflow users must learn. `version.py` is untouched; the version-bump workflow sets it after merge.
 
 https://claude.ai/code/session_012qFvb5fYpGtEmFmfb11pUm
 
 
----
-_Generated by [Claude Code](https://claude.ai/code)_
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 

@@ -150,7 +150,12 @@ def nanowell_crops_key(key: str, nanowell_spec: dict | None) -> str:
     """*key* for a run: ``NANOWELL_CROPS_KEY`` in place of ``cellpose_3d`` when the run is a nanowell run that segments crops
     (*nanowell_spec* is the run's ``_nanowell`` options, ``None`` outside nanowell mode). The one choice the worker cap
     (:func:`fit_volume_workers`) and the form's preflight (``nanowell_parallel.nanowell_volume_cost``) both make."""
-    if key != "cellpose_3d" or not nanowell_spec or nanowell_spec.get("segment_scope") == "tile":
+    if key != "cellpose_3d" or not nanowell_spec:
+        return key
+    # The run's options leave segment_scope out for the default whole-tile scope (``nanowell_options_from_args``), so an
+    # absent key is the tile scope, as ``nanowell_run.LEGACY_SEGMENT_SCOPE`` says; only a crop scope takes the crop figure.
+    from pipeline.nanowell_run import LEGACY_SEGMENT_SCOPE
+    if (nanowell_spec.get("segment_scope") or LEGACY_SEGMENT_SCOPE) == "tile":
         return key
     return NANOWELL_CROPS_KEY
 

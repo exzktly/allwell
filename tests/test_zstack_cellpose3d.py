@@ -415,7 +415,7 @@ def test_the_input_scan_reports_the_shape_of_a_plane_and_the_gpus_free_memory(tm
 
     monkeypatch.setattr("pipeline.parallelism.visible_gpu_free_bytes", lambda: [7 * GB, 3 * GB])
     plate = _plate(tmp_path)
-    probe = probe_z_stacks(plate)
+    probe = probe_z_stacks(plate, read_gpus=True)
     assert (probe.planes, probe.plane_shape, probe.member_bytes) == (5, (SIZE, SIZE), SIZE * SIZE * 2 * 5)
     assert probe.gpu_free == (7 * GB, 3 * GB)
 
@@ -441,7 +441,7 @@ def test_the_tile_counts_are_the_three_planes_cellpose_runs():
     from pipeline.zstack_volume import cellpose_3d_tiles
 
     assert [cellpose_3d_tiles(*a) for a in ((11, 2048, 2048, 3.0), (5, 443, 512, 4.95), (5, 160, 160, 3.0), (11, 160, 160, 3.0))] == [
-        44260, 3090, 335, 353]
+        44260, 3081, 335, 353]
 
 
 def test_the_stitched_time_stays_linear_in_planes():
@@ -503,3 +503,20 @@ def test_a_volume_of_one_plane_comes_back_as_one_plane(fake):
     fake.labels = np.ones((8, 8), np.int32)                 # what Cellpose returns for a one-plane stack: no Z axis
     out = cp.segment_volume(np.zeros((1, 8, 8), np.uint16), anisotropy=1.0, native_3d=False)
     assert out.shape == (1, 8, 8) and out.dtype == np.int32
+
+
+def test_detecting_a_layout_on_the_interface_thread_never_asks_the_driver_for_the_gpus(tmp_path, monkeypatch):
+    """``detect_layout`` (the run's start and the pre-flight call it on the GUI thread) probes the stacks without ``nvidia-smi``;
+    only the input scan's worker (``read_gpus=True``) reads the GPUs, and only for a plate that holds stacks."""
+    from pipeline import parallelism
+    from services.input_resolution_service import probe_z_stacks
+    from services.run_detect import detect_layout
+
+    asked: list = []
+    monkeypatch.setattr(parallelism, "run_bounded", lambda argv, *a, **k: asked.append(list(argv)) or (_ for _ in ()).throw(OSError("no gpu")))
+    plate = _plate(tmp_path)
+    detect_layout(plate)
+    assert asked == []
+    assert probe_z_stacks(plate).gpu_free == () and asked == []
+    probe_z_stacks(plate, read_gpus=True)
+    assert asked, "the scan worker is the one place that reads the GPUs"

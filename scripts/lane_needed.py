@@ -815,7 +815,8 @@ def reach_all(gate: str, changes: dict[str, set[str] | None], tree: Tree,
                 elif found[1]:
                     _hit(importer, path, f"the lane test {importer} uses "
                                          f"{', '.join(sorted(found[1] - {'<the module>'})[:3])}")
-                continue
+                # A lane test is reached, but it is also a module other tests import from (a constant, a fixture
+                # class, a helper): go on through it, so those tests are reached by what it reached.
             reaction = tree.reaction(importer, path, names)
             if reaction is None or reaction:
                 _merge(importer, reaction, path)
@@ -1106,6 +1107,9 @@ def select(gate: str, base: str, root: Path = REPO) -> dict[str, str]:
                 out[ALL] = why
         elif path in rosters:
             out.setdefault(path, "a test file in this lane that changed")
+            if path.endswith(".py"):
+                # Other tests import from it (a constant, a helper class): what changed in it reaches them.
+                python[path] = affected_names(_source_at(base, path, root), _read(root, path))
         elif any(re.search(pattern, path) for pattern in GATES[gate][1]):
             out[ALL] = f"{path} is part of the harness that runs the lane"
         else:

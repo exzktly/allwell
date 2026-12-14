@@ -308,22 +308,22 @@ CLASSICAL_FOREGROUND = ControlSpec(
     id="analyze_classical_foreground", kind=k.CHOICE, label="Foreground", place=_SEG, bind="analyze.classical_foreground",
     options=tuple(Option(v, label) for v, label in CLASSICAL_FOREGROUND_OPTIONS), label_hidden=_PARAM_CAPTION,
     tooltip=("How the classical segmenter decides which pixels are objects. Li's minimum cross-entropy threshold keeps dim "
-             "and fading nuclei, which Otsu's loses, but on a sparse field (more than a fifth of the image would be "
-             "foreground) Li's cut lies in the background noise and floods it, so the default uses Otsu's there. "
-             "Choose Li or Otsu alone to force one."))
+             "and fading nuclei, which Otsu's loses, but where Li's cut would cover more than a fifth of the image the "
+             "default uses Otsu's instead: that catches a sparse field Li floods with background noise, and also a field "
+             "crowded with nuclei, where Otsu loses dim ones; choose Li for crowded fields."))
 
 CLASSICAL_SEEDS = ControlSpec(
     id="analyze_classical_seeds", kind=k.CHOICE, label="Split touching nuclei", place=_SEG, bind="analyze.classical_seeds",
     options=tuple(Option(v, label) for v, label in CLASSICAL_SEEDS_OPTIONS), label_hidden=_PARAM_CAPTION,
     tooltip=("How the classical segmenter decides that two touching bright regions are two nuclei. By depth of the dip: "
              "they are two when the waist between them is at least a fifth of the nucleus diameter (set below) narrower "
-             "than the nuclei, whatever their size; it needs the pixel size, and a run without one splits by minimum "
+             "than the nuclei; nuclei much smaller than that diameter may stay joined. It needs the pixel size, and a run without one splits by minimum "
              "spacing instead and says so in the log. By minimum spacing: only one nucleus is allowed within 8 µm, which "
              "merges touching nuclei closer than that."))
 
 CLASSICAL_NUCLEUS = _param(
     "analyze_expected_nucleus_um", "Nucleus diameter (µm)", "analyze.expected_nucleus_um", 70,
-    tooltip=("The typical diameter of a nucleus. The split by depth of the dip separates two touching nuclei when the waist "
+    tooltip=("The diameter of the smallest nuclei you need told apart. The split by depth of the dip separates two touching nuclei when the waist "
              "between them is at least a fifth of this narrower than a nucleus; set it smaller for small nuclei (5 µm: 16 "
              "of 18 touching pairs split, against 6 at the default)."), placeholder="10")
 

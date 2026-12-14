@@ -589,7 +589,7 @@ def test_a_run_without_a_pixel_size_is_seeded_by_spacing_by_default_and_says_so(
         args = Namespace(segmentation_method="classical_threshold", pixel_size_um=None, z_step_um=None)
         run_classical_seeding(args, folder, None, log)
         assert args.classical_seeding["seeds"] == "spacing" and args.classical_seeding["seeds_reason"] == "no pixel size"
-        assert "the pixel size is not stated, so touching nuclei are split by spacing" in caplog.text
+        assert "the pixel size is not stated, so touching nuclei are split by minimum spacing (5 pixels), as a depth in micrometres cannot be scaled" in caplog.text
         caplog.clear()
         run_classical_seeding(Namespace(segmentation_method="classical_threshold", pixel_size_um=None, z_step_um=None,
                                         classical_seeds="h_maxima"), folder, None, log)

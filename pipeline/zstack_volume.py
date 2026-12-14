@@ -400,9 +400,9 @@ def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None,
     args.classical_seeding = record = seeding.record()
     if log_ is not None:
         if seeding.seeds_reason is not None:
-            log_.info("  classical:   the pixel size is not stated, so touching nuclei are split by %s (a depth in micrometres "
-                      "cannot be scaled); state it with --pixel_size_um or the acquisition record to split by the depth of the dip",
-                      seeding.seeds)
+            log_.info("  classical:   the pixel size is not stated, so touching nuclei are split by minimum spacing (%d pixels), "
+                      "as a depth in micrometres cannot be scaled; state it with --pixel_size_um or the acquisition record to split by "
+                      "the depth of the dip", seeding.seed_spacing_px)
         elif seeding.seeds == "h_maxima" and seeding.h_um is None:
             log_.info("  classical:   the pixel size is not stated, so the split by the depth of the dip uses a depth of 1 pixel, "
                       "not one scaled to the nucleus diameter; the plate may be over-segmented")

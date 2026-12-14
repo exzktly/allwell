@@ -449,7 +449,7 @@ def test_the_nucleus_diameter_is_a_spec_on_the_classical_page_and_reaches_the_ru
 
     edit = tab._expected_nucleus_um_edit
     assert bound_of(edit).spec.id == "analyze_expected_nucleus_um" and bound_of(edit).spec.label == "Nucleus diameter (µm)"
-    assert edit.text() == tab._form_state.expected_nucleus_um == "10" and edit.toolTip().startswith("The typical diameter of a nucleus.")
+    assert edit.text() == tab._form_state.expected_nucleus_um == "10" and edit.toolTip().startswith("The diameter of the smallest nuclei you need told apart.")
     for method in ("stardist_nuclei", "cellpose", "classical_threshold"):
         tab._seg_method_cb.setCurrentIndex(tab._seg_method_cb.findData(method))
         assert tab._seg_param_stack.currentWidget().isAncestorOf(edit) == (method == "classical_threshold"), method

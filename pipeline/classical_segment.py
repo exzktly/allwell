@@ -469,8 +469,8 @@ def _h_maxima_seeds(distance: np.ndarray, mask: np.ndarray, scale, seeding: Clas
     higher one (``skimage.morphology.h_maxima``), joined by full connectivity so a flat top is one marker. ``h`` is
     :func:`seed_h_um` of the run's nucleus diameter (:attr:`ClassicalSeeding.h_um`): a volume's distance is already in
     micrometres; a plane's is in pixels, so ``h`` is converted with its pixel size (:data:`SEED_H_PX_UNKNOWN` pixel when the run
-    does not know it, whatever the nucleus diameter). Needs no spacing, so touching nuclei of any size are split wherever their
-    contact is narrower than they are wide by ``h``.
+    does not know it, whatever the nucleus diameter). Needs no spacing: touching nuclei are split wherever their contact is narrower than they are wide by ``h``, so nuclei much
+    smaller than the diameter ``h`` was derived from may stay joined.
 
     Every connected piece of the mask that holds no such maximum (a nucleus smaller than ``h`` across, or a border-cut one that
     stands less than ``h`` above the band) still gets one marker, at its distance maximum, so this rule only ever **adds** splits to

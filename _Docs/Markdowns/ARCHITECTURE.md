@@ -28746,6 +28746,17 @@ you're in before you type the command.
     test helper under `tests/`, and any test module a roster file borrows from,
     so `tests/_fake_remote.py` (nine remote test files) reaches the remote lane.
     The lane runs when the change reaches a roster file or a file one runs.
+    A roster file is not where the walk ends: a test module that other tests
+    import from (`tests/test_zstack_public_tracking.py` takes `_Plate` from
+    `tests/test_zstack_public_cho.py`, which starts `process_microscopy.py`)
+    is followed like any other module, so a test that reaches a change only
+    through another test's helper is selected with it. This holds whichever
+    way the first test is reached: through its own imports, through a file it
+    runs (the walk continues from the definitions that name that file, and
+    from every definition that uses one of them), or because it changed
+    itself, in which case what changed in it (a constant, a helper class) is
+    followed into the tests that take it. A test that changed is selected
+    whatever else is, and a test that takes only names nothing reached is not.
     Files are read up front and parsed only when the change reaches a module
     whose name they contain: a change that reaches nothing parses a few
     hundred files in a few seconds, and one that reaches far parses about a

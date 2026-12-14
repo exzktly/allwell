@@ -233,5 +233,5 @@ def _seeds(distance: np.ndarray, mask: np.ndarray, scale) -> np.ndarray:
     # edge voxels are higher than the rest, has its plateau cut by the footprint: the end of the plateau farthest from the high
     # voxels is the largest within its own reach and would be a second seed, cutting one connected column into two cells that
     # overlap in XY, although the distance never falls between them.
-    tops &= local_maxima(distance, connectivity=3, allow_borders=True)
+    tops &= local_maxima(distance, connectivity=3, allow_borders=False)
     return ndi.label(tops, structure=np.ones((3, 3, 3)), output=np.int32)[0]

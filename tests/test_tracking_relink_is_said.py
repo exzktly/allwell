@@ -74,7 +74,7 @@ def test_a_format_1_well_relinked_with_two_saved_corrections_says_one_applied_an
     assert _run(out_dir) == 0
     assert "linked again once" in capsys.readouterr().err
 
-    assert tt.read_record(tt.record_path(out_dir / "tracks", wf.WELL))["relinked_from_format"] == 1
+    assert tt.read_record(tt.record_path(out_dir / "tracks", wf.WELL)).get("relinked_from_format") == 1
     tracks = _load(out_dir)
     assert (len(tracks.edit_report.applied), len(tracks.edit_report.not_applicable)) == (1, 1)
     assert track_store.relink_note(tracks) == SENTENCE

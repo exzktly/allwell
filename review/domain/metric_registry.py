@@ -202,9 +202,8 @@ def cutoff_kind_for_column(col: str) -> str:
     from review.domain.observation import is_nanowell_cell_column
     if is_nanowell_cell_column(col):
         return CUTOFF_NONE              # a nanowell metric has no ON cutoff
-    for m in METRICS:
-        if m.kind == "count" and col.endswith(f"_{m.key}"):
-            return CUTOFF_COUNT
+    if count_metric_of_column(col):
+        return CUTOFF_COUNT
     from pipeline.shape_features import is_shape_column
     if is_shape_column(col):
         return CUTOFF_NONE

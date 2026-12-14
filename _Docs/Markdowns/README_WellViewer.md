@@ -4226,7 +4226,8 @@ choice applies once, when the menu closes.
   carry the 3-D spot count (see *smFISH counts in a whole-volume dataset*), and its count column is headed *voxel count*.
   The voxels of a cell and the spots they form are different tallies, so each count is cut by **its own** number: the
   voxel count by ThreshCountOn, the 3-D spot count by ThreshSpots3DOn, whichever the other is set to. ThreshSpots3DOn also
-  starts at **-1**. The Plotting band's *ON threshold* box edits the one that belongs to the selected Property, and a
+  starts at **-1**. The Plotting band's *ON threshold* box edits the one that belongs to the selected Property (captioned
+  *ON voxels* for the voxel count of a whole-volume dataset, *ON spots* for the 3-D spot count), and a
   2-D dataset shows no such column.
 
 Each question has **its own table** directly under it, with a row per

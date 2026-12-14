@@ -3169,7 +3169,8 @@ built for the inspector when the row is pressed and deleted when it leaves
 (`make_spec_panel`). The spec reads the active channel's cutoff from the state
 (`channel_state_controller.quick_edit_cutoff`) and writes `set_on_cutoff`; which
 cutoff that is follows the selected Property (`quick_edit_cutoff_is_count`), and
-so do its caption (*ON threshold* / *ON spots*), tooltip, minimum (0 / −1) and
+so do its caption (*ON threshold* / *ON spots*, and *ON voxels* for the voxel count of a whole-volume dataset,
+`quick_edit_cutoff_is_voxels`), tooltip, minimum (0 / −1) and
 decimal places (1 / 0), each a function of the store — `ControlSpec.minimum` and
 `decimals` may be, like `step`, and the binder sets a number's range and places
 before its value on every refresh, because the value is clamped to the range and
@@ -6881,7 +6882,12 @@ unfilled. A whole-volume dataset (`dataset_is_volume`) gets a third column, `Thr
 (`gate_table_headers(kind, volume=True)`; an em-dash for a channel without `<channel>_smfish_spots3d`), and heads the count
 column *voxel count*: a cell's voxels and the spots they form are tallies of different things, so each count has a cutoff of
 its own (`CellGatingState.thresh_spots3d_on`, the sidecar's `thresh_spots3d_on` row, absent from an older sidecar, so its
-default `-1` applies). `metric_registry.count_metric_of_column` names which count a column is and
+default `-1` applies). The three ON-cutoff columns are one table, `domain/gating_state.CUTOFF_BANKS`: each `CutoffBank` names
+the slice field, the runtime's edits map, the sidecar row, the default, the count metric it judges and the feature services
+that apply and reload it, and every site that walks "each cutoff" (the sidecar block builder and parser, the slice reset on
+load and restore, the table's cells, the rebuild's dead-edit sweep, the auto-threshold carry-through, `_write_gating_edit`,
+the count getters and setters) walks that table, so a further cutoff is one row (plus its two feature-service
+registrations). `metric_registry.count_metric_of_column` names which count a column is and
 `channel_state_controller.count_cutoff_for_metric` picks the matching accessor; `on_cutoff_for_column` and the Plotting
 band's quick-edit (`quick_edit_cutoff`, `set_on_cutoff`, `quick_edit_cutoff_tip`) both go through it, and
 `quick_edit_cutoff_is_count` asks `channel_supports_metric`, so a channel without the active count's column keeps the

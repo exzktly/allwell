@@ -46,6 +46,8 @@ from __future__ import annotations
 import json
 import logging
 import math
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -130,6 +132,56 @@ def default_thresh_spots3d_on(channel: str = "") -> float:
     return DEFAULT_THRESH_COUNT_ON
 
 
+@dataclass(frozen=True)
+class CutoffBank:
+    """One column of ON cutoffs on the Cell Gating tab: the per-channel values the typed slice holds, the line-edits that
+    type them, and the feature services that apply and reload them.
+
+    The three banks (:data:`FRAC_BANK` for intensities, :data:`COUNT_BANK` for the voxel count, :data:`SPOTS3D_BANK` for the
+    3-D spot count) are the same machinery over different columns, so every site that walks "each cutoff" walks
+    :data:`CUTOFF_BANKS` instead of naming them: a new cutoff is one row here (plus its feature-service registration).
+    """
+
+    kind: str            # the key the edit handlers and the table walks go by
+    values_attr: str     # ``CellGatingState`` field: channel key -> cutoff
+    edits_attr: str      # the runtime's channel key -> QLineEdit map
+    label: str           # the sidecar-facing name, as the user reads it ("ThreshCountOn")
+    metric_key: str      # the count metric it judges (``""`` for the intensity bank)
+    default: Callable[[str, str], float]  # (channel, segmentation token) -> the value an unset channel starts at
+    changed_service: str  # the feature service that applies an edit of the bank
+    load_service: str     # the feature service that pushes the slice's values onto the bank's edits
+
+
+FRAC_BANK = CutoffBank(
+    "frac", "thresh_frac_on", "thresh_frac_edits", "ThreshFracOn", "",
+    lambda channel, seg="": default_thresh_frac_on(channel, seg),
+    "cell_gating.threshold_frac_on_changed", "cell_gating.load_threshold_frac_on")
+COUNT_BANK = CutoffBank(
+    "count", "thresh_count_on", "thresh_count_edits", "ThreshCountOn", "smfish_count",
+    lambda channel, seg="": default_thresh_count_on(channel),
+    "cell_gating.threshold_count_on_changed", "cell_gating.load_threshold_count_on")
+SPOTS3D_BANK = CutoffBank(
+    "spots3d", "thresh_spots3d_on", "thresh_spots3d_edits", "ThreshSpots3DOn", "smfish_spots3d",
+    lambda channel, seg="": default_thresh_spots3d_on(channel),
+    "cell_gating.threshold_spots3d_on_changed", "cell_gating.load_threshold_spots3d_on")
+
+#: Every ON-cutoff bank, in the order the sidecar block lists them.
+CUTOFF_BANKS: tuple[CutoffBank, ...] = (FRAC_BANK, COUNT_BANK, SPOTS3D_BANK)
+#: The banks that cut a count metric (everything but the intensity one).
+COUNT_CUTOFF_BANKS: tuple[CutoffBank, ...] = tuple(b for b in CUTOFF_BANKS if b.metric_key)
+
+
+def cutoff_bank(kind: str) -> CutoffBank:
+    """The bank whose :attr:`CutoffBank.kind` is *kind*."""
+    return next(b for b in CUTOFF_BANKS if b.kind == kind)
+
+
+def count_bank_for_metric(metric_key: str) -> CutoffBank:
+    """The bank the count metric *metric_key* is judged against: its own when it has one (``smfish_spots3d``), else the
+    voxel count's (any other count metric reads ThreshCountOn)."""
+    return next((b for b in COUNT_CUTOFF_BANKS if b.metric_key == metric_key), COUNT_BANK)
+
+
 # The sidecar lives at the dataset root even when the data dir is its
 # ``out/`` child, so save and load have to agree on the fallback.
 _resolve_pipeline_info_path = resolve_pipeline_info_path
@@ -191,26 +243,13 @@ def build_gating_block(
     if fg_out:
         block["fluor_gates"] = fg_out
 
-    tfo_out: dict[str, float] = {}
-    for ch, val in (thresh_frac_on or {}).items():
-        if not _is_default(val, default_thresh_frac_on(ch, seg_channel_token)):
-            tfo_out[str(ch)] = float(val)
-    if tfo_out:
-        block["thresh_frac_on"] = tfo_out
-
-    tco_out: dict[str, float] = {}
-    for ch, val in (thresh_count_on or {}).items():
-        if not _is_default(val, default_thresh_count_on(ch)):
-            tco_out[str(ch)] = float(val)
-    if tco_out:
-        block["thresh_count_on"] = tco_out
-
-    ts3_out: dict[str, float] = {}
-    for ch, val in (thresh_spots3d_on or {}).items():
-        if not _is_default(val, default_thresh_spots3d_on(ch)):
-            ts3_out[str(ch)] = float(val)
-    if ts3_out:
-        block["thresh_spots3d_on"] = ts3_out
+    for bank, values in ((FRAC_BANK, thresh_frac_on), (COUNT_BANK, thresh_count_on), (SPOTS3D_BANK, thresh_spots3d_on)):
+        off_default = {
+            str(ch): float(val) for ch, val in (values or {}).items()
+            if not _is_default(val, bank.default(ch, seg_channel_token))
+        }
+        if off_default:
+            block[bank.values_attr] = off_default
 
     if fov_selection is not None:
         from util.fov import sort_key as fov_sort_key
@@ -375,8 +414,8 @@ def resolve_gate_key(cell_gating, channel: str) -> str:
     # carrying only the map that leaf needs.
     known = list(getattr(cell_gating, "thresh_frac_on", None) or ())
     known += list(getattr(cell_gating, "fluor_gates", None) or ())
-    known += list(getattr(cell_gating, "thresh_count_on", None) or ())
-    known += list(getattr(cell_gating, "thresh_spots3d_on", None) or ())
+    for bank in COUNT_CUTOFF_BANKS:
+        known += list(getattr(cell_gating, bank.values_attr, None) or ())
     if channel in known:
         return channel
     candidate = f"ratio:{channel}"

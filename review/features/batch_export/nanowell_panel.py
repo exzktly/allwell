@@ -66,6 +66,7 @@ _named_groups = _lazy("review.features.nanowell.controller", "named_groups")
 _well_names = _lazy("review.features.nanowell.controller", "well_names")
 _wells_summary = _lazy("review.features.nanowell.distribution_compute", "wells_summary")
 _metric_labels = _lazy("review.features.nanowell.distribution_compute", "metric_labels")
+_site_volume_column = _lazy("review.features.nanowell.collect", "site_volume_column")
 _volume_of = _lazy("review.features.nanowell.distribution_compute", "volume_of")
 _metric_column = _lazy("review.features.nanowell.distribution_compute", "metric_column")
 _match_channel = _lazy("review.features.nanowell.distribution_compute", "match_channel")
@@ -107,6 +108,14 @@ _FRAME_EDGES = 2
 # so offering it later is a roster entry and a per-timepoint loop, not a second implementation. The rosters
 # (``VIEWS``, ``AXES``, ``BASELINES``, ``LATEST``, ``EARLIEST``) are in ``state``.
 
+
+
+def _label_volume(ctx) -> str:
+    """The *volume* argument of the metric labels for the open dataset: the column its cells' volume is read from (whose
+    unit the label names), ``""`` when it is not a whole-volume run. Read from the cell tables' header rows, so it needs
+    no data loaded."""
+    data_dir = getattr(ctx.state.dataset, "data_dir", None)
+    return _site_volume_column(data_dir) if data_dir and dataset_is_volume(ctx) else ""
 
 class NanowellBatchExportPanel(BatchExportPanel):
     """Batch exporter for the Nanowells page."""
@@ -226,7 +235,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
 
         def follow() -> None:
             """The labels follow the page's size-class names, and a row hides with its metric."""
-            labels = _metric_labels(_size_rule(ctx), dataset_is_volume(ctx))
+            labels = _metric_labels(_size_rule(ctx), _label_volume(ctx))
             for key, edit in edits.items():
                 label = edit._cut_label
                 label.setText(labels.get(key, key))
@@ -238,7 +247,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
     def _metric_offer(self) -> dict:
         """``{metric key: label}`` for every metric the page offers, the size classes named by the rule in force on
         Cell Gating (the rule may have been set or renamed since the panel was built)."""
-        return dict(_metric_labels(_size_rule(self._ctx), dataset_is_volume(self._ctx)))
+        return dict(_metric_labels(_size_rule(self._ctx), _label_volume(self._ctx)))
 
     def _timepoint_offer(self) -> list[tuple[str, str]]:
         """Latest and Earliest, then the dataset's own timepoints when the Nanowells page has read them."""
@@ -391,7 +400,7 @@ class NanowellBatchExportPanel(BatchExportPanel):
             return
         _cuts, missing = self._thresholds()
         if missing:
-            labels = _metric_labels(_size_rule(self._ctx), dataset_is_volume(self._ctx))
+            labels = _metric_labels(_size_rule(self._ctx), _label_volume(self._ctx))
             QMessageBox.warning(self, "Responding above not set",
                                 "Set a number in Responding above for each ticked metric — the summary's fraction "
                                 "responding is computed at it, and there is no default:\n\n"

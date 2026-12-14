@@ -70,7 +70,7 @@ MEASURABLE = frozenset({MEASURED, EMPTY})
 #: A whole-volume run's per-cell volume (µm³; ``pipeline.zstack_quantify``), and the per-nanowell mean of it the page's
 #: Cell volume metric is made from.
 VOLUME_COLUMN = "volume_um3"
-#: The volume columns a cell table can carry, the one read first first: µm³ when the voxel's size is known, else the
+#: The volume columns a cell table can carry, the one read first: µm³ when the voxel's size is known, else the
 #: voxels (``qc_params.SIZE_UNITS`` names the unit of each). One run's tables are read on one of them
 #: (:attr:`NanowellData.volume_column`).
 VOLUME_COLUMNS = tuple(SIZE_UNITS)
@@ -292,8 +292,9 @@ def volume_column_of(columns) -> str:
 def _cell_brightness(paths, well: str | None = None, tables: dict | None = None) -> pd.DataFrame | None:
     """Mean per-cell intensity per (well, timepoint, nanowell), one ``brightness_<token>`` column per
     ``<token>_mean_intensity`` column, from the per-cell CSVs at *paths*; only *well*'s rows when one is named. A
-    whole-volume run's cell table also has each cell's ``volume_um3``, whose mean per nanowell is the ``cell_volume``
-    column (read in the same pass, by the same grouping).
+    whole-volume run's cell table also has each cell's volume (``volume_um3``, or ``volume_vox`` when the voxel's size is
+    unknown: :data:`VOLUME_COLUMNS`), whose mean per nanowell is the ``cell_volume`` column (read in the same pass, by the
+    same grouping); the result's ``attrs["volume_column"]`` names the column read.
     Which of the columns are fluorescence channels is decided when the wells are put together
     (:func:`_assemble`), from the site tables. *tables*, when given, is filled with ``well -> the CSV holding its
     cells`` (the first that does), for the Cells layer (:func:`cell_positions`).

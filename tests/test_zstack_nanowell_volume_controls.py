@@ -196,3 +196,36 @@ def test_the_popout_composites_footprint_outlines_are_dashed_and_a_solid_outline
         assert FOOTPRINT_CAPTION in caption
         solid, caption = drawn(False)
         assert solid[gid].get_linestyle()[0][1] is None and FOOTPRINT_CAPTION not in caption
+
+
+# ── Subset: a condition on the fold change depends on the Baseline ──────────────
+def test_a_subset_condition_on_the_volume_fold_change_depends_on_the_baseline_and_one_on_the_volume_does_not():
+    from review.features.nanowell import subset_compute as ss
+
+    def uses(field):
+        return ss.Subset((ss.Condition(field, "ge", 2.0),)).uses_baseline()
+
+    assert uses("volume_fc") is True            # a fold change is measured from the Baseline
+    assert uses("volume") is False              # the raw mean volume is not
+    assert uses("brightness_fc_GFP") is True    # the sibling it follows
+
+
+# ── Extremes: Cell volume is ranked by its fold change ──────────────────────────
+#: Raw volumes at t3 are 1100, 400 and 500 (nanowell 0 largest); over t0 (1000, 100, 500) the fold changes are 1.1, 4 and 1
+#: (nanowell 1 largest). Every nanowell holds one cell throughout, so the fallback (count fold change, all 1) ties and
+#: ranks by address, which puts nanowell 0 first as the raw volume does: only the volume fold change puts nanowell 1 first.
+RANKING = {("t0", 0): [1000.0], ("t0", 1): [100.0], ("t0", 2): [500.0],
+           **{(tp, q): [v] for tp in TPS[1:] for q, v in enumerate((1100.0, 400.0, 500.0))}}
+
+
+@pytest.mark.parametrize("metric", ["volume", "volume_fc"])
+def test_extremes_ranks_cell_volume_by_its_fold_change(tmp_path, metric):
+    from review.features.nanowell import extremes_compute as ec
+
+    data = load_nanowell_data(_write(tmp_path, volume=True, volumes_by_site=RANKING))
+    metrics = site_metrics(data)
+    column = nwc.resolve_metric("extremes", metric, None, data.channels, True)[0]    # what the page ranks by
+    assert column == "volume_fc"
+    model = ec.extremes(metrics, "A01", "t3", column, 1, data.channels)
+    assert [row.site for row in model.largest] == [("A01", 1, 0)]
+    assert [row.value for row in model.largest] == pytest.approx([4.0])

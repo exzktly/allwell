@@ -36,6 +36,8 @@ log = logging.getLogger("review")
 
 #: What a set of crops' caption says of its outlines when they are footprints (``collect.is_volume``).
 FOOTPRINT_CAPTION = "outlines are each cell's footprint over its planes"
+
+
 def well_outlines(data, well: str) -> Outlines | None:
     """*well*'s kept outlines (``pipeline.nanowell_outlines.Outlines``), or ``None`` when the run kept none. Read once
     per file and kept while it is unchanged on disk."""

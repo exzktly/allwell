@@ -140,9 +140,10 @@ def test_a_step_ends_when_the_process_that_launched_it_is_killed(tmp_path):
     step_pid = None
     try:
         deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and not pid_file.is_file():
+        # The step creates the file and then writes its pid, so an existing but empty file is a step still starting.
+        while time.monotonic() < deadline and not (pid_file.is_file() and pid_file.read_text().strip()):
             time.sleep(0.1)
-        assert pid_file.is_file(), "the step never started"
+        assert pid_file.is_file() and pid_file.read_text().strip(), "the step never started"
         step_pid = int(pid_file.read_text())
         time.sleep(0.5)                     # let its watcher thread start
         assert _alive(step_pid)

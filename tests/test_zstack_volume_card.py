@@ -672,8 +672,7 @@ def test_a_handoff_to_a_dataset_without_a_scale_says_what_it_could_not_keep(tab,
     _method(tab, "classical_threshold")
     _handoff(tab, bare, input_dir=str(bare / "in"), **_RESTORE_3D)
     _await_scan(tab, qtbot)
-    assert tab._z_restore_lbl.text() == ("This run asked for the 3-D watershed and the 3-D smFISH filter. "
-                                         "Needs the Z step and pixel size. The plane-by-plane options are shown.")
+    assert tab._z_restore_lbl.text() == _NOTE_3D
 
 
 def test_a_restore_names_no_missing_scale_before_the_scan_has_looked(tab, qtbot, tmp_path):

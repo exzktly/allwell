@@ -224,7 +224,9 @@ class ZStackSection:
 
     def _on_input_path_changed(self) -> None:
         """A change of the input path that is not the restore's own ends the restore, whichever route made it: Browse, a
-        job selected or edited in the Job Queue, the queued-output menu, Import loose's Open in Analyze."""
+        job selected in the Job Queue, the queued-output menu, Import loose's Open in Analyze. A job edited in the queue
+        sets its input through the marked ``_apply_input_path``; what ends a restore there is ``_apply_z_settings``, which
+        forgets any pending restore before applying its own."""
         if not self._z_restore_sets_input:
             self.forget_z_restore()
 

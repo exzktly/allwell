@@ -169,6 +169,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a95f6e0c028b891eb` | Review H9e (one chip assembly) |
 | `agent-a96669fc0412863e0` | Implement I2 (ND2 keeps planes) |
 | `agent-a9676e44fdb6c13b5` | Fix G3 round 2 |
+| `agent-a97c8a5b0799fa62f` | Fix inspector fix regression (Sonnet) |
 | `agent-a9807ad9ec5e67aba` | Review I12a round 2 |
 | `agent-a9899a54450b7ecdf` | Review H9g round 2 |
 | `agent-a98bd9aa9481f38b9` | Implement E5 (every-page tour on CHO) |

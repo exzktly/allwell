@@ -18972,7 +18972,12 @@ becomes the run's `ZSpec` (`ZSpec.from_block`), and every member goes through `p
 by its own phase rule, `is_phase_token`), so a max, mean or plane run is re-measured on the frame it measured; under `best_focus`
 the plane is the one the run recorded for the field and timepoint (`frame_load.find_field_record` and `field_quality_record.recorded_focus_plane`) and is never chosen again, a
 field with none is refused (`no best-focus plane is recorded for field …`), a well in the block's `page0_wells` reads page 0 as its
-numbers did, and a whole-volume run is refused. Tracking's own images follow the same rule: `_film_load.load_frames` and
+numbers did. A whole-volume run (`handling == "volume"`) is read whole: `_corrected_frames` loads the field's stacks with
+`pipeline.zstack_volume.load_volume` under the run's spec, corrects them with `pipeline.zstack_volume.correct_volume`
+(`remeasure_compute.correct_volume_frames`) and measures with `pipeline.zstack_quantify.quantify_volume`, the function the run
+called, with the scale of `plan_volume` re-derived from the sidecar's `execution_options` and the input's acquisition record
+(`remeasure_compute.volume_measure`, carried on `QuantSettings.volume`); a label image that is not a stack is refused, never
+measured on one plane. Tracking's own images follow the same rule: `_film_load.load_frames` and
 `editor_view.read_frame` pass `ZView.MEASURED` explicitly (`z_note_compute.TRACKING_Z_VIEW` in `review/features/tracking/z_note_compute.py`; no Tracking surface follows the shared Z view),
 and `z_note_compute.measured_z_note` (`frame_load.field_chip` for `MEASURED`, given the acquisition record's numbering of a cut dataset and the
 depth of a stack from before Z handling (`frame_load.dataset_depth`), and empty, logged once per dataset, for a block the other viewers draw no chip for) is the tooltip of the

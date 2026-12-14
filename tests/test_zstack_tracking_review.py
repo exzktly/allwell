@@ -1,0 +1,178 @@
+"""K10: re-measuring on a whole-volume run is the run's own 3-D measurement, or is refused with the reason.
+
+The fixture is a real archive of ``(Z, Y, X)`` members, a run of the real ``process_image_group`` with the volume
+handling (the arguments ``process_microscopy.main`` would give it, the plan resolved by ``resolve_volume_plan``), and the
+sidecar written the way a run writes it. Every re-measurement goes through ``_remeasure_reads.remeasure_field_frame``, the
+reader the mask projector calls. The cells are 7 x 6 x 6 boxes through every plane of a 7-plane stack, one
+of them touching the left edge, and the run keeps every second plane (``--z_step_every 2``), so the effective Z spacing is
+twice the stored step and a measurement that uses the stored step, or measures one plane, comes out different.
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import math
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("scipy")
+pytest.importorskip("skimage")
+tifffile = pytest.importorskip("tifffile")
+
+import process_microscopy as pm  # noqa: E402
+from pipeline.cli_args import build_parser  # noqa: E402
+from pipeline.zip_members import ZipMemberReader  # noqa: E402
+from pipeline.zstack import ZSpec  # noqa: E402
+from pipeline.zstack_volume import resolve_volume_plan  # noqa: E402
+from review.features.tracking import _remeasure_reads as reads  # noqa: E402
+from util.channel_roles import quantified_channel_tokens  # noqa: E402
+from util.schema import parse_schema  # noqa: E402
+
+DEPTH, SIDE = 7, 40
+Z_STEP, PIXEL = 1.5, 0.5
+#: cell id in a fresh label image -> (planes, row slice, column slice)
+BOXES = {1: (range(DEPTH), slice(10, 16), slice(0, 6)),       # touches the left edge
+         2: (range(DEPTH), slice(24, 30), slice(20, 26))}
+
+
+def _tif(arr: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    tifffile.imwrite(buf, arr, photometric="minisblack", metadata={"axes": "ZYX"})
+    return buf.getvalue()
+
+
+def _stacks() -> tuple[np.ndarray, np.ndarray]:
+    nuc = np.zeros((DEPTH, SIDE, SIDE), np.uint16)
+    gfp = np.zeros((DEPTH, SIDE, SIDE), np.uint16)
+    for nid, (planes, rows, cols) in BOXES.items():
+        for z in planes:
+            nuc[z, rows, cols] = 800 + 10 * z
+            gfp[z, rows, cols] = 1000 * nid + 100 * z
+    return nuc, gfp
+
+
+def _volume_run(tmp_path: Path, step_every: int = 2):
+    """``(in_dir, out_dir, records, labels)``: the pipeline's own volume group and the label stack it wrote."""
+    in_dir, out_dir, images = tmp_path / "in", tmp_path / "out", tmp_path / "images"
+    for d in (in_dir, out_dir, images):
+        d.mkdir()
+    nuc, gfp = _stacks()
+    zip_path = in_dir / "A01.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("exp_DAPI_A01_1_0.tif", _tif(nuc))
+        zf.writestr("exp_GFP_A01_1_0.tif", _tif(gfp))
+        zf.writestr(".DS_Store", b"junk")
+    args = build_parser().parse_args([
+        "--input_dir", str(in_dir), "--output_dir", str(out_dir), "--nuclear_token", "DAPI", "--fluor_tokens", "GFP",
+        "--segmentation_method", "classical_threshold", "--tophat_radius_nir", "30", "--tophat_radius_fluor", "30",
+        "--shape_features", "solidity", "--z_handling", "volume", "--z_step_every", str(step_every),
+        "--z_step_um", str(Z_STEP), "--pixel_size_um", str(PIXEL), "--background", "none"])
+    plan = resolve_volume_plan(args, in_dir, logging.getLogger("k10"))
+    schema = parse_schema(args.filename_schema)
+    tokens = quantified_channel_tokens(args.fluor_tokens, nuclear_token="DAPI", segmentation_method=args.segmentation_method,
+                                       cytoplasm_token=args.cytoplasm_token)
+    n = len(tokens)
+    pm.write_pipeline_info(
+        out_dir, input_dir=in_dir, filename_schema=args.filename_schema, filename_sep=args.filename_sep,
+        nuclear_token="DAPI", fluor_tokens=["GFP"], smfish_tokens=[], segmentation_method=args.segmentation_method,
+        cytoplasm_token="", min_nucleus_area_px=args.min_nucleus_area_px, shape_features=list(args.shape_features),
+        execution_options=vars(args))
+    info = json.loads((out_dir / "pipeline_info.json").read_text())
+    info["z"] = {"handling": "volume", "planes_total": DEPTH, "plane_indices": list(range(0, DEPTH, step_every)),
+                 "plane_index": None, "range_index": None, "step_every": step_every, "z_step_um": Z_STEP,
+                 "page0_wells": []}
+    (out_dir / "pipeline_info.json").write_text(json.dumps(info))
+    with ZipMemberReader(zip_path) as reader:
+        groups, _ = pm.find_image_groups_in_zip(zip_path, "DAPI", tokens, Path("A01"), schema=schema, sep=args.filename_sep)
+        (nuclear, fluor), = groups
+        records, _quality = pm.process_image_group(
+            nuclear, fluor, output_dir=images, open_image=reader.open, nuclear_token="DAPI", fluor_tokens=tokens,
+            phase_token="", tophat_nir=not args.no_tophat_nir, tophat_radius_nir=30, tophat_fluor=[True] * n,
+            tophat_radius_fluor=[30] * n, fft_small_nir=0, fft_small_fluor=[0] * n, mesh_ratio=args.mesh_ratio,
+            mesh_sigma=args.mesh_sigma, save_tophat_images=True, schema=schema, sep=args.filename_sep, smfish_tokens=[],
+            segmentation_method=args.segmentation_method, cytoplasm_token="", min_nucleus_area_px=args.min_nucleus_area_px,
+            shape_features=list(args.shape_features), flatfield_mode="none", flatfield_models={}, background_method="none",
+            background_models={}, measure_focus=not args.no_focus_metric, z_spec=ZSpec.from_args(args), volume_plan=plan)
+    labels = tifffile.imread(next(images.glob("*DAPI*_labels*.tif")))
+    return in_dir, out_dir, records, labels
+
+
+def _same(a, b) -> bool:
+    if isinstance(a, float) and isinstance(b, float) and math.isnan(a) and math.isnan(b):
+        return True
+    return a == b
+
+
+@pytest.mark.parametrize("step_every", [1, 2])
+def test_a_volume_cell_re_measures_to_the_row_the_pipeline_wrote(tmp_path, step_every):
+    """Every column, exact: the volume, the Z centroid and extent, the border flags, the footprint shape and the intensities."""
+    in_dir, out_dir, records, labels = _volume_run(tmp_path, step_every)
+    assert labels.ndim == 3 and len(records) == len(BOXES)
+    wanted = [r["nucleus_id"] for r in records]
+    result = reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", labels, wanted)
+    assert not result.refused, result.refusal
+    assert result.not_in_image == () and [r["nucleus_id"] for r in result.rows] == wanted
+    for got, want in zip(result.rows, records):
+        want = {k: (math.nan if v is None else v) for k, v in want.items()}
+        assert list(got) == list(want)
+        for column in want:
+            assert _same(got[column], want[column]), (column, got[column], want[column])
+    assert "volume_um3" in result.rows[0] and "centroid_z_um" in result.rows[0]
+    assert result.rows[0]["qc_touches_border"] == 1 and result.rows[1]["qc_touches_border"] == 0
+
+
+def test_an_edited_volume_cell_is_measured_in_3d_on_the_effective_spacing(tmp_path):
+    """A cell the editor shaped: its numbers are the ones derived by hand for the edited mask (voxels x the effective voxel
+    size, the Z centroid on the stack's own axis), not the 2-D numbers of one plane."""
+    in_dir, out_dir, records, labels = _volume_run(tmp_path, 2)
+    edited = labels.copy()
+    kept = np.unique(np.nonzero(labels == 2)[0])                      # the planes the run measured the cell on
+    assert len(kept) == 4
+    edited[kept[-1]][edited[kept[-1]] == 2] = 0                       # cut off its last measured plane
+    result = reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", edited, [2])
+    assert not result.refused, result.refusal
+    row = result.rows[0]
+    voxels = 3 * 6 * 6
+    assert row["volume_um3"] == pytest.approx(voxels * PIXEL * PIXEL * (2 * Z_STEP))      # effective spacing, not 1.5
+    assert row["z_extent_planes"] == 3
+    # measured planes 0, 1, 2 are stored pages 0, 2, 4: the mean index is page 2, 2 x 1.5 um
+    assert row["centroid_z_um"] == pytest.approx(2 * Z_STEP)
+    assert row["area_px"] == 36 and row["volume_um3"] != records[1]["volume_um3"]
+
+
+def test_a_single_plane_label_image_is_refused_on_a_volume_run(tmp_path):
+    """Never a 2-D number for a 3-D cell: a flat label image gets the reason, not a measurement on one plane."""
+    in_dir, out_dir, _records, labels = _volume_run(tmp_path, 2)
+    flat = labels.max(axis=0)
+    result = reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", flat, [1, 2])
+    assert result.refused and result.rows == ()
+    assert result.refusal == (f"this run measured the whole volume, so a cell is re-measured from its mask on every plane, "
+                              f"but the label image is {flat.shape}, a single plane")
+
+
+def test_remeasure_under_max_reads_the_projection(tmp_path):
+    """A 2-D max run of a stack: the cell's intensity is the projection's, not plane 0's (which is dark there)."""
+    from tests.test_tracking_zstack import RECORDED_FOCUS, SHAPE, _block, _make_run, _stack
+
+    in_dir, out_dir, nuclear, fluor, _schema = _make_run(tmp_path, _block("max", range_index=[1, 3], plane_indices=[1, 2, 3]),
+                                                         record_focus=RECORDED_FOCUS)
+    labels = np.zeros(SHAPE, np.int32)
+    labels[25:35, 25:35] = 1
+    result = reads.remeasure_field_frame(out_dir, in_dir, "A01", "1", "0", labels, [1])
+    assert not result.refused, result.refusal
+    projection = np.max(_stack(2)[1:4], axis=0).astype(np.float32)
+    plane0 = _stack(2)[0].astype(np.float32)
+    assert float(projection[25:35, 25:35].sum()) != float(plane0[25:35, 25:35].sum())
+    from review.features.tracking import remeasure_compute as rc
+    settings, nuc, nir_corr, fluor_tophat = reads._corrected_frames(out_dir, in_dir, "A01", "1", "0")
+    want_nir, _ = rc.correct_frames(np.max(nuclear[1:4], axis=0).astype(np.float32),
+                                    [np.max(nuclear[1:4], axis=0).astype(np.float32), projection], settings, nuc)
+    assert np.array_equal(nir_corr, want_nir)
+    assert result.rows[0]["gfp_total_intensity"] == pytest.approx(
+        float(rc.correct_frames(np.max(nuclear[1:4], axis=0).astype(np.float32),
+                                [np.max(nuclear[1:4], axis=0).astype(np.float32), projection],
+                                settings, nuc)[1][1][labels == 1].sum()))

@@ -19,6 +19,11 @@ arguments the run gave it, read from the run's ``pipeline_info.json`` (``executi
   nuclei, which are not stored, and of a sidecar that does not say whether the run measured focus.
 * *Measured*: a row per wanted label, with the keys ``_quantify_image_group`` writes, in its units.
 
+**A whole-volume run** is measured by the run's own 3-D measurement, ``pipeline.zstack_quantify.quantify_volume``, on the
+field's stacks corrected by the run's own ``pipeline.zstack_volume.correct_volume``, with the scale the run's plan derived
+(:func:`volume_measure`, which calls the same ``plan_volume`` from the same recorded options). Nothing here measures a
+volume cell in 2-D: a label image that is not a stack is refused with the reason, never measured on one plane.
+
 A value the pipeline leaves out of a record (``None``) is ``NaN`` here, which is what pandas reads from the empty CSV
 field; zero is a measurement and is never substituted for "not computed" (CLAUDE.md §7).
 
@@ -31,12 +36,14 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 
 import process_microscopy as pm
 from pipeline.field_quality import FOCUS_COLUMN
+from pipeline.zstack_volume import VolumePlan, correct_volume, plan_volume
 from util.schema import DEFAULT_SCHEMA, parse_schema
 
 #: The keys of ``pipeline_info.json::execution_options`` the measurement reads. Every one is required: a run's recorded
@@ -59,6 +66,23 @@ class RemeasureRefused(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+@dataclass(frozen=True)
+class VolumeMeasure:
+    """What a whole-volume run's 3-D measurement needs beyond the settings: the run's plan (its scale and the Z spacing of one
+    acquisition index) and the acquisition index of each measured plane."""
+
+    plan: VolumePlan
+    indices: tuple[int, ...]
+
+
+def volume_measure(info: dict, record: dict | None, depth: int, indices) -> VolumeMeasure:
+    """The run's :class:`VolumeMeasure`, derived as the run derived it: ``plan_volume`` over the sidecar's recorded
+    ``execution_options`` (the run's whole ``vars(args)``, with the Z step and pixel size the run used already filled in) and
+    the input's acquisition *record*, at the *depth* the stacks hold."""
+    options = info.get("execution_options") if isinstance(info.get("execution_options"), dict) else {}
+    return VolumeMeasure(plan_volume(SimpleNamespace(**options), record, depth=depth), tuple(int(i) for i in indices))
 
 
 @dataclass(frozen=True)
@@ -86,6 +110,8 @@ class QuantSettings:
     measure_focus: bool
     focus_shortfall: str = ""
     """Why the focus column cannot be produced (``""`` when it can, or when the run did not measure focus)."""
+    volume: VolumeMeasure | None = None
+    """Set by the reader for a whole-volume run: the frames are stacks and the measurement is the 3-D one."""
 
 
 def settings_from_pipeline_info(info: dict | None) -> QuantSettings:
@@ -179,6 +205,39 @@ def correct_frames(nir_raw: np.ndarray, fluor_raws: list[np.ndarray], settings: 
     return nir_corr, fluor_tophat
 
 
+def correct_volume_frames(nir_stack: np.ndarray, fluor_stacks: list[np.ndarray], settings: QuantSettings,
+                          nuclear_path: Path, plan: VolumePlan) -> tuple[np.ndarray, list[np.ndarray]]:
+    """:func:`correct_frames` for a whole-volume run: ``(nir_corr, fluor_tophat)`` as ``ZYX`` stacks, by the run's own
+    ``correct_volume`` (the 2-D correction on each plane, one Gaussian flat-field per channel) with the arguments it was given."""
+    _raw, _fluor_raws, nir_corr, fluor_tophat, _corr = correct_volume(
+        pm._correct_image_group, nir_stack, list(fluor_stacks), plan=plan, nuclear_path=nuclear_path,
+        nuclear_token=settings.nuclear_token, fluor_tokens=list(settings.fluor_tokens), tophat_nir=settings.tophat_nir,
+        tophat_radius_nir=settings.tophat_radius_nir, tophat_fluor=list(settings.tophat_fluor),
+        tophat_radius_fluor=list(settings.tophat_radius_fluor), fft_small_nir=settings.fft_small_nir,
+        fft_small_fluor=list(settings.fft_small_fluor), flatfield_mode=settings.flatfield_mode, flatfield_models={},
+        background_method=settings.background_method, background_models={}, smfish_tokens=(),
+        mesh_ratio=settings.mesh_ratio, mesh_sigma=settings.mesh_sigma, schema=list(settings.schema), sep=settings.sep,
+        phase_token=settings.phase_token)
+    return nir_corr, fluor_tophat
+
+
+def _measure_records(labels, fluor_tophat, nir_corr, nuclear_path: Path, settings: QuantSettings) -> list[dict]:
+    """The pipeline's records for *labels*: the 3-D measurement for a whole-volume run, the 2-D one otherwise."""
+    if settings.volume is None:
+        return pm._quantify_image_group(
+            labels=labels, fluor_tophat=list(fluor_tophat), fluor_tokens=list(settings.fluor_tokens), nir_corr=nir_corr,
+            nuclear_path=nuclear_path, schema=list(settings.schema), sep=settings.sep,
+            shape_features=list(settings.shape_features), measure_focus=settings.measure_focus, focus_labels=None)
+    from pipeline.zstack_quantify import quantify_volume
+
+    plan = settings.volume.plan
+    return quantify_volume(
+        labels, fluor_tophat, list(settings.fluor_tokens),
+        meta=pm.parse_filename(nuclear_path, schema=list(settings.schema), sep=settings.sep), nir_corr=nir_corr,
+        shape_features=list(settings.shape_features), measure_focus=settings.measure_focus, scale=plan.scale,
+        z_index_um=plan.z_index_um, indices=settings.volume.indices)
+
+
 def remeasure(labels: np.ndarray, wanted, *, nir_corr: np.ndarray, fluor_tophat: list[np.ndarray],
               nuclear_path: Path, settings: QuantSettings) -> RemeasureResult:
     """Per-cell rows for the labels *wanted*, measured on the corrected frames of one field-frame.
@@ -188,15 +247,14 @@ def remeasure(labels: np.ndarray, wanted, *, nir_corr: np.ndarray, fluor_tophat:
     the keys the pipeline's record holds, in its order, plus ``NaN`` focus when :attr:`QuantSettings.focus_shortfall`.
     """
     labels = np.asarray(labels)
+    if settings.volume is not None and labels.ndim != 3:
+        return refused(f"this run measured the whole volume, so a cell is re-measured from its mask on every plane, but the "
+                       f"label image is {labels.shape}, a single plane")
     if labels.shape != np.shape(nir_corr) or any(np.shape(f) != labels.shape for f in fluor_tophat):
         return refused(f"the label image is {labels.shape} but the frames are {np.shape(nir_corr)}: they are not the "
                        "same field")
     ids = {int(w) for w in wanted if int(w) != 0}
-    records = pm._quantify_image_group(
-        labels=labels, fluor_tophat=list(fluor_tophat), fluor_tokens=list(settings.fluor_tokens), nir_corr=nir_corr,
-        nuclear_path=nuclear_path, schema=list(settings.schema), sep=settings.sep,
-        shape_features=list(settings.shape_features), measure_focus=settings.measure_focus,
-        focus_labels=None)
+    records = _measure_records(labels, fluor_tophat, nir_corr, nuclear_path, settings)
     shortfalls: dict[str, str] = {}
     if settings.focus_shortfall:
         shortfalls[FOCUS_COLUMN] = settings.focus_shortfall

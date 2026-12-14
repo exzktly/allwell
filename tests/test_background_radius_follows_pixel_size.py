@@ -200,3 +200,24 @@ def test_loading_a_run_whose_radius_was_scaled_leaves_the_boxes_blank_and_a_type
     tab._apply_pipeline_info(info("typed"))
     assert tab._tophat_radius_nir_edit.text() == tab._tophat_radius_fluor_edit.text() == "297"
     assert tab.collect_spec()["opts"]["tophat_radius_nir"] == "297"
+
+
+def _radius_log_line(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("Background radius")]
+
+
+@pytest.mark.parametrize("pixel, extra, want", [
+    (0.202, (), "Background radius : segmentation channel 297 px (60 µm scaled with the pixel size 0.202 µm); "
+                "other channels 297 px (60 µm scaled with the pixel size 0.202 µm)"),
+    (0.202, ("--tophat_radius_nir", "150"), "Background radius : segmentation channel 150 px (typed); "
+                                            "other channels 297 px (60 µm scaled with the pixel size 0.202 µm)"),
+    (None, (), "Background radius : segmentation channel 100 px (default, no pixel size recorded); "
+               "other channels 100 px (default, no pixel size recorded)"),
+])
+def test_the_run_log_states_the_settled_radius_and_where_it_came_from(tmp_path, monkeypatch, caplog, pixel, extra, want):
+    import logging
+
+    caplog.set_level(logging.INFO)
+    plate = _plate(tmp_path, _record(step=1.0, pixel=pixel, planes=1) if pixel else None)
+    assert run_main(monkeypatch, plate, extra=(*_RUN, *extra), stand_in_overlay=False) == 0
+    assert _radius_log_line(caplog) == [want]

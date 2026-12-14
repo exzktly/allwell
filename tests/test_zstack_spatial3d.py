@@ -31,7 +31,7 @@ def _px_row(point_um) -> tuple[float, float, float]:
 
 
 def write_volume_dataset(root, cells, *, z_step: float | None = 2.0, record_pixel=(X_UM, Y_UM), block_pixel=X_UM,
-                         handling: str = "volume", kept=None, page0_wells=(), acquired=None):
+                         handling: str = "volume", kept=None, page0_wells=(), acquired=None, block_z_step="as_z_step"):
     """The mini dataset with well A01 holding *cells* (``(fov, col, row, z_um)``, one timepoint) and a sidecar whose
     ``z`` block says *handling*. With no *z_step* the Z column is the plane index, as a run with no step writes it."""
     from tests.fixtures.mini_dataset import build_mini_dataset
@@ -48,7 +48,8 @@ def write_volume_dataset(root, cells, *, z_step: float | None = 2.0, record_pixe
     rows["centroid_z_um" if z_step is not None else "centroid_z_index"] = [float(c[3]) for c in cells]
     rows.to_csv(path / "mini_A01.csv", index=False)
     info = json.loads((path / "pipeline_info.json").read_text())
-    block = {"handling": handling, "planes_total": 5, "z_step_um": z_step, "pixel_size_um": block_pixel,
+    block = {"handling": handling, "planes_total": 5, "z_step_um": z_step if block_z_step == "as_z_step" else block_z_step,
+             "pixel_size_um": block_pixel,
              "page0_wells": list(page0_wells)}
     info["z"] = block
     (path / "pipeline_info.json").write_text(json.dumps(info))
@@ -310,6 +311,7 @@ def test_an_unevenly_cut_volume_is_placed_in_3d_when_the_record_states_its_step(
     from review.features.spatial import distances_compute as sp_dist
 
     path = write_volume_dataset(tmp_path, _three_cells(), kept=[0, 1, 4], acquired=2.0,
+                                 block_z_step=None,                 # nothing typed: only the record states a step
                                  record_pixel=(X_UM, X_UM))      # square: the tracking step needs one size
     from tests._minimal_shell import build_page
 

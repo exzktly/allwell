@@ -119,7 +119,7 @@ CELLPOSE_3D_BYTES_PER_VOXEL = 135.0
 
 #: Seconds Cellpose's 3-D mode spends on each network tile, as ``(quickest, slowest)`` over every case M2 and M8 measured on the
 #: NVIDIA L4 (:func:`cellpose_3d_tiles` counts the tiles; the readings are 0.0491 to 0.0521): the 11 x 2048 x 2048 plate stack
-#: (2,304 s over 44,260 tiles), the CHO stack 5 x 443 x 512 at anisotropy 4.95 (151.8 s, 3,090 tiles) and the 32 nanowell crops of
+#: (2,304 s over 44,260 tiles), the CHO stack 5 x 443 x 512 at anisotropy 4.95 (151.8 s, 3,081 tiles) and the 32 nanowell crops of
 #: 160 px (17.3 s a crop at 5 planes over 335 tiles, 18.2 s at 11 planes over 353). The time follows the tiles because the
 #: network runs each of the three axes' slices as tiles, which is not linear in the planes held.
 NATIVE_3D_SECONDS_PER_TILE = (0.049, 0.052)
@@ -383,13 +383,11 @@ def cellpose_rescale(diameter) -> float:
     return 30.0 / d if d > 0 else 1.0
 
 
-def cellpose_resampled(planes: int, rows: int, cols: int, anisotropy: float, diameter=None) -> tuple[int, float, float]:
-    """``(Z, Y, X)`` of the volume Cellpose's 3-D mode runs on: Z resized to ``planes x anisotropy x rescale`` (rounded up), Y and X
-    to ``x rescale``."""
-    import math
-
+def cellpose_resampled(planes: int, rows: int, cols: int, anisotropy: float, diameter=None) -> tuple[int, int, int]:
+    """``(Z, Y, X)`` of the volume Cellpose's 3-D mode runs on, truncated as Cellpose 4.1.1 does (``models.py``:
+    ``int(Lz * anisotropy * rescale)``, ``int(L * rescale)``)."""
     rescale = cellpose_rescale(diameter)
-    return math.ceil(planes * anisotropy * rescale), rows * rescale, cols * rescale
+    return int(planes * anisotropy * rescale), int(rows * rescale), int(cols * rescale)
 
 
 def _tiles_along(length: float) -> int:

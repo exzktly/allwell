@@ -305,8 +305,10 @@ def _gpu_free() -> tuple[int, ...]:
     return tuple(visible_gpu_free_bytes())
 
 
-def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
+def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3, read_gpus: bool = False) -> ZProbe:
     """Whether *input_dir*'s wells hold Z stacks, and how deep. Reads files: never call it on the GUI thread.
+    *read_gpus* (off by default, ``True`` only from the Analyze input scan's worker) also asks the driver for each GPU's free memory
+    (``nvidia-smi``, up to 10 s), and only when stacks were found; the callers on the interface thread (``detect_layout``) never pay for it.
 
     *input_dir* is the folder of well archives, or the dataset folder holding ``in/``. The acquisition record is
     read first; unless it says the stacks were projected at import, one image per channel of up to
@@ -345,7 +347,8 @@ def probe_z_stacks(input_dir: Path, *, sample_wells: int = 3) -> ZProbe:
             rows, cols, dtype, depth = shape
             plane_shape, member_bytes = (rows, cols), rows * cols * dtype.itemsize * depth
     return ZProbe(planes, len(depths), len(set(depths)) > 1, step, imported, unreadable, record_bad, kept, subset,
-                  record_planes, partly, member_bytes, record, plane_shape, _gpu_free())
+                  record_planes, partly, member_bytes, record, plane_shape,
+                  _gpu_free() if read_gpus and planes and planes > 1 else ())
 
 
 def _wells(count: int) -> str:

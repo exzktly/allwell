@@ -450,7 +450,7 @@ def test_the_nanowell_rows_write_the_options_a_run_reads_and_grey_what_a_view_do
     assert set(p._threshold_edits) >= {"n", "c"} and not p._threshold_edits["count_fc"].isVisibleTo(p)
 
 
-def _volume_panel(qtbot, tmp_path, *, volume: bool):
+def _volume_panel(qtbot, tmp_path, *, volume: bool, voxels: bool = False):
     """The panel on a whole-volume run's output (``volume``) or on its 2-D twin, built by the real constructor."""
     from review.features.batch_export.nanowell_panel import NanowellBatchExportPanel
     from tests._minimal_shell import load_dataset, minimal_shell
@@ -458,7 +458,13 @@ def _volume_panel(qtbot, tmp_path, *, volume: bool):
 
     ctx, window = minimal_shell(qtbot)
     window._ctx, window._app_state, window._features = ctx, ctx.state, ctx.features
-    load_dataset(ctx, _write(tmp_path / ("vol" if volume else "twin"), volume=volume))
+    out = _write(tmp_path / ("vol" if volume else "twin"), volume=volume)
+    if voxels:                                   # a run that knew no voxel size writes volume_vox, not volume_um3
+        import pandas as pd
+
+        cells = pd.read_csv(out / "measurements_A01.csv").rename(columns={"volume_um3": "volume_vox"})
+        cells.to_csv(out / "measurements_A01.csv", index=False)
+    load_dataset(ctx, out)
     p = NanowellBatchExportPanel(ctx, window)
     p._groups = [BarGroup("Drug A", solo_wells=["A01"])]
     p._out_dir_edit.setText(str(tmp_path / "export"))
@@ -487,3 +493,23 @@ def test_a_whole_volume_run_offers_cell_volume_and_draws_it_in_the_volume_wordin
     twin = _volume_panel(qtbot, tmp_path, volume=False)
     assert not {"volume", "volume_fc"} & set(twin._metric_offer())
     assert twin._metric_offer()["c"] == "Confluence"
+
+
+def test_a_voxel_only_run_is_worded_in_voxels_in_the_tick_list_the_cut_rows_and_the_warning(qtbot, tmp_path,
+                                                                                         monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    (tmp_path / "vol").mkdir()
+    p = _volume_panel(qtbot, tmp_path, volume=True, voxels=True)
+    word = "Cell volume (mean per cell, voxels)"
+    assert p._metric_offer()["volume"] == word                          # the tick list (and what the rows are built from)
+    p._cmd_binder.refresh()                                              # runs the follow that words the cut rows
+    assert p._threshold_edits["volume"]._cut_label.text() == word
+    for box, key in zip(p._metric_list.boxes(), p._metric_list.keys(), strict=True):
+        box.setChecked(key == "volume")
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+    p._threshold_edits["volume"].setText("")
+    p._threshold_edits["volume"].editingFinished.emit()
+    p._run_batch()
+    assert shown and word in shown[0]                                   # the "Responding above not set" warning

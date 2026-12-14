@@ -71,9 +71,9 @@ from review.features.nanowell.collect import (
     CELL_VOLUME, IDENTITY_CONTRADICTED, MEASURABLE, NOT_LOCATED, UNADDRESSED, VOLUME_METRIC, NanowellData, is_volume,
 )
 
-#: A whole-volume run's mean cell volume per nanowell (µm³), its fold change over the Baseline, and why it is missing
-#: where a nanowell has cells but the run measured no volume for them (a run whose voxel size is unknown writes
-#: ``volume_vox`` instead of ``volume_um3``).
+#: A whole-volume run's mean cell volume per nanowell (µm³, or voxels where the voxel's size is unknown), its fold change
+#: over the Baseline, and why it is missing where a nanowell has cells but no volume: its cells carry no volume value at
+#: all, or its well was recorded in the other unit than the dataset's (``collect.NanowellData.volume_column``).
 VOLUME, VOLUME_FC, NO_VOLUME = VOLUME_METRIC, f"{VOLUME_METRIC}_fc", "no volume"
 
 ABSENT = "absent"

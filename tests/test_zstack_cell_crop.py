@@ -273,3 +273,123 @@ def test_one_cells_centre_plane_is_found_in_a_stack_of_many_cells():
     assert cell_centre_planes(stack, [0, 2, 4, 6, 8, 10]) == {1: 4, 5: 8}
     with pytest.raises(ValueError, match="Label 3 is not in this stack"):
         cell_centre_plane(stack, 3, [0, 2, 4, 6, 8, 10])
+
+
+# ── V6 round 2 ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+GAP_NOTE = "This cell has no pixels on its centre plane; outline not drawn."
+
+
+def _gap_world(tmp_path, monkeypatch):
+    """Cell 1 on planes 3 and 7 only: its mean is plane 5, which it does not occupy."""
+    w = _World(tmp_path, monkeypatch)
+    stack = np.zeros((DEPTH, H, W), np.int32)
+    stack[3][_disc(32, 15, 3)] = 1
+    stack[7][_disc(32, 15, 3)] = 1
+    write_stack(tmp_path / "A01_DAPI_F001_0_labels.tif", stack, z_step_um=None, plane_indices=list(range(DEPTH)))
+    D.invalidate_decode_cache()
+    volume_mask.clear_edited()
+    return w
+
+
+def _popup(ctx, nucleus_id, qtbot, monkeypatch):
+    from core import worker_bridge
+    from review.features.scatter import cell_viewer_view as cv
+
+    monkeypatch.setattr(worker_bridge, "run_off_thread", lambda fn, on_done, on_failed=None, **_k: on_done(fn()))
+    monkeypatch.setattr(cv, "popup_channels", lambda _ctx: ["gfp"])
+    viewer = cv.ScatterCellViewer(None, ctx)
+    qtbot.addWidget(viewer)
+    viewer.address = cv.CellAddress("A01", "F001", "0", nucleus_id)
+    viewer.reload()
+    return viewer
+
+
+def test_a_cell_with_a_gap_says_so_on_the_tile_tooltip_and_in_the_popup(tmp_path, monkeypatch, qtbot):
+    from review.features.image_browser.cell_browser.controller import make_cell_thumb
+
+    w = _gap_world(tmp_path, monkeypatch)
+    cache: dict = {}
+    tile = w.tile(1, cache)
+    assert tile is not None, "the footprint crop is kept: the tile is still cut where the cell is"
+    note = worker.centre_plane_note(w.ctx, w.descriptor(1), cache)
+    assert note == GAP_NOTE
+    thumb = make_cell_thumb(w.ctx, tile, w.descriptor(1), worker.centre_plane_token(w.ctx, w.descriptor(1), ["gfp"], cache), note)
+    assert thumb.toolTip().endswith("\nZ:center 6/11\n" + GAP_NOTE)
+    assert worker.centre_plane_note(w.ctx, w.descriptor(SHAPED), {}) == "", "a cell on its centre plane says nothing"
+    viewer = _popup(w.ctx, 1, qtbot, monkeypatch)
+    lines = viewer._window_note.text().split("\n")
+    assert GAP_NOTE in lines
+    assert viewer._crops.crops["gfp"].shape[0] > 0, "and the popup still shows the footprint crop"
+
+
+def test_the_popups_first_line_names_the_centre_plane(world, qtbot, monkeypatch):
+    viewer = _popup(world.ctx, SHAPED, qtbot, monkeypatch)
+    lines = viewer._window_note.text().split("\n")
+    assert lines[0] == "Centre plane 7 of 11 · measured as a whole volume"
+    assert GAP_NOTE not in lines
+
+
+def _fields(world, monkeypatch, count):
+    """The one field's files served as *count* fields, F001 to F00n, so a page can interleave more fields than the store holds."""
+    fovs = [f"F{n:03d}" for n in range(1, count + 1)]
+
+    def scan(ctx, cache, well, chan_lower, *, use_tophat=False, **_kw):
+        cache.setdefault((well, "__mask__", "raw"), {(f, "0"): world.mask for f in fovs})
+        return {(f, "0"): world.tophat if use_tophat else world.raw for f in fovs}
+
+    monkeypatch.setattr(frame_load, "load_well_channel", scan)
+    return fovs
+
+
+def test_a_page_of_more_fields_than_the_store_holds_decodes_each_stack_once(world, monkeypatch):
+    """A metric-sorted page interleaves its fields: tiles of field 1 come back after five other fields have gone through the
+    four-stack store. Each cell's box and centre-plane labels are kept when the field's table is built, so no tile goes back."""
+    assert volume_mask._EDITED_MAX == 4
+    fovs = _fields(world, monkeypatch, 6)
+    cache: dict = {}
+    for cell in (1, 2, 3):
+        for fov in fovs:
+            desc = CellDescriptor(well="A01", fov=fov, tp_token="0", timepoint_h=0.0, filename="f", nucleus_id=str(cell),
+                                  row_idx=0, centroid_row=32.0, centroid_col=float(_centre(cell)))
+            assert worker.compose_cell_rgb(world.ctx, desc, ["gfp"], True, cache, lut_by_channel={"gfp": (0.0, 255.0)}) is not None
+            assert worker.centre_plane_token(world.ctx, desc, ["gfp"], cache) == ("Z:center 6/11" if cell == LOW else "Z:center 7/11")
+    assert world.stack_reads == 6, "one decode per field, however the tiles are ordered"
+
+
+def test_a_cell_the_stack_does_not_hold_reaches_the_pages_unshown_note(world, qtbot):
+    sentence = "Nucleus 99 is not in the segmentation mask of A01, field F001, timepoint 0."
+    notes: dict = {}
+    assert worker.compose_cell_rgb(world.ctx, world.descriptor(99), ["gfp"], True, {}, frame_notes=notes) is None
+    assert notes == {("A01", "0", "F001"): sentence}
+    loader = worker.CellImageLoader(world.ctx)
+    done = []
+    loader.page_finished.connect(done.append)
+    with qtbot.waitSignal(loader.page_finished, timeout=20000):
+        loader.load_page([world.descriptor(99)], 0, ["gfp"], True, 1)
+    assert done[0]["unshown"] == {sentence: 1}
+
+
+def test_a_plane_the_run_did_not_measure_is_a_sentence_without_the_reads_repr(tmp_path, monkeypatch):
+    w = _World(tmp_path, monkeypatch, kept=(0, 2, 4, 6, 8, 10))
+    cache: dict = {(("A01"), "__mask__", "raw"): {("F001", "0"): w.mask}}
+    notes: dict = {}
+    assert frame_load.load_frame_array(w.ctx, cache, "A01", "GFP", "0", "F001", use_tophat=True, frame_notes=notes, plane=3) is None
+    frame_note = notes[("A01", "0", "F001")]
+    notes.clear()
+    assert frame_load.load_mask_array(w.ctx, cache, "A01", "0", "F001", plane=3, frame_notes=notes) is None
+    mask_note = notes[("A01", "0", "F001")]
+    for note in (frame_note, mask_note):
+        assert "(read:" not in note and "ZRead(" not in note
+        assert note.startswith("Plane 4") or "plane" in note.lower()
+
+
+def test_the_edited_stack_store_keeps_at_most_four_stacks_and_drops_the_oldest(world, monkeypatch):
+    fovs = _fields(world, monkeypatch, 6)
+    cache: dict = {}
+    for fov in fovs:
+        assert volume_mask.edited_stack(world.ctx, world.mask, "A01", fov, "0") is not None
+    assert len(volume_mask._EDITED) == 4
+    kept = [key[3] for key in volume_mask._EDITED]
+    assert kept == fovs[2:], "the two oldest fields were dropped, the four newest kept in order"
+    assert cache == {}

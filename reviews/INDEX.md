@@ -69,6 +69,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a3aeeec9f9fff85c8` | Implement R4 (Z view label) |
 | `agent-a3b0b4bc1d879b995` | Fix Z-stack row V10, round 2 |
 | `agent-a3c804af95abb5801` | Implement G4 (stack registration test) |
+| `agent-a3e0342880495b8ba` | Review K10 remeasure on volumes (Opus) |
 | `agent-a3e0d8317665ea504` | Implement P19 (deterministic thresholds) |
 | `agent-a3e413e6e613d0d24` | Implement H13 + R19 + R21 |
 | `agent-a3e89f21a9f394f3e` | Fix D2 round 2 (manual) |
@@ -111,6 +112,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a59e85503d4b43fc7` | Fix V4 round 2 |
 | `agent-a5a5cd8fa03dfef44` | Fix V7 round 2 |
 | `agent-a5dc56746b4e94bdc` | Review P12 (refuse mixed reruns) |
+| `agent-a5f8bb3885bdd63c3` | Implement E7 public-data volume test (Sonnet) |
 | `agent-a61b71402602bebec` | Review S2 (schema z field) |
 | `agent-a63540b77919682bf` | Implement V6 cell crops 3-D (Sonnet) |
 | `agent-a63db9f2bd4dd0629` | Review H1 (decode rule) |
@@ -136,6 +138,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a75379ab35cf60e27` | Implement N2 (tile cache on stacks) |
 | `agent-a75a203307d7d8b3e` | Implement P18 (memory guard cache) |
 | `agent-a75aba0144486901f` | Review V12 (remote volume runs) |
+| `agent-a78264fff87936a14` | Review V6 cell crops (Opus) |
 | `agent-a796b6d0e47eee986` | Review V12b (remote volume runs) |
 | `agent-a7c5d3926ba79917d` | Implement V4 (volume outputs as stacks) |
 | `agent-a7d9808b4212ca041` | Review V1c (3-D classical watershed) |

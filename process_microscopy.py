@@ -62,7 +62,7 @@ from util.channel_roles import LABELFREE_METHODS, phase_role_conflicts, quantifi
 from util.fov import sort_key as _fov_sort_key
 from pipeline.cli_args import (
     DEFAULT_SEGMENTATION_METHOD,
-    apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args,
+    apply_labelfree_preset, build_parser, nanowell_options_from_args, qc_options_from_args, refuse_incomplete_options,
     tracking_options_from_args, z_options_from_args,
 )
 from pipeline.run_settings_log import STARDIST_METHODS, log_segmentation_settings
@@ -2486,8 +2486,7 @@ def main() -> None:
     schema_errors = validate_schema(schema)
     if schema_errors:
         parser.error("Invalid --filename_schema:\n" + "\n".join(f"  {e}" for e in schema_errors))
-    if args.min_nucleus_area_px <= 0:
-        parser.error("--min_nucleus_area_px must be a positive integer.")
+    refuse_incomplete_options(args, parser.error)
     # Both StarDist thresholds are probabilities. A value above 1 is rejected
     # rather than clamped: clamping would segment the plate with a parameter the
     # operator did not choose and never say so.

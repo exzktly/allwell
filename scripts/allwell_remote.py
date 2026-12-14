@@ -264,17 +264,14 @@ def _refuse_like_the_local_cli(args: argparse.Namespace, error) -> None:
     The local command line checks the nanowell and Z options (``pipeline.cli_args``) and the nucleus area; this one only parsed
     them, and ``build_pipeline_args`` then dropped what it gates (a lone nanowell pixel size, a Z flag without its handling), so a
     run the local command line refuses was accepted and ran as something else. The checks run on a copy: they normalise the
-    namespace they are given. Three refusals are this command's own, for a flag it cannot carry faithfully: a lone control well
-    (the builder sends the pair or neither, so the host would not see the well typed), and ``--background_dir`` (the runner
-    stages the blank well from ``--background_well`` itself)."""
+    namespace they are given. The nucleus area and the control-well pair are the shared validator's (``refuse_incomplete_options``).
+    ``--background_dir`` is this command's own refusal: the runner stages the blank well from ``--background_well`` itself."""
     import copy
 
-    from pipeline.cli_args import nanowell_options_from_args, tracking_options_from_args, z_options_from_args
+    from pipeline.cli_args import (
+        nanowell_options_from_args, refuse_incomplete_options, tracking_options_from_args, z_options_from_args)
 
-    if args.min_nucleus_area_px <= 0:
-        error("--min_nucleus_area_px must be a positive integer.")
-    if bool(args.pos_control_well) != bool(args.neg_control_well):
-        error("--pos_control_well and --neg_control_well go together: give both, or neither.")
+    refuse_incomplete_options(args, error)
     if args.background_dir:
         error("--background_dir is not available with allwell-remote: it stages the blank well from --background_well itself.")
     probe = copy.deepcopy(args)

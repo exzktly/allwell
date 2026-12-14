@@ -138,9 +138,6 @@ def test_the_pixel_size_reaches_the_host_without_a_z_handling():
 
 
 @pytest.mark.parametrize("flags, message", [
-    (["--min_nucleus_area_px", "0"], "--min_nucleus_area_px must be a positive integer."),
-    (["--pos_control_well", "A01"], "--pos_control_well and --neg_control_well go together: give both, or neither."),
-    (["--neg_control_well", "B01"], "--pos_control_well and --neg_control_well go together: give both, or neither."),
     (["--background_dir", "/blank"], "--background_dir is not available with allwell-remote: it stages the blank well from "
                                      "--background_well itself."),
     ([*_NANOWELL, "--nanowell_pixel_size_um", "0.5"],
@@ -149,7 +146,7 @@ def test_the_pixel_size_reaches_the_host_without_a_z_handling():
     (["--z_step_um", "0.4"], "--z_volume_method and --z_step_um need --z_handling volume."),
     (["--pixel_size_um", "0"], "--pixel_size_um must be a number of micrometres greater than zero."),
 ])
-def test_what_the_local_command_line_refuses_the_remote_one_refuses_with_the_same_words(flags, message):
+def test_what_only_the_remote_command_line_cannot_carry_it_refuses_with_its_own_words(flags, message):
     refusals: list[str] = []
 
     def error(text):
@@ -173,3 +170,44 @@ def test_the_pixel_size_help_says_it_also_scales_the_default_radius():
     help_text = " ".join(next(a for a in build_parser()._actions if a.dest == "pixel_size_um").help.split())
     assert help_text == ("The XY pixel size in micrometres. Absent: the acquisition record's. It sets the scale of a whole-volume run "
                          "(--z_handling volume), robust_mesh's default background radius, and the classical segmenter's seed spacing.")
+
+
+def _refusal(entry, argv, capsys) -> str:
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as raised:
+        entry(argv)
+    assert raised.value.code == 2
+    return capsys.readouterr().err.strip().splitlines()[-1].split("error: ", 1)[1]
+
+
+@pytest.mark.parametrize("flags", [["--min_nucleus_area_px", "0"], ["--pos_control_well", "A01"], ["--neg_control_well", "B01"]])
+def test_the_local_and_the_remote_command_line_refuse_the_same_options_in_the_same_words(tmp_path, capsys, monkeypatch, flags):
+    """The local refusal is read from ``process_microscopy.main`` itself, and the remote one must say exactly that."""
+    import process_microscopy as pm
+
+    (tmp_path / "in").mkdir()
+    def local_main(argv):
+        monkeypatch.setattr("sys.argv", ["process_microscopy.py", *argv])
+        return pm.main()
+
+    local = _refusal(local_main, ["--input_dir", str(tmp_path / "in"), "--output_dir", str(tmp_path / "out"), *flags], capsys)
+    here = _refusal(remote.main, ["--remote", "bench", "--input_dir", str(tmp_path / "in"), "--output_dir", str(tmp_path / "out"),
+                                  *flags], capsys)
+    assert local == here and local.startswith("--")
+
+
+def test_the_form_never_sends_a_lone_control_well(qtbot):
+    """Through the real form: a well in one box only builds an argv without either well, so the refusal above is never the form's."""
+    from analyze.tab import AnalyzeTab
+
+    tab = AnalyzeTab()
+    qtbot.addWidget(tab)
+    tab._pos_control_well_edit.setText("A01")
+    opts = tab.collect_spec()["opts"]
+    assert (opts["pos_control_well"], opts["neg_control_well"]) == ("A01", "")
+    argv = build_pipeline_args(Path("p.py"), Path("in"), Path("out"), opts)
+    assert "--pos_control_well" not in argv and "--neg_control_well" not in argv
+    tab._neg_control_well_edit.setText("B01")
+    opts = tab.collect_spec()["opts"]
+    argv = build_pipeline_args(Path("p.py"), Path("in"), Path("out"), {**opts, "auto_threshold_method": "controls"})
+    assert argv[argv.index("--pos_control_well") + 1] == "A01" and argv[argv.index("--neg_control_well") + 1] == "B01"

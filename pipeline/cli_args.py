@@ -781,6 +781,23 @@ Z_VOLUME_WITH_NANOWELL = "Whole volume is not yet available in nanowell mode."
 _VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um")
 
 
+#: The refusals of ``refuse_incomplete_options``, one copy of each sentence (``process_microscopy.main`` and ``allwell-remote`` both
+#: raise them through it).
+MIN_NUCLEUS_AREA_REFUSAL = "--min_nucleus_area_px must be a positive integer."
+LONE_CONTROL_WELL_REFUSAL = "--pos_control_well and --neg_control_well go together: give both, or neither."
+
+
+def refuse_incomplete_options(args, error) -> None:
+    """Call *error* for the options that are wrong on their own, before anything is read or staged: a nucleus area that is not
+    positive, and one control well without the other (the thresholds from controls need the pair; ``build_pipeline_args`` sends the
+    pair or neither, so a lone well would be a setting the run never saw). The one validator of both: ``process_microscopy.main``
+    (the local command line) and ``scripts/allwell_remote.py`` call it."""
+    if args.min_nucleus_area_px <= 0:
+        error(MIN_NUCLEUS_AREA_REFUSAL)
+    if bool(str(args.pos_control_well or "").strip()) != bool(str(args.neg_control_well or "").strip()):
+        error(LONE_CONTROL_WELL_REFUSAL)
+
+
 def z_options_from_args(args, error) -> None:
     """Validate the Z flags and put them in the one spelling the settings digest sees.
 

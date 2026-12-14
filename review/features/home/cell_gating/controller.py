@@ -612,6 +612,7 @@ def cell_gating_apply_persisted_state(ctx) -> None:
         if edit is not None:
             edit.setText(str(value))
     for bank in CUTOFF_BANKS:
+        if bank.kind == 'count': continue
         _load_threshold_edits(ctx, bank)
     for attr, flag in (
         ("use_scatter_gates_cb", ctx.state.cell_gating.use_scatter_gates),

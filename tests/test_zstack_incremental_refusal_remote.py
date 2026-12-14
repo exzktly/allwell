@@ -157,6 +157,7 @@ def test_a_host_override_is_named_in_what_differs(tmp_path, monkeypatch, offline
     inp, out = _plate(tmp_path)
     from tests.test_a_remote_rerun_skips_finished_wells import _record as record
     from pipeline.cli_args import build_parser
+    from pipeline.zstack_volume import resolve_background_radius
 
     for well in ("A01", "B02"):
         record(out, well, _opts())
@@ -165,7 +166,9 @@ def test_a_host_override_is_named_in_what_differs(tmp_path, monkeypatch, offline
     from pathlib import Path
 
     argv = build_pipeline_args(Path("process_microscopy.py"), inp, out, _opts())
-    prior = vars(build_parser().parse_known_args(argv[2:])[0])
+    parsed = build_parser().parse_known_args(argv[2:])[0]
+    resolve_background_radius(parsed, inp)              # what the run's sidecar states: the radii it settled
+    prior = vars(parsed)
     (out / "pipeline_info.json").write_text(json.dumps({"execution_options": prior}, default=str))
     staged = _staged(monkeypatch)
     errors = _errors(monkeypatch)

@@ -46,6 +46,22 @@ from ui import text_roles
 class AnalyzeQCSectionMixin:
     """The Image correction & QC section's builders. Binds to the ``AnalyzeTab``."""
 
+    def _refresh_radius_hint(self) -> None:
+        """Show, in the two radius boxes, what a blank one runs with: the pixel size the input's acquisition record states (or
+        Pixel size, for a whole-volume run) turns Robust local mesh's 60 µm into pixels, else 100 px."""
+        edits = (getattr(self, "_tophat_radius_nir_edit", None), getattr(self, "_tophat_radius_fluor_edit", None))
+        state = self._form_state
+        pixel = state.pixel_size_typed if state.z_handling == "volume" else None
+        if pixel is None and state.input_dir.strip():
+            from pipeline.zstack_record import read_input_record
+            from util.acquisition_record import dataset_pixel_size_um
+
+            pixel = dataset_pixel_size_um(read_input_record(state.input_dir.strip()))["x"]
+        text = qc.radius_hint(state.background, pixel)
+        for edit in edits:
+            if edit is not None:
+                edit.setPlaceholderText(text)
+
     def _build_image_correction_section(self, parent: QWidget) -> None:
         sec = self._image_correction_body = self._section(
             parent, "Image correction",
@@ -73,7 +89,7 @@ class AnalyzeQCSectionMixin:
         # (SExtractor/Background2D style), robust to bright/confluent objects on
         # uneven background where the morphological methods (top-hat's square
         # halos, rolling disk) struggle — which is why it is listed first after
-        # None. It is not the default: see DEFAULT_BACKGROUND.
+        # None. It is also the default: see DEFAULT_BACKGROUND.
         self._background_cb.setValue(DEFAULT_BACKGROUND)
         self._adopt_control(qc.BACKGROUND, self._background_cb)
         rbg.layout().addWidget(self._background_cb)
@@ -99,6 +115,10 @@ class AnalyzeQCSectionMixin:
         # "Segmentation-channel radius" / "Other channels' radius" label lives in
         # the cell's parent, which is what a spec hides with its box.
         self._bg_radius_rows = (nir_item, fluor_item)
+        # What a blank box runs with follows the method, the input's record, the handling and the Pixel size, so it is
+        # settled after every refresh of the form rather than by connecting each of those controls.
+        self._after_form_refresh(AnalyzeQCSectionMixin._refresh_radius_hint)
+        self._refresh_radius_hint()
 
         # fft_bandpass-only small-structure (high-frequency) cutoffs — the
         # optional low-pass that denoises for a true band-pass. 0 = high-pass

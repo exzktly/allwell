@@ -37,6 +37,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from pipeline.background import DEFAULT_BACKGROUND_METHOD
 from pipeline.output_policy import DEFAULT_PHASE_OUTPUT, DEFAULT_TOPHAT_DTYPE
 from pipeline.smfish_filter import apply_smfish_log, filter_volume, smfish_sigma
 from pipeline.zstack_record import OUTPUTS_STACKS
@@ -409,6 +410,33 @@ def run_classical_seeding(args, input_dir, plan: VolumePlan | None = None,
     return pixel, record
 
 
+def resolve_background_radius(args, input_dir) -> dict:
+    """The background radii the run uses, filled in on *args* and returned as the ``background_radius`` block the sidecar states.
+
+    ``--tophat_radius_nir`` and ``--tophat_radius_fluor`` are absent unless a person gave them. An absent one becomes
+    :func:`pipeline.background.default_background_radius` of the run's method and pixel size (``--pixel_size_um``, else the
+    acquisition record's, by :func:`stated_scale`); one given is left exactly as given. It is filled in on *args* so the run's
+    settings key (``util.settings_digest``, which keys both radii) names the radius used: a second run whose record states a
+    different pixel size scales to a different radius and is called a different configuration, naming ``--tophat_radius_*``.
+    The block is also set on *args* as ``background_radius``."""
+    from pipeline.background import default_background_radius
+    from pipeline.zstack_record import read_input_record
+
+    method = getattr(args, "background", None)
+    pixel = stated_scale(args, read_input_record(input_dir)).pixel_size_um if method == "robust_mesh" else None
+    default_px, from_um = default_background_radius(method, pixel)
+    block: dict = {"method": method, "pixel_size_um": pixel if from_um is not None else None}
+    for name in ("nir", "fluor"):
+        attr = f"tophat_radius_{name}"
+        given = getattr(args, attr, None)
+        scaled = given is None and from_um is not None
+        setattr(args, attr, default_px if given is None else given)
+        block[name] = {"radius_px": getattr(args, attr), "source": "scaled" if scaled else ("default" if given is None else "typed"),
+                       "radius_um": from_um if scaled else None}
+    args.background_radius = block
+    return block
+
+
 def derive_run_settings(args, input_dir, log_: logging.Logger) -> tuple[VolumePlan | None, float | None, dict | None]:
     """``(plan, pixel_size_um, seeding_record)``: everything the run's settings key reads that is not a flag as typed, filled in
     on *args* in the one order the pipeline uses (:func:`resolve_volume_plan`, then :func:`run_classical_seeding`).
@@ -420,6 +448,7 @@ def derive_run_settings(args, input_dir, log_: logging.Logger) -> tuple[VolumePl
     the host's for the same run."""
     plan = resolve_volume_plan(args, input_dir, log_)
     pixel, record = run_classical_seeding(args, input_dir, plan, log_)
+    resolve_background_radius(args, input_dir)
     return plan, pixel, record
 
 
@@ -589,7 +618,7 @@ def process_volume_group(steps: VolumeSteps, *, nuclear_path, fluor_paths, fluor
                          open_image=None, volume_plan: VolumePlan | None = None, schema=None, sep="",
                          segmentation_method, cytoplasm_token="", min_nucleus_area_px=50, tophat_nir, tophat_radius_nir,
                          tophat_fluor, tophat_radius_fluor, fft_small_nir=0, fft_small_fluor=None, mesh_ratio=3.0,
-                         mesh_sigma=3.0, flatfield_mode="none", flatfield_models=None, background_method="sliding_disk",
+                         mesh_sigma=3.0, flatfield_mode="none", flatfield_models=None, background_method=DEFAULT_BACKGROUND_METHOD,
                          background_models=None, smfish_tokens=None, cellpose_model="cpsam", cellpose_diameter=0.0,
                          cellpose_flow_threshold=0.4, cellpose_cellprob_threshold=0.0, cellpose_nuclei_channel="",
                          phase_token="", shape_features=None, measure_focus=True, output_dir=None, save_tophat_images=True,

@@ -1016,7 +1016,7 @@ in the card it belongs to.
 
 Data, Channels, Segmentation and Image correction are open when the form opens;
 the rest are folded, and a folded section's header says what it holds —
-"None · Rolling disk", "Fill in what's missing · only B02", or "2 changed" when
+"None · Robust local mesh", "Fill in what's missing · only B02", or "2 changed" when
 some of its settings differ from a new form's. Click a header to open or fold it.
 
 The card pinned under the form holds **Run on** (where the run goes, with
@@ -1549,7 +1549,7 @@ Scrolling the mouse wheel over a dropdown or number box scrolls the page, not th
   Otsu alone 124; on the public CHO stacks and on stacks of fading nuclei it cuts
   exactly as Li does. Because the switch judges how much of the field Li's cut would cover, a field crowded with nuclei (about a third of it) is also cut with Otsu's threshold, which loses dim nuclei Li keeps; choose Li for crowded fields. Choose Li or Otsu alone to force one. **Split touching nuclei** (`--classical_seeds`) chooses how touching nuclei are told apart: **By depth of the dip** (the default) gives a nucleus its own seed wherever the waist between it and a neighbour is at least a fifth of the nucleus diameter narrower than the nuclei, so touching nuclei are split (nuclei much smaller than that diameter may stay joined) (in tests, two touching 6 µm nuclei are two objects, where the spacing rule gives one); **By minimum spacing (8 µm)** (`spacing`) allows one seed per 8 µm and merges touching nuclei closer than that. The depth follows the **Nucleus diameter (µm)** box (`--expected_nucleus_um`, 10 by default), the diameter of the smallest nuclei you need told apart: set it smaller for small nuclei (touching 5 µm nuclei: 16 of 18 pairs split at 5, 6 of 18 at 10). The split by depth of the dip needs the dataset's pixel size; a run without one splits by minimum spacing instead, and the run log and `pipeline_info.json` (`seeds_reason`) say so. It smooths the image by 0.6 µm
   first, and (under the spacing rule) seeds at 8 µm; both are converted to pixels with the dataset's pixel size (the
-  acquisition record's, or `--pixel_size_um` on a whole-volume run), so a
+  acquisition record's, or `--pixel_size_um` when one is given), so a
   nucleus is one object at any magnification. A dataset with no recorded pixel
   size is split at 5 pixels with no smoothing, as before. `pipeline_info.json`
   records which was used (`classical_seeding`, with the foreground method as
@@ -1673,7 +1673,7 @@ choices as left.
 Two independent corrections that run **per channel at quantification time**,
 so they change the pixel values that get measured and can only be changed by
 re-running the pipeline. **They start at the command line's own defaults** — no
-flat-field, and a **Rolling disk** background — so a run from this form and one
+flat-field, and a **Robust local mesh** background — so a run from this form and one
 from `process_microscopy.py` with no flags correct the same way, and neither
 needs a blank well. Folded, the section's header names both choices. The dropdowns show a plain name for each mode; the pipeline's own name
 is in the first column of the tables below, and it is what `pipeline_info.json`
@@ -1708,9 +1708,9 @@ special combined case described below.
 | Method (shown as) | Operation | Notes |
 |--------|-----------|-------|
 | **`none`** (None) | Image unchanged. | — |
-| **`robust_mesh`** (Robust local mesh) | `img − B`, `B` a sigma-clipped background on a coarse grid of tiles, each level placed at its tile's centre and joined by a smooth (cubic) surface that is carried on at its own slope to the frame's edges, so an illumination gradient is followed right to the border. | **Recommended when background needs removing.** SExtractor/Background2D style: each tile's background is estimated with bright object pixels clipped away, so it is robust to bright or confluent objects on an uneven background, where the morphological methods struggle. The radius sets the scale; **Mesh tile ratio** (tile = radius ÷ ratio) and **Mesh sigma-clip** tune it. |
+| **`robust_mesh`** (Robust local mesh) | `img − B`, `B` a sigma-clipped background on a coarse grid of tiles, each level placed at its tile's centre and joined by a smooth (cubic) surface that is carried on at its own slope to the frame's edges, so an illumination gradient is followed right to the border. | **The default** (the command line's too), because it flattens a brightness ramp the other methods leave in: on synthetic fields with a ramp across them the classical segmenter counted the right number of cells in 16 of 18 fields after it, against 6 of 18 after Rolling disk and 2 of 18 on the raw field, and it takes about a seventh of the time (0.34 s against 2.6 s on a 1024² field). SExtractor/Background2D style: each tile's background is estimated with bright object pixels clipped away, so it is robust to bright or confluent objects on an uneven background, where the morphological methods struggle. The radius sets the scale; **Mesh tile ratio** (tile = radius ÷ ratio) and **Mesh sigma-clip** tune it. |
 | **`top_hat`** (Top-hat) | `img − grey_opening(img, square)`, square footprint of side `2·radius+1`. | Fast (separable 1-D passes) but the square footprint leaves anisotropic, *terraced* residuals — square halos/hotspots next to bright objects. Legacy method. |
-| **`sliding_disk`** (Rolling disk) | Isotropic-disk white top-hat at full resolution: `img − opening(img, disk)`. | **The default** (the command line's too). A disk of the given radius flattens regions wider than ~2·radius (treated as background) and preserves narrower ones (kept as signal), isotropically — no square terracing. Built from a decomposed disk so it stays fast (~2 s on a 1024² frame). |
+| **`sliding_disk`** (Rolling disk) | Isotropic-disk white top-hat at full resolution: `img − opening(img, disk)`. | A disk of the given radius flattens regions wider than ~2·radius (treated as background) and preserves narrower ones (kept as signal), isotropically — no square terracing. Built from a decomposed disk so it stays fast (~2 s on a 1024² frame). |
 | **`fov_median`** (Field median) | `img − median(img)`. | Subtracts a **single scalar**, the median intensity of the whole field of view. Most pixels in a field are background, so the median is a robust flat-background estimate (insensitive to bright cells/debris). Removes a **uniform offset only** — it does *not* flatten spatial gradients (use a morphological method or `empty_well` for that). No radius and no reference well needed; the cheapest correction. |
 | **`empty_well`** (From blank well(s)) | `img − B`. | Subtracts a *measured* per-channel additive background `B` — the **per-pixel median** of the empty/background well's images, Gaussian-smoothed and kept at its measured level (not normalized). Before it is subtracted, `B` is fitted to each frame's own background (a scale and an offset), which absorbs an exposure difference or a pedestal between the blank and the plate; the fit is made on the frame's background pixels only, so it needs at least a fifth of the field to be free of cells. No-op if no field is available for the channel. Requires a Background well. |
 | **`fft_bandpass`** (FFT band-pass) | 2-D FFT Butterworth high-pass. | Removes low-frequency background (illumination, gradients, large blobs) whatever the object size. The radius is the large-structure cutoff; **Segmentation small px** / **Other small px** are an optional high-frequency cutoff for a true band-pass (`0` = high-pass only). The filtered frame is re-referenced to its background level before it is floored at zero — the level of its dimmest fifth, widened to every pixel within the background's own noise — so the background sits at zero as long as at least a fifth of the field is background (up to about 80% cover); use a radius several times the cell size, because structure wider than the radius is removed from the cells too. |
@@ -1718,7 +1718,28 @@ special combined case described below.
 The **Segmentation-channel radius** / **Other channels' radius** entries set the
 background length scale (in px) for the methods that take one (`robust_mesh`,
 `sliding_disk`, `top_hat`, `fft_bandpass`); these controls are hidden for `none` /
-`fov_median` / `empty_well`, which take no radius.
+`fov_median` / `empty_well`, which take no radius. Left blank the radius is 100 px,
+except for `robust_mesh` when the pixel size is known (the input's acquisition
+record, or **Pixel size** for a whole-volume run): then it is **60 µm converted to
+pixels**, and the box shows it (for example `60 µm (297 px)`). A fixed pixel count
+is a different scale at every magnification: at 0.202 µm per pixel 100 px is 20 µm,
+a 6.7 µm mesh tile smaller than a CHO cell, and cost two of ten cells matched on the
+public CHO stack; 60 µm restored them (9 and 6 of ten, in 2-D and in 3-D). That is what
+the measurement shows, not that 60 µm is the best radius: on the CHO 3-D stack it finds
+15 objects where 120 µm finds 13 (ten cells are there), and 120 µm was equal or better on
+every row measured. 60 µm is the default chosen, and a radius you type, or a saved job
+stored, is used as typed. A command-line run with `--background robust_mesh` and no
+radius now takes the same scaled radius when a pixel size is recorded (it used 100 px
+before), so such a run's settings key changes from what an earlier build recorded. In the
+Image Browser's Playground the Radius box opens on the radius the dataset's run used when it was run with the chosen method, else on the same default, and follows the
+method and the dataset until you type one. The radius a run used, and whether it was scaled, is recorded in
+`pipeline_info.json` (`background_radius`), and an incremental run over wells
+measured with another scaled radius is refused naming "the background radius (it
+follows the pixel size)"; a radius you typed is named by its flag,
+`--tophat_radius_nir` / `--tophat_radius_fluor`. Loading a run's settings leaves a
+radius it scaled blank (so it scales again) and fills one it was given, and Home's
+Run parameters card shows a scaled radius as `297 px (60 µm, from the pixel size)`. The mesh tile is the radius divided by **Mesh tile ratio**
+(3): at 0.202 µm per pixel the 60 µm default is 297 px, a tile of about 99 px; with no pixel size recorded, 100 px gives about 33 px.
 Each channel has a **Disable** checkbox to skip background subtraction for that
 channel.
 

@@ -134,7 +134,9 @@ def settings_from_pipeline_info(info: dict | None) -> QuantSettings:
     if options.get("nanowell_format"):
         raise RemeasureRefused("this is a nanowell run, which is measured by its own task (per-well floor levels), not "
                                "by the per-cell measurement a re-measurement would repeat")
-    missing = [k for k in REQUIRED_OPTIONS if k not in options]
+    # A radius is blank on the command line unless typed and the run states the one it settled; a record that holds the
+    # blank (written by something other than the pipeline) does not say what the run corrected with.
+    missing = [k for k in REQUIRED_OPTIONS if k not in options or (k.startswith("tophat_radius_") and options[k] is None)]
     if missing:
         raise RemeasureRefused("pipeline_info.json's execution_options lacks " + ", ".join(missing)
                                + ", so the run's settings cannot be recovered")

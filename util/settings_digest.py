@@ -47,6 +47,8 @@ import hashlib
 import json
 import os
 
+from util.background_defaults import DEFAULT_BACKGROUND_RADIUS_PX
+
 #: Every pipeline option whose value changes the numbers a run produces, and
 #: why it does. The keys are ``process_microscopy.build_parser()`` destinations,
 #: because the one caller digests that parser's namespace — a key spelled any
@@ -613,8 +615,10 @@ def settings_difference(recorded_opts, current_opts) -> list[str]:
     before, after = payload(recorded_opts), payload(current_opts)
     differs = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
     if "pixel_size_um" in differs:
-        # The flag itself differs (a volume run, whose plan fills it in): it is the whole story, the seeding follows it.
+        # The flag itself differs (a volume run, whose plan fills it in): it is the whole story, the seeding and a scaled
+        # background radius follow it.
         differs.discard(_SEEDING_KEY)
+        differs -= {k for k in _RADIUS_KEYS if _radius_was_scaled(recorded_opts, current_opts, k)}
     return sorted(differs)
 
 
@@ -630,6 +634,39 @@ THRESHOLD_DIFFERENCE_PHRASE = "the classical segmenter's threshold method"
 SEEDS_DIFFERENCE_PHRASE = "the classical segmenter's seed rule"
 
 
+#: What a background radius that nobody typed is called in a "What differs" list: the run settled it from the pixel size, so
+#: ``--tophat_radius_*`` is a flag the person never gave.
+BACKGROUND_RADIUS_DIFFERENCE_PHRASE = "the background radius (it follows the pixel size)"
+_RADIUS_KEYS = ("tophat_radius_nir", "tophat_radius_fluor")
+
+
+def radius_was_scaled(block, channel: str) -> bool:
+    """Whether a run's ``background_radius`` block (the sidecar's, ``pipeline.zstack_volume.resolve_background_radius``) says
+    the ``"nir"`` or ``"fluor"`` radius was settled from the pixel size, so that nobody typed it. A missing or older block
+    answers no."""
+    entry = block.get(channel) if isinstance(block, dict) else None
+    return isinstance(entry, dict) and entry.get("source") == "scaled"
+
+
+def _radius_untyped(opts, key: str) -> bool:
+    """Whether the *key* radius of a run's options was not typed: its ``background_radius`` block says ``scaled`` or
+    ``default``, or the options carry no block (an earlier build) and the radius is the 100 px default
+    (``util.background_defaults.DEFAULT_BACKGROUND_RADIUS_PX``). A radius that was typed is the person's flag."""
+    if not isinstance(opts, dict):
+        return False
+    block = opts.get("background_radius")
+    entry = block.get(key.rsplit("_", 1)[1]) if isinstance(block, dict) else None
+    if isinstance(entry, dict):
+        return entry.get("source") in ("scaled", "default")
+    return opts.get(key) == DEFAULT_BACKGROUND_RADIUS_PX
+
+
+def _radius_was_scaled(recorded_opts, current_opts, key: str) -> bool:
+    """Whether *key*'s radius was typed on neither run, so that a difference in it follows the pixel size and is no flag
+    somebody gave."""
+    return _radius_untyped(recorded_opts, key) and _radius_untyped(current_opts, key)
+
+
 def difference_phrase(key: str) -> str:
     """How a key :func:`settings_difference` returned reads in a sentence: ``--key`` for an option, the pixel-size phrase
     (:data:`SEEDING_DIFFERENCE_PHRASE`) for the derived seeding and the threshold phrase
@@ -639,6 +676,18 @@ def difference_phrase(key: str) -> str:
     if key == _SEEDS_KEY:
         return SEEDS_DIFFERENCE_PHRASE
     return SEEDING_DIFFERENCE_PHRASE if key == _SEEDING_KEY else f"--{key}"
+
+
+def difference_phrases(keys: list[str], recorded_opts, current_opts) -> list[str]:
+    """The sentence's items for *keys* (from :func:`settings_difference`), in order and without repeats: a radius both
+    runs scaled from the pixel size is one :data:`BACKGROUND_RADIUS_DIFFERENCE_PHRASE`, not the flags nobody typed."""
+    phrases: list[str] = []
+    for key in keys:
+        phrase = (BACKGROUND_RADIUS_DIFFERENCE_PHRASE
+                  if key in _RADIUS_KEYS and _radius_was_scaled(recorded_opts, current_opts, key) else difference_phrase(key))
+        if phrase not in phrases:
+            phrases.append(phrase)
+    return phrases
 
 
 def settings_match(recorded: str, current: str) -> bool:

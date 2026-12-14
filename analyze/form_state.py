@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from analyze.domain.fields import positive_number
+from pipeline.background import DEFAULT_BACKGROUND_METHOD
 
 #: The method a fresh form selects, and what a blank selection means.
 DEFAULT_SEG_METHOD = "stardist_nuclei"
@@ -80,10 +81,12 @@ class AnalyzeFormState:
     #: Image correction (``analyze.qc_section``): the flat-field and background methods (pipeline values), the blank
     #: well(s) they read, the radii and their Disable boxes, the FFT and mesh settings. The boxes hold what was typed.
     flatfield: str = "none"
-    background: str = "sliding_disk"
+    background: str = DEFAULT_BACKGROUND_METHOD
     background_well: str = ""
-    tophat_radius_nir: str = "100"
-    tophat_radius_fluor: str = "100"
+    #: Blank is "the default radius", which the pipeline settles from the method and the pixel size
+    #: (``pipeline.background.default_background_radius``); a number typed here is used as typed.
+    tophat_radius_nir: str = ""
+    tophat_radius_fluor: str = ""
     no_tophat_nir: bool = False
     no_tophat_fluor: bool = False
     fft_small_nir: str = "0"

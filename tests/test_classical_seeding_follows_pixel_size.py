@@ -326,3 +326,11 @@ def test_another_engine_ignores_the_seeding_block():
 
     assert settings_digest(_opts(classical_seeding(PIXEL).record(), method="stardist_nuclei")) == settings_digest(
         _opts(method="stardist_nuclei"))
+
+
+@pytest.mark.parametrize("background", ["robust_mesh", "sliding_disk"])
+def test_a_typed_pixel_size_seeds_in_micrometres_for_any_run_and_any_background_method(tmp_path, monkeypatch, background):
+    rows, info = _run(tmp_path, monkeypatch, None, extra=("--background", background, "--pixel_size_um", str(PIXEL)))
+    assert rows == 2
+    assert (info["classical_seeding"]["basis"], info["classical_seeding"]["pixel_size_um"],
+            info["classical_seeding"]["seed_spacing_px"]) == ("micrometres", PIXEL, 40)

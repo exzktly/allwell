@@ -111,7 +111,7 @@ sheet. Shard 2 run locally the way CI runs it (two workers, CI's fonts) then pas
 
 ## Stage 2 in this branch
 
-Thirteen stage-2 rows, each built and adversarially reviewed on its own branch, were merged in this order (merge commits `789834ff5` onwards):
+The stage-2 rows below, each built and adversarially reviewed on its own branch, were merged in this order (merge commits `789834ff5` onwards):
 1. V1b, V1c, V1d: plane linking, and the 3-D watersheds (classical and seeded), with the 3-D option falling back to plane linking, and saying so, when the Z step or pixel size is unknown.
 2. V2, V3, V4: correction and smFISH filtering of a volume, per-cell volume measurements, and the volume's outputs.
 3. V7: 3-D spatial statistics (distances, neighbours, density and colonies in µm; Ripley's L, hulls and the radial profile stay planar and say so).
@@ -123,6 +123,11 @@ Thirteen stage-2 rows, each built and adversarially reviewed on its own branch, 
 8. V11: Review's automatic thresholds read a volume's label stacks plane by plane through the shared reader; a label member whose plane record is refused is one counted failed read, not a silent full-stack read.
 9. V5a: an idle-memory release also empties the edited label stacks V5 keeps.
 10. K1: tracking reads 3-D objects (one page rule for raw and label stacks, `z_planes` from the raw depth, refusals for mismatched frames). It carries no relink-once handling for older tracking records: no tracking run was ever made in the earlier record format.
+11. V6: cell tiles (the Cell Browser and the Scatter cell popup) on a whole-volume dataset show each cell's own centre plane. The tile tooltip names it ('Z:center 7/11'), the popup's first line says 'Centre plane 7 of 11 · measured as a whole volume', and a cell with no pixels on its centre plane is cut by its footprint and says why its outline is not drawn.
+12. V9: smFISH in a whole-volume run writes a voxel count and a 3-D spot count. Each has its own ON cutoff in Cell Gating (ThreshCountOn and ThreshSpots3DOn), the plot quick-edit and the gating headers say 'ON voxels' / 'voxel count' in a volume dataset, the 3-D spot metric is hidden in 2-D datasets, and the smFISH page names what its outlines and circles mark.
+13. K2: a track's z is the mean of its voxels' acquisition planes (original plane numbers on a cut dataset), equal to the cell row's own centroid.
+14. K3: tile registration crops volumes in Y and X only, keeping every plane.
+15. K10: the tracking pre-flight and the Tracking page read a volume's Z step and depth from the run record, with the depth unknown rather than guessed when the record does not hold it.
 
 Conflicts with stage-1 work were resolved by hand in `ARCHITECTURE.md`, `pipeline/zstack_volume.py`, `pipeline/cli_args.py` and the volume tests. Two semantic points from the merge are worth a reviewer's eye:
 - A volume run no longer writes an `_smfish` image: after V2 the volume path does not filter smFISH, so writing V4's fifth correction result under that name would have stored the unfiltered top-hat as if it were filtered.
@@ -136,14 +141,19 @@ Four fix commits followed the merges (`123b9d92c`, `a96d5d2f8`, `ca43f18f8`, `80
 
 ## Fixes in this round
 
-- **The tracking inspector could keep a withdrawn edit's area after Undo** (`1a40e5f6e`). This was the fast-lane failure `tests/test_tracking_editor_inspector.py::test_the_undo_link_beside_an_edit_to_a_cell_withdraws_that_cells_operations_and_no_others` (`'36' == '25'`), which also fails on `main`'s CI. It is an app bug a user can reach, not a test race. After Undo, the inspector's re-read of the frame and the re-measurement of the withdrawn edit race; when the read won, it stored the held frame's stale area under the current epoch and nothing ever told the inspector the re-measurement had landed. The inspector now waits while a re-measurement for its well is pending, the landing emits the editor's `inspectionChanged`, and the read's epoch includes the dataset's `rows_version`. Two new tests force the interleaving and fail without the fix.
-- **The removal test's deleted-tree run** found two more things: the Z-card test that ticks *Track cells* skipped only when the section could not be imported, but a profile without Tracking keeps the file and builds the form without it, so it now skips when the profile leaves Tracking out or the file is gone; and `tests/test_track_launch_robustness.py` read the step's pid file before the step had written into it (1 failed, 3,347 passed inside that run), and now waits for the pid.
+- **The tracking inspector fix is now on `main`** as #1417 (merged, `5d472a5b0`), and `main` is merged into this branch again. On a conflict in `review/features/tracking/editor_inspector_view.py` this branch's Z-stack arguments to the inspector were kept beside #1417's change.
+- **The Z-stack measurements dialog uses a node already granted in Manage Remotes** (`57e426f5e`). It used to submit a Slurm job of its own even while a granted node was held. It now claims the granted node the way an Analyze run does, runs the measurements as a step of it, and releases the claim when it ends; the status line reads 'Running on <host> (granted node)…'. Five new tests in the remote lane.
+- **Three guards follow the V6 and V9 merges** (`f448285f8`): the service-partition scan reads the two service keys each Cell Gating cutoff bank names, a shape-feature test's AppState stub carries the dataset slice the real one always has, and the cell browser worker's pixel budget drops to zero.
 
-Locally on this round's head: the inspector, tracking page and Z-stack tracking files with the guard family, 163 passed; the K1 files with the guard family, 654 passed; `test_track_launch_robustness.py`, 23 passed; `ruff` clean. The deleted-tree removal test was run before the pid fix (only the pid race failed), not after it. The full fast lane was not run locally; CI runs it.
+- **P21: the classical segmenter's seeds follow the pixel size** (four review rounds, `f663c0a78`). It split one nucleus into dozens on high-magnification plates, because it seeded every 5 px whatever the pixel size: 188 objects for 10 real nuclei on the public CHO max projection. Seeds are now at least 8 µm apart with 0.6 µm of smoothing, converted with the dataset's pixel size (the acquisition record's, or `--pixel_size_um` on a whole-volume run); with no pixel size it keeps 5 px and no smoothing, as before, and `pipeline_info.json` records which was used (`classical_seeding`). On CHO the projection now matches 9 of 10 and 4 of 4 real nuclei. The run's settings key includes the seeding, and the client derives that key exactly as the pipeline does (`pipeline.zstack_volume.derive_run_settings`, through `pipeline.cli_args.run_options_from_argv`), so a remote incremental run, a recovery and a batched restart agree with the host about which wells are finished. An incremental run whose seeding would change is refused with 'What differs: the pixel size (the classical segmenter's seed spacing follows it).' The 3-D watershed's quality on CHO (6 of 10 and 4 of 4) is pinned by the public test and investigated in P22.
+
+## Decisions recorded since the last round
+
+The tracker records four more of the user's decisions: Q116, the classical segmenter's seeds 8 µm apart and 0.6 µm of smoothing, converted with the pixel size (row P21); Q117, the classical engine's 3-D watershed quality on the public CHO stacks is investigated first (row P22); Q118, an incremental refusal names a changed pixel size as 'the pixel size'; Q119, a pre-existing bug found in review, where a well forced with `--force_wells` during an `--incremental` run is recomputed but keeps its old rows, becomes stage-1 row P23.
 
 ## What follows
 
-The remaining V rows (V6 and V9 are in review), the K rows from K2 on (3-D tracking; K2 and K10 are in review), the N rows (nanowell volumes) and G2 are still open in `_Docs/Markdowns/Z_STACK_TRACKER.md`. Until they land, a whole-volume run with Cellpose, nanowell mode or tracking is refused with the reason.
+Stage 1 has P22 (why the classical engine's 3-D watershed misses CHO nuclei) and P23 (a forced well's rows in an incremental run) still open; both are being worked. Stage 2's remaining rows (V1, K4 to K15, the N rows for nanowell volumes, G2 and E7) are open in `_Docs/Markdowns/Z_STACK_TRACKER.md`; most wait on the GPU measurements M2, M6 and M10. Until they land, a whole-volume run with Cellpose, nanowell mode or tracking is refused with the reason.
 
 Label: `minor`. It is a new workflow users must learn. `version.py` is untouched; the version-bump workflow sets it after merge.
 

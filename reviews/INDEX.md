@@ -111,6 +111,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a542c7e7f71d54f17` | Implement S3 (Z slot collisions) |
 | `agent-a54701ac8e93c9929` | Implement V5a idle release (Sonnet) |
 | `agent-a55c5419574c73e9c` | Review E3 (tubhiswt e2e) |
+| `agent-a5658fcd63a58150f` | Review Z-stack row N10 r2 |
 | `agent-a56c08be5e04c8bae` | Implement K10 remeasure on volumes (Sonnet) |
 | `agent-a57696e653968e377` | Implement Z-stack row V10 |
 | `agent-a57d244f69061152d` | Review I8 (Datasets tools and Z) |
@@ -155,6 +156,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a78264fff87936a14` | Review V6 cell crops (Opus) |
 | `agent-a796b6d0e47eee986` | Review V12b (remote volume runs) |
 | `agent-a7c5d3926ba79917d` | Implement V4 (volume outputs as stacks) |
+| `agent-a7ccd4ae5ccbd6ea6` | Review Z-stack row K5 r2 |
 | `agent-a7d9808b4212ca041` | Review V1c (3-D classical watershed) |
 | `agent-a7ec63bca27628833` | Review P22 round 5 (Opus) |
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |

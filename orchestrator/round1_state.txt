@@ -383,3 +383,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [20:18] N10 review REJECT recorded in tracker 25acbb5a9; no fix worker (quota). No agents running; WIP loop stopped.
 [20:21] USER: begin N10 fix. Q147 add volume_fc, Q148 voxels fallback, Q149 strings approved. Brief n10_fix.md; Sonnet started.
 [20:26] Q150 record always wins (K5 item 4). k5_fix.md; Sonnet K5 r2 started. Sonnet: N10, K5.
+[21:23] N10 r2 done 00697cc48; K5 r2 done 33fff2b06; Q151 K5 words approved. Opus reviews of both started.

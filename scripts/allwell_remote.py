@@ -221,7 +221,7 @@ CARRIED_OPTS = (
     "nanowell_fluor_background", "nanowell_format", "nanowell_geometry", "nanowell_grid", "nanowell_margin_um",
     "nanowell_occluded_below", "nanowell_overlap_percent", "nanowell_pitch_um", "nanowell_pixel_size_um",
     "nanowell_registration_from", "nanowell_resize", "nanowell_scan", "nanowell_segment_on", "nanowell_segment_scale",
-    "nanowell_segment_scope",
+    "nanowell_segment_scope", "classical_foreground", "classical_seeds", "expected_nucleus_um",
     "nanowell_square_edge_deg", "neg_control_well", "no_save_tophat", "no_tophat_fluor", "no_tophat_nir", "nuclear_token", "only_wells",
     "phase_output", "phase_token", "pixel_size_um", "pos_control_well", "qc_max_area", "qc_min_area", "qc_min_solidity",
     "qc_remove_debris", "segmentation_method", "shape_features", "smfish_filter_z", "smfish_tokens", "stardist_nms_thresh",

@@ -48,6 +48,9 @@ CASES = {
     "cellpose_flow_threshold": ["--segmentation_method", "cellpose", "--cellpose_flow_threshold", "0.6"],
     "cellpose_model": ["--segmentation_method", "cellpose", "--cellpose_model", "cyto3"],
     "cellpose_nuclei_channel": ["--segmentation_method", "cellpose", "--cellpose_nuclei_channel", "DAPI"],
+    "classical_foreground": ["--segmentation_method", "classical_threshold", "--classical_foreground", "otsu"],
+    "classical_seeds": ["--segmentation_method", "classical_threshold", "--classical_seeds", "spacing"],
+    "expected_nucleus_um": ["--segmentation_method", "classical_threshold", "--expected_nucleus_um", "14"],
     "cpu_only": ["--cpu_only"], "csv_prefix": ["--csv_prefix", "cells"],
     "cytoplasm_token": ["--segmentation_method", "stardist_seeded_watershed_cell", "--cytoplasm_token", "CYT"],
     "fft_small_fluor": ["--fft_small_fluor", "9"], "fft_small_nir": ["--fft_small_nir", "7"],
@@ -143,9 +146,8 @@ def test_the_pixel_size_reaches_the_host_without_a_z_handling():
     ([*_NANOWELL, "--nanowell_pixel_size_um", "0.5"],
      "--nanowell_scan, --nanowell_overlap_percent and --nanowell_pixel_size_um describe the tile grid for a dataset without an "
      "acquisition record, and go with --nanowell_grid."),
-    (["--z_step_um", "0.4"], "--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume."),
-    (["--background", "sliding_disk", "--pixel_size_um", "0.5"],
-     "--z_volume_method, --z_step_um and --pixel_size_um need --z_handling volume."),
+    (["--z_step_um", "0.4"], "--z_volume_method and --z_step_um need --z_handling volume."),
+    (["--pixel_size_um", "0"], "--pixel_size_um must be a number of micrometres greater than zero."),
 ])
 def test_what_the_local_command_line_refuses_the_remote_one_refuses_with_the_same_words(flags, message):
     refusals: list[str] = []
@@ -169,5 +171,5 @@ def test_main_refuses_before_it_looks_for_a_host_or_stages_anything(capsys):
 
 def test_the_pixel_size_help_says_it_also_scales_the_default_radius():
     help_text = " ".join(next(a for a in build_parser()._actions if a.dest == "pixel_size_um").help.split())
-    assert help_text == ("The XY pixel size in micrometres, for a whole-volume run (--z_handling volume) and for robust_mesh's "
-                         "default background radius. Absent: the acquisition record's.")
+    assert help_text == ("The XY pixel size in micrometres. Absent: the acquisition record's. It sets the scale of a whole-volume run "
+                         "(--z_handling volume), robust_mesh's default background radius, and the classical segmenter's seed spacing.")

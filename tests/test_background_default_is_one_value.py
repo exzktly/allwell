@@ -31,6 +31,10 @@ def test_every_place_that_states_the_default_background_states_the_same_one():
     assert _signature_default(pm.process_image_group, "background_method") == "robust_mesh"
     assert _signature_default(zstack_volume.process_volume_group, "background_method") == "robust_mesh"
     assert _signature_default(subtract_background, "method") == "robust_mesh"
+    # the remote command line's reshaping of its parsed flags: it states the method it parsed, so a run given none is sent the default
+    from scripts import allwell_remote
+    parsed = allwell_remote._build_argv_parser().parse_args(["--remote", "bench", "--input_dir", "in", "--output_dir", "out"])
+    assert allwell_remote._args_to_opts(parsed)["background"] == "robust_mesh"
 
 
 def test_the_help_text_calls_only_the_default_the_default():
@@ -52,3 +56,22 @@ def test_a_run_recorded_under_the_old_default_has_its_old_key_when_asked_for_tha
     # and the new default is a different configuration, so a well recorded then is not taken for one measured now
     assert settings_key_from_argv(_ARGV) != _OLD_DEFAULT_RUN_KEY
     assert settings_key_from_argv(_ARGV) == settings_key_from_argv(_ARGV + ["--background", "robust_mesh"])
+
+
+def _remote_argv(*flags):
+    from pathlib import Path
+
+    from scripts import allwell_remote
+    from services.pipeline_service import build_pipeline_args
+
+    args = allwell_remote._build_argv_parser().parse_args(["--remote", "bench", "--input_dir", "in", "--output_dir", "out", *flags])
+    return build_pipeline_args(Path("p.py"), Path("in"), Path("out"), allwell_remote._args_to_opts(args))
+
+
+def test_the_remote_command_line_sends_the_background_it_was_given_and_the_default_otherwise():
+    argv = _remote_argv()
+    assert argv[argv.index("--background") + 1] == "robust_mesh"
+    assert "--tophat_radius_nir" not in argv         # absent: the host scales the default radius itself
+    argv = _remote_argv("--background", "sliding_disk", "--tophat_radius_nir", "80")
+    assert argv[argv.index("--background") + 1] == "sliding_disk"
+    assert argv[argv.index("--tophat_radius_nir") + 1] == "80"

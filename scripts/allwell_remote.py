@@ -215,6 +215,10 @@ def _args_to_opts(args: argparse.Namespace) -> dict:
         "nuclear_token": args.nuclear_token,
         "fluor_tokens": args.fluor_tokens,
         "csv_prefix": args.csv_prefix,
+        # The method the command line parsed, never the build-the-argv default (which is the older sliding_disk): a run
+        # given no --background is sent the default, robust_mesh, and one given a method is sent that one. The radii
+        # are absent (None) unless typed, and the host settles an absent one from the pixel size.
+        "background": args.background,
         "tophat_radius_nir": args.tophat_radius_nir,
         "tophat_radius_fluor": args.tophat_radius_fluor,
         "no_tophat_nir": args.no_tophat_nir,

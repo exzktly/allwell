@@ -349,3 +349,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [14:12] CI 0be85cb50: labelfree fixed; fast part 2 failed test_relatives_are_quiet_buttons (both chips x=20, layout timing; passes locally CI font, passed in earlier CI runs). Test now waits for layout: pushed.
 [14:26] ff40220fa cell-browser teardown fix pushed to pr-next + PR branch; body updated.
 [14:37] CI ff40220fa part1: nd2 queue race (app bug, also on main) -> fix pushed; body updated.
+[14:54] PR #1415 all 7 CI jobs green at becf22a15, mergeable clean. Safety check-in 15:45Z.

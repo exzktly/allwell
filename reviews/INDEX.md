@@ -147,6 +147,7 @@ Gzipped JSONL transcripts of the Z-stack row reviewers, saved so an interrupted 
 | `agent-a7f02162fc1a8f312` | Review I6 (converter Z forms) |
 | `agent-a8196492836361c94` | Implement P3 (run Z record) |
 | `agent-a825faa3ac76dd510` | Review I10b (Z-plane stride and pick) |
+| `agent-a83956f6a0879316a` | Implement P21 seed spacing in µm (Sonnet) |
 | `agent-a86e02cd754437aef` | Implement R1 (Review decode door) |
 | `agent-a86e915b02cb8a942` | Implement I16 (OME companion reads) |
 | `agent-a87737f6181975022` | Implement E6 (tracking scored on CHO) |

@@ -295,3 +295,4 @@ PENDING for next PR round: cherry-pick 738e8010f (Q101/Q102 tracker) from zstack
 [01:51] K2 REJECT -> k2_fix.md (footprint_union dup; drop record_drift_axes per Q114; z via acquisition_position; doc nit). K2 r2 Sonnet + V6 r2 Opus review started.
 [01:54] V9 r4 REJECT (COUNT_BANK quantity says 'spot count' in volume scatter notice; voxel rule in 3 places) -> v9_fix4.md, V9 r5 Sonnet.
 [02:00] CI 5ece14bc3: part2 help-section ZProbe stub fixed (cb2232874, pushed pr-next only); part1 inspector fix regression ([before re-projected] waits forever) -> Sonnet fixing on fix/inspector-undo-flake. Main PR (claude/inspector-undo-fix worktree scratchpad/wt-inspfix) HELD until that lands. E7 REJECT (stale revert + classical segmenter seed spacing) -> e7_fix.md, asking user Q115.
+[02:02] Q115 → P21 row (seed spacing in µm). V6 r2 REJECT → v6_fix2.md queued. E7 waits on P21. Sonnet full: K10, V9, inspector-fix. Opus: K2 review. Queue: V6 r3, P21 (Sonnet).

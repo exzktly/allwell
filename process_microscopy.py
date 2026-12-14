@@ -2561,7 +2561,7 @@ def main() -> None:
             tophat_dtype=args.tophat_dtype,
             execution_options=vars(args),
             tracking=tracking_block_from_options(tracking),
-            classical_seeding=seeding_record,
+
         )
         log.info("Wrote sidecar : %s", info_path)
     except Exception as exc:  # log but don't abort the run

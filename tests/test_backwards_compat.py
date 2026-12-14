@@ -332,6 +332,7 @@ def test_an_old_conversion_still_resumes(tmp_path):
 
 def test_an_old_run_is_reused_by_a_run_without_z_flags(tmp_path, monkeypatch, caplog):
     from pipeline.cli_args import build_parser
+    from pipeline.zstack_volume import resolve_background_radius
     from process_microscopy import main
     from util.settings_digest import primary_settings_key, settings_key_for
 
@@ -342,7 +343,9 @@ def test_an_old_run_is_reused_by_a_run_without_z_flags(tmp_path, monkeypatch, ca
 
     argv = ["--input_dir", str(dest / "in"), "--output_dir", str(dest / "out"),
             "--scratch_dir", str(tmp_path / "scratch"), *PROJECTED_ARGV]
-    opts = vars(build_parser().parse_args(argv))
+    args = build_parser().parse_args(argv)
+    resolve_background_radius(args, args.input_dir)      # the radii a run settles before its key is taken (100 px here)
+    opts = vars(args)
     for flag in ("z_handling", "z_plane_index", "z_range_index", "z_step_every"):
         assert opts[flag] is None, flag                            # the run asks for no Z handling
     assert primary_settings_key(settings_key_for(opts)) == recorded["A01"], (

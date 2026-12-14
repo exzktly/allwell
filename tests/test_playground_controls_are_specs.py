@@ -66,10 +66,10 @@ def test_the_method_decides_which_parameter_rows_are_offered(dock):
     assert bg.currentText() == "robust_mesh"             # the method a run uses by default, which the dock opens on
     shown = lambda *names: [_w(ctx, n).isVisibleTo(window) for n in names]       # noqa: E731
     assert shown("_playground_radius_edit", "_playground_mesh_sigma_edit", "_playground_fft_small_edit") == [
-        True, False, False]
-    bg.setCurrentIndex(bg.findText("robust_mesh"))
+        True, True, False]                              # opened on robust_mesh: the radius and the mesh sigma
+    bg.setCurrentIndex(bg.findText("sliding_disk"))
     assert shown("_playground_radius_edit", "_playground_mesh_sigma_edit", "_playground_fft_small_edit") == [
-        True, True, False]
+        True, False, False]
     bg.setCurrentIndex(bg.findText("fft_bandpass"))
     assert shown("_playground_radius_edit", "_playground_mesh_sigma_edit", "_playground_fft_small_edit") == [
         True, False, True]

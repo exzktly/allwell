@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from dataclasses import dataclass
 from collections.abc import Callable, Iterable, Iterator
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -360,3 +361,145 @@ def synchronised(fn: Callable | None) -> Callable | None:
         with lock:
             return fn(*args, **kwargs)
     return call
+
+
+# ── what a Whole volume run costs (tracker N7) ────────────────────────────────────────────────────────────────────────
+#
+# One function, :func:`nanowell_volume_cost`, serves the Analyze form's preflight sentence and the run's GPU limit
+# (:func:`volume_gpu_cap`, read by ``nanowell_run._tile_threads_why``), so the two cannot disagree.
+#
+# **It is built on Cellpose's tile model (``pipeline.zstack_volume``: ``cellpose_3d_tiles`` and ``NATIVE_3D_SECONDS_PER_TILE``)
+# and not on a per-plane constant.** M8 measured 32 nanowell crops of 160 px on an NVIDIA L4: 17.3 s a crop at 5 planes and
+# 18.2 s a crop at 11. Those are 3.46 s and 1.65 s per crop-plane, so no one seconds-per-crop-plane figure fits both ends. The
+# network tiles Cellpose runs for the crops (335 at 5 planes, 353 at 11, at anisotropy 3) reproduce both readings at 0.0516 s a
+# tile, which is why the time follows the tiles and the planes only enter through them. The GPU memory is the one
+# ``VOLUME_GPU_PEAK_BYTES`` states for the same engine (M8 read 1.5 GB for a batch of 32 crops at 160 px, below the 4.5 GB
+# that table holds for a 2048 x 2048 field, so the figure is an upper bound for a crop batch).
+
+@dataclass(frozen=True)
+class NanowellVolumeCost:
+    """What a Whole volume nanowell run costs, the totals over the record's wells and timepoints.
+
+    *seconds* is the segmentation time (the slower end of the measured seconds a network tile takes), *gpu_bytes* the GPU
+    memory one batch of *batch* crops holds and *host_bytes* the host memory Cellpose holds for one crop of the volume.
+    *wells*, *tiles* (the most any well and timepoint holds), *planes*, *timepoints* and *crops* say what the figures were
+    made of; *native_3d* whether Cellpose follows flows in three axes (else it stitches planes)."""
+    seconds: float
+    gpu_bytes: int
+    host_bytes: int
+    wells: int
+    tiles: int
+    planes: int
+    timepoints: int
+    crops: int
+    batch: int
+    native_3d: bool
+
+
+def plate_pitch_diameter(plate_format: str, opts: dict | None = None) -> tuple[float, float]:
+    """The format's nominal ``(pitch, diameter)`` in micrometres; a custom format's from the form's fields (*opts*)."""
+    from pipeline.nanowell_run import CUSTOM_FORMAT, PLATE_FORMATS
+
+    if plate_format == CUSTOM_FORMAT:
+        return float(str(opts["nanowell_pitch_um"])), float(str(opts["nanowell_diameter_um"]))
+    return PLATE_FORMATS[plate_format]
+
+
+def nanowells_per_tile(tile_px: dict, pixel_um: dict, pitch_um: float) -> int:
+    """How many nanowells of a hexagonal lattice of *pitch_um* a tile of *tile_px* (``{"x", "y"}``) at *pixel_um* holds when
+    the array fills it: the tile's area over the area one nanowell takes (``pitch**2 * sqrt(3) / 2``), rounded up. Tiles
+    overlap, so a plate's total from this is an upper bound (a nanowell on a seam is measured once)."""
+    import math
+
+    area = (int(tile_px["x"]) * float(pixel_um["x"])) * (int(tile_px["y"]) * float(pixel_um["y"]))
+    return max(1, math.ceil(area / (pitch_um ** 2 * math.sqrt(3) / 2)))
+
+
+def crop_side_px(diameter_um: float, pixel_um: float) -> int:
+    """The side in pixels of the crop :func:`pipeline.nanowell_measure.crop_window` takes round a nanowell of *diameter_um*:
+    twice ``CROP_REACH`` radii."""
+    from pipeline.nanowell_measure import CROP_REACH
+
+    return max(1, round(2 * CROP_REACH * diameter_um / 2 / pixel_um))
+
+
+def _volume_args(opts: dict):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(z_handling="volume", z_range_index=opts.get("z_range_index"), z_step_every=opts.get("z_step_every"),
+                           segmentation_method=str(opts.get("segmentation_method") or "cellpose"),
+                           z_volume_method=opts.get("z_volume_method") or None, z_step_um=opts.get("z_step_um"),
+                           pixel_size_um=opts.get("pixel_size_um"))
+
+
+def volume_gpu_key(native_3d: bool) -> str:
+    """The ``VOLUME_GPU_PEAK_BYTES`` entry of a Whole volume nanowell run: native 3-D Cellpose or its plane stitching."""
+    return "cellpose_3d" if native_3d else "cellpose_stitched"
+
+
+def native_3d(plan) -> bool:
+    """Whether a Whole volume *plan* has Cellpose follow flows in three axes: the plan's method is ``3d`` and it has an
+    anisotropy to work with. The one test the cost and the run's GPU limit share."""
+    return plan.volume_method == "3d" and plan.scale.anisotropy is not None
+
+
+def volume_gpu_cap(native: bool, gpu_free=None) -> int | None:
+    """How many batches of crops the visible GPUs hold at once (:func:`pipeline.parallelism.gpu_worker_cap` of this run's key),
+    ``None`` when no GPU was read. *gpu_free* is each GPU's free bytes; ``None`` reads them (``nvidia-smi``: off the
+    interface thread only)."""
+    from pipeline.parallelism import gpu_worker_cap, visible_gpu_free_bytes
+
+    return gpu_worker_cap(volume_gpu_key(native), visible_gpu_free_bytes() if gpu_free is None else gpu_free)
+
+
+def nanowell_volume_cost(record: dict, opts: dict, *, planes: int) -> NanowellVolumeCost | None:
+    """What segmenting *record*'s nanowells in a Whole volume run of *planes* planes costs under the form's *opts*, or ``None``
+    when the record does not say enough (no tile sizes, no pixel size, no format). Reads no image.
+
+    The unit of work is a crop (:func:`crop_side_px` square, ``planes`` deep), ``CROP_BATCH`` of them to a segmenter call; a
+    well and timepoint holds its tiles times :func:`nanowells_per_tile` of them. Native 3-D Cellpose takes the slower of
+    ``NATIVE_3D_SECONDS_PER_TILE`` for each of ``cellpose_3d_tiles`` network tiles; plane stitching (no Z step to work an
+    anisotropy from, or asked for) takes the slower of ``STITCHED_SECONDS_PER_MEGAPIXEL_PLANE`` for each megapixel of plane.
+    The method and anisotropy are the run's own (``plan_volume``)."""
+    from pipeline.nanowell_measure import CROP_BATCH
+    from pipeline.zstack_volume import (
+        NATIVE_3D_SECONDS_PER_TILE, STITCHED_SECONDS_PER_MEGAPIXEL_PLANE, VOLUME_GPU_PEAK_BYTES, cellpose_3d_tiles,
+        cellpose_extra_bytes, plan_volume)
+
+    plate_format = str(opts.get("nanowell_format") or "")
+    try:
+        pitch, diameter = plate_pitch_diameter(plate_format, opts)
+        cell_um = float(str(opts.get("nanowell_cell_diameter_um") or 15.0))
+    except (KeyError, ValueError):
+        return None
+    per_group: dict[tuple, int] = {}
+    crops = 0
+    for tile in record.get("tiles") or ():
+        per_group[(tile["well"], tile["timepoint"])] = per_group.get((tile["well"], tile["timepoint"]), 0) + 1
+    side = 0
+    pixel = 0.0
+    for (well, tp), tiles in per_group.items():
+        meta = (record.get("timepoints") or {}).get(tp) or {}
+        try:
+            crops += tiles * nanowells_per_tile(meta["tile_size_px"], meta["pixel_size_um"], pitch)
+            side = max(side, crop_side_px(diameter, float(meta["pixel_size_um"]["x"])))
+            pixel = float(meta["pixel_size_um"]["x"])
+        except (KeyError, TypeError, ValueError):
+            return None
+    if not per_group or not crops or planes < 1:
+        return None
+    resize = str(opts.get("nanowell_resize") or "cell").strip() != "none"
+    cell_px = cell_um / pixel if resize else 0.0
+    plan = plan_volume(_volume_args(opts), record, depth=None)
+    anisotropy = plan.scale.anisotropy
+    native = native_3d(plan)
+    if native:
+        seconds_per_crop = NATIVE_3D_SECONDS_PER_TILE[1] * cellpose_3d_tiles(planes, side, side, anisotropy, cell_px)
+        host = cellpose_extra_bytes("cellpose_3d", planes, side, side, anisotropy, cell_px)
+    else:
+        seconds_per_crop = STITCHED_SECONDS_PER_MEGAPIXEL_PLANE[1] * planes * side * side / 1e6
+        host = 0
+    return NanowellVolumeCost(
+        seconds=seconds_per_crop * crops, gpu_bytes=VOLUME_GPU_PEAK_BYTES[volume_gpu_key(native)], host_bytes=host,
+        wells=len({well for well, _tp in per_group}), tiles=max(per_group.values()), planes=planes,
+        timepoints=len({tp for _well, tp in per_group}), crops=crops, batch=CROP_BATCH, native_3d=native)

@@ -770,10 +770,9 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-#: The interim refusals of a whole-volume run with tracking and with nanowell mode, shared by the command line and the
-#: Analyze card (the rows that build those paths delete them).
+#: The interim refusal of a whole-volume run with tracking, shared by the command line and the Analyze card (the row that
+#: builds that path deletes it).
 Z_VOLUME_WITH_TRACKING = "Whole volume is not yet available with tracking."
-Z_VOLUME_WITH_NANOWELL = "Whole volume is not yet available in nanowell mode."
 
 #: The flags only a whole-volume run reads.
 _VOLUME_ONLY_FLAGS = ("z_volume_method", "z_step_um")
@@ -852,11 +851,9 @@ def _refuse_volume_flags(args, error) -> None:
 
 
 def _check_volume(args, error) -> None:
-    """The refusals of ``--z_handling volume``: a combination with no volume path yet, a method the engine lacks, a scale
+    """The refusals of ``--z_handling volume``: tracking, which has no volume path yet, a method the engine lacks, a scale
     that is not a length."""
     from pipeline.zstack_volume import BUILT_3D
-    if args.nanowell_format is not None:
-        error(Z_VOLUME_WITH_NANOWELL)
     if args.track is not None:
         error(Z_VOLUME_WITH_TRACKING)
     if args.z_volume_method == "3d" and args.segmentation_method not in BUILT_3D:

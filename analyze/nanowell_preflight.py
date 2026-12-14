@@ -25,11 +25,9 @@ def wells_directory(raw: str) -> Path:
 
 def _pitch_and_diameter(plate_format: str, opts: dict | None = None) -> tuple[float, float]:
     """The format's nominal (pitch, diameter); a custom format's from the form's fields (*opts*)."""
-    from pipeline.nanowell_run import CUSTOM_FORMAT, PLATE_FORMATS
+    from pipeline.nanowell_parallel import plate_pitch_diameter
 
-    if plate_format == CUSTOM_FORMAT:
-        return float(str(opts["nanowell_pitch_um"])), float(str(opts["nanowell_diameter_um"]))
-    return PLATE_FORMATS[plate_format]
+    return plate_pitch_diameter(plate_format, opts)
 
 
 def seam_site_estimate(plan, plate_format: str, margin_um: float | None, *, phases: int = 8,
@@ -153,8 +151,23 @@ def _stack_warnings(record: dict, opts: dict) -> list[str]:
     planes = max(depths, default=1)
     if planes <= 1:
         return []
-    return [f"Each tile is a stack of {planes} planes: every tile is read whole to take its sharpest phase plane, so "
-            f"a well reads about {planes}\u00d7 the data of a 2-D run."]
+    out = [f"Each tile is a stack of {planes} planes: every tile is read whole to take its sharpest phase plane, so "
+           f"a well reads about {planes}\u00d7 the data of a 2-D run."]
+    if opts.get("z_handling") == "volume":
+        out += _volume_warnings(record, opts)
+    return out
+
+
+def _volume_warnings(record: dict, opts: dict) -> list[str]:
+    """What segmenting in *Whole volume* costs: the time and GPU memory of the record's nanowell crops
+    (:func:`pipeline.nanowell_parallel.nanowell_volume_cost`, the cost the run's own GPU limit reads), over the planes the
+    card keeps (:func:`analyze.z_cost.measured_page_count`). Nothing when the record says too little to work them out."""
+    from analyze.z_cost import measured_page_count, nanowell_volume_sentence
+    from pipeline.nanowell_parallel import nanowell_volume_cost
+
+    planes = measured_page_count(opts, record)
+    cost = nanowell_volume_cost(record, opts, planes=planes) if planes else None
+    return [] if cost is None else [nanowell_volume_sentence(cost)]
 
 
 def _pattern_report(zips, opts: dict, *, lead: str = "There is no acquisition record") -> tuple[list[str], list[str]]:

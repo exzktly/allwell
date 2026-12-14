@@ -45,6 +45,36 @@ def _span(low: float, high: float) -> str:
     return f"{lo:g} to {hi:g} {hi_unit}" if lo_unit == hi_unit else f"{lo:g} {lo_unit} to {hi:g} {hi_unit}"
 
 
+def _range_args(opts: dict) -> SimpleNamespace:
+    """The arguments that decide which planes a whole-volume run keeps (``ZSpec.from_args`` reads them)."""
+    return SimpleNamespace(z_handling="volume", z_range_index=opts.get("z_range_index"), z_step_every=opts.get("z_step_every"))
+
+
+def measured_page_count(opts: dict, record: dict) -> int:
+    """How many planes a whole-volume run over *record* measures under the card's range and stride (*opts*), the kept
+    planes of a cut dataset applied (:func:`pipeline.zstack_volume.measured_pages`); ``0`` when the depth is not stated or the
+    range is one the run would refuse."""
+    from util.acquisition_record import timepoint_depth
+
+    depth = max((timepoint_depth(meta) or 1 for meta in (record.get("timepoints") or {}).values()), default=0)
+    return len(measured_pages(_range_args(opts), record, depth) or ()) if depth else 0
+
+
+def nanowell_volume_sentence(cost) -> str:
+    """The sentence a nanowell run in *Whole volume* is told before Run: the segmentation time over the record's wells (and
+    timepoints, said when there is more than one) and the memory one batch of crops holds. *cost* is
+    :class:`pipeline.nanowell_parallel.NanowellVolumeCost`, the very figures the run's GPU limit reads. The host memory is said
+    as :func:`cellpose_cost_sentence` says it, when Cellpose in 3-D holds any."""
+    number, unit = _duration(cost.seconds)
+    wells = f"{cost.wells} well" + ("" if cost.wells == 1 else "s")
+    over = f" over {cost.timepoints} timepoints" if cost.timepoints > 1 else ""
+    held = f"{_bytes(cost.gpu_bytes)} of GPU memory"
+    if cost.host_bytes:
+        held = f"{_bytes(cost.host_bytes)} of memory and " + held
+    return (f"About {number:g} {unit} for {wells}{over} ({cost.tiles} tiles \u00d7 {cost.planes} planes) and about {held} "
+            f"per batch of {cost.batch}.")
+
+
 def cellpose_cost_sentence(native: bool, planes: int, shape: tuple[int, int], anisotropy: float | None, diameter,
                            group_bytes_held: int | None) -> str:
     """What one field costs a Cellpose volume run, from the Z-stack measurements M2 and M8: the time (a range, on the GPU they were
@@ -87,7 +117,7 @@ def volume_cost_report(probe, opts: dict, *, available: int | None, cpu_workers:
     depth = int(probe.planes) if probe is not None and probe.planes else 0
     if depth < 2:
         return problems, warnings
-    args = SimpleNamespace(z_handling="volume", z_range_index=opts.get("z_range_index"), z_step_every=opts.get("z_step_every"))
+    args = _range_args(opts)
     record = getattr(probe, "record", None)
     pages = measured_pages(args, record, depth)   # the run's own: the kept planes, ``None`` on a range it refuses
     if not pages:

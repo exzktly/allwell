@@ -2162,6 +2162,10 @@ def _tile_threads_why(prep: _Prepared) -> tuple[int, str]:
         return 1, "the worker has one thread"
     if prep.cellpose and not gpu_in_use():
         return 1, "Cellpose has no GPU here and uses every core itself"
+    held_on_gpu = _volume_gpu_limit(prep)
+    if held_on_gpu is not None and held_on_gpu < threads:
+        return held_on_gpu, (f"GPU memory: the GPUs hold {held_on_gpu} batch(es) of a volume's crops at about "
+                             f"{_gib(_volume_gpu_bytes(prep))} each")
     pixels = max((np.asarray(img).size for img in prep.images.values()), default=0)
     share = _thread_share()
     if not pixels or share is None:
@@ -2174,6 +2178,27 @@ def _tile_threads_why(prep: _Prepared) -> tuple[int, str]:
         return max(1, fits), _with_planes(f"memory: {share / 2 ** 30:.1f} GB for the worker's threads, "
                                           f"{held / 2 ** 30:.1f} GB of it two timepoints' tiles", planes)
     return threads, f"the worker's {threads} threads"
+
+
+def _volume_gpu_limit(prep: _Prepared) -> int | None:
+    """How many tiles of a Whole volume run the GPUs hold a batch of crops for at once, or ``None`` for any other run or when
+    no GPU memory was read: the form's own figure (``nanowell_parallel.nanowell_volume_cost``'s ``gpu_bytes``, through
+    ``volume_gpu_cap``), so the run keeps what the preflight said."""
+    from pipeline.nanowell_parallel import native_3d, volume_gpu_cap
+
+    plan = prep.settings.volume_plan
+    return None if prep.volume is None or plan is None or not prep.cellpose else volume_gpu_cap(native_3d(plan))
+
+
+def _volume_gpu_bytes(prep: _Prepared) -> int:
+    from pipeline.nanowell_parallel import native_3d, volume_gpu_key
+    from pipeline.zstack_volume import VOLUME_GPU_PEAK_BYTES
+
+    return VOLUME_GPU_PEAK_BYTES[volume_gpu_key(native_3d(prep.settings.volume_plan))]
+
+
+def _gib(size: int) -> str:
+    return f"{size / 2 ** 30:.1f} GB"
 
 
 def _say_locating(note, record: dict, well: str, timepoint: str):

@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 
 from pipeline.cli_args import (
-    Z_VOLUME_WITH_NANOWELL, Z_VOLUME_WITH_TRACKING, build_parser, settings_key_from_argv, z_options_from_args)
+    Z_VOLUME_WITH_TRACKING, build_parser, settings_key_from_argv, z_options_from_args)
 
 #: ``--background sliding_disk`` is named because the keys below were recorded when that was the flag-less default; a run
 #: with no flag is robust_mesh now, which is another configuration (``tests/test_background_default_is_one_value.py``).
@@ -103,10 +103,20 @@ def test_nanowell_with_a_z_handling_is_accepted():
     assert (args.z_handling, args.nanowell_format) == ("max", "100um")
     plane = _parsed("--z_handling", "plane", "--z_plane_index", "2", "--nanowell_format", "100um", "--phase_token", "BF")
     assert (plane.z_handling, plane.z_plane_index) == ("plane", 2)
-    # No volume path exists for a nanowell run yet: the refusal stays, in its own words.
-    with pytest.raises(Refused) as volume:
-        _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF")
-    assert str(volume.value) == Z_VOLUME_WITH_NANOWELL == "Whole volume is not yet available in nanowell mode."
+
+
+def test_nanowell_with_whole_volume_is_accepted():
+    """Whole volume has a nanowell path (row N5): the combination is not refused, and every nanowell segmenter control is
+    accepted beside it, ``rim`` included (N5's answer: the stack is used as imaged and the run log says so)."""
+    args = _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF")
+    assert (args.z_handling, args.nanowell_format, args.nanowell_segment_on) == ("volume", "100um", "rim")
+    tile = _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF",
+                   "--nanowell_segment_scope", "tile", "--nanowell_segment_scale", "levelled", "--nanowell_resize", "cell")
+    assert (tile.z_handling, tile.nanowell_segment_scope, tile.nanowell_resize) == ("volume", "tile", "cell")
+    # Tracking still has no volume path, and says so.
+    with pytest.raises(Refused) as tracked:
+        _parsed("--z_handling", "volume", "--nanowell_format", "100um", "--phase_token", "BF", "--track", "greedy")
+    assert str(tracked.value) == Z_VOLUME_WITH_TRACKING
 
 
 def test_z_with_track_is_accepted():
@@ -146,3 +156,15 @@ def test_settings_key_from_argv_applies_the_z_validation(tmp_path):
                                    "--phase_token", "BF"])
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--track", "greedy"])
     assert settings_key_from_argv([*BASE, "--z_handling", "max", "--z_range_index", "8:2"]) is None
+
+
+def test_the_nanowell_settings_key_changes_with_the_handling(tmp_path):
+    """A nanowell well measured under one Z handling is not reused by a run under another (rows P1, V1b, N7): ``z_handling`` and
+    the Z step are keyed in nanowell mode as everywhere, so *Whole volume* never answers a well measured on its sharpest
+    plane, nor one measured at another Z step. Values are compared as keys, not as a property of them."""
+    nano = ["--input_dir", str(tmp_path), *BASE[2:], "--nanowell_format", "100um", "--phase_token", "BF"]
+    keys = {name: settings_key_from_argv([*nano, *flags]) for name, flags in {
+        "none": [], "max": ["--z_handling", "max"], "volume": ["--z_handling", "volume"],
+        "volume_step": ["--z_handling", "volume", "--z_step_um", "2.0"],
+        "volume_other_step": ["--z_handling", "volume", "--z_step_um", "3.0"]}.items()}
+    assert len(set(keys.values())) == len(keys)
